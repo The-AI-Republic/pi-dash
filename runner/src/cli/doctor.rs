@@ -637,11 +637,38 @@ impl ProbeGroup {
         #[cfg(unix)]
         if let Some(owner) = crate::util::group_ownership::GroupOwner::new_anchored() {
             cmd.process_group(owner.pgid());
+            detach_from_terminal(cmd);
             return Self(Some(owner));
         }
         #[cfg(not(unix))]
         let _ = cmd;
         Self(None)
+    }
+}
+
+/// Give up the controlling terminal in the probe child, before exec. The
+/// anchored group is a background group of the caller's session, and an
+/// interactive login shell (`bash -i`) that can reach the terminal stops
+/// itself with SIGTTIN on job-control setup when it is not in the
+/// foreground. Without a terminal it starts with job control off, as it
+/// does under the daemon. A local `pidash doctor` from a terminal is the
+/// case this covers; the daemon has no terminal and is unaffected.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn detach_from_terminal(cmd: &mut Command) {
+    use nix::libc;
+    // SAFETY: the closure runs in the forked child before exec and only
+    // makes async-signal-safe calls (open, ioctl, close). Every failure is
+    // ignored: no terminal (ENXIO) means there is nothing to detach from.
+    unsafe {
+        cmd.pre_exec(|| {
+            let fd = libc::open(c"/dev/tty".as_ptr(), libc::O_RDWR | libc::O_NOCTTY);
+            if fd >= 0 {
+                libc::ioctl(fd, libc::TIOCNOTTY);
+                libc::close(fd);
+            }
+            Ok(())
+        });
     }
 }
 
@@ -1372,6 +1399,10 @@ fn build_claude_probe(
         .config_dir
         .as_deref()
         .filter(|d| Path::new(d).is_relative());
+    // `claude auth status` resolved that relative path against doctor's
+    // probe directory, so its answer (either way) is about another
+    // directory: drop it too.
+    let status = status.filter(|_| relative_dir.is_none());
     let (config_dir, home) = match relative_dir {
         Some(_) => (None, None),
         None => (
@@ -2355,6 +2386,29 @@ mod tests {
     }
 
     #[test]
+    fn relative_claude_config_dir_overrides_auth_status() {
+        // `claude auth status` resolved the relative dir against doctor's
+        // probe directory, not the run's checkout: its answer, either way,
+        // is about another directory.
+        let env = AgentEnvSnapshot {
+            config_dir: Some("relative-claude-cfg".into()),
+            home: Some("/nonexistent-home".into()),
+            ..AgentEnvSnapshot::default()
+        };
+        for logged_in in [true, false] {
+            let status = ClaudeStatus {
+                logged_in,
+                auth_method: Some("claude.ai".into()),
+            };
+            let p = build_claude_probe(Some(status), &env, &[], false);
+            match classify_claude_auth(&p) {
+                AuthStatus::Unknown(d) => assert!(d.contains("relative-claude-cfg"), "{d}"),
+                other => panic!("loggedIn {logged_in}: expected Unknown, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn claude_auth_api_key_helper_is_unverified_and_stored_key_is_logged_in() {
         // Doctor never runs the helper, so its presence alone is not a
         // verified login: neutral, with the limitation in the detail.
@@ -3027,6 +3081,60 @@ mod tests {
         assert!(err.to_string().contains("did not finish"), "{err}");
         let pid = wait_for_pid(&pid_file).await;
         assert!(is_gone(pid).await, "hung version probe {pid} still running");
+    }
+
+    /// Body of [`version_probe_finishes_under_a_controlling_terminal`]; only
+    /// meaningful when that test re-runs it inside a pseudo-terminal.
+    #[cfg(unix)]
+    #[tokio::test]
+    #[ignore = "run by version_probe_finishes_under_a_controlling_terminal"]
+    async fn version_probe_in_a_terminal_inner() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("fakeagent");
+        std::fs::write(&bin, "#!/bin/sh\necho fakeagent 1.2.3\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let got = check_version_within(
+            &bin.display().to_string(),
+            std::time::Duration::from_secs(10),
+        )
+        .await
+        .expect("version probe under a terminal");
+        assert!(got.contains("fakeagent 1.2.3"), "{got}");
+        println!("INNER-PROBE-OK");
+    }
+
+    /// A local doctor run from a terminal: the contained probe's interactive
+    /// login shell must not stop on job-control initialisation because it
+    /// sits in a background process group of the terminal's session.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn version_probe_finishes_under_a_controlling_terminal() {
+        let Some(script) = ["/usr/bin/script", "/bin/script"]
+            .into_iter()
+            .find(|p| Path::new(p).exists())
+        else {
+            eprintln!("skipping: `script` (util-linux) is not installed");
+            return;
+        };
+        let exe = std::env::current_exe().unwrap();
+        let inner = format!(
+            "{} --exact cli::doctor::tests::version_probe_in_a_terminal_inner \
+             --ignored --nocapture --test-threads=1",
+            exe.display()
+        );
+        let out = std::process::Command::new(script)
+            .args(["-qec", &inner, "/dev/null"])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.contains("INNER-PROBE-OK"),
+            "probe under a PTY failed ({}):\n{stdout}\n{}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     #[cfg(unix)]
