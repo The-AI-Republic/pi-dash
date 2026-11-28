@@ -119,3 +119,21 @@ def test_put_skips_work_type_validation(world):
     )
     assert resp.status_code == 400
     assert sorted(resp.json().keys()) == ["deleted_at", "workspace"]
+
+
+def test_full_put_stores_work_type(world, db):
+    # A complete PUT (``workspace`` and ``deleted_at`` supplied) reaches
+    # the write and stores the work type on both backends; PUT skips
+    # ``validate_default_work_type``, so any 32-char value is kept.
+    client, _, ws, project = world.full_stack()
+    assert _stored(db, project["id"]) == "general"
+    resp = client.put(
+        _url(ws, project["id"]),
+        json={"name": project["name"], "identifier": project["identifier"],
+              "workspace": str(ws["id"]), "deleted_at": None,
+              "default_work_type": "software"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["default_work_type"] == "software"
+    _assert_after_executor(resp.json())
+    assert _stored(db, project["id"]) == "software"
