@@ -339,6 +339,17 @@ def test_corpus_manifests_valid():
                     and entry[0] != entry[1]
                     and re.fullmatch(r"(PIDASHCONV|NEWPIDASH|PDASHOSS01)-\d+", entry[2])
                 ), f"{label}: bad known body alias {entry!r}"
+            if req.known_status is not None:
+                entry = req.known_status
+                assert (
+                    isinstance(entry, (list, tuple))
+                    and len(entry) == 3
+                    and re.fullmatch(r"(PIDASHCONV|NEWPIDASH|PDASHOSS01)-\d+", entry[0])
+                    and isinstance(entry[1], int)
+                    and isinstance(entry[2], int)
+                    and entry[1] != entry[2]
+                    and req.expect_status in (None, entry[1])
+                ), f"{label}: bad known status {entry!r}"
             for entry in req.body_contains or []:
                 assert (
                     isinstance(entry, (list, tuple))
@@ -1245,6 +1256,48 @@ def test_skip_body_skips_scaffolding_but_enforces_contains():
     ok = _fake_response(200, b"{}", {"content-type": "application/json"})
     error = compare.compare_response(ok, rs, ctx, skip_body=True, body_contains=pins)
     assert error is not None and "status differs" in error
+
+
+def test_known_status_pin_passes_exact_and_fails_on_change():
+    """A status pin excuses one documented divergence, never another."""
+    from . import compare
+
+    ctx = compare.CompareContext()
+    dj = _fake_response(
+        500,
+        b"<html><title>RunnerOfflineError at /x</title></html>",
+        {"content-type": "text/html; charset=utf-8"},
+    )
+    rs = _fake_response(
+        200, b'{"status":"closed"}', {"content-type": "application/json"}
+    )
+    pins = [("<title>RunnerOfflineError", '"status":"closed"')]
+    # Unpinned, the status gap fails.
+    error = compare.compare_response(dj, rs, ctx, skip_body=True, body_contains=pins)
+    assert error is not None and "status differs" in error
+    status = ("NEWPIDASH-259", 500, 200)
+    assert (
+        compare.compare_response(
+            dj, rs, ctx, skip_body=True, body_contains=pins, known_status=status
+        )
+        is None
+    )
+    # Django fixed (answers 200 too): the pin fails loudly.
+    fixed = _fake_response(
+        200, b'{"status":"closed"}', {"content-type": "application/json"}
+    )
+    error = compare.compare_response(
+        fixed, rs, ctx, skip_body=True, body_contains=pins, known_status=status
+    )
+    assert error is not None and "Django answered 200" in error
+    # Rust regressed to a 500: the pin fails loudly.
+    broken = _fake_response(
+        500, b'{"error":"Something went wrong"}', {"content-type": "application/json"}
+    )
+    error = compare.compare_response(
+        dj, broken, ctx, skip_body=True, body_contains=pins, known_status=status
+    )
+    assert error is not None and "Rust answered 500" in error
 
 
 def test_db_jsonb_nested_timestamps_blank_but_null_still_compares():

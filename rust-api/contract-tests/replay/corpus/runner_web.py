@@ -405,8 +405,13 @@ SESSIONS = (
                 "POST", f"{WEB}/chat/sessions/{{s3}}/close/",
                 route=f"{WEB}/chat/sessions/{{session_id}}/close/",
                 json={}, auth="admin", expect_status=500,
+                # DIFF-25 (NEWPIDASH-259): with the runner offline, Django
+                # 500s on the after-commit chat_close send; Rust swallows
+                # the offline send and returns the closed session. Both
+                # persist the close (the DB half still compares).
+                known_status=("NEWPIDASH-259", 500, 200),
                 skip_body=True,
-                body_contains=[("<title>RunnerOfflineError", "Something went wrong")],
+                body_contains=[("<title>RunnerOfflineError", '"status":"closed"')],
                 **_csrf("w0"),
             ),
             Request(
@@ -421,8 +426,11 @@ SESSIONS = (
                 route=f"{WEB}/chat/approvals/{{approval_id}}/decide/",
                 json={"decision": "accept"},
                 auth="admin", expect_status=500,
+                # DIFF-25 (NEWPIDASH-259): the offline chat_decide send.
+                # Rust returns the persisted, accepted approval.
+                known_status=("NEWPIDASH-259", 500, 200),
                 skip_body=True,
-                body_contains=[("<title>RunnerOfflineError", "Something went wrong")],
+                body_contains=[("<title>RunnerOfflineError", '"status":"accepted"')],
                 **_csrf("w0"),
             ),
             # -- web run approvals --

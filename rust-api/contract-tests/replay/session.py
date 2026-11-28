@@ -75,6 +75,16 @@ class Request:
     # Django), but the author's expectation pins Django so a corpus bug
     # (bad seed, wrong payload) fails fast instead of locking in a 500.
     expect_status: int | None = None
+    # Known status divergence for THIS request only: (fix_issue,
+    # dj_status, rs_status). Each side must answer exactly its pinned
+    # status; any deviation fails loudly (fix landed -> remove the pin;
+    # Django changed -> investigate). For a documented ledger row where
+    # the Rust port answers differently on purpose (e.g. DIFF-25: Rust
+    # swallows the offline fan-out after the write commits and returns
+    # 200 where Django 500s). The bodies then differ in kind, so a
+    # status pin is paired with skip_body + body_contains; DB, jobs and
+    # sinks still compare fully.
+    known_status: tuple | None = None
     # Known job content divergences for THIS request only:
     # [(task, fix_issue, dj_match, rs_match)]. Both sides must emit the
     # task on this request and the normalised payloads must exactly
