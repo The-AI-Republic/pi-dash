@@ -86,13 +86,39 @@ def test_archived_list_by_identifier_409(clients, seed, archived_project):
         _assert_archived_body(response, archived_project)
 
 
-def test_archived_create_409(clients, seed, archived_project):
+def _drop_leaked_issue(db_conn, pid, name):
+    """Delete an issue a 500 left behind, with every row that points at it.
+
+    Django's create saves the issue before it 500s (DIFF-45), and the
+    session-scoped seed would otherwise carry it into later suites (the
+    rich-filter state counts).
+    """
+    with db_conn.cursor() as cur:
+        cur.execute(
+            "SELECT id FROM issues WHERE project_id = %s AND name = %s", (pid, name)
+        )
+        ids = [row[0] for row in cur.fetchall()]
+        if not ids:
+            return
+        cur.execute(
+            "SELECT table_name FROM information_schema.columns"
+            " WHERE table_schema = 'public' AND column_name = 'issue_id'"
+        )
+        for (table,) in cur.fetchall():
+            cur.execute(f"DELETE FROM {table} WHERE issue_id = ANY(%s)", (ids,))
+        cur.execute("DELETE FROM issues WHERE id = ANY(%s)", (ids,))
+
+
+def test_archived_create_409(clients, seed, archived_project, db_conn):
     admin = clients["admin"]
     ws, pid = seed["ws_slug"], seed["project"]
-    response = admin.post(f"{_base(ws, pid)}/issues/", json={"name": "Nope"})
-    assert response.status_code == expect("DIFF-45", django=500, rust=409)
-    if response.status_code == 409:
-        _assert_archived_body(response, archived_project)
+    try:
+        response = admin.post(f"{_base(ws, pid)}/issues/", json={"name": "Nope"})
+        assert response.status_code == expect("DIFF-45", django=500, rust=409)
+        if response.status_code == 409:
+            _assert_archived_body(response, archived_project)
+    finally:
+        _drop_leaked_issue(db_conn, pid, "Nope")
 
 
 def test_archived_patch_409(clients, seed, archived_project):
