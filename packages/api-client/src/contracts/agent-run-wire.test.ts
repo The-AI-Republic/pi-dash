@@ -35,7 +35,7 @@
 // does not refresh, are out of its reach (contract tests cover values).
 // When a serializer's key list changes, this file reads the new version.
 import { describe, expect, it } from "vitest";
-import type { z } from "zod/mini";
+import { z } from "zod/mini";
 
 import webNewWorkflow from "../../../../.github/workflows/web-new.yml?raw";
 import djangoIssueSerializer from "../../../../apps/api/pi_dash/app/serializers/issue.py?raw";
@@ -48,7 +48,7 @@ import apiClientTurbo from "../../turbo.json";
 // `?raw` yields this file's text; the rule reads the module's exports instead.
 // oxlint-disable-next-line import/default
 import guardSource from "./agent-run-wire.test.ts?raw";
-import { AgentRunSummary } from "./issue-agent.js";
+import { AgentLiveState, AgentRunSummary } from "./issue-agent.js";
 import { AgentRun } from "./runs.js";
 
 type Payload = Record<string, unknown>;
@@ -158,12 +158,18 @@ const rustIssueKeys = rustConstKeys(rustIssueSerializer, "AGENT_RUN_FIELDS");
 // The Rust test uses synthetic ids (5555…) that are not RFC 4122 UUIDs;
 // swap in the captured Django ids so only the shape is under test.
 const replayedIssueRun = rustReplayedJson(rustIssueSerializer, "run_replays_bytes_with_diagnostic_and_live_state");
-const rustIssueRun: Payload = {
-  ...replayedIssueRun,
-  id: djangoListRow.id,
-  runner: djangoListRow.pod,
-  live_state: { ...(replayedIssueRun.live_state as Payload), observed_run_id: djangoListRow.id },
-};
+// Only UUID strings the replay already has are swapped: a missing key or
+// a null stays as the serializer emitted it, so a key Rust stops sending
+// still fails the guard.
+function withCapturedIds(run: Payload): Payload {
+  const swap = (payload: Payload, key: string, value: unknown): Payload =>
+    typeof payload[key] === "string" ? { ...payload, [key]: value } : payload;
+  const ids = swap(swap(run, "id", djangoListRow.id), "runner", djangoListRow.pod);
+  const liveState = run.live_state;
+  if (liveState === null || typeof liveState !== "object") return ids;
+  return { ...ids, live_state: swap(liveState as Payload, "observed_run_id", djangoListRow.id) };
+}
+const rustIssueRun = withCapturedIds(replayedIssueRun);
 
 /** A Django issue-detail run, keyed by the serializer's returned dicts. */
 function djangoIssueRunFrom(serializerSource: string): Payload {
@@ -176,6 +182,31 @@ function djangoIssueRunFrom(serializerSource: string): Payload {
 
 const djangoIssueKeys = pythonReturnedKeys(djangoIssueSerializer, "_serialize_agent_run");
 const djangoIssueRun = djangoIssueRunFrom(djangoIssueSerializer);
+
+/**
+ * The issue run with live state disabled: get_agent_status serializes the
+ * latest run that way whenever an active run exists. Both serializers
+ * render live_state as null on that path; the checks pin the code that does.
+ */
+function withoutLiveState(run: Payload, backend: "django" | "rust"): Payload {
+  if (backend === "django") {
+    expect(djangoIssueSerializer).toMatch(/include_live_state=active_run is None/);
+    expect(djangoIssueSerializer).toMatch(/live_state = None\n\s+if include_live_state and /);
+    expect(djangoIssueSerializer).toMatch(
+      /def _serialize_agent_live_state\(self, state\):\n\s+if state is None:\n\s+return None/
+    );
+  } else {
+    expect(rustIssueSerializer).toMatch(/let mut live_state = None;\n\s+if include_live_state && /);
+  }
+  return { ...run, live_state: null };
+}
+
+const issueRuns: Payload[] = [
+  djangoIssueRun,
+  rustIssueRun,
+  withoutLiveState(djangoIssueRun, "django"),
+  withoutLiveState(rustIssueRun, "rust"),
+];
 
 describe("run payloads as the serializers produce them", () => {
   it("drops a field from the Django runs-list row when AgentRunSerializer drops it", () => {
@@ -219,6 +250,24 @@ describe("run payloads as the serializers produce them", () => {
     expect(AgentRunSummary.safeParse(run).success).toBe(false);
   });
 
+  it("swaps in captured ids only where the replay has a UUID string", () => {
+    const liveState = rustIssueRun.live_state as Payload;
+    const { observed_run_id: _dropped, ...withoutObserved } = replayedIssueRun.live_state as Payload;
+    const run = withCapturedIds({ ...replayedIssueRun, runner: null, live_state: withoutObserved });
+    expect(run.id).toBe(djangoListRow.id);
+    expect(run.runner).toBeNull();
+    expect(run.live_state).not.toHaveProperty("observed_run_id");
+    expect(AgentRunSummary.safeParse(run).success).toBe(false);
+    expect(withCapturedIds({ ...replayedIssueRun, live_state: null }).live_state).toBeNull();
+    expect(liveState.observed_run_id).toBe(djangoListRow.id);
+  });
+
+  it("covers an embedded run without live state", () => {
+    // A client that made live_state non-nullable must fail this guard.
+    const strict = z.extend(AgentRunSummary, { live_state: AgentLiveState });
+    expect(issueRuns.some((run) => !strict.safeParse(run).success)).toBe(true);
+  });
+
   it("reads every serializer source", () => {
     // The capture is current: it has exactly the serializer's fields.
     // Field order is not part of the wire, so compare sorted keys.
@@ -235,7 +284,7 @@ describe("run payloads as the serializers produce them", () => {
   });
 
   it("parses the issue detail's embedded run from both backends", () => {
-    for (const run of [djangoIssueRun, rustIssueRun]) {
+    for (const run of issueRuns) {
       const parsed = AgentRunSummary.safeParse(run);
       expect(parsed.error?.issues).toBeUndefined();
     }
@@ -250,8 +299,7 @@ describe("run payloads as the serializers produce them", () => {
 
   it("requires no key either backend does not send", () => {
     const missing = (schema: Schema, payload: Payload) => requiredKeys(schema).filter((key) => !(key in payload));
-    expect(missing(AgentRunSummary, djangoIssueRun)).toEqual([]);
-    expect(missing(AgentRunSummary, rustIssueRun)).toEqual([]);
+    for (const run of issueRuns) expect(missing(AgentRunSummary, run)).toEqual([]);
     for (const row of [...djangoListRows, rustListRow]) expect(missing(AgentRun, row)).toEqual([]);
   });
 
@@ -260,8 +308,7 @@ describe("run payloads as the serializers produce them", () => {
     // reads the diagnostic. A new key in this list must be modelled or
     // listed here on purpose.
     const ignored = ["failure_reason"];
-    expect(unmodelledKeys(AgentRunSummary, djangoIssueRun)).toEqual(ignored);
-    expect(unmodelledKeys(AgentRunSummary, rustIssueRun)).toEqual(ignored);
+    for (const run of issueRuns) expect(unmodelledKeys(AgentRunSummary, run)).toEqual(ignored);
     for (const row of [...djangoListRows, rustListRow]) expect(unmodelledKeys(AgentRun, row)).toEqual(ignored);
   });
 
