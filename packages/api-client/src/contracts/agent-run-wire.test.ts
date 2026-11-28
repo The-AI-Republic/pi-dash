@@ -30,6 +30,11 @@
 //   first and the Rust replay for keys only the issue run has; its
 //   `live_state` keys come from `_serialize_agent_live_state`, valued
 //   from the Rust replay.
+// - Queued pinned runs: `dispatch_wait` keyed by the dict Django's
+//   `build_dispatch_wait` returns (runner/services/issue_assignment.py)
+//   and by the `json!` objects Rust's `build_dispatch_wait` returns
+//   (domain/issue_assignment.rs), valued as a dedicated pin waiting on a
+//   busy runner. The captures only hold `dispatch_wait: null`.
 // The guard checks keys and value types as captured. Value-level drift
 // between the backends, and a Django type change in a key the capture
 // does not refresh, are out of its reach (contract tests cover values).
@@ -40,7 +45,9 @@ import type { z } from "zod/mini";
 import webNewWorkflow from "../../../../.github/workflows/web-new.yml?raw";
 import djangoIssueSerializer from "../../../../apps/api/pi_dash/app/serializers/issue.py?raw";
 import djangoRunSerializer from "../../../../apps/api/pi_dash/runner/serializers.py?raw";
+import djangoAssignment from "../../../../apps/api/pi_dash/runner/services/issue_assignment.py?raw";
 import runsCapture from "../../../../rust-api/fixtures/runner_runs/fx-run-08-handlers-web.golden.json";
+import rustAssignment from "../../../../rust-api/crates/services/src/domain/issue_assignment.rs?raw";
 import rustIssueSerializer from "../../../../rust-api/crates/services/src/app_issues/serializers_detail.rs?raw";
 import rustPodShape from "../../../../rust-api/crates/services/src/runner_enroll/serializers/shapes.rs?raw";
 import rustRunShape from "../../../../rust-api/crates/services/src/runner_runs/shape.rs?raw";
@@ -126,6 +133,23 @@ function assemble(keys: readonly string[], ...sources: Payload[]): Payload {
   );
 }
 
+/** The keys of every `json!({...})` object a Rust fn returns; all must agree. */
+function rustReturnedJsonKeys(source: string, fnName: string): string[] {
+  const start = source.indexOf(`pub async fn ${fnName}(`);
+  if (start < 0) throw new Error(`${fnName} not found`);
+  const end = source.indexOf("\n}\n", start);
+  const bodies = [...source.slice(start, end).matchAll(/json!\(\{\n(.*?)\n\s*\}\)\)/gs)];
+  if (bodies.length === 0) throw new Error(`${fnName} returns no json! object`);
+  const keyLists = bodies.map((body) => keysOrThrow(fnName, body[1] ?? "", /^\s+"(\w+)":/gm));
+  for (const keys of keyLists) expect(keys).toEqual(keyLists[0]);
+  return keyLists[0] as string[];
+}
+
+/** `payload` with `values` written over only the keys it already has. */
+function overwritePresent(payload: Payload, values: Payload): Payload {
+  return Object.fromEntries(Object.entries(payload).map(([key, value]) => [key, key in values ? values[key] : value]));
+}
+
 /** Keys the schema rejects when absent. */
 function requiredKeys(schema: Schema): string[] {
   return Object.entries(schema.shape)
@@ -155,15 +179,22 @@ function rustRunRow(podShapeSource: string): Payload {
 const rustListRow = rustRunRow(rustPodShape);
 
 const rustIssueKeys = rustConstKeys(rustIssueSerializer, "AGENT_RUN_FIELDS");
-// The Rust test uses synthetic ids (5555…) that are not RFC 4122 UUIDs;
-// swap in the captured Django ids so only the shape is under test.
-const replayedIssueRun = rustReplayedJson(rustIssueSerializer, "run_replays_bytes_with_diagnostic_and_live_state");
-const rustIssueRun: Payload = {
-  ...replayedIssueRun,
-  id: djangoListRow.id,
-  runner: djangoListRow.pod,
-  live_state: { ...(replayedIssueRun.live_state as Payload), observed_run_id: djangoListRow.id },
-};
+
+/** The Rust issue run as its serializer test replays it. */
+function rustIssueRunFrom(serializerSource: string): Payload {
+  // The Rust test uses synthetic ids (5555…) that are not RFC 4122 UUIDs;
+  // swap in the captured Django ids so only the shape is under test. Only
+  // keys the replay has are swapped: a key it drops stays missing.
+  const replayed = rustReplayedJson(serializerSource, "run_replays_bytes_with_diagnostic_and_live_state");
+  const run = overwritePresent(replayed, { id: djangoListRow.id, runner: djangoListRow.pod });
+  if (!("live_state" in replayed)) return run;
+  return {
+    ...run,
+    live_state: overwritePresent(replayed.live_state as Payload, { observed_run_id: djangoListRow.id }),
+  };
+}
+
+const rustIssueRun = rustIssueRunFrom(rustIssueSerializer);
 
 /** A Django issue-detail run, keyed by the serializer's returned dicts. */
 function djangoIssueRunFrom(serializerSource: string): Payload {
@@ -176,6 +207,53 @@ function djangoIssueRunFrom(serializerSource: string): Payload {
 
 const djangoIssueKeys = pythonReturnedKeys(djangoIssueSerializer, "_serialize_agent_run");
 const djangoIssueRun = djangoIssueRunFrom(djangoIssueSerializer);
+
+// A dedicated pin queued behind a busy runner: every dispatch_wait key
+// populated, as both builders emit it in that state.
+const pinnedRunner = djangoListRow.pod;
+const queuedAt = djangoListRow.created_at;
+const busyRunnerWait: Payload = {
+  reason: "runner_busy",
+  pin_kind: "dedicated",
+  runner: pinnedRunner,
+  runner_name: "gpu-box",
+  queued_at: queuedAt,
+  runner_last_seen_at: queuedAt,
+  runs_ahead: 1,
+  pause_reason: null,
+  expires_at: queuedAt,
+  releasable: false,
+};
+const queuedPin: Payload = {
+  status: "queued",
+  pinned_runner: pinnedRunner,
+  pinned_runner_name: "gpu-box",
+  pin_kind: "dedicated",
+};
+
+/** The queued pinned runs-list row and issue run Django serves. */
+function djangoQueuedPinnedRuns(assignmentSource: string): { listRow: Payload; issueRun: Payload } {
+  const dispatchWait = assemble(pythonReturnedKeys(assignmentSource, "build_dispatch_wait"), busyRunnerWait);
+  expect(djangoRunFields).toContain("dispatch_wait");
+  expect(djangoIssueKeys).toContain("dispatch_wait");
+  return {
+    listRow: { ...djangoListRow, ...queuedPin, dispatch_wait: dispatchWait },
+    issueRun: { ...djangoIssueRun, status: "queued", dispatch_wait: dispatchWait },
+  };
+}
+
+/** The queued pinned runs-list row Rust serves. */
+function rustQueuedPinnedRow(assignmentSource: string): Payload {
+  const dispatchWait = assemble(rustReturnedJsonKeys(assignmentSource, "build_dispatch_wait"), busyRunnerWait);
+  expect(rustListKeys).toContain("dispatch_wait");
+  return { ...rustListRow, ...queuedPin, dispatch_wait: dispatchWait };
+}
+
+const djangoQueued = djangoQueuedPinnedRuns(djangoAssignment);
+const rustQueuedRow = rustQueuedPinnedRow(rustAssignment);
+// Every issue run and runs-list row under test, null and populated waits.
+const issueRuns = [djangoIssueRun, rustIssueRun, djangoQueued.issueRun];
+const listRows = [...djangoListRows, rustListRow, djangoQueued.listRow, rustQueuedRow];
 
 describe("run payloads as the serializers produce them", () => {
   it("drops a field from the Django runs-list row when AgentRunSerializer drops it", () => {
@@ -219,6 +297,31 @@ describe("run payloads as the serializers produce them", () => {
     expect(AgentRunSummary.safeParse(run).success).toBe(false);
   });
 
+  it("drops a live-state key from the Rust issue run when its replay drops it", () => {
+    const withoutObserved = rustIssueSerializer.replace(/\\"observed_run_id\\":\\"[0-9a-f-]+\\",/, "");
+    expect(withoutObserved).not.toBe(rustIssueSerializer);
+    const run = rustIssueRunFrom(withoutObserved);
+    expect(run.live_state).not.toHaveProperty("observed_run_id");
+    expect(AgentRunSummary.safeParse(run).success).toBe(false);
+  });
+
+  it("drops a dispatch_wait key from Django's queued pinned run when build_dispatch_wait drops it", () => {
+    const withoutName = djangoAssignment.replace(/(def build_dispatch_wait\b[\s\S]*?)\n\s+"runner_name": [^\n]*/, "$1");
+    expect(withoutName).not.toBe(djangoAssignment);
+    const { listRow, issueRun } = djangoQueuedPinnedRuns(withoutName);
+    expect(listRow.dispatch_wait).not.toHaveProperty("runner_name");
+    expect(AgentRun.safeParse(listRow).success).toBe(false);
+    expect(AgentRunSummary.safeParse(issueRun).success).toBe(false);
+  });
+
+  it("drops a dispatch_wait key from Rust's queued pinned row when build_dispatch_wait drops it", () => {
+    const withoutName = rustAssignment.replaceAll(/\n\s+"runner_name": runner_name,/g, "");
+    expect(withoutName).not.toBe(rustAssignment);
+    const row = rustQueuedPinnedRow(withoutName);
+    expect(row.dispatch_wait).not.toHaveProperty("runner_name");
+    expect(AgentRun.safeParse(row).success).toBe(false);
+  });
+
   it("reads every serializer source", () => {
     // The capture is current: it has exactly the serializer's fields.
     // Field order is not part of the wire, so compare sorted keys.
@@ -235,14 +338,14 @@ describe("run payloads as the serializers produce them", () => {
   });
 
   it("parses the issue detail's embedded run from both backends", () => {
-    for (const run of [djangoIssueRun, rustIssueRun]) {
+    for (const run of issueRuns) {
       const parsed = AgentRunSummary.safeParse(run);
       expect(parsed.error?.issues).toBeUndefined();
     }
   });
 
   it("parses a runs-list item from both backends", () => {
-    for (const row of [...djangoListRows, rustListRow]) {
+    for (const row of listRows) {
       const parsed = AgentRun.safeParse(row);
       expect(parsed.error?.issues).toBeUndefined();
     }
@@ -250,9 +353,8 @@ describe("run payloads as the serializers produce them", () => {
 
   it("requires no key either backend does not send", () => {
     const missing = (schema: Schema, payload: Payload) => requiredKeys(schema).filter((key) => !(key in payload));
-    expect(missing(AgentRunSummary, djangoIssueRun)).toEqual([]);
-    expect(missing(AgentRunSummary, rustIssueRun)).toEqual([]);
-    for (const row of [...djangoListRows, rustListRow]) expect(missing(AgentRun, row)).toEqual([]);
+    for (const run of issueRuns) expect(missing(AgentRunSummary, run)).toEqual([]);
+    for (const row of listRows) expect(missing(AgentRun, row)).toEqual([]);
   });
 
   it("models every key the backends send except the known ones it ignores", () => {
@@ -260,9 +362,8 @@ describe("run payloads as the serializers produce them", () => {
     // reads the diagnostic. A new key in this list must be modelled or
     // listed here on purpose.
     const ignored = ["failure_reason"];
-    expect(unmodelledKeys(AgentRunSummary, djangoIssueRun)).toEqual(ignored);
-    expect(unmodelledKeys(AgentRunSummary, rustIssueRun)).toEqual(ignored);
-    for (const row of [...djangoListRows, rustListRow]) expect(unmodelledKeys(AgentRun, row)).toEqual(ignored);
+    for (const run of issueRuns) expect(unmodelledKeys(AgentRunSummary, run)).toEqual(ignored);
+    for (const row of listRows) expect(unmodelledKeys(AgentRun, row)).toEqual(ignored);
   });
 
   // The files this guard imports from outside the package, repo-relative.
@@ -273,7 +374,7 @@ describe("run payloads as the serializers produce them", () => {
   it("makes Turbo re-run the test when a source it reads changes", () => {
     // These files live outside this package, so Turbo's default inputs
     // would replay a cached pass after a backend-only edit.
-    expect(outside).toHaveLength(7);
+    expect(outside).toHaveLength(9);
     expect(apiClientTurbo.tasks.test.inputs).toEqual(
       expect.arrayContaining(["$TURBO_DEFAULT$", ...outside.map((path) => `$TURBO_ROOT$/${path}`)])
     );
