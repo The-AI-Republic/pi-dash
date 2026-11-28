@@ -1729,18 +1729,23 @@ async fn drain_in_flight_runs(
             .iter()
             .filter_map(|(rid, (out, state, _))| {
                 let run_id = (*state.rx_in_flight.borrow())?;
-                let msg = state
+                let held = state
                     .take_terminal_for_drain()
                     .into_iter()
-                    .find(|m| terminal_run_id(m) == Some(run_id))
-                    .unwrap_or_else(|| ClientMsg::RunFailed {
-                        run_id,
-                        reason: FailureReason::DaemonRestart,
-                        detail: Some(detail.clone()),
-                        ended_at: now,
-                        tokens: None,
-                        model: None,
-                    });
+                    .find(|m| terminal_run_id(m) == Some(run_id));
+                // Finished, its report undelivered: the outbox record holds
+                // the real result and the next start replays it.
+                if held.is_none() && coord.is_some() && state.report_pending() == Some(run_id) {
+                    return None;
+                }
+                let msg = held.unwrap_or_else(|| ClientMsg::RunFailed {
+                    run_id,
+                    reason: FailureReason::DaemonRestart,
+                    detail: Some(detail.clone()),
+                    ended_at: now,
+                    tokens: None,
+                    model: None,
+                });
                 Some((*rid, run_id, msg, out.clone()))
             })
             .collect()
@@ -7339,7 +7344,6 @@ mod tests {
 
     /// An `AssignWorker` for a Codex run in `wd` whose agent binary is
     /// `binary`, reporting on `tx`. No cloud context, no coordinator.
-    #[cfg(unix)]
     fn codex_worker(
         tmp: &std::path::Path,
         wd: std::path::PathBuf,
@@ -8728,6 +8732,98 @@ mod tests {
             "the delivered run is still reported in flight"
         );
         assert!(coord.terminal_pending().is_empty());
+    }
+
+    /// A finished run whose terminal POST failed stays reported in flight
+    /// with its exact result in the outbox. A shutdown before the retry
+    /// must leave that record for the next start, not report the run as a
+    /// `DaemonRestart` failure (which would win finalization and delete the
+    /// real result).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn drain_leaves_a_pending_report_to_its_outbox_record() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, mut out_rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+        let inst = RunnerInstance::new(
+            runner_config("pending", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let (tx, rx) = mpsc::channel(8);
+        let mut worker = codex_worker(tmp.path(), tmp.path().join("wd"), &tmp.path().join("x"), tx);
+        worker.state = inst.state.clone();
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord =
+            Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 1).unwrap());
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: inst.runner_id,
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        worker.coordinator = Some(coord.clone());
+        inst.state
+            .set_current_run(Some(CurrentRunSummary {
+                run_id,
+                thread_id: None,
+                status: "running".to_string(),
+                started_at: Utc::now(),
+                events: 0,
+            }))
+            .await;
+        worker.hold_terminal();
+        worker
+            .send(ClientMsg::RunCompleted {
+                run_id,
+                done_payload: serde_json::json!({"ok": true}),
+                ended_at: Utc::now(),
+                tokens: None,
+                model: None,
+            })
+            .await;
+        worker.clear_current_run().await;
+        drop(rx);
+        worker.release_terminal().await;
+        release_finished_slot(&coord, &inst.state, run_id);
+        assert_eq!(inst.state.report_pending(), Some(run_id));
+
+        let sent = drain_in_flight_runs(
+            hello_map(&inst),
+            &paths,
+            Some(coord.clone()),
+            DaemonShutdownTrigger::SigTerm,
+            None,
+        )
+        .await;
+        assert_eq!(sent, 0, "the drain reported the pending run itself");
+        assert!(
+            out_rx.try_recv().is_err(),
+            "the drain sent a fallback report"
+        );
+        let kept = coord
+            .terminal_pending()
+            .into_iter()
+            .find(|e| e.run_id == run_id)
+            .and_then(|e| e.pending_terminal_payload)
+            .expect("the drain removed the run's outbox record");
+        let msg: ClientMsg = serde_json::from_slice(&kept).unwrap();
+        assert!(
+            matches!(msg, ClientMsg::RunCompleted { .. }),
+            "the outbox record was replaced: {msg:?}"
+        );
     }
 
     /// The in-process outbox retry delivers a released run's kept record,
