@@ -39,6 +39,13 @@ from ..session import Request, Session
 from ._csrf import csrf as _csrf
 from ._csrf import prime as _prime
 
+# DIFF-25: the offline close/decide answers differ in kind, so each side's
+# media type is pinned (skip_body skips the content-type compare): Django's
+# DEBUG 500 page, Rust's JSON write.
+_DIFF25_CONTENT_TYPE = [
+    ("content-type", "NEWPIDASH-259", "text/html; charset=utf-8", "application/json"),
+]
+
 WEB = "/api/runners"
 DAEMON = "/api/v1/runner"
 _MISSING = "00000000-0000-0000-0000-000000000000"
@@ -404,12 +411,13 @@ SESSIONS = (
             Request(
                 "POST", f"{WEB}/chat/sessions/{{s3}}/close/",
                 route=f"{WEB}/chat/sessions/{{session_id}}/close/",
-                json={}, auth="admin", expect_status=500,
+                json={}, auth="admin",
                 # DIFF-25 (NEWPIDASH-259): with the runner offline, Django
                 # 500s on the after-commit chat_close send; Rust swallows
                 # the offline send and returns the closed session. Both
                 # persist the close (the DB half still compares).
                 known_status=("NEWPIDASH-259", 500, 200),
+                known_headers=_DIFF25_CONTENT_TYPE,
                 skip_body=True,
                 body_contains=[("<title>RunnerOfflineError", '"status":"closed"')],
                 **_csrf("w0"),
@@ -425,10 +433,11 @@ SESSIONS = (
                 "POST", f"{WEB}/chat/approvals/{{capid}}/decide/",
                 route=f"{WEB}/chat/approvals/{{approval_id}}/decide/",
                 json={"decision": "accept"},
-                auth="admin", expect_status=500,
+                auth="admin",
                 # DIFF-25 (NEWPIDASH-259): the offline chat_decide send.
                 # Rust returns the persisted, accepted approval.
                 known_status=("NEWPIDASH-259", 500, 200),
+                known_headers=_DIFF25_CONTENT_TYPE,
                 skip_body=True,
                 body_contains=[("<title>RunnerOfflineError", '"status":"accepted"')],
                 **_csrf("w0"),

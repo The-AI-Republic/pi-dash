@@ -350,6 +350,9 @@ def test_corpus_manifests_valid():
                     and entry[1] != entry[2]
                     and req.expect_status in (None, entry[1])
                 ), f"{label}: bad known status {entry!r}"
+                # The bodies of a status split differ in kind: the pin is
+                # only coherent with skip_body (+ presence pins).
+                assert req.skip_body, f"{label}: known_status needs skip_body"
             for entry in req.body_contains or []:
                 assert (
                     isinstance(entry, (list, tuple))

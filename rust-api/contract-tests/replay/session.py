@@ -82,8 +82,10 @@ class Request:
     # the Rust port answers differently on purpose (e.g. DIFF-25: Rust
     # swallows the offline fan-out after the write commits and returns
     # 200 where Django 500s). The bodies then differ in kind, so a
-    # status pin is paired with skip_body + body_contains; DB, jobs and
-    # sinks still compare fully.
+    # status pin requires skip_body + body_contains (test_meta enforces
+    # it) and a known_headers content-type pin; DB, jobs and sinks still
+    # compare fully. Leave expect_status unset so a Django change reports
+    # against the pin's ticket.
     known_status: tuple | None = None
     # Known job content divergences for THIS request only:
     # [(task, fix_issue, dj_match, rs_match)]. Both sides must emit the
