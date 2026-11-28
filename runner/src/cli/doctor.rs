@@ -155,6 +155,7 @@ pub async fn execute_until(
             "agy",
             "muse",
             false,
+            None,
         )
         .await;
     } else {
@@ -173,6 +174,7 @@ pub async fn execute_until(
                 &r.antigravity.binary,
                 &r.muse_code.binary,
                 crate::agent::auth::is_managed_codex(&r.codex),
+                Some(r.workspace.working_dir.as_path()),
             );
             let finished = match deadline {
                 Some(d) => tokio::time::timeout_at(d, run).await.is_ok(),
@@ -317,6 +319,7 @@ async fn run_agent_checks(
     antigravity_binary: &str,
     muse_binary: &str,
     codex_managed: bool,
+    working_dir: Option<&Path>,
 ) {
     let tag = |base: &str| match prefix {
         Some(p) => format!("{base}@{p}"),
@@ -324,7 +327,7 @@ async fn run_agent_checks(
     };
     match agent_kind {
         crate::config::schema::AgentKind::Codex => {
-            match check_version(codex_binary).await {
+            match check_version_in(codex_binary, probe_cwd(codex_binary, working_dir)).await {
                 Ok(detail) => checks.push(Check {
                     name: tag("codex"),
                     ok: true,
@@ -368,7 +371,7 @@ async fn run_agent_checks(
             }
         }
         crate::config::schema::AgentKind::ClaudeCode => {
-            match check_version(claude_binary).await {
+            match check_version_in(claude_binary, probe_cwd(claude_binary, working_dir)).await {
                 Ok(detail) => checks.push(Check {
                     name: tag("claude"),
                     ok: true,
@@ -384,7 +387,9 @@ async fn run_agent_checks(
             }
             let binary_runs = checks.last().is_some_and(|c| c.ok);
             let auth = if binary_runs {
-                match gather_claude_auth_probe(claude_binary).await {
+                match gather_claude_auth_probe(claude_binary, probe_cwd(claude_binary, working_dir))
+                    .await
+                {
                     Some(probe) => classify_claude_auth(&probe),
                     None => AuthStatus::Unknown(format!(
                         "reading Claude's config files took over {}s",
@@ -396,13 +401,17 @@ async fn run_agent_checks(
                 AuthStatus::Unknown("skipped: the claude CLI is not runnable".to_string())
             };
             checks.push(auth.into_check(tag("claude-auth")));
-            checks.push(claude_pickup_check(
-                tag("claude-pickup"),
-                crate::agent::auth::has_claude_credentials(),
-            ));
+            checks.push(
+                claude_pickup_check_within(
+                    tag("claude-pickup"),
+                    CLAUDE_PICKUP_LOOKUP_TIMEOUT,
+                    crate::agent::auth::has_claude_credentials,
+                )
+                .await,
+            );
         }
         crate::config::schema::AgentKind::CursorAgent => {
-            match check_version(cursor_binary).await {
+            match check_version_in(cursor_binary, probe_cwd(cursor_binary, working_dir)).await {
                 Ok(detail) => checks.push(Check {
                     name: tag("cursor-agent"),
                     ok: true,
@@ -432,7 +441,7 @@ async fn run_agent_checks(
             });
         }
         crate::config::schema::AgentKind::OpenClaw => {
-            match check_version(openclaw_binary).await {
+            match check_version_in(openclaw_binary, probe_cwd(openclaw_binary, working_dir)).await {
                 Ok(detail) => checks.push(Check {
                     name: tag("acpx"),
                     ok: true,
@@ -472,7 +481,7 @@ async fn run_agent_checks(
             });
         }
         crate::config::schema::AgentKind::Grok => {
-            match check_version(grok_binary).await {
+            match check_version_in(grok_binary, probe_cwd(grok_binary, working_dir)).await {
                 Ok(detail) => checks.push(Check {
                     name: tag("grok"),
                     ok: true,
@@ -502,7 +511,12 @@ async fn run_agent_checks(
             });
         }
         crate::config::schema::AgentKind::Antigravity => {
-            match check_version(antigravity_binary).await {
+            match check_version_in(
+                antigravity_binary,
+                probe_cwd(antigravity_binary, working_dir),
+            )
+            .await
+            {
                 Ok(detail) => checks.push(Check {
                     name: tag("antigravity"),
                     ok: true,
@@ -529,7 +543,7 @@ async fn run_agent_checks(
             });
         }
         crate::config::schema::AgentKind::MuseCode => {
-            match check_version(muse_binary).await {
+            match check_version_in(muse_binary, probe_cwd(muse_binary, working_dir)).await {
                 Ok(detail) => checks.push(Check {
                     name: tag("muse"),
                     ok: true,
@@ -582,15 +596,25 @@ const VERSION_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_sec
 ///
 /// Runs through the same platform spawn helper the daemon uses so this check
 /// reflects what the daemon will actually see at spawn time.
+#[cfg(test)]
 async fn check_version(binary: &str) -> Result<String> {
-    check_version_within(binary, VERSION_PROBE_TIMEOUT).await
+    check_version_in(binary, None).await
+}
+
+/// [`check_version`] run from `cwd` (see [`probe_cwd`]).
+async fn check_version_in(binary: &str, cwd: Option<&Path>) -> Result<String> {
+    check_version_within(binary, cwd, VERSION_PROBE_TIMEOUT).await
 }
 
 /// [`check_version`] with an explicit bound. The child is killed when it
 /// overruns `limit` or when the caller drops this future (the daemon's
 /// doctor budget does), so a hung binary never outlives the probe.
-async fn check_version_within(binary: &str, limit: std::time::Duration) -> Result<String> {
-    let cmd = login_shell_command(binary, &["--version"], None);
+async fn check_version_within(
+    binary: &str,
+    cwd: Option<&Path>,
+    limit: std::time::Duration,
+) -> Result<String> {
+    let cmd = login_shell_command(binary, &["--version"], cwd);
     let out = contained_output(cmd, limit).await.ok_or_else(|| {
         anyhow::anyhow!(
             "{binary} --version did not finish within {}s",
@@ -1239,8 +1263,12 @@ fn read_credentials_file(path: &Path) -> CredentialsFile {
 /// Run a short, non-model `claude` subcommand through the daemon's spawn
 /// helper with a timeout and no stdin. Returns `(stdout, stderr)`, or `None`
 /// if it could not be spawned or did not finish in time.
-async fn run_claude_quietly(binary: &str, args: &[&str]) -> Option<(String, String)> {
-    run_claude_quietly_within(binary, args, CLAUDE_PROBE_TIMEOUT).await
+async fn run_claude_quietly(
+    binary: &str,
+    args: &[&str],
+    cwd: Option<&Path>,
+) -> Option<(String, String)> {
+    run_claude_quietly_within(binary, args, cwd, CLAUDE_PROBE_TIMEOUT).await
 }
 
 /// How long one short `claude` probe may run.
@@ -1249,9 +1277,10 @@ const CLAUDE_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs
 async fn run_claude_quietly_within(
     binary: &str,
     args: &[&str],
+    cwd: Option<&Path>,
     limit: std::time::Duration,
 ) -> Option<(String, String)> {
-    let cmd = login_shell_command(binary, args, None);
+    let cmd = login_shell_command(binary, args, cwd);
     let out = contained_output(cmd, limit).await?.ok()?;
     Some((
         String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -1259,13 +1288,14 @@ async fn run_claude_quietly_within(
     ))
 }
 
-async fn claude_auth_status(binary: &str) -> Option<ClaudeStatus> {
-    let (help_out, help_err) = run_claude_quietly(binary, &["auth", "status", "--help"]).await?;
+async fn claude_auth_status(binary: &str, cwd: Option<&Path>) -> Option<ClaudeStatus> {
+    let (help_out, help_err) =
+        run_claude_quietly(binary, &["auth", "status", "--help"], cwd).await?;
     if !supports_auth_status(&format!("{help_out}\n{help_err}")) {
         return None;
     }
     // `auth status` exits 1 when logged out, so read the JSON, not the code.
-    let (out, _) = run_claude_quietly(binary, &["auth", "status"]).await?;
+    let (out, _) = run_claude_quietly(binary, &["auth", "status"], cwd).await?;
     parse_claude_status(&out)
 }
 
@@ -1380,7 +1410,7 @@ async fn agent_env_snapshot() -> AgentEnvSnapshot {
         return process_env_snapshot();
     }
     let script = agent_env_script();
-    let out = run_claude_quietly("sh", &["-c", &script]).await;
+    let out = run_claude_quietly("sh", &["-c", &script], None).await;
     snapshot_or_fallback(out.as_ref().map(|(o, _)| o.as_str()))
 }
 
@@ -1460,8 +1490,8 @@ async fn blocking_within<T: Send + 'static>(
 }
 
 /// `None` when Claude's config files could not be read in time.
-async fn gather_claude_auth_probe(binary: &str) -> Option<ClaudeAuthProbe> {
-    let status = claude_auth_status(binary).await;
+async fn gather_claude_auth_probe(binary: &str, cwd: Option<&Path>) -> Option<ClaudeAuthProbe> {
+    let status = claude_auth_status(binary, cwd).await;
     let env = agent_env_snapshot().await;
     blocking_within(CLAUDE_FILE_SCAN_TIMEOUT, move || {
         build_claude_probe(
@@ -1559,6 +1589,46 @@ fn claude_pickup_check(name: String, present: bool) -> Check {
             )
         },
         blocker: false,
+    }
+}
+
+/// Working directory for a probe of `binary`. Runs start the agent in the
+/// runner's working directory, so a workspace-relative binary
+/// (`./tools/claude`) is probed from there. A bare name is a `PATH` lookup
+/// and an absolute path is the same anywhere: those keep doctor's own
+/// directory, so a missing workspace cannot fail an otherwise good probe.
+fn probe_cwd<'a>(binary: &str, working_dir: Option<&'a Path>) -> Option<&'a Path> {
+    let path = Path::new(binary);
+    if path.is_relative() && path.components().count() > 1 {
+        working_dir
+    } else {
+        None
+    }
+}
+
+/// How long the pickup gate's credential lookup may block.
+const CLAUDE_PICKUP_LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// [`claude_pickup_check`] with `lookup` run off the async workers and
+/// bounded by `limit`: a lookup stuck on a stalled home mount is reported as
+/// unverified instead of holding up the report.
+async fn claude_pickup_check_within(
+    name: String,
+    limit: std::time::Duration,
+    lookup: impl FnOnce() -> bool + Send + 'static,
+) -> Check {
+    match blocking_within(limit, lookup).await {
+        Some(present) => claude_pickup_check(name, present),
+        None => Check {
+            name,
+            ok: false,
+            detail: format!(
+                "could not verify the daemon's pre-pickup credential check: looking for \
+                 Claude's login files took over {}s",
+                limit.as_secs()
+            ),
+            blocker: false,
+        },
     }
 }
 
@@ -1891,6 +1961,7 @@ mod tests {
             "agy-missing",
             "muse-missing",
             false,
+            None,
         )
         .await;
         run_agent_checks(
@@ -1905,6 +1976,7 @@ mod tests {
             "agy-missing",
             "muse-missing",
             false,
+            None,
         )
         .await;
         run_agent_checks(
@@ -1919,6 +1991,7 @@ mod tests {
             "agy-missing",
             "muse-missing",
             false,
+            None,
         )
         .await;
         run_agent_checks(
@@ -1933,6 +2006,7 @@ mod tests {
             "agy-missing",
             "muse-missing",
             false,
+            None,
         )
         .await;
         run_agent_checks(
@@ -1947,6 +2021,7 @@ mod tests {
             "agy-missing",
             "muse-missing",
             false,
+            None,
         )
         .await;
         let mut muse_checks: Vec<Check> = Vec::new();
@@ -1962,6 +2037,7 @@ mod tests {
             "agy-missing",
             "muse-missing",
             false,
+            None,
         )
         .await;
         assert!(codex_checks.iter().any(|c| c.name == "codex"));
@@ -1990,6 +2066,7 @@ mod tests {
             "agy-missing",
             "muse-missing",
             false,
+            None,
         )
         .await;
         assert!(antigravity_checks.iter().any(|c| c.name == "antigravity"));
@@ -2022,6 +2099,7 @@ mod tests {
             "agy-missing",
             "muse-missing",
             true,
+            None,
         )
         .await;
         let codex_auth = checks
@@ -2713,6 +2791,7 @@ mod tests {
             "agy-missing",
             "muse-missing",
             false,
+            None,
         )
         .await;
         let auth = checks.iter().find(|c| c.name == "claude-auth").unwrap();
@@ -2744,7 +2823,10 @@ mod tests {
     async fn claude_auth_status_calls_only_safe_subcommands() {
         let old = tempfile::tempdir().unwrap();
         let (bin, log) = fake_claude(old.path(), "Usage: claude [options] [prompt]", "");
-        assert_eq!(claude_auth_status(&bin.display().to_string()).await, None);
+        assert_eq!(
+            claude_auth_status(&bin.display().to_string(), None).await,
+            None
+        );
         let argv = std::fs::read_to_string(&log).unwrap();
         assert_eq!(argv.trim(), "auth status --help", "{argv}");
 
@@ -2755,7 +2837,7 @@ mod tests {
             r#"{"loggedIn": false, "authMethod": "none"}"#,
         );
         assert_eq!(
-            claude_auth_status(&bin.display().to_string()).await,
+            claude_auth_status(&bin.display().to_string(), None).await,
             Some(ClaudeStatus {
                 logged_in: false,
                 auth_method: Some("none".into()),
@@ -2766,6 +2848,76 @@ mod tests {
             argv.lines().collect::<Vec<_>>(),
             vec!["auth status --help", "auth status"]
         );
+    }
+
+    /// Runs start the agent in the runner's working directory, so a
+    /// workspace-relative binary must be probed from there too, not from
+    /// wherever doctor (or the daemon) happens to run.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn workspace_relative_binary_is_probed_from_the_runner_dir() {
+        use std::os::unix::fs::PermissionsExt;
+        let ws = tempfile::tempdir().unwrap();
+        std::fs::create_dir(ws.path().join("tools")).unwrap();
+        let bin = ws.path().join("tools").join("claude");
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\ncase \"$1\" in --version) echo fakeclaude 9.9.9;; *) exit 1;; esac\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut checks: Vec<Check> = Vec::new();
+        run_agent_checks(
+            &mut checks,
+            None,
+            AgentKind::ClaudeCode,
+            "codex-missing",
+            "./tools/claude",
+            "cursor-missing",
+            "acpx-missing",
+            "grok-missing",
+            "agy-missing",
+            "muse-missing",
+            false,
+            Some(ws.path()),
+        )
+        .await;
+        let version = checks.iter().find(|c| c.name == "claude").unwrap();
+        assert!(version.ok, "{version:?}");
+        assert!(version.detail.contains("fakeclaude 9.9.9"), "{version:?}");
+    }
+
+    #[test]
+    fn probe_cwd_is_the_runner_dir_only_for_relative_paths() {
+        let ws = Path::new("/work/ws");
+        assert_eq!(probe_cwd("./tools/claude", Some(ws)), Some(ws));
+        assert_eq!(probe_cwd("tools/claude", Some(ws)), Some(ws));
+        assert_eq!(probe_cwd("claude", Some(ws)), None);
+        assert_eq!(probe_cwd("/usr/bin/claude", Some(ws)), None);
+        assert_eq!(probe_cwd("./tools/claude", None), None);
+    }
+
+    /// The pickup gate's credential lookup reads the daemon's home; on a
+    /// stalled mount it must not hold up the doctor report.
+    #[tokio::test]
+    async fn stalled_pickup_lookup_is_reported_unverified() {
+        let started = std::time::Instant::now();
+        let check = claude_pickup_check_within(
+            "claude-pickup".into(),
+            std::time::Duration::from_millis(200),
+            || {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                true
+            },
+        )
+        .await;
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(3),
+            "lookup was not bounded: {:?}",
+            started.elapsed()
+        );
+        assert!(!check.ok && !check.blocker, "{check:?}");
+        assert!(check.detail.contains("could not verify"), "{check:?}");
     }
 
     #[test]
@@ -2796,6 +2948,7 @@ mod tests {
             "agy-missing",
             "muse-missing",
             false,
+            None,
         )
         .await;
         assert!(
@@ -3073,6 +3226,7 @@ mod tests {
         let started = std::time::Instant::now();
         let err = check_version_within(
             &bin.display().to_string(),
+            None,
             std::time::Duration::from_secs(2),
         )
         .await
@@ -3096,6 +3250,7 @@ mod tests {
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
         let got = check_version_within(
             &bin.display().to_string(),
+            None,
             std::time::Duration::from_secs(10),
         )
         .await
@@ -3444,6 +3599,7 @@ mod tests {
         let out = run_claude_quietly_within(
             &bin.display().to_string(),
             &["auth", "status"],
+            None,
             std::time::Duration::from_secs(2),
         )
         .await;
