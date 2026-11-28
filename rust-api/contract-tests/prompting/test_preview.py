@@ -7,6 +7,8 @@ Renders the composed prompt against a real issue (coding-task/review/
 test) or scheduler binding (scheduler) without creating a run.
 """
 
+from _harness.diffs import expect
+
 
 def _preview_url(tenant, kind):
     return (f"/api/workspaces/{tenant['workspace']['slug']}"
@@ -84,7 +86,13 @@ def test_preview_test_kind_shows_project_block(api, seed, tenant_a,
     assert r.status_code == 200, r.text
     prompt = r.json()["prompt"]
     assert "Reject stubs; run two independent review passes." in prompt
-    assert "Project-level instructions in the description apply to this test pass" in prompt
+    # DIFF-54: the Rust test-intro was rewritten with the lean agent
+    # workflow; each side pins its own wording of the same rule.
+    assert expect(
+        "DIFF-54",
+        django="Project-level instructions in the description apply to this test pass",
+        rust="Project-level instructions in the description apply to this test as well",
+    ) in prompt
 
 
 def test_preview_scheduler_renders(api, tenant_a, binding_a, write_a):
