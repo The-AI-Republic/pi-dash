@@ -613,18 +613,33 @@ async fn cmd_busy(client: &ApiClient, identifier: &str) -> Result<(), CliError> 
 /// A server that reports run ownership always sends the `active_run` key on
 /// a single-issue read (`null` when idle). When the key is missing the server
 /// predates it, and an active run would be invisible: fail rather than call
-/// the branch free.
+/// the branch free. Any value other than `null` or an object is malformed and
+/// fails the same way.
 pub async fn issue_busy(client: &ApiClient, identifier: &str) -> Result<Value, CliError> {
     let issue = resolve_issue(client, identifier).await?;
-    if issue.raw.get("active_run").is_none() {
-        return Err(CliError::new(
-            EXIT_SERVER,
-            format!(
-                "cannot verify who owns the branch of {identifier}: the server's issue read has no \
-                 active_run field (the server predates it), so an active run would not show. Do not \
-                 push on this result; comment on the issue instead"
-            ),
-        ));
+    match issue.raw.get("active_run") {
+        None => {
+            return Err(CliError::new(
+                EXIT_SERVER,
+                format!(
+                    "cannot verify who owns the branch of {identifier}: the server's issue read has \
+                     no active_run field (the server predates it), so an active run would not show. \
+                     Do not push on this result; comment on the issue instead"
+                ),
+            ));
+        }
+        // Only `null` (idle) or an object (a run holds the slot) is an answer.
+        Some(Value::Null | Value::Object(_)) => {}
+        Some(other) => {
+            return Err(CliError::new(
+                EXIT_SERVER,
+                format!(
+                    "cannot verify who owns the branch of {identifier}: the server sent a malformed \
+                     active_run ({other}) instead of null or a run. Do not push on this result; \
+                     comment on the issue instead"
+                ),
+            ));
+        }
     }
     Ok(busy_report(
         &issue.raw,

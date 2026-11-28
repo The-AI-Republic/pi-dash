@@ -62,8 +62,11 @@ state, state_group}`) plus `has_open_blockers` (true while any
   issue, falls back to the issue's `git_work_branch`. Read-only: it takes no lock, and
   exits 0 whenever the read succeeds — check `busy`. It fails (exit 5)
   when the server's issue read has no `active_run` key (a server that
-  predates it), because an active run would not show; treat that as
-  busy. **Convention:** an
+  predates it), because an active run would not show, and when
+  `active_run` is neither `null` nor an object; treat that as busy. The
+  server already falls back to the issue's `git_work_branch` when the
+  run has no pinned branch, so `branch: null` means no branch is known
+  yet. **Convention:** an
   agent working outside the issue's run (a coordinator, a reviewer, a
   person's script) that finds `busy: true` must not push to `branch`;
   it comments on the issue with the finding or fix instead, and the

@@ -3023,6 +3023,27 @@ async fn issue_busy_refuses_to_call_the_branch_free_without_an_active_run_key() 
 }
 
 #[tokio::test]
+async fn issue_busy_rejects_a_malformed_active_run() {
+    // Only an explicit `null` means idle. Any other non-object value is a
+    // malformed answer: the CLI must not turn it into "the branch is free".
+    for bad in ["true", "\"running\"", "[]", "0"] {
+        let body = busy_issue_body(None, "pi-dash/eng-7")
+            .replace(r#""active_run":null"#, &format!(r#""active_run":{bad}"#));
+        assert!(body.contains(&format!(r#""active_run":{bad}"#)), "{body}");
+        let fake = start_fake(Box::new(move |_req| CannedResponse::ok(body.clone()))).await;
+        let err = pidash::cli::issue::issue_busy(&client(&fake), "ENG-7")
+            .await
+            .expect_err("a malformed block cannot prove the branch is free");
+        assert_eq!(err.exit_code, EXIT_SERVER, "{bad}");
+        assert!(
+            err.message.contains("cannot verify"),
+            "{bad}: {}",
+            err.message
+        );
+    }
+}
+
+#[tokio::test]
 async fn issue_busy_treats_an_active_run_without_an_id_as_busy() {
     // Fail closed: a non-null block means some run holds the slot, even if
     // its id is missing or blank, so the branch is never called free.
