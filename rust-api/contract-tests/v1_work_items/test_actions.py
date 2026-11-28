@@ -5,6 +5,7 @@ machine-readable ``reason`` when no runner can take the run (the bare
 contract environment has none); that 409 shape is itself the contract.
 """
 
+import json
 import uuid
 
 import pytest
@@ -297,6 +298,44 @@ def test_write_response_keeps_runner_metadata_for_its_owner(api, world, seeder):
         else:
             assert block["runner_id"] is None
             assert block["runner_last_heartbeat_at"] is None
+        seeder.db.execute(
+            "UPDATE agent_run SET status = 'completed' WHERE id = %s", (run["id"],)
+        )
+
+
+def test_write_activity_before_image_carries_no_active_run(api, world, seeder):
+    """The ``current_instance`` before-image a Rust write enqueues for the
+    activity job stays free of the ``active_run`` block, as Django's
+    ``IssueSerializer`` image is: the job row is persisted, so it must not
+    keep a private runner's id or heartbeat (PDASHOSS01-407)."""
+    if not is_rust():
+        pytest.skip("Django writes the before-image through Celery (no rust_job_queue)")
+    pod = seeder.create_pod(world["workspace"]["id"], world["project"]["id"])
+    runner = _seed_runner(seeder, world, pod, world["owner"]["id"], "407ci")
+    run = seeder.create_agent_run(
+        world["workspace"]["id"], world["owner"]["id"], pod["id"], world["issue"]["id"]
+    )
+    seeder.db.execute(
+        "UPDATE agent_run SET runner_id = %s WHERE id = %s", (runner["id"], run["id"])
+    )
+    baseline = seeder.db.fetchone("SELECT COALESCE(MAX(id), 0) AS id FROM rust_job_queue")
+    try:
+        patched = api.patch(
+            issue_url(world, world["issue"]["id"]), json={"name": "renamed for the image"}
+        )
+        assert patched.status_code == 200, patched.text
+        rows = seeder.db.fetchall(
+            "SELECT kwargs FROM rust_job_queue WHERE id > %s"
+            " AND kwargs->>'issue_id' = %s AND kwargs->>'current_instance' IS NOT NULL"
+            " ORDER BY id",
+            (baseline["id"], world["issue"]["id"]),
+        )
+        images = [json.loads(row["kwargs"]["current_instance"]) for row in rows]
+        assert images, "the PATCH enqueued no issue_activity job"
+        for image in images:
+            assert image["name"] != "renamed for the image"
+            assert "active_run" not in image, image["active_run"]
+    finally:
         seeder.db.execute(
             "UPDATE agent_run SET status = 'completed' WHERE id = %s", (run["id"],)
         )

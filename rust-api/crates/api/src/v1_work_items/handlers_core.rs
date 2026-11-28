@@ -737,16 +737,15 @@ pub(super) async fn fetch_issue_for_write(
         })
 }
 
-/// Render a write response / `current_instance` image via the public
-/// read service.
-pub(super) async fn render_write_response(
+/// Render the `current_instance` before-image via the public read
+/// service (no `active_run` block: the image is persisted).
+pub(super) async fn render_current_instance(
     pool: &PgPool,
     decoded: &DecodedIssue,
     tz: &Tz,
     web_base: Option<&str>,
-    actor: Uuid,
 ) -> Result<Value, Denial> {
-    read::render_write_response(pool, decoded, tz, web_base, actor)
+    read::render_current_instance(pool, decoded, tz, web_base)
         .await
         .map_err(|error| match error {
             read::Error::NotFound | read::Error::Failed(_) => Denial::ServerError,
@@ -1117,7 +1116,7 @@ async fn by_identifier_inner(
             is_list: false,
             viewer: Some(pre.actor.id),
             run_viewer: Some(pre.actor.id),
-            active_run_null_when_idle: true,
+            active_run: read::ActiveRunRender::NullWhenIdle,
             web_base: web_base.as_deref(),
         },
     )
@@ -1289,7 +1288,7 @@ async fn issue_list_inner(
                 is_list: false,
                 viewer: None,
                 run_viewer: Some(pre.actor.id),
-                active_run_null_when_idle: true,
+                active_run: read::ActiveRunRender::NullWhenIdle,
                 web_base: web_base.as_deref(),
             },
         )
@@ -1349,7 +1348,7 @@ async fn issue_list_inner(
                     is_list: true,
                     viewer: None,
                     run_viewer: None,
-                    active_run_null_when_idle: false,
+                    active_run: read::ActiveRunRender::Omit,
                     web_base: web_base.as_deref(),
                 },
             )
@@ -1441,7 +1440,7 @@ async fn issue_detail_inner(
             is_list: false,
             viewer: Some(pre.actor.id),
             run_viewer: Some(pre.actor.id),
-            active_run_null_when_idle: true,
+            active_run: read::ActiveRunRender::NullWhenIdle,
             web_base: web_base.as_deref(),
         },
     )
@@ -1819,7 +1818,7 @@ pub(super) async fn patch_issue_inner(
         state.settings().urls.app_base_url.as_deref(),
     );
     let current_rendered =
-        render_write_response(&pre.pool, &current, &tz, web_base.as_deref(), pre.actor.id).await?;
+        render_current_instance(&pre.pool, &current, &tz, web_base.as_deref()).await?;
     let current_text =
         pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&current_rendered);
 
@@ -2009,7 +2008,7 @@ async fn delete_issue_inner(
         state.settings().urls.app_base_url.as_deref(),
     );
     let current_rendered =
-        render_write_response(&pre.pool, &current, &tz, web_base.as_deref(), pre.actor.id).await?;
+        render_current_instance(&pre.pool, &current, &tz, web_base.as_deref()).await?;
     let current_text =
         pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&current_rendered);
 

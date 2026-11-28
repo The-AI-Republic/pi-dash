@@ -350,11 +350,25 @@ pub struct RenderRequest<'a> {
     /// (detail, by-identifier, external-id) and the acting user on write
     /// responses; `None` (redacted) on lists.
     pub run_viewer: Option<Uuid>,
-    /// Render an idle issue as `"active_run": null` instead of omitting
-    /// the key: the three single-issue GETs, like Django. Write responses
-    /// keep omitting it (DIFF-44).
-    pub active_run_null_when_idle: bool,
+    /// Whether and how the `active_run` block renders (PDASHOSS01-407).
+    pub active_run: ActiveRunRender,
     pub web_base: Option<&'a str>,
+}
+
+/// How a single payload renders the `active_run` block (lists never carry
+/// it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActiveRunRender {
+    /// No block and no run query: the persisted `current_instance`
+    /// before-image, like Django's `IssueSerializer` image, so stored
+    /// activity never carries runtime run or runner data.
+    Omit,
+    /// The block when a run is active, the key omitted when idle: write
+    /// responses (DIFF-44).
+    OmitWhenIdle,
+    /// The block when a run is active, `null` when idle: the three
+    /// single-issue GETs, like Django.
+    NullWhenIdle,
 }
 
 /// One owned grouped-relation target: the `_item` fields plus the sort
@@ -1670,13 +1684,15 @@ pub async fn render_decoded(
 
     // Newest active run (NEWPIDASH-251): single payloads,
     // `?fields=`-gated. Fetched only when the gate passes.
-    let run_gate = !req.is_list && (requested.is_empty() || requested.contains(&"active_run"));
+    let run_gate = !req.is_list
+        && req.active_run != ActiveRunRender::Omit
+        && (requested.is_empty() || requested.contains(&"active_run"));
     let active_run = if run_gate {
         match fetch_active_run(pool, issue_id, &decoded.git_work_branch, req.run_viewer).await? {
             Some(run) => Some(Some(run)),
             // Idle renders `null` on the three single-issue GETs, like
             // Django; write responses keep omitting the key (DIFF-44).
-            None if req.active_run_null_when_idle => Some(None),
+            None if req.active_run == ActiveRunRender::NullWhenIdle => Some(None),
             None => None,
         }
     } else {
@@ -1931,7 +1947,39 @@ pub async fn render_write_response(
             is_list: false,
             viewer: None,
             run_viewer: Some(actor),
-            active_run_null_when_idle: false,
+            active_run: ActiveRunRender::OmitWhenIdle,
+            web_base,
+        },
+    )
+    .await
+}
+
+/// Render the `current_instance` before-image a write hands the activity
+/// job: the write-response representation without the `active_run`
+/// block. The job row is persisted and its image read back as activity
+/// history, so it must not keep a run's runner id or heartbeat; Django's
+/// image (`IssueSerializer`) has no such block either (PDASHOSS01-407).
+pub async fn render_current_instance(
+    pool: &PgPool,
+    decoded: &DecodedIssue,
+    tz: &Tz,
+    web_base: Option<&str>,
+) -> Result<Value, Error> {
+    let kept = filter_fields(shape::FIELDS_IN_ORDER, None)
+        .map_err(|_| Error::Failed("render-current-instance"))?;
+    let expand_refs: Vec<&str> = Vec::new();
+    render_decoded(
+        pool,
+        decoded,
+        tz,
+        &RenderRequest {
+            field_specs: None,
+            kept: &kept,
+            expand: &expand_refs,
+            is_list: false,
+            viewer: None,
+            run_viewer: None,
+            active_run: ActiveRunRender::Omit,
             web_base,
         },
     )
@@ -2858,7 +2906,7 @@ mod live {
                 is_list: true,
                 viewer: None,
                 run_viewer: None,
-                active_run_null_when_idle: false,
+                active_run: ActiveRunRender::Omit,
                 web_base: None,
             },
         )
