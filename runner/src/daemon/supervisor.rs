@@ -2903,14 +2903,25 @@ fn spawn_chat_runtime(
     let (done_tx, done_rx) = oneshot::channel();
     let (clean_tx, clean_rx) = oneshot::channel();
     tokio::spawn(async move {
-        let teardown = match worker.unit.as_ref().map(ChatUnit::env) {
-            Some(env) => {
-                crate::util::shell::CHAT_ENV
-                    .scope(env, worker.run(chat_session_id))
-                    .await
+        use futures_util::FutureExt;
+        // A worker that panics still has its unit finished below: the
+        // handoff waits for that, never for the task merely ending.
+        let env = worker.unit.as_ref().map(ChatUnit::env);
+        let ran = {
+            let run = worker.run(chat_session_id);
+            match env {
+                Some(env) => {
+                    std::panic::AssertUnwindSafe(crate::util::shell::CHAT_ENV.scope(env, run))
+                        .catch_unwind()
+                        .await
+                }
+                None => std::panic::AssertUnwindSafe(run).catch_unwind().await,
             }
-            None => worker.run(chat_session_id).await,
         };
+        let teardown = ran.unwrap_or_else(|_| {
+            tracing::error!(%chat_session_id, "chat worker panicked; stopping its processes");
+            None
+        });
         let _ = done_tx.send(());
         if let Some(unit) = worker.unit.take() {
             finish_chat_unit(unit, &worker.state).await;
@@ -2981,11 +2992,19 @@ async fn release_chat_dir(
         return true;
     };
     match tokio::time::timeout_at(st.deadline, &mut st.clean_rx).await {
-        // A closed channel means the runtime's task is gone (daemon
-        // shutdown): its unit's drop made the last attempt.
-        Ok(_) => {
+        Ok(Ok(())) => {
             *stopping = None;
             true
+        }
+        // The runtime's task ended without confirming its unit clean (it
+        // was aborted, or its cleanup panicked): nothing proves its agents'
+        // processes are gone, so the working copy stays held.
+        Ok(Err(_)) => {
+            tracing::warn!(
+                chat_session_id = %st.chat_session_id,
+                "previous chat runtime ended without confirming its processes gone; not handing over the working copy"
+            );
+            false
         }
         Err(_) => {
             tracing::warn!(
@@ -3050,6 +3069,9 @@ enum ChatCommand {
     /// `ChatClosed`.
     Release,
     Shutdown,
+    /// Make the worker panic (tests of the handoff after a panic).
+    #[cfg(test)]
+    PanicForTest,
 }
 
 impl RunnerLoop {
@@ -4335,6 +4357,8 @@ impl ChatWorker {
                     // The post-loop persist below still commits + pushes.
                     break;
                 }
+                #[cfg(test)]
+                ChatCommand::PanicForTest => panic!("chat worker panic (test)"),
                 ChatCommand::Shutdown => {
                     // RemoveRunner / teardown. Emit a terminal `ChatClosed` so
                     // the cloud session doesn't linger in "active turn" state.
@@ -4639,6 +4663,8 @@ impl ChatWorker {
             async move {
                 loop {
                     match command_rx.recv().await {
+                        #[cfg(test)]
+                        Some(ChatCommand::PanicForTest) => panic!("chat worker panic (test)"),
                         Some(ChatCommand::Warm(_)) => {
                             tracing::debug!(
                                 %chat_session_id,
@@ -4757,6 +4783,8 @@ impl ChatWorker {
                             final_status = "cancelled".into();
                             break;
                         }
+                        #[cfg(test)]
+                        Some(ChatCommand::PanicForTest) => panic!("chat worker panic (test)"),
                         Some(ChatCommand::Warm(_)) => {
                             tracing::debug!(
                                 %chat_session_id,
@@ -8120,6 +8148,52 @@ mod tests {
             !process_alive(pid),
             "the chat agent's process outlived the handoff"
         );
+    }
+
+    /// Review of #3502 at 3104c91 (MUST 6): a chat worker that panics drops
+    /// its clean signal unsent. The handoff must not read that as a clean
+    /// unit: the runtime's agents' processes may still be running in the
+    /// working copy. It waits until they are confirmed gone.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test]
+    async fn chat_handoff_after_a_worker_panic_waits_for_its_processes() {
+        let id = uuid::Uuid::new_v4();
+        let mut unit = ChatUnit::new(id);
+        // Ignores TERM, so it outlives a cleanup that only starts.
+        let mut leftover = unit
+            .scoped(async {
+                crate::util::shell::login_shell_command(
+                    "sh",
+                    &["-c", "trap '' TERM; exec sleep 300"],
+                    None,
+                )
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+            })
+            .await;
+        let pid = leftover.id().unwrap();
+        unit.adopt(Some(pid));
+        let reaper = tokio::spawn(async move { leftover.wait().await });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let (worker, tx, active_rx) = idle_chat_worker(unit);
+        let mut current = Some(spawn_chat_runtime(worker, id, tx.clone(), active_rx));
+        tx.send(ChatCommand::PanicForTest).await.unwrap();
+        let mut stopping = None;
+        let handed_over = release_chat_dir(&mut current, &mut stopping).await;
+        let alive = process_alive(pid);
+        let _ = tokio::time::timeout(Duration::from_secs(15), reaper).await;
+        assert!(
+            !(handed_over && alive),
+            "the working copy was handed over while the panicked runtime's agent still ran"
+        );
+        assert!(
+            handed_over,
+            "the panicked runtime's unit was never finished"
+        );
+        assert!(!process_alive(pid));
     }
 
     /// While a cloud chat runtime's agents are being stopped (its first
