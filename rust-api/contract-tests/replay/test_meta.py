@@ -348,14 +348,23 @@ def test_corpus_manifests_valid():
                     and isinstance(entry[1], str)
                     and entry[1]
                 ), f"{label}: bad body contains {entry!r}"
+            for entry in req.known_body_blanks or []:
+                assert (
+                    isinstance(entry, (list, tuple))
+                    and len(entry) == 2
+                    and isinstance(entry[0], str)
+                    and re.fullmatch(r"[^/ ]+(/([^/ ]+))*", entry[0])
+                    and re.fullmatch(r"DIFF-\d+", entry[1])
+                    and f"| {entry[1]} |" in _ledger_text()
+                ), f"{label}: bad known body blank {entry!r} (ledger row must exist)"
             if req.body_contains:
-                assert req.skip_body, (
-                    f"{label}: body_contains without skip_body never runs"
+                assert req.skip_body or req.known_body_blanks, (
+                    f"{label}: body_contains needs skip_body or known_body_blanks"
                 )
             if req.skip_body:
                 assert not (
                     req.known_body_diffs or req.body_blank_paths or req.body_regex_blanks
-                    or req.known_body_aliases
+                    or req.known_body_aliases or req.known_body_blanks
                 ), f"{label}: skip_body with JSON-subtree pins is contradictory"
             bodies = sum(
                 [req.json is not None, req.raw_body is not None, bool(req.form),
@@ -1022,6 +1031,59 @@ def test_set_cookie_parses_each_line_and_blanks_expires():
         ),
     ]
     assert _parse_set_cookie(httpx.Headers([])) == []
+
+
+def _ledger_text() -> str:
+    """The differences ledger every DIFF-n citation must name a row of."""
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[3] / ".ai_design/validation/differences.md"
+    return path.read_text()
+
+
+def test_presence_pins_run_on_a_compared_body():
+    """A redesign blank keeps the rest of the body and its presence pins live."""
+    import json
+
+    from . import compare
+
+    ctx = compare.CompareContext()
+    dj = _fake_response(
+        200,
+        json.dumps({"kind": "coding-task", "sections": [{"key": "a", "body": "X"}]}).encode(),
+        {"content-type": "application/json"},
+    )
+    rs = _fake_response(
+        200,
+        json.dumps({"kind": "coding-task", "sections": [{"key": "b", "body": "X"}]}).encode(),
+        {"content-type": "application/json"},
+    )
+    assert compare.compare_response(dj, rs, ctx) is not None
+    pins = [('"body": "X"', '"body": "X"')]
+    assert (
+        compare.compare_response(dj, rs, ctx, blank_paths=["sections"], body_contains=pins)
+        is None
+    )
+    # The override vanishing from one side fails loudly.
+    lost = _fake_response(
+        200,
+        json.dumps({"kind": "coding-task", "sections": [{"key": "b", "body": "Y"}]}).encode(),
+        {"content-type": "application/json"},
+    )
+    error = compare.compare_response(
+        dj, lost, ctx, blank_paths=["sections"], body_contains=pins
+    )
+    assert error is not None and "Rust body lacks" in error
+    # Fields outside the blanked subtree still compare.
+    other = _fake_response(
+        200,
+        json.dumps({"kind": "review", "sections": [{"key": "b", "body": "X"}]}).encode(),
+        {"content-type": "application/json"},
+    )
+    error = compare.compare_response(
+        dj, other, ctx, blank_paths=["sections"], body_contains=pins
+    )
+    assert error is not None and "kind" in error
 
 
 def _fake_response(status: int, body: bytes, headers=None):

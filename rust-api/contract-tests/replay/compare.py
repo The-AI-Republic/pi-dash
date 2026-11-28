@@ -590,6 +590,8 @@ def compare_response(
     content-type and body-bytes compares (framework-rendered error
     scaffolding) while still enforcing status, location, cookies, and
     every ``body_contains`` ([(dj_substr, rs_substr)]) presence pin.
+    Presence pins also run on a compared body (a request whose
+    redesigned subtrees blank via ``known_body_blanks``).
     """
     from .session import render_template
 
@@ -658,28 +660,28 @@ def compare_response(
         rs_cookies = _parse_set_cookie(rs_resp.headers)
         if dj_cookies != rs_cookies:
             return f"set-cookie differs: django={dj_cookies!r} rust={rs_cookies!r}"
+    for entry in body_contains or []:
+        dj_sub, rs_sub = entry
+        try:
+            dj_sub = render_template(dj_sub, gap_ctx or {})
+            rs_sub = render_template(rs_sub, gap_ctx or {})
+        except KeyError as exc:
+            return f"body-contains pin {entry!r}: unrenderable match: {exc}"
+        if not dj_sub or not rs_sub:
+            return f"body-contains pin {entry!r}: rendered empty (a pin that matches everything excuses everything)"
+        if dj_sub not in dj_resp.text:
+            return (
+                f"body-contains pin: Django body lacks {dj_sub!r} "
+                f"(a different failure than the pinned one): "
+                f"{dj_resp.text[:500]!r}"
+            )
+        if rs_sub not in rs_resp.text:
+            return (
+                f"body-contains pin: Rust body lacks {rs_sub!r} "
+                f"(a different failure than the pinned one): "
+                f"{rs_resp.text[:500]!r}"
+            )
     if skip_body:
-        for entry in body_contains or []:
-            dj_sub, rs_sub = entry
-            try:
-                dj_sub = render_template(dj_sub, gap_ctx or {})
-                rs_sub = render_template(rs_sub, gap_ctx or {})
-            except KeyError as exc:
-                return f"body-contains pin {entry!r}: unrenderable match: {exc}"
-            if not dj_sub or not rs_sub:
-                return f"body-contains pin {entry!r}: rendered empty (a pin that matches everything excuses everything)"
-            if dj_sub not in dj_resp.text:
-                return (
-                    f"body-contains pin: Django body lacks {dj_sub!r} "
-                    f"(a different failure than the pinned one): "
-                    f"{dj_resp.text[:500]!r}"
-                )
-            if rs_sub not in rs_resp.text:
-                return (
-                    f"body-contains pin: Rust body lacks {rs_sub!r} "
-                    f"(a different failure than the pinned one): "
-                    f"{rs_resp.text[:500]!r}"
-                )
         return None
     if (
         dj_resp.content == rs_resp.content

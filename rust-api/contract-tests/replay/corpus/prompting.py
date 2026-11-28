@@ -19,19 +19,27 @@ from ._csrf import prime as _prime
 _BASE = "/api/workspaces/{ws}/prompt-sections"
 _MISSING = "00000000-0000-0000-0000-000000000000"
 
-# The preview mints a fresh PIDASH_RUN_ID per render and weaves it
-# through the prompt (3 spots in coding-task). Context-anchored so the
-# stable issue/project uuids in the same text still compare exactly.
-_RUN_ID_PATTERNS = [
-    r'agent-run-id "[0-9a-f-]{36}"',
-    r"agent run \(`[0-9a-f-]{36}`\)",
-]
-# The scheduler prompt carries the --agent-run-id spot plus a
-# "Run id:" line instead of the backtick context.
-_RUN_ID_CLI_PATTERN = [
-    r'agent-run-id "[0-9a-f-]{36}"',
-    r"Run id: [0-9a-f-]{36}",
-]
+# DIFF-54 (lean agent workflow, #3403): the issue-run recipes (coding-task,
+# review, test) are composed from different sections on each backend, and
+# the Rust section files no longer mirror the Django tree, so neither
+# side's section list or rendered prompt is an oracle for the other's.
+# Those subtrees blank on the requests that return them; every other key
+# still compares, and presence pins require the behaviour the request
+# exercises (the override just written, the draft being previewed) on
+# both sides. The DB, jobs and sinks compare fully. The contract suite
+# pins each backend's own section order (prompting/test_section_list.py).
+_DIFF54_SECTIONS = [("sections", "DIFF-54")]
+_DIFF54_PROMPT = [("prompt", "DIFF-54")]
+# DIFF-61 (lean pidash-cli core and This-run block): the scheduler recipe
+# keeps its sections, but Rust renders the lean pidash-cli core and a
+# leading This-run block, so its prompt is not Django's either. The
+# preview's per-render run id lives inside the blanked prompt.
+_DIFF61_PROMPT = [("prompt", "DIFF-61")]
+
+
+def _both(text: str) -> list:
+    """One presence pin that must hold on each side."""
+    return [(text, text)]
 
 
 def _preview(kind: str) -> str:
@@ -133,6 +141,9 @@ SESSIONS = (
                 "GET", _BASE + "?kind=coding-task&scope=workspace",
                 route="/api/workspaces/{}/prompt-sections",
                 auth="admin", expect_status=200,
+                known_body_blanks=_DIFF54_SECTIONS,
+                # The admin's own user override outranks the workspace one.
+                body_contains=_both("ADMIN-ONLY-MARKER"),
             ),
             Request(
                 "PUT", _BASE + "/implementation",
@@ -169,6 +180,8 @@ SESSIONS = (
                 "GET", _BASE + "?kind=coding-task&scope=user",
                 route="/api/workspaces/{}/prompt-sections",
                 auth="member", expect_status=200,
+                known_body_blanks=_DIFF54_SECTIONS,
+                body_contains=_both("My personal guidance."),
             ),
             Request(
                 "PUT", _BASE + "/pidash-cli",
@@ -247,6 +260,8 @@ SESSIONS = (
                 "GET", _BASE + "?kind=coding-task&scope=workspace",
                 route="/api/workspaces/{}/prompt-sections",
                 auth="admin", expect_status=200,
+                known_body_blanks=_DIFF54_SECTIONS,
+                body_contains=_both("ADMIN-ONLY-MARKER"),
             ),
             Request(
                 "DELETE", _BASE + "/implementation",
@@ -268,7 +283,8 @@ SESSIONS = (
                 route="/api/workspaces/{}/prompts/{}/preview",
                 json={"issue_id": "{issue}"},
                 auth="admin", expect_status=200,
-                body_regex_blanks=_RUN_ID_PATTERNS,
+                known_body_blanks=_DIFF54_PROMPT,
+                body_contains=_both("Prompting plain"),
                 **_csrf("p0"),
             ),
             Request(
@@ -276,7 +292,8 @@ SESSIONS = (
                 route="/api/workspaces/{}/prompts/{}/preview",
                 json={"issue_id": "{handler}"},
                 auth="admin", expect_status=200,
-                body_regex_blanks=_RUN_ID_PATTERNS,
+                known_body_blanks=_DIFF54_PROMPT,
+                body_contains=_both("Model layer"),
                 **_csrf("p0"),
             ),
             Request(
@@ -284,7 +301,8 @@ SESSIONS = (
                 route="/api/workspaces/{}/prompts/{}/preview",
                 json={"issue_id": "{issue}"},
                 auth="admin", expect_status=200,
-                body_regex_blanks=_RUN_ID_PATTERNS,
+                known_body_blanks=_DIFF54_PROMPT,
+                body_contains=_both("Prompting plain"),
                 **_csrf("p0"),
             ),
             Request(
@@ -292,7 +310,8 @@ SESSIONS = (
                 route="/api/workspaces/{}/prompts/{}/preview",
                 json={"issue_id": "{parser}"},
                 auth="admin", expect_status=200,
-                body_regex_blanks=_RUN_ID_PATTERNS,
+                known_body_blanks=_DIFF54_PROMPT,
+                body_contains=_both("Port the parser"),
                 **_csrf("p0"),
             ),
             Request(
@@ -300,7 +319,8 @@ SESSIONS = (
                 route="/api/workspaces/{}/prompts/{}/preview",
                 json={"binding_id": "{binding}"},
                 auth="admin", expect_status=200,
-                body_regex_blanks=_RUN_ID_CLI_PATTERN,
+                known_body_blanks=_DIFF61_PROMPT,
+                body_contains=_both("Scan repo."),
                 **_csrf("p0"),
             ),
             # -- preview validation --
@@ -359,7 +379,8 @@ SESSIONS = (
                 route="/api/workspaces/{}/prompts/{}/preview",
                 json={"issue_id": "{issue}", "scope": "user"},
                 auth="member", expect_status=200,
-                body_regex_blanks=_RUN_ID_PATTERNS,
+                known_body_blanks=_DIFF54_PROMPT,
+                body_contains=_both("My personal guidance."),
                 **_csrf("p0"),
             ),
             Request(
@@ -382,7 +403,8 @@ SESSIONS = (
                 json={"issue_id": "{issue}", "section_key": "implementation",
                       "body": "DRAFT-PREVIEW-MARKER"},
                 auth="admin", expect_status=200,
-                body_regex_blanks=_RUN_ID_PATTERNS,
+                known_body_blanks=_DIFF54_PROMPT,
+                body_contains=_both("DRAFT-PREVIEW-MARKER"),
                 **_csrf("p0"),
             ),
             Request(

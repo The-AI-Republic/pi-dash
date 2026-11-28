@@ -528,7 +528,9 @@ class Runner:
         # This request's response blank rules ride along for the
         # process_logs echo; pin values render against the same
         # world/static/capture context as the gap pins.
-        ctx.body_blank_paths = list(req.body_blank_paths or ())
+        ctx.body_blank_paths = list(req.body_blank_paths or ()) + [
+            pointer for pointer, _row in req.known_body_blanks or ()
+        ]
         ctx.body_regex_blanks = list(req.body_regex_blanks or ())
         ctx.echo_free_pass = bool(req.skip_body)
         ctx.pin_ctx = self._gap_ctx(sess, captures)
@@ -615,7 +617,7 @@ class Runner:
             req.known_headers,
             self._gap_ctx(sess, captures),
             req.known_body_diffs,
-            req.body_blank_paths,
+            ctx.body_blank_paths,
             req.body_regex_blanks,
             req.skip_body,
             req.body_contains,
