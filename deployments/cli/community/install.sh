@@ -264,6 +264,16 @@ function installUpgradeEnvFile(){
             echo "Could not back up $DOCKER_ENV_PATH; it was left unchanged ❌" >&2
             return 1
         }
+        # The template was downloaded under the caller's umask. Give it the
+        # active file's mode before any credentials are merged into it
+        # (cp -p is portable; chmod --reference is GNU-only).
+        cp -p "$DOCKER_ENV_PATH" "$staged.tmp" &&
+        cat "$staged" > "$staged.tmp" &&
+        mv -f "$staged.tmp" "$staged" || {
+            rm -f "$staged.tmp"
+            echo "Could not restrict $staged; $DOCKER_ENV_PATH was left unchanged ❌" >&2
+            return 1
+        }
     fi
     if ! syncEnvFile "$staged"; then
         echo "$DOCKER_ENV_PATH was left unchanged; the partly merged template is $staged ❌" >&2

@@ -346,12 +346,14 @@ syncEnvFile; echo "status=$?"`,
 
   // Upgrade: the downloaded template is merged with the old values while
   // staged, and becomes the active pi_dash.env only once the merge worked.
-  function runUpgradeEnv(body, { env, template }) {
+  function runUpgradeEnv(body, { env, template, envMode, stagedMode }) {
     const dir = mkdtempSync(join(tmpdir(), "pidash-upgrade-"));
     const envFile = join(dir, "pi_dash.env");
     writeFileSync(envFile, env);
+    if (envMode !== undefined) chmodSync(envFile, envMode);
     const staged = join(dir, "variables-upgrade.env");
     writeFileSync(staged, template);
+    if (stagedMode !== undefined) chmodSync(staged, stagedMode);
     const script = [
       `cd ${JSON.stringify(dir)}`,
       `SETUP_SH_SOURCE_ONLY=1 source ${JSON.stringify(INSTALL_SH)}`,
@@ -363,10 +365,13 @@ syncEnvFile; echo "status=$?"`,
     ].join("\n");
     const result = spawnSync("bash", ["-c", script], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir } });
     const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null);
+    const mode = (name) => (existsSync(join(dir, name)) ? statSync(join(dir, name)).mode & 0o777 : null);
     return {
       status: result.status,
       out: `${result.stdout}${result.stderr}`,
       file: readFileSync(envFile, "utf8"),
+      fileMode: mode("pi_dash.env"),
+      stagedMode: mode("variables-upgrade.env"),
       backup: read("pi_dash.env.bak"),
       staged: read("variables-upgrade.env"),
     };
@@ -390,6 +395,31 @@ installUpgradeEnvFile "$PI_DASH_INSTALL_DIR/variables-upgrade.env"; echo "status
     assert.equal(backup, OLD_ENV);
     assert.match(out, /AMQP_URL/);
     assert.match(out, /unchanged/);
+  });
+
+  it("keeps a partly merged staged template as private as the active env file", () => {
+    // The template is downloaded under the usual 022 umask (0644); the merge
+    // copies credentials into it, and a failed merge leaves it behind.
+    const { stagedMode, fileMode, out } = runUpgradeEnv(
+      `updateCustomVariables() { :; }
+eval "orig_$(declare -f updateEnvFile)"
+updateEnvFile() { [ "$1" = AMQP_URL ] && return 1; orig_updateEnvFile "$@"; }
+installUpgradeEnvFile "$PI_DASH_INSTALL_DIR/variables-upgrade.env"; echo "status=$?"`,
+      { env: OLD_ENV, template: TEMPLATE, envMode: 0o600, stagedMode: 0o644 }
+    );
+    assert.match(out, /status=[1-9]/);
+    assert.equal(fileMode, 0o600);
+    assert.equal(stagedMode, 0o600, out);
+  });
+
+  it("keeps the active env file's mode after a successful upgrade merge", () => {
+    const { fileMode, out } = runUpgradeEnv(
+      `updateCustomVariables() { :; }
+installUpgradeEnvFile "$PI_DASH_INSTALL_DIR/variables-upgrade.env"; echo "status=$?"`,
+      { env: OLD_ENV, template: TEMPLATE, envMode: 0o600, stagedMode: 0o644 }
+    );
+    assert.match(out, /status=0/);
+    assert.equal(fileMode, 0o600, out);
   });
 
   it("leaves the active env file intact when the custom variables cannot be written", () => {
