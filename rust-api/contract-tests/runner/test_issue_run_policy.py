@@ -10,8 +10,10 @@ DIFF-53: Django keeps its own rules, Rust answers 403
 release are for the run creator, the runner owner, the issue's creator
 and assignees, or a workspace admin, so a plain Member gets 404
 `not found` in either mode; direct creation has no gate (a Guest gets
-201); pod_once keeps the three-owner rule (403 `pod_once_not_allowed`). Covers cancel, release-pin,
-direct creation, app Run AI (`triggered_by=run_ai`) and Comment & Run
+201); pod_once keeps the three-owner rule (403 `pod_once_not_allowed`).
+
+Covers cancel, release-pin, direct creation, app Run AI
+(`triggered_by=run_ai`) and Comment & Run
 (`triggered_by=comment_and_run`), plus the pod_once carve-out (D1):
 in `project_members` a non-creator Member may use pod_once on a
 dedicated-runner issue.
