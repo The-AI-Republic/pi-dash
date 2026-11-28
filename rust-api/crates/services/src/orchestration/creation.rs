@@ -4616,9 +4616,10 @@ mod tests {
         assert_eq!(work_type_for_issue(&issue, &project), "general");
         issue.work_type = Some("software".to_owned());
         assert_eq!(work_type_for_issue(&issue, &project), "software");
-        // An unknown stored key falls through to the project default.
+        // An unknown stored key falls back to DEFAULT_WORK_TYPE, not to the
+        // project default (Django's `effective_work_type`).
         issue.work_type = Some("retired".to_owned());
-        assert_eq!(work_type_for_issue(&issue, &project), "general");
+        assert_eq!(work_type_for_issue(&issue, &project), "software");
         // Blank project default with no override: the `general` net.
         issue.work_type = None;
         project.default_work_type = String::new();
