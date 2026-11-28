@@ -484,8 +484,8 @@ pub(crate) fn settings_merge_stmt(
     actor: Uuid,
     id: Uuid,
 ) -> UpdateMany<projects::Entity> {
-    // raw-sql: SeaORM cannot express the jsonb `||` merge itself;
     // `cust_with_values` binds the validated fragment as one `$N`.
+    // raw-sql: SeaORM cannot express the jsonb `||` merge itself.
     let settings = Expr::cust_with_values("\"settings\" || $1::jsonb", [merge.clone()]);
     projects::Entity::update_many()
         .col_expr(projects::Column::Settings, settings)
