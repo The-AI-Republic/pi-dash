@@ -272,19 +272,23 @@ pub fn expand(
 
 /// The work-type key that applies to an issue (`work_types.py`
 /// `effective_work_type`): the issue's explicit `work_type` → the project's
-/// `default_work_type` → `general`. An unknown stored key is treated as
-/// absent — the next rung applies — rather than failing the run.
+/// `default_work_type` → `general`. The first non-empty key wins; an unknown
+/// one falls back to [`DEFAULT_WORK_TYPE`] rather than failing the run (it
+/// does not fall through to the next rung). `general` is the safety net
+/// only when neither key is set.
 pub fn effective_work_type(
     issue_work_type: Option<&str>,
     project_default_work_type: Option<&str>,
 ) -> &'static str {
-    for key in [issue_work_type, project_default_work_type]
+    let key = [issue_work_type, project_default_work_type]
         .into_iter()
         .flatten()
-    {
-        if let Some((known, _)) = WORK_TYPES.get_key_value(key) {
-            return known;
-        }
+        .find(|key| !key.is_empty());
+    if let Some(key) = key {
+        return match WORK_TYPES.get_key_value(key) {
+            Some((known, _)) => known,
+            None => DEFAULT_WORK_TYPE,
+        };
     }
     if WORK_TYPES.contains_key(WORK_TYPE_GENERAL) {
         WORK_TYPE_GENERAL
@@ -395,14 +399,20 @@ mod tests {
         );
         assert_eq!(effective_work_type(None, Some("software")), "software");
         assert_eq!(effective_work_type(Some(""), Some("software")), "software");
-        // Unknown issue key falls through to the project default.
+        // An unknown key falls back to DEFAULT_WORK_TYPE (`software`), as
+        // Django's `key if key in WORK_TYPES else DEFAULT_WORK_TYPE`: it
+        // does not fall through to the project default.
         assert_eq!(
-            effective_work_type(Some("bogus"), Some("software")),
+            effective_work_type(Some("bogus"), Some("general")),
             "software"
         );
+        assert_eq!(effective_work_type(None, Some("bogus")), "software");
         assert_eq!(effective_work_type(None, Some("")), "general");
         assert_eq!(effective_work_type(None, None), "general");
-        assert_eq!(effective_work_type(Some("bogus"), Some("bogus")), "general");
+        assert_eq!(
+            effective_work_type(Some("bogus"), Some("bogus")),
+            "software"
+        );
     }
 
     #[test]
