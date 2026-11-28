@@ -46,6 +46,12 @@ impl RunnerOut {
         self.runner_id
     }
 
+    /// A signed-out runner's sender: it accepts every message without
+    /// contacting the cloud, so a send through it is never a delivery.
+    pub fn is_offline(&self) -> bool {
+        matches!(self.inner, RunnerOutInner::Offline)
+    }
+
     pub async fn send(&self, body: ClientMsg) -> Result<()> {
         let env = Envelope::for_runner(self.runner_id, body);
         match &self.inner {

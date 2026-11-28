@@ -121,6 +121,10 @@ struct Anchor {
     /// anchor once a cleanup confirmed the group empty, so it survives a
     /// daemon that never got there.
     record: Option<std::path::PathBuf>,
+    /// The crash-recovery record a recovering daemon adopted this group
+    /// from. Unlike `record` it is never removed with the anchor; it only
+    /// receives the members before a group SIGKILL.
+    members_record: Option<std::path::PathBuf>,
     /// A cleanup's fresh, settled snapshot found the group empty.
     confirmed_empty: bool,
 }
@@ -170,6 +174,7 @@ impl Anchor {
                 id: ProcId::from(&p),
                 child: Some(child),
                 record: None,
+                members_record: None,
                 confirmed_empty: false,
             }),
             None => {
@@ -257,6 +262,7 @@ impl GroupOwner {
                 id: anchor,
                 child: None,
                 record: None,
+                members_record: None,
                 confirmed_empty: false,
             }),
         }
@@ -277,6 +283,23 @@ impl GroupOwner {
     /// Path of the group's crash-recovery record, while it has one.
     pub fn record_path(&self) -> Option<&std::path::Path> {
         self.anchor.as_ref().and_then(|a| a.record.as_deref())
+    }
+
+    /// Have the members written into `record` (the crash-recovery record
+    /// an adopted group came from) before a group SIGKILL, as a spawned
+    /// group's own record is. The record is not removed with the anchor.
+    pub fn set_members_record(&mut self, record: std::path::PathBuf) {
+        if let Some(anchor) = self.anchor.as_mut() {
+            anchor.members_record = Some(record);
+        }
+    }
+
+    /// The crash-recovery record the members are written into before a
+    /// group SIGKILL: the group's own, or the one it was adopted from.
+    pub fn members_record_path(&self) -> Option<&std::path::Path> {
+        self.anchor
+            .as_ref()
+            .and_then(|a| a.record.as_deref().or(a.members_record.as_deref()))
     }
 
     /// A cleanup found the group empty from a fresh, settled snapshot:
@@ -305,6 +328,7 @@ impl GroupOwner {
             id,
             child: None,
             record: None,
+            members_record: None,
             confirmed_empty: false,
         });
         self
@@ -432,7 +456,13 @@ impl GroupOwner {
     /// decision was made on; a proven but unpinned group is reported as
     /// [`Proof::Unproven`] and left alone.
     pub fn signal(&mut self, sig: GroupSignal) -> Proof {
-        self.signal_with(sig, Self::observe, procinfo::info, send_killpg)
+        self.signal_with(
+            sig,
+            Self::observe,
+            procinfo::info,
+            send_killpg,
+            record_before_kill,
+        )
     }
 
     /// Whether an anchor keeps the group id reserved through delivery. A
@@ -453,16 +483,25 @@ impl GroupOwner {
 
     /// [`signal`](Self::signal) with the snapshot, the anchor re-read and
     /// the delivery injected.
-    fn signal_with(
+    ///
+    /// `before_kill` runs right before a SIGKILL is delivered, with the
+    /// proven members: that signal also ends the anchor, so a daemon that
+    /// dies right after it leaves a record that proves the group only
+    /// through those members.
+    pub(crate) fn signal_with(
         &mut self,
         sig: GroupSignal,
         observe: impl FnOnce(&mut Self) -> Proof,
         reread: impl Fn(i32) -> Option<ProcInfo>,
         send: impl FnOnce(i32, GroupSignal),
+        before_kill: impl FnOnce(&Self, &[ProcInfo]),
     ) -> Proof {
         match observe(self) {
             Proof::Ours(live) if !self.pinned(reread) => Proof::Unproven(live),
             Proof::Ours(live) => {
+                if sig == GroupSignal::Kill {
+                    before_kill(self, &live);
+                }
                 send(self.pgid, sig);
                 Proof::Ours(live)
             }
@@ -470,6 +509,16 @@ impl GroupOwner {
         }
     }
 }
+
+/// Write the proven members into the group's crash-recovery record before
+/// its SIGKILL (see [`GroupOwner::signal_with`]).
+#[cfg(unix)]
+pub(crate) fn record_before_kill(owner: &GroupOwner, live: &[ProcInfo]) {
+    crate::util::group_recovery::record_members(owner, live);
+}
+
+#[cfg(not(unix))]
+pub(crate) fn record_before_kill(_owner: &GroupOwner, _live: &[ProcInfo]) {}
 
 #[cfg(unix)]
 fn send_killpg(pgid: i32, sig: GroupSignal) {
@@ -717,6 +766,7 @@ mod tests {
             proven,
             |_| None,
             |pgid, sig| sent.push((pgid, sig)),
+            |_, _| {},
         );
         assert!(matches!(proof, Proof::Unproven(_)), "{proof:?}");
         assert!(
@@ -730,6 +780,7 @@ mod tests {
                 proven,
                 |_| Some(read.clone()),
                 |pgid, sig| sent.push((pgid, sig)),
+                |_, _| {},
             );
             assert!(matches!(proof, Proof::Unproven(_)), "{read:?}");
         }
@@ -740,6 +791,7 @@ mod tests {
             proven,
             |pid| (pid == 20).then(|| p(20, 10, 700)),
             |pgid, sig| sent.push((pgid, sig)),
+            |_, _| {},
         );
         assert!(matches!(proof, Proof::Ours(_)));
         assert_eq!(sent, vec![(10, GroupSignal::Term)]);

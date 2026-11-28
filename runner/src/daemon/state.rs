@@ -480,7 +480,19 @@ impl StateHandle {
     /// While set, the runner reports `Busy` (with no in-flight run): it
     /// refuses every assignment, so it must not advertise itself as idle.
     pub async fn set_cleanup_reserved(&self, reserved: bool) {
+        self.mark_cleanup_reserved(reserved);
+        self.publish_status().await;
+    }
+
+    /// Set the cleanup reservation without publishing the status (for a
+    /// caller that must change it under its own lock); follow it with
+    /// [`Self::publish_status`].
+    pub fn mark_cleanup_reserved(&self, reserved: bool) {
         self.cleanup_reserved.store(reserved, Ordering::SeqCst);
+    }
+
+    /// Recompute and publish the reported status.
+    pub async fn publish_status(&self) {
         self.recompute_status().await;
         self.tick();
     }
