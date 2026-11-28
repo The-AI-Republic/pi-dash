@@ -37,7 +37,8 @@
 //!   `{}` means "all defaults".
 
 use chrono::{DateTime, Utc};
-use sea_orm::sea_query::Expr;
+use sea_orm::sea_query::extension::postgres::PgExpr;
+use sea_orm::sea_query::{Alias, Expr};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, UpdateMany};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -484,9 +485,10 @@ pub(crate) fn settings_merge_stmt(
     actor: Uuid,
     id: Uuid,
 ) -> UpdateMany<projects::Entity> {
-    // `cust_with_values` binds the validated fragment as one `$N`.
-    // raw-sql: SeaORM cannot express the jsonb `||` merge itself.
-    let settings = Expr::cust_with_values("\"settings\" || $1::jsonb", [merge.clone()]);
+    // `"settings" || CAST($1 AS jsonb)`: the validated fragment is bound
+    // as one `$N` and cast so `||` is PostgreSQL's jsonb merge.
+    let settings = Expr::col(projects::Column::Settings)
+        .concatenate(Expr::val(merge.clone()).cast_as(Alias::new("jsonb")));
     projects::Entity::update_many()
         .col_expr(projects::Column::Settings, settings)
         .col_expr(projects::Column::UpdatedAt, Expr::value(now))
@@ -1096,6 +1098,15 @@ mod tests {
         let sql = stmt.build(sea_orm::DbBackend::Postgres).to_string();
         // Atomic partial merge: the stored blob ORs with the fragment.
         assert!(sql.contains("\"settings\" ||"), "sql: {sql}");
+        // Built by sea-query, not a custom fragment: the bound fragment is
+        // cast to jsonb so `||` is the jsonb merge, not text concat.
+        let bound = settings_merge_stmt(&merge, now, actor, id)
+            .build(sea_orm::DbBackend::Postgres)
+            .sql;
+        assert!(
+            bound.contains(r#""settings" = "settings" || CAST($1 AS jsonb)"#),
+            "sql: {bound}"
+        );
         assert!(sql.contains("UPDATE \"projects\""), "sql: {sql}");
         assert!(sql.contains("\"updated_at\" ="), "sql: {sql}");
     }
