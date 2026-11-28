@@ -316,7 +316,7 @@ def test_approve_body_fields_when_machine_known(api, seed, tenant_a, secret):
     assert "engine_sign_in_state" not in r2.json()
 
 
-def test_silent_redemption_refusal_and_signout_between(api, seed, tenant_a, secret):
+def test_silent_redemption_refusal_revoked(api, seed, tenant_a, secret):
     # grant approved silently with no machine, then redeem with a revoked
     # machine silently. ``never`` is silently allowed since #3365 (§6.3),
     # so the refused state at redemption is ``revoked``.
@@ -339,6 +339,43 @@ def test_silent_redemption_refusal_and_signout_between(api, seed, tenant_a, secr
     assert rr.json()["error_description"] == "The built-in engine was revoked on this computer; sign it in again."
 
 
+def _silent_engine_grant(api, seed, tenant_a, secret, machine):
+    codes = device_start(api, scope="engine", dev_machine_id=machine).json()
+    cookies = seed.session_cookie(tenant_a["user"]["id"], tenant_a["user"]["password"], secret)
+    ap = api.post("/api/v1/auth/device/approve/", json={"user_code": codes["user_code"], "interactive": False, "dev_machine_id": machine}, headers={"Cookie": "; ".join(f"{k}={v}" for k, v in cookies.items())})
+    return codes, ap
+
+
+def test_silent_never_passes_approval_and_redemption_checks(api, seed, tenant_a, secret):
+    # #3365 (§6.3): a silent engine grant is allowed from ``never``. Without
+    # an engine profile (Community Edition) redemption then stops at the
+    # engine-availability check, which proves it passed the silent re-check.
+    machine = seed.dev_machine(tenant_a["user"]["id"], engine_sign_in_state="never")
+    mt = seed.machine_token(tenant_a["user"]["id"], tenant_a["workspace"]["id"], machine, secret)
+    codes, ap = _silent_engine_grant(api, seed, tenant_a, secret, machine)
+    assert ap.status_code == 200, ap.text
+    assert ap.json()["engine_sign_in_state"] == "never"
+    rr = _poll(api, codes["device_code"], bearer=mt)
+    assert rr.status_code == 409, rr.text
+    assert rr.json()["error"] == "engine_unavailable", rr.json()
+    assert rr.json()["engine_sign_in_state"] == "never"
+
+
+def test_silent_signed_out_with_live_token_passes_redemption_check(api, seed, tenant_a, secret):
+    # signed_out plus a live daemon credential (the machine token that
+    # redeems) is the engine-only logout migration: allowed at approval and
+    # at the redemption re-check (#3365, §6.3).
+    machine = seed.dev_machine(tenant_a["user"]["id"], engine_sign_in_state="signed_out")
+    mt = seed.machine_token(tenant_a["user"]["id"], tenant_a["workspace"]["id"], machine, secret)
+    codes, ap = _silent_engine_grant(api, seed, tenant_a, secret, machine)
+    assert ap.status_code == 200, ap.text
+    assert ap.json()["engine_sign_in_state"] == "signed_out"
+    rr = _poll(api, codes["device_code"], bearer=mt)
+    assert rr.status_code == 409, rr.text
+    assert rr.json()["error"] == "engine_unavailable", rr.json()
+    assert rr.json()["engine_sign_in_state"] == "signed_out"
+
+
 def test_revoke_between_approval_and_redemption(api, seed, tenant_a, secret):
     # Redemption re-checks the machine's state. A sign-out in between no
     # longer refuses (the redeeming machine token is a live daemon
@@ -358,7 +395,7 @@ def test_revoke_between_approval_and_redemption(api, seed, tenant_a, secret):
     # revoke the engine before redemption
     with seed.conn.cursor() as cur:
         cur.execute("UPDATE dev_machine SET engine_sign_in_state='revoked', engine_credential_expires_at=NULL WHERE id=%s", (machine,))
-        cur.execute("UPDATE engine_credential SET revoked_at=now(), revoked_reason='revoked' WHERE dev_machine_id=%s AND revoked_at IS NULL", (machine,))
+        cur.execute("UPDATE engine_credential SET revoked_at=now(), revoked_reason='admin' WHERE dev_machine_id=%s AND revoked_at IS NULL", (machine,))
         seed.conn.commit()
     rr = _poll(api, codes["device_code"], bearer=mt)
     assert rr.status_code == 409, rr.text
