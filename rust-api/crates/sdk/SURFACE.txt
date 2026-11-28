@@ -652,6 +652,7 @@ pidash_sdk::ops::validate_settings_patch
 pidash_sdk::read::ASSIGNEE_IDS_SQL
 pidash_sdk::read::ASSIGNEE_PRUNE_SQL
 pidash_sdk::read::ASSIGNEE_REPOINT_SQL
+pidash_sdk::read::ActiveRunRender
 pidash_sdk::read::ActorDetailView
 pidash_sdk::read::AssetRow
 pidash_sdk::read::AttachError

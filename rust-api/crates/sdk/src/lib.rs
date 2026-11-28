@@ -251,6 +251,7 @@ pub mod read {
     pub use pidash_services::domain::issue_assignment::dedicated_refusal_body_by_id;
     pub use pidash_services::domain::issue_assignment::fetch_active_dispatch_run;
     pub use pidash_services::domain::issue_assignment::RunWaitInputs;
+    pub use pidash_services::read::ActiveRunRender;
     pub use pidash_services::read::ActorDetailView;
     pub use pidash_services::read::AssetRow;
     pub use pidash_services::read::BlockerRows;

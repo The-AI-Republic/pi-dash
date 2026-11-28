@@ -710,6 +710,7 @@ surface_snapshot! {
     read::ASSIGNEE_IDS_SQL,
     read::ASSIGNEE_PRUNE_SQL,
     read::ASSIGNEE_REPOINT_SQL,
+    read::ActiveRunRender,
     read::ActorDetailView,
     read::AssetRow,
     read::AttachError,
