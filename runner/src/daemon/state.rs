@@ -93,6 +93,9 @@ pub struct StateHandle {
     /// reported in flight (so the cloud's heartbeat reaper never fails it)
     /// until the outbox retry delivers the report.
     report_pending: Arc<std::sync::Mutex<Option<Uuid>>>,
+    /// Serializes publishing the in-flight run, so a conditional clear
+    /// ([`Self::clear_report_pending`]) checks and clears in one step.
+    publish: Arc<Mutex<()>>,
 }
 
 /// See [`StateHandle::hold_terminal`].
@@ -282,6 +285,7 @@ impl StateHandle {
             cleanup_reserved: Arc::new(AtomicBool::new(false)),
             terminal_undelivered: Arc::new(AtomicBool::new(false)),
             report_pending: Arc::new(std::sync::Mutex::new(None)),
+            publish: Arc::new(Mutex::new(())),
         }
     }
 
@@ -462,8 +466,13 @@ impl StateHandle {
                 .unwrap_or_else(|e| e.into_inner());
             (*pending == Some(run_id)).then(|| pending.take()).is_some()
         };
-        if cleared && *self.rx_in_flight.borrow() == Some(run_id) {
-            self.set_current_run(None).await;
+        if cleared {
+            // Checked and cleared under the publish lock: a newer run
+            // published meanwhile keeps its in-flight marker.
+            let _publish = self.publish.lock().await;
+            if *self.rx_in_flight.borrow() == Some(run_id) {
+                self.publish_current_run(None).await;
+            }
         }
     }
 
@@ -625,6 +634,11 @@ impl StateHandle {
     }
 
     pub async fn set_current_run(&self, s: Option<CurrentRunSummary>) {
+        let _publish = self.publish.lock().await;
+        self.publish_current_run(s).await;
+    }
+
+    async fn publish_current_run(&self, s: Option<CurrentRunSummary>) {
         let next = s.as_ref().map(|r| r.run_id);
         let prev = *self.tx_in_flight.borrow();
         // Clear the per-run observability snapshot only on a run-id
@@ -1091,6 +1105,46 @@ mod tests {
         assert!(state.try_claim_swap().is_none());
         drop(guard);
         assert!(state.try_claim_swap().is_some());
+    }
+
+    /// The outbox retry clears a delivered run's pending report while the
+    /// cloud may already be assigning the next run. If the new run is
+    /// published between the retry's check and its clear, the clear must
+    /// not erase the new run's in-flight marker.
+    #[tokio::test(flavor = "current_thread")]
+    async fn clearing_a_pending_report_never_erases_a_newer_run() {
+        let state = empty_state();
+        let old = Uuid::new_v4();
+        let new = Uuid::new_v4();
+        state.set_current_run(Some(summary(old, "running"))).await;
+        state.set_report_pending(old);
+
+        // Hold the run slot so both writers queue up on it: the new run's
+        // publish first, then the retry's clear.
+        let slot = state.inner.current_run.lock().await;
+        let publish = tokio::spawn({
+            let state = state.clone();
+            async move { state.set_current_run(Some(summary(new, "preparing"))).await }
+        });
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        let clear = tokio::spawn({
+            let state = state.clone();
+            async move { state.clear_report_pending(old).await }
+        });
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        drop(slot);
+        publish.await.unwrap();
+        clear.await.unwrap();
+
+        assert_eq!(
+            *state.rx_in_flight.borrow(),
+            Some(new),
+            "the old run's clear erased the new run's in-flight marker"
+        );
     }
 
     #[tokio::test]
