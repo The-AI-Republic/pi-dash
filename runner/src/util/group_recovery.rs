@@ -211,45 +211,61 @@ fn judge_read(
     record: &GroupRecord,
     read: impl Fn(i32) -> std::io::Result<Option<(ProcInfo, i32)>>,
 ) -> Verdict {
-    if !record.survivors.is_empty() {
-        let mut unknown = false;
-        let held = record
-            .survivors
-            .iter()
-            .any(|&(pid, start)| match read(pid) {
-                Ok(found) => found
-                    .is_some_and(|(p, _)| p.start == start && p.pgid == record.pgid && !p.zombie),
-                Err(_) => {
-                    unknown = true;
-                    false
-                }
-            });
-        return if held {
-            Verdict::Survivors
-        } else if unknown {
-            Verdict::Unknown("a survivor of its forced cleanup could not be inspected")
+    // The anchor decides while it is the recorded, live process. Survivors
+    // (members recorded before or after a group SIGKILL, which also ends
+    // the anchor) prove the group only once the anchor is gone.
+    let unproven = |why: &'static str| {
+        if record.survivors.is_empty() {
+            Verdict::Unproven(why)
         } else {
-            Verdict::Unproven("the survivors of its forced cleanup are gone")
-        };
-    }
+            judge_survivors(record, &read)
+        }
+    };
     let (anchor, parent) = match read(record.anchor_pid) {
         Ok(Some(found)) => found,
-        Ok(None) => return Verdict::Unproven("anchor is gone"),
+        Ok(None) => return unproven("anchor is gone"),
         Err(_) => return Verdict::Unknown("anchor could not be inspected"),
     };
     if ProcId::from(&anchor) != record.anchor()
         || anchor.pgid != record.pgid
         || anchor.pgid != anchor.pid
     {
-        return Verdict::Unproven("anchor pid now belongs to another process");
+        return unproven("anchor pid now belongs to another process");
     }
     if anchor.zombie {
-        return Verdict::Unproven("anchor has exited");
+        return unproven("anchor has exited");
     }
     if parent == record.owner_pid {
         return Verdict::OwnerAlive;
     }
     Verdict::Orphaned
+}
+
+/// Judge `record` by its survivors once its anchor is gone.
+fn judge_survivors(
+    record: &GroupRecord,
+    read: impl Fn(i32) -> std::io::Result<Option<(ProcInfo, i32)>>,
+) -> Verdict {
+    let mut unknown = false;
+    let held = record
+        .survivors
+        .iter()
+        .any(|&(pid, start)| match read(pid) {
+            Ok(found) => {
+                found.is_some_and(|(p, _)| p.start == start && p.pgid == record.pgid && !p.zombie)
+            }
+            Err(_) => {
+                unknown = true;
+                false
+            }
+        });
+    if held {
+        Verdict::Survivors
+    } else if unknown {
+        Verdict::Unknown("a survivor of its forced cleanup could not be inspected")
+    } else {
+        Verdict::Unproven("the survivors of its forced cleanup are gone")
+    }
 }
 
 /// What recovery did with one record.
@@ -542,6 +558,36 @@ fn after_forced_cleanup(
     })
 }
 
+/// Write `live`, the proven members, into `owner`'s crash-recovery record
+/// right before the group's SIGKILL, which also ends the anchor. A daemon
+/// that dies before the follow-up scan then still leaves a record that
+/// proves the group through those members (review of #3502 at 3104c91).
+pub(crate) fn record_members(owner: &GroupOwner, live: &[ProcInfo]) {
+    let Some(path) = owner.members_record_path() else {
+        return;
+    };
+    let anchor = owner.anchor_identity();
+    let members: Vec<(i32, u64)> = live
+        .iter()
+        .map(|p| (p.pid, p.start))
+        .filter(|&(pid, start)| anchor != Some(ProcId { pid, start }))
+        .collect();
+    if members.is_empty() {
+        return;
+    }
+    let Some(record) = read_record(path) else {
+        return;
+    };
+    let kept = GroupRecord {
+        survivors: members,
+        ..record
+    };
+    if let Err(e) = write_record_at(path, &kept) {
+        tracing::warn!(run_id = %kept.run_id, error = %e,
+            "members not recorded before the group's SIGKILL");
+    }
+}
+
 /// Keep a live daemon's group provable after a forced cleanup that left it
 /// unresolved: `live` are the members a fresh proven scan still found. The
 /// group's SIGKILL also ends its anchor, and once the anchor is gone the
@@ -580,7 +626,9 @@ pub(crate) fn keep_survivors(owner: &GroupOwner, live: &[ProcInfo]) {
 /// re-proves the group from a fresh snapshot (`stop_owned_group`), so an
 /// anchor that changed after the judgement stops everything.
 fn stop_adopted(path: &Path, record: &GroupRecord, grace: Duration) -> CleanupOutcome {
-    let owner = Mutex::new(GroupOwner::adopt(record.pgid, record.anchor()));
+    let mut adopted = GroupOwner::adopt(record.pgid, record.anchor());
+    adopted.set_members_record(path.to_path_buf());
+    let owner = Mutex::new(adopted);
     let (stopped, outcome) =
         crate::util::containment::stop_owned_group(record.run_id, &owner, grace);
     crate::util::containment::cleanup_report(record.run_id, "process-group-recovery", &stopped);
@@ -701,6 +749,49 @@ mod tests {
             after_forced_cleanup(&r, gone, Some(Vec::new()), vec![]),
             None
         );
+    }
+
+    /// Review of #3502 at 3104c91 (MUST 4) and #3501 at 382ec9c: the group's
+    /// SIGKILL also ends the anchor. A daemon that dies right as it lands,
+    /// before any follow-up scan records the survivors, must still leave a
+    /// record that proves the group through its members, so the next start
+    /// keeps the runner reserved instead of dropping the record.
+    #[test]
+    fn the_members_are_recorded_before_the_group_sigkill() {
+        use crate::util::group_ownership::{GroupSignal, record_before_kill};
+        let dir = tempfile::tempdir().unwrap();
+        let r = rec();
+        let path = write_record(dir.path(), &r).unwrap();
+        let mut owner = GroupOwner::adopt(10, r.anchor());
+        owner.set_members_record(path.clone());
+        let member = anchor(11, 10, 600, false);
+        let mut at_kill = None;
+        let proof = owner.signal_with(
+            GroupSignal::Kill,
+            |_| Proof::Ours(vec![member.clone()]),
+            |pid| (pid == 10).then(|| anchor(10, 10, 500, false)),
+            // The daemon dies as the signal lands; the anchor dies with it.
+            |_, _| at_kill = read_record(&path),
+            record_before_kill,
+        );
+        assert!(matches!(proof, Proof::Ours(_)));
+        let left = at_kill.expect("record gone");
+        let member_alive = |pid: i32| (pid == 11).then(|| (anchor(11, 10, 600, false), 1));
+        assert_eq!(
+            judge(&left, member_alive),
+            Verdict::Survivors,
+            "a crash during the SIGKILL leaves a record that proves nothing"
+        );
+        // While the anchor still lives, it decides: an orphaned group is
+        // still stopped, a live daemon's left alone.
+        let orphaned = |pid: i32| match pid {
+            10 => Some((anchor(10, 10, 500, false), 1)),
+            11 => Some((anchor(11, 10, 600, false), 1)),
+            _ => None,
+        };
+        assert_eq!(judge(&left, orphaned), Verdict::Orphaned);
+        let owned = |pid: i32| (pid == 10).then(|| (anchor(10, 10, 500, false), 77));
+        assert_eq!(judge(&left, owned), Verdict::OwnerAlive);
     }
 
     /// Review of #3501 at 591a610 (MUST 2) and #3502 at 7ba3185 (MUST 3):
