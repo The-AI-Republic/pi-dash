@@ -117,6 +117,13 @@ def test_archived_create_409(clients, seed, archived_project, db_conn):
         assert response.status_code == expect("DIFF-45", django=500, rust=409)
         if response.status_code == 409:
             _assert_archived_body(response, archived_project)
+        # Django saves the issue before it 500s; Rust's 409 writes nothing.
+        with db_conn.cursor() as cur:
+            cur.execute(
+                "SELECT count(*) FROM issues WHERE project_id = %s AND name = 'Nope'",
+                (pid,),
+            )
+            assert cur.fetchone()[0] == expect("DIFF-45", django=1, rust=0)
     finally:
         _drop_leaked_issue(db_conn, pid, "Nope")
 

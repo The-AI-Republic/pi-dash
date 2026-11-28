@@ -187,6 +187,10 @@ class Seed:
                     (workspaces,),
                 )
                 cur.execute(
+                    "DELETE FROM draft_issue_cycles WHERE workspace_id = ANY(%s)",
+                    (workspaces,),
+                )
+                cur.execute(
                     "DELETE FROM cycles WHERE workspace_id = ANY(%s)",
                     (workspaces,),
                 )
