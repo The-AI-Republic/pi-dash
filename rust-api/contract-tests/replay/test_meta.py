@@ -348,6 +348,10 @@ def test_corpus_manifests_valid():
                     and isinstance(entry[1], str)
                     and entry[1]
                 ), f"{label}: bad body contains {entry!r}"
+            # httpx replaces a query string embedded in the path with the
+            # (possibly empty) params dict, so an inline "?a=b" silently
+            # never reaches either server.
+            assert "?" not in req.path, f"{label}: put the query in params, not the path"
             for entry in req.known_body_blanks or []:
                 assert (
                     isinstance(entry, (list, tuple))

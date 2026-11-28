@@ -26,8 +26,11 @@ _MISSING = "00000000-0000-0000-0000-000000000000"
 # Those subtrees blank on the requests that return them; every other key
 # still compares, and presence pins require the behaviour the request
 # exercises (the override just written, the draft being previewed) on
-# both sides. The DB, jobs and sinks compare fully. The contract suite
-# pins each backend's own section order (prompting/test_section_list.py).
+# both sides. The DB, jobs and sinks compare fully. The trade-off: a Rust-
+# or Django-only change to a section's text, or to the section order, does
+# not fail the replay; the contract suite pins each backend's own section
+# order (prompting/test_section_list.py) and the rendered fixtures do the
+# Rust text (rust-api/fixtures/prompting/rendered/).
 _DIFF54_SECTIONS = [("sections", "DIFF-54")]
 _DIFF54_PROMPT = [("prompt", "DIFF-54")]
 # DIFF-61 (lean pidash-cli core and This-run block): the scheduler recipe
@@ -35,6 +38,17 @@ _DIFF54_PROMPT = [("prompt", "DIFF-54")]
 # leading This-run block, so its prompt is not Django's either. The
 # preview's per-render run id lives inside the blanked prompt.
 _DIFF61_PROMPT = [("prompt", "DIFF-61")]
+
+
+# The implementation section's resolved body in a section list (both
+# backends render compact JSON, key first, body fourth): the override
+# just written, or the default after the delete.
+# (Pins render as templates, so the literal brace is doubled once more.)
+_IMPLEMENTATION_BODY = (
+    '{{{{"key":"implementation","title":"Implementation & validation",'
+    '"customizable":"overridable","body":"{}'
+)
+_DEFAULT_IMPLEMENTATION_START = "## Step 2 — Implementation and validation"
 
 
 def _both(text: str) -> list:
@@ -138,12 +152,14 @@ SESSIONS = (
                 **_csrf("p0"),
             ),
             Request(
-                "GET", _BASE + "?kind=coding-task&scope=workspace",
+                "GET", _BASE,
+                params={"kind": "coding-task", "scope": "workspace"},
                 route="/api/workspaces/{}/prompt-sections",
                 auth="admin", expect_status=200,
                 known_body_blanks=_DIFF54_SECTIONS,
-                # The admin's own user override outranks the workspace one.
-                body_contains=_both("ADMIN-ONLY-MARKER"),
+                # The workspace list resolves the workspace override just
+                # written (no user overrides at workspace scope).
+                body_contains=_both(_IMPLEMENTATION_BODY.format("Custom workspace guidance.")),
             ),
             Request(
                 "PUT", _BASE + "/implementation",
@@ -177,7 +193,8 @@ SESSIONS = (
             # The member's list resolves their own user override while
             # the seeded admin-only marker stays invisible to them.
             Request(
-                "GET", _BASE + "?kind=coding-task&scope=user",
+                "GET", _BASE,
+                params={"kind": "coding-task", "scope": "user"},
                 route="/api/workspaces/{}/prompt-sections",
                 auth="member", expect_status=200,
                 known_body_blanks=_DIFF54_SECTIONS,
@@ -257,11 +274,13 @@ SESSIONS = (
                 **_csrf("p0"),
             ),
             Request(
-                "GET", _BASE + "?kind=coding-task&scope=workspace",
+                "GET", _BASE,
+                params={"kind": "coding-task", "scope": "workspace"},
                 route="/api/workspaces/{}/prompt-sections",
                 auth="admin", expect_status=200,
                 known_body_blanks=_DIFF54_SECTIONS,
-                body_contains=_both("ADMIN-ONLY-MARKER"),
+                # Delete-to-default: the section resolves to its default.
+                body_contains=_both(_IMPLEMENTATION_BODY.format(_DEFAULT_IMPLEMENTATION_START)),
             ),
             Request(
                 "DELETE", _BASE + "/implementation",
@@ -293,7 +312,13 @@ SESSIONS = (
                 json={"issue_id": "{handler}"},
                 auth="admin", expect_status=200,
                 known_body_blanks=_DIFF54_PROMPT,
-                body_contains=_both("Model layer"),
+                # Both relationship directions and the open-blocker
+                # warning (prompting/test_preview.py relationships case).
+                body_contains=_both("Blocked by (must be done first):")
+                + _both("-12: Model layer (Todo)")
+                + _both("-12 is still open")
+                + _both("Blocking (waiting on this item):")
+                + _both("-13: Follow-up"),
                 **_csrf("p0"),
             ),
             Request(
@@ -302,7 +327,9 @@ SESSIONS = (
                 json={"issue_id": "{issue}"},
                 auth="admin", expect_status=200,
                 known_body_blanks=_DIFF54_PROMPT,
-                body_contains=_both("Prompting plain"),
+                body_contains=_both("Prompting plain")
+                # The review recipe, not another kind's.
+                + _both("reviewing the work product"),
                 **_csrf("p0"),
             ),
             Request(
@@ -311,7 +338,14 @@ SESSIONS = (
                 json={"issue_id": "{parser}"},
                 auth="admin", expect_status=200,
                 known_body_blanks=_DIFF54_PROMPT,
-                body_contains=_both("Port the parser"),
+                # The test recipe: its project block carries the project
+                # description, worded per side (DIFF-54).
+                body_contains=_both("Port the parser")
+                + _both("Reject stubs; run two independent review passes.")
+                + [(
+                    "Project-level instructions in the description apply to this test pass",
+                    "Project-level instructions in the description apply to this test as well",
+                )],
                 **_csrf("p0"),
             ),
             Request(
