@@ -62,13 +62,12 @@ async fn resolve_report(
         DaemonReport::Report(report) => Ok(report),
         DaemonReport::Error(message) => anyhow::bail!("{message}"),
         // An older daemon has no Claude probe and ignores the config dir.
-        // Only Claude runners need what it lacks; the other checks are
-        // the same here as before doctor asked the daemon.
+        // Only the Claude rows need what it lacks; every other check is the
+        // same here as before doctor asked the daemon.
         DaemonReport::Outdated(message) => {
-            if request_has_claude_runner(paths, runner) {
-                anyhow::bail!("{message}");
-            }
-            execute(paths, runner).await
+            let mut report = execute(paths, runner).await?;
+            mark_env_checks_unverified(&mut report, &message);
+            Ok(report)
         }
         DaemonReport::OtherConfig(message) => {
             tracing::debug!("not using the running daemon for doctor: {message}");
@@ -82,19 +81,6 @@ async fn resolve_report(
             Ok(report)
         }
     }
-}
-
-/// Whether the runners this doctor request covers include a Claude Code
-/// runner. An unreadable config or unknown `--runner` counts as no, so the
-/// local check reports that error itself.
-fn request_has_claude_runner(paths: &Paths, runner: Option<&str>) -> bool {
-    let Ok(Some(cfg)) = file::load_config_opt(paths) else {
-        return false;
-    };
-    cfg.runners
-        .iter()
-        .filter(|r| runner.is_none_or(|name| r.name == name))
-        .any(|r| r.agent.kind == crate::config::schema::AgentKind::ClaudeCode)
 }
 
 pub async fn execute(paths: &Paths, runner_filter: Option<&str>) -> Result<Report> {
@@ -463,7 +449,8 @@ async fn run_agent_checks(
             // an older openclaw that doesn't print a `--version` line shouldn't
             // hard-fail doctor, and auth + a reachable OpenClaw Gateway still
             // have no cheap non-interactive probe (so they stay a hint).
-            let openclaw_runnable = crate::util::shell::binary_runs_version("openclaw").await;
+            let openclaw_runnable =
+                openclaw_runnable("openclaw", probe_cwd("openclaw", working_dir)).await;
             checks.push(Check {
                 name: tag("openclaw"),
                 ok: openclaw_runnable,
@@ -859,17 +846,26 @@ fn classify_claude_auth(p: &ClaudeAuthProbe) -> AuthStatus {
     if let Some(why) = provider {
         return AuthStatus::Unknown(why);
     }
-    if let Some(var) = p.env_var {
-        return AuthStatus::LoggedIn(format!("{var} is set"));
-    }
-    if let CredentialsFile::Found(path) = &p.credentials {
-        return AuthStatus::LoggedIn(format!("credentials found ({})", path.display()));
-    }
-    if let ConfigKey::Found(path) = &p.stored_api_key {
-        return AuthStatus::LoggedIn(format!("API key stored in {}", path.display()));
-    }
-    if let ConfigKey::Found(path) = &p.settings_env_var {
-        return AuthStatus::LoggedIn(format!("auth env var set in {}", path.display()));
+    let found = if let Some(var) = p.env_var {
+        Some(format!("{var} is set"))
+    } else if let CredentialsFile::Found(path) = &p.credentials {
+        Some(format!("credentials found ({})", path.display()))
+    } else if let ConfigKey::Found(path) = &p.stored_api_key {
+        Some(format!("API key stored in {}", path.display()))
+    } else if let ConfigKey::Found(path) = &p.settings_env_var {
+        Some(format!("auth env var set in {}", path.display()))
+    } else {
+        None
+    };
+    if let Some(found) = found {
+        // Every source above was read from the gathered environment and
+        // config root; when those may not be Claude's, a hit is not a
+        // confirmed login (the login profile may unset the variable, or the
+        // real config may override it).
+        return match &p.env_unverified {
+            Some(why) => AuthStatus::Unknown(format!("{found}, but {why}")),
+            None => AuthStatus::LoggedIn(found),
+        };
     }
     if let ConfigKey::Found(path) = &p.api_key_helper {
         return AuthStatus::Unknown(api_key_helper_detail(path));
@@ -1405,13 +1401,21 @@ fn snapshot_or_fallback(shell_stdout: Option<&str>) -> AgentEnvSnapshot {
     }
 }
 
-async fn agent_env_snapshot() -> AgentEnvSnapshot {
+/// The login-shell command that prints the agent's environment, run from
+/// `cwd` as the agent is (a profile may read the directory it starts in).
+fn agent_env_command(cwd: Option<&Path>) -> Command {
+    login_shell_command("sh", &["-c", &agent_env_script()], cwd)
+}
+
+async fn agent_env_snapshot(cwd: Option<&Path>) -> AgentEnvSnapshot {
     if cfg!(target_os = "windows") {
         return process_env_snapshot();
     }
-    let script = agent_env_script();
-    let out = run_claude_quietly("sh", &["-c", &script], None).await;
-    snapshot_or_fallback(out.as_ref().map(|(o, _)| o.as_str()))
+    let out = contained_output(agent_env_command(cwd), CLAUDE_PROBE_TIMEOUT)
+        .await
+        .and_then(Result::ok)
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    snapshot_or_fallback(out.as_deref())
 }
 
 /// Build the probe from Claude's status answer (if any) and the agent's
@@ -1492,7 +1496,7 @@ async fn blocking_within<T: Send + 'static>(
 /// `None` when Claude's config files could not be read in time.
 async fn gather_claude_auth_probe(binary: &str, cwd: Option<&Path>) -> Option<ClaudeAuthProbe> {
     let status = claude_auth_status(binary, cwd).await;
-    let env = agent_env_snapshot().await;
+    let env = agent_env_snapshot(cwd).await;
     blocking_within(CLAUDE_FILE_SCAN_TIMEOUT, move || {
         build_claude_probe(
             status,
@@ -1518,6 +1522,17 @@ fn is_env_dependent(name: &str) -> bool {
     ["claude-auth", "claude-pickup"]
         .iter()
         .any(|base| name == *base || name.starts_with(&format!("{base}@")))
+}
+
+/// Replace each environment-dependent row with "could not verify" and
+/// `why`: this process cannot speak for the daemon's environment.
+fn mark_env_checks_unverified(report: &mut Report, why: &str) {
+    for c in &mut report.checks {
+        if is_env_dependent(&c.name) {
+            *c = AuthStatus::Unknown(format!("could not verify: {why}"))
+                .into_check(std::mem::take(&mut c.name));
+        }
+    }
 }
 
 fn mark_local_checks(report: &mut Report, note: &str) {
@@ -1593,17 +1608,15 @@ fn claude_pickup_check(name: String, present: bool) -> Check {
 }
 
 /// Working directory for a probe of `binary`. Runs start the agent in the
-/// runner's working directory, so a workspace-relative binary
-/// (`./tools/claude`) is probed from there. A bare name is a `PATH` lookup
-/// and an absolute path is the same anywhere: those keep doctor's own
-/// directory, so a missing workspace cannot fail an otherwise good probe.
+/// runner's working directory, and a version-manager shim can pick the CLI
+/// from that directory's project config, so probes run from there too. A
+/// workspace-relative binary (`./tools/claude`) always does; a bare name or
+/// an absolute path keeps doctor's own directory when the workspace does
+/// not exist yet, so a missing workspace cannot fail an otherwise good probe.
 fn probe_cwd<'a>(binary: &str, working_dir: Option<&'a Path>) -> Option<&'a Path> {
     let path = Path::new(binary);
-    if path.is_relative() && path.components().count() > 1 {
-        working_dir
-    } else {
-        None
-    }
+    let workspace_relative = path.is_relative() && path.components().count() > 1;
+    working_dir.filter(|dir| workspace_relative || dir.is_dir())
 }
 
 /// How long the pickup gate's credential lookup may block.
@@ -1760,11 +1773,37 @@ async fn report_from_daemon(
 }
 
 async fn check_git() -> Result<String> {
-    let out = Command::new("git").arg("--version").output().await?;
+    check_git_with("git").await
+}
+
+/// `git --version`, killed (with its process group) when it overruns or
+/// doctor's deadline cancels it.
+async fn check_git_with(git: &str) -> Result<String> {
+    let mut cmd = Command::new(git);
+    cmd.arg("--version");
+    let out = contained_output(cmd, VERSION_PROBE_TIMEOUT)
+        .await
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "{git} --version did not finish within {}s",
+                VERSION_PROBE_TIMEOUT.as_secs()
+            )
+        })??;
     if !out.status.success() {
         anyhow::bail!("git not available");
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// Whether `<binary> --version` succeeds through the spawn helper runs use.
+/// Unlike [`crate::util::shell::binary_runs_version`], the probe is bounded
+/// and killed when doctor's deadline cancels it.
+async fn openclaw_runnable(binary: &str, cwd: Option<&Path>) -> bool {
+    let cmd = login_shell_command(binary, &["--version"], cwd);
+    matches!(
+        contained_output(cmd, VERSION_PROBE_TIMEOUT).await,
+        Some(Ok(out)) if out.status.success()
+    )
 }
 
 async fn check_cloud(url: &str) -> Result<String> {
@@ -2429,13 +2468,55 @@ mod tests {
             AuthStatus::Unknown(d) => assert!(d.contains("login shell"), "{d}"),
             other => panic!("expected Unknown, got {other:?}"),
         }
-        // Another source confirming the login still wins.
+        // A key found only in doctor's substitute environment is not a
+        // confirmed login: the login profile may unset it before Claude runs.
         let env = AgentEnvSnapshot {
             set_vars: vec!["ANTHROPIC_API_KEY".into()],
             ..env
         };
         let p = build_claude_probe(None, &env, &[], false);
-        assert!(matches!(classify_claude_auth(&p), AuthStatus::LoggedIn(_)));
+        match classify_claude_auth(&p) {
+            AuthStatus::Unknown(d) => {
+                assert!(d.contains("ANTHROPIC_API_KEY"), "{d}");
+                assert!(d.contains("login shell"), "{d}");
+            }
+            other => panic!("expected Unknown, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn unverified_env_never_confirms_a_login() {
+        // Every positive source the fallback can find came from the
+        // substitute environment or its home, so none is a confirmed login.
+        let why = "could not read the login shell's environment".to_string();
+        let cases = [
+            ClaudeAuthProbe {
+                env_var: Some("ANTHROPIC_API_KEY"),
+                ..probe()
+            },
+            ClaudeAuthProbe {
+                credentials: CredentialsFile::Found(PathBuf::from("/h/.claude/.credentials.json")),
+                ..probe()
+            },
+            ClaudeAuthProbe {
+                stored_api_key: ConfigKey::Found(PathBuf::from("/h/.claude.json")),
+                ..probe()
+            },
+            ClaudeAuthProbe {
+                settings_env_var: ConfigKey::Found(PathBuf::from("/h/.claude/settings.json")),
+                ..probe()
+            },
+        ];
+        for p in cases {
+            let p = ClaudeAuthProbe {
+                env_unverified: Some(why.clone()),
+                ..p
+            };
+            match classify_claude_auth(&p) {
+                AuthStatus::Unknown(d) => assert!(d.contains("login shell"), "{d}"),
+                other => panic!("{p:?}: expected Unknown, got {other:?}"),
+            }
+        }
     }
 
     #[test]
@@ -2888,13 +2969,34 @@ mod tests {
     }
 
     #[test]
-    fn probe_cwd_is_the_runner_dir_only_for_relative_paths() {
-        let ws = Path::new("/work/ws");
-        assert_eq!(probe_cwd("./tools/claude", Some(ws)), Some(ws));
-        assert_eq!(probe_cwd("tools/claude", Some(ws)), Some(ws));
-        assert_eq!(probe_cwd("claude", Some(ws)), None);
-        assert_eq!(probe_cwd("/usr/bin/claude", Some(ws)), None);
-        assert_eq!(probe_cwd("./tools/claude", None), None);
+    fn probes_run_from_the_runner_workspace_when_it_exists() {
+        // Runs start the agent in the workspace, where a version-manager
+        // shim may pick another `claude` than doctor's own directory would.
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path();
+        let abs = ws.join("bin").join("claude").display().to_string();
+        for bin in ["./tools/claude", "tools/claude", "claude", abs.as_str()] {
+            assert_eq!(probe_cwd(bin, Some(ws)), Some(ws), "{bin}");
+            assert_eq!(probe_cwd(bin, None), None, "{bin}");
+        }
+        // A missing workspace only matters to a workspace-relative binary
+        // (which then fails to run, as real runs would); others keep
+        // doctor's own directory.
+        let gone = ws.join("missing");
+        assert_eq!(
+            probe_cwd("./tools/claude", Some(&gone)),
+            Some(gone.as_path())
+        );
+        assert_eq!(probe_cwd("claude", Some(&gone)), None);
+        assert_eq!(probe_cwd(&abs, Some(&gone)), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn env_snapshot_runs_from_the_probe_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cmd = agent_env_command(Some(tmp.path()));
+        assert_eq!(cmd.as_std().get_current_dir(), Some(tmp.path()));
     }
 
     /// The pickup gate's credential lookup reads the daemon's home; on a
@@ -3219,6 +3321,48 @@ mod tests {
     }
 
     #[cfg(unix)]
+    async fn assert_killed_on_cancel<F>(probe: F, pid_file: &Path)
+    where
+        F: std::future::Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        let probe = tokio::spawn(probe);
+        let pid = wait_for_pid(pid_file).await;
+        probe.abort();
+        let _ = probe.await;
+        let gone = is_gone(pid).await;
+        if !gone {
+            let _ = nix::sys::signal::kill(
+                nix::unistd::Pid::from_raw(pid),
+                nix::sys::signal::Signal::SIGKILL,
+            );
+        }
+        assert!(gone, "probe {pid} survived cancellation");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn git_probe_is_killed_when_doctor_is_cancelled() {
+        let dir = tempfile::tempdir().unwrap();
+        let (bin, pid_file) = hanging_binary(dir.path());
+        let bin = bin.display().to_string();
+        assert_killed_on_cancel(async move { check_git_with(&bin).await }, &pid_file).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn openclaw_probe_is_killed_when_doctor_is_cancelled() {
+        let dir = tempfile::tempdir().unwrap();
+        let (bin, pid_file) = hanging_binary(dir.path());
+        let bin = bin.display().to_string();
+        assert_killed_on_cancel(
+            async move { openclaw_runnable(&bin, None).await },
+            &pid_file,
+        )
+        .await;
+    }
+
+    #[cfg(unix)]
     #[tokio::test]
     async fn version_probe_times_out_and_kills_a_hung_binary() {
         let dir = tempfile::tempdir().unwrap();
@@ -3392,7 +3536,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn older_daemon_falls_back_locally_for_non_claude_runners() {
+    async fn older_daemon_gets_a_local_report_with_claude_rows_unverified() {
         let (_dir, paths) = temp_paths();
         let mut claude = runner("cc", "codex-missing");
         claude.agent.kind = AgentKind::ClaudeCode;
@@ -3410,13 +3554,21 @@ mod tests {
             report.checks.iter().any(|c| c.name == "codex@beta"),
             "{report:?}"
         );
-        // A request that includes a Claude runner still needs the daemon.
-        let err = resolve_report(&paths, Some("cc"), outdated())
-            .await
-            .unwrap_err();
-        assert!(err.to_string().contains("pidash restart"), "{err}");
-        let err = resolve_report(&paths, None, outdated()).await.unwrap_err();
-        assert!(err.to_string().contains("pidash restart"), "{err}");
+        // A request that includes a Claude runner still gets every check
+        // run here; only the Claude rows, which need the daemon's
+        // environment, are marked unverified with the restart advice.
+        for filter in [Some("cc"), None] {
+            let report = resolve_report(&paths, filter, outdated()).await.unwrap();
+            let names: Vec<&str> = report.checks.iter().map(|c| c.name.as_str()).collect();
+            assert!(names.contains(&"git"), "{names:?}");
+            assert!(names.contains(&"claude@cc"), "{names:?}");
+            for row in ["claude-auth@cc", "claude-pickup@cc"] {
+                let c = report.checks.iter().find(|c| c.name == row).unwrap();
+                assert!(c.ok && !c.blocker, "{c:?}");
+                assert!(c.detail.contains("could not verify"), "{c:?}");
+                assert!(c.detail.contains("pidash restart"), "{c:?}");
+            }
+        }
     }
 
     #[cfg(unix)]
