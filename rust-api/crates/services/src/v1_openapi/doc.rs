@@ -237,7 +237,7 @@ fn component_schemas() -> Value {
 }
 
 /// Per-operation essentials: `{path: {method: {operationId, tags, summary,
-/// parameters, responses}}}` for all 209 golden operations, pretty JSON
+/// parameters, responses}}}` for all 211 golden operations, pretty JSON
 /// extracted from the `operations` key of
 /// `rust-api/fixtures/v1_openapi/FX-OPENAPI-04.doc_essentials.json`.
 ///
@@ -351,6 +351,36 @@ const OPERATIONS_JSON: &str = r##"
         },
         "404": {
           "description": "The requested resource was not found."
+        }
+      }
+    }
+  },
+  "/api/v1/auth/desktop-handoff/": {
+    "post": {
+      "operationId": "auth_desktop_handoff_create",
+      "tags": [
+        "auth"
+      ],
+      "summary": null,
+      "parameters": null,
+      "responses": {
+        "200": {
+          "description": "No response body"
+        }
+      }
+    }
+  },
+  "/api/v1/auth/desktop-handoff/redeem/": {
+    "post": {
+      "operationId": "auth_desktop_handoff_redeem_create",
+      "tags": [
+        "auth"
+      ],
+      "summary": null,
+      "parameters": null,
+      "responses": {
+        "200": {
+          "description": "No response body"
         }
       }
     }
@@ -17286,7 +17316,7 @@ mod tests {
                 ops += 1;
             }
         }
-        assert_eq!(ops, 209);
+        assert_eq!(ops, 211);
     }
 
     #[test]
@@ -17517,8 +17547,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(omitted_parameters, 19);
-        assert_eq!(omitted_summaries, 115);
+        assert_eq!(omitted_parameters, 21);
+        assert_eq!(omitted_summaries, 117);
     }
 
     #[test]
