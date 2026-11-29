@@ -1315,8 +1315,15 @@ fn ensure_idle(inst: &RunnerInstance) -> Result<()> {
     // result is in the outbox, and the replacement reports it in flight
     // again ([`restore_pending_report_for`]) and retries it with the new
     // credentials. Refusing would keep a re-login from ever taking effect.
+    //
+    // Only once its machine-queue slot is released, though: before that,
+    // aborting the runner loop would strand the slot, and neither the
+    // replacement nor the retry picks up a run the queue still holds.
     let in_flight = *inst.state.rx_in_flight.borrow();
-    if let Some(run_id) = in_flight.filter(|id| inst.state.report_pending() != Some(*id)) {
+    if let Some(run_id) = in_flight
+        .filter(|id| inst.state.report_pending() != Some(*id))
+        .or(inst.state.report_slot_held())
+    {
         anyhow::bail!(
             "runner {:?} is mid-run (run {run_id}); try again when it is idle",
             inst.name
@@ -2336,6 +2343,7 @@ fn release_finished_slot(
     } else {
         let _ = coord.complete(run_id);
     }
+    state.note_slot_released(run_id);
 }
 
 /// Retry SQLite terminal-outbox records once at startup: managed queue
@@ -2411,7 +2419,7 @@ async fn replay_terminal_outbox_once(
     let mut sends = Vec::new();
     for entry in pending {
         let Some(payload) = entry.pending_terminal_payload.clone() else {
-            let _ = coord.complete_terminal(entry.run_id);
+            let _ = coord.complete_terminal_record(&entry);
             continue;
         };
         let Some((out, state, _)) = guard.get(&entry.runner_id) else {
@@ -2423,14 +2431,14 @@ async fn replay_terminal_outbox_once(
                 continue;
             }
             tracing::warn!(run_id=%entry.run_id, "dropping outbox terminal: runner no longer configured");
-            let _ = coord.complete_terminal(entry.run_id);
+            let _ = coord.complete_terminal_record(&entry);
             continue;
         };
         if *state.rx_in_flight.borrow() == Some(entry.run_id)
             && state.report_pending() != Some(entry.run_id)
         {
             tracing::info!(run_id=%entry.run_id, "dropping outbox terminal: run redelivered");
-            let _ = coord.complete_terminal(entry.run_id);
+            let _ = coord.complete_terminal_record(&entry);
             continue;
         }
         let out = out.clone();
@@ -2439,8 +2447,14 @@ async fn replay_terminal_outbox_once(
             // A replacement registered while the send was in flight may
             // have restored the run as pending: clear it on the runner
             // registered now as well as on the one that sent it.
+            //
+            // Only the exact record sent is acknowledged: a newer attempt of
+            // the run, assigned meanwhile, keeps its row, its slot and its
+            // in-flight marker.
             let resolve = || async {
-                let _ = coord.complete_terminal(entry.run_id);
+                if !coord.complete_terminal_record(&entry).unwrap_or(false) {
+                    return;
+                }
                 state.clear_report_pending(entry.run_id).await;
                 let current = runners
                     .read()
@@ -5404,7 +5418,7 @@ impl AssignWorker {
         // Assign arm's checks: while the runner is reserved (a crashed
         // daemon's unresolved processes, or an earlier cleanup), it waits
         // here, before admission and any workspace preparation.
-        if !self.wait_while_reserved().await {
+        if !self.wait_while_reserved(run_id).await {
             tracing::info!(%run_id, "run stopped while the runner was reserved; not started");
             // An explicit cancel (not a shutdown, which leaves a restored
             // entry queued for the next start): the loop's cancel handler
@@ -5435,11 +5449,26 @@ impl AssignWorker {
     /// Wait until the runner's cleanup reservation clears. `false` when the
     /// run is cancelled or the daemon shuts down first: the run must not
     /// start (a restored entry stays queued for the next start).
-    async fn wait_while_reserved(&self) -> bool {
+    async fn wait_while_reserved(&self, run_id: uuid::Uuid) -> bool {
         const POLL: Duration = Duration::from_secs(1);
+        /// Marks the run's queue entry ready again however the wait ends.
+        struct Unready<'a>(&'a crate::daemon::run_queue::Coordinator, uuid::Uuid);
+        impl Drop for Unready<'_> {
+            fn drop(&mut self) {
+                self.0.set_ready(self.1, true);
+            }
+        }
         let mut logged = false;
+        let mut _unready = None;
         while self.state.cleanup_reserved() {
             if !logged {
+                // While it waits, the run steps out of the machine FIFO's
+                // way (keeping its sequence), so other runners' runs can
+                // take free slots.
+                if let Some(coord) = self.coordinator.as_deref() {
+                    coord.set_ready(run_id, false);
+                    _unready = Some(Unready(coord, run_id));
+                }
                 tracing::warn!(
                     runner = %self.runner_config.name,
                     "runner reserved by unresolved processes; run waits before preparing the workspace"
@@ -5604,6 +5633,12 @@ impl AssignWorker {
                 // the report: a run the runner stops reporting would be
                 // failed by the cloud's heartbeat reaper, and the real
                 // result could no longer replace that failure.
+                // Its machine-queue slot is released by the runner loop
+                // after this returns; until then the runner is not
+                // replaceable (see `ensure_idle`).
+                Some(run_id) if self.coordinator.is_some() => {
+                    self.state.set_report_pending_slot_held(run_id)
+                }
                 Some(run_id) => self.state.set_report_pending(run_id),
                 None => self.state.set_current_run(None).await,
             }
@@ -9896,6 +9931,74 @@ mod tests {
         assert!(coord.holds_run(run_id) && !coord.is_admitted(run_id));
     }
 
+    /// A restored run that waits on its runner's reservation sits at the
+    /// head of the machine FIFO. It must step aside while it waits, so an
+    /// unrelated runner's run can take a free slot, and keep its sequence:
+    /// once the reservation clears it is admitted ahead of later entries.
+    #[tokio::test(start_paused = true)]
+    async fn a_reserved_restored_run_does_not_block_other_runners() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (tx, _rx) = mpsc::channel(8);
+        let mut worker = codex_worker(tmp.path(), tmp.path().join("wd"), &tmp.path().join("x"), tx);
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir, 1).unwrap());
+        let entry = |runner_id, run_id, sequence| crate::daemon::run_queue_store::QueueEntry {
+            cloud_origin: "test".to_string(),
+            runner_id,
+            run_id,
+            assignment_token: Some(uuid::Uuid::new_v4()),
+            sequence,
+            queued_at: 0,
+            phase: "waiting".to_string(),
+            assignment_payload: vec![],
+            report_revision: 0,
+            process_scope_id: None,
+            pending_terminal_payload: None,
+            pending_terminal_message_id: None,
+        };
+        let (blocked, other, later) = (
+            uuid::Uuid::new_v4(),
+            uuid::Uuid::new_v4(),
+            uuid::Uuid::new_v4(),
+        );
+        coord
+            .enqueue(entry(worker.runner_config.runner_id, blocked, 1))
+            .unwrap();
+        coord
+            .enqueue(entry(uuid::Uuid::new_v4(), other, 2))
+            .unwrap();
+        coord
+            .enqueue(entry(uuid::Uuid::new_v4(), later, 3))
+            .unwrap();
+        worker.coordinator = Some(coord.clone());
+        let state = worker.state.clone();
+        let cancel = worker.cancel.clone();
+        state.set_cleanup_reserved(true).await;
+        let task = tokio::spawn(async move {
+            worker
+                .run(blocked, "p".into(), None, None, AssignContext::default())
+                .await
+        });
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert!(
+            coord.try_admit_fifo(other),
+            "a reserved restored run blocked another runner's admission"
+        );
+        assert!(coord.complete(other).unwrap());
+        // Once the reservation clears, the run regains its place ahead of
+        // the later entry (which was queued all along).
+        state.set_cleanup_reserved(false).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert!(
+            coord.is_admitted(blocked),
+            "the restored run lost its place"
+        );
+        assert!(!coord.is_admitted(later));
+        cancel.cancel();
+        let _ = tokio::time::timeout(Duration::from_secs(30), task).await;
+    }
+
     /// Review of #3501 at 591a610 (MUST 5): the cloud cancels a restored
     /// run while it waits on the reservation. The loop's cancel handler
     /// only drops the queue entry and cancels the worker, so the worker must
@@ -10314,6 +10417,64 @@ mod tests {
         assert_eq!(pending, vec![held]);
     }
 
+    /// A retry whose send is still in flight when the cloud reassigns the
+    /// same run must not clear the newer attempt's queue row or slot once
+    /// the old record's send succeeds.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_outbox_retry_never_clears_a_newer_attempt_of_its_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        // Capacity one, pre-filled: the retry's send waits until drained.
+        let (out_tx, mut out_rx) = mpsc::channel::<Envelope<ClientMsg>>(1);
+        let inst = RunnerInstance::new(
+            runner_config("outbox", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord =
+            Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 2).unwrap());
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue_assign(inst.runner_id, run_id, None, b"old".to_vec())
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        let msg = ClientMsg::RunCompleted {
+            run_id,
+            done_payload: serde_json::json!({}),
+            ended_at: Utc::now(),
+            tokens: None,
+            model: None,
+        };
+        let payload = serde_json::to_vec(&msg).unwrap();
+        assert!(coord.persist_terminal(run_id, &payload, "old").unwrap());
+        assert!(coord.release_slot(run_id).unwrap());
+        inst.out.send(msg.clone()).await.unwrap();
+
+        let map = hello_map(&inst);
+        let retry = {
+            let coord = coord.clone();
+            tokio::spawn(async move { replay_terminal_outbox_once(&coord, &map, true).await })
+        };
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // The cloud reassigns the run while the retry's send is blocked.
+        coord
+            .enqueue_assign(inst.runner_id, run_id, None, b"new".to_vec())
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        out_rx.recv().await.unwrap();
+        out_rx.recv().await.unwrap();
+        assert_eq!(retry.await.unwrap(), 1);
+
+        assert!(coord.holds_run(run_id), "the newer attempt lost its slot");
+        assert_eq!(
+            coord.store_has_row(run_id),
+            Some(true),
+            "the newer attempt's queue row was deleted"
+        );
+    }
+
     /// A drained runner's later run, which the drain never reported, has no
     /// terminal record: its row goes with the slot.
     #[test]
@@ -10577,6 +10738,53 @@ mod tests {
             "the replacement still reports a delivered run with no record left"
         );
         assert_eq!(fresh.state.report_pending(), None);
+    }
+
+    /// A worker marks its undelivered run pending before the runner loop
+    /// releases the run's machine-queue slot. A restart in that gap would
+    /// abort the loop with the slot still held, and neither the replacement
+    /// nor the retry would ever pick the report up. Only once the slot is
+    /// released may a report-pending runner be replaced.
+    #[tokio::test]
+    async fn a_pending_report_blocks_a_restart_until_its_slot_is_released() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, _out_rx) = mpsc::channel::<Envelope<ClientMsg>>(1);
+        let inst = RunnerInstance::new(
+            runner_config("reporting", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = crate::daemon::run_queue::Coordinator::new(queue_dir, 1).unwrap();
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue_assign(inst.runner_id, run_id, None, b"{}".to_vec())
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        inst.state
+            .set_current_run(Some(CurrentRunSummary {
+                run_id,
+                thread_id: None,
+                status: "running".to_string(),
+                started_at: Utc::now(),
+                events: 0,
+            }))
+            .await;
+        // The worker's send failed; its slot is still held.
+        inst.state.set_report_pending_slot_held(run_id);
+        assert!(
+            ensure_idle(&inst).is_err(),
+            "a runner was replaceable while its run still held a queue slot"
+        );
+        inst.state.note_terminal_undelivered();
+        release_finished_slot(&coord, &inst.state, run_id);
+        assert!(!coord.holds_run(run_id));
+        assert!(
+            ensure_idle(&inst).is_ok(),
+            "a released, report-only runner still blocks credential rotation"
+        );
     }
 
     /// Review item 2 on #3499 at cc5a1a7: a runner whose last run's cleanup

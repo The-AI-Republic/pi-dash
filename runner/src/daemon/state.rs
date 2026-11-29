@@ -106,6 +106,9 @@ pub struct StateHandle {
     /// reported in flight (so the cloud's heartbeat reaper never fails it)
     /// until the outbox retry delivers the report.
     report_pending: Arc<std::sync::Mutex<Option<Uuid>>>,
+    /// The pending run whose machine-queue slot the runner loop has not
+    /// released yet.
+    report_slot_held: Arc<std::sync::Mutex<Option<Uuid>>>,
     /// Serializes publishing the in-flight run, so a conditional clear
     /// ([`Self::clear_report_pending`]) checks and clears in one step.
     publish: Arc<Mutex<()>>,
@@ -299,6 +302,7 @@ impl StateHandle {
             chat_teardowns: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             terminal_undelivered: Arc::new(AtomicBool::new(false)),
             report_pending: Arc::new(std::sync::Mutex::new(None)),
+            report_slot_held: Arc::new(std::sync::Mutex::new(None)),
             publish: Arc::new(Mutex::new(())),
         }
     }
@@ -455,6 +459,35 @@ impl StateHandle {
 
     /// Keep `run_id` reported in flight until its report is delivered
     /// (see [`Self::clear_report_pending`]).
+    /// [`Self::set_report_pending`] for a run whose machine-queue slot is
+    /// still held; [`Self::note_slot_released`] records its release.
+    pub fn set_report_pending_slot_held(&self, run_id: Uuid) {
+        *self
+            .report_slot_held
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(run_id);
+        self.set_report_pending(run_id);
+    }
+
+    /// The runner loop released `run_id`'s machine-queue slot.
+    pub fn note_slot_released(&self, run_id: Uuid) {
+        let mut held = self
+            .report_slot_held
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if *held == Some(run_id) {
+            *held = None;
+        }
+    }
+
+    /// A pending run whose machine-queue slot is still held, if any.
+    pub fn report_slot_held(&self) -> Option<Uuid> {
+        *self
+            .report_slot_held
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn set_report_pending(&self, run_id: Uuid) {
         *self
             .report_pending
