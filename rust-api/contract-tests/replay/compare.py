@@ -589,25 +589,6 @@ def _delete_absent(body, pointers) -> None:
                 del parent[key]
 
 
-def _json_pointer_del(body, pointer: str) -> bool:
-    """Delete the leaf at a pointer; False when it does not resolve."""
-    node = body
-    parts = pointer.split("/")
-    try:
-        for part in parts[:-1]:
-            node = node[int(part)] if isinstance(node, list) else node[part]
-        last = parts[-1]
-        if isinstance(node, list):
-            del node[int(last)]
-        elif isinstance(node, dict) and last in node:
-            del node[last]
-        else:
-            return False
-    except (KeyError, IndexError, ValueError, TypeError):
-        return False
-    return True
-
-
 def _sub_regex_blanks(node, pattern: str) -> tuple[object, int]:
     """Substitute every regex match in str leaves; return (node, hits)."""
     import re
@@ -793,10 +774,11 @@ def compare_response(
     rs_norm = effects.normalise_json_body(
         rs_json, effects.bind_captures(ctx.captures, "rust")
     )
-    # Check every pin against the bodies as received, then apply the
-    # blanks: deleting an array entry first would shift the indices
-    # later pins point at.
+    # Check every pin, alias and blank path against the bodies as
+    # received, then apply the blanks and deletes: deleting an array
+    # entry first would shift the indices later pointers name.
     absent_pointers: list[str] = []
+    set_pointers: list[str] = []
     for pointer, issue, dj_want, rs_want in known_body or []:
         try:
             dj_want = render_template(dj_want, gap_ctx or {})
@@ -821,13 +803,11 @@ def compare_response(
         if dj_want is ABSENT or rs_want is ABSENT:
             absent_pointers.append(pointer)
         else:
-            _json_pointer_set(dj_norm, pointer, effects.VOLATILE_PLACEHOLDER)
-            _json_pointer_set(rs_norm, pointer, effects.VOLATILE_PLACEHOLDER)
-    # One side never renders the key: drop it from the other. Targets
-    # resolve on each original body first, so earlier deletes cannot
-    # shift a later pointer.
-    _delete_absent(dj_norm, absent_pointers)
-    _delete_absent(rs_norm, absent_pointers)
+            set_pointers.append(pointer)
+    # Aliases and blank paths also resolve on the bodies as received:
+    # an ABSENT delete of an earlier array entry would shift them.
+    dj_deletes = list(absent_pointers)
+    rs_deletes = list(absent_pointers)
     for entry in known_body_aliases or []:
         # 4-tuple asserts the same value under both keys
         # (PIDASHCONV-901); the optional 5th element pins a
@@ -858,8 +838,8 @@ def compare_response(
             )
         # Delete (not blank): the keys themselves differ, so
         # blanked values would still report missing keys.
-        _json_pointer_del(dj_norm, dj_pointer)
-        _json_pointer_del(rs_norm, rs_pointer)
+        dj_deletes.append(dj_pointer)
+        rs_deletes.append(rs_pointer)
     for pointer in blank_paths or []:
         dj_found, _ = _json_pointer_get(dj_norm, pointer)
         rs_found, _ = _json_pointer_get(rs_norm, pointer)
@@ -871,8 +851,16 @@ def compare_response(
                 f"body blank path {pointer}: missing on {missing} "
                 "(the path must resolve on both sides)"
             )
+        set_pointers.append(pointer)
+    # Every directive is checked; now mutate. Placeholders replace
+    # values in place (no index shifts), then each side's deletes
+    # resolve together on that body and drop list entries highest
+    # index first (see _delete_absent).
+    for pointer in set_pointers:
         _json_pointer_set(dj_norm, pointer, effects.VOLATILE_PLACEHOLDER)
         _json_pointer_set(rs_norm, pointer, effects.VOLATILE_PLACEHOLDER)
+    _delete_absent(dj_norm, dj_deletes)
+    _delete_absent(rs_norm, rs_deletes)
     for pattern in regex_blanks or []:
         dj_norm, dj_hits = _sub_regex_blanks(dj_norm, pattern)
         rs_norm, rs_hits = _sub_regex_blanks(rs_norm, pattern)

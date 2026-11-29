@@ -1162,6 +1162,44 @@ def test_known_body_absent_deletes_resolve_on_the_original_body():
     assert compare.compare_response(resp({}), resp({"\u00b2": 1}), ctx, known_body=key_pin) is None
 
 
+def test_body_directives_resolve_on_the_original_body():
+    """Aliases and blank paths resolve before any ABSENT entry is deleted.
+
+    Deleting Rust's extra entry first would shift ``1/new`` to index 0
+    and report a false regression on a matching pair.
+    """
+    import json
+
+    from . import compare
+    from .session import ABSENT
+
+    def resp(body):
+        return _fake_response(
+            200, json.dumps(body).encode(), {"content-type": "application/json"}
+        )
+
+    ctx = compare.CompareContext()
+    dj = resp([{"old": 1, "at": "x"}])
+    rs = resp(["extra", {"new": 1, "at": "x"}])
+    pins = [("-2", "NEWPIDASH-241", ABSENT, "extra")]
+    aliases = [("0/old", "1/new", "NEWPIDASH-241", 1)]
+    assert (
+        compare.compare_response(dj, rs, ctx, known_body=pins, known_body_aliases=aliases)
+        is None
+    )
+    # An alias still checks its own original entry on each side.
+    wrong = resp(["extra", {"new": 2, "at": "x"}])
+    error = compare.compare_response(dj, wrong, ctx, known_body=pins, known_body_aliases=aliases)
+    assert error is not None and "Rust changed" in error
+    # A blank path resolves on the received bodies too: Rust's index 0
+    # is the string "extra", so ``0/at`` must not reach the entry the
+    # ABSENT delete would shift into its place.
+    error = compare.compare_response(
+        dj, rs, ctx, known_body=pins, known_body_aliases=aliases, blank_paths=["0/at"]
+    )
+    assert error is not None and "missing on rust" in error
+
+
 def test_manifest_pin_sides_differ_by_type():
     """The manifest check uses the comparator's type-strict equality.
 
