@@ -54,6 +54,17 @@ _DEFAULT_IMPLEMENTATION_START = "## Step 2 — Implementation and validation"
 _ADMIN_MARKER = "ADMIN-ONLY-MARKER"
 
 
+def _user_source(user: str) -> str:
+    """The resolved section's `source` for a personal override.
+
+    The prompts UI recognises a personal override by the `user:` prefix,
+    so the blanked section list must still label the caller's override
+    as theirs. The caller has exactly one personal override (on
+    `implementation`), so this label can only come from that row.
+    """
+    return '"source":"user:' + user + '"'
+
+
 def _admin_user_list() -> Request:
     """The admin's user-scope list: their seeded override must resolve."""
     return Request(
@@ -62,7 +73,10 @@ def _admin_user_list() -> Request:
         route="/api/workspaces/{}/prompt-sections",
         auth="admin", expect_status=200,
         known_body_blanks=_DIFF54_SECTIONS,
-        body_contains=_both(_IMPLEMENTATION_BODY.format(_ADMIN_MARKER)),
+        body_contains=(
+            _both(_IMPLEMENTATION_BODY.format(_ADMIN_MARKER))
+            + _both(_user_source("{admin}"))
+        ),
     )
 
 
@@ -226,7 +240,10 @@ SESSIONS = (
                 route="/api/workspaces/{}/prompt-sections",
                 auth="member", expect_status=200,
                 known_body_blanks=_DIFF54_SECTIONS,
-                body_contains=_both(_IMPLEMENTATION_BODY.format("My personal guidance.")),
+                body_contains=(
+                    _both(_IMPLEMENTATION_BODY.format("My personal guidance."))
+                    + _both(_user_source("{member}"))
+                ),
                 body_lacks=[_ADMIN_MARKER],
             ),
             # The admin's own user override outranks the workspace
