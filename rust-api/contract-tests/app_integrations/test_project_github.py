@@ -139,6 +139,73 @@ def test_status_bound_shape(admin, world, seeder, db):
     )
 
 
+def _legacy_only_sync(seeder, world):
+    """A project whose only GitHub row is the legacy sync (DIFF-72).
+
+    Django still reads it; Rust reads only the generic git binding and must
+    not fall back to the legacy row (for example after a Rust unbind, which
+    leaves it in place).
+    """
+    wi = seeder.create_workspace_integration(world["workspace"]["id"], world["owner"]["id"])
+    return seeder.create_github_repo_sync(
+        world["workspace"]["id"], world["project"]["id"], world["owner"]["id"], wi["id"]
+    )
+
+
+def test_status_legacy_only(admin, world, seeder):
+    sync = _legacy_only_sync(seeder, world)
+    response = admin.get(proj_url(world, "github"))
+    assert response.status_code == 200
+    # DIFF-72: Django renders the legacy sync; Rust ignores it.
+    assert response.json() == expect(
+        "DIFF-72",
+        django={
+            "bound": True,
+            "id": sync["id"],
+            "repository": {
+                "id": sync["repository_id"],
+                "owner": sync["owner"],
+                "name": sync["name"],
+                "url": sync["url"],
+            },
+            "is_sync_enabled": False,
+            "last_synced_at": None,
+            "last_sync_error": "",
+        },
+        rust={"bound": False},
+    )
+
+
+def test_patch_legacy_only(admin, world, seeder, db):
+    sync = _legacy_only_sync(seeder, world)
+
+    def legacy_enabled():
+        return db.fetchval(
+            "SELECT is_sync_enabled FROM github_repository_syncs WHERE id = %s", (sync["id"],)
+        )
+
+    enabled = admin.patch(proj_url(world, "github"), json={"enabled": True})
+    # DIFF-72: Django toggles the legacy sync; Rust has no binding to toggle
+    # and leaves the legacy row as seeded.
+    assert (enabled.status_code, enabled.json()) == expect(
+        "DIFF-72",
+        django=(200, {"is_sync_enabled": True}),
+        rust=(404, {"error": "No GitHub binding for this project"}),
+    )
+    assert legacy_enabled() is expect("DIFF-72", django=True, rust=False)
+
+    db.execute(
+        "UPDATE github_repository_syncs SET is_sync_enabled = true WHERE id = %s", (sync["id"],)
+    )
+    disabled = admin.patch(proj_url(world, "github"), json={"enabled": False})
+    assert (disabled.status_code, disabled.json()) == expect(
+        "DIFF-72",
+        django=(200, {"is_sync_enabled": False}),
+        rust=(404, {"error": "No GitHub binding for this project"}),
+    )
+    assert legacy_enabled() is expect("DIFF-72", django=False, rust=True)
+
+
 def test_status_guest_reads(guest_client, world):
     response = guest_client.get(proj_url(world, "github"))
     assert response.status_code == 200
