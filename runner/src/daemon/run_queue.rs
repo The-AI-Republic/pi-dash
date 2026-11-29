@@ -358,7 +358,24 @@ impl Coordinator {
         run_id: Uuid,
         cancel: &tokio_util::sync::CancellationToken,
     ) -> Result<bool, String> {
+        self.admit_blocking_with(run_id, cancel, || {}).await
+    }
+
+    /// [`Self::admit_blocking`], calling `between` after each admission
+    /// check and before the wait (tests use it to free a slot in that gap).
+    async fn admit_blocking_with(
+        &self,
+        run_id: Uuid,
+        cancel: &tokio_util::sync::CancellationToken,
+        between: impl Fn(),
+    ) -> Result<bool, String> {
         loop {
+            // Register for the wake-up before checking: `notify_waiters`
+            // stores no permit, so a slot freed between the check and the
+            // wait would otherwise be missed.
+            let notified = self.admission.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
             if self.try_admit_fifo(run_id) {
                 return Ok(true);
             }
@@ -374,9 +391,10 @@ impl Coordinator {
                     return Ok(false);
                 }
             }
+            between();
             tokio::select! {
                 _ = cancel.cancelled() => return Ok(false),
-                _ = self.admission.notified() => {}
+                _ = notified => {}
             }
         }
     }
@@ -849,6 +867,35 @@ mod tests {
         assert!(!coord.admit(e2.run_id).unwrap());
         assert!(coord.admit(e1.run_id).unwrap());
         assert!(coord.admit(e2.run_id).unwrap());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A slot freed after the admission check but before the wait starts
+    /// must still wake the waiter: `notify_waiters` stores no permit.
+    #[tokio::test]
+    async fn blocking_admit_sees_a_slot_freed_before_it_waits() {
+        let dir = std::env::temp_dir().join(format!("coord_gap_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let coord = Arc::new(Coordinator::new(dir.clone(), 1).expect("coord"));
+        let e1 = entry(Uuid::new_v4(), 1);
+        let e2 = entry(Uuid::new_v4(), 2);
+        coord.enqueue(e1.clone()).unwrap();
+        coord.enqueue(e2.clone()).unwrap();
+        assert!(coord.admit(e1.run_id).unwrap());
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let freed = std::sync::atomic::AtomicBool::new(false);
+        let admitted = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            coord.admit_blocking_with(e2.run_id, &cancel, || {
+                if !freed.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    coord.complete(e1.run_id).unwrap();
+                }
+            }),
+        )
+        .await
+        .expect("a slot freed in the gap must wake the waiter")
+        .expect("admit");
+        assert!(admitted);
         std::fs::remove_dir_all(&dir).ok();
     }
 
