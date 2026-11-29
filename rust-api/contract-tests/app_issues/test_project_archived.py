@@ -92,10 +92,17 @@ def _drop_leaked_issue(db_conn, pid, name):
     Django's create saves the issue before it 500s (DIFF-45), and the
     session-scoped seed would otherwise carry it into later suites (the
     rich-filter state counts).
+
+    One transaction, with the issue rows locked first: the create also queues
+    ``issue_activity``, and a live Celery worker can insert its row at any
+    time. Under the lock that insert waits for the commit and then fails its
+    foreign key, instead of landing between the child sweep and the issue
+    delete and blocking the latter.
     """
-    with db_conn.cursor() as cur:
+    with db_conn.transaction(), db_conn.cursor() as cur:
         cur.execute(
-            "SELECT id FROM issues WHERE project_id = %s AND name = %s", (pid, name)
+            "SELECT id FROM issues WHERE project_id = %s AND name = %s FOR UPDATE",
+            (pid, name),
         )
         ids = [row[0] for row in cur.fetchall()]
         if not ids:
