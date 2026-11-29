@@ -229,6 +229,16 @@ def test_unbind_with_issue_syncs(admin, world, seeder, db):
     seeder.create_github_comment_sync(ws_id, proj_id, ghi_live["id"], comment1["id"])
     seeder.create_github_comment_sync(ws_id, proj_id, ghi_dead["id"], comment2["id"], deleted=True)
 
+    legacy_tables = ("github_repository_syncs", "github_issue_syncs", "github_comment_syncs")
+
+    def legacy_rows(table):
+        return db.fetchall(
+            f"SELECT id, deleted_at FROM {table} WHERE project_id = %s ORDER BY id", (proj_id,)
+        )
+
+    before = {table: legacy_rows(table) for table in legacy_tables}
+    assert [len(before[t]) for t in legacy_tables] == [1, 2, 2]
+
     response = admin.delete(proj_url(world, "repository"))
     assert response.status_code == 200
     assert response.json() == {"bound": False}
@@ -236,15 +246,11 @@ def test_unbind_with_issue_syncs(admin, world, seeder, db):
     for table in ("git_repository_bindings", "git_issue_syncs", "git_comment_syncs"):
         assert db.fetchval(f"SELECT count(*) FROM {table} WHERE project_id = %s", (proj_id,)) == 0, table
     # DIFF-72: Rust's unbind no longer touches the legacy github_* family
-    # (PDASHOSS01-358); Django still deletes it until PDASHOSS01-359.
-    for table, seeded in (
-        ("github_repository_syncs", 1),
-        ("github_issue_syncs", 2),
-        ("github_comment_syncs", 2),
-    ):
-        assert db.fetchval(
-            f"SELECT count(*) FROM {table} WHERE project_id = %s", (proj_id,)
-        ) == expect("DIFF-72", django=0, rust=seeded), table
+    # (PDASHOSS01-358): every row survives with its deletion state as seeded
+    # (one live, one soft-deleted per child table). Django still hard-deletes
+    # the family until PDASHOSS01-359.
+    for table in legacy_tables:
+        assert legacy_rows(table) == expect("DIFF-72", django=[], rust=before[table]), table
 
 
 def test_project_repository_toggle_member_denied(member_client, world):

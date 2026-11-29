@@ -38,6 +38,7 @@ def _dual_write_binding(seeder, world):
     binding = seeder.create_git_binding(ws_id, proj_id, owner_id, repo["id"], account["id"])
     return sync, binding, repo
 
+
 pytestmark = pytest.mark.contract
 
 
@@ -158,23 +159,35 @@ def test_patch_without_binding(admin, world):
 
 def test_patch_toggle_roundtrip(admin, world, seeder, db):
     sync, binding, _repo = _dual_write_binding(seeder, world)
+
+    def toggles():
+        return (
+            db.fetchval(
+                "SELECT is_sync_enabled FROM github_repository_syncs WHERE id = %s", (sync["id"],)
+            ),
+            db.fetchval(
+                "SELECT is_sync_enabled FROM git_repository_bindings WHERE id = %s", (binding["id"],)
+            ),
+        )
+
     enabled = admin.patch(proj_url(world, "github"), json={"enabled": True})
     assert enabled.status_code == 200
     assert enabled.json() == {"is_sync_enabled": True}
     assert admin.get(proj_url(world, "github")).json()["is_sync_enabled"] is True
+    # DIFF-72: Django toggles the legacy sync and mirrors it onto the git
+    # binding; Rust toggles only the binding and leaves the legacy row as
+    # seeded (false).
+    assert toggles() == expect("DIFF-72", django=(True, True), rust=(False, True))
 
-    # DIFF-72: each backend toggles the row it reads.
-    toggled = expect(
-        "DIFF-72",
-        django=("github_repository_syncs", sync["id"]),
-        rust=("git_repository_bindings", binding["id"]),
+    # Arm the legacy row so the disable proves which side writes it: Django
+    # clears it, Rust must leave it alone.
+    db.execute(
+        "UPDATE github_repository_syncs SET is_sync_enabled = true WHERE id = %s", (sync["id"],)
     )
-    assert db.fetchval(
-        f"SELECT is_sync_enabled FROM {toggled[0]} WHERE id = %s", (toggled[1],)
-    ) is True
-
     disabled = admin.patch(proj_url(world, "github"), json={"enabled": False})
+    assert disabled.status_code == 200
     assert disabled.json() == {"is_sync_enabled": False}
+    assert toggles() == expect("DIFF-72", django=(False, False), rust=(True, False))
 
 
 def test_patch_member_denied(member_client, world):
@@ -243,8 +256,9 @@ def test_delete_legacy_sync_soft_deletes_sync_bindings_and_children(admin, world
         ("github_issue_syncs", ghi["id"]),
         ("github_comment_syncs", ghc["id"]),
     ):
-        deleted = db.fetchval(f"SELECT deleted_at FROM {table} WHERE id = %s", (row_id,))
-        assert (deleted is not None) is expect("DIFF-72", django=True, rust=False), table
+        row = db.fetchone(f"SELECT deleted_at FROM {table} WHERE id = %s", (row_id,))
+        assert row is not None, f"{table} row was hard-deleted"
+        assert (row["deleted_at"] is not None) is expect("DIFF-72", django=True, rust=False), table
 
 
 def test_delete_member_denied(member_client, world):
