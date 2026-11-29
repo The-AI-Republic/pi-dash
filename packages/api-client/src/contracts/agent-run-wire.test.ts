@@ -263,10 +263,12 @@ describe("run payloads as the serializers produce them", () => {
     const latestRunPin =
       /"latest_run": self\._serialize_agent_run\(latest_run, include_live_state=active_run is None\),/;
     expect(djangoIssueSerializer).toMatch(latestRunPin);
-    // A widened condition would populate latest_run.live_state when the
-    // latest run is the active one; the Django test
-    // test_issue_agent_status_nulls_latest_run_live_state_when_it_is_the_active_run
-    // checks that output, and this pin must not accept it either.
+    // These pins read source text, so they cannot see every widened
+    // condition. What Django and Rust actually send is checked by the
+    // contract test app_issues/test_issue_agent_health.py
+    // test_issue_detail_latest_run_nulls_live_state_when_it_is_active and
+    // the Django test
+    // test_issue_agent_status_nulls_latest_run_live_state_when_it_is_the_active_run.
     const widened = djangoIssueSerializer.replace(
       "include_live_state=active_run is None)",
       "include_live_state=active_run is None or latest_run is not None)"
