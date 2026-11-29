@@ -36,6 +36,9 @@ struct Inner {
     limit: u16,
     entries: Vec<QueueEntry>, // sorted by sequence
     active: HMap,
+    /// Waiting entries that are temporarily unready (a restored run whose
+    /// runner is reserved): they keep their sequence but are skipped.
+    unready: std::collections::HashSet<Uuid>,
     revision: u64,
     blocked_reason: Option<String>,
     #[allow(dead_code)]
@@ -68,6 +71,7 @@ impl Coordinator {
             limit,
             entries: waiting,
             active: HashMap::new(),
+            unready: Default::default(),
             revision: 0,
             blocked_reason: None,
             lock: Some(lock_file),
@@ -277,7 +281,32 @@ impl Coordinator {
         if (inner.active.len() as u16) >= inner.limit {
             return None;
         }
-        inner.entries.first().cloned()
+        inner
+            .entries
+            .iter()
+            .find(|e| !inner.unready.contains(&e.run_id))
+            .cloned()
+    }
+
+    /// Mark a waiting entry temporarily unready (or ready again). An unready
+    /// entry keeps its sequence, so it regains its place once ready, but it
+    /// never blocks the ready entries behind it.
+    pub fn set_ready(&self, run_id: Uuid, ready: bool) {
+        let Ok(mut inner) = self.inner.lock() else {
+            return;
+        };
+        let changed = if ready {
+            inner.unready.remove(&run_id)
+        } else {
+            inner.unready.insert(run_id)
+        };
+        if changed {
+            inner.revision += 1;
+        }
+        drop(inner);
+        if changed {
+            self.admission.notify_waiters();
+        }
     }
 
     pub fn admit(&self, run_id: Uuid) -> Result<bool, String> {
@@ -295,14 +324,19 @@ impl Coordinator {
         if (inner.active.len() as u16) >= inner.limit {
             return false;
         }
-        // Strict FIFO: only the oldest waiting entry may claim a slot.
-        let Some(first) = inner.entries.first() else {
+        // Strict FIFO among ready entries: only the oldest one may claim a
+        // slot. A temporarily unready entry keeps its place but is skipped.
+        let Some(pos) = inner
+            .entries
+            .iter()
+            .position(|e| !inner.unready.contains(&e.run_id))
+        else {
             return false;
         };
-        if first.run_id != run_id {
+        if inner.entries[pos].run_id != run_id {
             return false;
         }
-        let e = inner.entries.remove(0);
+        let e = inner.entries.remove(pos);
         inner.active.insert(run_id, e);
         inner.revision += 1;
         // Persist starting before launch so a crash cannot replay it.

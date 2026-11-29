@@ -5133,7 +5133,7 @@ impl AssignWorker {
         // Assign arm's checks: while the runner is reserved (a crashed
         // daemon's unresolved processes, or an earlier cleanup), it waits
         // here, before admission and any workspace preparation.
-        if !self.wait_while_reserved().await {
+        if !self.wait_while_reserved(run_id).await {
             tracing::info!(%run_id, "run stopped while the runner was reserved; not started");
             // An explicit cancel (not a shutdown, which leaves a restored
             // entry queued for the next start): the loop's cancel handler
@@ -5164,11 +5164,26 @@ impl AssignWorker {
     /// Wait until the runner's cleanup reservation clears. `false` when the
     /// run is cancelled or the daemon shuts down first: the run must not
     /// start (a restored entry stays queued for the next start).
-    async fn wait_while_reserved(&self) -> bool {
+    async fn wait_while_reserved(&self, run_id: uuid::Uuid) -> bool {
         const POLL: Duration = Duration::from_secs(1);
+        /// Marks the run's queue entry ready again however the wait ends.
+        struct Unready<'a>(&'a crate::daemon::run_queue::Coordinator, uuid::Uuid);
+        impl Drop for Unready<'_> {
+            fn drop(&mut self) {
+                self.0.set_ready(self.1, true);
+            }
+        }
         let mut logged = false;
+        let mut _unready = None;
         while self.state.cleanup_reserved() {
             if !logged {
+                // While it waits, the run steps out of the machine FIFO's
+                // way (keeping its sequence), so other runners' runs can
+                // take free slots.
+                if let Some(coord) = self.coordinator.as_deref() {
+                    coord.set_ready(run_id, false);
+                    _unready = Some(Unready(coord, run_id));
+                }
                 tracing::warn!(
                     runner = %self.runner_config.name,
                     "runner reserved by unresolved processes; run waits before preparing the workspace"
@@ -9394,6 +9409,74 @@ mod tests {
         );
         assert!(ended.is_ok(), "the waiting run ignored its cancellation");
         assert!(coord.holds_run(run_id) && !coord.is_admitted(run_id));
+    }
+
+    /// A restored run that waits on its runner's reservation sits at the
+    /// head of the machine FIFO. It must step aside while it waits, so an
+    /// unrelated runner's run can take a free slot, and keep its sequence:
+    /// once the reservation clears it is admitted ahead of later entries.
+    #[tokio::test(start_paused = true)]
+    async fn a_reserved_restored_run_does_not_block_other_runners() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (tx, _rx) = mpsc::channel(8);
+        let mut worker = codex_worker(tmp.path(), tmp.path().join("wd"), &tmp.path().join("x"), tx);
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir, 1).unwrap());
+        let entry = |runner_id, run_id, sequence| crate::daemon::run_queue_store::QueueEntry {
+            cloud_origin: "test".to_string(),
+            runner_id,
+            run_id,
+            assignment_token: Some(uuid::Uuid::new_v4()),
+            sequence,
+            queued_at: 0,
+            phase: "waiting".to_string(),
+            assignment_payload: vec![],
+            report_revision: 0,
+            process_scope_id: None,
+            pending_terminal_payload: None,
+            pending_terminal_message_id: None,
+        };
+        let (blocked, other, later) = (
+            uuid::Uuid::new_v4(),
+            uuid::Uuid::new_v4(),
+            uuid::Uuid::new_v4(),
+        );
+        coord
+            .enqueue(entry(worker.runner_config.runner_id, blocked, 1))
+            .unwrap();
+        coord
+            .enqueue(entry(uuid::Uuid::new_v4(), other, 2))
+            .unwrap();
+        coord
+            .enqueue(entry(uuid::Uuid::new_v4(), later, 3))
+            .unwrap();
+        worker.coordinator = Some(coord.clone());
+        let state = worker.state.clone();
+        let cancel = worker.cancel.clone();
+        state.set_cleanup_reserved(true).await;
+        let task = tokio::spawn(async move {
+            worker
+                .run(blocked, "p".into(), None, None, AssignContext::default())
+                .await
+        });
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert!(
+            coord.try_admit_fifo(other),
+            "a reserved restored run blocked another runner's admission"
+        );
+        assert!(coord.complete(other).unwrap());
+        // Once the reservation clears, the run regains its place ahead of
+        // the later entry (which was queued all along).
+        state.set_cleanup_reserved(false).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert!(
+            coord.is_admitted(blocked),
+            "the restored run lost its place"
+        );
+        assert!(!coord.is_admitted(later));
+        cancel.cancel();
+        let _ = tokio::time::timeout(Duration::from_secs(30), task).await;
     }
 
     /// Review of #3501 at 591a610 (MUST 5): the cloud cancels a restored
