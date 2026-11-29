@@ -550,6 +550,11 @@ def _json_pointer_set(body, pointer: str, value) -> bool:
     return _pointer_set(body, pointer, value)
 
 
+def _pointer_sort_key(pointer: str) -> tuple:
+    """Order pointers with array indices compared as numbers."""
+    return tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pointer.split("/"))
+
+
 def _json_pointer_del(body, pointer: str) -> bool:
     """Delete the leaf at a pointer; False when it does not resolve."""
     node = body
@@ -754,6 +759,10 @@ def compare_response(
     rs_norm = effects.normalise_json_body(
         rs_json, effects.bind_captures(ctx.captures, "rust")
     )
+    # Check every pin against the bodies as received, then apply the
+    # blanks: deleting an array entry first would shift the indices
+    # later pins point at.
+    absent_pointers: list[str] = []
     for pointer, issue, dj_want, rs_want in known_body or []:
         try:
             dj_want = render_template(dj_want, gap_ctx or {})
@@ -762,8 +771,8 @@ def compare_response(
             return f"known-body pin {pointer} ({issue}): unrenderable match: {exc}"
         dj_found, dj_have = _json_pointer_get(dj_norm, pointer)
         rs_found, rs_have = _json_pointer_get(rs_norm, pointer)
-        dj_ok = not dj_found if dj_want == ABSENT else dj_found and _pin_equal(dj_have, dj_want)
-        rs_ok = not rs_found if rs_want == ABSENT else rs_found and _pin_equal(rs_have, rs_want)
+        dj_ok = not dj_found if dj_want is ABSENT else dj_found and _pin_equal(dj_have, dj_want)
+        rs_ok = not rs_found if rs_want is ABSENT else rs_found and _pin_equal(rs_have, rs_want)
         if not dj_ok:
             return (
                 f"known-body pin {pointer} ({issue}): Django body changed — "
@@ -775,13 +784,17 @@ def compare_response(
                 "fix landed or behavior changed; remove or update the pin. "
                 f"got {rs_have if rs_found else ABSENT!r}, want {rs_want!r}"
             )
-        if ABSENT in (dj_want, rs_want):
-            # One side never renders the key: drop it from the other.
-            _json_pointer_del(dj_norm, pointer)
-            _json_pointer_del(rs_norm, pointer)
+        if dj_want is ABSENT or rs_want is ABSENT:
+            absent_pointers.append(pointer)
         else:
             _json_pointer_set(dj_norm, pointer, effects.VOLATILE_PLACEHOLDER)
             _json_pointer_set(rs_norm, pointer, effects.VOLATILE_PLACEHOLDER)
+    # One side never renders the key: drop it from the other, deepest
+    # and highest array index first so earlier deletes cannot shift a
+    # later pointer.
+    for pointer in sorted(absent_pointers, key=_pointer_sort_key, reverse=True):
+        _json_pointer_del(dj_norm, pointer)
+        _json_pointer_del(rs_norm, pointer)
     for entry in known_body_aliases or []:
         # 4-tuple asserts the same value under both keys
         # (PIDASHCONV-901); the optional 5th element pins a

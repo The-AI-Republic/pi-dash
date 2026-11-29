@@ -1102,6 +1102,57 @@ def test_known_body_pin_absent_side_is_exact():
     assert compare.compare_response(dj, renamed, ctx, known_body=pin) is not None
 
 
+def test_known_body_absent_pins_on_array_indices_are_order_free():
+    """Several ABSENT pins on one array check the original indices."""
+    import json
+
+    from . import compare
+    from .session import ABSENT
+
+    def resp(body):
+        return _fake_response(
+            200, json.dumps(body).encode(), {"content-type": "application/json"}
+        )
+
+    ctx = compare.CompareContext()
+    dj = resp([0])
+    rs = resp([0, "a", "b"])
+    pins = [
+        ("1", "NEWPIDASH-241", ABSENT, "a"),
+        ("2", "NEWPIDASH-241", ABSENT, "b"),
+    ]
+    assert compare.compare_response(dj, rs, ctx, known_body=pins) is None
+    assert compare.compare_response(dj, rs, ctx, known_body=pins[::-1]) is None
+    # Every pin still checks its own original entry.
+    wrong = resp([0, "a", "c"])
+    error = compare.compare_response(dj, wrong, ctx, known_body=pins)
+    assert error is not None and "Rust body changed" in error
+
+
+def test_known_body_absent_is_not_a_json_string():
+    """A pin of the sentinel's spelling is an ordinary string pin."""
+    import json
+
+    from . import compare
+    from .session import ABSENT
+
+    def resp(body):
+        return _fake_response(
+            200, json.dumps(body).encode(), {"content-type": "application/json"}
+        )
+
+    ctx = compare.CompareContext()
+    text = "<replay-absent>"
+    dj = resp({"k": text})
+    rs = resp({"k": "other"})
+    pin = [("k", "NEWPIDASH-241", text, "other")]
+    assert compare.compare_response(dj, rs, ctx, known_body=pin) is None
+    # A missing key does not satisfy a string pin.
+    error = compare.compare_response(resp({}), rs, ctx, known_body=pin)
+    assert error is not None and "Django body changed" in error
+    assert not isinstance(ABSENT, str)
+
+
 def test_known_job_shapes_share_task_and_consume_one_each():
     """Two same-task shape pins each excuse exactly one job per side."""
     from . import compare
