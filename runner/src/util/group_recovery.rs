@@ -92,6 +92,21 @@ pub struct GroupRecord {
 }
 
 impl GroupRecord {
+    /// Stands in for a record that could not be read: it names no process
+    /// (nothing is ever signalled from it) and no runner, so it holds every
+    /// runner.
+    fn unknown() -> Self {
+        Self {
+            run_id: Uuid::nil(),
+            pgid: 0,
+            anchor_pid: 0,
+            anchor_start: 0,
+            owner_pid: 0,
+            runner_id: None,
+            survivors: Vec::new(),
+        }
+    }
+
     fn anchor(&self) -> ProcId {
         ProcId {
             pid: self.anchor_pid,
@@ -161,21 +176,51 @@ fn write_record(dir: &Path, record: &GroupRecord) -> std::io::Result<PathBuf> {
 }
 
 /// Every record file in `dir`, parsed (`None`: unreadable or malformed).
-fn list_records(dir: &Path) -> Vec<(PathBuf, Option<GroupRecord>)> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
+fn list_records(dir: &Path) -> std::io::Result<Vec<(PathBuf, Listed)>> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
     };
-    entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "json"))
-        .map(|p| {
-            let record = std::fs::read(&p)
-                .ok()
-                .and_then(|b| serde_json::from_slice(&b).ok());
-            (p, record)
-        })
-        .collect()
+    let mut listed = Vec::new();
+    for entry in entries {
+        let path = entry?.path();
+        if path.extension().is_none_or(|x| x != "json") {
+            continue;
+        }
+        let record = match std::fs::read(&path) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(record) => Listed::Record(record),
+                Err(_) => Listed::Malformed,
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => Listed::Unreadable,
+        };
+        listed.push((path, record));
+    }
+    Ok(listed)
+}
+
+/// One `.json` entry of a record dir.
+enum Listed {
+    Record(GroupRecord),
+    /// Read, but not a record: discarded.
+    Malformed,
+    /// Could not be read: it may name a live group, so it is kept and
+    /// holds every runner.
+    Unreadable,
+}
+
+impl Listed {
+    /// The record this entry holds runners for (`Unreadable`: one with no
+    /// runner, so it holds every runner).
+    fn held(self) -> Option<GroupRecord> {
+        match self {
+            Listed::Record(record) => Some(record),
+            Listed::Malformed => None,
+            Listed::Unreadable => Some(GroupRecord::unknown()),
+        }
+    }
 }
 
 /// What a record proves about its group right now.
@@ -281,13 +326,19 @@ pub enum Recovery {
     Stopped(CleanupOutcome),
     /// The record could not be parsed: removed.
     Discarded,
+    /// The record could not be read: kept, nothing signalled, and every
+    /// runner stays reserved until a later pass reads it.
+    Unknown,
 }
 
 impl Recovery {
     /// Whether the group may still have the run's processes in it: its
     /// record is kept and its runner stays reserved.
     pub fn is_unresolved(self) -> bool {
-        matches!(self, Recovery::Stopped(CleanupOutcome::Unresolved))
+        matches!(
+            self,
+            Recovery::Stopped(CleanupOutcome::Unresolved) | Recovery::Unknown
+        )
     }
 }
 
@@ -342,11 +393,14 @@ impl RecoveryHold {
             // Skipped (another daemon holds the lock) or failed: nothing was
             // proven, so every record still on disk stays held (review of
             // #3501 at ba9c1c3, MUST 1). The next recheck tries again.
+            // A dir that cannot be listed keeps what was held.
             None => {
-                self.held = list_records(&self.dir)
-                    .into_iter()
-                    .filter_map(|(_, record)| record)
-                    .collect();
+                if let Ok(listed) = list_records(&self.dir) {
+                    self.held = listed
+                        .into_iter()
+                        .filter_map(|(_, entry)| entry.held())
+                        .collect();
+                }
             }
         }
     }
@@ -384,7 +438,7 @@ async fn recover_in(dir: PathBuf, recovers: bool, containment_on: bool) -> Recov
         return hold;
     }
     if !containment_on {
-        if !list_records(&hold.dir).is_empty() {
+        if !list_records(&hold.dir).is_ok_and(|l| l.is_empty()) {
             tracing::warn!(
                 "PIDASH_CONTAINMENT=off: process groups a previous daemon left are not recovered"
             );
@@ -412,21 +466,35 @@ pub(crate) async fn recover_dir(
             Lock::NothingToRecover => return Some(Vec::new()),
             Lock::Unavailable => return None,
         };
-        let done = list_records(&dir)
+        // A dir that cannot be listed proves nothing: as a failed pass.
+        let listed = match list_records(&dir) {
+            Ok(listed) => listed,
+            Err(e) => {
+                tracing::warn!(dir = %dir.display(), error = %e,
+                    "run group recovery failed: record dir unreadable");
+                return None;
+            }
+        };
+        let done = listed
             .into_iter()
-            .map(|(path, record)| {
-                let done = match &record {
-                    Some(record) => recover_record(&path, record, grace),
-                    None => {
-                        tracing::warn!(path = %path.display(), "unreadable run group record discarded");
-                        let _ = std::fs::remove_file(&path);
-                        Recovery::Discarded
-                    }
-                };
-                // The record as it is now on disk (a forced cleanup may
-                // have rewritten it with its survivors).
-                let record = record.map(|r| read_record(&path).unwrap_or(r));
-                (path, done, record)
+            .map(|(path, entry)| match entry {
+                Listed::Record(record) => {
+                    let done = recover_record(&path, &record, grace);
+                    // The record as it is now on disk (a forced cleanup may
+                    // have rewritten it with its survivors).
+                    let record = read_record(&path).unwrap_or(record);
+                    (path, done, Some(record))
+                }
+                Listed::Malformed => {
+                    tracing::warn!(path = %path.display(), "malformed run group record discarded");
+                    let _ = std::fs::remove_file(&path);
+                    (path, Recovery::Discarded, None)
+                }
+                Listed::Unreadable => {
+                    tracing::warn!(path = %path.display(),
+                        "run group record unreadable: kept, nothing signalled");
+                    (path, Recovery::Unknown, Listed::Unreadable.held())
+                }
             })
             .collect();
         Some(done)
@@ -1466,6 +1534,55 @@ mod process_tests {
             after_release && !path.exists(),
             "the next pass must recover it"
         );
+    }
+
+    fn held_for(dir: &Path, runner: Uuid) -> RecoveryHold {
+        let mut hold = RecoveryHold::for_tests(vec![Some(runner)]);
+        hold.dir = dir.to_path_buf();
+        hold
+    }
+
+    /// A record file that cannot be read (an I/O error, not bad JSON) proves
+    /// nothing: it is kept, and the runner stays reserved.
+    #[tokio::test]
+    async fn a_record_that_cannot_be_read_keeps_the_runner_reserved() {
+        let dir = tempfile::tempdir().unwrap();
+        let runner = Uuid::new_v4();
+        // Reading a directory fails with an I/O error.
+        let path = dir.path().join(format!("{}.json", Uuid::new_v4()));
+        std::fs::create_dir(&path).unwrap();
+        let mut hold = held_for(dir.path(), runner);
+
+        hold.recheck().await;
+
+        assert!(
+            hold.affects(runner),
+            "an unreadable record released the runner"
+        );
+        assert!(path.exists(), "an unreadable record was removed");
+    }
+
+    /// A record dir that cannot be listed proves nothing either: a recheck
+    /// keeps what it held.
+    #[tokio::test]
+    async fn a_record_dir_that_cannot_be_listed_keeps_the_runner_reserved() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let runner = Uuid::new_v4();
+        let mut hold = held_for(dir.path(), runner);
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads through any mode: the case cannot be built there.
+        let listable = std::fs::read_dir(dir.path()).is_ok();
+
+        hold.recheck().await;
+
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        if !listable {
+            assert!(
+                hold.affects(runner),
+                "an unlistable record dir released the runner"
+            );
+        }
     }
 
     #[tokio::test]
