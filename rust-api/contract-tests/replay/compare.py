@@ -558,6 +558,50 @@ def _sub_regex_blanks(node, pattern: str) -> tuple[object, int]:
     return walk(node), hits
 
 
+def _json_kind(value) -> str:
+    """The JSON type name of a decoded value (bool before int: True is an int)."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, list):
+        return "array"
+    return "object"
+
+
+def known_blank_kind_mismatch(dj_resp, rs_resp, pointers) -> str | None:
+    """A redesign blank (``known_body_blanks``) hides a subtree's content,
+    never its JSON type: both sides must hold the same kind at each
+    pointer, or a client-breaking shape change (``prompt`` turned into
+    an object holding the pinned text) would be erased by the blank.
+    None when every pointer agrees; missing pointers are left to the
+    blank-path check in ``compare_response``."""
+    if not pointers:
+        return None
+    try:
+        dj_json = dj_resp.json()
+        rs_json = rs_resp.json()
+    except ValueError:
+        return None
+    for pointer in pointers:
+        dj_found, dj_have = _json_pointer_get(dj_json, pointer)
+        rs_found, rs_have = _json_pointer_get(rs_json, pointer)
+        if not dj_found or not rs_found:
+            continue
+        dj_kind, rs_kind = _json_kind(dj_have), _json_kind(rs_have)
+        if dj_kind != rs_kind:
+            return (
+                f"known body blank {pointer}: JSON type differs "
+                f"(Django {dj_kind}, Rust {rs_kind}); a redesign blank "
+                "covers content, not the field's type"
+            )
+    return None
+
+
 def compare_response(
     dj_resp,
     rs_resp,

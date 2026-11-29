@@ -1120,6 +1120,26 @@ def test_absence_pins_fail_when_either_side_leaks():
     assert error is not None and "Django body contains" in error
 
 
+def test_known_blanks_require_matching_json_kinds():
+    """A redesign blank hides a subtree's bytes, never its JSON type."""
+    import json
+
+    from . import compare
+
+    def resp(body):
+        return _fake_response(200, json.dumps(body).encode(), {"content-type": "application/json"})
+
+    text = resp({"prompt": "Do the task.", "sections": [{"key": "a"}]})
+    other_text = resp({"prompt": "Different task text.", "sections": []})
+    assert compare.known_blank_kind_mismatch(text, other_text, ["prompt", "sections"]) is None
+    wrapped = resp({"prompt": {"text": "Do the task."}, "sections": [{"key": "a"}]})
+    error = compare.known_blank_kind_mismatch(text, wrapped, ["prompt", "sections"])
+    assert error is not None and "prompt" in error and "Rust" in error
+    keyed = resp({"prompt": "Do the task.", "sections": {"a": {}}})
+    error = compare.known_blank_kind_mismatch(text, keyed, ["prompt", "sections"])
+    assert error is not None and "sections" in error
+
+
 def _fake_response(status: int, body: bytes, headers=None):
     import httpx
 

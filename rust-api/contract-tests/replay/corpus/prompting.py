@@ -440,6 +440,9 @@ SESSIONS = (
                 auth="member", expect_status=200,
                 known_body_blanks=_DIFF54_PROMPT,
                 body_contains=_both("My personal guidance."),
+                # The member's preview must not render the admin's
+                # user override (cross-user leak; the blank hides it).
+                body_lacks=[_ADMIN_MARKER],
                 **_csrf("p0"),
             ),
             Request(

@@ -610,6 +610,11 @@ class Runner:
 
         label = f"session {sess.name} request {index} {req.method} {req.route_template()}"
         ctx.capture_pointers = dict(req.capture or {})
+        kind_error = compare.known_blank_kind_mismatch(
+            dj_resp, rs_resp, [pointer for pointer, _row in req.known_body_blanks or ()]
+        )
+        if kind_error is not None:
+            raise Divergence(f"{label}: {kind_error}")
         error = compare.compare_response(
             dj_resp,
             rs_resp,
