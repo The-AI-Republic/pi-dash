@@ -400,6 +400,30 @@ impl Coordinator {
         Ok(removed)
     }
 
+    /// Clear the exact terminal record `sent` after the retry delivered it.
+    ///
+    /// The delete is conditional on the row still being that record (same
+    /// phase, payload and message id). A newer attempt of the same run,
+    /// assigned while the send was in flight, replaced the row and keeps
+    /// both its row and its slot. Returns whether the record was cleared.
+    pub fn complete_terminal_record(&self, sent: &QueueEntry) -> Result<bool, String> {
+        let mut inner = self.inner.lock().map_err(|_| "poison".to_string())?;
+        let deleted = self.store.delete_terminal_record(
+            sent.run_id,
+            sent.pending_terminal_payload.as_deref(),
+            sent.pending_terminal_message_id.as_deref(),
+        )? > 0;
+        let removed = deleted && inner.active.remove(&sent.run_id).is_some();
+        if removed {
+            inner.revision += 1;
+        }
+        drop(inner);
+        if removed {
+            self.admission.notify_waiters();
+        }
+        Ok(deleted)
+    }
+
     /// Release a finished run's slot but keep its terminal record: the
     /// shutdown drain owns it and deletes it (`complete_terminal`) only
     /// once the cloud took the report; until then the next daemon start
@@ -696,6 +720,54 @@ mod tests {
         // Successful redelivery clears.
         coord2.complete_terminal(e1.run_id).unwrap();
         assert!(coord2.terminal_pending().is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Acknowledging a retried outbox record must not touch a newer attempt
+    /// of the same run that the cloud assigned while the retry's send was
+    /// in flight: only the exact record that was sent may be cleared.
+    #[test]
+    fn completing_an_old_record_keeps_a_newer_attempt_of_the_run() {
+        let dir = std::env::temp_dir().join(format!("coord_fence_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let coord = Coordinator::new(dir.clone(), 3).expect("coord");
+        let e1 = entry(Uuid::new_v4(), 1);
+        coord.enqueue(e1.clone()).unwrap();
+        assert!(coord.admit(e1.run_id).unwrap());
+        assert!(
+            coord
+                .persist_terminal(e1.run_id, b"{\"old\":1}", "mid-1")
+                .unwrap()
+        );
+        assert!(coord.release_slot(e1.run_id).unwrap());
+        // The retry snapshots the old record, then the cloud reassigns.
+        let sent = coord.terminal_pending().remove(0);
+        coord
+            .enqueue_assign(e1.runner_id, e1.run_id, None, b"new".to_vec())
+            .unwrap();
+        assert!(coord.admit(e1.run_id).unwrap());
+
+        assert!(!coord.complete_terminal_record(&sent).unwrap());
+        assert!(
+            coord.holds_run(e1.run_id),
+            "the newer attempt lost its slot"
+        );
+        assert_eq!(
+            coord.store_has_row(e1.run_id),
+            Some(true),
+            "the newer attempt's row was deleted"
+        );
+
+        // The exact record, when it is still the row, is cleared.
+        assert!(
+            coord
+                .persist_terminal(e1.run_id, b"{\"new\":1}", "mid-2")
+                .unwrap()
+        );
+        assert!(coord.release_slot(e1.run_id).unwrap());
+        let sent = coord.terminal_pending().remove(0);
+        assert!(coord.complete_terminal_record(&sent).unwrap());
+        assert_eq!(coord.store_has_row(e1.run_id), Some(false));
         std::fs::remove_dir_all(&dir).ok();
     }
 
