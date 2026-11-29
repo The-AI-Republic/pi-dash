@@ -2097,19 +2097,19 @@ async fn replay_terminal_outbox_once(
     let mut sends = Vec::new();
     for entry in pending {
         let Some(payload) = entry.pending_terminal_payload.clone() else {
-            let _ = coord.complete_terminal(entry.run_id);
+            let _ = coord.complete_terminal_record(&entry);
             continue;
         };
         let Some((out, state, _)) = guard.get(&entry.runner_id) else {
             tracing::warn!(run_id=%entry.run_id, "dropping outbox terminal: runner no longer configured");
-            let _ = coord.complete_terminal(entry.run_id);
+            let _ = coord.complete_terminal_record(&entry);
             continue;
         };
         if *state.rx_in_flight.borrow() == Some(entry.run_id)
             && state.report_pending() != Some(entry.run_id)
         {
             tracing::info!(run_id=%entry.run_id, "dropping outbox terminal: run redelivered");
-            let _ = coord.complete_terminal(entry.run_id);
+            let _ = coord.complete_terminal_record(&entry);
             continue;
         }
         let out = out.clone();
@@ -2120,14 +2120,19 @@ async fn replay_terminal_outbox_once(
                 Ok(m) => match send_run_failed_bounded(out, m, Duration::from_secs(10)).await {
                     RunFailedSend::Delivered => {
                         tracing::info!(run_id=%entry.run_id, "redelivered SQLite outbox terminal");
-                        let _ = coord.complete_terminal(entry.run_id);
-                        state.clear_report_pending(entry.run_id).await;
+                        // Only the exact record sent is acknowledged: a newer
+                        // attempt of the run, assigned meanwhile, keeps its
+                        // row, its slot and its in-flight marker.
+                        if coord.complete_terminal_record(&entry).unwrap_or(false) {
+                            state.clear_report_pending(entry.run_id).await;
+                        }
                         true
                     }
                     RunFailedSend::Failed(e) if is_permanent_run_failed_rejection(&e) => {
                         tracing::warn!(run_id=%entry.run_id, "dropping outbox terminal: cloud rejected permanently: {e:#}");
-                        let _ = coord.complete_terminal(entry.run_id);
-                        state.clear_report_pending(entry.run_id).await;
+                        if coord.complete_terminal_record(&entry).unwrap_or(false) {
+                            state.clear_report_pending(entry.run_id).await;
+                        }
                         false
                     }
                     RunFailedSend::Failed(e) => {
@@ -2141,7 +2146,7 @@ async fn replay_terminal_outbox_once(
                 },
                 Err(e) => {
                     tracing::warn!(run_id=%entry.run_id, "unparsable outbox payload; dropping record: {e:#}");
-                    let _ = coord.complete_terminal(entry.run_id);
+                    let _ = coord.complete_terminal_record(&entry);
                     false
                 }
             }
@@ -8890,6 +8895,64 @@ mod tests {
             .map(|e| e.run_id)
             .collect();
         assert_eq!(pending, vec![held]);
+    }
+
+    /// A retry whose send is still in flight when the cloud reassigns the
+    /// same run must not clear the newer attempt's queue row or slot once
+    /// the old record's send succeeds.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_outbox_retry_never_clears_a_newer_attempt_of_its_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        // Capacity one, pre-filled: the retry's send waits until drained.
+        let (out_tx, mut out_rx) = mpsc::channel::<Envelope<ClientMsg>>(1);
+        let inst = RunnerInstance::new(
+            runner_config("outbox", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord =
+            Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 2).unwrap());
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue_assign(inst.runner_id, run_id, None, b"old".to_vec())
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        let msg = ClientMsg::RunCompleted {
+            run_id,
+            done_payload: serde_json::json!({}),
+            ended_at: Utc::now(),
+            tokens: None,
+            model: None,
+        };
+        let payload = serde_json::to_vec(&msg).unwrap();
+        assert!(coord.persist_terminal(run_id, &payload, "old").unwrap());
+        assert!(coord.release_slot(run_id).unwrap());
+        inst.out.send(msg.clone()).await.unwrap();
+
+        let map = hello_map(&inst);
+        let retry = {
+            let coord = coord.clone();
+            tokio::spawn(async move { replay_terminal_outbox_once(&coord, &map, true).await })
+        };
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // The cloud reassigns the run while the retry's send is blocked.
+        coord
+            .enqueue_assign(inst.runner_id, run_id, None, b"new".to_vec())
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        out_rx.recv().await.unwrap();
+        out_rx.recv().await.unwrap();
+        assert_eq!(retry.await.unwrap(), 1);
+
+        assert!(coord.holds_run(run_id), "the newer attempt lost its slot");
+        assert_eq!(
+            coord.store_has_row(run_id),
+            Some(true),
+            "the newer attempt's queue row was deleted"
+        );
     }
 
     /// A drained runner's later run, which the drain never reported, has no
