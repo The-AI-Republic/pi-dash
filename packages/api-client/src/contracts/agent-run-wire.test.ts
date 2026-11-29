@@ -33,8 +33,10 @@
 // - Queued pinned runs: `dispatch_wait` keyed by the dict Django's
 //   `build_dispatch_wait` returns (runner/services/issue_assignment.py)
 //   and by the `json!` objects Rust's `build_dispatch_wait` returns
-//   (domain/issue_assignment.rs), valued as a dedicated pin waiting on a
-//   busy runner. The captures only hold `dispatch_wait: null`.
+//   (domain/issue_assignment.rs). Only the keys come from the builders;
+//   the values are hand-written for a dedicated pin queued behind a busy
+//   runner and are not what the builders would compute. The captures only
+//   hold `dispatch_wait: null`.
 // The guard checks keys and value types as captured. Value-level drift
 // between the backends, and a Django type change in a key the capture
 // does not refresh, are out of its reach (contract tests cover values).
@@ -133,16 +135,56 @@ function assemble(keys: readonly string[], ...sources: Payload[]): Payload {
   );
 }
 
-/** The keys of every `json!({...})` object a Rust fn returns; all must agree. */
+/** The text inside the braces of the `{` at `open`, matched by depth. */
+function bracedBody(source: string, open: number): string {
+  let depth = 0;
+  for (let index = open; index < source.length; index += 1) {
+    if (source[index] === "{") depth += 1;
+    if (source[index] === "}") depth -= 1;
+    if (depth === 0) return source.slice(open + 1, index);
+  }
+  throw new Error("unbalanced braces");
+}
+
+/** The keys of a one-line `{"a": x, "b": y}` body; any other item is a parse miss. */
+function oneLineKeys(owner: string, body: string): string[] {
+  const items: string[] = [];
+  let depth = 0;
+  let item = "";
+  for (const char of body) {
+    if ("([{".includes(char)) depth += 1;
+    if (")]}".includes(char)) depth -= 1;
+    if (char === "," && depth === 0) {
+      items.push(item);
+      item = "";
+    } else item += char;
+  }
+  items.push(item);
+  const keys = items.filter((entry) => entry.trim()).map((entry) => /^\s*"(\w+)":\s/.exec(entry)?.[1]);
+  if (keys.length === 0 || keys.some((key) => key === undefined)) throw new Error(`${owner}: could not read every key`);
+  return keys as string[];
+}
+
+/**
+ * The keys of every `json!({...})` object a Rust fn returns, one-line or
+ * rustfmt's multiline form. Every `json!(` in the fn must be read, and all
+ * must carry the same key set (order is not part of the wire).
+ */
 function rustReturnedJsonKeys(source: string, fnName: string): string[] {
   const start = source.indexOf(`pub async fn ${fnName}(`);
   if (start < 0) throw new Error(`${fnName} not found`);
-  const end = source.indexOf("\n}\n", start);
-  const bodies = [...source.slice(start, end).matchAll(/json!\(\{\n(.*?)\n\s*\}\)\)/gs)];
-  if (bodies.length === 0) throw new Error(`${fnName} returns no json! object`);
-  const keyLists = bodies.map((body) => keysOrThrow(fnName, body[1] ?? "", /^\s+"(\w+)":/gm));
-  for (const keys of keyLists) expect(keys).toEqual(keyLists[0]);
-  return keyLists[0] as string[];
+  const fnBody = source.slice(start, source.indexOf("\n}\n", start));
+  const calls = [...fnBody.matchAll(/json!\(/g)];
+  if (calls.length === 0) throw new Error(`${fnName} returns no json! object`);
+  const keyLists = calls.map((call) => {
+    const open = (call.index ?? 0) + call[0].length;
+    if (fnBody[open] !== "{") throw new Error(`${fnName}: json! at ${open} is not an object literal`);
+    const body = bracedBody(fnBody, open);
+    return body.includes("\n") ? keysOrThrow(fnName, `${body}\n`, /^\s+"(\w+)":/gm) : oneLineKeys(fnName, body);
+  });
+  const [first] = keyLists as [string[]];
+  for (const keys of keyLists) expect([...keys].sort()).toEqual([...first].sort());
+  return first;
 }
 
 /** `payload` with `values` written over only the keys it already has. */
@@ -315,11 +357,46 @@ describe("run payloads as the serializers produce them", () => {
   });
 
   it("drops a dispatch_wait key from Rust's queued pinned row when build_dispatch_wait drops it", () => {
+    // Matches rustfmt's one-key-per-line form, `        "runner_name": runner_name,`,
+    // in both json! branches; a reformat makes the not.toBe check below throw.
     const withoutName = rustAssignment.replaceAll(/\n\s+"runner_name": runner_name,/g, "");
     expect(withoutName).not.toBe(rustAssignment);
     const row = rustQueuedPinnedRow(withoutName);
     expect(row.dispatch_wait).not.toHaveProperty("runner_name");
     expect(AgentRun.safeParse(row).success).toBe(false);
+  });
+
+  it("fails when a Rust build_dispatch_wait branch returns a json! object it cannot read", () => {
+    // The locality branch shortened to a valid one-line object: it must be
+    // read (and fail the key check), not skipped in favour of the other branch.
+    const oneLine = rustAssignment.replace(
+      /return Ok\(json!\(\{\n[\s\S]*?\n\s*\}\)\);/,
+      'return Ok(json!({"reason": reason}));'
+    );
+    expect(oneLine).not.toBe(rustAssignment);
+    expect(() => rustReturnedJsonKeys(oneLine, "build_dispatch_wait")).toThrow();
+  });
+
+  it("accepts Rust build_dispatch_wait branches that list the same keys in another order", () => {
+    const reordered = rustAssignment.replace(
+      /(return Ok\(json!\(\{\n)(\s+"reason": reason,\n)(\s+"pin_kind": run\.pin_kind,\n)/,
+      "$1$3$2"
+    );
+    expect(reordered).not.toBe(rustAssignment);
+    expect([...rustReturnedJsonKeys(reordered, "build_dispatch_wait")].sort()).toEqual(
+      [...rustReturnedJsonKeys(rustAssignment, "build_dispatch_wait")].sort()
+    );
+  });
+
+  it("known gap: a pin whose runner was deleted serves runner_name: null, which the contract rejects", () => {
+    // Both builders emit runner_name None/null when the pinned runner row is
+    // gone (Rust's "dispatching" arm). DispatchWait.runner_name is required
+    // non-null, so that run fails parsing. Tracked as a follow-up; when the
+    // contract accepts null this assertion flips and must be updated.
+    expect(djangoAssignment).toMatch(/runner_name = None/);
+    expect(rustAssignment).toMatch(/None => \(None, "dispatching"/);
+    const deletedRunnerRow = { ...rustQueuedRow, dispatch_wait: { ...busyRunnerWait, runner_name: null } };
+    expect(AgentRun.safeParse(deletedRunnerRow).success).toBe(false);
   });
 
   it("reads every serializer source", () => {
