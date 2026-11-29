@@ -393,15 +393,25 @@ impl RecoveryHold {
             // Skipped (another daemon holds the lock) or failed: nothing was
             // proven, so every record still on disk stays held (review of
             // #3501 at ba9c1c3, MUST 1). The next recheck tries again.
-            // A dir that cannot be listed keeps what was held.
-            None => {
-                if let Ok(listed) = list_records(&self.dir) {
+            // A dir that cannot be listed keeps what was held, and holds
+            // every runner too: at daemon start nothing is held yet, and
+            // the dir may name live groups of the crashed daemon. Only a
+            // later pass that lists it can release them.
+            None => match list_records(&self.dir) {
+                Ok(listed) => {
                     self.held = listed
                         .into_iter()
                         .filter_map(|(_, entry)| entry.held())
                         .collect();
                 }
-            }
+                Err(e) => {
+                    tracing::warn!(dir = %self.dir.display(), error = %e,
+                        "run group records cannot be listed; every runner stays reserved");
+                    if !self.held.iter().any(|r| r.runner_id.is_none()) {
+                        self.held.push(GroupRecord::unknown());
+                    }
+                }
+            },
         }
     }
 
@@ -523,8 +533,15 @@ enum Lock {
 /// The exclusive recovery lock of `dir`.
 fn recovery_lock(dir: &Path) -> Lock {
     use fs2::FileExt;
-    if !dir.is_dir() {
-        return Lock::NothingToRecover;
+    // Only a dir that is confirmed missing has nothing to recover; one whose
+    // metadata cannot be read may still hold records.
+    match std::fs::metadata(dir) {
+        Ok(meta) if meta.is_dir() => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Lock::NothingToRecover,
+        Ok(_) | Err(_) => {
+            tracing::warn!(dir = %dir.display(), "run group recovery skipped: record dir unreadable");
+            return Lock::Unavailable;
+        }
     }
     let file = match std::fs::OpenOptions::new()
         .create(true)
@@ -1583,6 +1600,41 @@ mod process_tests {
                 "an unlistable record dir released the runner"
             );
         }
+    }
+
+    /// A record dir that cannot be listed at daemon start proves nothing:
+    /// every runner starts reserved, and a later pass that lists it
+    /// releases them.
+    #[tokio::test]
+    async fn a_record_dir_unlistable_at_start_reserves_every_runner() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let records = dir.path().join("run_groups");
+        std::fs::create_dir(&records).unwrap();
+        std::fs::set_permissions(&records, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads through any mode: the case cannot be built there.
+        let listable = std::fs::read_dir(&records).is_ok();
+
+        let mut hold = recover_in(records.clone(), true, true).await;
+        let at_start = hold.affects(Uuid::new_v4());
+
+        std::fs::set_permissions(&records, std::fs::Permissions::from_mode(0o700)).unwrap();
+        hold.recheck().await;
+        if !listable {
+            assert!(at_start, "an unlistable record dir admitted work at start");
+        }
+        assert!(hold.is_empty(), "a pass that lists the dir must release");
+    }
+
+    /// A record dir path whose metadata reads but is not a dir is not
+    /// "nothing to recover" either.
+    #[tokio::test]
+    async fn a_record_path_that_is_not_a_dir_reserves_every_runner() {
+        let dir = tempfile::tempdir().unwrap();
+        let records = dir.path().join("run_groups");
+        std::fs::write(&records, b"").unwrap();
+        let hold = recover_in(records, true, true).await;
+        assert!(hold.affects(Uuid::new_v4()));
     }
 
     #[tokio::test]
