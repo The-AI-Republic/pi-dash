@@ -158,7 +158,7 @@ const rustIssueKeys = rustConstKeys(rustIssueSerializer, "AGENT_RUN_FIELDS");
 // The Rust test uses synthetic ids (5555…) that are not RFC 4122 UUIDs;
 // swap in the captured Django ids so only the shape is under test.
 const replayedIssueRun = rustReplayedJson(rustIssueSerializer, "run_replays_bytes_with_diagnostic_and_live_state");
-// Only UUID strings the replay already has are swapped: a missing key or
+// Only strings the replay already has are swapped: a missing key or
 // a null stays as the serializer emitted it, so a key Rust stops sending
 // still fails the guard.
 function withCapturedIds(run: Payload): Payload {
@@ -247,7 +247,7 @@ describe("run payloads as the serializers produce them", () => {
     expect(AgentRunSummary.safeParse(run).success).toBe(false);
   });
 
-  it("swaps in captured ids only where the replay has a UUID string", () => {
+  it("swaps in captured ids only where the replay has a string", () => {
     const liveState = rustIssueRun.live_state as Payload;
     const { observed_run_id: _dropped, ...withoutObserved } = replayedIssueRun.live_state as Payload;
     const run = withCapturedIds({ ...replayedIssueRun, runner: null, live_state: withoutObserved });
@@ -260,7 +260,19 @@ describe("run payloads as the serializers produce them", () => {
   });
 
   it("pins how Django nulls live state when it is disabled", () => {
-    expect(djangoIssueSerializer).toMatch(/include_live_state=active_run is None/);
+    const latestRunPin =
+      /"latest_run": self\._serialize_agent_run\(latest_run, include_live_state=active_run is None\),/;
+    expect(djangoIssueSerializer).toMatch(latestRunPin);
+    // A widened condition would populate latest_run.live_state when the
+    // latest run is the active one; the Django test
+    // test_issue_agent_status_nulls_latest_run_live_state_when_it_is_the_active_run
+    // checks that output, and this pin must not accept it either.
+    const widened = djangoIssueSerializer.replace(
+      "include_live_state=active_run is None)",
+      "include_live_state=active_run is None or latest_run is not None)"
+    );
+    expect(widened).not.toBe(djangoIssueSerializer);
+    expect(widened).not.toMatch(latestRunPin);
     expect(djangoIssueSerializer).toMatch(/live_state = None\n\s+if include_live_state and /);
     expect(djangoIssueSerializer).toMatch(/"live_state": self\._serialize_agent_live_state\(live_state\),/);
     expect(djangoIssueSerializer).toMatch(
