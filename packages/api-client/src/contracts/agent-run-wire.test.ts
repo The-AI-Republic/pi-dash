@@ -87,7 +87,7 @@ function rustReplayedJson(source: string, testName: string): Payload {
 /**
  * The keys of every dict literal a Python function or method returns, in
  * order. Every `return {` in its body is read, and all must carry the same
- * key set (order is not part of the wire).
+ * key set (order is not part of the wire); any other non-None return throws.
  */
 function pythonReturnedKeys(source: string, method: string): string[] {
   const start = source.indexOf(`def ${method}(`);
@@ -97,7 +97,12 @@ function pythonReturnedKeys(source: string, method: string): string[] {
   const rest = source.slice(start);
   const end = new RegExp(`\\n {0,${indent}}\\S`).exec(rest.slice(1));
   const body = end ? rest.slice(0, end.index + 1) : rest;
-  const returns = [...body.matchAll(/\breturn \{/g)];
+  // Every other return must be `return None` (or bare): a dict built
+  // elsewhere and returned by name cannot be read, so it is not skipped.
+  for (const line of body.matchAll(/^\s*return\b(.*)$/gm))
+    if (!/^( \{| None)?\s*$/.test(line[1] ?? ""))
+      throw new Error(`${method}: cannot inspect \`${line[0].trim()}\`; return a dict literal`);
+  const returns = [...body.matchAll(/^\s*return \{/gm)];
   if (returns.length === 0) throw new Error(`${method} returns no dict literal`);
   return sameKeySet(
     method,
@@ -196,18 +201,21 @@ function sameKeySet(owner: string, keyLists: string[][]): string[] {
 
 /**
  * The keys of every `json!({...})` object a Rust fn returns, one-line or
- * rustfmt's multiline form. Every `json!(` in the fn must be read, and all
+ * rustfmt's multiline form. Every `json!` in the fn must be read, and all
  * must carry the same key set (order is not part of the wire).
  */
 function rustReturnedJsonKeys(source: string, fnName: string): string[] {
   const start = source.indexOf(`pub async fn ${fnName}(`);
   if (start < 0) throw new Error(`${fnName} not found`);
   const fnBody = source.slice(start, source.indexOf("\n}\n", start));
-  const calls = [...fnBody.matchAll(/json!\(/g)];
+  // Every `json!` must be the `json!({...})` form; any other delimiter
+  // (`json! {...}`, `json![...]`) is rejected, not skipped.
+  const calls = [...fnBody.matchAll(/json!/g)];
   if (calls.length === 0) throw new Error(`${fnName} returns no json! object`);
   const keyLists = calls.map((call) => {
-    const open = (call.index ?? 0) + call[0].length;
-    if (fnBody[open] !== "{") throw new Error(`${fnName}: json! at ${open} is not an object literal`);
+    const open = (call.index ?? 0) + call[0].length + 1;
+    if (fnBody.slice(open - 1, open + 1) !== "({")
+      throw new Error(`${fnName}: cannot inspect json! at ${open}; use json!({...})`);
     return objectKeys(fnName, bracedBody(fnBody, open));
   });
   return sameKeySet(fnName, keyLists);
@@ -424,7 +432,7 @@ describe("run payloads as the serializers produce them", () => {
     expect(AgentRun.safeParse(row).success).toBe(false);
   });
 
-  it("fails when a Rust build_dispatch_wait branch returns a json! object it cannot read", () => {
+  it("reads a one-line Rust build_dispatch_wait branch and fails its key-set check", () => {
     // The locality branch shortened to a valid one-line object: it must be
     // read (and fail the key check), not skipped in favour of the other branch.
     const oneLine = rustAssignment.replace(
@@ -447,6 +455,30 @@ describe("run payloads as the serializers produce them", () => {
     const split = djangoAssignment.replace(full, `\n    if run.pin_kind != PinKind.DEDICATED:${early}${late}`);
     expect(split).not.toBe(djangoAssignment);
     expect(() => pythonReturnedKeys(split, "build_dispatch_wait")).toThrow();
+  });
+
+  it("fails when a Django build_dispatch_wait branch returns a dict it cannot inspect", () => {
+    // A locality return that builds its payload in a variable (and omits
+    // runner_name): it must be rejected, not skipped in favour of the literal.
+    const builder = djangoAssignment.slice(djangoAssignment.indexOf("def build_dispatch_wait("));
+    const full = /\n {4}return \{\n[\s\S]*?\n {4}\}\n/.exec(builder)?.[0];
+    if (!full) throw new Error("build_dispatch_wait has no multiline return");
+    const payload = full.replace(/\n\s+"runner_name": [^\n]*/, "").replaceAll("\n    ", "\n        ");
+    const viaVariable = payload.replace("\n        return {", "\n        payload = {") + "        return payload\n";
+    const split = djangoAssignment.replace(full, `\n    if run.pin_kind != PinKind.DEDICATED:${viaVariable}${full}`);
+    expect(split).not.toBe(djangoAssignment);
+    expect(() => pythonReturnedKeys(split, "build_dispatch_wait")).toThrow(/cannot inspect/);
+  });
+
+  it("fails when a Rust build_dispatch_wait branch uses brace-delimited json! {}", () => {
+    // `json! {{...}}` is valid Rust; it must be rejected, not skipped.
+    const braced = rustAssignment.replace(
+      /return Ok\(json!\(\{\n([\s\S]*?)\n(\s*)\}\)\);/,
+      (_, entries: string, indent: string) =>
+        `return Ok(json! {{\n${entries.replace(/\n\s+"runner_name": runner_name,/, "")}\n${indent}}});`
+    );
+    expect(braced).not.toBe(rustAssignment);
+    expect(() => rustReturnedJsonKeys(braced, "build_dispatch_wait")).toThrow(/cannot inspect/);
   });
 
   it("fails when a multiline Rust json! entry uses key syntax it cannot read", () => {
@@ -513,6 +545,7 @@ describe("run payloads as the serializers produce them", () => {
     for (const run of issueRuns) {
       const parsed = AgentRunSummary.safeParse(run);
       expect(parsed.error?.issues).toBeUndefined();
+      expect(parsed.data?.dispatch_wait, "dispatch_wait survives parsing").toEqual(run.dispatch_wait);
     }
   });
 
@@ -520,6 +553,7 @@ describe("run payloads as the serializers produce them", () => {
     for (const row of listRows) {
       const parsed = AgentRun.safeParse(row);
       expect(parsed.error?.issues).toBeUndefined();
+      expect(parsed.data?.dispatch_wait, "dispatch_wait survives parsing").toEqual(row.dispatch_wait);
     }
   });
 
