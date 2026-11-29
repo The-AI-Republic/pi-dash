@@ -51,6 +51,21 @@ _IMPLEMENTATION_BODY = (
 _DEFAULT_IMPLEMENTATION_START = "## Step 2 — Implementation and validation"
 
 
+_ADMIN_MARKER = "ADMIN-ONLY-MARKER"
+
+
+def _admin_user_list() -> Request:
+    """The admin's user-scope list: their seeded override must resolve."""
+    return Request(
+        "GET", _BASE,
+        params={"kind": "coding-task", "scope": "user"},
+        route="/api/workspaces/{}/prompt-sections",
+        auth="admin", expect_status=200,
+        known_body_blanks=_DIFF54_SECTIONS,
+        body_contains=_both(_IMPLEMENTATION_BODY.format(_ADMIN_MARKER)),
+    )
+
+
 def _both(text: str) -> list:
     """One presence pin that must hold on each side."""
     return [(text, text)]
@@ -91,7 +106,7 @@ def _seed_extras(conn) -> None:
     seed.issue(other_ws, other_project, name="Foreign", state_id=other_state)
     sched = seed.scheduler(ws_id)
     seed.scheduler_binding(ws_id, project, sched, admin_id)
-    seed.override(ws_id, "implementation", "ADMIN-ONLY-MARKER", user_id=admin_id)
+    seed.override(ws_id, "implementation", _ADMIN_MARKER, user_id=admin_id)
     conn.commit()
 
 
@@ -160,6 +175,7 @@ SESSIONS = (
                 # The workspace list resolves the workspace override just
                 # written (no user overrides at workspace scope).
                 body_contains=_both(_IMPLEMENTATION_BODY.format("Custom workspace guidance.")),
+                body_lacks=[_ADMIN_MARKER],
             ),
             Request(
                 "PUT", _BASE + "/implementation",
@@ -190,16 +206,21 @@ SESSIONS = (
                 auth="member", capture={"ov_user": "id"}, expect_status=200,
                 **_csrf("p0"),
             ),
-            # The member's list resolves their own user override while
-            # the seeded admin-only marker stays invisible to them.
+            # The member's list resolves their own user override as the
+            # implementation body, while the admin's seeded user
+            # override stays invisible to them.
             Request(
                 "GET", _BASE,
                 params={"kind": "coding-task", "scope": "user"},
                 route="/api/workspaces/{}/prompt-sections",
                 auth="member", expect_status=200,
                 known_body_blanks=_DIFF54_SECTIONS,
-                body_contains=_both("My personal guidance."),
+                body_contains=_both(_IMPLEMENTATION_BODY.format("My personal guidance.")),
+                body_lacks=[_ADMIN_MARKER],
             ),
+            # The admin's own user override outranks the workspace
+            # override (v2) in their user-scope list.
+            _admin_user_list(),
             Request(
                 "PUT", _BASE + "/pidash-cli",
                 route="/api/workspaces/{}/prompt-sections/{}",
@@ -281,7 +302,11 @@ SESSIONS = (
                 known_body_blanks=_DIFF54_SECTIONS,
                 # Delete-to-default: the section resolves to its default.
                 body_contains=_both(_IMPLEMENTATION_BODY.format(_DEFAULT_IMPLEMENTATION_START)),
+                body_lacks=[_ADMIN_MARKER],
             ),
+            # ... while the admin's own user override survives the
+            # workspace delete and still wins in their user-scope list.
+            _admin_user_list(),
             Request(
                 "DELETE", _BASE + "/implementation",
                 params={"scope": "workspace"},

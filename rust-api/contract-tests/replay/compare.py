@@ -570,6 +570,7 @@ def compare_response(
     skip_body: bool = False,
     body_contains: list | None = None,
     known_body_aliases: list | None = None,
+    body_lacks: list | None = None,
 ) -> str | None:
     """Compare status, content-type, location/cookies, and body.
 
@@ -590,6 +591,9 @@ def compare_response(
     content-type and body-bytes compares (framework-rendered error
     scaffolding) while still enforcing status, location, cookies, and
     every ``body_contains`` ([(dj_substr, rs_substr)]) presence pin.
+    ``body_lacks`` ([substr, ...]) are absence pins: neither side's
+    body text may contain the rendered substring (checked under
+    skip_body too).
     Presence pins also run on a compared body (a request whose
     redesigned subtrees blank via ``known_body_blanks``).
     """
@@ -681,6 +685,16 @@ def compare_response(
                 f"(a different failure than the pinned one): "
                 f"{rs_resp.text[:500]!r}"
             )
+    for entry in body_lacks or []:
+        try:
+            sub = render_template(entry, gap_ctx or {})
+        except KeyError as exc:
+            return f"body-lacks pin {entry!r}: unrenderable match: {exc}"
+        if not sub:
+            return f"body-lacks pin {entry!r}: rendered empty"
+        for side, resp in (("Django", dj_resp), ("Rust", rs_resp)):
+            if sub in resp.text:
+                return f"body-lacks pin: {side} body contains {sub!r}"
     if skip_body:
         return None
     if (

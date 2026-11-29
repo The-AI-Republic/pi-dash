@@ -173,6 +173,12 @@ class Request:
     # "<title>ValidationError"), so a backend that starts failing a
     # DIFFERENT way still fails the replay.
     body_contains: list = field(default_factory=list)
+    # Absence pins for THIS request: [substr, ...] (templates over the
+    # gap ctx). Neither side's raw body text may contain the substring.
+    # The other half of a presence pin where a blank hides the subtree:
+    # e.g. a member's section list must not leak another user's
+    # override. Runs before the body compare, like body_contains.
+    body_lacks: list = field(default_factory=list)
     # Known DB cell divergences introduced BY this request: [(table,
     # fix_issue, match_dict, column, dj_value, rs_value)] — same shape
     # as Session.known_cell_diffs. Unlike body/job pins, cell pins

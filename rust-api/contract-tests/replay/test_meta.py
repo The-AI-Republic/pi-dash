@@ -361,6 +361,10 @@ def test_corpus_manifests_valid():
                     and re.fullmatch(r"DIFF-\d+", entry[1])
                     and f"| {entry[1]} |" in _ledger_text()
                 ), f"{label}: bad known body blank {entry!r} (ledger row must exist)"
+            for entry in req.body_lacks or []:
+                assert isinstance(entry, str) and entry, (
+                    f"{label}: bad body lacks {entry!r}"
+                )
             if req.body_contains:
                 assert req.skip_body or req.known_body_blanks, (
                     f"{label}: body_contains needs skip_body or known_body_blanks"
@@ -1088,6 +1092,32 @@ def test_presence_pins_run_on_a_compared_body():
         dj, other, ctx, blank_paths=["sections"], body_contains=pins
     )
     assert error is not None and "kind" in error
+
+
+def test_absence_pins_fail_when_either_side_leaks():
+    """A body_lacks pin fails on whichever side shows the text, blanked or not."""
+    import json
+
+    from . import compare
+
+    ctx = compare.CompareContext()
+
+    def resp(body):
+        return _fake_response(
+            200,
+            json.dumps({"sections": [{"key": "implementation", "body": body}]}).encode(),
+            {"content-type": "application/json"},
+        )
+
+    mine, leak = resp("Mine"), resp("Mine ADMIN-ONLY-MARKER")
+    lacks = ["ADMIN-ONLY-MARKER"]
+    assert compare.compare_response(mine, mine, ctx, body_lacks=lacks) is None
+    error = compare.compare_response(
+        mine, leak, ctx, blank_paths=["sections"], body_lacks=lacks
+    )
+    assert error is not None and "Rust body contains" in error
+    error = compare.compare_response(leak, mine, ctx, skip_body=True, body_lacks=lacks)
+    assert error is not None and "Django body contains" in error
 
 
 def _fake_response(status: int, body: bytes, headers=None):
