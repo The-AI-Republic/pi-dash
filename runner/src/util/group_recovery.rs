@@ -273,7 +273,8 @@ fn judge_survivors(
 pub enum Recovery {
     /// Its daemon is still alive: left to it, record kept.
     LeftToOwner,
-    /// Ownership could not be proven: nothing signalled, record removed.
+    /// Ownership could not be proven and the group is empty: nothing
+    /// signalled, record removed.
     LeftRunning,
     /// The orphaned group was stopped (or could not be emptied: then the
     /// record is kept for the next start).
@@ -497,12 +498,28 @@ fn recover_record_with(
                 "run group belongs to a live daemon; left alone");
             Recovery::LeftToOwner
         }
-        Verdict::Unproven(why) => {
-            tracing::warn!(run_id = %record.run_id, pgid = record.pgid, reason = why,
-                "orphaned run group cannot be proven to belong to the run; left running");
-            let _ = std::fs::remove_file(path);
-            Recovery::LeftRunning
-        }
+        // Nothing proves the group is the run's, so it is never signalled.
+        // But a missing or replaced anchor does not prove the run's
+        // processes are gone either: while the group has live members (or
+        // cannot be scanned), the record and the runner's reservation stay.
+        Verdict::Unproven(why) => match procinfo::group_members(record.pgid) {
+            Ok(members) if members.iter().all(|p| p.zombie) => {
+                tracing::warn!(run_id = %record.run_id, pgid = record.pgid, reason = why,
+                    "orphaned run group cannot be proven and is empty; record removed");
+                let _ = std::fs::remove_file(path);
+                Recovery::LeftRunning
+            }
+            Ok(_) => {
+                tracing::warn!(run_id = %record.run_id, pgid = record.pgid, reason = why,
+                    "orphaned run group cannot be proven but has live members; record kept, nothing signalled");
+                Recovery::Stopped(CleanupOutcome::Unresolved)
+            }
+            Err(e) => {
+                tracing::warn!(run_id = %record.run_id, pgid = record.pgid, reason = why, error = %e,
+                    "orphaned run group cannot be proven or scanned; record kept, nothing signalled");
+                Recovery::Stopped(CleanupOutcome::Unresolved)
+            }
+        },
         Verdict::Unknown(why) => {
             tracing::warn!(run_id = %record.run_id, pgid = record.pgid, reason = why,
                 "orphaned run group cannot be judged; record kept, nothing signalled");
@@ -1147,11 +1164,61 @@ mod process_tests {
 
         let done = outcomes(recover_dir(dir.path().to_path_buf(), GRACE).await);
 
-        assert_eq!(done, vec![(path.clone(), Recovery::LeftRunning)]);
+        // Unprovable, so never signalled; but its group is populated, so
+        // the record and the reservation stay until it empties.
+        assert_eq!(
+            done,
+            vec![(path.clone(), Recovery::Stopped(CleanupOutcome::Unresolved))]
+        );
         assert!(running(&mut member) && running(&mut anchor));
-        assert!(!path.exists(), "an unprovable record is dropped");
+        assert!(path.exists(), "a populated group's record was dropped");
         reap(&mut member);
         reap_anchor(&mut anchor);
+    }
+
+    /// An anchor killed on its own (then reaped) proves nothing about its
+    /// group, which can still hold the run's processes. With no recorded
+    /// survivors, recovery must keep the record and the runner's
+    /// reservation while the group has live members, and signal nothing;
+    /// once the group is empty, the record goes.
+    #[tokio::test]
+    async fn a_missing_anchor_keeps_the_record_while_its_group_is_populated() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut anchor, a) = spawn_anchor();
+        let mut member = spawn_member(a.pgid);
+        let record = record_for(&a, dead_pid());
+        let path = write_record(dir.path(), &record).unwrap();
+        orphan(&mut anchor);
+        // The anchor alone is killed and reaped; its group lives on.
+        reap(&mut anchor);
+
+        let done = outcomes(recover_dir(dir.path().to_path_buf(), GRACE).await);
+
+        let kept = path.exists();
+        let alive = running(&mut member);
+        reap(&mut member);
+        let _ = nix::sys::signal::killpg(
+            nix::unistd::Pid::from_raw(a.pgid),
+            nix::sys::signal::Signal::SIGKILL,
+        );
+        assert_eq!(
+            done,
+            vec![(path.clone(), Recovery::Stopped(CleanupOutcome::Unresolved))],
+            "a populated group's runner was released"
+        );
+        assert!(kept, "the only record of a populated group was deleted");
+        assert!(alive, "an unproven group was signalled");
+
+        // Once the group is empty, the record is retired.
+        for _ in 0..50 {
+            if procinfo::group_members(a.pgid).is_ok_and(|m| m.iter().all(|p| p.zombie)) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let done = outcomes(recover_dir(dir.path().to_path_buf(), GRACE).await);
+        assert_eq!(done, vec![(path.clone(), Recovery::LeftRunning)]);
+        assert!(!path.exists());
     }
 
     /// Review of #3502 at 968b972 (MUST 7): a record whose anchor (or
