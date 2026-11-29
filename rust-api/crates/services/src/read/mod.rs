@@ -167,10 +167,11 @@ pub use work_items::{
     fetch_blocker_rows, fetch_comment_direct, fetch_comment_list_ascending,
     fetch_comment_list_rows, fetch_expanded_labels, fetch_grouped_rows, fetch_issue_for_write,
     fetch_label_ids, fetch_project_for_write, render_current_instance, render_decoded,
-    render_write_response, requested_names, row_datetime, row_datetime_opt, row_string,
-    row_string_opt, row_uuid, row_uuid_opt, ActiveRunRender, BlockerRows, CommentDbRow,
-    DecodedComment, DecodedIssue, OwnedAssigneeRow, OwnedRelationItem, RenderRequest, WriteProject,
-    COMMENT_COLUMNS, ISSUE_EXTRA_COLS, ISSUE_SELECT_COLS,
+    render_decoded_with_run, render_write_response, render_write_response_as, requested_names,
+    row_datetime, row_datetime_opt, row_string, row_string_opt, row_uuid, row_uuid_opt,
+    ActiveRunOptions, ActiveRunRender, BlockerRows, CommentDbRow, DecodedComment, DecodedIssue,
+    OwnedAssigneeRow, OwnedRelationItem, RenderRequest, WriteProject, COMMENT_COLUMNS,
+    ISSUE_EXTRA_COLS, ISSUE_SELECT_COLS,
 };
 pub use workspace::{workspace_of, workspace_row, workspace_slug};
 

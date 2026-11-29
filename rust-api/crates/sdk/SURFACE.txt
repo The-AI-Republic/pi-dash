@@ -652,6 +652,7 @@ pidash_sdk::ops::validate_settings_patch
 pidash_sdk::read::ASSIGNEE_IDS_SQL
 pidash_sdk::read::ASSIGNEE_PRUNE_SQL
 pidash_sdk::read::ASSIGNEE_REPOINT_SQL
+pidash_sdk::read::ActiveRunOptions
 pidash_sdk::read::ActiveRunRender
 pidash_sdk::read::ActorDetailView
 pidash_sdk::read::AssetRow
@@ -789,12 +790,15 @@ pidash_sdk::read::render_actor_detail
 pidash_sdk::read::render_comment
 pidash_sdk::read::render_comment_reaction_row
 pidash_sdk::read::render_comment_value
+pidash_sdk::read::render_current_instance
 pidash_sdk::read::render_decoded
+pidash_sdk::read::render_decoded_with_run
 pidash_sdk::read::render_issue
 pidash_sdk::read::render_project
 pidash_sdk::read::render_state
 pidash_sdk::read::render_workpad
 pidash_sdk::read::render_write_response
+pidash_sdk::read::render_write_response_as
 pidash_sdk::read::repoint_sql
 pidash_sdk::read::requested_names
 pidash_sdk::read::resolve_workpad_state

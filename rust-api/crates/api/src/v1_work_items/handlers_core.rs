@@ -705,8 +705,9 @@ async fn render_decoded(
     decoded: &DecodedIssue,
     tz: &Tz,
     req: &RenderRequest<'_>,
+    run: read::ActiveRunOptions,
 ) -> Result<Value, Denial> {
-    read::render_decoded(pool, decoded, tz, req)
+    read::render_decoded_with_run(pool, decoded, tz, req, run)
         .await
         .map_err(|error| match error {
             read::Error::NotFound | read::Error::Failed(_) => Denial::ServerError,
@@ -1115,9 +1116,11 @@ async fn by_identifier_inner(
             expand: &expand_refs,
             is_list: false,
             viewer: Some(pre.actor.id),
-            run_viewer: Some(pre.actor.id),
-            active_run: read::ActiveRunRender::NullWhenIdle,
             web_base: web_base.as_deref(),
+        },
+        read::ActiveRunOptions {
+            render: read::ActiveRunRender::NullWhenIdle,
+            viewer: Some(pre.actor.id),
         },
     )
     .await?;
@@ -1287,9 +1290,11 @@ async fn issue_list_inner(
                 expand: &expand_refs,
                 is_list: false,
                 viewer: None,
-                run_viewer: Some(pre.actor.id),
-                active_run: read::ActiveRunRender::NullWhenIdle,
                 web_base: web_base.as_deref(),
+            },
+            read::ActiveRunOptions {
+                render: read::ActiveRunRender::NullWhenIdle,
+                viewer: Some(pre.actor.id),
             },
         )
         .await?;
@@ -1347,9 +1352,11 @@ async fn issue_list_inner(
                     expand: &expand_refs,
                     is_list: true,
                     viewer: None,
-                    run_viewer: None,
-                    active_run: read::ActiveRunRender::Omit,
                     web_base: web_base.as_deref(),
+                },
+                read::ActiveRunOptions {
+                    render: read::ActiveRunRender::Omit,
+                    viewer: None,
                 },
             )
             .await?,
@@ -1439,9 +1446,11 @@ async fn issue_detail_inner(
             expand: &expand_refs,
             is_list: false,
             viewer: Some(pre.actor.id),
-            run_viewer: Some(pre.actor.id),
-            active_run: read::ActiveRunRender::NullWhenIdle,
             web_base: web_base.as_deref(),
+        },
+        read::ActiveRunOptions {
+            render: read::ActiveRunRender::NullWhenIdle,
+            viewer: Some(pre.actor.id),
         },
     )
     .await?;

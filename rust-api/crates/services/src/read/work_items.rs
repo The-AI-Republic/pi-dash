@@ -344,15 +344,31 @@ pub struct RenderRequest<'a> {
     pub expand: &'a [&'a str],
     pub is_list: bool,
     pub viewer: Option<Uuid>,
-    /// The reader whose runner access decides whether the `active_run`
-    /// block shows `runner_id` / `runner_last_heartbeat_at`
-    /// (PDASHOSS01-407): the reader on the three single-issue GETs
-    /// (detail, by-identifier, external-id) and the acting user on write
-    /// responses; `None` (redacted) on lists.
-    pub run_viewer: Option<Uuid>,
-    /// Whether and how the `active_run` block renders (PDASHOSS01-407).
-    pub active_run: ActiveRunRender,
     pub web_base: Option<&'a str>,
+}
+
+/// How one single payload renders the `active_run` block
+/// (PDASHOSS01-407), passed to [`render_decoded_with_run`]. Kept out of
+/// [`RenderRequest`] so the SDK's existing struct literals still compile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActiveRunOptions {
+    /// Whether and how the block renders.
+    pub render: ActiveRunRender,
+    /// The reader whose runner access decides whether the block shows
+    /// `runner_id` / `runner_last_heartbeat_at`: the reader on the three
+    /// single-issue GETs, the acting user on write responses; `None`
+    /// redacts both.
+    pub viewer: Option<Uuid>,
+}
+
+impl ActiveRunOptions {
+    /// What [`render_decoded`] uses: the pre-407 key rule (block when a
+    /// run is active, key omitted when idle) with runner metadata
+    /// redacted.
+    pub const DEFAULT: Self = Self {
+        render: ActiveRunRender::OmitWhenIdle,
+        viewer: None,
+    };
 }
 
 /// How a single payload renders the `active_run` block (lists never carry
@@ -1445,6 +1461,17 @@ pub async fn render_decoded(
     tz: &Tz,
     req: &RenderRequest<'_>,
 ) -> Result<Value, Error> {
+    render_decoded_with_run(pool, decoded, tz, req, ActiveRunOptions::DEFAULT).await
+}
+
+/// [`render_decoded`] with an explicit `active_run` rule (PDASHOSS01-407).
+pub async fn render_decoded_with_run(
+    pool: &PgPool,
+    decoded: &DecodedIssue,
+    tz: &Tz,
+    req: &RenderRequest<'_>,
+    run: ActiveRunOptions,
+) -> Result<Value, Error> {
     let kept = |name: &str| req.kept.iter().any(|kept| kept == name);
     let expand = |name: &str| req.expand.contains(&name);
     let requested = requested_names(req.field_specs);
@@ -1685,14 +1712,14 @@ pub async fn render_decoded(
     // Newest active run (NEWPIDASH-251): single payloads,
     // `?fields=`-gated. Fetched only when the gate passes.
     let run_gate = !req.is_list
-        && req.active_run != ActiveRunRender::Omit
+        && run.render != ActiveRunRender::Omit
         && (requested.is_empty() || requested.contains(&"active_run"));
     let active_run = if run_gate {
-        match fetch_active_run(pool, issue_id, &decoded.git_work_branch, req.run_viewer).await? {
+        match fetch_active_run(pool, issue_id, &decoded.git_work_branch, run.viewer).await? {
             Some(run) => Some(Some(run)),
             // Idle renders `null` on the three single-issue GETs, like
             // Django; write responses keep omitting the key (DIFF-44).
-            None if req.active_run == ActiveRunRender::NullWhenIdle => Some(None),
+            None if run.render == ActiveRunRender::NullWhenIdle => Some(None),
             None => None,
         }
     } else {
@@ -1923,20 +1950,43 @@ pub async fn fetch_project_for_write(
 
 /// Render a write response / `current_instance` image: the full
 /// representation (`serializer.data` with no `fields`/`expand`, no viewer
-/// — relations omitted, blocker keys present). `actor` is the acting
-/// user: the `active_run` block shows them the runner exactly as the
-/// detail GET would (PDASHOSS01-407).
+/// — relations omitted, blocker keys present). The `active_run` block
+/// (when a run is active) has `runner_id` and the heartbeat redacted;
+/// [`render_write_response_as`] shows them to an acting user who may view
+/// the runner (PDASHOSS01-407).
 pub async fn render_write_response(
+    pool: &PgPool,
+    decoded: &DecodedIssue,
+    tz: &Tz,
+    web_base: Option<&str>,
+) -> Result<Value, Error> {
+    render_write_response_with(pool, decoded, tz, web_base, None).await
+}
+
+/// [`render_write_response`] for an acting user: the `active_run` block
+/// shows them the runner exactly as the detail GET would
+/// (PDASHOSS01-407).
+pub async fn render_write_response_as(
     pool: &PgPool,
     decoded: &DecodedIssue,
     tz: &Tz,
     web_base: Option<&str>,
     actor: Uuid,
 ) -> Result<Value, Error> {
+    render_write_response_with(pool, decoded, tz, web_base, Some(actor)).await
+}
+
+async fn render_write_response_with(
+    pool: &PgPool,
+    decoded: &DecodedIssue,
+    tz: &Tz,
+    web_base: Option<&str>,
+    run_viewer: Option<Uuid>,
+) -> Result<Value, Error> {
     let kept = filter_fields(shape::FIELDS_IN_ORDER, None)
         .map_err(|_| Error::Failed("render-write-response"))?;
     let expand_refs: Vec<&str> = Vec::new();
-    render_decoded(
+    render_decoded_with_run(
         pool,
         decoded,
         tz,
@@ -1946,9 +1996,11 @@ pub async fn render_write_response(
             expand: &expand_refs,
             is_list: false,
             viewer: None,
-            run_viewer: Some(actor),
-            active_run: ActiveRunRender::OmitWhenIdle,
             web_base,
+        },
+        ActiveRunOptions {
+            render: ActiveRunRender::OmitWhenIdle,
+            viewer: run_viewer,
         },
     )
     .await
@@ -1968,7 +2020,7 @@ pub async fn render_current_instance(
     let kept = filter_fields(shape::FIELDS_IN_ORDER, None)
         .map_err(|_| Error::Failed("render-current-instance"))?;
     let expand_refs: Vec<&str> = Vec::new();
-    render_decoded(
+    render_decoded_with_run(
         pool,
         decoded,
         tz,
@@ -1978,9 +2030,11 @@ pub async fn render_current_instance(
             expand: &expand_refs,
             is_list: false,
             viewer: None,
-            run_viewer: None,
-            active_run: ActiveRunRender::Omit,
             web_base,
+        },
+        ActiveRunOptions {
+            render: ActiveRunRender::Omit,
+            viewer: None,
         },
     )
     .await
@@ -2860,7 +2914,7 @@ mod live {
         assert_eq!(decoded.sequence_id, 101);
         assert_eq!(decoded.project_identifier, "SEED");
         assert!(decoded.created_at.ends_with('Z'));
-        let rendered = render_write_response(&db, &decoded, &tz, None, world.user_id)
+        let rendered = render_write_response_as(&db, &decoded, &tz, None, world.user_id)
             .await
             .expect("renders");
         assert_eq!(rendered["id"], Value::String(world.issue_id.to_string()));
@@ -2905,8 +2959,6 @@ mod live {
                 expand: &["project"],
                 is_list: true,
                 viewer: None,
-                run_viewer: None,
-                active_run: ActiveRunRender::Omit,
                 web_base: None,
             },
         )

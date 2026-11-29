@@ -3374,7 +3374,7 @@ async fn render_write_response(
     web_base: Option<&str>,
     actor: Uuid,
 ) -> Result<Value, Error> {
-    read::render_write_response(pool, decoded, tz, web_base, actor)
+    read::render_write_response_as(pool, decoded, tz, web_base, actor)
         .await
         .map_err(|error| match error {
             read::Error::NotFound | read::Error::Failed(_) => Error::ServerError,
