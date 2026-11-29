@@ -1211,6 +1211,57 @@ def test_known_cell_diff_blanks_exact_and_fails_on_change():
     assert effects.VOLATILE_PLACEHOLDER in dj_norm["issues"][0].values()
 
 
+def test_known_cell_diff_fails_when_the_null_side_gets_a_timestamp():
+    """A pinned NULL timestamp must stay NULL, not normalise into the blank."""
+    from . import compare
+
+    pin = [("runner", "NEWPIDASH-241", {"name": "rp-roff"}, "last_heartbeat_at",
+            "<replay-volatile>", None)]
+    stamp = "2026-11-29T00:00:00+00:00"
+    dj = {"runner": [{"name": "rp-roff", "last_heartbeat_at": stamp}]}
+    rs_ok = {"runner": [{"name": "rp-roff", "last_heartbeat_at": None}]}
+    rs_bad = {"runner": [{"name": "rp-roff", "last_heartbeat_at": stamp}]}
+
+    def norm(snap, side):
+        ctx = compare.CompareContext(
+            cell_diffs=pin, timestamp_columns={"runner": ("last_heartbeat_at",)}
+        )
+        return compare.normalise_snapshot(snap, side, ctx)
+
+    assert compare.compare_db(norm(dj, "django"), norm(rs_ok, "rust")) == []
+    assert compare.compare_db(norm(dj, "django"), norm(rs_bad, "rust")) != []
+    # Django dropping its stamp is loud too.
+    assert compare.compare_db(norm(rs_ok, "django"), norm(rs_ok, "rust")) != []
+
+
+def test_pins_keep_booleans_apart_from_numbers():
+    """A pinned 0 refuses false (and 1 refuses true), in body and cell pins."""
+    import json
+
+    from . import compare
+
+    ctx = compare.CompareContext()
+
+    def resp(value):
+        return _fake_response(
+            201, json.dumps({"assignment_protocol": value}).encode(),
+            {"content-type": "application/json"},
+        )
+
+    pin = [("assignment_protocol", "NEWPIDASH-241", 0, 0)]
+    assert compare.compare_response(resp(0), resp(0), ctx, known_body=pin) is None
+    error = compare.compare_response(resp(0), resp(False), ctx, known_body=pin)
+    assert error is not None and "Rust body changed" in error
+    pin1 = [("assignment_protocol", "NEWPIDASH-241", 1, 1)]
+    assert compare.compare_response(resp(True), resp(1), ctx, known_body=pin1) is not None
+    cell = [("runner", "NEWPIDASH-241", {"name": "r"}, "flag", 0, 0)]
+    dj = compare.normalise_snapshot({"runner": [{"name": "r", "flag": 0}]}, "django",
+                                    compare.CompareContext(cell_diffs=cell))
+    rs = compare.normalise_snapshot({"runner": [{"name": "r", "flag": False}]}, "rust",
+                                    compare.CompareContext(cell_diffs=cell))
+    assert compare.compare_db(dj, rs) != []
+
+
 def test_body_blank_paths_blank_presence_and_fail_on_missing():
     """Blank paths excuse volatile subtrees but never dropped fields."""
     import json

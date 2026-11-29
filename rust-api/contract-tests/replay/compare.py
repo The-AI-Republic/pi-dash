@@ -116,6 +116,28 @@ class CompareContext:
 # ---------------------------------------------------------------------------
 
 
+def _pin_equal(have, want) -> bool:
+    """JSON equality that keeps types apart.
+
+    Python's ``==`` treats ``False == 0`` and ``True == 1.0``, so a
+    pinned integer would accept a boolean (a wire-type regression).
+    Booleans only equal booleans; containers compare element-wise.
+    """
+    if isinstance(have, bool) or isinstance(want, bool):
+        return type(have) is type(want) and have == want
+    if isinstance(have, dict) and isinstance(want, dict):
+        return have.keys() == want.keys() and all(
+            _pin_equal(have[k], want[k]) for k in have
+        )
+    if isinstance(have, list) and isinstance(want, list):
+        return len(have) == len(want) and all(
+            _pin_equal(a, b) for a, b in zip(have, want)
+        )
+    if isinstance(have, (dict, list)) or isinstance(want, (dict, list)):
+        return False
+    return have == want
+
+
 def freeze(value):
     """Render a DB value to a stable comparable scalar (db._freeze rules)."""
     if isinstance(value, datetime):
@@ -312,8 +334,17 @@ def normalise_snapshot(snap: dict, side: str, ctx: CompareContext) -> dict:
             for _pin_table, _issue, match, column, dj_value, rs_value in pins:
                 want = dj_value if side == "django" else rs_value
                 if column in new and all(new.get(k) == v for k, v in match.items()):
-                    if new[column] == want:
+                    if _pin_equal(new[column], want):
                         new[column] = effects.VOLATILE_PLACEHOLDER
+                    else:
+                        # Tag the deviation with its side: a cell left in
+                        # place could otherwise equal the other side's
+                        # blank (an unexpected timestamp normalises to the
+                        # same placeholder a matched pin produces).
+                        new[column] = (
+                            f"<cell pin {_issue} broken on {side}: "
+                            f"got {new[column]!r}, want {want!r}>"
+                        )
             normed.append(new)
         normed.sort(key=lambda r: json.dumps(r, sort_keys=True, default=str))
         out[table] = normed
@@ -730,8 +761,8 @@ def compare_response(
             return f"known-body pin {pointer} ({issue}): unrenderable match: {exc}"
         dj_found, dj_have = _json_pointer_get(dj_norm, pointer)
         rs_found, rs_have = _json_pointer_get(rs_norm, pointer)
-        dj_ok = not dj_found if dj_want == ABSENT else dj_found and dj_have == dj_want
-        rs_ok = not rs_found if rs_want == ABSENT else rs_found and rs_have == rs_want
+        dj_ok = not dj_found if dj_want == ABSENT else dj_found and _pin_equal(dj_have, dj_want)
+        rs_ok = not rs_found if rs_want == ABSENT else rs_found and _pin_equal(rs_have, rs_want)
         if not dj_ok:
             return (
                 f"known-body pin {pointer} ({issue}): Django body changed — "
