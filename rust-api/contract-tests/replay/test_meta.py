@@ -15,6 +15,7 @@ import string
 from pathlib import Path
 
 from . import effects
+from .compare import _pin_equal
 from . import snapshot as snapshot_mod
 from .corpus import ALL_SESSIONS
 from .corpus import reasons
@@ -158,7 +159,7 @@ def test_corpus_manifests_valid():
                 and entry[2]
                 and re.fullmatch(r"[a-z_]+", entry[3])
                 and entry[3] not in entry[2]
-                and entry[4] != entry[5]
+                and not _pin_equal(entry[4], entry[5])
             ), f"{sess.name}: bad known cell diff {entry!r}"
         for task, refs in (sess.payload_row_refs or {}).items():
             assert isinstance(refs, (list, tuple)), f"{sess.name}: bad row refs for {task}"
@@ -326,7 +327,7 @@ def test_corpus_manifests_valid():
                     and isinstance(entry[0], str)
                     and re.fullmatch(r"[^/ ]+(/([^/ ]+))*", entry[0])
                     and re.fullmatch(r"(PIDASHCONV|NEWPIDASH|PDASHOSS01)-\d+", entry[1])
-                    and entry[2] != entry[3]
+                    and not _pin_equal(entry[2], entry[3])
                 ), f"{label}: bad known body diff {entry!r}"
             for entry in req.known_body_aliases or []:
                 assert (
@@ -1127,6 +1128,49 @@ def test_known_body_absent_pins_on_array_indices_are_order_free():
     wrong = resp([0, "a", "c"])
     error = compare.compare_response(dj, wrong, ctx, known_body=pins)
     assert error is not None and "Rust body changed" in error
+
+
+def test_known_body_absent_deletes_resolve_on_the_original_body():
+    """ABSENT deletes resolve against the received body, not the pointer text.
+
+    Negative indices and non-ASCII digit keys name the same entries the
+    pin check read; deleting them must not leave one behind or raise.
+    """
+    import json
+
+    from . import compare
+    from .session import ABSENT
+
+    def resp(body):
+        return _fake_response(
+            200, json.dumps(body).encode(), {"content-type": "application/json"}
+        )
+
+    ctx = compare.CompareContext()
+    pins = [
+        ("-3", "NEWPIDASH-241", ABSENT, "a"),
+        ("1", "NEWPIDASH-241", ABSENT, "b"),
+        ("-1", "NEWPIDASH-241", ABSENT, "c"),
+    ]
+    assert compare.compare_response(resp([]), resp(["a", "b", "c"]), ctx, known_body=pins) is None
+    assert (
+        compare.compare_response(resp([]), resp(["a", "b", "c"]), ctx, known_body=pins[::-1])
+        is None
+    )
+    # An object key spelt with a superscript digit is a key, not an index.
+    key_pin = [("\u00b2", "NEWPIDASH-241", ABSENT, 1)]
+    assert compare.compare_response(resp({}), resp({"\u00b2": 1}), ctx, known_body=key_pin) is None
+
+
+def test_manifest_pin_sides_differ_by_type():
+    """The manifest check uses the comparator's type-strict equality.
+
+    Django ``false`` against Rust ``0`` is a real divergence the
+    comparator can tell apart, so a pin for it is not "both sides equal".
+    """
+    assert not _pin_equal(False, 0)
+    assert not _pin_equal(0, 0.0)
+    assert _pin_equal("x", "x")
 
 
 def test_known_body_absent_is_not_a_json_string():

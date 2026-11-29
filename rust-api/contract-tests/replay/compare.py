@@ -550,9 +550,43 @@ def _json_pointer_set(body, pointer: str, value) -> bool:
     return _pointer_set(body, pointer, value)
 
 
-def _pointer_sort_key(pointer: str) -> tuple:
-    """Order pointers with array indices compared as numbers."""
-    return tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pointer.split("/"))
+def _delete_absent(body, pointers) -> None:
+    """Delete every pointer's leaf, resolved against ``body`` as received.
+
+    Each pointer's parent container and key are looked up the way
+    ``_json_pointer_get`` reads them (negative list indices included)
+    before anything is deleted; list entries are then removed highest
+    index first, so one delete cannot shift another pointer's target.
+    """
+    targets: dict[int, tuple] = {}
+    for pointer in pointers:
+        parts = pointer.split("/")
+        found, parent = (True, body) if len(parts) == 1 else _json_pointer_get(
+            body, "/".join(parts[:-1])
+        )
+        if not found:
+            continue
+        last = parts[-1]
+        if isinstance(parent, list):
+            try:
+                index = int(last)
+            except ValueError:
+                continue
+            if not -len(parent) <= index < len(parent):
+                continue
+            key = index % len(parent)
+        elif isinstance(parent, dict) and last in parent:
+            key = last
+        else:
+            continue
+        targets.setdefault(id(parent), (parent, set()))[1].add(key)
+    for parent, keys in targets.values():
+        if isinstance(parent, list):
+            for index in sorted(keys, reverse=True):
+                del parent[index]
+        else:
+            for key in keys:
+                del parent[key]
 
 
 def _json_pointer_del(body, pointer: str) -> bool:
@@ -789,12 +823,11 @@ def compare_response(
         else:
             _json_pointer_set(dj_norm, pointer, effects.VOLATILE_PLACEHOLDER)
             _json_pointer_set(rs_norm, pointer, effects.VOLATILE_PLACEHOLDER)
-    # One side never renders the key: drop it from the other, deepest
-    # and highest array index first so earlier deletes cannot shift a
-    # later pointer.
-    for pointer in sorted(absent_pointers, key=_pointer_sort_key, reverse=True):
-        _json_pointer_del(dj_norm, pointer)
-        _json_pointer_del(rs_norm, pointer)
+    # One side never renders the key: drop it from the other. Targets
+    # resolve on each original body first, so earlier deletes cannot
+    # shift a later pointer.
+    _delete_absent(dj_norm, absent_pointers)
+    _delete_absent(rs_norm, absent_pointers)
     for entry in known_body_aliases or []:
         # 4-tuple asserts the same value under both keys
         # (PIDASHCONV-901); the optional 5th element pins a
