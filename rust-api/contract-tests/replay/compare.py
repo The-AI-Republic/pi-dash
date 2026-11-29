@@ -576,7 +576,11 @@ def compare_response(
 
     ``known_status`` ((fix_issue, dj_status, rs_status)) pins a
     documented per-side status divergence: each side must answer
-    exactly its pinned status, then the equality check is skipped.
+    exactly its pinned status, which replaces only the status
+    equality compare; content-type, location, cookies and
+    ``body_contains`` still run as usual (test_meta requires
+    skip_body, body_contains and a content-type known_headers pin
+    alongside it).
 
     ``known_headers`` ([(header, fix_issue, dj_value, rs_value)]) pins
     exact per-side header values (None = must be absent); pinned
