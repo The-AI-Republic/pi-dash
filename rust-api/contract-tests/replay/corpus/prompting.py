@@ -137,10 +137,18 @@ def _setup(world, config) -> dict:
         )
         out["foreign_issue"] = str(cur.fetchone()[0])
         cur.execute(
-            "SELECT b.id FROM scheduler_bindings b WHERE b.workspace_id = %s",
+            "SELECT b.id, s.slug, p.name, p.identifier FROM scheduler_bindings b"
+            " JOIN schedulers s ON s.id = b.scheduler_id"
+            " JOIN projects p ON p.id = b.project_id"
+            " WHERE b.workspace_id = %s",
             (ws_id,),
         )
-        out["binding"] = str(cur.fetchone()[0])
+        binding, sched_slug, project_name, project_identifier = cur.fetchone()
+        out["binding"] = str(binding)
+        # The scheduler preview pins its framing to the seeded binding.
+        out["sched_slug"] = sched_slug
+        out["project_name"] = project_name
+        out["project_identifier"] = project_identifier
     return out
 
 
@@ -152,7 +160,10 @@ SESSIONS = (
         auth_users=("admin", "member", "outsider"),
         seed=_seed_extras,
         setup=_setup,
-        setup_keys=("issue", "handler", "parser", "foreign_issue", "binding"),
+        setup_keys=(
+            "issue", "handler", "parser", "foreign_issue", "binding",
+            "sched_slug", "project_name", "project_identifier",
+        ),
         requests=(
             # One CSRF prime for the whole session: no login/logout
             # rotates the secret in this flow, and 30+ anonymous
@@ -321,7 +332,7 @@ SESSIONS = (
                 auth="outsider", expect_status=403,
                 **_csrf("p0"),
             ),
-            # -- preview renders per kind (full prompt text compares) --
+            # -- preview renders per kind (prompt blanked; presence pins) --
             Request(
                 "POST", _preview("coding-task"),
                 route="/api/workspaces/{}/prompts/{}/preview",
@@ -329,6 +340,9 @@ SESSIONS = (
                 auth="admin", expect_status=200,
                 known_body_blanks=_DIFF54_PROMPT,
                 body_contains=_both("Prompting plain"),
+                # The preview renders workspace scope: the admin's own
+                # user override must not leak into it.
+                body_lacks=[_ADMIN_MARKER],
                 **_csrf("p0"),
             ),
             Request(
@@ -379,7 +393,16 @@ SESSIONS = (
                 json={"binding_id": "{binding}"},
                 auth="admin", expect_status=200,
                 known_body_blanks=_DIFF61_PROMPT,
-                body_contains=_both("Scan repo."),
+                # The shared scheduler-intro framing for the seeded
+                # binding (scheduler, purpose, project, run id) plus the
+                # task; Rust also opens with its This-run block (DIFF-61).
+                body_contains=_both("Scan repo.")
+                + _both("woken by a **scheduled job**")
+                + _both("- Scheduler: CT18 {sched_slug} (`{sched_slug}`)")
+                + _both("- Purpose: contract scheduler")
+                + _both("- Project: {project_name} ({project_identifier})")
+                + _both("- Run id: ")
+                + [("Scheduled-run context:", "- Project: `{project_identifier}`; run id: `")],
                 **_csrf("p0"),
             ),
             # -- preview validation --
