@@ -1262,6 +1262,35 @@ def test_pins_keep_booleans_apart_from_numbers():
     assert compare.compare_db(dj, rs) != []
 
 
+
+def test_pins_keep_integers_apart_from_floats():
+    """A pinned 0 refuses 0.0 (the daemon decodes it as an integer)."""
+    import json
+
+    from . import compare
+
+    ctx = compare.CompareContext()
+
+    def resp(raw: bytes):
+        return _fake_response(201, raw, {"content-type": "application/json"})
+
+    pin = [("assignment_protocol", "NEWPIDASH-241", 0, 0)]
+    int_body = json.dumps({"assignment_protocol": 0}).encode()
+    float_body = b'{"assignment_protocol": 0.0}'
+    assert compare.compare_response(resp(int_body), resp(int_body), ctx, known_body=pin) is None
+    error = compare.compare_response(resp(int_body), resp(float_body), ctx, known_body=pin)
+    assert error is not None and "Rust body changed" in error
+    # A float pin still matches a float.
+    fpin = [("ratio", "NEWPIDASH-241", 0.5, 0.5)]
+    half = b'{"ratio": 0.5}'
+    assert compare.compare_response(resp(half), resp(half), ctx, known_body=fpin) is None
+    cell = [("runner", "NEWPIDASH-241", {"name": "r"}, "flag", 0, 0)]
+    dj = compare.normalise_snapshot({"runner": [{"name": "r", "flag": 0}]}, "django",
+                                    compare.CompareContext(cell_diffs=cell))
+    rs = compare.normalise_snapshot({"runner": [{"name": "r", "flag": 0.0}]}, "rust",
+                                    compare.CompareContext(cell_diffs=cell))
+    assert compare.compare_db(dj, rs) != []
+
 def test_body_blank_paths_blank_presence_and_fail_on_missing():
     """Blank paths excuse volatile subtrees but never dropped fields."""
     import json

@@ -119,11 +119,12 @@ class CompareContext:
 def _pin_equal(have, want) -> bool:
     """JSON equality that keeps types apart.
 
-    Python's ``==`` treats ``False == 0`` and ``True == 1.0``, so a
-    pinned integer would accept a boolean (a wire-type regression).
-    Booleans only equal booleans; containers compare element-wise.
+    Python's ``==`` treats ``False == 0`` and ``0 == 0.0``, so a pinned
+    integer would accept a boolean or a float (a wire-type regression: the
+    daemon decodes such fields as integers). Numbers and booleans only
+    equal values of the same type; containers compare element-wise.
     """
-    if isinstance(have, bool) or isinstance(want, bool):
+    if isinstance(have, (bool, int, float)) or isinstance(want, (bool, int, float)):
         return type(have) is type(want) and have == want
     if isinstance(have, dict) and isinstance(want, dict):
         return have.keys() == want.keys() and all(
