@@ -1314,8 +1314,15 @@ fn ensure_idle(inst: &RunnerInstance) -> Result<()> {
     // result is in the outbox, and the replacement reports it in flight
     // again ([`restore_pending_report_for`]) and retries it with the new
     // credentials. Refusing would keep a re-login from ever taking effect.
+    //
+    // Only once its machine-queue slot is released, though: before that,
+    // aborting the runner loop would strand the slot, and neither the
+    // replacement nor the retry picks up a run the queue still holds.
     let in_flight = *inst.state.rx_in_flight.borrow();
-    if let Some(run_id) = in_flight.filter(|id| inst.state.report_pending() != Some(*id)) {
+    if let Some(run_id) = in_flight
+        .filter(|id| inst.state.report_pending() != Some(*id))
+        .or(inst.state.report_slot_held())
+    {
         anyhow::bail!(
             "runner {:?} is mid-run (run {run_id}); try again when it is idle",
             inst.name
@@ -2310,6 +2317,7 @@ fn release_finished_slot(
     } else {
         let _ = coord.complete(run_id);
     }
+    state.note_slot_released(run_id);
 }
 
 /// Retry SQLite terminal-outbox records once at startup: managed queue
@@ -5348,6 +5356,12 @@ impl AssignWorker {
                 // the report: a run the runner stops reporting would be
                 // failed by the cloud's heartbeat reaper, and the real
                 // result could no longer replace that failure.
+                // Its machine-queue slot is released by the runner loop
+                // after this returns; until then the runner is not
+                // replaceable (see `ensure_idle`).
+                Some(run_id) if self.coordinator.is_some() => {
+                    self.state.set_report_pending_slot_held(run_id)
+                }
                 Some(run_id) => self.state.set_report_pending(run_id),
                 None => self.state.set_current_run(None).await,
             }
@@ -10218,6 +10232,53 @@ mod tests {
             "the replacement still reports a delivered run with no record left"
         );
         assert_eq!(fresh.state.report_pending(), None);
+    }
+
+    /// A worker marks its undelivered run pending before the runner loop
+    /// releases the run's machine-queue slot. A restart in that gap would
+    /// abort the loop with the slot still held, and neither the replacement
+    /// nor the retry would ever pick the report up. Only once the slot is
+    /// released may a report-pending runner be replaced.
+    #[tokio::test]
+    async fn a_pending_report_blocks_a_restart_until_its_slot_is_released() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, _out_rx) = mpsc::channel::<Envelope<ClientMsg>>(1);
+        let inst = RunnerInstance::new(
+            runner_config("reporting", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = crate::daemon::run_queue::Coordinator::new(queue_dir, 1).unwrap();
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue_assign(inst.runner_id, run_id, None, b"{}".to_vec())
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        inst.state
+            .set_current_run(Some(CurrentRunSummary {
+                run_id,
+                thread_id: None,
+                status: "running".to_string(),
+                started_at: Utc::now(),
+                events: 0,
+            }))
+            .await;
+        // The worker's send failed; its slot is still held.
+        inst.state.set_report_pending_slot_held(run_id);
+        assert!(
+            ensure_idle(&inst).is_err(),
+            "a runner was replaceable while its run still held a queue slot"
+        );
+        inst.state.note_terminal_undelivered();
+        release_finished_slot(&coord, &inst.state, run_id);
+        assert!(!coord.holds_run(run_id));
+        assert!(
+            ensure_idle(&inst).is_ok(),
+            "a released, report-only runner still blocks credential rotation"
+        );
     }
 
     /// Review item 2 on #3499 at cc5a1a7: a runner whose last run's cleanup
