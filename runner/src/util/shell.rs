@@ -206,9 +206,18 @@ fn apply_chat_env(cmd: &mut Command) {
         return;
     };
     match env.backend {
-        BackendKind::ProcessGroup => {
-            cmd.process_group(env.process_group.unwrap_or(0));
-        }
+        BackendKind::ProcessGroup => match env.process_group {
+            Some(pgid) => {
+                cmd.process_group(pgid);
+            }
+            // The unit's group could not be anchored, so nothing it
+            // finishes can see what this agent starts: an agent leading a
+            // group of its own would outlive a cleanup that reports clean,
+            // beside the next run. The login shell refuses to start it.
+            None => {
+                cmd.env(CHAT_UNCONTAINED_ENV, "1");
+            }
+        },
         // The login shell joins the cgroup itself before it starts the
         // agent ([`SHELL_SCRIPT`]), and refuses to start it otherwise.
         BackendKind::Cgroup => {
@@ -224,6 +233,11 @@ fn apply_chat_env(cmd: &mut Command) {
 /// (see [`ChatEnv::cgroup_procs`]). Unset before the agent starts.
 #[cfg(unix)]
 const CHAT_CGROUP_PROCS_ENV: &str = "PIDASH_CHAT_CGROUP_PROCS";
+
+/// Set by [`apply_chat_env`] when a chat unit cannot contain the agent:
+/// [`SHELL_SCRIPT`] then exits 125 without starting it.
+#[cfg(unix)]
+const CHAT_UNCONTAINED_ENV: &str = "PIDASH_CHAT_UNCONTAINED";
 
 #[cfg(not(unix))]
 fn apply_chat_env(_cmd: &mut Command) {}
@@ -272,7 +286,8 @@ fn apply_run_env_windows(cmd: &mut Command, env: &RunEnv) {
 /// run without that piece of per-run environment produces exactly the
 /// command line it always did.
 #[cfg(not(target_os = "windows"))]
-const SHELL_SCRIPT: &str = r#"if [ -n "${PIDASH_CHAT_CGROUP_PROCS-}" ]; then printf '%s\n' "$$" >"$PIDASH_CHAT_CGROUP_PROCS" || { echo "pidash: could not join the chat session's cgroup" >&2; exit 125; }; unset PIDASH_CHAT_CGROUP_PROCS; fi
+const SHELL_SCRIPT: &str = r#"if [ -n "${PIDASH_CHAT_UNCONTAINED-}" ]; then echo "pidash: the chat session's processes cannot be contained; agent not started" >&2; exit 125; fi
+if [ -n "${PIDASH_CHAT_CGROUP_PROCS-}" ]; then printf '%s\n' "$$" >"$PIDASH_CHAT_CGROUP_PROCS" || { echo "pidash: could not join the chat session's cgroup" >&2; exit 125; }; unset PIDASH_CHAT_CGROUP_PROCS; fi
 [ -n "${PIDASH_AGENT_CWD-}" ] && cd -- "$PIDASH_AGENT_CWD"
 [ -n "${PIDASH_CODEX_HOME-}" ] && export CODEX_HOME="$PIDASH_CODEX_HOME"
 [ -n "${PIDASH_AGENT_PATH_PREPEND-}" ] && export PATH="$PIDASH_AGENT_PATH_PREPEND:$PATH"

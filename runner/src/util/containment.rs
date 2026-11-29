@@ -966,6 +966,11 @@ impl RunGroup {
         group.owner = GroupOwner::claim(leader).map(|o| Arc::new(Mutex::new(o)));
         group
     }
+
+    /// A process-group unit whose anchor could not be created.
+    pub(crate) fn unanchored_for_test() -> Self {
+        bare_group(Uuid::new_v4(), BackendKind::ProcessGroup)
+    }
 }
 
 /// Abort/drain fallback: when the task driving a run is aborted (daemon

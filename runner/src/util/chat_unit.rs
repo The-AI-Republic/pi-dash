@@ -133,6 +133,33 @@ mod tests {
         assert!(!alive(pid), "the chat agent outlived its session's unit");
     }
 
+    /// A chat unit whose process group could not be anchored cannot track
+    /// what its agents start: an agent left to lead a group of its own
+    /// would outlive a finish that reports clean, and the working copy
+    /// would be handed over beside it. Such a unit never starts an agent.
+    #[tokio::test]
+    async fn an_unanchored_chat_unit_starts_no_agent() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("ran");
+        let marker_arg = marker.to_string_lossy().into_owned();
+        let mut unit = ChatUnit::from_group(RunGroup::unanchored_for_test());
+        let mut cmd = unit
+            .scoped(async {
+                crate::util::shell::login_shell_command("touch", &[marker_arg.as_str()], None)
+            })
+            .await;
+        let status = cmd
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .await
+            .unwrap();
+        assert!(!status.success(), "an uncontained chat agent was started");
+        assert!(!marker.exists(), "an uncontained chat agent ran");
+        assert_eq!(unit.finish().await, CleanupOutcome::Clean);
+    }
+
     /// A group the session cannot prove its own is never signalled, and
     /// the unit stays unresolved (the working copy is not handed over).
     #[tokio::test]
