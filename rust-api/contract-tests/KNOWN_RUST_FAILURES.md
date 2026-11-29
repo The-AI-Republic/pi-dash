@@ -26,5 +26,3 @@ Rules:
 
 ## Suites
 
-
-- `runner`: PDASHOSS01-429 — a project_members Member cancelling or releasing a running issue run gets 404: the policy gate admits them, then the running-run arm proxies to Django, whose ownership check refuses (`test_issue_run_policy.py::test_cancel_allowed_in_project_members`, `::test_release_allowed_in_project_members`; `rust-api/crates/api/src/runner_runs/runs.rs` `cancel_locked`)

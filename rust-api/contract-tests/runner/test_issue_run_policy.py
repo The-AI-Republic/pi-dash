@@ -43,6 +43,40 @@ MESSAGE = (
 )
 
 
+class KnownRust429(Exception):
+    """Rust's tracked PDASHOSS01-429 answer, and nothing else.
+
+    A project_members Member cancelling or releasing a run gets 404
+    `not found` on Rust: the policy gate admits them, then the arm
+    proxies to Django, whose ownership check refuses
+    (`rust-api/crates/api/src/runner_runs/runs.rs` `cancel_locked`).
+    """
+
+
+# Scoped to the two PDASHOSS01-429 cases instead of a suite-level
+# KNOWN_RUST_FAILURES.md entry, so no other runner failure is excused.
+# Only the exact known answer raises KnownRust429; any other wrong answer
+# is an AssertionError and fails. strict: once Rust answers 200 the
+# XPASS fails, and the PDASHOSS01-429 fix must drop the marker.
+pdashoss01_429 = pytest.mark.xfail(
+    condition=is_rust(),
+    raises=KnownRust429,
+    strict=True,
+    reason="PDASHOSS01-429: Rust proxies project_members cancel/release to Django (404)",
+)
+
+
+def _raise_if_known_rust_429(resp, *, row_unchanged):
+    """Raise KnownRust429 only for PDASHOSS01-429's exact 404 on Rust."""
+    if (
+        is_rust()
+        and resp.status_code == 404
+        and resp.json() == NOT_FOUND
+        and row_unchanged
+    ):
+        raise KnownRust429(resp.text[:200])
+
+
 def _ticking_issue(seeder, daemon_world):
     state = seeder.create_state(
         daemon_world["workspace"]["id"],
@@ -227,6 +261,7 @@ def test_cancel_allowed_for_creator(settings, seeder, daemon_world, machine_flow
         assert resp.status_code == 200, resp.text[:500]
 
 
+@pdashoss01_429
 def test_cancel_allowed_in_project_members(settings, seeder, daemon_world, machine_flow):
     issue = _ticking_issue(seeder, daemon_world)
     _set_creator(seeder, issue["id"], daemon_world["owner"]["id"])
@@ -246,8 +281,10 @@ def test_cancel_allowed_in_project_members(settings, seeder, daemon_world, machi
     ctx, client = _member_client(settings, member)
     try:
         resp = web_post(client, f"{WEB}/runs/{run['id']}/cancel/", {})
-        # Rust still answers 404 here (PDASHOSS01-429: it proxies the
-        # running-run arm to Django, whose ownership check refuses).
+        status = seeder.db.fetchval(
+            "SELECT status FROM agent_run WHERE id = %s", (run["id"],)
+        )
+        _raise_if_known_rust_429(resp, row_unchanged=status == "running")
         # DIFF-53: project_members lets any Member cancel on Rust; Django
         # has no such mode and keeps refusing a plain Member (404).
         assert resp.status_code == expect("DIFF-53", django=404, rust=200), (
@@ -298,6 +335,7 @@ def test_release_denied_for_other_member(settings, seeder, daemon_world, machine
         ctx.__exit__(None, None, None)
 
 
+@pdashoss01_429
 def test_release_allowed_in_project_members(settings, seeder, daemon_world, machine_flow):
     issue = _ticking_issue(seeder, daemon_world)
     _set_creator(seeder, issue["id"], daemon_world["owner"]["id"])
@@ -317,15 +355,14 @@ def test_release_allowed_in_project_members(settings, seeder, daemon_world, mach
     ctx, client = _member_client(settings, member)
     try:
         resp = web_post(client, f"{WEB}/runs/{run['id']}/release-pin/", {})
-        # Rust still answers 404 here (PDASHOSS01-429: it proxies the
-        # running-run arm to Django, whose ownership check refuses).
+        pinned = seeder.db.fetchval(
+            "SELECT pinned_runner_id FROM agent_run WHERE id = %s", (run["id"],)
+        )
+        _raise_if_known_rust_429(resp, row_unchanged=pinned is not None)
         # DIFF-53: project_members lets any Member release on Rust; Django
         # keeps refusing a plain Member (404) and the pin stays.
         assert resp.status_code == expect("DIFF-53", django=404, rust=200), (
             resp.text[:500]
-        )
-        pinned = seeder.db.fetchval(
-            "SELECT pinned_runner_id FROM agent_run WHERE id = %s", (run["id"],)
         )
         if is_rust():
             assert pinned is None
