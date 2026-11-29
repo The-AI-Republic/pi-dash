@@ -29,6 +29,10 @@ pub struct Coordinator {
     /// Woken when capacity frees (complete / set_limit increase / cancel)
     /// so the oldest waiting worker can claim the slot.
     admission: Arc<tokio::sync::Notify>,
+    /// Runs in [`Self::release_slot`] and [`Self::complete`] just before
+    /// their row delete (tests only).
+    #[cfg(test)]
+    before_row_delete: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 #[derive(Debug)]
@@ -80,6 +84,8 @@ impl Coordinator {
             store,
             inner: Mutex::new(inner),
             admission: Arc::new(tokio::sync::Notify::new()),
+            #[cfg(test)]
+            before_row_delete: Mutex::new(None),
         })
     }
 
@@ -486,12 +492,24 @@ impl Coordinator {
         let removed = inner.active.remove(&run_id).is_some();
         if removed {
             inner.revision += 1;
+            #[cfg(test)]
+            if let Some(hook) = self
+                .before_row_delete
+                .lock()
+                .ok()
+                .and_then(|mut h| h.take())
+            {
+                hook();
+            }
+            // The row's phase in SQLite decides: a terminal outbox record
+            // is never deleted here, even when it cannot be read. The delete
+            // runs under the coordinator lock, as `enqueue` writes: a new
+            // attempt of the same run enqueued meanwhile cannot be deleted
+            // in its place.
+            let _ = self.store.delete_unless_terminal(run_id);
         }
         drop(inner);
         if removed {
-            // The row's phase in SQLite decides: a terminal outbox record
-            // is never deleted here, even when it cannot be read.
-            let _ = self.store.delete_unless_terminal(run_id);
             self.admission.notify_waiters();
         }
         Ok(removed)
@@ -514,19 +532,28 @@ impl Coordinator {
 
     pub fn complete(&self, run_id: Uuid) -> Result<bool, String> {
         let mut inner = self.inner.lock().map_err(|_| "poison".to_string())?;
-        let removed = if inner.active.remove(&run_id).is_some() {
-            inner.revision += 1;
-            true
-        } else {
-            false
-        };
-        drop(inner);
+        let removed = inner.active.remove(&run_id).is_some();
         if removed {
+            inner.revision += 1;
+            #[cfg(test)]
+            if let Some(hook) = self
+                .before_row_delete
+                .lock()
+                .ok()
+                .and_then(|mut h| h.take())
+            {
+                hook();
+            }
             // Terminal: delete durably so restart never resurrects it.
             // (Terminal-outbox exact-payload retry is ExecutionGate's
             // layer; the coordinator's job is slot release, which must
-            // not wait on cloud acknowledgment.)
+            // not wait on cloud acknowledgment.) Under the coordinator
+            // lock, as in `release_slot`: a new attempt of the run
+            // enqueued meanwhile keeps its row.
             let _ = self.store.delete_entry(run_id);
+        }
+        drop(inner);
+        if removed {
             self.admission.notify_waiters();
         }
         Ok(removed)
@@ -851,6 +878,82 @@ mod tests {
             Some(true),
             "the undelivered result's outbox record was deleted"
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Releasing a slot must not delete a new attempt of the same run that
+    /// was enqueued while the release was in progress: the row delete and
+    /// `enqueue` are serialized by the coordinator lock.
+    #[test]
+    fn release_slot_keeps_a_new_attempt_enqueued_during_the_release() {
+        let dir = std::env::temp_dir().join(format!("coord_release_race_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let coord = Arc::new(Coordinator::new(dir.clone(), 3).expect("coord"));
+        let e1 = entry(Uuid::new_v4(), 1);
+        coord.enqueue(e1.clone()).unwrap();
+        assert!(coord.admit(e1.run_id).unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let racer = coord.clone();
+        let (runner, run) = (e1.runner_id, e1.run_id);
+        *coord.before_row_delete.lock().unwrap() = Some(Box::new(move || {
+            let handle = std::thread::spawn(move || {
+                racer
+                    .enqueue_assign(runner, run, None, b"new".to_vec())
+                    .unwrap();
+            });
+            // Give the reassignment every chance to land before the delete.
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            tx.send(handle).unwrap();
+        }));
+        assert!(coord.release_slot(e1.run_id).unwrap());
+        rx.recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the delete hook did not run")
+            .join()
+            .unwrap();
+        assert_eq!(
+            coord.store_has_row(e1.run_id),
+            Some(true),
+            "the new attempt's durable row was deleted"
+        );
+        assert!(coord.holds_run(e1.run_id));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Completing a run must not delete a new attempt of the same run that
+    /// was enqueued while the completion was in progress: the row delete and
+    /// `enqueue` are serialized by the coordinator lock.
+    #[test]
+    fn complete_keeps_a_new_attempt_enqueued_during_the_completion() {
+        let dir = std::env::temp_dir().join(format!("coord_complete_race_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let coord = Arc::new(Coordinator::new(dir.clone(), 3).expect("coord"));
+        let e1 = entry(Uuid::new_v4(), 1);
+        coord.enqueue(e1.clone()).unwrap();
+        assert!(coord.admit(e1.run_id).unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let racer = coord.clone();
+        let (runner, run) = (e1.runner_id, e1.run_id);
+        *coord.before_row_delete.lock().unwrap() = Some(Box::new(move || {
+            let handle = std::thread::spawn(move || {
+                racer
+                    .enqueue_assign(runner, run, None, b"new".to_vec())
+                    .unwrap();
+            });
+            // Give the reassignment every chance to land before the delete.
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            tx.send(handle).unwrap();
+        }));
+        assert!(coord.complete(e1.run_id).unwrap());
+        rx.recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the delete hook did not run")
+            .join()
+            .unwrap();
+        assert_eq!(
+            coord.store_has_row(e1.run_id),
+            Some(true),
+            "the new attempt's durable row was deleted"
+        );
+        assert!(coord.holds_run(e1.run_id));
         std::fs::remove_dir_all(&dir).ok();
     }
 
