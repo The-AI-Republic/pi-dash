@@ -171,42 +171,39 @@ function withCapturedIds(run: Payload): Payload {
 }
 const rustIssueRun = withCapturedIds(replayedIssueRun);
 
-/** A Django issue-detail run, keyed by the serializer's returned dicts. */
-function djangoIssueRunFrom(serializerSource: string): Payload {
-  const run = assemble(pythonReturnedKeys(serializerSource, "_serialize_agent_run"), djangoListRow, rustIssueRun);
+/**
+ * A Django issue-detail run, keyed by the serializer's returned dicts and
+ * valued from `rustRun` where the runs list has no value. A live_state the
+ * Rust sample nulls stays null; a populated one is keyed by
+ * `_serialize_agent_live_state`.
+ */
+function djangoIssueRunFrom(serializerSource: string, rustRun: Payload = rustIssueRun): Payload {
+  const run = assemble(pythonReturnedKeys(serializerSource, "_serialize_agent_run"), djangoListRow, rustRun);
+  // Only a key the dict still returns is filled, so a dropped one stays dropped.
+  if (run.live_state === null || typeof run.live_state !== "object") return run;
   // live_state is its own Django dict: take its keys from that method and
   // only its values from the Rust replay.
   const liveStateKeys = pythonReturnedKeys(serializerSource, "_serialize_agent_live_state");
-  return { ...run, live_state: assemble(liveStateKeys, rustIssueRun.live_state as Payload) };
+  return { ...run, live_state: assemble(liveStateKeys, run.live_state as Payload) };
 }
 
 const djangoIssueKeys = pythonReturnedKeys(djangoIssueSerializer, "_serialize_agent_run");
 const djangoIssueRun = djangoIssueRunFrom(djangoIssueSerializer);
 
-/**
- * The issue run with live state disabled: get_agent_status serializes the
- * latest run that way whenever an active run exists. Both serializers
- * render live_state as null on that path; the checks pin the code that does.
- */
-function withoutLiveState(run: Payload, backend: "django" | "rust"): Payload {
-  if (backend === "django") {
-    expect(djangoIssueSerializer).toMatch(/include_live_state=active_run is None/);
-    expect(djangoIssueSerializer).toMatch(/live_state = None\n\s+if include_live_state and /);
-    expect(djangoIssueSerializer).toMatch(
-      /def _serialize_agent_live_state\(self, state\):\n\s+if state is None:\n\s+return None/
-    );
-  } else {
-    expect(rustIssueSerializer).toMatch(/let mut live_state = None;\n\s+if include_live_state && /);
-  }
-  return { ...run, live_state: null };
+// The issue run with live state disabled: get_agent_status serializes the
+// latest run that way whenever an active run exists. The Rust sample is the
+// bytes `agent_run_to_representation(.., false)` must emit, so an omitted
+// key fails the guard as surely as a wrong type.
+const rustRunWithoutLiveStateTest = "run_replays_bytes_without_live_state";
+function rustIssueRunWithoutLiveState(source: string): Payload {
+  return withCapturedIds(rustReplayedJson(source, rustRunWithoutLiveStateTest));
 }
+const rustIssueRunNoLive = rustIssueRunWithoutLiveState(rustIssueSerializer);
+// Django returns `"live_state": self._serialize_agent_live_state(...)`, so the
+// key list pins the key; "pins how Django nulls live state" pins the value.
+const djangoIssueRunNoLive = djangoIssueRunFrom(djangoIssueSerializer, rustIssueRunNoLive);
 
-const issueRuns: Payload[] = [
-  djangoIssueRun,
-  rustIssueRun,
-  withoutLiveState(djangoIssueRun, "django"),
-  withoutLiveState(rustIssueRun, "rust"),
-];
+const issueRuns: Payload[] = [djangoIssueRun, rustIssueRun, djangoIssueRunNoLive, rustIssueRunNoLive];
 
 describe("run payloads as the serializers produce them", () => {
   it("drops a field from the Django runs-list row when AgentRunSerializer drops it", () => {
@@ -262,10 +259,36 @@ describe("run payloads as the serializers produce them", () => {
     expect(liveState.observed_run_id).toBe(djangoListRow.id);
   });
 
-  it("covers an embedded run without live state", () => {
-    // A client that made live_state non-nullable must fail this guard.
-    const strict = z.extend(AgentRunSummary, { live_state: AgentLiveState });
-    expect(issueRuns.some((run) => !strict.safeParse(run).success)).toBe(true);
+  it("pins how Django nulls live state when it is disabled", () => {
+    expect(djangoIssueSerializer).toMatch(/include_live_state=active_run is None/);
+    expect(djangoIssueSerializer).toMatch(/live_state = None\n\s+if include_live_state and /);
+    expect(djangoIssueSerializer).toMatch(/"live_state": self\._serialize_agent_live_state\(live_state\),/);
+    expect(djangoIssueSerializer).toMatch(
+      /def _serialize_agent_live_state\(self, state\):\n\s+if state is None:\n\s+return None/
+    );
+  });
+
+  it("sends live_state as an explicit null from both backends when it is disabled", () => {
+    for (const run of [djangoIssueRunNoLive, rustIssueRunNoLive]) {
+      expect(run).toHaveProperty("live_state", null);
+      expect(AgentRunSummary.safeParse(run).error?.issues).toBeUndefined();
+      // A client that made live_state non-nullable must fail this guard.
+      const strict = z.extend(AgentRunSummary, { live_state: AgentLiveState });
+      expect(strict.safeParse(run).success).toBe(false);
+    }
+    expect(Object.keys(rustIssueRunNoLive)).toEqual(rustIssueKeys);
+  });
+
+  it("fails when the Rust replay without live state omits the key", () => {
+    // What `skip_serializing_if = "Option::is_none"` on live_state would emit.
+    const omitted = rustIssueSerializer.replace(
+      new RegExp(`(fn ${rustRunWithoutLiveStateTest}\\(\\)[\\s\\S]*?),\\\\"live_state\\\\":null`),
+      "$1"
+    );
+    expect(omitted).not.toBe(rustIssueSerializer);
+    const run = rustIssueRunWithoutLiveState(omitted);
+    expect(run).not.toHaveProperty("live_state");
+    expect(AgentRunSummary.safeParse(run).success).toBe(false);
   });
 
   it("reads every serializer source", () => {
