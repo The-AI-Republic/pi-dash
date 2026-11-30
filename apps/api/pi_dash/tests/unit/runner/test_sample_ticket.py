@@ -289,6 +289,13 @@ def test_unconfirmed_result_leaves_the_issue_open(db, client, runner, states, pa
     [body] = _comments(issue)
     assert "could not be confirmed" in body
 
+    # The server did not accept that result, so it has not passed: the next
+    # start runs the sample again on the same issue.
+    again = _start(client, runner)
+    assert again.status_code == 201, again.data
+    assert again.data["issue"]["id"] == str(issue.id)
+    assert AgentRun.objects.filter(work_item=issue).count() == 2
+
 
 @pytest.mark.unit
 def test_completion_of_an_ordinary_run_is_untouched(db, runner, states, project):

@@ -117,22 +117,27 @@ def _done_state(project):
 
 def _latest_reusable_run(issue):
     """The run a repeated start should return: one in flight, else one
-    whose sample already passed. ``None`` means start a new run."""
+    whose sample already passed. ``None`` means start a new run.
+
+    "Passed" is this server's own check (:func:`verified_result`), not the
+    runner's ``verified`` flag alone: a completed run whose result the
+    server rejected must not block the next start.
+    """
     from pi_dash.runner.models import AgentRun, AgentRunStatus
     from pi_dash.runner.services.matcher import NON_TERMINAL_STATUSES
 
     active = AgentRun.objects.filter(work_item=issue, status__in=NON_TERMINAL_STATUSES).order_by("-created_at").first()
     if active is not None:
         return active
-    return (
-        AgentRun.objects.filter(
-            work_item=issue,
-            status=AgentRunStatus.COMPLETED,
-            done_payload__sample_result__verified=True,
-        )
-        .order_by("-created_at")
-        .first()
-    )
+    candidates = AgentRun.objects.filter(
+        work_item=issue,
+        status=AgentRunStatus.COMPLETED,
+        done_payload__sample_result__verified=True,
+    ).order_by("-created_at")
+    for run in candidates:
+        if verified_result(run)[0] is not None:
+            return run
+    return None
 
 
 def start_sample(user, runner_id) -> SampleStart:
