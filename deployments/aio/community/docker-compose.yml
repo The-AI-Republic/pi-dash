@@ -9,6 +9,7 @@
 # http://${DOMAIN_NAME:-localhost}:${PI_DASH_HTTP_PORT:-8080}. From another
 # machine, reach it through an SSH forward to the same port:
 #   ssh -L 8080:127.0.0.1:8080 <host>
+# and open that origin; http://127.0.0.1:<port> redirects to it.
 #
 # Uploads: the API signs browser URLs path-style for the canonical origin,
 # the proxy forwards /<bucket> and /<bucket>/* there to MinIO unchanged, and
@@ -44,6 +45,9 @@ services:
       # browser URLs for the canonical host. localhost stays allowed for the
       # services inside the image that call the API on localhost:3004.
       ALLOWED_HOSTS: ${DOMAIN_NAME:-localhost},localhost
+      # A browser on http://127.0.0.1:<port> (the published address) is
+      # redirected to WEB_URL by the proxy instead of getting 400.
+      REDIRECT_LOOPBACK_IP: "1"
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set; generate with openssl rand -hex 32}
       LIVE_SERVER_SECRET_KEY: ${LIVE_SERVER_SECRET_KEY:?LIVE_SERVER_SECRET_KEY must be set; generate with openssl rand -hex 32}
       DATABASE_URL: postgresql://pi_dash:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@pi-dash-db:5432/pi_dash

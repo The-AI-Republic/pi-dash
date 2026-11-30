@@ -1,13 +1,3 @@
-# MinIO behind the bucket routes below. Objects are untrusted uploads served
-# on the application origin, so every response is sandboxed: an SVG or HTML
-# file opened as a document runs no script and gets an opaque origin.
-(object_storage_upstream) {
-    reverse_proxy {$MINIO_UPSTREAM:pi-dash-minio:9000} {
-        header_down Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
-        header_down X-Content-Type-Options nosniff
-    }
-}
-
 (pi_dash_proxy) {
     # Object storage on the canonical origin (USE_MINIO=1 only): browser
     # uploads are POSTs to the bucket root, downloads are signed GETs under
@@ -36,6 +26,18 @@
 		max_size {$FILE_SIZE_LIMIT}
 	}
 
+    # Opt-in (the compose bundle): the port is published on 127.0.0.1, but
+    # the API only accepts the canonical host, so send that address to
+    # WEB_URL rather than answer 400.
+    @loopback_ip {
+        host 127.0.0.1
+        expression `{env.REDIRECT_LOOPBACK_IP} == "1" && {env.DOMAIN_NAME} != "127.0.0.1"`
+    }
+    redir @loopback_ip {$WEB_URL}{uri}
+
+    invoke @object_upload object_upload
+    invoke @object_download object_download
+
     handle /live/* {
         reverse_proxy localhost:3005
     }
@@ -54,22 +56,6 @@
     handle /static/logos/* {
         root * /app/web_new
         file_server
-    }
-
-    # Bucket routes, forwarded with the path, query and Host header
-    # unchanged so the signature the API made for this origin still
-    # verifies. Above the generated block on purpose: its workspace-slug
-    # routes would otherwise catch /<bucket>. The signed policy caps the
-    # file; the proxy caps the whole multipart request, so uploads get
-    # FILE_SIZE_LIMIT plus room for the form fields (start.sh).
-    handle @object_upload {
-        request_body {
-            max_size {$OBJECT_UPLOAD_MAX_SIZE}
-        }
-        import object_storage_upstream
-    }
-    handle @object_download {
-        import object_storage_upstream
     }
 
     # BEGIN MIGRATED ROUTES (generated from apps/web_new/migrated-routes.json — do not edit; run `pnpm --filter web_new coexistence:generate`)
@@ -542,6 +528,36 @@
 		client_ip_headers X-Forwarded-For X-Real-IP
 		trusted_proxies static {$TRUSTED_PROXIES:0.0.0.0/0}
 	}
+}
+
+# The bucket routes as named routes, so `invoke` in pi_dash_proxy runs them
+# before every `handle` there (named routes must follow the global options
+# block). Caddy sorts `handle` blocks by path length, which would let
+# an app route win over a bucket named like it (`api`). They are forwarded
+# with the path, query and Host header unchanged, so the signature the API
+# made for this origin still verifies. The signed policy caps the file; the
+# proxy caps the whole multipart request, so uploads get FILE_SIZE_LIMIT plus
+# room for the form fields (start.sh). Objects are untrusted uploads served
+# on the application origin, so every MinIO response is sandboxed: an SVG or
+# HTML file opened as a document runs no script and gets an opaque origin.
+# (Named routes cannot `import`, hence the two copies.)
+&(object_upload) {
+    # One `route`: a named route with several directives keeps only the first.
+    route {
+        request_body {
+            max_size {$OBJECT_UPLOAD_MAX_SIZE}
+        }
+        reverse_proxy {$MINIO_UPSTREAM:pi-dash-minio:9000} {
+            header_down Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+            header_down X-Content-Type-Options nosniff
+        }
+    }
+}
+&(object_download) {
+    reverse_proxy {$MINIO_UPSTREAM:pi-dash-minio:9000} {
+        header_down Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+        header_down X-Content-Type-Options nosniff
+    }
 }
 
 {$SITE_ADDRESS} {

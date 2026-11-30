@@ -87,6 +87,12 @@ class ComposeBundleTest(unittest.TestCase):
         self.assertEqual(env["ALLOWED_HOSTS"], "${DOMAIN_NAME:-localhost},localhost")
         self.assertIn("${PI_DASH_HTTP_PORT:-8080}", self.services["aio"]["ports"][0])
 
+    def test_the_loopback_address_is_sent_to_the_canonical_origin(self):
+        # The port is published on 127.0.0.1; a browser there is redirected
+        # to WEB_URL instead of getting 400 DisallowedHost.
+        self.assertTrue(self.services["aio"]["ports"][0].startswith("127.0.0.1:"))
+        self.assertEqual(self.services["aio"]["environment"]["REDIRECT_LOOPBACK_IP"], "1")
+
     def test_secrets_are_required_not_defaulted(self):
         env = self.services["aio"]["environment"]
         for key in ("SECRET_KEY", "LIVE_SERVER_SECRET_KEY", "AWS_SECRET_ACCESS_KEY"):
@@ -157,35 +163,51 @@ class ProxyBucketRouteTest(unittest.TestCase):
         self.assertIn('expression `{env.USE_MINIO} == "1"`', matcher)
 
     def test_both_route_to_minio_unchanged_and_sandboxed(self):
-        for name in ("handle @object_upload", "handle @object_download"):
-            block = self.block(name)
-            self.assertIn("import object_storage_upstream", block, name)
-        upstream = self.block("(object_storage_upstream)")
-        self.assertIn("reverse_proxy {$MINIO_UPSTREAM:pi-dash-minio:9000}", upstream)
-        for directive in ("header_up", "rewrite", "uri ", "handle_path", "strip_prefix"):
-            self.assertNotIn(directive, upstream)
-        # Objects are untrusted: an SVG or HTML opened as a document must not
-        # run script on the application origin.
-        csp = re.search(r'header_down Content-Security-Policy "([^"]*)"', upstream)
-        self.assertIsNotNone(csp)
-        self.assertIn("sandbox", csp.group(1))
-        self.assertIn("default-src 'none'", csp.group(1))
-        self.assertIn("header_down X-Content-Type-Options nosniff", upstream)
+        for name in ("&(object_upload)", "&(object_download)"):
+            upstream = self.block(name)
+            self.assertIn("reverse_proxy {$MINIO_UPSTREAM:pi-dash-minio:9000}", upstream, name)
+            for directive in ("header_up", "rewrite", "uri ", "handle_path", "strip_prefix"):
+                self.assertNotIn(directive, upstream, name)
+            # Objects are untrusted: an SVG or HTML opened as a document must
+            # not run script on the application origin.
+            csp = re.search(r'header_down Content-Security-Policy "([^"]*)"', upstream)
+            self.assertIsNotNone(csp, name)
+            self.assertIn("sandbox", csp.group(1), name)
+            self.assertIn("default-src 'none'", csp.group(1), name)
+            self.assertIn("header_down X-Content-Type-Options nosniff", upstream, name)
 
     def test_upload_body_limit_leaves_room_for_the_multipart_envelope(self):
         # The signed policy caps the file itself; the proxy caps the whole
         # request, so the upload route gets the larger envelope limit.
         snippet = self.text[self.text.index("(pi_dash_proxy)") :]
         self.assertRegex(snippet, r"request_body @not_object_upload \{\n\s*max_size \{\$FILE_SIZE_LIMIT\}")
-        self.assertIn("max_size {$OBJECT_UPLOAD_MAX_SIZE}", self.block("handle @object_upload"))
+        self.assertIn("max_size {$OBJECT_UPLOAD_MAX_SIZE}", self.block("&(object_upload)"))
         not_upload = self.block("@not_object_upload")
         for condition in ("method POST", "path /{$BUCKET_NAME}", 'expression `{env.USE_MINIO} == "1"`'):
             self.assertIn(condition, not_upload)
 
-    def test_route_wins_over_the_generated_web_routes(self):
-        begin = self.text.index("# BEGIN MIGRATED ROUTES")
-        self.assertLess(self.text.index("handle @object_upload"), begin)
-        self.assertLess(self.text.index("handle @object_download"), begin)
+    def test_route_wins_over_every_app_route(self):
+        # Caddy sorts `handle` blocks by path length, so a bucket named like
+        # an app route (`api`) would lose to it. `invoke` runs before any
+        # `handle`, whatever the bucket is called.
+        snippet = self.text[self.text.index("(pi_dash_proxy)") :]
+        self.assertIn("invoke @object_upload object_upload", snippet)
+        self.assertIn("invoke @object_download object_download", snippet)
+        self.assertNotIn("handle @object_", self.text)
+
+
+class ProxyLoopbackRedirectTest(unittest.TestCase):
+    def test_loopback_ip_redirects_to_the_web_url(self):
+        text = CADDYFILE.read_text()
+        snippet = text[text.index("(pi_dash_proxy)") :]
+        matcher = re.search(r"@loopback_ip \{\n(.*?)\n\s*\}", snippet, re.S)
+        self.assertIsNotNone(matcher)
+        self.assertIn("host 127.0.0.1", matcher.group(1))
+        # Opt-in (the compose bundle), and never a loop when 127.0.0.1 is
+        # itself the canonical host.
+        self.assertIn('{env.REDIRECT_LOOPBACK_IP} == "1"', matcher.group(1))
+        self.assertIn('{env.DOMAIN_NAME} != "127.0.0.1"', matcher.group(1))
+        self.assertIn("redir @loopback_ip {$WEB_URL}{uri}", snippet)
 
 
 class StartScriptTest(unittest.TestCase):
