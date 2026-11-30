@@ -63,7 +63,7 @@ pub use guards::{
 /// read, plus retries — and the avatar adapters swallow any failure to the
 /// provider-URL fallback (`adapter/base.py:198-215,236-254`). `Client::new()`
 /// has no connect/read timeout, so a stalled S3/MinIO (including a hung
-/// reverse proxy on the public MinIO host, `is_server=False`) hangs the OAuth
+/// stalled MinIO endpoint) hangs the OAuth
 /// callback forever. This helper mirrors `build_s3_client` in
 /// `crates/jobs/src/tasks_cleanup/expiry.rs:205-210` (PIDASHCONV-1291): the
 /// same 60s/60s pair bounds PUT/HEAD/DELETE while the provider image
@@ -160,8 +160,8 @@ pub(crate) async fn soft_delete_avatar_asset(
 /// `attributes["name"]` (`{provider}-avatar.{extension}`); `max_bytes` is
 /// `settings.DATA_UPLOAD_MAX_MEMORY_SIZE` (`FILE_SIZE_LIMIT`, default
 /// `5242880`). `storage` / `scheme` / `host` mirror the
-/// `S3Storage(request)` server-side call the avatar flow makes
-/// (`base.py:198`, `is_server=False`). The google callback keeps its own
+/// `S3Storage(request, is_server=True)` server-side call the avatar flow
+/// makes (`base.py:187`): MinIO mode signs the internal endpoint. The google callback keeps its own
 /// older copy; gitea, github and gitlab share this one.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn download_and_upload_avatar(
@@ -176,6 +176,9 @@ pub(crate) async fn download_and_upload_avatar(
     max_bytes: u64,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Option<uuid::Uuid> {
+    // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
+    // the browser-facing Host, which the server may not reach.
+    let storage = &pidash_storage::server_side_storage(storage);
     if avatar_url.is_empty() {
         return None;
     }
@@ -361,6 +364,9 @@ pub(crate) async fn head_storage_metadata(
     object_key: &str,
     now: &chrono::DateTime<chrono::Utc>,
 ) -> Option<serde_json::Value> {
+    // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
+    // the browser-facing Host, which the server may not reach.
+    let storage = &pidash_storage::server_side_storage(storage);
     let resolved = pidash_storage::resolve_storage_credentials(storage)
         .await
         .ok()?;
@@ -505,6 +511,9 @@ pub(crate) async fn delete_old_avatar(
     avatar_asset_id: Option<uuid::Uuid>,
     now: chrono::DateTime<chrono::Utc>,
 ) {
+    // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
+    // the browser-facing Host, which the server may not reach.
+    let storage = &pidash_storage::server_side_storage(storage);
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let Some(asset_id) = avatar_asset_id else {
         return;

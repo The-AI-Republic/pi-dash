@@ -8,8 +8,8 @@
 //! [`StorageSettings`](pidash_db::config::StorageSettings).
 //!
 //! Endpoint parity: [`resolve_server_endpoint`] resolves exactly like
-//! `S3Storage(request)` with the default `is_server=False` (the constructor
-//! the avatar flow uses in `adapter/base.py:198,290`) — MinIO mode signs
+//! `S3Storage(request)` with the default `is_server=False` (the avatar flow
+//! passes [`server_side_storage`] for `is_server=True`) — MinIO mode signs
 //! `{scheme}://{Host}` path-style, an explicit endpoint URL signs path-style
 //! against it, otherwise the virtual-hosted AWS default. The caller passes
 //! the scheme/host of the incoming request, same as the D-02 handlers.
@@ -193,6 +193,26 @@ pub struct ResolvedEndpoint {
     /// Path-style (`/{bucket}/{key}`) when true, virtual-hosted (`/{key}`)
     /// when false.
     pub path_style: bool,
+}
+
+/// The storage a server-to-server call signs with, mirroring
+/// `S3Storage(request, is_server=True)` (the OAuth avatar upload, HEAD and
+/// delete in `adapter/base.py`): in MinIO mode the internal endpoint URL,
+/// path-style, instead of the browser-facing Host, which need not be
+/// reachable from the server. Rides the EndpointUrl branch of
+/// [`resolve_server_endpoint`]; unchanged outside MinIO mode or when no
+/// endpoint URL is set.
+pub fn server_side_storage(storage: &StorageSettings) -> StorageSettings {
+    let mut server = storage.clone();
+    if server.use_minio
+        && server
+            .endpoint_url
+            .as_deref()
+            .is_some_and(|url| !url.is_empty())
+    {
+        server.use_minio = false;
+    }
+    server
 }
 
 /// Endpoint + host split mirroring `S3Storage.__init__` with a request
@@ -1057,6 +1077,51 @@ mod tests {
             oracle_signature(canonical, "20260928T120000Z", "20260928")
         );
         assert_eq!(req.authorization, expected);
+    }
+
+    #[test]
+    fn server_side_storage_signs_against_the_internal_endpoint() {
+        // `S3Storage(request, is_server=True)`: MinIO mode signs the
+        // internal endpoint, not the browser-facing Host.
+        let minio = StorageSettings {
+            use_minio: true,
+            endpoint_url: Some("http://pi-dash-minio:9000".to_owned()),
+            bucket_name: "uploads".to_owned(),
+            ..test_storage()
+        };
+        let server = server_side_storage(&minio);
+        let put = sign_put(
+            &server,
+            "http",
+            "localhost:8080",
+            "a-user-avatar.png",
+            "image/png",
+            b"png",
+            "20260101T000000Z",
+            "20260101",
+        )
+        .expect("put");
+        assert_eq!(
+            put.url,
+            "http://pi-dash-minio:9000/uploads/a-user-avatar.png"
+        );
+        let delete = sign_delete(
+            &server,
+            "http",
+            "localhost:8080",
+            "k",
+            "20260101T000000Z",
+            "20260101",
+        )
+        .expect("delete");
+        assert_eq!(delete.url, "http://pi-dash-minio:9000/uploads/k");
+        // Outside MinIO mode, or with no endpoint to fall back on, nothing changes.
+        assert_eq!(server_side_storage(&test_storage()), test_storage());
+        let no_endpoint = StorageSettings {
+            endpoint_url: None,
+            ..minio.clone()
+        };
+        assert_eq!(server_side_storage(&no_endpoint), no_endpoint);
     }
 
     #[test]
