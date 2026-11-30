@@ -247,3 +247,58 @@ class TestRotateSetupProof:
     def test_refuses_without_an_instance(self, db):
         with pytest.raises(CommandError):
             call_command("rotate_setup_proof", stdout=_Terminal())
+
+
+SETUP_ORIGIN = "http://localhost:8090"
+PUBLIC_ORIGIN = "http://public.example"
+
+
+@pytest.mark.contract
+class TestSetupRedirects:
+    """The claim redirects to SETUP_BASE_URL, so the operator stays on the
+    setup listener: a rejected claim returns to the setup form, and a
+    successful one lands where its session cookie was set."""
+
+    @pytest.fixture(autouse=True)
+    def _origins(self, settings):
+        settings.WEB_URL = PUBLIC_ORIGIN
+        settings.ADMIN_BASE_URL = None
+        settings.SETUP_BASE_URL = SETUP_ORIGIN
+
+    def test_rejected_claim_returns_to_the_setup_listener(self, client, unclaimed_instance):
+        _issue_proof()
+        location = _claim(client, "not-the-proof")["Location"]
+        assert location.startswith(SETUP_ORIGIN + "/god-mode/?"), location
+
+    def test_failed_validation_returns_to_the_setup_listener(self, client, unclaimed_instance):
+        proof = _issue_proof()
+        location = _claim(client, proof, password="weak")["Location"]
+        assert location.startswith(SETUP_ORIGIN + "/god-mode/?"), location
+        assert "error_code=" in location
+
+    def test_successful_claim_stays_on_the_setup_listener(self, client, unclaimed_instance):
+        proof = _issue_proof()
+        assert _claim(client, proof)["Location"] == SETUP_ORIGIN + "/god-mode/general/"
+
+    def test_claim_after_setup_returns_to_the_setup_listener(self, client, unclaimed_instance):
+        _claim(client, _issue_proof())
+        location = _claim(Client(), "anything", email="late@example.com")["Location"]
+        assert location.startswith(SETUP_ORIGIN + "/god-mode/?"), location
+        assert _error_code(_claim(Client(), "x", email="y@example.com")) == ADMIN_ALREADY_EXIST
+
+    def test_trailing_slash_is_tolerated(self, client, unclaimed_instance, settings):
+        settings.SETUP_BASE_URL = SETUP_ORIGIN + "/"
+        location = _claim(client, "nope")["Location"]
+        assert location.startswith(SETUP_ORIGIN + "/god-mode/?"), location
+
+    def test_unset_falls_back_to_the_admin_url(self, client, unclaimed_instance, settings):
+        settings.SETUP_BASE_URL = None
+        location = _claim(client, "nope")["Location"]
+        assert location.startswith(PUBLIC_ORIGIN + "/god-mode/?"), location
+
+    def test_sign_in_still_uses_the_admin_url(self, client, unclaimed_instance):
+        response = client.post(
+            "/api/instances/admins/sign-in/",
+            {"email": "nobody@example.com", "password": "x"},
+        )
+        assert response["Location"].startswith(PUBLIC_ORIGIN + "/god-mode/?"), response["Location"]

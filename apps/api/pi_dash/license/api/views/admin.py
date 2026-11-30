@@ -107,7 +107,7 @@ class InstanceAdminSignUpEndpoint(View):
                 error_message="INSTANCE_NOT_CONFIGURED",
             )
             url = urljoin(
-                base_host(request=request, is_admin=True),
+                base_host(request=request, is_admin=True, is_setup=True),
                 "?" + urlencode(exc.get_error_dict()),
             )
             return HttpResponseRedirect(url)
@@ -119,7 +119,7 @@ class InstanceAdminSignUpEndpoint(View):
                 error_message="ADMIN_ALREADY_EXIST",
             )
             url = urljoin(
-                base_host(request=request, is_admin=True),
+                base_host(request=request, is_admin=True, is_setup=True),
                 "?" + urlencode(exc.get_error_dict()),
             )
             return HttpResponseRedirect(url)
@@ -132,7 +132,7 @@ class InstanceAdminSignUpEndpoint(View):
                 error_message="INVALID_SETUP_PROOF",
             )
             url = urljoin(
-                base_host(request=request, is_admin=True),
+                base_host(request=request, is_admin=True, is_setup=True),
                 "?" + urlencode(exc.get_error_dict()),
             )
             return HttpResponseRedirect(url)
@@ -159,10 +159,7 @@ class InstanceAdminSignUpEndpoint(View):
                 },
             )
             url = urljoin(
-                base_host(
-                    request=request,
-                    is_admin=True,
-                ),
+                base_host(request=request, is_admin=True, is_setup=True),
                 "?" + urlencode(exc.get_error_dict()),
             )
             return HttpResponseRedirect(url)
@@ -184,7 +181,7 @@ class InstanceAdminSignUpEndpoint(View):
                 },
             )
             url = urljoin(
-                base_host(request=request, is_admin=True),
+                base_host(request=request, is_admin=True, is_setup=True),
                 "?" + urlencode(exc.get_error_dict()),
             )
             return HttpResponseRedirect(url)
@@ -204,7 +201,7 @@ class InstanceAdminSignUpEndpoint(View):
                 },
             )
             url = urljoin(
-                base_host(request=request, is_admin=True),
+                base_host(request=request, is_admin=True, is_setup=True),
                 "?" + urlencode(exc.get_error_dict()),
             )
             return HttpResponseRedirect(url)
@@ -223,7 +220,7 @@ class InstanceAdminSignUpEndpoint(View):
                     },
                 )
                 url = urljoin(
-                    base_host(request=request, is_admin=True),
+                    base_host(request=request, is_admin=True, is_setup=True),
                     "?" + urlencode(exc.get_error_dict()),
                 )
                 return HttpResponseRedirect(url)
@@ -259,7 +256,7 @@ class InstanceAdminSignUpEndpoint(View):
 
             # get tokens for user
             user_login(request=request, user=user, is_admin=True)
-            url = urljoin(base_host(request=request, is_admin=True), "general/")
+            url = urljoin(base_host(request=request, is_admin=True, is_setup=True), "general/")
             return HttpResponseRedirect(url)
 
 

@@ -18,8 +18,13 @@ def base_host(
     is_admin: bool = False,
     is_space: bool = False,
     is_app: bool = False,
+    is_setup: bool = False,
 ) -> str:
-    """Utility function to return host / origin from the request"""
+    """Utility function to return host / origin from the request
+
+    ``is_setup`` (with ``is_admin``) is the first-admin claim: it prefers
+    ``SETUP_BASE_URL`` so the claim stays on the setup listener.
+    """
     # Calculate the base origin from request
     base_origin = settings.WEB_URL or settings.APP_BASE_URL
 
@@ -33,6 +38,9 @@ def base_host(
         if not admin_base_path.endswith("/"):
             admin_base_path += "/"
 
+        setup_base_url = getattr(settings, "SETUP_BASE_URL", None)
+        if is_setup and setup_base_url:
+            return setup_base_url.rstrip("/") + admin_base_path
         if settings.ADMIN_BASE_URL:
             return settings.ADMIN_BASE_URL + admin_base_path
         else:
