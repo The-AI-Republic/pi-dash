@@ -174,6 +174,33 @@ def roundtrip(origin, label):
     )
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def loopback_redirect(origin):
+    """http://127.0.0.1:<port> sends reads to the canonical origin, never writes."""
+    parts = urlsplit(origin)
+    loopback = f"{parts.scheme}://127.0.0.1:{parts.port or 80}"
+    opener = urllib.request.build_opener(NoRedirect)
+    target = "/projects/x?tab=1"
+    for method in ("GET", "HEAD"):
+        try:
+            opener.open(urllib.request.Request(f"{loopback}{target}", method=method), timeout=30)
+            fail(f"{method} on {loopback} was not redirected")
+        except urllib.error.HTTPError as error:
+            expect(error.code == 302, f"{method} on {loopback} returned {error.code}")
+            location = error.headers.get("Location")
+            expect(location == f"{origin}{target}", f"{method} on {loopback} redirected to {location}")
+    try:
+        code = opener.open(urllib.request.Request(f"{loopback}/api/", data=b"x", method="POST"), timeout=30).status
+    except urllib.error.HTTPError as error:
+        code = error.code
+    expect(code != 302, f"POST on {loopback} was redirected (the body would be dropped)")
+    print(f"PASS GET and HEAD on {loopback} redirect to {origin} with path and query; POST is not redirected")
+
+
 def canonical_host_only():
     """S3Storage refuses Host headers outside ALLOWED_HOSTS before anything is signed."""
     from django.core.exceptions import DisallowedHost
@@ -203,11 +230,18 @@ def main():
     parser.add_argument(
         "--origin", required=True, help="canonical origin served by the proxy, e.g. http://localhost:8080"
     )
+    parser.add_argument(
+        "--loopback-redirect",
+        action="store_true",
+        help="also check that http://127.0.0.1:<port> redirects to the origin (REDIRECT_LOOPBACK_IP=1)",
+    )
     args = parser.parse_args()
     origin = args.origin.rstrip("/")
     django_setup()
     canonical_host_only()
     roundtrip(origin, "loopback")
+    if args.loopback_redirect:
+        loopback_redirect(origin)
     parts = urlsplit(origin)
     forward = Forward(parts.hostname, parts.port or 80)
     roundtrip(f"{parts.scheme}://{parts.hostname}:{forward.port}", "forwarded port")

@@ -18,9 +18,15 @@
 # Required in .env next to this file (or the environment): APP_RELEASE,
 # SECRET_KEY, LIVE_SERVER_SECRET_KEY, POSTGRES_PASSWORD, RABBITMQ_PASSWORD,
 # AWS_SECRET_ACCESS_KEY. Generate secrets with: openssl rand -hex 32
-# AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY must be URL-safe (letters,
-# digits, '-', '_'; hex is): the bucket bootstrap hands them to mc inside a
-# URL, where '@', ':' or '/' would break it.
+# POSTGRES_PASSWORD, RABBITMQ_PASSWORD, AWS_ACCESS_KEY_ID and
+# AWS_SECRET_ACCESS_KEY must be URL-safe (letters, digits, '-', '_'; hex is):
+# they go unencoded into DATABASE_URL, AMQP_URL and the bucket bootstrap's mc
+# URL, where '@', ':' or '/' would break them.
+#
+# APP_RELEASE must be an AIO image built with this bundle: the first
+# supported release is the first one cut after the bundle landed (none is
+# published yet). Older images force USE_MINIO=0 and lack the bucket routes;
+# pi-dash-aio-check refuses them before aio starts.
 #
 # Run: docker compose -f deployments/aio/community/docker-compose.yml up -d
 name: pi-dash-aio
@@ -31,9 +37,27 @@ x-minio-image: &minio-image
   # and multi-arch digest; never float on latest.
   image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
 
+x-aio-image: &aio-image
+  image: airepublic/pi-dash-aio-community:${APP_RELEASE:?set APP_RELEASE to a published release tag}
+
 services:
+  # One-shot: the chosen image must carry the bundle contract (see the
+  # Dockerfile); an older release stops here with a clear error.
+  pi-dash-aio-check:
+    <<: *aio-image
+    restart: "no"
+    environment:
+      APP_RELEASE: ${APP_RELEASE:?set APP_RELEASE to a published release tag}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ "$$(cat /app/compose-bundle 2>/dev/null)" != "1" ]; then
+          echo "airepublic/pi-dash-aio-community:$$APP_RELEASE predates this compose bundle (no /app/compose-bundle), so it cannot serve the bundled MinIO. Set APP_RELEASE to the first supported release or newer (see deployments/aio/community/README.md)." >&2
+          exit 1
+        fi
+
   aio:
-    image: airepublic/pi-dash-aio-community:${APP_RELEASE:?set APP_RELEASE to a published release tag}
+    <<: *aio-image
     restart: unless-stopped
     ports:
       - "127.0.0.1:${PI_DASH_HTTP_PORT:-8080}:80"
@@ -66,6 +90,8 @@ services:
     volumes:
       - aio_logs:/app/logs
     depends_on:
+      pi-dash-aio-check:
+        condition: service_completed_successfully
       pi-dash-db:
         condition: service_healthy
       pi-dash-redis:

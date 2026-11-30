@@ -124,6 +124,69 @@ class ComposeBundleTest(unittest.TestCase):
         # MC_HOST_local carries the secret unencoded in a URL.
         self.assertIn("URL-safe", COMPOSE.read_text().split("services:")[0])
 
+    def test_url_secrets_constraint_is_documented(self):
+        # DATABASE_URL, AMQP_URL and MC_HOST_local carry these unencoded.
+        header = COMPOSE.read_text().split("services:")[0]
+        readme = (BUNDLE / "README.md").read_text()
+        for key in ("POSTGRES_PASSWORD", "RABBITMQ_PASSWORD", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"):
+            self.assertRegex(header, rf"{key}[^.]*URL-safe|URL-safe[^.]*{key}", key)
+            self.assertRegex(readme, rf"`{key}`[^.]*URL-safe|URL-safe[^.]*`{key}`", key)
+
+
+class AioReleaseCompatibilityTest(unittest.TestCase):
+    """Images built before the bundle existed are refused before aio starts."""
+
+    def setUp(self):
+        self.services = load_compose()["services"]
+        self.check = self.services["pi-dash-aio-check"]
+
+    def test_check_runs_the_chosen_aio_image_before_aio(self):
+        self.assertEqual(self.check["image"], self.services["aio"]["image"])
+        self.assertEqual(self.check.get("restart"), "no")
+        self.assertNotIn("ports", self.check)
+        depends = self.services["aio"]["depends_on"]
+        self.assertEqual(depends["pi-dash-aio-check"]["condition"], "service_completed_successfully")
+
+    def test_image_declares_the_bundle_contract(self):
+        dockerfile = (BUNDLE / "Dockerfile").read_text()
+        self.assertIn("RUN echo 1 > /app/compose-bundle", dockerfile)
+
+    def run_check(self, marker):
+        # The check exactly as Compose hands it to /bin/sh ($$ is a literal $).
+        script = self.check["command"][0].replace("$$", "$")
+        self.assertEqual(self.check["entrypoint"], ["/bin/sh", "-c"])
+        self.assertIn("/app/compose-bundle", script)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "compose-bundle"
+            if marker is not None:
+                path.write_text(marker)
+            script = script.replace("/app/compose-bundle", str(path))
+            env = {"PATH": os.environ["PATH"], **{k: str(v) for k, v in self.check["environment"].items()}}
+            env["APP_RELEASE"] = "v1.2.3"
+            return subprocess.run(
+                ["sh", "-c", script],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+
+    def test_an_image_without_the_contract_is_refused_clearly(self):
+        for marker in (None, "0\n"):
+            result = self.run_check(marker)
+            self.assertNotEqual(result.returncode, 0, marker)
+            self.assertIn("airepublic/pi-dash-aio-community:v1.2.3", result.stderr)
+            self.assertIn("APP_RELEASE", result.stderr)
+
+    def test_an_image_with_the_contract_passes(self):
+        result = self.run_check("1\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_quick_start_names_the_first_supported_release(self):
+        readme = (BUNDLE / "README.md").read_text()
+        section = readme[readme.index("## Compose Bundle") : readme.index("## Prerequisites")]
+        self.assertIn("first supported release", section)
+        self.assertIn("pi-dash-aio-check", section)
+
 
 class E2EOverrideTest(unittest.TestCase):
     def test_bind_mounts_resolve_from_the_bundle_directory(self):
@@ -136,6 +199,14 @@ class E2EOverrideTest(unittest.TestCase):
                 if source.startswith("."):
                     path = (BUNDLE / source).resolve()
                     self.assertTrue(path.is_file(), f"{name}: {source} -> {path}")
+
+    def test_stand_in_serves_the_loopback_redirect_like_the_bundle(self):
+        override = yaml.safe_load((HERE / "e2e.override.yml").read_text())
+        env = override["services"]["proxy-under-test"]["environment"]
+        self.assertEqual(env["REDIRECT_LOOPBACK_IP"], "1")
+        self.assertEqual(env["DOMAIN_NAME"], "localhost")
+        self.assertEqual(env["WEB_URL"], "http://localhost:${PI_DASH_HTTP_PORT:-8080}")
+        self.assertIn("--loopback-redirect", (HERE / "e2e.sh").read_text())
 
 
 class ProxyBucketRouteTest(unittest.TestCase):
@@ -208,6 +279,13 @@ class ProxyLoopbackRedirectTest(unittest.TestCase):
         self.assertIn('{env.REDIRECT_LOOPBACK_IP} == "1"', matcher.group(1))
         self.assertIn('{env.DOMAIN_NAME} != "127.0.0.1"', matcher.group(1))
         self.assertIn("redir @loopback_ip {$WEB_URL}{uri}", snippet)
+
+    def test_only_reads_are_redirected(self):
+        # A 302 turns a POST into a body-less GET; writes get Django's 400.
+        text = CADDYFILE.read_text()
+        snippet = text[text.index("(pi_dash_proxy)") :]
+        matcher = re.search(r"@loopback_ip \{\n(.*?)\n\s*\}", snippet, re.S)
+        self.assertIn("method GET HEAD", matcher.group(1))
 
 
 class StartScriptTest(unittest.TestCase):

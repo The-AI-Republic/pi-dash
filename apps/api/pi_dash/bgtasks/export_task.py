@@ -69,7 +69,9 @@ def upload_to_s3(zip_file: io.BytesIO, workspace_id: UUID, token_id: str, slug: 
             endpoint_url=f"{settings.AWS_S3_URL_PROTOCOL}//{web_origin}/",
             aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
             aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
-            config=Config(signature_version="s3v4"),
+            # Path-style whatever the AWS profile says: the proxy serves the
+            # bucket under the origin, not as a subdomain of it.
+            config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
         )
 
         presigned_url = presign_s3.generate_presigned_url(

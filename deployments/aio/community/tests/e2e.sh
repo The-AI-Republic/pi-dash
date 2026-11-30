@@ -96,5 +96,5 @@ echo "::group::browser upload and signed download"
 secret=$(grep '^AWS_SECRET_ACCESS_KEY=' "$env_file" | cut -d= -f2)
 USE_MINIO=1 AWS_REGION=us-east-1 AWS_ACCESS_KEY_ID=pi-dash-aio AWS_SECRET_ACCESS_KEY="$secret" \
     AWS_S3_BUCKET_NAME=uploads AWS_S3_ENDPOINT_URL="http://127.0.0.1:$minio_port" ALLOWED_HOSTS=localhost \
-    python "$here/storage_roundtrip.py" --origin "http://localhost:$port" || fail "storage round trip failed"
+    python "$here/storage_roundtrip.py" --origin "http://localhost:$port" --loopback-redirect || fail "storage round trip failed"
 echo "::endgroup::"

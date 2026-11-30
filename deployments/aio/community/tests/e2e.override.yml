@@ -15,6 +15,10 @@ services:
       - "127.0.0.1:${PI_DASH_HTTP_PORT:-8080}:80"
     environment:
       SITE_ADDRESS: ":80"
+      # As in the bundle's aio service, so the 127.0.0.1 redirect is served.
+      DOMAIN_NAME: localhost
+      WEB_URL: http://localhost:${PI_DASH_HTTP_PORT:-8080}
+      REDIRECT_LOOPBACK_IP: "1"
       FILE_SIZE_LIMIT: "5242880"
       # What start.sh derives in the image: FILE_SIZE_LIMIT + 1 MiB.
       OBJECT_UPLOAD_MAX_SIZE: "6291456"
