@@ -43,6 +43,10 @@ if [ "$1" = "info" ]; then
   esac
   exit 0
 fi
+if [ "$1" = "volume" ]; then
+  [ -n "$FAKE_VOLUMES" ] && echo "pidash-quickstart_pgdata"
+  exit 0
+fi
 if [ "$1" = "compose" ]; then
   [ -n "$FAKE_NO_COMPOSE" ] && { echo "docker: 'compose' is not a docker command." >&2; exit 1; }
   case "$*" in
@@ -204,6 +208,13 @@ class QuickstartTest(unittest.TestCase):
         self.assertRegex(env["RABBITMQ_PASSWORD"], r"^[0-9a-f]{64}$")
         self.assertEqual(stat.S_IMODE(self.home.stat().st_mode), 0o700)
         self.assertEqual(stat.S_IMODE(self.env_file().stat().st_mode), 0o600)
+
+    def test_lost_secrets_with_existing_volumes_fails_closed(self):
+        r = self.run_qs(extra={"FAKE_VOLUMES": "1"})
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("data volumes", r.stdout + r.stderr)
+        self.assertFalse(self.env_file().exists())
+        self.assertFalse(any(" up " in c for c in self.docker_calls()))
 
     def test_malformed_stored_secret_fails_closed(self):
         self.home.mkdir(mode=0o700)

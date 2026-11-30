@@ -218,13 +218,23 @@ new_secret() {
 # Keep every stored secret; generate only missing ones. A stored value that is
 # not plain alphanumeric is refused rather than replaced: replacing it would
 # lock the existing database and storage volumes out.
+# Volumes of this compose project hold data that was set up with the stored
+# secrets, so a missing secret is only generated when no such volume exists.
+project_volumes() {
+  docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null || true
+}
+
 write_env_file() {
-  local key value i=0 pg="" mq=""
+  local key value i=0 pg="" mq="" volumes_checked=0
   local secret=()
   for key in "${SECRET_KEYS[@]}"; do
     if value="$(env_get "$key")"; then
       [[ "$value" =~ ^[A-Za-z0-9]{16,}$ ]] || die "stored $key in $ENV_FILE is not a plain alphanumeric value of 16+ characters; fix or remove that line and re-run."
     else
+      if [ "$volumes_checked" = 0 ] && [ -n "$(project_volumes)" ]; then
+        die "$key is missing from $ENV_FILE but compose project '$PROJECT' already has data volumes made with the old secrets. Restore that file (or set PIDASH_QUICKSTART_HOME to where it is); a new secret would lock the existing data out."
+      fi
+      volumes_checked=1
       value="$(new_secret)"
     fi
     secret+=("$value")
