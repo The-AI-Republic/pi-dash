@@ -23,6 +23,19 @@
         file_server
     }
 
+    # Object storage on the canonical origin (USE_MINIO=1 only): the bucket
+    # root and its objects go to MinIO with the path, query and Host header
+    # unchanged, so the signature the API made for this origin still
+    # verifies. Above the generated block on purpose: its workspace-slug
+    # routes would otherwise catch /<bucket>.
+    @object_storage {
+        path /{$BUCKET_NAME} /{$BUCKET_NAME}/*
+        expression `{env.USE_MINIO} == "1"`
+    }
+    handle @object_storage {
+        reverse_proxy {$MINIO_UPSTREAM:pi-dash-minio:9000}
+    }
+
     # BEGIN MIGRATED ROUTES (generated from apps/web_new/migrated-routes.json — do not edit; run `pnpm --filter web_new coexistence:generate`)
     handle /sign-in* {
         root * /app/web_new

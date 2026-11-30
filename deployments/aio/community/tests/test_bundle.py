@@ -1,0 +1,193 @@
+# Copyright (c) Pi Dash contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+"""Static checks of the AIO compose bundle, its proxy routes and start.sh.
+
+Run: python -m unittest discover -s deployments/aio/community/tests -p 'test_*.py' -v
+Needs PyYAML and bash.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+HERE = Path(__file__).resolve().parent
+BUNDLE = HERE.parent
+ROOT = BUNDLE.parents[2]
+COMPOSE = BUNDLE / "docker-compose.yml"
+CADDYFILE = ROOT / "apps" / "proxy" / "Caddyfile.aio.ce"
+DEPENDENCIES = ("pi-dash-db", "pi-dash-redis", "pi-dash-mq", "pi-dash-minio")
+
+
+def load_compose():
+    return yaml.safe_load(COMPOSE.read_text())
+
+
+class ComposeBundleTest(unittest.TestCase):
+    def setUp(self):
+        self.compose = load_compose()
+        self.services = self.compose["services"]
+
+    def test_has_its_own_compose_project(self):
+        self.assertEqual(self.compose.get("name"), "pi-dash-aio")
+
+    def test_runs_every_dependency_locally(self):
+        for name in ("aio", "pi-dash-bucket", *DEPENDENCIES):
+            self.assertIn(name, self.services)
+
+    def test_every_image_is_pinned(self):
+        for name, service in self.services.items():
+            image = service["image"]
+            repository, _, tag = image.split("@")[0].rpartition(":")
+            self.assertTrue(repository and tag, f"{name}: {image} has no tag")
+            self.assertNotIn(tag, ("latest", "stable"), f"{name}: {image} floats")
+        for name in ("pi-dash-minio", "pi-dash-bucket"):
+            self.assertRegex(self.services[name]["image"], r"@sha256:[0-9a-f]{64}$")
+
+    def test_aio_release_must_be_chosen(self):
+        self.assertIn("${APP_RELEASE:?", self.services["aio"]["image"])
+
+    def test_only_the_proxy_is_published_and_only_on_loopback(self):
+        for name, service in self.services.items():
+            if name != "aio":
+                self.assertNotIn("ports", service, f"{name} must not publish ports")
+        ports = self.services["aio"]["ports"]
+        self.assertEqual(len(ports), 1)
+        self.assertTrue(str(ports[0]).startswith("127.0.0.1:"), ports[0])
+        self.assertTrue(str(ports[0]).endswith(":80"), ports[0])
+
+    def test_state_lives_in_named_volumes(self):
+        volumes = self.compose["volumes"]
+        for name in DEPENDENCIES:
+            mounts = self.services[name].get("volumes", [])
+            self.assertEqual(len(mounts), 1, name)
+            self.assertIn(mounts[0].split(":")[0], volumes, name)
+
+    def test_aio_uses_local_minio_with_a_separate_internal_endpoint(self):
+        env = self.services["aio"]["environment"]
+        self.assertEqual(str(env["USE_MINIO"]), "1")
+        self.assertEqual(env["AWS_S3_ENDPOINT_URL"], "http://pi-dash-minio:9000")
+        self.assertEqual(env["MINIO_UPSTREAM"], "pi-dash-minio:9000")
+        self.assertEqual(env["AWS_S3_BUCKET_NAME"], "${AWS_S3_BUCKET_NAME:-uploads}")
+        for key in ("DATABASE_URL", "REDIS_URL", "AMQP_URL"):
+            self.assertRegex(env[key], r"@?pi-dash-(db|redis|mq):", key)
+
+    def test_canonical_origin_is_loopback_by_default(self):
+        env = self.services["aio"]["environment"]
+        self.assertEqual(env["DOMAIN_NAME"], "${DOMAIN_NAME:-localhost}")
+        self.assertEqual(env["WEB_URL"], "http://${DOMAIN_NAME:-localhost}:${PI_DASH_HTTP_PORT:-8080}")
+        # Django rejects other Host headers, so browser URLs are only ever
+        # signed for the canonical host.
+        self.assertEqual(env["ALLOWED_HOSTS"], "${DOMAIN_NAME:-localhost},localhost")
+        self.assertIn("${PI_DASH_HTTP_PORT:-8080}", self.services["aio"]["ports"][0])
+
+    def test_secrets_are_required_not_defaulted(self):
+        env = self.services["aio"]["environment"]
+        for key in ("SECRET_KEY", "LIVE_SERVER_SECRET_KEY", "AWS_SECRET_ACCESS_KEY"):
+            self.assertRegex(str(env[key]), r"^\$\{[A-Z_]+:\?", key)
+
+    def test_aio_starts_after_dependencies_and_bucket(self):
+        depends = self.services["aio"]["depends_on"]
+        for name in ("pi-dash-db", "pi-dash-redis", "pi-dash-mq"):
+            self.assertEqual(depends[name]["condition"], "service_healthy", name)
+            self.assertIn("healthcheck", self.services[name], name)
+        self.assertEqual(depends["pi-dash-bucket"]["condition"], "service_completed_successfully")
+
+    def test_bucket_bootstrap_is_idempotent_and_keeps_secrets_out_of_arguments(self):
+        bucket = self.services["pi-dash-bucket"]
+        command = " ".join(bucket["entrypoint"]) + " " + " ".join(bucket.get("command", []))
+        self.assertRegex(command, r"mc mb (-p|--ignore-existing)")
+        self.assertNotIn("AWS_SECRET_ACCESS_KEY", command)
+        self.assertNotIn("alias set", command)
+        self.assertIn("MC_HOST_local", bucket["environment"])
+        self.assertEqual(bucket.get("restart"), "on-failure")
+
+
+class ProxyBucketRouteTest(unittest.TestCase):
+    def setUp(self):
+        self.text = CADDYFILE.read_text()
+
+    def bucket_block(self):
+        match = re.search(r"\n(\s*)handle @object_storage \{\n(.*?)\n\1\}", self.text, re.S)
+        self.assertIsNotNone(match, "no handle @object_storage block")
+        return match.group(2)
+
+    def test_bucket_root_and_objects_route_to_minio(self):
+        matcher = re.search(r"@object_storage \{\n(.*?)\n\s*\}", self.text, re.S)
+        self.assertIsNotNone(matcher)
+        self.assertIn("path /{$BUCKET_NAME} /{$BUCKET_NAME}/*", matcher.group(1))
+        self.assertIn('expression `{env.USE_MINIO} == "1"`', matcher.group(1))
+        self.assertIn("reverse_proxy {$MINIO_UPSTREAM:pi-dash-minio:9000}", self.bucket_block())
+
+    def test_forwarded_unchanged(self):
+        block = self.bucket_block()
+        for directive in ("header_up", "rewrite", "uri ", "handle_path", "strip_prefix"):
+            self.assertNotIn(directive, block)
+
+    def test_route_wins_over_the_generated_web_routes(self):
+        # A bucket named like a workspace slug would otherwise be served the app.
+        self.assertLess(self.text.index("handle @object_storage"), self.text.index("# BEGIN MIGRATED ROUTES"))
+
+
+class StartScriptTest(unittest.TestCase):
+    """start.sh's env rewrite, sourced so supervisord does not start."""
+
+    BASE_ENV = {
+        "DOMAIN_NAME": "localhost",
+        "DATABASE_URL": "postgresql://u:p@pi-dash-db:5432/pi_dash",
+        "REDIS_URL": "redis://pi-dash-redis:6379/",
+        "AMQP_URL": "amqp://u:p@pi-dash-mq:5672/pi_dash",
+        "AWS_REGION": "us-east-1",
+        "AWS_ACCESS_KEY_ID": "key",
+        "AWS_SECRET_ACCESS_KEY": "secret",
+        "AWS_S3_BUCKET_NAME": "uploads",
+        "SECRET_KEY": "s",
+        "LIVE_SERVER_SECRET_KEY": "l",
+    }
+
+    def run_env_rewrite(self, extra):
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copy(BUNDLE / "variables.env", Path(tmp) / "pi_dash.env")
+            env = {"PATH": os.environ["PATH"], **self.BASE_ENV, **extra}
+            subprocess.run(
+                ["bash", "-ec", f'source "{BUNDLE / "start.sh"}"; update_env_file'],
+                cwd=tmp,
+                env=env,
+                check=True,
+                capture_output=True,
+            )
+            pairs = {}
+            for line in (Path(tmp) / "pi_dash.env").read_text().splitlines():
+                if "=" in line and not line.startswith("#"):
+                    key, _, value = line.partition("=")
+                    pairs[key] = value
+            return pairs
+
+    def test_minio_mode_is_kept(self):
+        env = self.run_env_rewrite({"USE_MINIO": "1", "AWS_S3_ENDPOINT_URL": "http://pi-dash-minio:9000"})
+        self.assertEqual(env["USE_MINIO"], "1")
+        self.assertEqual(env["AWS_S3_ENDPOINT_URL"], "http://pi-dash-minio:9000")
+
+    def test_external_s3_stays_the_default(self):
+        env = self.run_env_rewrite({})
+        self.assertEqual(env["USE_MINIO"], "0")
+        self.assertEqual(env["AWS_S3_ENDPOINT_URL"], "https://s3.us-east-1.amazonaws.com")
+
+    def test_canonical_origin_with_a_port(self):
+        env = self.run_env_rewrite({"WEB_URL": "http://localhost:8080"})
+        self.assertEqual(env["WEB_URL"], "http://localhost:8080")
+        self.assertIn("http://localhost:8080", env["CORS_ALLOWED_ORIGINS"].split(","))
+
+    def test_origin_defaults_to_the_domain(self):
+        env = self.run_env_rewrite({})
+        self.assertEqual(env["WEB_URL"], "http://localhost")
+
+
+if __name__ == "__main__":
+    unittest.main()

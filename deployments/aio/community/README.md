@@ -14,7 +14,30 @@ The AIO image contains the following services:
 - **Proxy** (Port 80, 443): Caddy reverse proxy
 - **Worker & Beat**: Background task processing
 
+## Compose Bundle (no external services)
+
+`docker-compose.yml` in this directory runs the AIO image together with its own PostgreSQL, Valkey, RabbitMQ and MinIO on a private network, with data in named volumes. Only the proxy is published, on `127.0.0.1:${PI_DASH_HTTP_PORT:-8080}`, which is also the canonical origin (`http://localhost:8080` by default).
+
+```bash
+cd deployments/aio/community
+# .env (keep it private, e.g. chmod 600): APP_RELEASE plus five secrets
+umask 077
+{
+  echo "APP_RELEASE=<release tag>"
+  for key in SECRET_KEY LIVE_SERVER_SECRET_KEY POSTGRES_PASSWORD RABBITMQ_PASSWORD AWS_SECRET_ACCESS_KEY; do
+    echo "$key=$(openssl rand -hex 32)"
+  done
+} > .env
+docker compose up -d
+```
+
+On a remote VM, keep the proxy on loopback and forward the same port: `ssh -L 8080:127.0.0.1:8080 <vm>`, then open `http://localhost:8080`.
+
+Uploads go to the bundled MinIO (`USE_MINIO=1`). A one-shot `pi-dash-bucket` service creates the private bucket and is safe to re-run. The API signs browser upload and download URLs path-style for the canonical origin, the proxy forwards `/<bucket>` and `/<bucket>/*` there to MinIO unchanged, and server-side calls use MinIO's internal address (`http://pi-dash-minio:9000`). Django only accepts the canonical host (`ALLOWED_HOSTS`), so URLs are never signed for another host. Checks: `tests/` (`test_bundle.py`, and `e2e.sh` with Docker).
+
 ## Prerequisites
+
+The rest of this page covers running the AIO image on its own, against external services.
 
 ### Required External Services
 
