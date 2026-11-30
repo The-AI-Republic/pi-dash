@@ -139,7 +139,11 @@ class PublicListenerTest(AioSetupListenerTest):
         self.assertEqual(StubApi.seen, [], "no claim request may reach the API from the public listener")
 
     def test_rest_of_the_api_still_served_on_public_listener(self):
-        for path in ("/api/instances/", "/api/instances/admins/sign-in/", "/api/instances/admins/sign-up-screen-visited/"):
+        for path in (
+            "/api/instances/",
+            "/api/instances/admins/sign-in/",
+            "/api/instances/admins/sign-up-screen-visited/",
+        ):
             with self.subTest(path=path):
                 status, body = self.request(self.public_port, "POST" if "sign-in" in path else "GET", path)
                 self.assertEqual((status, body), (200, b"upstream"))
