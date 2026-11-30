@@ -636,11 +636,7 @@ pub struct SignupSnapshot {
 /// SHA-256 lowercase hex of a setup proof: the only form the instance row
 /// stores (`license/utils/setup_proof.py`).
 pub fn digest_setup_proof(proof: &str) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(proof.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    pidash_services::ops::instance::digest_setup_proof(proof)
 }
 
 /// `setup_proof_matches`: a missing or empty submission, or no issued

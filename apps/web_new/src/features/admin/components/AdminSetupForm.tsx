@@ -160,7 +160,7 @@ export function AdminSetupForm({ search }: { search: AdminEntrySearch }): React.
             autoComplete="off"
             spellCheck={false}
             required
-            hint="Printed once by the rotate_setup_proof management command on the server."
+            hint="Printed once on the server by pidash-api ops instance rotate-setup-proof (or manage.py rotate_setup_proof)."
             value={setupProof}
             onChange={(event) => setSetupProof(event.target.value.trim())}
             {...(error.placement === "inline-proof" ? { error: error.text } : {})}
