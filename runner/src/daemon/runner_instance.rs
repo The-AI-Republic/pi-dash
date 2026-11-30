@@ -11,7 +11,7 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use uuid::Uuid;
 
 use crate::approval::router::ApprovalRouter;
@@ -68,6 +68,14 @@ pub struct RunnerInstance {
     /// machine and the runner has no legacy per-runner credentials. The
     /// instance runs no cloud loops and reports `workspace_signed_out`.
     pub workspace_signed_out: bool,
+    /// Asks the runner loop to hand its cloud chat runtime's working copy
+    /// over before the runner is replaced (see `quiesce_for_replacement`
+    /// in the supervisor). The loop answers whether the copy is free.
+    pub quiesce_tx: mpsc::Sender<oneshot::Sender<bool>>,
+    pub quiesce_rx: Arc<tokio::sync::Mutex<Option<mpsc::Receiver<oneshot::Sender<bool>>>>>,
+    /// Set while the runner is being replaced: its loop starts no new
+    /// cloud chat runtime in the working copy.
+    pub replacing: Arc<AtomicBool>,
 }
 
 impl RunnerInstance {
@@ -140,6 +148,7 @@ impl RunnerInstance {
         let (mailbox_tx, mailbox_rx) = mpsc::channel(INSTANCE_MAILBOX_DEPTH);
         let (ack_tx, ack_rx) = mpsc::unbounded_channel();
         let (remove_tx, _remove_rx) = watch::channel(false);
+        let (quiesce_tx, quiesce_rx) = mpsc::channel(1);
         Self {
             runner_id,
             name,
@@ -159,6 +168,9 @@ impl RunnerInstance {
             chat_active: Arc::new(AtomicBool::new(false)),
             machine_token: None,
             workspace_signed_out: false,
+            quiesce_tx,
+            quiesce_rx: Arc::new(tokio::sync::Mutex::new(Some(quiesce_rx))),
+            replacing: Arc::new(AtomicBool::new(false)),
         }
     }
 

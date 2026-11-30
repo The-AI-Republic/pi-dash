@@ -667,6 +667,7 @@ impl RunnerSpawnCtx {
                 Some(running) if same_block(&running.config, &runner) => {}
                 Some(running) => {
                     ensure_idle_settled(&running).await?;
+                    let _hold = quiesce_for_replacement(&running).await?;
                     self.stop_runner_locked(running.runner_id).await;
                     self.add_runner_locked(runner).await?;
                 }
@@ -719,14 +720,21 @@ impl RunnerSpawnCtx {
             .collect();
         let mut restarted = 0;
         for inst in stale {
-            if let Err(e) = ensure_idle_settled(&inst).await {
-                tracing::info!(
-                    runner = %inst.name,
-                    "credentials changed; restarting once the runner is idle: {e:#}"
-                );
-                self.schedule_restart_when_idle(inst.runner_id);
-                continue;
-            }
+            let ready = match ensure_idle_settled(&inst).await {
+                Ok(()) => quiesce_for_replacement(&inst).await,
+                Err(e) => Err(e),
+            };
+            let _hold = match ready {
+                Ok(hold) => hold,
+                Err(e) => {
+                    tracing::info!(
+                        runner = %inst.name,
+                        "credentials changed; restarting once the runner is idle: {e:#}"
+                    );
+                    self.schedule_restart_when_idle(inst.runner_id);
+                    continue;
+                }
+            };
             let cfg = inst.config.clone();
             self.stop_runner_locked(inst.runner_id).await;
             match self.add_runner_locked(cfg).await {
@@ -876,6 +884,9 @@ impl RunnerSpawnCtx {
             }
         }
 
+        // Hand the working copy over (chat agents stopped) only now, after
+        // every check that can reject the change.
+        let _hold = quiesce_for_replacement(&inst).await?;
         self.stop_runner_locked(runner_id).await;
         if let Some(dir) = &changes.working_dir
             && let Err(e) = create_dir_all_private(dir)
@@ -1369,6 +1380,68 @@ async fn ensure_idle_settled(inst: &RunnerInstance) -> Result<()> {
     ensure_idle(inst)
 }
 
+/// Held while a runner is being replaced: its working copy is claimed like a
+/// local chat turn, and its loop starts no cloud chat runtime.
+struct ReplacementHold {
+    _claim: crate::ipc::chat::LocalTurnGuard,
+    replacing: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for ReplacementHold {
+    fn drop(&mut self) {
+        self.replacing
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Before a runner is replaced, run the handoff an Assign runs: an idle cloud
+/// chat runtime is released and every idle local chat session's agent is
+/// ended, and what they started is stopped. Refuses while that is not
+/// confirmed; the hold keeps the working copy closed until the old runner is
+/// stopped.
+async fn quiesce_for_replacement(inst: &RunnerInstance) -> Result<ReplacementHold> {
+    let Some(claim) = crate::ipc::chat::claim_working_copy(&inst.chat_active) else {
+        anyhow::bail!(
+            "runner {:?} has a local chat turn in flight; try again when it is idle",
+            inst.name
+        );
+    };
+    inst.replacing
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let hold = ReplacementHold {
+        _claim: claim,
+        replacing: inst.replacing.clone(),
+    };
+    // The runner loop owns the cloud chat runtime. With no loop (never
+    // started, or already ended) there is no runtime to release.
+    let loop_running = inst.quiesce_rx.try_lock().map_or(true, |rx| rx.is_none());
+    if loop_running {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        if inst.quiesce_tx.send(reply_tx).await.is_ok() {
+            // The loop's own wait is bounded by `CHAT_HANDOFF_BOUND`.
+            let handed =
+                tokio::time::timeout(CHAT_HANDOFF_BOUND + Duration::from_secs(5), reply_rx)
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or(false);
+            if !handed {
+                anyhow::bail!(
+                    "runner {:?} has a chat runtime whose processes are still stopping; try again when it is idle",
+                    inst.name
+                );
+            }
+        }
+    }
+    if !inst.chat_sessions.release_idle().await {
+        anyhow::bail!(
+            "runner {:?} has a local chat session whose processes are still stopping; try again when it is idle",
+            inst.name
+        );
+    }
+    Ok(hold)
+}
+
 /// Apply `changes` to runner `runner_id`'s block in `cfg`.
 fn apply_runner_changes(
     cfg: &mut Config,
@@ -1547,6 +1620,8 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
     let inst_engine = ctx.engine.clone();
     let inst_coordinator = ctx.run_coordinator.clone();
     let inst_queue_blocked = ctx.run_queue_blocked;
+    let inst_quiesce_rx = inst.quiesce_rx.lock().await.take();
+    let inst_replacing = inst.replacing.clone();
     let h = tokio::spawn(async move {
         let run = RunnerLoop {
             runner_paths,
@@ -1569,6 +1644,8 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
             engine: inst_engine,
             coordinator: inst_coordinator,
             queue_blocked: inst_queue_blocked,
+            quiesce_rx: inst_quiesce_rx,
+            replacing: inst_replacing,
         };
         if let Err(e) = run.run().await {
             tracing::error!("runner loop exited: {e:#}");
@@ -2812,6 +2889,12 @@ struct RunnerLoop {
     coordinator: Option<Arc<crate::daemon::run_queue::Coordinator>>,
     /// True when the queue store is blocked (fail closed, no execution).
     queue_blocked: bool,
+    /// Requests to hand the working copy over before the runner is
+    /// replaced (see [`quiesce_for_replacement`]).
+    quiesce_rx: Option<mpsc::Receiver<oneshot::Sender<bool>>>,
+    /// Shared with the `RunnerInstance`: set while the runner is being
+    /// replaced, so no new cloud chat runtime starts.
+    replacing: Arc<std::sync::atomic::AtomicBool>,
 }
 
 struct CurrentRun {
@@ -3036,6 +3119,20 @@ async fn release_chat_dir(
     }
 }
 
+/// The runner loop's half of [`quiesce_for_replacement`]: release the cloud
+/// chat runtime and wait for its unit to finish clean. `false` while a run
+/// is in flight or the runtime's processes are not confirmed gone.
+async fn hand_over_for_replacement(
+    current: &mut Option<CurrentChat>,
+    stopping: &mut Option<StoppingChat>,
+    run_busy: bool,
+) -> bool {
+    if run_busy {
+        return false;
+    }
+    release_chat_dir(current, stopping).await
+}
+
 async fn acknowledge_cancel_without_active_process(out: &RunnerOut, run_id: uuid::Uuid) {
     if let Err(err) = out
         .send(ClientMsg::RunCancelled {
@@ -3199,6 +3296,10 @@ impl RunnerLoop {
         &mut self,
         chat_session_id: uuid::Uuid,
     ) -> Option<mpsc::Sender<ChatCommand>> {
+        // The runner is being replaced: its working copy was handed over.
+        if self.replacing.load(std::sync::atomic::Ordering::SeqCst) {
+            return None;
+        }
         if !self.release_chat_dir().await {
             return None;
         }
@@ -3381,6 +3482,17 @@ impl RunnerLoop {
                                 deadline: tokio::time::Instant::now() + CHAT_HANDOFF_BOUND,
                             });
                         }
+                        continue;
+                    }
+                    Some(reply) = recv_quiesce(&mut self.quiesce_rx) => {
+                        let busy = self.current_run.is_some() || self.state.cleanup_reserved();
+                        let handed = hand_over_for_replacement(
+                            &mut self.current_chat,
+                            &mut self.stopping_chat,
+                            busy,
+                        )
+                        .await;
+                        let _ = reply.send(handed);
                         continue;
                     }
                     f = &mut inbound => f,
@@ -4131,6 +4243,15 @@ async fn wait_done(current: &mut Option<CurrentRun>) {
         Some(run) => {
             let _ = (&mut run.done_rx).await;
         }
+        None => std::future::pending().await,
+    }
+}
+
+async fn recv_quiesce(
+    rx: &mut Option<mpsc::Receiver<oneshot::Sender<bool>>>,
+) -> Option<oneshot::Sender<bool>> {
+    match rx {
+        Some(rx) => rx.recv().await,
         None => std::future::pending().await,
     }
 }
@@ -10933,6 +11054,75 @@ mod tests {
         );
         drop(ending);
         assert!(ensure_idle(&inst).is_ok());
+    }
+
+    /// Review of #3502 at 45438bb (MUST 3): replacing a runner must first
+    /// hand its working copy over like an Assign: an idle local chat
+    /// session's agent and what it left running are stopped, and the copy
+    /// stays claimed until the hold is dropped.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test]
+    async fn a_runner_is_replaced_only_after_its_idle_chat_is_stopped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, _out_rx) = mpsc::channel::<Envelope<ClientMsg>>(1);
+        let inst = RunnerInstance::new(
+            runner_config("replace", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let pid = inst
+            .chat_sessions
+            .idle_session_with_leftover_for_test()
+            .await;
+        let hold = quiesce_for_replacement(&inst).await.expect("idle runner");
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while crate::util::procinfo::info(pid as i32).is_some_and(|p| !p.zombie)
+            && std::time::Instant::now() < deadline
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(
+            crate::util::procinfo::info(pid as i32).is_none_or(|p| p.zombie),
+            "an idle chat session's process outlived the replacement handoff"
+        );
+        assert!(crate::ipc::chat::claim_working_copy(&inst.chat_active).is_none());
+        assert!(inst.replacing.load(std::sync::atomic::Ordering::SeqCst));
+        drop(hold);
+        assert!(!inst.replacing.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(crate::ipc::chat::claim_working_copy(&inst.chat_active).is_some());
+    }
+
+    /// The cloud half of the replacement handoff: an idle cloud chat runtime
+    /// is released, and the copy counts as free only once its unit is
+    /// confirmed clean. A run in flight refuses without touching it.
+    #[tokio::test]
+    async fn the_replacement_handoff_releases_the_cloud_chat_runtime() {
+        let (tx, mut cmd_rx) = mpsc::channel(8);
+        let (_active_tx, active_rx) = watch::channel(false);
+        let (_done_tx, done_rx) = oneshot::channel();
+        let (clean_tx, clean_rx) = oneshot::channel();
+        let mut current = Some(CurrentChat {
+            chat_session_id: uuid::Uuid::new_v4(),
+            tx,
+            active_rx,
+            done_rx,
+            clean_rx,
+        });
+        let mut stopping = None;
+        assert!(!hand_over_for_replacement(&mut current, &mut stopping, true).await);
+        assert!(
+            current.is_some(),
+            "a busy runner's chat runtime was released"
+        );
+
+        tokio::spawn(async move {
+            if let Some(ChatCommand::Release) = cmd_rx.recv().await {
+                let _ = clean_tx.send(());
+            }
+        });
+        assert!(hand_over_for_replacement(&mut current, &mut stopping, false).await);
+        assert!(current.is_none() && stopping.is_none());
     }
 
     /// Review of #3502 at 7ba3185 (MUST 4): a local chat unit left

@@ -262,6 +262,13 @@ impl ChatRegistry {
         self.lingering.lock().await.push(unit);
     }
 
+    /// Register an idle session whose unit holds a live `sleep` (tests
+    /// only); returns its pid.
+    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    pub(crate) async fn idle_session_with_leftover_for_test(&self) -> u32 {
+        tests::session_with_leftover(self).await.1
+    }
+
     /// Count one runtime as being ended, as an eviction does, until the
     /// guard drops.
     #[cfg(test)]
@@ -2634,7 +2641,7 @@ mod tests {
 
     /// A session whose unit holds a process its agent left running.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    async fn session_with_leftover(registry: &ChatRegistry) -> (Arc<ChatSession>, u32) {
+    pub(super) async fn session_with_leftover(registry: &ChatRegistry) -> (Arc<ChatSession>, u32) {
         let id = Uuid::new_v4();
         let mut unit = ChatUnit::new(id);
         let mut leftover = unit

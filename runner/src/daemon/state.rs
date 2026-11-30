@@ -730,7 +730,7 @@ impl StateHandle {
                 .report_pending
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            if *pending == Some(s.run_id) {
+            if pending.is_some_and(|(id, _)| id == s.run_id) {
                 *pending = None;
             }
         }
