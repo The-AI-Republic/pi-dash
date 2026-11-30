@@ -375,35 +375,76 @@ function download() {
     echo "In case of 'Upgrade', please check the 'pi_dash.env 'file for any new variables and update them accordingly"
     echo ""
 }
+# How long `start` waits for the instance to become ready before failing.
+READINESS_TIMEOUT=${READINESS_TIMEOUT:-300}
+READINESS_INTERVAL=${READINESS_INTERVAL:-5}
+
+# Ask the API container whether the instance is ready: database reachable, all
+# migrations applied, cache reachable and the API answering HTTP. Prints the
+# reason on failure. Images that predate `check_readiness` get the same
+# migration and HTTP checks through stock Django and Python.
+function checkReadiness() {
+    local api_container_id=$1
+    local output
+    output=$(docker exec "$api_container_id" python manage.py check_readiness --http http://localhost:8000/ 2>&1)
+    local status=$?
+    if [ $status -ne 0 ] && grep -q "Unknown command" <<< "$output"; then
+        output=$(docker exec "$api_container_id" python manage.py migrate --check 2>&1) || {
+            echo "unapplied migrations"
+            return 1
+        }
+        output=$(docker exec "$api_container_id" python3 -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/', timeout=3)" 2>&1) || {
+            echo "API is not answering HTTP"
+            return 1
+        }
+        return 0
+    fi
+    [ $status -eq 0 ] && return 0
+    # The last line carries the reason ("not ready: ...").
+    tail -n 1 <<< "$output"
+    return 1
+}
+
+function migrationFailed() {
+    printf "\r\033[K"
+    echo ""
+    echo "   Data migration failed ❌"
+    echo "   Pi Dash Server is not ready."
+    echo
+    echo "   Check the 'migrator' service logs: ./setup.sh logs"
+    echo "   After fixing the cause, run ./setup.sh start again."
+    exit 1
+}
+
 function startServices() {
     /bin/bash -c "$COMPOSE_CMD -f $DOCKER_FILE_PATH --env-file=$DOCKER_ENV_PATH up -d --pull if_not_present --quiet-pull"
 
     local migrator_container_id=$(docker container ls -aq -f "name=$SERVICE_FOLDER-migrator")
     if [ -n "$migrator_container_id" ]; then
         local idx=0
-        while docker inspect --format='{{.State.Status}}' $migrator_container_id | grep -q "running"; do
+        local status
+        while true; do
+            status=$(docker inspect --format='{{.State.Status}}' $migrator_container_id)
+            # A migrator that is being restarted has already failed once.
+            if [ "$status" = "restarting" ]; then
+                migrationFailed
+            fi
+            if [ "$status" != "running" ] && [ "$status" != "created" ]; then
+                break
+            fi
             local message=">> Waiting for Data Migration to finish"
             local dots=$(printf '%*s' $idx | tr ' ' '.')
             echo -ne "\r$message$dots"
             ((idx++))
             sleep 1
         done
-    fi
-    printf "\r\033[K"
-    echo ""
-    echo "   Data Migration completed successfully ✅"
-
-    # if migrator exit status is not 0, show error message and exit
-    if [ -n "$migrator_container_id" ]; then
         local migrator_exit_code=$(docker inspect --format='{{.State.ExitCode}}' $migrator_container_id)
-        if [ $migrator_exit_code -ne 0 ]; then
-            echo "Pi Dash Server failed to start ❌"
-            # stopServices
-            echo
-            echo "Please check the logs for the 'migrator' service and resolve the issue(s)."
-            echo "Stop the services by running the command: ./setup.sh stop"
-            exit 1
+        if [ "$migrator_exit_code" != "0" ]; then
+            migrationFailed
         fi
+        printf "\r\033[K"
+        echo ""
+        echo "   Data Migration completed successfully ✅"
     fi
 
     local api_container_id=$(docker container ls -q -f "name=$SERVICE_FOLDER-api")
@@ -414,42 +455,29 @@ function startServices() {
         exit 1
     fi
 
-    local idx2=0
-    local api_ready=true        # assume success, flip on timeout
-    local max_wait_time=300  # 5 minutes timeout
+    # Ready only when migrations are applied and the services answer. A
+    # timeout is a failure: the URL is printed only for a ready instance.
     local start_time=$(date +%s)
-
-    echo "   Waiting for API Service to be ready..."
-    while ! docker exec "$api_container_id" python3 -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/', timeout=3)" > /dev/null 2>&1; do
-        local current_time=$(date +%s)
-        local elapsed_time=$((current_time - start_time))
-
-        if [ $elapsed_time -gt $max_wait_time ]; then
+    local elapsed_time=0
+    local reason
+    echo "   Waiting for Pi Dash to be ready..."
+    until reason=$(checkReadiness "$api_container_id"); do
+        elapsed_time=$(( $(date +%s) - start_time ))
+        if [ $elapsed_time -ge $READINESS_TIMEOUT ]; then
+            printf "\r\033[K"
             echo ""
-            echo "   API Service health check timed out after 5 minutes"
-            echo "   Checking if API container is still running..."
-            if docker ps | grep -q "$SERVICE_FOLDER-api"; then
-                echo "   API container is running but did not pass the health-check. Continuing without marking it ready."
-                api_ready=false
-                break
-            else
-                echo "   API container is not running. Please check logs."
-                exit 1
-            fi
+            echo "   Pi Dash Server is not ready after ${READINESS_TIMEOUT}s ❌"
+            echo "   Reason: ${reason:-no answer from the API container}"
+            echo
+            echo "   Check the service logs: ./setup.sh logs"
+            echo "   After fixing the cause, run ./setup.sh start again."
+            exit 1
         fi
-
-        local message=">> Waiting for API Service to Start (${elapsed_time}s)"
-        local dots=$(printf '%*s' $idx2 | tr ' ' '.')
-        echo -ne "\r$message$dots"
-        ((idx2++))
-        sleep 1
+        echo -ne "\r>> Waiting for Pi Dash to be ready (${elapsed_time}s)"
+        sleep "$READINESS_INTERVAL"
     done
     printf "\r\033[K"
-    if [ "$api_ready" = true ]; then
-        echo "   API Service started successfully ✅"
-    else
-        echo "   ⚠️  API Service did not respond to health-check – please verify manually."
-    fi
+    echo "   API Service started successfully ✅"
     source "${DOCKER_ENV_PATH}"
     echo "   Pi Dash Server started successfully ✅"
     echo ""
@@ -751,5 +779,8 @@ if [ -f "$DOCKER_ENV_PATH" ]; then
     fi
 fi
 
-print_header
-askForAction "$@"
+# Run only when executed; tests source this file to call its functions.
+if [[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]; then
+    print_header
+    askForAction "$@"
+fi

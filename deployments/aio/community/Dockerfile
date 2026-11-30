@@ -53,16 +53,22 @@ RUN pip install supervisor
 RUN mkdir -p /etc/supervisor/conf.d
 
 COPY start.sh /app/start.sh
+COPY healthcheck.sh /app/healthcheck.sh
 COPY dist/pi_dash.env /app/pi_dash.env
 COPY supervisor.conf /etc/supervisor/conf.d/supervisor.conf
 
 RUN mkdir -p /app/logs/access && \
     mkdir -p /app/logs/error && \
     mkdir -p /app/data && \
-    chmod +x /app/start.sh
+    chmod +x /app/start.sh /app/healthcheck.sh
 
 VOLUME ['/app/data', '/app/logs']
 
 EXPOSE 80 443
+
+# Healthy only once migrations are applied and the services answer; a failed
+# migration keeps the container unhealthy until it is fixed.
+HEALTHCHECK --interval=30s --timeout=30s --start-period=5m --retries=3 \
+    CMD ["/app/healthcheck.sh"]
 
 CMD ["/app/start.sh"] 
