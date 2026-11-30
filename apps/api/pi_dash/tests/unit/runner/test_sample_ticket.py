@@ -1,0 +1,345 @@
+# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+
+"""First-run sample ticket (PDASHOSS01-395): start, dedupe, assign frame,
+verified completion and failure reasons."""
+
+from __future__ import annotations
+
+import hashlib
+from datetime import timedelta
+from unittest.mock import patch
+from uuid import uuid4
+
+import pytest
+from django.utils import timezone
+
+from pi_dash.db.models import ProjectMember, State, User
+from pi_dash.db.models.issue import Issue, IssueComment
+from pi_dash.runner.failure import RunFailureReason, classify
+from pi_dash.runner.models import (
+    AgentRun,
+    AgentRunStatus,
+    PinKind,
+    Pod,
+    Runner,
+    RunnerStatus,
+)
+from pi_dash.runner.services import sample as sample_service
+from pi_dash.runner.services.matcher import _build_assign_msg
+from pi_dash.runner.services.run_lifecycle import finalize_run_terminal
+
+URL = "/api/runners/{}/sample/"
+
+
+@pytest.fixture(autouse=True)
+def _stub_send_to_runner():
+    with patch("pi_dash.runner.services.pubsub.send_to_runner"):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _on_commit_immediate():
+    with patch("django.db.transaction.on_commit", side_effect=lambda fn, **kw: fn()):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _no_celery():
+    with patch("pi_dash.runner.tasks.apply_agent_run_terminal_effects.delay"):
+        yield
+
+
+@pytest.fixture
+def states(project):
+    """The states a project carries, including a ticking one."""
+    State.objects.filter(project=project).delete()
+    made = {}
+    for name, group, default in (
+        ("Backlog", "backlog", True),
+        ("Todo", "unstarted", False),
+        ("In Progress", "started", False),
+        ("AI Completed", "completed", False),
+        ("Done", "completed", False),
+    ):
+        made[name] = State.objects.create(
+            project=project, workspace=project.workspace, name=name, group=group, default=default
+        )
+    return made
+
+
+@pytest.fixture
+def member(create_user, project):
+    ProjectMember.objects.get_or_create(
+        project=project, member=create_user, defaults={"role": 20, "workspace": project.workspace}
+    )
+    return create_user
+
+
+@pytest.fixture
+def runner(db, member, workspace, project):
+    return Runner.objects.create(
+        owner=member,
+        workspace=workspace,
+        pod=Pod.default_for_project(project),
+        name="sampleR",
+        status=RunnerStatus.ONLINE,
+        last_heartbeat_at=timezone.now(),
+        refresh_token_generation=1,
+        enrolled_at=timezone.now(),
+    )
+
+
+@pytest.fixture
+def client(api_client, member):
+    api_client.force_authenticate(user=member)
+    return api_client
+
+
+def _start(client, runner):
+    return client.post(URL.format(runner.id), {}, format="json")
+
+
+def _take(run, runner):
+    """What the matcher does when it hands the run to the runner."""
+    AgentRun.objects.filter(pk=run.pk).update(
+        status=AgentRunStatus.RUNNING, runner=runner, owner=runner.owner, assigned_at=timezone.now()
+    )
+
+
+def _verified_payload(content=sample_service.SAMPLE_EXPECTED_CONTENT + "\n", **overrides):
+    result = {
+        "file_name": sample_service.SAMPLE_FILE_NAME,
+        "content": content,
+        "sha256": hashlib.sha256(content.encode()).hexdigest(),
+        "verified": True,
+    }
+    result.update(overrides)
+    return {"sample_result": result}
+
+
+# -- start ------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_start_creates_one_sample_issue_and_one_pinned_run(db, client, runner, states):
+    resp = _start(client, runner)
+
+    assert resp.status_code == 201, resp.data
+    assert resp.data["created"] is True
+    issue = Issue.objects.get(pk=resp.data["issue"]["id"])
+    assert issue.external_source == sample_service.SAMPLE_EXTERNAL_SOURCE
+    assert issue.assigned_runner_id == runner.id
+    # A non-ticking state: the sample must not also get the normal agent run.
+    assert issue.state_id == states["Todo"].id
+    run = AgentRun.objects.get(work_item=issue)
+    assert str(run.id) == resp.data["run"]["id"]
+    assert run.pinned_runner_id == runner.id
+    assert run.pin_kind == PinKind.DEDICATED
+    assert run.executor_kind == "local_runner"
+    assert run.run_config == {"sample": sample_service.sample_spec()}
+    # Plain prompt: no Pi Dash CLI or git steps.
+    assert "pidash " not in run.prompt
+    assert "git" not in run.prompt.lower()
+
+
+@pytest.mark.unit
+def test_repeated_start_is_deduped_to_one_run(db, client, runner, states):
+    first = _start(client, runner)
+    second = _start(client, runner)
+
+    assert first.status_code == 201
+    assert second.status_code == 200, second.data
+    assert second.data["created"] is False
+    assert second.data["run"]["id"] == first.data["run"]["id"]
+    assert Issue.objects.filter(external_source=sample_service.SAMPLE_EXTERNAL_SOURCE).count() == 1
+    assert AgentRun.objects.filter(work_item_id=first.data["issue"]["id"]).count() == 1
+
+
+@pytest.mark.unit
+def test_start_after_a_passed_sample_returns_that_run(db, client, runner, states):
+    first = _start(client, runner)
+    run = AgentRun.objects.get(pk=first.data["run"]["id"])
+    _take(run, runner)
+    finalize_run_terminal(runner, run.id, AgentRunStatus.COMPLETED, done_payload=_verified_payload())
+
+    again = _start(client, runner)
+
+    assert again.status_code == 200
+    assert again.data["run"]["id"] == str(run.id)
+    assert AgentRun.objects.filter(work_item_id=first.data["issue"]["id"]).count() == 1
+
+
+@pytest.mark.unit
+def test_start_after_a_failed_sample_starts_a_new_run_on_the_same_issue(db, client, runner, states):
+    first = _start(client, runner)
+    run = AgentRun.objects.get(pk=first.data["run"]["id"])
+    _take(run, runner)
+    finalize_run_terminal(
+        runner,
+        run.id,
+        AgentRunStatus.FAILED,
+        error_detail="sample output check failed: hello-pidash.txt was not created",
+        runner_failure_reason="sample_verification_failed",
+    )
+
+    again = _start(client, runner)
+
+    assert again.status_code == 201, again.data
+    assert again.data["issue"]["id"] == first.data["issue"]["id"]
+    assert again.data["run"]["id"] != str(run.id)
+
+
+@pytest.mark.unit
+def test_start_is_refused_on_an_offline_runner(db, client, runner, states):
+    runner.last_heartbeat_at = timezone.now() - timedelta(hours=1)
+    runner.save(update_fields=["last_heartbeat_at"])
+
+    resp = _start(client, runner)
+
+    assert resp.status_code == 409
+    assert resp.data["code"] == "runner_offline"
+    assert not AgentRun.objects.exists()
+
+
+@pytest.mark.unit
+def test_start_is_refused_on_a_paused_runner(db, client, runner, states):
+    runner.paused_at = timezone.now()
+    runner.save(update_fields=["paused_at"])
+
+    resp = _start(client, runner)
+
+    assert resp.status_code == 409
+    assert resp.data["code"] == "runner_paused"
+
+
+@pytest.mark.unit
+def test_start_on_someone_elses_runner_is_not_found(db, api_client, runner, states):
+    other = User.objects.create(email=f"o-{uuid4().hex[:8]}@example.com", username=uuid4().hex[:12])
+    api_client.force_authenticate(user=other)
+
+    resp = _start(api_client, runner)
+
+    assert resp.status_code == 404
+    assert not Issue.objects.filter(external_source=sample_service.SAMPLE_EXTERNAL_SOURCE).exists()
+
+
+# -- assign frame -----------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_assign_frame_carries_the_sample_only_on_a_sample_run(db, client, runner, states, workspace):
+    run = AgentRun.objects.get(pk=_start(client, runner).data["run"]["id"])
+    msg = _build_assign_msg(run)
+    assert msg["sample"] == {
+        "file_name": sample_service.SAMPLE_FILE_NAME,
+        "expected_content": sample_service.SAMPLE_EXPECTED_CONTENT,
+    }
+    assert msg["repo_url"] is None
+
+    plain = AgentRun.objects.create(
+        workspace=workspace, created_by=runner.owner, pod=runner.pod, prompt="x", run_config={}
+    )
+    assert "sample" not in _build_assign_msg(plain)
+
+
+# -- completion -------------------------------------------------------------
+
+
+def _complete(client, runner, states, payload):
+    resp = _start(client, runner)
+    run = AgentRun.objects.get(pk=resp.data["run"]["id"])
+    _take(run, runner)
+    finalize_run_terminal(runner, run.id, AgentRunStatus.COMPLETED, done_payload=payload)
+    return Issue.objects.get(pk=resp.data["issue"]["id"])
+
+
+def _comments(issue):
+    return list(IssueComment.objects.filter(issue=issue).values_list("comment_html", flat=True))
+
+
+@pytest.mark.unit
+def test_verified_result_is_posted_and_the_issue_moves_to_done(db, client, runner, states):
+    issue = _complete(client, runner, states, _verified_payload())
+
+    assert issue.state_id == states["Done"].id
+    assert issue.completed_at is not None
+    [body] = _comments(issue)
+    assert sample_service.SAMPLE_EXPECTED_CONTENT in body
+    assert hashlib.sha256((sample_service.SAMPLE_EXPECTED_CONTENT + "\n").encode()).hexdigest() in body
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},  # an old runner that ignored the sample field
+        _verified_payload(verified=False),
+        _verified_payload(content="something else"),
+        _verified_payload(file_name="other.txt"),
+        _verified_payload(sha256="0" * 64),
+    ],
+    ids=["no_result", "not_verified", "wrong_content", "wrong_file", "bad_checksum"],
+)
+def test_unconfirmed_result_leaves_the_issue_open(db, client, runner, states, payload):
+    issue = _complete(client, runner, states, payload)
+
+    assert issue.state_id == states["Todo"].id
+    [body] = _comments(issue)
+    assert "could not be confirmed" in body
+
+
+@pytest.mark.unit
+def test_completion_of_an_ordinary_run_is_untouched(db, runner, states, project):
+    issue = Issue.objects.create(project=project, workspace=project.workspace, name="x", state=states["Todo"])
+    run = AgentRun.objects.create(
+        workspace=project.workspace,
+        created_by=runner.owner,
+        pod=runner.pod,
+        prompt="x",
+        work_item=issue,
+        status=AgentRunStatus.RUNNING,
+        runner=runner,
+        owner=runner.owner,
+        assigned_at=timezone.now(),
+    )
+    finalize_run_terminal(runner, run.id, AgentRunStatus.COMPLETED, done_payload=_verified_payload())
+
+    issue.refresh_from_db()
+    assert issue.state_id == states["Todo"].id
+    assert _comments(issue) == []
+
+
+# -- failure reasons --------------------------------------------------------
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("runner_reason", "expected"),
+    [
+        ("sample_rejected", RunFailureReason.SAMPLE_REJECTED),
+        ("sample_verification_failed", RunFailureReason.SAMPLE_VERIFICATION_FAILED),
+    ],
+)
+def test_sample_failure_reasons_are_classified(runner_reason, expected):
+    assert classify("provider says 401 unauthorized", runner_reason=runner_reason) == expected
+
+
+@pytest.mark.unit
+def test_rejected_sample_fails_with_its_reason_and_stays_open(db, client, runner, states):
+    resp = _start(client, runner)
+    run = AgentRun.objects.get(pk=resp.data["run"]["id"])
+    _take(run, runner)
+    finalize_run_terminal(
+        runner,
+        run.id,
+        AgentRunStatus.FAILED,
+        error_detail="sample rejected: Claude Code 2.0.1 is older than 2.1.0",
+        runner_failure_reason="sample_rejected",
+    )
+
+    run.refresh_from_db()
+    assert run.failure_reason == "sample_rejected"
+    issue = Issue.objects.get(pk=resp.data["issue"]["id"])
+    assert issue.state_id == states["Todo"].id
