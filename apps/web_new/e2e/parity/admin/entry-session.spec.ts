@@ -188,6 +188,7 @@ test(
       expect(fresh.telemetryChecked).toBe(true);
 
       await driver.adminSetupFill({
+        setupProof: cleared.setupProof,
         firstName: "Parity",
         lastName: "Admin",
         email: createdEmail,
@@ -243,7 +244,9 @@ test(
       });
 
       await test.step("weak password keeps the gate shut with a live message", async () => {
+        // Nothing is posted here, so any non-empty proof opens the gate.
         await driver.adminSetupFill({
+          setupProof: "parity-unsubmitted-proof",
           firstName: "Parity",
           email: uniqueEmail("parity-adm-weak"),
           password: WEAK_PASSWORD,
@@ -388,6 +391,7 @@ test(
       // cases, and the company echo rides under a key the form never
       // reads, so the form comes back bare and the company is lost.
       await driver.adminSetupFill({
+        setupProof: cleared.setupProof,
         firstName: "Parity",
         lastName: "Admin",
         email: seed.email,

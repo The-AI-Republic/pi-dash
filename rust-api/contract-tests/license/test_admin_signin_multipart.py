@@ -17,6 +17,9 @@ filename). Every case asserts the exact status + location on whichever
 backend ``BASE_URL`` points at.
 """
 
+import hashlib
+import secrets
+
 import httpx
 import pytest
 
@@ -63,8 +66,19 @@ def _cookie_from(res, name):
 
 @pytest.fixture
 def bare_world(db):
-    """Instance with no admin yet: sign-up's happy path."""
-    return {"db": db, "instance": db.make_instance()}
+    """Instance with no admin yet and an issued setup proof (only its
+    SHA-256 digest stored, as `rotate_setup_proof` does): sign-up's happy
+    path."""
+    instance = db.make_instance()
+    proof = secrets.token_urlsafe(32)
+    with db.connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "update instances set setup_proof_hash = %s, setup_proof_issued_at = now() where id = %s;",
+                (hashlib.sha256(proof.encode()).hexdigest(), instance["id"]),
+            )
+        conn.commit()
+    return {"db": db, "instance": instance, "proof": proof}
 
 
 def test_signin_multipart_success(world):
@@ -109,6 +123,7 @@ def test_signup_multipart_success_creates_admin_and_logs_in(bare_world):
         client,
         "/api/instances/admins/sign-up/",
         {
+            "setup_proof": bare_world["proof"],
             "email": "Fresh@Example.COM",
             "password": STRONG_PASSWORD,
             "first_name": "Fresh",
@@ -141,6 +156,7 @@ def test_signup_multipart_csrf_field_token(bare_world):
         client,
         "/api/instances/admins/sign-up/",
         {
+            "setup_proof": bare_world["proof"],
             "email": "fieldtoken@example.com",
             "password": STRONG_PASSWORD,
             "first_name": "Field",
