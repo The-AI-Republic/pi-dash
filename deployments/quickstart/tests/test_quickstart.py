@@ -1,0 +1,315 @@
+# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+
+"""Behaviour tests for `./setup.sh quickstart` and the dev `./setup.sh` rerun.
+
+Docker is replaced by a fake on PATH, so these run anywhere with bash and
+python3:  python3 -m unittest discover -s deployments/quickstart/tests
+"""
+
+import os
+import re
+import signal
+import socket
+import stat
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
+SETUP = REPO / "setup.sh"
+SECRET_KEYS = (
+    "SECRET_KEY",
+    "LIVE_SERVER_SECRET_KEY",
+    "POSTGRES_PASSWORD",
+    "RABBITMQ_PASSWORD",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+)
+
+# Fake docker. Every call is logged (one argv per line). `compose ... up`
+# behaviour is chosen by FAKE_UP: ok, hang (until killed), leak (prints the
+# env files it was given and a signed URL, like a noisy container log).
+FAKE_DOCKER = r"""#!/bin/bash
+printf '%s\n' "$*" >> "$FAKE_LOG"
+if [ "$1" = "info" ]; then
+  [ -n "$FAKE_NO_DAEMON" ] && { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
+  case "$*" in
+    *MemTotal*) echo "${FAKE_MEM:-8589934592}" ;;
+    *DockerRootDir*) echo "/nonexistent-docker-root" ;;
+  esac
+  exit 0
+fi
+if [ "$1" = "compose" ]; then
+  [ -n "$FAKE_NO_COMPOSE" ] && { echo "docker: 'compose' is not a docker command." >&2; exit 1; }
+  case "$*" in
+    *" version"*) echo "Docker Compose version v2.29.0"; exit 0 ;;
+    *" ps "*) [ -f "$FAKE_RUNNING" ] && echo "abc123"; exit 0 ;;
+    *" up "*)
+      case "${FAKE_UP:-ok}" in
+        hang) echo "starting"; touch "$FAKE_RUNNING"; while :; do sleep 0.1; done ;;
+        leak)
+          prev=""
+          for a in "$@"; do
+            [ "$prev" = "--env-file" ] && { cat "$a"; cat "$a" >&2; }
+            prev="$a"
+          done
+          echo "GET /uploads/a.png?X-Amz-Credential=AKIAEXAMPLE%2F2026&X-Amz-Signature=deadbeefcafe0123 200"
+          ;;
+      esac
+      touch "$FAKE_RUNNING"; exit 0 ;;
+  esac
+  exit 0
+fi
+exit 0
+"""
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def read_env(path):
+    out = {}
+    for line in Path(path).read_text().splitlines():
+        if "=" in line and not line.startswith("#"):
+            k, v = line.split("=", 1)
+            out[k] = v
+    return out
+
+
+class QuickstartTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="pidash-qs-"))
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        fake = self.bin / "docker"
+        fake.write_text(FAKE_DOCKER)
+        fake.chmod(0o755)
+        self.home = self.tmp / "install"
+        self.log = self.tmp / "docker.log"
+        self.port = free_port()
+        self.env = {
+            "PATH": f"{self.bin}:{os.environ['PATH']}",
+            "HOME": str(self.tmp / "home"),
+            "PIDASH_QUICKSTART_HOME": str(self.home),
+            "PIDASH_QUICKSTART_MIN_DISK_MB": "1",
+            "FAKE_LOG": str(self.log),
+            "FAKE_RUNNING": str(self.tmp / "running"),
+        }
+
+    def run_qs(self, *args, extra=None, timeout=30):
+        env = dict(self.env, **(extra or {}))
+        return subprocess.run(
+            ["bash", str(SETUP), "quickstart", "--port", str(self.port), *args],
+            env=env, capture_output=True, text=True, timeout=timeout, cwd=self.tmp,
+        )
+
+    def env_file(self):
+        return self.home / "pidash.env"
+
+    def docker_calls(self):
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    # --- preflight -------------------------------------------------------
+
+    def assert_preflight_fails(self, needle, extra):
+        r = self.run_qs(extra=extra)
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(needle, (r.stdout + r.stderr).lower())
+        self.assertFalse(self.home.exists(), "preflight failure must not write anything")
+        self.assertFalse(any(" up " in c for c in self.docker_calls()))
+
+    def test_preflight_requires_compose(self):
+        self.assert_preflight_fails("compose", {"FAKE_NO_COMPOSE": "1"})
+
+    def test_preflight_requires_daemon(self):
+        self.assert_preflight_fails("daemon", {"FAKE_NO_DAEMON": "1"})
+
+    def test_preflight_requires_memory(self):
+        self.assert_preflight_fails("memory", {"FAKE_MEM": str(1024 ** 3)})
+
+    def test_preflight_requires_disk(self):
+        self.assert_preflight_fails("disk", {"PIDASH_QUICKSTART_MIN_DISK_MB": str(10 ** 12)})
+
+    def test_preflight_rejects_unsupported_arch(self):
+        uname = self.bin / "uname"
+        uname.write_text('#!/bin/bash\necho riscv64\n')
+        uname.chmod(0o755)
+        self.assert_preflight_fails("architecture", {})
+
+    def test_preflight_rejects_busy_port(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", self.port))
+            s.listen()
+            self.assert_preflight_fails(str(self.port), {})
+
+    def test_refuses_install_dir_inside_checkout(self):
+        r = self.run_qs(extra={"PIDASH_QUICKSTART_HOME": str(REPO / ".pidash-qs-test")})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("outside", (r.stdout + r.stderr).lower())
+        self.assertFalse((REPO / ".pidash-qs-test").exists())
+
+    # --- secrets and files ----------------------------------------------
+
+    def test_first_run_creates_owner_only_secrets(self):
+        r = self.run_qs()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(stat.S_IMODE(self.home.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(self.env_file().stat().st_mode), 0o600)
+        env = read_env(self.env_file())
+        for key in SECRET_KEYS:
+            self.assertRegex(env.get(key, ""), r"^[0-9a-f]{40,}$", key)
+        self.assertEqual(len({env[k] for k in SECRET_KEYS}), len(SECRET_KEYS))
+        self.assertIn(env["POSTGRES_PASSWORD"], env["DATABASE_URL"])
+        self.assertIn(env["RABBITMQ_PASSWORD"], env["AMQP_URL"])
+        self.assertEqual(env["WEB_URL"], f"http://localhost:{self.port}")
+
+    def test_secrets_never_in_argv_or_output(self):
+        r = self.run_qs()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        env = read_env(self.env_file())
+        seen = r.stdout + r.stderr + self.log.read_text()
+        for key in SECRET_KEYS:
+            self.assertNotIn(env[key], seen, key)
+
+    def test_rerun_keeps_secrets_and_volumes(self):
+        self.assertEqual(self.run_qs().returncode, 0)
+        first = read_env(self.env_file())
+        r = self.run_qs()  # stack now "running": port check is skipped
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual({k: read_env(self.env_file())[k] for k in SECRET_KEYS},
+                         {k: first[k] for k in SECRET_KEYS})
+        calls = self.docker_calls()
+        compose = [c for c in calls if c.startswith("compose") and c != "compose version"]
+        self.assertTrue(all("-p pidash-quickstart" in c for c in compose), compose)
+        for c in calls:
+            self.assertNotRegex(c, r"\bdown\b|volume (rm|prune)|--volumes|-v\b|"
+                                   r"--renew-anon-volumes|system prune")
+
+    def test_partial_file_keeps_existing_and_fills_missing(self):
+        self.home.mkdir(mode=0o755)
+        self.env_file().write_text("SECRET_KEY=" + "ab" * 32 + "\nPOSTGRES_PASSWORD=" + "cd" * 32 + "\n")
+        self.env_file().chmod(0o644)
+        r = self.run_qs()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        env = read_env(self.env_file())
+        self.assertEqual(env["SECRET_KEY"], "ab" * 32)
+        self.assertEqual(env["POSTGRES_PASSWORD"], "cd" * 32)
+        self.assertRegex(env["RABBITMQ_PASSWORD"], r"^[0-9a-f]{64}$")
+        self.assertEqual(stat.S_IMODE(self.home.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(self.env_file().stat().st_mode), 0o600)
+
+    def test_malformed_stored_secret_fails_closed(self):
+        self.home.mkdir(mode=0o700)
+        self.env_file().write_text("POSTGRES_PASSWORD=$(touch /tmp/pwned-qs)\n")
+        r = self.run_qs()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("POSTGRES_PASSWORD", r.stdout + r.stderr)
+        self.assertIn("$(touch /tmp/pwned-qs)", self.env_file().read_text())
+        self.assertFalse(any(" up " in c for c in self.docker_calls()))
+
+    def test_redacts_secrets_and_signed_urls_from_compose_output(self):
+        r = self.run_qs(extra={"FAKE_UP": "leak"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        env = read_env(self.env_file())
+        out = r.stdout + r.stderr
+        self.assertIn("[redacted]", out)
+        for key in SECRET_KEYS:
+            self.assertNotIn(env[key], out, key)
+        self.assertNotIn("deadbeefcafe0123", out)
+        self.assertNotIn("AKIAEXAMPLE", out)
+
+    # --- interrupt and resume -------------------------------------------
+
+    def test_interrupt_then_rerun_resumes(self):
+        env = dict(self.env, FAKE_UP="hang")
+        p = subprocess.Popen(
+            ["bash", str(SETUP), "quickstart", "--port", str(self.port)],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            cwd=self.tmp, start_new_session=True,
+        )
+        deadline = time.time() + 20
+        while time.time() < deadline and not (self.tmp / "running").exists():
+            time.sleep(0.05)
+        self.assertTrue((self.tmp / "running").exists(), "compose up never started")
+        os.killpg(p.pid, signal.SIGINT)
+        out, _ = p.communicate(timeout=20)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("re-run", out.lower())
+        first = read_env(self.env_file())
+        leftovers = [f.name for f in self.home.iterdir() if f.name != "pidash.env"]
+        self.assertEqual(leftovers, [], "temp files or lock left behind")
+
+        r = self.run_qs()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        again = read_env(self.env_file())
+        self.assertEqual({k: again[k] for k in SECRET_KEYS}, {k: first[k] for k in SECRET_KEYS})
+
+    def test_stale_lock_from_killed_run_is_taken_over(self):
+        self.home.mkdir(mode=0o700)
+        lock = self.home / ".lock"
+        lock.mkdir()
+        (lock / "pid").write_text("999999\n")
+        r = self.run_qs()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(lock.exists())
+
+    def test_live_lock_blocks_second_run(self):
+        self.home.mkdir(mode=0o700)
+        lock = self.home / ".lock"
+        lock.mkdir()
+        (lock / "pid").write_text(f"{os.getpid()}\n")
+        r = self.run_qs()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("already running", (r.stdout + r.stderr).lower())
+        self.assertTrue(lock.exists())
+
+    def test_never_reports_ready(self):
+        r = self.run_qs()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotRegex(r.stdout.lower(), r"\bis ready\b|ready to use")
+
+
+class DevSetupRerunTest(unittest.TestCase):
+    """The contributor `./setup.sh` must not clobber env files on rerun."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="pidash-setup-"))
+        for svc in ("", "web", "api", "space", "admin", "live"):
+            d = self.tmp / "apps" / svc if svc else self.tmp
+            d.mkdir(parents=True, exist_ok=True)
+            (d / ".env.example").write_text(f"EXAMPLE_{svc or 'root'}=1\n")
+        (self.tmp / "setup.sh").write_text(SETUP.read_text())
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        for tool in ("corepack", "pnpm"):
+            f = self.bin / tool
+            f.write_text("#!/bin/bash\nexit 0\n")
+            f.chmod(0o755)
+
+    def run_setup(self):
+        return subprocess.run(
+            ["bash", "setup.sh"], cwd=self.tmp, capture_output=True, text=True,
+            env={"PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(self.tmp)},
+        )
+
+    def test_rerun_keeps_env_and_secret_key(self):
+        self.assertEqual(self.run_setup().returncode, 0)
+        api_env = self.tmp / "apps" / "api" / ".env"
+        api_env.write_text(api_env.read_text() + "MY_EDIT=1\n")
+        before = api_env.read_text()
+        r = self.run_setup()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(api_env.read_text(), before)
+        self.assertEqual(len(re.findall(r"^SECRET_KEY=", before, re.M)), 1)
+        self.assertNotIn(re.search(r'SECRET_KEY="?(\w+)', before).group(1), r.stdout + r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
