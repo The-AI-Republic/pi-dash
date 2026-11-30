@@ -72,6 +72,8 @@ class Command(BaseCommand):
                 last_checked_at=timezone.now(),
                 is_test=os.environ.get("IS_TEST", "0") == "1",
                 edition=InstanceEdition.PI_DASH_COMMUNITY.value,
+                # Telemetry stays off until the admin opts in at setup.
+                is_telemetry_enabled=False,
             )
 
             self.stdout.write(self.style.SUCCESS("Instance registered"))

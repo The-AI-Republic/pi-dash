@@ -41,6 +41,20 @@ from pi_dash.utils.ip_address import get_client_ip
 from pi_dash.utils.path_validator import get_safe_redirect_url
 
 
+TELEMETRY_OPT_IN_VALUES = frozenset({"true", "t", "1", "on", "yes"})
+
+
+def parse_telemetry_opt_in(value):
+    """Telemetry is opt-in: only an explicit yes turns it on.
+
+    A missing field, an empty value, "False" and anything unrecognised all
+    mean off, so a malformed form can never enable it (or fail the save).
+    """
+    if value is None:
+        return False
+    return str(value).strip().lower() in TELEMETRY_OPT_IN_VALUES
+
+
 class InstanceAdminEndpoint(BaseAPIView):
     permission_classes = [InstanceAdminPermission]
 
@@ -122,7 +136,7 @@ class InstanceAdminSignUpEndpoint(View):
         first_name = request.POST.get("first_name", False)
         last_name = request.POST.get("last_name", "")
         company_name = request.POST.get("company_name", "")
-        is_telemetry_enabled = request.POST.get("is_telemetry_enabled", True)
+        is_telemetry_enabled = parse_telemetry_opt_in(request.POST.get("is_telemetry_enabled"))
 
         # return error if the email and password is not present
         if not email or not password or not first_name:

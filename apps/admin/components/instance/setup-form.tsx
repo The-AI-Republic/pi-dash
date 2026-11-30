@@ -54,7 +54,7 @@ const defaultFromData: TFormData = {
   email: "",
   company_name: "",
   password: "",
-  is_telemetry_enabled: true,
+  is_telemetry_enabled: false,
 };
 
 export function InstanceSetupForm() {
@@ -64,9 +64,9 @@ export function InstanceSetupForm() {
   const lastNameParam = searchParams?.get("last_name") || undefined;
   const companyParam = searchParams?.get("company") || undefined;
   const emailParam = searchParams?.get("email") || undefined;
-  // Honor the URL param; defaults to true when the param is absent so the
-  // setup form shows telemetry enabled by default.
-  const isTelemetryEnabledParam = searchParams?.get("is_telemetry_enabled") !== "False";
+  // Telemetry is opt-in: the box starts unchecked and is only pre-checked
+  // when an error redirect echoes back an explicit "True".
+  const isTelemetryEnabledParam = searchParams?.get("is_telemetry_enabled") === "True";
   const errorCode = searchParams?.get("error_code") || undefined;
   const errorMessage = searchParams?.get("error_message") || undefined;
   // state
@@ -96,9 +96,8 @@ export function InstanceSetupForm() {
     if (lastNameParam) setFormData((prev) => ({ ...prev, last_name: lastNameParam }));
     if (companyParam) setFormData((prev) => ({ ...prev, company_name: companyParam }));
     if (emailParam) setFormData((prev) => ({ ...prev, email: emailParam }));
-    // Always propagate the telemetry param — `false` must override the default
-    // `true`, and when the param is absent the computed value is already `true`
-    // so this assignment is idempotent.
+    // Always propagate the telemetry param; when it is absent the computed
+    // value is already `false`, so this assignment is idempotent.
     setFormData((prev) => ({ ...prev, is_telemetry_enabled: isTelemetryEnabledParam }));
   }, [firstNameParam, lastNameParam, companyParam, emailParam, isTelemetryEnabledParam]);
 
