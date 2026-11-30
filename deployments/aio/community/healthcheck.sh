@@ -15,4 +15,18 @@ cd /app
 export $(grep -v '^#' pi_dash.env | xargs)
 
 cd /app/backend
-exec python manage.py check_readiness --http "http://localhost:3004/"
+set +e
+output=$(python manage.py check_readiness --http "http://localhost:3004/" 2>&1)
+status=$?
+set -e
+if [ $status -ne 0 ] && grep -q "Unknown command" <<< "$output"; then
+    # A backend image older than check_readiness (the Dockerfile's default
+    # PI_DASH_VERSION can be one): same migration and HTTP checks, stock tools.
+    python manage.py migrate --check > /dev/null 2>&1 || { echo "not ready: unapplied migrations"; exit 1; }
+    python -c "import urllib.request; urllib.request.urlopen('http://localhost:3004/', timeout=5)" > /dev/null 2>&1 \
+        || { echo "not ready: API is not answering HTTP"; exit 1; }
+    echo "ready"
+    exit 0
+fi
+echo "$output"
+exit $status
