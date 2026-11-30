@@ -1637,6 +1637,9 @@ async fn hooks_transaction(
             &mut pending_fire,
         )
         .await?;
+        if pidash_services::runner_runs::sample::is_sample_run(&facts.run_config) {
+            run_sample_hook_in_savepoint(tx, seams, run_id).await?;
+        }
         finalization::update_hooks_marker(&TxConn::new(&mut *tx), *run_id, Utc::now()).await?;
     }
     Ok(Some(HooksOutcome {
@@ -1692,6 +1695,38 @@ async fn run_hooks_phase(
     // itself is gone, in which case the hook inside no-ops.
     if has_binding {
         run_scheduler_hook_in_savepoint(tx, run_id, hooks).await?;
+    }
+    Ok(())
+}
+
+/// The first-run sample hook (`apply_sample_result`, PDASHOSS01-395)
+/// behind its own savepoint: a failure rolls back to the savepoint and
+/// logs, like the source's `try/except` around the call.
+async fn run_sample_hook_in_savepoint(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    seams: &dyn RunnerRunsSeams,
+    run_id: &Uuid,
+) -> Result<(), SweepError> {
+    let mut savepoint = tx.begin().await?;
+    let applied = match seams.agent_system_user().await {
+        Ok(agent_user_id) => pidash_services::runner_runs::sample::apply_sample_result(
+            &mut savepoint,
+            *run_id,
+            pidash_services::runner_runs::sample::SampleActors {
+                agent_user_id,
+                created_by: None,
+            },
+        )
+        .await
+        .map_err(|error| error.to_string()),
+        Err(error) => Err(error.to_string()),
+    };
+    match applied {
+        Ok(()) => savepoint.commit().await?,
+        Err(error) => {
+            tracing::error!(%error, "sample: failed to apply the result of run {run_id}");
+            savepoint.rollback().await?;
+        }
     }
     Ok(())
 }

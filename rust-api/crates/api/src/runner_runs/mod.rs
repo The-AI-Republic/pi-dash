@@ -186,6 +186,7 @@ pub mod dispatch;
 pub mod metrics;
 pub mod run_endpoints;
 pub mod runs;
+pub mod sample;
 pub mod sse;
 
 use axum::extract::State;
@@ -1715,6 +1716,15 @@ pub fn routes() -> Router<AppState> {
             owned(
                 axum::routing::post(runs::release_pin),
                 &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+            ),
+        )
+        // First-run sample (PDASHOSS01-395): POST owned, HEAD falls
+        // through to the GET proxy arm like pause/resume.
+        .route(
+            "/api/runners/{runner_id}/sample/",
+            owned(
+                axum::routing::post(sample::start_sample),
+                &["GET", "PUT", "PATCH", "DELETE", "OPTIONS"],
             ),
         )
         .route(

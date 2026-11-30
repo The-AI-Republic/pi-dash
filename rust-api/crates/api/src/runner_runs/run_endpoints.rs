@@ -958,6 +958,26 @@ pub async fn execute_terminal_effects(
                 .await
                 .map_err(|error| TerminalEffectsError::Ports(format!("{error:?}")))?;
         }
+        if pidash_services::runner_runs::sample::is_sample_run(&locked.run_config) {
+            // The first-run sample (PDASHOSS01-395): post the verified
+            // result and move the issue to Done, isolated behind its own
+            // savepoint like the scheduler hook.
+            let mut savepoint = hooks.inner().begin().await.map_err(db)?;
+            let applied = apply_sample_hook(&mut savepoint, ports, run_id, created_by).await;
+            match applied {
+                Ok(()) => {
+                    savepoint.commit().await.map_err(db)?;
+                }
+                Err(error) => {
+                    savepoint.rollback().await.map_err(db)?;
+                    tracing::error!(
+                        ?error,
+                        run_id = %run_id,
+                        "sample: failed to apply the result"
+                    );
+                }
+            }
+        }
         if let Some(binding_id) = binding_id {
             // The savepoint pair always runs around the hook call;
             // the `UPDATE` only when the hook rewrites `last_error`.
@@ -1176,6 +1196,31 @@ async fn post_failure_comment(
         }
     }
     Ok(())
+}
+
+/// `apply_sample_result(run)` (`runner/services/sample.py`) inside the
+/// sample savepoint. `Err` rolls back to the savepoint (logged by the
+/// caller).
+async fn apply_sample_hook(
+    hooks: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ports: &impl RunnerPorts,
+    run_id: Uuid,
+    created_by: Option<Uuid>,
+) -> Result<(), TerminalEffectsError> {
+    let agent_user_id = ports
+        .agent_system_user_id()
+        .await
+        .map_err(|error| TerminalEffectsError::Ports(format!("{error:?}")))?;
+    pidash_services::runner_runs::sample::apply_sample_result(
+        hooks,
+        run_id,
+        pidash_services::runner_runs::sample::SampleActors {
+            agent_user_id,
+            created_by,
+        },
+    )
+    .await
+    .map_err(|error| TerminalEffectsError::Database(error.to_string()))
 }
 
 /// `update_scheduler_binding_on_terminate` (`scheduler_hook.py:17-42`)

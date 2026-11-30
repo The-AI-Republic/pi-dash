@@ -60,6 +60,10 @@ pub enum RunFailureReason {
     MaxTurns,
     AssignRejectedBusy,
     Internal,
+    /// First-run sample (PDASHOSS01-395): the runner refused to start it.
+    SampleRejected,
+    /// The sample ran, but the runner's own check of the output failed.
+    SampleVerificationFailed,
     AgentProviderAuth,
     AgentProviderQuota,
     AgentProviderCapacity,
@@ -77,7 +81,7 @@ pub enum RunFailureReason {
 
 impl RunFailureReason {
     /// Every member in `TextChoices` declaration order.
-    pub const ALL: [RunFailureReason; 22] = [
+    pub const ALL: [RunFailureReason; 24] = [
         RunFailureReason::WorkspaceSetup,
         RunFailureReason::GitAuth,
         RunFailureReason::Network,
@@ -87,6 +91,8 @@ impl RunFailureReason {
         RunFailureReason::MaxTurns,
         RunFailureReason::AssignRejectedBusy,
         RunFailureReason::Internal,
+        RunFailureReason::SampleRejected,
+        RunFailureReason::SampleVerificationFailed,
         RunFailureReason::AgentProviderAuth,
         RunFailureReason::AgentProviderQuota,
         RunFailureReason::AgentProviderCapacity,
@@ -114,6 +120,8 @@ impl RunFailureReason {
             RunFailureReason::MaxTurns => "max_turns",
             RunFailureReason::AssignRejectedBusy => "assign_rejected_busy",
             RunFailureReason::Internal => "internal",
+            RunFailureReason::SampleRejected => "sample_rejected",
+            RunFailureReason::SampleVerificationFailed => "sample_verification_failed",
             RunFailureReason::AgentProviderAuth => "agent_error.provider_auth_or_access",
             RunFailureReason::AgentProviderQuota => "agent_error.provider_quota_limit",
             RunFailureReason::AgentProviderCapacity => {
@@ -144,6 +152,8 @@ impl RunFailureReason {
             RunFailureReason::MaxTurns => "Agent hit its turn budget",
             RunFailureReason::AssignRejectedBusy => "Runner busy, assignment rejected",
             RunFailureReason::Internal => "Internal error",
+            RunFailureReason::SampleRejected => "Sample rejected by the runner",
+            RunFailureReason::SampleVerificationFailed => "Sample output check failed",
             RunFailureReason::AgentProviderAuth => "Provider authentication or access failed",
             RunFailureReason::AgentProviderQuota => "Provider quota or credit limit",
             RunFailureReason::AgentProviderCapacity => "Provider capacity or rate limit",
@@ -226,7 +236,9 @@ pub fn policy_for(reason: &str) -> FailurePolicy {
             | RunFailureReason::AgentModelNotFound
             | RunFailureReason::AgentMissingExecutable
             | RunFailureReason::AgentMissingConfig
-            | RunFailureReason::AgentUnsupportedVersion,
+            | RunFailureReason::AgentUnsupportedVersion
+            | RunFailureReason::SampleRejected
+            | RunFailureReason::SampleVerificationFailed,
         ) => FailurePolicy::NeedsHuman,
         Some(RunFailureReason::AgentContextOverflow) => FailurePolicy::FreshSession,
         _ => FailurePolicy::RetryNormal,
@@ -276,6 +288,8 @@ fn runner_reason_map(key: &str) -> Option<RunFailureReason> {
         "timeout" => RunFailureReason::Timeout,
         "daemon_restart" => RunFailureReason::DaemonRestart,
         "assign_rejected_busy" => RunFailureReason::AssignRejectedBusy,
+        "sample_rejected" => RunFailureReason::SampleRejected,
+        "sample_verification_failed" => RunFailureReason::SampleVerificationFailed,
         "resume_unavailable" => RunFailureReason::Internal,
         "cancelled" => RunFailureReason::Internal,
         _ => return None,
