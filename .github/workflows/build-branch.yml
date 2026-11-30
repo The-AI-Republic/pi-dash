@@ -96,6 +96,21 @@ jobs:
           fi
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
+      - name: Check release version matches package.json
+        env:
+          SHA: ${{ steps.stage.outputs.sha }}
+        run: |
+          set -euo pipefail
+          # A platform release must carry the version RELEASING.md bumps in
+          # the root package.json of the staged commit (not of the ref the
+          # run was started from). Plain builds are not releases; skip them.
+          if [ "${BUILD_TYPE}" != "Release" ]; then
+            echo "Not a release build; skipping the version check."
+            exit 0
+          fi
+          git show "$SHA:package.json" > "$RUNNER_TEMP/staged-package.json"
+          node .github/scripts/check-release-version.mjs "${RELEASE_VERSION}" "$RUNNER_TEMP/staged-package.json"
+
       - id: set_env_variables
         name: Set Environment Variables
         run: |

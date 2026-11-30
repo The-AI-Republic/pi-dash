@@ -91,6 +91,9 @@ provides.
      -f isPrerelease=false
    ```
 4. CI does the rest:
+   - Fails the release unless `releaseVersion` (`v1.4.0`) matches the root
+     `package.json` version of the staged commit
+     (`.github/scripts/check-release-version.mjs`)
    - Builds the Docker images in parallel (multi-arch via QEMU) into
      archives, and scans them with the self-host assets
    - After a release owner approves `release-publisher`, pushes the scanned

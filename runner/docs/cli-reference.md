@@ -65,13 +65,18 @@ total_count, next_cursor, prev_cursor, next_page_results, results:
     "state_group": "open" (or the alias you passed)), `--parent
 <PROJ-123|UUID|none>` (`none` = top-level only), `--label
 <name-or-UUID>`, `--priority <urgent|high|medium|low|none>`. Add
-    `--fields id,sequence_id,name,state,parent` for a small payload.
+    `--fields id,sequence_id,name,state,parent` for a small payload. Each
+    item's `state` is the state UUID; `state_detail` is `{name, group}` for
+    it (null when the item has no state), so `--fields state_detail` is
+    enough to count done children without a `pidash state list` join. Pass
+    `--state-group all` with it: the default `open` filter leaves the done
+    children out.
     Example: `pidash issue list --project ENG --parent ENG-12 --state Backlog --fields id,sequence_id,name,state`
     lists the Backlog sub-issues of `ENG-12` in one call — prefer this over
     paging the whole project and calling `pidash issue get <identifier>` on each item.
     `--parent` is also how a later run finds the children an earlier run
     already created, so a split never files duplicates.
-- `pidash issue create --project <PROJ-or-UUID> --title <title> [--description <md>] [--description-file <path>] [--priority <priority>] [--state <state-name-or-UUID>] [--parent <PROJ-123-or-UUID>] [--label <name-or-UUID>]` —
+- `pidash issue create --project <PROJ-or-UUID> --title <title> [--description <md>] [--description-file <path>] [--priority <priority>] [--state <state-name-or-UUID>] [--parent <PROJ-123-or-UUID>] [--label <name-or-UUID>] [--output <json|id>]` —
   file a new work item under the named project. Use this for capturing
   **discovered scope that does not belong on the current issue** (a
   follow-up bug, a separated task, a missing prerequisite), or — with
@@ -86,7 +91,16 @@ total_count, next_cursor, prev_cursor, next_page_results, results:
   and task lists, code blocks, tables). For a long or multi-line body,
   write it to a file or pipe it with `--description-file -` instead of
   quoting it inline, since shell quoting of long markdown is error-prone.
-  Empty input is an error.
+  Empty input is an error. It prints the created work item as JSON: the
+  server payload (`id`, `project`, `sequence_id`, `name`, `state`, …, plus
+  an absolute `url` when the deployment has a web base URL) and an
+  `identifier` (`PROJ-123`) — the key to use in comments and as the
+  identifier argument of later issue commands. `--output id` prints only
+  the identifier and a newline, for scripts. The identifier comes from the
+  created item's `url`, or, without one, from reading its project after the
+  create; if neither works, the JSON omits `identifier` and `--output id`
+  exits 5 naming the created item (do not retry it). An unknown project
+  exits 4 and creates nothing.
 - `pidash issue patch <identifier> --state <state-name>` — move another
   issue to a different state. The name is case-insensitive; the CLI
   resolves it to a UUID for you. You can also pass a state UUID directly.
@@ -150,6 +164,16 @@ cap}`: a refusal (`wait_cap_reached` once the one-pool allowance is
   grouped by type from its side (`blocked_by`, `blocking`,
   `relates_to`, …), each `{id, identifier, name, state, state_group}`.
   `pidash issue get <identifier>` carries the same block as `relations`.
+- `pidash issue tree <identifier> [--recursive] [--open]` — an epic's
+  progress in one call: the parent, its children and a rollup. Prints
+  `{issue, recursive, rollup, children, truncated}`; `rollup` is
+  `{total, done, open, by_state_group}`, where `done` counts completed
+  **and** cancelled children (both are closed). Each child carries
+  `{id, identifier, name, state, state_group, priority, parent, depth,
+  assignees, active_run}` (`active_run` is `{id, status}` or `null`).
+  `--recursive` walks every descendant depth-first and rolls them all up;
+  `--open` lists only the open children (the rollup still counts all).
+  Backed by `GET .../work-items/<id>/tree/[?recursive=true]`.
 - `pidash issue search <query> [--project <PROJ-or-UUID>] [--status <status>] [--state-group <group>] [--since <iso8601>] [--limit <N>] [--sort <order>]` —
   full-text search across work item titles, descriptions, **and** comments.
   Use this to recover historical context: check whether a similar issue has
