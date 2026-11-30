@@ -4,7 +4,9 @@
 //!
 //! 1. `POST /api/v1/auth/device/start/` — get `user_code` + `device_code`.
 //! 2. Show `user_code` + verification URI; try to open the URL in a
-//!    browser as a convenience.
+//!    browser as a convenience. The URI must be on the cloud's own origin
+//!    (the sign-in stops otherwise), and the browser gets the bare page:
+//!    the user types the code, which never travels in a launched URL.
 //! 3. Poll `POST /api/v1/auth/device/token/` at the cloud-specified
 //!    interval until the user approves in the browser, hits a terminal
 //!    error, or the grant expires.
@@ -206,13 +208,7 @@ async fn login_and_bind_workspace(args: &Args, paths: &Paths) -> Result<LoginOut
         },
         None => {
             let start = start_device_code(&client, &cloud_url).await?;
-
-            print_user_code_block(&start);
-
-            if !args.no_browser {
-                let with_code = format!("{}?code={}", start.verification_uri, start.user_code);
-                let _ = crate::util::browser::open_url(&with_code);
-            }
+            hand_off_to_browser(&cloud_url, &start, args.no_browser)?;
             start
         }
     };
@@ -523,11 +519,7 @@ async fn engine_login(args: &Args, paths: &Paths) -> Result<()> {
             .map_err(|e| anyhow::anyhow!("starting the engine sign-in failed: {e}"))?;
         let start: StartResponse =
             serde_json::from_value(raw).context("parsing the device-code start response")?;
-        print_user_code_block(&start);
-        if !args.no_browser {
-            let with_code = format!("{}?code={}", start.verification_uri, start.user_code);
-            let _ = crate::util::browser::open_url(&with_code);
-        }
+        hand_off_to_browser(&cloud_url, &start, args.no_browser)?;
         (start.device_code, start.interval, start.expires_in)
     };
     let granted = poll_engine_grant(
@@ -667,16 +659,74 @@ async fn start_device_code(client: &reqwest::Client, cloud_url: &str) -> Result<
         .context("parsing device-code start response")
 }
 
-fn print_user_code_block(start: &StartResponse) {
+/// Show the one-time code and the approval page, then (unless
+/// `no_browser`) open that page. Both browser launch sites of a sign-in go
+/// through here.
+///
+/// The page must be on the origin being signed in to
+/// ([`bound_verification_page`]); otherwise the sign-in stops before
+/// anything is shown, opened or polled. The browser gets the bare page,
+/// never the code: the user types the code they see here, so a code never
+/// lands in browser history, a URL handler's argv or a referrer.
+fn hand_off_to_browser(cloud_url: &str, start: &StartResponse, no_browser: bool) -> Result<()> {
+    let page = bound_verification_page(cloud_url, &start.verification_uri)?;
+    print_user_code_block(start, &page);
+    if !no_browser {
+        let _ = crate::util::browser::open_url(&page);
+    }
+    Ok(())
+}
+
+/// The server's approval page, checked against the cloud this sign-in
+/// talks to, with any query or fragment dropped.
+///
+/// The page must have the cloud URL's scheme, host and port, and no user
+/// info. One exception: on a loopback cloud (local development, where the
+/// API and the web app listen on different ports) the port may differ. A
+/// page anywhere else is refused, so a misconfigured or hostile server
+/// cannot send the user to approve a sign-in on another site.
+fn bound_verification_page(cloud_url: &str, page: &str) -> Result<String> {
+    let refuse = || {
+        anyhow::anyhow!(
+            "the server's sign-in page ({page}) is not on {cloud_url}; refusing to continue. \
+             Check the server's public web address setting, or pass the right `--url`."
+        )
+    };
+    let cloud = reqwest::Url::parse(cloud_url).map_err(|_| refuse())?;
+    let mut page_url = reqwest::Url::parse(page).map_err(|_| refuse())?;
+    let same_host = matches!(
+        (cloud.host(), page_url.host()),
+        (Some(a), Some(b)) if a == b
+    );
+    let loopback = cloud.host_str().is_some_and(is_loopback_host);
+    let same_port = page_url.port_or_known_default() == cloud.port_or_known_default();
+    let bound = page_url.scheme() == cloud.scheme()
+        && same_host
+        && (same_port || loopback)
+        && page_url.username().is_empty()
+        && page_url.password().is_none();
+    if !bound {
+        return Err(refuse());
+    }
+    page_url.set_query(None);
+    page_url.set_fragment(None);
+    Ok(page_url.into())
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1" | "[::1]" | "::1")
+}
+
+fn print_user_code_block(start: &StartResponse, page: &str) {
     let minutes = start.expires_in / 60;
     println!();
     println!("First, copy your one-time code:");
     println!();
     println!("    {}", start.user_code);
     println!();
-    println!("Then open this URL in your browser and approve the login:");
+    println!("Then open this URL in your browser, enter the code and approve the login:");
     println!();
-    println!("    {}", start.verification_uri);
+    println!("    {page}");
     println!();
     println!("(Code expires in {minutes} minutes.)");
     println!();
@@ -1153,5 +1203,253 @@ mod tests {
         .await
         .unwrap_err();
         assert!(err.to_string().contains("denied"), "{err}");
+    }
+
+    // ---- Browser hand-off: the page is the cloud's own, and the URL carries
+    // no code (the user types the code they see in the terminal).
+
+    const USER_CODE: &str = "WXYZ-1234";
+
+    /// A fake Pi Dash whose device-code start answers with `page(server
+    /// url)` as the verification page, and whose token endpoint denies the
+    /// grant, so a sign-in stops right after the browser hand-off.
+    async fn device_server(
+        page: fn(&str) -> String,
+    ) -> crate::pidash_agent::test_server::MockServer {
+        use crate::pidash_agent::test_server::{self, Handler};
+        use std::sync::{Arc, OnceLock};
+        let base: Arc<OnceLock<String>> = Arc::default();
+        let b = base.clone();
+        let handler: Handler = Arc::new(move |req| {
+            if req.path == crate::pidash_agent::api::DEVICE_START_PATH {
+                let uri = page(b.get().map(String::as_str).unwrap_or_default());
+                let body = serde_json::json!({
+                    "device_code": "DEV-1",
+                    "user_code": USER_CODE,
+                    "verification_uri": uri,
+                    "expires_in": 60,
+                    "interval": 1,
+                });
+                return (200, body.to_string());
+            }
+            (400, r#"{"error":"access_denied"}"#.into())
+        });
+        let server = test_server::start(handler).await;
+        base.set(server.url.clone()).unwrap();
+        server
+    }
+
+    fn own_page(base: &str) -> String {
+        format!("{base}/auth/device/")
+    }
+
+    fn foreign_page(_base: &str) -> String {
+        "https://elsewhere.example/auth/device/".into()
+    }
+
+    fn browser_args(url: Option<&str>, engine: bool) -> Args {
+        Args {
+            no_browser: false,
+            engine,
+            ..args_with_url(url)
+        }
+    }
+
+    fn assert_code_free(launched: &[String]) {
+        for url in launched {
+            assert!(!url.contains(USER_CODE), "code in launched URL: {url}");
+            assert!(!url.contains("code="), "code in launched URL: {url}");
+        }
+    }
+
+    fn engine_ready_host(paths: &Paths, cloud_url: &str) {
+        runner_ops::write_cli_token(paths, cloud_url, "mt_acme", false).unwrap();
+    }
+
+    #[tokio::test]
+    async fn sign_in_opens_the_cloud_page_without_the_code() {
+        let server = device_server(own_page).await;
+        let tmp = tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        crate::util::browser::test_launches::start();
+        let err = login_and_bind_workspace(&browser_args(Some(&server.url), false), &paths)
+            .await
+            .err()
+            .expect("the fake server denies the grant");
+        let launched = crate::util::browser::test_launches::take();
+        assert!(err.to_string().contains("denied"), "{err:#}");
+        assert_eq!(launched, vec![own_page(&server.url)]);
+        assert_code_free(&launched);
+    }
+
+    #[tokio::test]
+    async fn engine_sign_in_opens_the_cloud_page_without_the_code() {
+        let server = device_server(own_page).await;
+        let tmp = tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        engine_ready_host(&paths, &server.url);
+        crate::util::browser::test_launches::start();
+        let err = engine_login(&browser_args(None, true), &paths)
+            .await
+            .expect_err("the fake server denies the grant");
+        let launched = crate::util::browser::test_launches::take();
+        assert!(err.to_string().contains("denied"), "{err:#}");
+        assert_eq!(launched, vec![own_page(&server.url)]);
+        assert_code_free(&launched);
+    }
+
+    #[tokio::test]
+    async fn sign_in_refuses_a_page_on_another_origin() {
+        let server = device_server(foreign_page).await;
+        let tmp = tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        crate::util::browser::test_launches::start();
+        let err = login_and_bind_workspace(&browser_args(Some(&server.url), false), &paths)
+            .await
+            .err()
+            .expect("a page on another origin must fail the sign-in");
+        let launched = crate::util::browser::test_launches::take();
+        assert!(launched.is_empty(), "opened {launched:?}");
+        assert!(err.to_string().contains("not on"), "{err:#}");
+        assert!(
+            server
+                .requests_to(crate::pidash_agent::api::DEVICE_TOKEN_PATH)
+                .is_empty(),
+            "a refused sign-in must not poll for a token"
+        );
+        assert!(
+            !paths.config_path().exists(),
+            "a refused sign-in leaves no config behind"
+        );
+    }
+
+    #[tokio::test]
+    async fn engine_sign_in_refuses_a_page_on_another_origin() {
+        let server = device_server(foreign_page).await;
+        let tmp = tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        engine_ready_host(&paths, &server.url);
+        crate::util::browser::test_launches::start();
+        let err = engine_login(&browser_args(None, true), &paths)
+            .await
+            .expect_err("a page on another origin must fail the sign-in");
+        let launched = crate::util::browser::test_launches::take();
+        assert!(launched.is_empty(), "opened {launched:?}");
+        assert!(err.to_string().contains("not on"), "{err:#}");
+        assert!(
+            server
+                .requests_to(crate::pidash_agent::api::DEVICE_TOKEN_PATH)
+                .is_empty(),
+            "a refused sign-in must not poll for a token"
+        );
+    }
+
+    #[tokio::test]
+    async fn no_browser_opens_nothing() {
+        let server = device_server(own_page).await;
+        let tmp = tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        crate::util::browser::test_launches::start();
+        let _ = login_and_bind_workspace(&args_with_url(Some(&server.url)), &paths).await;
+        assert!(crate::util::browser::test_launches::take().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_url_for_another_cloud_fails_before_any_request() {
+        // A host bound to one cloud is never moved by a `--url` (the install
+        // wrappers pass one) unless `--force` says so.
+        let server = device_server(own_page).await;
+        let tmp = tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        runner_ops::write_cli_token(&paths, "https://self.example.com", "mt_acme", false).unwrap();
+        crate::util::browser::test_launches::start();
+        let err = login_and_bind_workspace(&browser_args(Some(&server.url), false), &paths)
+            .await
+            .err()
+            .expect("another cloud is refused without --force");
+        assert!(crate::util::browser::test_launches::take().is_empty());
+        assert!(server.requests.lock().unwrap().is_empty(), "{err:#}");
+        let cfg = file::load_config(&paths).unwrap();
+        assert_eq!(cfg.daemon.cloud_url, "https://self.example.com");
+    }
+
+    #[test]
+    fn the_page_must_be_on_the_cloud_origin() {
+        let ok = |cloud: &str, page: &str| bound_verification_page(cloud, page);
+        assert_eq!(
+            ok(
+                "https://pd.example.com",
+                "https://pd.example.com/auth/device/"
+            )
+            .unwrap(),
+            "https://pd.example.com/auth/device/"
+        );
+        // Host names compare case-insensitively; an explicit default port
+        // is the same origin.
+        assert!(
+            ok(
+                "https://pd.example.com",
+                "https://PD.example.com:443/auth/device/"
+            )
+            .is_ok()
+        );
+        // Local development serves the API and the web app on different
+        // loopback ports.
+        assert!(
+            ok(
+                "http://localhost:8000",
+                "http://localhost:3000/auth/device/"
+            )
+            .is_ok()
+        );
+        assert!(
+            ok(
+                "http://127.0.0.1:8000",
+                "http://127.0.0.1:3000/auth/device/"
+            )
+            .is_ok()
+        );
+
+        for page in [
+            "https://elsewhere.example/auth/device/",
+            "https://pd.example.com.elsewhere.example/auth/device/",
+            "https://sub.pd.example.com/auth/device/",
+            "http://pd.example.com/auth/device/",
+            "https://pd.example.com:8443/auth/device/",
+            "https://someone@pd.example.com/auth/device/",
+            "/auth/device/",
+            "javascript:alert(1)",
+            "",
+        ] {
+            let err = ok("https://pd.example.com", page).unwrap_err();
+            assert!(err.to_string().contains("not on"), "{page}: {err:#}");
+        }
+        // Loopback leniency covers ports only, never another host.
+        assert!(
+            ok(
+                "http://localhost:8000",
+                "http://127.0.0.2:3000/auth/device/"
+            )
+            .is_err()
+        );
+        assert!(
+            ok(
+                "http://localhost:8000",
+                "https://localhost:3000/auth/device/"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn the_launched_page_drops_anything_the_server_appended() {
+        // Even a server that puts the code in the page address itself never
+        // gets it into the browser launch.
+        let page = bound_verification_page(
+            "https://pd.example.com",
+            "https://pd.example.com/auth/device/?code=WXYZ-1234#WXYZ-1234",
+        )
+        .unwrap();
+        assert_eq!(page, "https://pd.example.com/auth/device/");
     }
 }

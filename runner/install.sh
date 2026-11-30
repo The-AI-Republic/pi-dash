@@ -12,9 +12,28 @@
 # Usage:
 #   curl --proto '=https' --tlsv1.2 -LsSf \
 #     https://github.com/The-AI-Republic/pi-dash/releases/latest/download/install.sh | sh
+#
+# Self-hosted Pi Dash: name your server, and sign-in goes there:
+#   curl --proto '=https' --tlsv1.2 -LsSf \
+#     https://github.com/The-AI-Republic/pi-dash/releases/download/<TAG>/install.sh \
+#     | PIDASH_URL=https://pidash.example.com sh
+#
+# The wrapper never picks a server itself. With PIDASH_URL it passes exactly
+# that address to `pidash auth login --url`; without it, `pidash auth login`
+# keeps a server this computer is already bound to, and otherwise says which
+# one it is about to use. A computer bound to a different server is refused
+# by `pidash auth login` (the wrapper never adds `--force`).
+#
+# Test seam: PIDASH_INSTALLER_URL overrides the cargo-dist installer
+# location (an https URL or a local file path). See
+# runner/tests/install_sh_test.sh.
 set -eu
 
 INSTALLER_URL="https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-installer.sh"
+if [ -n "${PIDASH_INSTALLER_URL:-}" ]; then
+  INSTALLER_URL="$PIDASH_INSTALLER_URL"
+fi
+SERVER_URL="${PIDASH_URL:-}"
 
 # Running under WSL installs the *Linux* build, which is usually not what a
 # Windows user wants: it cannot see the Windows filesystem the way they expect
@@ -57,7 +76,11 @@ if grep -qi microsoft /proc/version 2>/dev/null || [ -n "${WSL_DISTRO_NAME:-}" ]
 fi
 
 echo "==> Downloading pidash..."
-curl --proto '=https' --tlsv1.2 -LsSf "$INSTALLER_URL" | sh
+if [ -f "$INSTALLER_URL" ]; then
+  sh "$INSTALLER_URL"
+else
+  curl --proto '=https' --tlsv1.2 -LsSf "$INSTALLER_URL" | sh
+fi
 
 # cargo-dist drops the binary into $HOME/.local/bin (install-path in
 # dist-workspace.toml). If a future release moves it, surface a clear
@@ -107,6 +130,9 @@ echo ""
 # "No such device or address". Probe openability by actually trying to
 # read from /dev/tty in a subshell.
 if (: </dev/tty) 2>/dev/null; then
+  if [ -n "$SERVER_URL" ]; then
+    exec "$PIDASH_BIN" auth login --url "$SERVER_URL" < /dev/tty
+  fi
   exec "$PIDASH_BIN" auth login < /dev/tty
 fi
 
@@ -114,6 +140,11 @@ fi
 # auth — there's no one to approve the device code. Point at the
 # headless path instead.
 echo "No terminal detected — skipping auto-auth."
-echo "Run \`pidash auth login --no-browser\`, approve the printed URL from"
-echo "another browser, then run \`pidash runner add --project <PROJECT>\`."
-echo "(Self-hosted Pi Dash? Add \`--url <YOUR-URL>\` to the login command.)"
+if [ -n "$SERVER_URL" ]; then
+  echo "Run \`pidash auth login --no-browser --url $SERVER_URL\`, approve the printed URL from"
+  echo "another browser, then run \`pidash runner add --project <PROJECT>\`."
+else
+  echo "Run \`pidash auth login --no-browser\`, approve the printed URL from"
+  echo "another browser, then run \`pidash runner add --project <PROJECT>\`."
+  echo "(Self-hosted Pi Dash? Add \`--url <YOUR-URL>\` to the login command.)"
+fi

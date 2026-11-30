@@ -199,7 +199,8 @@ function Test-DriveRootPathUpdate {
 function Test-IexCase([string] $shell, [string] $name, [string] $installer, [int] $pidashExit,
                       [int] $expectExit, [string[]] $expectText, [switch] $NeedsInteractive,
                       [string] $InstallDir, [switch] $MsiCopy, [switch] $ExpectOnPath,
-                      [string[]] $RejectText, [switch] $DifferentUserProfile) {
+                      [string[]] $RejectText, [switch] $DifferentUserProfile, [string] $ServerUrl) {
+    if ($ServerUrl) { $env:PIDASH_URL = $ServerUrl } else { Remove-Item Env:\PIDASH_URL -ErrorAction SilentlyContinue }
     Set-CaseEnv $installer $pidashExit $InstallDir -MsiCopy:$MsiCopy -DifferentUserProfile:$DifferentUserProfile
     $expectedDir = if ($InstallDir) { $InstallDir } else { Join-Path $script:caseHome '.local\bin' }
     $r = Invoke-ViaIex $shell
@@ -258,6 +259,12 @@ function Test-IexCase([string] $shell, [string] $name, [string] $installer, [int
         Test-IexCase $shell 'install + login succeed' $installerOk 0 0 @('fake-installer: installed', 'fake-pidash: engine install', 'fake-pidash: auth login') -NeedsInteractive `
             -ExpectOnPath -RejectText @('another copy of pidash')
         Test-IexCase $shell 'login fails' $installerOk 7 7 @('fake-pidash: engine install', 'built-in agent engine was not installed', 'fake-pidash: auth login') -NeedsInteractive
+        # A self-host URL reaches login as given; without one the wrapper
+        # names no server, and it never adds --force.
+        Test-IexCase $shell 'self-host URL' $installerOk 0 0 @('fake-pidash: auth login --url https://pd.example.test') -NeedsInteractive `
+            -ServerUrl 'https://pd.example.test' -RejectText @('--force')
+        Test-IexCase $shell 'no server named' $installerOk 0 0 @('fake-pidash: auth login') -NeedsInteractive `
+            -RejectText @('fake-pidash: auth login --')
         # The wrapper must look where cargo-dist installed, not a fixed path.
         Test-IexCase $shell 'PIDASH_INSTALL_DIR override' $installerOk 0 0 @('fake-pidash: auth login') -NeedsInteractive `
             -InstallDir (Join-Path $work "custom-dir-$([guid]::NewGuid())") -ExpectOnPath
@@ -298,7 +305,7 @@ Write-Host "CALLER-CONTINUED exit=`$LASTEXITCODE"
     } else {
         Remove-Item Env:\PIDASH_INSTALLER_SCRIPT -ErrorAction SilentlyContinue
     }
-    Remove-Item Env:\PIDASH_INSTALLER_URL, Env:\FAKE_PIDASH_EXIT, Env:\PIDASH_INSTALL_DIR, Env:\PIDASH_TEST_HOME -ErrorAction SilentlyContinue
+    Remove-Item Env:\PIDASH_INSTALLER_URL, Env:\PIDASH_URL, Env:\FAKE_PIDASH_EXIT, Env:\PIDASH_INSTALL_DIR, Env:\PIDASH_TEST_HOME -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue
 }
 

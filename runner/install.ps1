@@ -20,6 +20,16 @@
 # stay scoped to the block instead of leaking into the user's session; the
 # one deliberate change to the session is putting pidash on its PATH.
 #
+# Self-hosted Pi Dash: name your server, and sign-in goes there:
+#   $env:PIDASH_URL = 'https://pidash.example.com'
+#   irm https://github.com/The-AI-Republic/pi-dash/releases/download/<TAG>/install.ps1 | iex
+#
+# The wrapper never picks a server itself. With PIDASH_URL it passes exactly
+# that address to `pidash auth login --url`; without it, `pidash auth login`
+# keeps a server this computer is already bound to, and otherwise says which
+# one it is about to use. A computer bound to a different server is refused
+# by `pidash auth login` (the wrapper never adds `--force`).
+#
 # Test seam: PIDASH_INSTALLER_URL overrides the cargo-dist installer
 # location (an https URL or a local file path). See
 # runner/tests/install_ps1_test.ps1.
@@ -166,16 +176,26 @@
     # needed: PowerShell child processes inherit the console host directly,
     # so even when our own stdin is the `irm | iex` pipe, `pidash auth
     # login` still reads keystrokes from the user's console.
+    $serverUrl = $env:PIDASH_URL
     if (-not [Environment]::UserInteractive) {
         Write-Host 'No interactive console detected — skipping auto-auth.'
-        Write-Host 'Run `pidash auth login --no-browser`, approve the printed URL from'
-        Write-Host 'another browser, then run `pidash runner add --project <PROJECT>`.'
-        Write-Host '(Self-hosted Pi Dash? Add `--url <YOUR-URL>` to the login command.)'
+        if ($serverUrl) {
+            Write-Host "Run ``pidash auth login --no-browser --url $serverUrl``, approve the printed URL from"
+            Write-Host 'another browser, then run `pidash runner add --project <PROJECT>`.'
+        } else {
+            Write-Host 'Run `pidash auth login --no-browser`, approve the printed URL from'
+            Write-Host 'another browser, then run `pidash runner add --project <PROJECT>`.'
+            Write-Host '(Self-hosted Pi Dash? Add `--url <YOUR-URL>` to the login command.)'
+        }
         $global:LASTEXITCODE = 0
         return
     }
 
-    & $pidashBin auth login
+    if ($serverUrl) {
+        & $pidashBin auth login --url $serverUrl
+    } else {
+        & $pidashBin auth login
+    }
 }
 
 # Only a file invocation of *this* script may exit. Under `irm | iex`,

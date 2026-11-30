@@ -85,6 +85,19 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/sandbox_rename_smoke.py --stage
 
+  install-sh:
+    # install.sh hands the self-host URL to `pidash auth login` and never
+    # picks a server itself; the release pins both wrappers to their tag.
+    # Driven against a fake installer and a fake pidash; nothing is
+    # downloaded.
+    name: install.sh (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test install.sh and wrapper pinning
+        run: bash runner/tests/install_sh_test.sh
+
   install-ps1:
     # install.ps1 is documented as `irm .../install.ps1 | iex`, which runs it
     # inside the user's own session: a bare `exit` there closes their window
