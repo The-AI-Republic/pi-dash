@@ -577,6 +577,19 @@ mod tests {
         assert_eq!(r.state, ReadinessState::Expired);
         assert!(state.readiness_wants_auto_recheck(Some(FP)).await);
 
+        // A failed long-poll is the usual way a runner drops offline; it
+        // expires readiness too, so recovery does not flip back to ready
+        // without a fresh check.
+        state.record_readiness(FP, vec![ok("claude")], false);
+        assert!(state.readiness_report(Some(FP)).await.is_ready());
+        state
+            .note_poll_failure(Utc::now(), "cloud unreachable".to_string())
+            .await;
+        state.note_poll_recovered().await;
+        let r = state.readiness_report(Some(FP)).await;
+        assert_eq!(r.state, ReadinessState::Expired);
+        assert!(state.readiness_wants_auto_recheck(Some(FP)).await);
+
         state.record_readiness(FP, vec![ok("claude")], false);
         state.mark_readiness_auth_failed("Claude Code credentials missing");
         let r = state.readiness_report(Some(FP)).await;

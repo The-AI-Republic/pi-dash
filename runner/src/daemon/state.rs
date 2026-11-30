@@ -405,6 +405,10 @@ impl StateHandle {
     /// it DISCONNECTED with when the next poll is due.
     pub async fn note_poll_failure(&self, next_retry_at: DateTime<Utc>, reason: String) {
         *self.inner.connected.lock().await = false;
+        // Offline, like `set_connected(false)`: readiness must be checked
+        // again once a poll gets through.
+        self.readiness()
+            .expire("the runner went offline since the last check");
         *self.inner.retry.lock().await = RetryStatus {
             next_retry_at: Some(next_retry_at),
             reason: Some(reason),
