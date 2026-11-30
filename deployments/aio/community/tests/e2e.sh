@@ -75,13 +75,20 @@ else
     origin_service=proxy-under-test
 fi
 # The origin answers once the proxy is up (and, with the image, the API).
-probe="http://localhost:$port/"
-[ "$origin_service" = aio ] && probe="http://localhost:$port/api/instances/"
+# The stand-in has no web bundle, so any HTTP status from it means "up";
+# the image must answer the API with a 2xx.
+if [ "$origin_service" = aio ]; then
+    probe="http://localhost:$port/api/instances/"
+    answers() { curl -fsS -o /dev/null "$probe"; }
+else
+    probe="http://localhost:$port/"
+    answers() { [ "$(curl -sS -o /dev/null -w '%{http_code}' "$probe" 2>/dev/null)" != 000 ]; }
+fi
 for _ in $(seq 1 150); do
-    if curl -fsS -o /dev/null "$probe"; then break; fi
+    if answers; then break; fi
     sleep 2
 done
-curl -fsS -o /dev/null "$probe" || fail "$origin_service did not answer on $probe"
+answers || fail "$origin_service did not answer on $probe"
 echo "PASS $origin_service answers on http://localhost:$port"
 echo "::endgroup::"
 
