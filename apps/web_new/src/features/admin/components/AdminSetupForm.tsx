@@ -162,7 +162,7 @@ export function AdminSetupForm({ search }: { search: AdminEntrySearch }): React.
             required
             hint="Printed once by the rotate_setup_proof management command on the server."
             value={setupProof}
-            onChange={(event) => setSetupProof(event.target.value)}
+            onChange={(event) => setSetupProof(event.target.value.trim())}
             {...(error.placement === "inline-proof" ? { error: error.text } : {})}
           />
           <Input

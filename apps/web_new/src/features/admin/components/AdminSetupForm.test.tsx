@@ -303,6 +303,12 @@ describe("AdminSetupForm", () => {
     expect(screen.getByLabelText("Setup proof")).toHaveValue("");
   });
 
+  it("trims a pasted setup proof, as the terminal copy often carries whitespace", () => {
+    renderForm();
+    fireEvent.change(screen.getByLabelText("Setup proof"), { target: { value: "  proof-1\n" } });
+    expect(screen.getByLabelText("Setup proof")).toHaveValue("proof-1");
+  });
+
   it("shows the busy state while the native POST is in flight", async () => {
     renderForm();
     fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Parity" } });
