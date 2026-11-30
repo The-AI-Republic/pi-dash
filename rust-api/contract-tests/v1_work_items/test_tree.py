@@ -8,6 +8,7 @@ including key order and child order.
 
 from __future__ import annotations
 
+import time
 import uuid
 
 import pytest
@@ -112,6 +113,33 @@ def test_tree_unknown_issue_404(api, world):
 def test_tree_cross_tenant_403(other_api, world):
     response = other_api.get(tree_url(world, world["issue"]["id"]))
     assert response.status_code == 403
+
+
+def _rate_headers(response):
+    return int(response.headers["X-RateLimit-Remaining"]), int(response.headers["X-RateLimit-Reset"])
+
+
+def test_tree_counts_against_the_api_key_throttle(api, world):
+    """``BaseAPIView.get_throttles``: every tree request (a 400 included,
+    since the throttle runs before the view body) spends one slot of the
+    token's ``ApiKeyRateThrottle`` quota and reports it in the headers."""
+    url = tree_url(world, world["issue"]["id"])
+    first = api.get(url)
+    bad = api.get(url + "?recursive=maybe")
+    assert first.status_code == 200 and bad.status_code == 400
+    remaining, reset = _rate_headers(first)
+    assert _rate_headers(bad)[0] == remaining - 1
+    assert time.time() < reset <= time.time() + 61
+
+
+def test_tree_service_token_uses_the_service_quota(api, world, db):
+    """A service token (``is_service``) gets ``ServiceTokenRateThrottle``:
+    300/minute in its own ``service_token`` scope, so a fresh token's first
+    tree request leaves 299."""
+    db.execute("UPDATE api_tokens SET is_service = true WHERE id = %s", (world["token"]["id"],))
+    response = api.get(tree_url(world, world["issue"]["id"]))
+    assert response.status_code == 200, response.text
+    assert _rate_headers(response)[0] == 299
 
 
 def test_tree_child_assignee_and_newest_active_run(api, world, seeder, db, states):

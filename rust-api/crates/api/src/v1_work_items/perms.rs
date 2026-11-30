@@ -44,7 +44,9 @@
 //! routes comes only from the shared `BaseAPIView.get_throttles`
 //! (`ApiKeyRateThrottle` / `ServiceTokenRateThrottle`,
 //! `api/views/base.py:118-131`), which is cross-cutting infrastructure
-//! outside this guard port.
+//! outside this guard port. The one exception is `tree/` (PDASHOSS01-405),
+//! which has no Django fallback in Cloud and so enforces the two classes
+//! itself through [`super::throttle`].
 //!
 //! Name resolution (verified against the imports): `views/issue.py:98`
 //! imports `ROLE` from `pi_dash.app.permissions`; the guard classes come
