@@ -612,28 +612,38 @@ mod tests {
         let _client = avatar_s3_client();
     }
 
-    /// One-shot S3 stand-in answering a HEAD with 200; counts connections.
-    fn head_stub() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    /// One-shot S3 stand-in: accepts a single connection (waiting at most
+    /// 5s for it), answers 200 and returns the request line it read. The
+    /// thread ends after that one request, so joining it is bounded.
+    fn head_stub() -> (String, std::thread::JoinHandle<Option<String>>) {
         use std::io::{Read, Write};
-        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind s3 stub");
         let port = listener.local_addr().expect("stub addr").port();
-        let counted = std::sync::Arc::clone(&hits);
-        std::thread::spawn(move || {
-            for stream in listener.incoming().take(4) {
-                let Ok(mut socket) = stream else {
-                    break;
-                };
-                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let _ = socket.set_read_timeout(Some(std::time::Duration::from_secs(5)));
-                let mut buf = [0u8; 4096];
-                let _ = socket.read(&mut buf);
-                let _ = socket.write_all(
-                    b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                );
-            }
+        listener.set_nonblocking(true).expect("nonblocking stub");
+        let handle = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            let mut socket = loop {
+                match listener.accept() {
+                    Ok((socket, _)) => break socket,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        if std::time::Instant::now() >= deadline {
+                            return None;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    Err(_) => return None,
+                }
+            };
+            let _ = socket.set_nonblocking(false);
+            let _ = socket.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+            let mut buf = [0u8; 4096];
+            let read = socket.read(&mut buf).unwrap_or(0);
+            let _ = socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            let request = String::from_utf8_lossy(&buf[..read]).into_owned();
+            request.lines().next().map(str::to_owned)
         });
-        (format!("http://127.0.0.1:{port}"), hits)
+        (format!("http://127.0.0.1:{port}"), handle)
     }
 
     /// `S3Storage(request, is_server=True)` in MinIO mode: the HEAD goes to
@@ -641,7 +651,8 @@ mod tests {
     /// here) and is signed with the local-MinIO placeholder keys.
     #[tokio::test]
     async fn server_side_head_uses_internal_minio_endpoint_and_placeholder_keys() {
-        let (endpoint, hits) = head_stub();
+        // The endpoint's path (`/s3`, a gateway prefix) is kept.
+        let (endpoint, stub) = head_stub();
         let storage = pidash_db::config::StorageSettings {
             use_minio: true,
             minio_endpoint_ssl: false,
@@ -650,7 +661,7 @@ mod tests {
             session_token: String::new(),
             bucket_name: "uploads".to_owned(),
             region: "us-east-1".to_owned(),
-            endpoint_url: Some(endpoint),
+            endpoint_url: Some(format!("{endpoint}/s3")),
             signed_url_expiration_secs: 3600,
         };
         let metadata = super::head_storage_metadata(
@@ -663,6 +674,10 @@ mod tests {
         )
         .await;
         assert!(metadata.is_some(), "HEAD did not succeed");
-        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let request_line = stub.join().expect("stub thread");
+        assert_eq!(
+            request_line.as_deref(),
+            Some("HEAD /s3/uploads/k-user-avatar.png HTTP/1.1")
+        );
     }
 }

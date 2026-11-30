@@ -1630,6 +1630,12 @@ mod tests {
             minio_presign_endpoint("http:", "localhost:8080/attachments", "attachments"),
             "http://localhost:8080/"
         );
+        // No `/{bucket}` suffix: returned as is, like Python's
+        // `removesuffix`.
+        assert_eq!(
+            minio_presign_endpoint("http:", "localhost:8080", "uploads"),
+            "http://localhost:8080/"
+        );
     }
 
     #[test]

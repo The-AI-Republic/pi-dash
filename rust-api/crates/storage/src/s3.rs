@@ -193,6 +193,10 @@ pub struct ResolvedEndpoint {
     /// Path-style (`/{bucket}/{key}`) when true, virtual-hosted (`/{key}`)
     /// when false.
     pub path_style: bool,
+    /// Endpoint path the object path sits under (`/s3` for a gateway at
+    /// `https://host/s3`), empty for none. Part of both the sent URL and
+    /// the signed canonical path, as botocore does.
+    pub path_prefix: String,
 }
 
 /// Where a server-to-server call signs and sends: the settings plus the
@@ -203,7 +207,8 @@ pub struct ServerSideTarget {
     pub storage: StorageSettings,
     /// Scheme to pass to the signers.
     pub scheme: String,
-    /// Authority (`host[:port]`) to pass to the signers.
+    /// Authority (`host[:port]`) to pass to the signers, followed by the
+    /// internal endpoint's path when it has one (`storage.internal/s3`).
     pub host: String,
 }
 
@@ -219,7 +224,9 @@ pub struct ServerSideTarget {
 /// a scheme's default port the same way reqwest does when it sends the
 /// request (and botocore when it signs), so the signed `host` matches the
 /// `Host` header. `MINIO_ENDPOINT_SSL` is cleared because the endpoint
-/// URL names its own scheme. Unchanged outside MinIO mode, or when no
+/// URL names its own scheme. An endpoint path (`https://host/s3`) is kept
+/// after the authority in `host`, so requests go to `/s3/{bucket}/{key}`
+/// and sign that path. Unchanged outside MinIO mode, or when no
 /// endpoint URL is set or it does not parse.
 pub fn server_side_storage(
     storage: &StorageSettings,
@@ -237,7 +244,8 @@ pub fn server_side_storage(
                 (Some(name), None) => name.to_owned(),
                 (None, _) => return None,
             };
-            Some((url.scheme().to_owned(), authority))
+            let prefix = url.path().trim_end_matches('/');
+            Some((url.scheme().to_owned(), format!("{authority}{prefix}")))
         });
     match internal {
         Some((scheme, host)) => ServerSideTarget {
@@ -273,10 +281,17 @@ pub fn resolve_server_endpoint(
     // `MINIO_ENDPOINT_SSL=1` signs https in MinIO mode (`storage.py:46-51`).
     let scheme = storage.endpoint_protocol(scheme);
     if storage.use_minio {
+        // A browser Host never holds a `/`; a server-side target may carry
+        // the internal endpoint's path after the authority.
+        let (authority, prefix) = match host.find('/') {
+            Some(at) => host.split_at(at),
+            None => (host, ""),
+        };
         Ok(ResolvedEndpoint {
-            url_base: format!("{scheme}://{host}"),
-            signed_host: host.to_owned(),
+            url_base: format!("{scheme}://{authority}"),
+            signed_host: authority.to_owned(),
             path_style: true,
+            path_prefix: prefix.trim_end_matches('/').to_owned(),
         })
     } else if let Some(endpoint) = storage.endpoint_url.as_deref().filter(|e| !e.is_empty()) {
         let endpoint = endpoint.trim_end_matches('/');
@@ -291,6 +306,7 @@ pub fn resolve_server_endpoint(
             url_base: endpoint.to_owned(),
             signed_host: signed_host.to_owned(),
             path_style: true,
+            path_prefix: String::new(),
         })
     } else {
         let region = storage.region.as_str();
@@ -313,6 +329,7 @@ pub fn resolve_server_endpoint(
             url_base: format!("https://{}.{base}", storage.bucket_name),
             signed_host: format!("{}.{base}", storage.bucket_name),
             path_style: false,
+            path_prefix: String::new(),
         })
     }
 }
@@ -863,10 +880,11 @@ pub fn presign_get_url_with_creds(
 }
 
 fn canonical_path(endpoint: &ResolvedEndpoint, bucket: &str, object_key: &str) -> String {
+    let prefix = endpoint.path_prefix.as_str();
     if endpoint.path_style {
-        format!("/{bucket}/{}", uri_encode_path(object_key))
+        format!("{prefix}/{bucket}/{}", uri_encode_path(object_key))
     } else {
-        format!("/{}", uri_encode_path(object_key))
+        format!("{prefix}/{}", uri_encode_path(object_key))
     }
 }
 
@@ -1211,6 +1229,61 @@ mod tests {
     }
 
     #[test]
+    fn server_side_storage_keeps_the_endpoint_path_prefix() {
+        // An S3-compatible gateway under a path (`https://storage.internal/s3`):
+        // botocore sends and signs `/s3/{bucket}/{key}`, with `host` the
+        // bare authority.
+        let minio = StorageSettings {
+            use_minio: true,
+            endpoint_url: Some("https://storage.internal/s3/".to_owned()),
+            bucket_name: "uploads".to_owned(),
+            ..test_storage()
+        };
+        let server = server_side_storage(&minio, "http", "localhost:8080");
+        let head = sign_head(
+            &server.storage,
+            &server.scheme,
+            &server.host,
+            "a-user-avatar.png",
+            "20260928T120000Z",
+            "20260928",
+        )
+        .expect("head");
+        assert_eq!(
+            head.url,
+            "https://storage.internal/s3/uploads/a-user-avatar.png"
+        );
+        let canonical = "HEAD\n/s3/uploads/a-user-avatar.png\n\nhost:storage.internal\nx-amz-content-sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\nx-amz-date:20260928T120000Z\n\nhost;x-amz-content-sha256;x-amz-date\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        let expected = format!(
+            "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20260928/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature={}",
+            oracle_signature(canonical, "20260928T120000Z", "20260928")
+        );
+        assert_eq!(head.authorization, expected);
+        let put = sign_put(
+            &server.storage,
+            &server.scheme,
+            &server.host,
+            "k",
+            "image/png",
+            b"png",
+            "20260928T120000Z",
+            "20260928",
+        )
+        .expect("put");
+        assert_eq!(put.url, "https://storage.internal/s3/uploads/k");
+        let delete = sign_delete(
+            &server.storage,
+            &server.scheme,
+            &server.host,
+            "k",
+            "20260928T120000Z",
+            "20260928",
+        )
+        .expect("delete");
+        assert_eq!(delete.url, "https://storage.internal/s3/uploads/k");
+    }
+
+    #[test]
     fn server_side_storage_signs_the_authority_reqwest_sends() {
         // reqwest drops a scheme's default port from `Host`; the signed
         // `host` must match it or MinIO rejects the signature.
@@ -1276,6 +1349,7 @@ mod tests {
                 url_base: "http://127.0.0.1:9000".to_owned(),
                 signed_host: "127.0.0.1:9000".to_owned(),
                 path_style: true,
+                path_prefix: String::new(),
             }
         );
         // `MINIO_ENDPOINT_SSL=1` forces https in MinIO mode (`storage.py:46-51`).
@@ -1290,6 +1364,7 @@ mod tests {
                 url_base: "https://127.0.0.1:9000".to_owned(),
                 signed_host: "127.0.0.1:9000".to_owned(),
                 path_style: true,
+                path_prefix: String::new(),
             }
         );
         // Explicit endpoint: trailing slash trimmed, host keeps its port.
