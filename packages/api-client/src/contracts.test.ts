@@ -3850,10 +3850,11 @@ describe("instance admin auth contracts", () => {
     expect(body.get("last_name")).toBe("");
     expect(body.get("company_name")).toBe("");
     expect(body.get("confirm_password")).toBe("StrongPass123!xyz");
-    expect(body.get("is_telemetry_enabled")).toBe("True");
+    // Telemetry is opt-in: an omitted choice posts off.
+    expect(body.get("is_telemetry_enabled")).toBe("False");
   });
 
-  it("posts an opted-out setup with explicit fields", async () => {
+  it("posts an opted-in setup with explicit fields", async () => {
     const transport = csrfThen(() => ({ status: 200, body: "<html>", url: "https://web.test/god-mode/general/" }));
     const client = createClient({ baseUrl: "https://api.test", transport });
     await adminSignUp(client, {
@@ -3863,13 +3864,13 @@ describe("instance admin auth contracts", () => {
       companyName: "Acme",
       password: "StrongPass123!xyz",
       confirmPassword: "StrongPass123!xyz",
-      telemetryEnabled: false,
+      telemetryEnabled: true,
     });
     const postCall = transport.calls.find((call) => call.url.endsWith("/api/instances/admins/sign-up/"));
     const body = new URLSearchParams(postCall?.init.body ?? "");
     expect(body.get("last_name")).toBe("Admin");
     expect(body.get("company_name")).toBe("Acme");
-    expect(body.get("is_telemetry_enabled")).toBe("False");
+    expect(body.get("is_telemetry_enabled")).toBe("True");
   });
 
   it("reads a rejected setup from its error code", async () => {
