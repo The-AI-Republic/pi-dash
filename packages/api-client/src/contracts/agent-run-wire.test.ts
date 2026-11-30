@@ -38,7 +38,13 @@
 //   values are hand-written for two states, a dedicated pin queued behind
 //   a busy runner and a locality pin on a paused runner (`expires_at:
 //   null`, string `pause_reason`), and are not what the builders would
-//   compute. The captures only hold `dispatch_wait: null`.
+//   compute. The captures only hold `dispatch_wait: null`, so the guard
+//   also reads that each covered serializer serves the builder's object:
+//   Django's `AgentRunSerializer.get_dispatch_wait` and the issue run's
+//   `"dispatch_wait"` entry call `build_dispatch_wait`, and Rust's list row
+//   copies `extras.dispatch_wait`, which `extras_for` (api runner_runs/
+//   runs.rs) builds with it. A serializer that keeps the field but serves
+//   `None` for queued pins fails the suite.
 // The guard checks keys and value types as captured. Value-level drift
 // between the backends, and a Django type change in a key the capture
 // does not refresh, are out of its reach (contract tests cover values).
@@ -51,6 +57,7 @@ import djangoIssueSerializer from "../../../../apps/api/pi_dash/app/serializers/
 import djangoRunSerializer from "../../../../apps/api/pi_dash/runner/serializers.py?raw";
 import djangoAssignment from "../../../../apps/api/pi_dash/runner/services/issue_assignment.py?raw";
 import runsCapture from "../../../../rust-api/fixtures/runner_runs/fx-run-08-handlers-web.golden.json";
+import rustRunsHandler from "../../../../rust-api/crates/api/src/runner_runs/runs.rs?raw";
 import rustAssignment from "../../../../rust-api/crates/services/src/domain/issue_assignment.rs?raw";
 import rustIssueSerializer from "../../../../rust-api/crates/services/src/app_issues/serializers_detail.rs?raw";
 import rustPodShape from "../../../../rust-api/crates/services/src/runner_enroll/serializers/shapes.rs?raw";
@@ -84,19 +91,24 @@ function rustReplayedJson(source: string, testName: string): Payload {
   return JSON.parse(text) as Payload;
 }
 
+/** The text of the Python block opened by `header` (`def f(`, `class C(`), up to the end of its body. */
+function pythonBlock(source: string, header: string): string {
+  const start = source.indexOf(header);
+  if (start < 0) throw new Error(`${header} not found`);
+  const indent = start - source.lastIndexOf("\n", start) - 1;
+  // The body ends at the first non-blank line indented no deeper than the header.
+  const rest = source.slice(start);
+  const end = new RegExp(`\\n {0,${indent}}\\S`).exec(rest.slice(1));
+  return end ? rest.slice(0, end.index + 1) : rest;
+}
+
 /**
  * The keys of every dict literal a Python function or method returns, in
  * order. Every `return {` in its body is read, and all must carry the same
  * key set (order is not part of the wire); any other non-None return throws.
  */
 function pythonReturnedKeys(source: string, method: string): string[] {
-  const start = source.indexOf(`def ${method}(`);
-  if (start < 0) throw new Error(`${method} not found`);
-  const indent = start - source.lastIndexOf("\n", start) - 1;
-  // The body ends at the first non-blank line indented no deeper than `def`.
-  const rest = source.slice(start);
-  const end = new RegExp(`\\n {0,${indent}}\\S`).exec(rest.slice(1));
-  const body = end ? rest.slice(0, end.index + 1) : rest;
+  const body = pythonBlock(source, `def ${method}(`);
   // Every other return must be `return None` (or bare): a dict built
   // elsewhere and returned by name cannot be read, so it is not skipped.
   for (const line of body.matchAll(/^\s*return\b(.*)$/gm))
@@ -163,6 +175,11 @@ function bracedBody(source: string, open: number): string {
  * `("key"): value`) is a parse miss, not a skipped entry.
  */
 function objectKeys(owner: string, body: string): string[] {
+  return objectEntries(owner, body).map(([key]) => key);
+}
+
+/** The `[key, value expression]` entries of a `{"a": x, "b": y}` body, read as `objectKeys` reads them. */
+function objectEntries(owner: string, body: string): [string, string][] {
   const items: string[] = [];
   let depth = 0;
   let quoted = false;
@@ -184,9 +201,9 @@ function objectKeys(owner: string, body: string): string[] {
     } else item += char;
   }
   items.push(item);
-  const keys = items.filter((entry) => entry.trim()).map((entry) => /^\s*"(\w+)":\s/.exec(entry)?.[1]);
-  if (keys.length === 0 || keys.some((key) => key === undefined)) throw new Error(`${owner}: could not read every key`);
-  return keys as string[];
+  const entries = items.filter((entry) => entry.trim()).map((entry) => /^\s*"(\w+)":\s+([^]*?)\s*$/.exec(entry));
+  if (entries.length === 0 || entries.some((entry) => !entry)) throw new Error(`${owner}: could not read every key`);
+  return entries.map((entry) => [entry?.[1] ?? "", entry?.[2] ?? ""]);
 }
 
 /** The first key list, once every list carries the same key set. */
@@ -320,6 +337,55 @@ const pausedLocalityWait: Payload = {
 };
 const queuedLocalityPin: Payload = { ...queuedPin, pin_kind: "locality" };
 
+/**
+ * Django's run serializers serve build_dispatch_wait's object as
+ * dispatch_wait: `AgentRunSerializer.dispatch_wait` is a method field whose
+ * every return is `build_dispatch_wait(run, ...)`, and the issue run's
+ * `"dispatch_wait"` entry is that call in every returned dict. A field kept
+ * but filled with `None` (or anything else) for queued pins throws.
+ */
+function djangoDispatchWaitWired(runSerializerSource: string, issueSerializerSource: string): void {
+  const classBody = pythonBlock(runSerializerSource, "class AgentRunSerializer(");
+  if (!/\n\s+dispatch_wait = serializers\.SerializerMethodField\(\)\n/.test(classBody))
+    throw new Error("AgentRunSerializer.dispatch_wait is not a SerializerMethodField");
+  const getter = pythonBlock(classBody, "def get_dispatch_wait(");
+  const returns = [...getter.matchAll(/^\s*return\b(.*)$/gm)].map((line) => (line[1] ?? "").trim());
+  if (returns.length === 0 || returns.some((value) => !value.startsWith("build_dispatch_wait(run,")))
+    throw new Error(`get_dispatch_wait must return build_dispatch_wait(run, ...) only: [${returns.join("; ")}]`);
+  const issueRun = pythonBlock(issueSerializerSource, "def _serialize_agent_run(");
+  const dicts = [...issueRun.matchAll(/^\s*return \{/gm)];
+  if (dicts.length === 0) throw new Error("_serialize_agent_run returns no dict literal");
+  for (const dict of dicts) {
+    const entries = objectEntries("_serialize_agent_run", bracedBody(issueRun, (dict.index ?? 0) + dict[0].length - 1));
+    const value = entries.find(([key]) => key === "dispatch_wait")?.[1] ?? "";
+    if (!value.startsWith("build_dispatch_wait(run,"))
+      throw new Error(`_serialize_agent_run serves dispatch_wait as \`${value}\`, not build_dispatch_wait(run, ...)`);
+  }
+}
+
+/**
+ * Rust's runs-list row serves build_dispatch_wait's object as
+ * dispatch_wait: the shape copies `extras.dispatch_wait`, and the handler's
+ * `extras_for` (which both run renderers call) fills it from the builder.
+ */
+function rustDispatchWaitWired(shapeSource: string, handlerSource: string): void {
+  if (!/\n\s+dispatch_wait: extras\.dispatch_wait\.clone\(\),\n/.test(shapeSource))
+    throw new Error("run_to_representation does not copy extras.dispatch_wait");
+  const start = handlerSource.indexOf("async fn extras_for(");
+  if (start < 0) throw new Error("extras_for not found");
+  const extrasFor = handlerSource.slice(start, handlerSource.indexOf("\n}\n", start));
+  if (!/\n\s+let dispatch_wait =\s+pidash_services::domain::issue_assignment::build_dispatch_wait\(/.test(extrasFor))
+    throw new Error("extras_for does not build dispatch_wait with build_dispatch_wait");
+  if (!/Ok\(shape::AgentRunExtras \{[^}]*\n\s+dispatch_wait,\n\s*\}\)/.test(extrasFor))
+    throw new Error("extras_for does not return the built dispatch_wait");
+  for (const renderer of ["render_detail", "render_list_row"]) {
+    const at = handlerSource.indexOf(`async fn ${renderer}(`);
+    const body = at < 0 ? "" : handlerSource.slice(at, handlerSource.indexOf("\n}\n", at));
+    if (!/let extras = extras_for\(/.test(body))
+      throw new Error(`${renderer} does not take its extras from extras_for`);
+  }
+}
+
 /** The queued pinned runs-list row and issue run Django serves. */
 function djangoQueuedPinnedRuns(
   assignmentSource: string,
@@ -327,8 +393,7 @@ function djangoQueuedPinnedRuns(
   pin: Payload = queuedPin
 ): { listRow: Payload; issueRun: Payload } {
   const dispatchWait = assemble(pythonReturnedKeys(assignmentSource, "build_dispatch_wait"), wait);
-  expect(djangoRunFields).toContain("dispatch_wait");
-  expect(djangoIssueKeys).toContain("dispatch_wait");
+  djangoDispatchWaitWired(djangoRunSerializer, djangoIssueSerializer);
   return {
     listRow: { ...djangoListRow, ...pin, dispatch_wait: dispatchWait },
     issueRun: { ...djangoIssueRun, ...pin, status: "queued", dispatch_wait: dispatchWait },
@@ -342,7 +407,7 @@ function rustQueuedPinnedRow(
   pin: Payload = queuedPin
 ): Payload {
   const dispatchWait = assemble(rustReturnedJsonKeys(assignmentSource, "build_dispatch_wait"), wait);
-  expect(rustListKeys).toContain("dispatch_wait");
+  rustDispatchWaitWired(rustRunShape, rustRunsHandler);
   return { ...rustListRow, ...pin, dispatch_wait: dispatchWait };
 }
 
@@ -430,6 +495,49 @@ describe("run payloads as the serializers produce them", () => {
     const row = rustQueuedPinnedRow(withoutName);
     expect(row.dispatch_wait).not.toHaveProperty("runner_name");
     expect(AgentRun.safeParse(row).success).toBe(false);
+  });
+
+  it("fails when Django's runs-list serializer stops taking dispatch_wait from build_dispatch_wait", () => {
+    // The field stays listed, but get_dispatch_wait no longer serves the
+    // builder's object, so a queued pin would reach the client as null.
+    const returnsNone = djangoRunSerializer.replace(
+      /(def get_dispatch_wait\b[\s\S]*?)return build_dispatch_wait\(run, viewer=viewer\)/,
+      "$1return None"
+    );
+    expect(returnsNone).not.toBe(djangoRunSerializer);
+    expect(() => djangoDispatchWaitWired(returnsNone, djangoIssueSerializer)).toThrow();
+    const earlyNone = djangoRunSerializer.replace(
+      /(def get_dispatch_wait\(self, run: AgentRun\):\n)/,
+      '$1        if run.pin_kind == "dedicated":\n            return None\n'
+    );
+    expect(earlyNone).not.toBe(djangoRunSerializer);
+    expect(() => djangoDispatchWaitWired(earlyNone, djangoIssueSerializer)).toThrow();
+  });
+
+  it("fails when Django's issue serializer stops taking dispatch_wait from build_dispatch_wait", () => {
+    const nulled = djangoIssueSerializer.replace(
+      /"dispatch_wait": build_dispatch_wait\(run, viewer=viewer\),/,
+      '"dispatch_wait": None,'
+    );
+    expect(nulled).not.toBe(djangoIssueSerializer);
+    expect(() => djangoDispatchWaitWired(djangoRunSerializer, nulled)).toThrow();
+  });
+
+  it("fails when Rust's runs-list row stops taking dispatch_wait from build_dispatch_wait", () => {
+    // The shape keeps the key, but renders null instead of the extras value.
+    const shapeNulled = rustRunShape.replace(
+      /dispatch_wait: extras\.dispatch_wait\.clone\(\),/,
+      "dispatch_wait: Value::Null,"
+    );
+    expect(shapeNulled).not.toBe(rustRunShape);
+    expect(() => rustDispatchWaitWired(shapeNulled, rustRunsHandler)).toThrow();
+    // The handler fills the extras with null instead of the builder's object.
+    const handlerNulled = rustRunsHandler.replace(
+      /(Ok\(shape::AgentRunExtras \{[^}]*?)dispatch_wait,/,
+      "$1dispatch_wait: serde_json::Value::Null,"
+    );
+    expect(handlerNulled).not.toBe(rustRunsHandler);
+    expect(() => rustDispatchWaitWired(rustRunShape, handlerNulled)).toThrow();
   });
 
   it("reads a one-line Rust build_dispatch_wait branch and fails its key-set check", () => {
@@ -580,7 +688,7 @@ describe("run payloads as the serializers produce them", () => {
   it("makes Turbo re-run the test when a source it reads changes", () => {
     // These files live outside this package, so Turbo's default inputs
     // would replay a cached pass after a backend-only edit.
-    expect(outside).toHaveLength(9);
+    expect(outside).toHaveLength(10);
     expect(apiClientTurbo.tasks.test.inputs).toEqual(
       expect.arrayContaining(["$TURBO_DEFAULT$", ...outside.map((path) => `$TURBO_ROOT$/${path}`)])
     );
