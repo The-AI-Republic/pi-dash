@@ -30,7 +30,7 @@ use uuid::Uuid;
 
 use pidash_db::entity::{
     agent_chat_approval, agent_run_approval, desktop_handoff_code, engine_credential,
-    machine_session, machine_token, runner, runner_force_refresh, runner_session, sessions,
+    machine_session, runner, runner_force_refresh, runner_session, sessions,
 };
 use pidash_db::orm_tx::TxConn;
 use pidash_services::runner_runs::{finalization, SetValue};
@@ -190,12 +190,8 @@ pub async fn run_https_cutover(
             .exec(&conn)
             .await?
             .rows_affected;
-        result.machine_tokens_revoked = machine_token::Entity::update_many()
-            .col_expr(machine_token::Column::RevokedAt, Expr::value(at(now)))
-            .filter(machine_token::Column::RevokedAt.is_null())
-            .exec(&conn)
-            .await?
-            .rows_affected;
+        result.machine_tokens_revoked =
+            pidash_services::domain::tokens::revoke_all_live_machine_tokens(&conn, now).await?;
         result.handoff_codes_expired = desktop_handoff_code::Entity::update_many()
             .col_expr(
                 desktop_handoff_code::Column::ExpiresAt,
@@ -216,14 +212,14 @@ pub async fn run_https_cutover(
             .into_tuple()
             .all(&conn)
             .await?;
-        if !runner_sessions.is_empty() {
-            runner_session::Entity::update_many()
-                .col_expr(runner_session::Column::RevokedAt, Expr::value(at(now)))
-                .col_expr(runner_session::Column::RevokedReason, Expr::value(REASON))
-                .filter(runner_session::Column::Id.is_in(runner_sessions.iter().map(|(id, _)| *id)))
-                .exec(&conn)
-                .await?;
-        }
+        let session_ids: Vec<Uuid> = runner_sessions.iter().map(|(id, _)| *id).collect();
+        pidash_services::domain::tokens::revoke_runner_sessions_by_ids(
+            &conn,
+            &session_ids,
+            now,
+            REASON,
+        )
+        .await?;
         result.runner_sessions_closed = runner_sessions.len() as u64;
 
         let machine_sessions: Vec<(Uuid, Uuid)> = machine_session::Entity::find()
