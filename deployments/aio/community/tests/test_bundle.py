@@ -109,6 +109,19 @@ class ComposeBundleTest(unittest.TestCase):
         self.assertEqual(bucket.get("restart"), "on-failure")
 
 
+class E2EOverrideTest(unittest.TestCase):
+    def test_bind_mounts_resolve_from_the_bundle_directory(self):
+        # Compose resolves every file's relative paths from the first file's
+        # directory; a missing source is created as an empty directory.
+        override = yaml.safe_load((HERE / "e2e.override.yml").read_text())
+        for name, service in override["services"].items():
+            for volume in service.get("volumes", []):
+                source = volume.split(":")[0]
+                if source.startswith("."):
+                    path = (BUNDLE / source).resolve()
+                    self.assertTrue(path.is_file(), f"{name}: {source} -> {path}")
+
+
 class ProxyBucketRouteTest(unittest.TestCase):
     def setUp(self):
         self.text = CADDYFILE.read_text()
