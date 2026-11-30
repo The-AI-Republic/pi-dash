@@ -1042,10 +1042,12 @@ pub fn runner_list_row_to_value(row: &RunnerListRow) -> serde_json::Value {
 // ---------------------------------------------------------------------------
 
 /// `runner_may_take` for one run against `runner` (Python form of the usage
-/// rule, `dispatch_rules.py`). A run its owner created is always takable;
-/// otherwise the owner must be involved (on the issue, or the binding's
-/// author); for an engine, an involved run is takable only when automatic
-/// or `team_runs` is on.
+/// rule, `dispatch_rules.py`), starter-only (NEWPIDASH-436). A run its
+/// owner started is always takable; otherwise the run must be automatic
+/// and involve the owner (a clock tick on their issue) or be authored by
+/// them (a scheduler binding — passed as `scheduler_authored_by_owner`,
+/// since this entry carries no binding facts). One rule for every
+/// runner type: the `engine_team_runs` read is gone.
 pub async fn runner_may_take_run(
     db: &impl ConnectionTrait,
     runner_row: &runner::Model,
@@ -1055,20 +1057,6 @@ pub async fn runner_may_take_run(
 ) -> Result<bool, sea_orm::DbErr> {
     let owner = runner_row.owner_id;
     let created_by_owner = created_by_id == Some(owner);
-    let is_pidash_agent = runner_row.provisioning
-        == pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED;
-    let team_runs = if is_pidash_agent {
-        match runner_row.dev_machine_id {
-            Some(machine_id) => dev_machine::Entity::find_by_id(machine_id)
-                .one(db)
-                .await?
-                .map(|m| m.engine_team_runs)
-                .unwrap_or(false),
-            None => false,
-        }
-    } else {
-        true
-    };
     let issue_involves_owner = match issue {
         Some(issue) => {
             if issue.created_by_id == Some(owner) {
@@ -1081,11 +1069,9 @@ pub async fn runner_may_take_run(
         None => false,
     };
     // `scheduler_authored_by_owner`: the run's scheduler binding was
-    // authored by the owner. Callers that know the binding pass it through
-    // [`runner_may_take_binding`]; this entry has no binding facts.
+    // authored by the owner. Callers that know the binding pass it
+    // through their own check; this entry has no binding facts.
     Ok(auth_runner_may_take(
-        is_pidash_agent,
-        team_runs,
         created_by_owner,
         human,
         issue_involves_owner,
@@ -1114,8 +1100,9 @@ impl ResolvedPin {
 ///
 /// Keeps every rule `_pinned_runner_for` had on main: online, heartbeat-
 /// fresh, not paused, same pod, `locality_pin_allowed` (an engine only
-/// while `pidash_agent_takes_pod_work`), and for an engine `runner_may_take`
-/// for the new run's creator and trigger.
+/// while `pidash_agent_takes_pod_work`), and `runner_may_take` for the
+/// new run's creator and trigger — starter-only (NEWPIDASH-436), so a
+/// teammate's continuation never pins to the parent's runner.
 pub async fn locality_runner_for(
     db: &impl ConnectionTrait,
     parent: Option<&agent_run::Model>,
@@ -1161,11 +1148,9 @@ pub async fn locality_runner_for(
     if !auth_locality_pin_allowed(true, is_pidash_agent, pod_member, engine_paused) {
         return Ok(None);
     }
-    if is_pidash_agent {
-        let human = HUMAN_TRIGGERS.contains(&trigger);
-        if !runner_may_take_run(db, &candidate, creator_id, human, issue).await? {
-            return Ok(None);
-        }
+    let human = HUMAN_TRIGGERS.contains(&trigger);
+    if !runner_may_take_run(db, &candidate, creator_id, human, issue).await? {
+        return Ok(None);
     }
     Ok(Some(candidate))
 }

@@ -60,7 +60,6 @@
 //!   returns `None` for that arm — the caller applies match-nothing.
 
 use pidash_types::runner_runs::{DEFAULT_PER_PAGE, MAX_PER_PAGE};
-use sea_query::extension::postgres::PgExpr;
 use sea_query::{Alias, Condition, Expr, JoinType, Query, SimpleExpr};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -379,61 +378,22 @@ pub fn runner_visible_scheduler_exists(owner_id: Uuid, run_alias: &str) -> Simpl
     Expr::exists(sub)
 }
 
-/// Whether a run's triggerer qualifies as an eligible runner owner
-/// under the issue's project policy (NEWPIDASH-261): scheduler runs
-/// (no work item) always qualify; issue runs qualify only in
-/// `project_members` mode (a missing `issue_run_policy` key reads as
-/// the default `creator_and_assignees`, i.e. excluded). Join aliases
-/// `U0` / `U1` (issues / projects) do not collide with the
-/// `U0` / `U2` aliases in [`runner_visible_issue_exists`] because
-/// each EXISTS subquery scopes its own aliases.
-fn issue_triggerer_admitted(run_alias: &str) -> Condition {
-    let sub = Query::select()
-        .expr_as(
-            SimpleExpr::Value(sea_query::Value::Int(Some(1))),
-            Alias::new("a"),
-        )
-        .from_as(Alias::new("issues"), Alias::new("U0"))
-        .join_as(
-            JoinType::InnerJoin,
-            Alias::new("projects"),
-            Alias::new("U1"),
-            Expr::col((Alias::new("U0"), "project_id")).eq(Expr::col((Alias::new("U1"), "id"))),
-        )
-        .and_where(Expr::col((Alias::new("U0"), "deleted_at")).is_null())
-        .and_where(Expr::col((Alias::new("U1"), "deleted_at")).is_null())
-        .and_where(
-            Expr::col((Alias::new("U0"), "id"))
-                .eq(Expr::col((Alias::new(run_alias), "work_item_id"))),
-        )
-        .and_where(
-            Expr::col((Alias::new("U1"), Alias::new("settings")))
-                .cast_json_field("issue_run_policy")
-                .eq("project_members"),
-        )
-        .limit(1u64)
-        .to_owned();
-    Condition::any()
-        .add(Expr::col((Alias::new(run_alias), "work_item_id")).is_null())
-        .add(Expr::exists(sub))
-}
-
 /// `filter_runs_usable_by_runner` (`permissions.py:83-146`): the `OR`
 /// over the usability arms for the runner owner's id (a
 /// [`sea_query::Condition`], embedded with `.and_where_condition`).
 ///
-/// Private runners consume work created by their owner, billed to their
-/// owner, involving their owner (issue created by, or assigned through a
-/// live `IssueAssignee` row), or scheduler work authored by their owner.
-/// The created-by / owner arms are triggerer arms: for issue-bound runs
-/// they apply only in `project_members` mode (NEWPIDASH-261); scheduler
-/// runs (no work item) keep the current rule.
-///
-/// Pi Dash Agent runners without `engine_team_runs` use the narrower
-/// PO-3 rule (#2903): owner-created runs (in default mode only on an
-/// issue the owner created or is assigned to), plus *automatic* runs
-/// (`trigger NOT IN HUMAN_TRIGGERS`) on owner issues or from
-/// owner-authored bindings — the `owner_id` arm is dropped.
+/// Starter-only dispatch (NEWPIDASH-436): a private runner takes a run
+/// only when the run belongs to its owner. Human-triggered runs
+/// (`HUMAN_TRIGGERS`: state moves, Run AI, Comment & Run, direct)
+/// belong to the person who started them (`created_by_id` — already
+/// gated by the project's `issue_run_policy` at creation, so no policy
+/// arm is needed here). Automatic runs belong to the trigger's author:
+/// scheduler runs to the binding author, clock ticks (which carry no
+/// binding) to the issue's people — the only owners that can serve
+/// unattended issue work, and no human starter exists to be bypassed.
+/// The `owner_id` arm and the issue-involvement arm for human runs are
+/// gone, and every runner type uses this rule: the Pi Dash Agent
+/// `engine_team_runs` special case no longer exists.
 ///
 /// Cross-domain tables are inlined as predicate SQL only (no code calls
 /// into other domains): `"issues"` ← `Issue`, `"issue_assignees"` ←
@@ -445,57 +405,28 @@ pub fn runs_usable_by_runner_predicate(
     visibility: i32,
     owner_id: Uuid,
     run_alias: &str,
-    is_pidash_agent: bool,
-    team_runs: bool,
 ) -> Option<Condition> {
     if visibility != pidash_auth::permissions::runner::VISIBILITY_PRIVATE {
         return None;
     }
     let issue = runner_visible_issue_exists(owner_id, run_alias);
     let sched = runner_visible_scheduler_exists(owner_id, run_alias);
-    let triggerer = issue_triggerer_admitted(run_alias);
-    if is_pidash_agent && !team_runs {
-        let triggers: Vec<SimpleExpr> = pidash_types::runner_runs::enums::HUMAN_TRIGGERS
-            .iter()
-            .map(|trigger| trigger.value().into())
-            .collect();
-        // The owner-created arm follows the project's `issue_run_policy`:
-        // in `project_members` mode the owner may run any project issue
-        // (`triggerer`); in the default `creator_and_assignees` mode only
-        // one they created or are assigned to (`issue`). Without the
-        // `issue` half the default mode stranded every run a Pi Dash Agent
-        // owner started on their own issue (it queued forever, while
-        // `runner_may_take` reported it dispatchable). The arms are
-        // grouped so the `issue` EXISTS subquery appears once:
-        // `(created AND triggerer) OR (issue AND (created OR automatic))
-        // OR (sched AND automatic)`.
-        let created = Expr::col((Alias::new(run_alias), "created_by_id")).eq(owner_id);
-        let automatic = Expr::col((Alias::new(run_alias), "trigger")).is_not_in(triggers);
-        return Some(
-            Condition::any()
-                .add(Condition::all().add(created.clone()).add(triggerer))
-                .add(
-                    Condition::all()
-                        .add(issue)
-                        .add(Condition::any().add(created).add(automatic.clone())),
-                )
-                .add(Condition::all().add(sched).add(automatic)),
-        );
-    }
+    let triggers: Vec<SimpleExpr> = pidash_types::runner_runs::enums::HUMAN_TRIGGERS
+        .iter()
+        .map(|trigger| trigger.value().into())
+        .collect();
+    let automatic = Expr::col((Alias::new(run_alias), "trigger")).is_not_in(triggers);
+    // `(created) OR (sched AND automatic) OR (issue AND automatic)`.
+    // The `created_by_id` arm is unconditional: scheduler runs carry
+    // their binding author as creator, and ticks queued behind a human
+    // request carry that human. The `issue` half of the old rule
+    // survives only for automatic runs, so a teammate's click can never
+    // ride another person's machine.
     Some(
         Condition::any()
-            .add(
-                Condition::all()
-                    .add(Expr::col((Alias::new(run_alias), "created_by_id")).eq(owner_id))
-                    .add(triggerer.clone()),
-            )
-            .add(
-                Condition::all()
-                    .add(Expr::col((Alias::new(run_alias), "owner_id")).eq(owner_id))
-                    .add(triggerer),
-            )
-            .add(issue)
-            .add(sched),
+            .add(Expr::col((Alias::new(run_alias), "created_by_id")).eq(owner_id))
+            .add(Condition::all().add(sched).add(automatic.clone()))
+            .add(Condition::all().add(issue).add(automatic)),
     )
 }
 
@@ -951,66 +882,44 @@ mod tests {
         let django = sql["private"].as_str().expect("sql");
         assert!(django.contains(r#"FROM "agent_run" WHERE "#));
         let owner = Uuid::parse_str(OWNER_LITERAL).expect("owner");
-        let cond =
-            runs_usable_by_runner_predicate(0, owner, "agent_run", false, true).expect("private");
+        let cond = runs_usable_by_runner_predicate(0, owner, "agent_run").expect("private");
         let ours = Query::select()
             .from(Alias::new("agent_run"))
             .cond_where(cond)
             .to_owned()
             .to_string(PostgresQueryBuilder);
-        // The four arms: created by, owned by, issue involvement,
-        // scheduler authorship. The through-model `deleted_at` guard
-        // binds to the same joined row as the owner match.
+        // Starter-only arms (NEWPIDASH-436): the starter's own runs, plus
+        // automatic runs from owner-authored bindings or on owner issues.
+        // The through-model `deleted_at` guard binds to the same joined
+        // row as the owner match. One rule for every runner type: no
+        // engine / team-runs branch, no `owner_id` arm.
         for arm in [
             "\"agent_run\".\"created_by_id\"",
-            "\"agent_run\".\"owner_id\"",
             "FROM \"issues\" AS \"U0\"",
             "FROM \"scheduler_bindings\" AS \"U0\"",
         ] {
             assert!(ours.contains(arm), "arm present: {arm}");
         }
+        assert!(
+            !ours.contains("\"agent_run\".\"owner_id\""),
+            "owner arm is gone"
+        );
         assert!(ours.contains("U2"));
         assert!(ours.contains("\"deleted_at\" IS NULL"));
-        // NEWPIDASH-261: the triggerer arms follow the project
-        // `issue_run_policy` (scheduler runs qualify unconditionally).
-        assert!(ours.contains("'issue_run_policy'"), "policy gate present");
-        assert!(
-            ours.contains("\"work_item_id\" IS NULL"),
-            "scheduler arm present"
-        );
-        // Engine branch (PO-3): owner arm dropped, trigger gate added.
-        let engine = Query::select()
-            .from(Alias::new("agent_run"))
-            .cond_where(
-                runs_usable_by_runner_predicate(0, owner, "agent_run", true, false)
-                    .expect("engine"),
-            )
-            .to_owned()
-            .to_string(PostgresQueryBuilder);
-        assert!(!engine.contains("\"agent_run\".\"owner_id\""));
-        assert!(engine.contains("NOT IN"));
+        // The human triggers gate the automatic arms; the policy gate is
+        // gone (creation already enforces `issue_run_policy`).
+        assert!(!ours.contains("issue_run_policy"), "no policy gate");
+        assert!(ours.contains("NOT IN"), "automatic gate present");
         for trigger in [
             "'state_transition'",
             "'run_ai'",
             "'direct'",
             "'comment_and_run'",
         ] {
-            assert!(engine.contains(trigger), "human trigger listed: {trigger}");
+            assert!(ours.contains(trigger), "human trigger listed: {trigger}");
         }
-        // team_runs on restores the ordinary rule.
-        let team = Query::select()
-            .from(Alias::new("agent_run"))
-            .cond_where(
-                runs_usable_by_runner_predicate(0, owner, "agent_run", true, true).expect("team"),
-            )
-            .to_owned()
-            .to_string(PostgresQueryBuilder);
-        assert!(team.contains("\"agent_run\".\"owner_id\""));
         // Non-private runners match nothing (`qs.none()`).
-        assert_eq!(
-            runs_usable_by_runner_predicate(99, owner, "agent_run", false, true),
-            None
-        );
+        assert_eq!(runs_usable_by_runner_predicate(99, owner, "agent_run"), None);
         assert!(sql["non_private_is_none_qs"].as_bool().expect("flag"));
         assert!(sql["non_private_executes_to"]
             .as_array()
@@ -1018,10 +927,10 @@ mod tests {
             .is_empty());
     }
 
-    /// The PO-3 Pi Dash Agent predicate executed against Postgres (only the
-    /// five tables it reads). A Pi Dash Agent owner's own click on their own issue
-    /// in default `issue_run_policy` mode is takable; the cases
-    /// NEWPIDASH-261 meant to exclude stay excluded.
+    /// The starter-only predicate executed against Postgres (only the
+    /// four tables it reads). A starter's own click is takable on any
+    /// issue; a teammate's click never is; automatic ticks stay on
+    /// owner issues.
     #[tokio::test]
     #[ignore = "needs a scratch Postgres via DATABASE_URL"]
     async fn live_pidash_agent_owner_click_on_own_issue_default_policy() {
@@ -1081,7 +990,7 @@ mod tests {
                 false,
                 owner,
                 "state_transition",
-                false,
+                true,
             ),
             (
                 "owner click, foreign issue, members",
@@ -1110,9 +1019,18 @@ mod tests {
                 "tick",
                 true,
             ),
+            (
+                "tick, foreign issue, default",
+                default_project,
+                mate,
+                false,
+                mate,
+                "tick",
+                false,
+            ),
         ];
-        let predicate = runs_usable_by_runner_predicate(0, owner, "agent_run", true, false)
-            .expect("private Pi Dash Agent");
+        let predicate =
+            runs_usable_by_runner_predicate(0, owner, "agent_run").expect("private runner");
         // Collect mismatches and drop the scratch schema before asserting,
         // so a failing case does not leak the schema into the database.
         let mut mismatches = Vec::new();

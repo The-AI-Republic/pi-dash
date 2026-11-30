@@ -171,14 +171,14 @@ pub const POD_COLUMNS: [&str; 10] = [
 /// Caller-fetched dispatch facts for [`next_for_runner_stmt`]: the
 /// runner's own eligibility shape. `paused` is
 /// `Runner.engine_paused` (engine whose machine's engine is paused);
-/// `pod_member` is `pod_dispatch == 'pod_member'`; `team_runs` is
-/// `DevMachine.engine_team_runs` (any value for own-agent runners).
+/// `pod_member` is `pod_dispatch == 'pod_member'`. Ownership is
+/// starter-only (NEWPIDASH-436) and lives entirely in
+/// [`runs_usable_by_runner_predicate`]; there is no team-runs fact.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DispatchFacts {
     pub is_pidash_agent: bool,
     pub pod_member: bool,
     pub paused: bool,
-    pub team_runs: bool,
     /// §10.2 strict 1:1 alternation: the runner's most recent
     /// assigned run (by `assigned_at`) had `pin_kind = dedicated`
     /// pinned to it. An idle runner's last run is terminal or
@@ -412,13 +412,7 @@ pub fn next_for_runner_stmt(
     owner_id: Uuid,
     facts: &DispatchFacts,
 ) -> Option<SelectStatement> {
-    let usability = runs_usable_by_runner_predicate(
-        visibility,
-        owner_id,
-        "agent_run",
-        facts.is_pidash_agent,
-        facts.team_runs,
-    )?;
+    let usability = runs_usable_by_runner_predicate(visibility, owner_id, "agent_run")?;
     let mut query = Query::select().to_owned();
     for column in AGENT_RUN_COLUMNS {
         query.column((Alias::new("agent_run"), *column));
@@ -919,7 +913,6 @@ mod tests {
             is_pidash_agent: false,
             pod_member: true,
             paused: false,
-            team_runs: true,
             last_dedicated: false,
         }
     }
@@ -929,7 +922,6 @@ mod tests {
             is_pidash_agent: true,
             pod_member,
             paused,
-            team_runs: false,
             last_dedicated: false,
         }
     }
@@ -964,8 +956,9 @@ mod tests {
             !sql.contains("managed_runner")
                 || sql.contains("executor_kind\" IN ('local_runner', 'managed_runner')")
         );
-        // No trigger gate for own-agent runners.
-        assert!(!sql.contains("NOT IN"));
+        // Starter-only usability: the automatic arms ride the human
+        // trigger gate for every runner type.
+        assert!(sql.contains("NOT IN"));
     }
 
     #[test]
@@ -987,7 +980,8 @@ mod tests {
         // Managed pins AND the pod-member local arm.
         assert!(sql.contains("\"agent_run\".\"executor_kind\" = 'managed_runner'"));
         assert!(sql.contains("\"agent_run\".\"executor_kind\" = 'local_runner'"));
-        // Narrow PO-3 usability: no owner_id arm in the predicate, trigger gate present.
+        // Starter-only usability: no owner_id arm in the predicate,
+        // trigger gate present.
         // (The 39-column projection always names owner_id; check WHERE only.)
         let where_clause = sql.split(" WHERE ").nth(1).expect("WHERE present");
         assert!(!where_clause.contains("\"agent_run\".\"owner_id\""));
@@ -1070,21 +1064,41 @@ mod tests {
     }
 
     #[test]
-    fn next_for_runner_team_runs_restores_ordinary_rule() {
-        let team = DispatchFacts {
-            is_pidash_agent: true,
-            pod_member: true,
-            paused: false,
-            team_runs: true,
-            last_dedicated: false,
-        };
-        let sql = render(
-            &next_for_runner_stmt(VISIBILITY_PRIVATE, pod(), runner(), owner(), &team)
-                .expect("team engine"),
+    fn next_for_runner_engine_and_manual_share_usability() {
+        // NEWPIDASH-436: one starter-only rule for every runner type —
+        // the engine statement carries the same usability arms as the
+        // own-agent statement (created-by plus the gated automatic
+        // arms, no owner arm).
+        let manual = render(
+            &next_for_runner_stmt(VISIBILITY_PRIVATE, pod(), runner(), owner(), &manual_facts())
+                .expect("manual"),
         );
-        assert!(sql.contains("\"agent_run\".\"owner_id\""));
-        assert!(!sql.contains("NOT IN"));
-        assert!(sql.contains("\"agent_run\".\"executor_kind\" = 'local_runner'"));
+        let engine = render(
+            &next_for_runner_stmt(
+                VISIBILITY_PRIVATE,
+                pod(),
+                runner(),
+                owner(),
+                &engine_facts(true, false),
+            )
+            .expect("engine"),
+        );
+        for arm in [
+            "\"agent_run\".\"created_by_id\"",
+            "FROM \"issues\" AS \"U0\"",
+            "FROM \"scheduler_bindings\" AS \"U0\"",
+        ] {
+            assert!(manual.contains(arm), "manual carries {arm}");
+            assert!(engine.contains(arm), "engine carries {arm}");
+        }
+        for sql in [&manual, &engine] {
+            let where_clause = sql.split(" WHERE ").nth(1).expect("WHERE present");
+            assert!(
+                !where_clause.contains("\"agent_run\".\"owner_id\""),
+                "no owner arm"
+            );
+            assert!(sql.contains("NOT IN"), "automatic gate present");
+        }
     }
 
     #[test]
@@ -1107,9 +1121,8 @@ mod tests {
             )
             .expect("manual"),
         );
-        let cond =
-            runs_usable_by_runner_predicate(VISIBILITY_PRIVATE, owner(), "agent_run", false, true)
-                .expect("private");
+        let cond = runs_usable_by_runner_predicate(VISIBILITY_PRIVATE, owner(), "agent_run")
+            .expect("private");
         let predicate = Query::select()
             .from(Alias::new("agent_run"))
             .cond_where(cond)
@@ -1118,7 +1131,6 @@ mod tests {
         // Every arm of the D-15 predicate appears in the statement.
         for arm in [
             "\"agent_run\".\"created_by_id\"",
-            "\"agent_run\".\"owner_id\"",
             "FROM \"issues\" AS \"U0\"",
             "FROM \"scheduler_bindings\" AS \"U0\"",
         ] {
