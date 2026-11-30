@@ -57,5 +57,5 @@ pub use s3::{
     resolve_storage_settings_with_source, server_side_storage, sha256_hex, sign_delete,
     sign_delete_with_creds, sign_head, sign_head_with_creds, sign_put, sign_put_extra,
     sign_put_extra_with_creds, sign_put_with_creds, validate_storage, PresignEndpoint,
-    ResolvedEndpoint, SignedRequest, StorageError,
+    ResolvedEndpoint, ServerSideTarget, SignedRequest, StorageError,
 };

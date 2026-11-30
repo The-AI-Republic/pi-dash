@@ -1165,7 +1165,12 @@ pub async fn download_and_upload_avatar(
 ) -> Option<uuid::Uuid> {
     // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
     // the browser-facing Host, which the server may not reach.
-    let storage = &pidash_storage::server_side_storage(storage);
+    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let (storage, scheme, host) = (
+        &server.storage,
+        server.scheme.as_str(),
+        server.host.as_str(),
+    );
     if avatar_url.is_empty() {
         return None;
     }
@@ -1349,7 +1354,12 @@ pub async fn head_storage_metadata(
 ) -> Option<serde_json::Value> {
     // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
     // the browser-facing Host, which the server may not reach.
-    let storage = &pidash_storage::server_side_storage(storage);
+    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let (storage, scheme, host) = (
+        &server.storage,
+        server.scheme.as_str(),
+        server.host.as_str(),
+    );
     let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
     let date_stamp = now.format("%Y%m%d").to_string();
     let resolved = pidash_storage::resolve_storage_credentials(storage)
@@ -1494,7 +1504,12 @@ pub async fn delete_old_avatar(
 ) {
     // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
     // the browser-facing Host, which the server may not reach.
-    let storage = &pidash_storage::server_side_storage(storage);
+    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let (storage, scheme, host) = (
+        &server.storage,
+        server.scheme.as_str(),
+        server.host.as_str(),
+    );
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let Some(asset_id) = avatar_asset_id else {
         return;

@@ -178,7 +178,12 @@ pub(crate) async fn download_and_upload_avatar(
 ) -> Option<uuid::Uuid> {
     // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
     // the browser-facing Host, which the server may not reach.
-    let storage = &pidash_storage::server_side_storage(storage);
+    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let (storage, scheme, host) = (
+        &server.storage,
+        server.scheme.as_str(),
+        server.host.as_str(),
+    );
     if avatar_url.is_empty() {
         return None;
     }
@@ -366,7 +371,12 @@ pub(crate) async fn head_storage_metadata(
 ) -> Option<serde_json::Value> {
     // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
     // the browser-facing Host, which the server may not reach.
-    let storage = &pidash_storage::server_side_storage(storage);
+    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let (storage, scheme, host) = (
+        &server.storage,
+        server.scheme.as_str(),
+        server.host.as_str(),
+    );
     let resolved = pidash_storage::resolve_storage_credentials(storage)
         .await
         .ok()?;
@@ -513,7 +523,12 @@ pub(crate) async fn delete_old_avatar(
 ) {
     // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
     // the browser-facing Host, which the server may not reach.
-    let storage = &pidash_storage::server_side_storage(storage);
+    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let (storage, scheme, host) = (
+        &server.storage,
+        server.scheme.as_str(),
+        server.host.as_str(),
+    );
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let Some(asset_id) = avatar_asset_id else {
         return;
@@ -595,5 +610,59 @@ mod tests {
     #[test]
     fn avatar_s3_client_is_constructible() {
         let _client = avatar_s3_client();
+    }
+
+    /// One-shot S3 stand-in answering a HEAD with 200; counts connections.
+    fn head_stub() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{Read, Write};
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind s3 stub");
+        let port = listener.local_addr().expect("stub addr").port();
+        let counted = std::sync::Arc::clone(&hits);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(4) {
+                let Ok(mut socket) = stream else {
+                    break;
+                };
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = socket.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                let mut buf = [0u8; 4096];
+                let _ = socket.read(&mut buf);
+                let _ = socket.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+            }
+        });
+        (format!("http://127.0.0.1:{port}"), hits)
+    }
+
+    /// `S3Storage(request, is_server=True)` in MinIO mode: the HEAD goes to
+    /// the internal endpoint (not the browser-facing Host, unreachable
+    /// here) and is signed with the local-MinIO placeholder keys.
+    #[tokio::test]
+    async fn server_side_head_uses_internal_minio_endpoint_and_placeholder_keys() {
+        let (endpoint, hits) = head_stub();
+        let storage = pidash_db::config::StorageSettings {
+            use_minio: true,
+            minio_endpoint_ssl: false,
+            access_key_id: pidash_storage::PLACEHOLDER_ACCESS_KEY.to_owned(),
+            secret_access_key: pidash_storage::PLACEHOLDER_SECRET_KEY.to_owned(),
+            session_token: String::new(),
+            bucket_name: "uploads".to_owned(),
+            region: "us-east-1".to_owned(),
+            endpoint_url: Some(endpoint),
+            signed_url_expiration_secs: 3600,
+        };
+        let metadata = super::head_storage_metadata(
+            &reqwest::Client::new(),
+            &storage,
+            "http",
+            "localhost:1",
+            "k-user-avatar.png",
+            &chrono::Utc::now(),
+        )
+        .await;
+        assert!(metadata.is_some(), "HEAD did not succeed");
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 }
