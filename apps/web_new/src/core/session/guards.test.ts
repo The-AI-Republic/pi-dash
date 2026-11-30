@@ -9,6 +9,7 @@ import {
   asString,
   CREATE_WORKSPACE_PATH,
   decidePageGate,
+  isAdminConsolePath,
   isOnboardedProfile,
   isSessionRejection,
   loadGateInputs,
@@ -45,6 +46,23 @@ describe("safeNextPath", () => {
     expect(safeNextPath("")).toBeUndefined();
     expect(safeNextPath(undefined)).toBeUndefined();
     expect(safeNextPath(42)).toBeUndefined();
+  });
+});
+
+describe("isAdminConsolePath", () => {
+  it("matches the God Mode console and its pages", () => {
+    expect(isAdminConsolePath("/god-mode")).toBe(true);
+    expect(isAdminConsolePath("/god-mode/")).toBe(true);
+    expect(isAdminConsolePath("/god-mode/setup/")).toBe(true);
+    expect(isAdminConsolePath("/god-mode?tab=x")).toBe(true);
+  });
+
+  it("rejects app paths, look-alikes and unsafe values", () => {
+    expect(isAdminConsolePath("/acme/issues")).toBe(false);
+    expect(isAdminConsolePath("/god-modern")).toBe(false);
+    expect(isAdminConsolePath("//god-mode/")).toBe(false);
+    expect(isAdminConsolePath("https://evil.test/god-mode/")).toBe(false);
+    expect(isAdminConsolePath(undefined)).toBe(false);
   });
 });
 
