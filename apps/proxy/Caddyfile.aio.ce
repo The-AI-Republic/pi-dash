@@ -1,5 +1,38 @@
+# MinIO behind the bucket routes below. Objects are untrusted uploads served
+# on the application origin, so every response is sandboxed: an SVG or HTML
+# file opened as a document runs no script and gets an opaque origin.
+(object_storage_upstream) {
+    reverse_proxy {$MINIO_UPSTREAM:pi-dash-minio:9000} {
+        header_down Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+        header_down X-Content-Type-Options nosniff
+    }
+}
+
 (pi_dash_proxy) {
-	request_body {
+    # Object storage on the canonical origin (USE_MINIO=1 only): browser
+    # uploads are POSTs to the bucket root, downloads are signed GETs under
+    # it. Nothing else under /<bucket> is MinIO's, so a workspace with the
+    # bucket's name keeps its pages.
+    @object_upload {
+        method POST
+        path /{$BUCKET_NAME}
+        expression `{env.USE_MINIO} == "1"`
+    }
+    @not_object_upload {
+        not {
+            method POST
+            path /{$BUCKET_NAME}
+            expression `{env.USE_MINIO} == "1"`
+        }
+    }
+    @object_download {
+        method GET HEAD
+        path /{$BUCKET_NAME}/*
+        query X-Amz-Signature=*
+        expression `{env.USE_MINIO} == "1"`
+    }
+
+	request_body @not_object_upload {
 		max_size {$FILE_SIZE_LIMIT}
 	}
 
@@ -23,17 +56,20 @@
         file_server
     }
 
-    # Object storage on the canonical origin (USE_MINIO=1 only): the bucket
-    # root and its objects go to MinIO with the path, query and Host header
-    # unchanged, so the signature the API made for this origin still
+    # Bucket routes, forwarded with the path, query and Host header
+    # unchanged so the signature the API made for this origin still
     # verifies. Above the generated block on purpose: its workspace-slug
-    # routes would otherwise catch /<bucket>.
-    @object_storage {
-        path /{$BUCKET_NAME} /{$BUCKET_NAME}/*
-        expression `{env.USE_MINIO} == "1"`
+    # routes would otherwise catch /<bucket>. The signed policy caps the
+    # file; the proxy caps the whole multipart request, so uploads get
+    # FILE_SIZE_LIMIT plus room for the form fields (start.sh).
+    handle @object_upload {
+        request_body {
+            max_size {$OBJECT_UPLOAD_MAX_SIZE}
+        }
+        import object_storage_upstream
     }
-    handle @object_storage {
-        reverse_proxy {$MINIO_UPSTREAM:pi-dash-minio:9000}
+    handle @object_download {
+        import object_storage_upstream
     }
 
     # BEGIN MIGRATED ROUTES (generated from apps/web_new/migrated-routes.json — do not edit; run `pnpm --filter web_new coexistence:generate`)

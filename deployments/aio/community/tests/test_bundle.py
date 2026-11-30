@@ -108,6 +108,16 @@ class ComposeBundleTest(unittest.TestCase):
         self.assertIn("MC_HOST_local", bucket["environment"])
         self.assertEqual(bucket.get("restart"), "on-failure")
 
+    def test_broker_keeps_its_node_name_across_recreation(self):
+        # RabbitMQ keys its state directory by node name, which defaults to
+        # the container hostname; a recreated container must reopen it.
+        broker = self.services["pi-dash-mq"]
+        self.assertEqual(broker.get("hostname"), "pi-dash-mq")
+
+    def test_bucket_secret_constraint_is_documented(self):
+        # MC_HOST_local carries the secret unencoded in a URL.
+        self.assertIn("URL-safe", COMPOSE.read_text().split("services:")[0])
+
 
 class E2EOverrideTest(unittest.TestCase):
     def test_bind_mounts_resolve_from_the_bundle_directory(self):
@@ -126,26 +136,56 @@ class ProxyBucketRouteTest(unittest.TestCase):
     def setUp(self):
         self.text = CADDYFILE.read_text()
 
-    def bucket_block(self):
-        match = re.search(r"\n(\s*)handle @object_storage \{\n(.*?)\n\1\}", self.text, re.S)
-        self.assertIsNotNone(match, "no handle @object_storage block")
+    def block(self, opener):
+        match = re.search(r"\n(\s*)" + re.escape(opener) + r" \{\n(.*?)\n\1\}", self.text, re.S)
+        self.assertIsNotNone(match, f"no {opener} block")
         return match.group(2)
 
-    def test_bucket_root_and_objects_route_to_minio(self):
-        matcher = re.search(r"@object_storage \{\n(.*?)\n\s*\}", self.text, re.S)
-        self.assertIsNotNone(matcher)
-        self.assertIn("path /{$BUCKET_NAME} /{$BUCKET_NAME}/*", matcher.group(1))
-        self.assertIn('expression `{env.USE_MINIO} == "1"`', matcher.group(1))
-        self.assertIn("reverse_proxy {$MINIO_UPSTREAM:pi-dash-minio:9000}", self.bucket_block())
+    def test_uploads_are_posts_to_the_bucket_root(self):
+        matcher = self.block("@object_upload")
+        self.assertIn("method POST", matcher)
+        self.assertRegex(matcher, r"path /\{\$BUCKET_NAME\}\n")
+        self.assertIn('expression `{env.USE_MINIO} == "1"`', matcher)
 
-    def test_forwarded_unchanged(self):
-        block = self.bucket_block()
+    def test_downloads_need_a_signature(self):
+        # A workspace slug equal to the bucket name keeps its pages: only
+        # signed object requests go to MinIO.
+        matcher = self.block("@object_download")
+        self.assertIn("method GET HEAD", matcher)
+        self.assertIn("path /{$BUCKET_NAME}/*", matcher)
+        self.assertIn("query X-Amz-Signature=*", matcher)
+        self.assertIn('expression `{env.USE_MINIO} == "1"`', matcher)
+
+    def test_both_route_to_minio_unchanged_and_sandboxed(self):
+        for name in ("handle @object_upload", "handle @object_download"):
+            block = self.block(name)
+            self.assertIn("import object_storage_upstream", block, name)
+        upstream = self.block("(object_storage_upstream)")
+        self.assertIn("reverse_proxy {$MINIO_UPSTREAM:pi-dash-minio:9000}", upstream)
         for directive in ("header_up", "rewrite", "uri ", "handle_path", "strip_prefix"):
-            self.assertNotIn(directive, block)
+            self.assertNotIn(directive, upstream)
+        # Objects are untrusted: an SVG or HTML opened as a document must not
+        # run script on the application origin.
+        csp = re.search(r'header_down Content-Security-Policy "([^"]*)"', upstream)
+        self.assertIsNotNone(csp)
+        self.assertIn("sandbox", csp.group(1))
+        self.assertIn("default-src 'none'", csp.group(1))
+        self.assertIn("header_down X-Content-Type-Options nosniff", upstream)
+
+    def test_upload_body_limit_leaves_room_for_the_multipart_envelope(self):
+        # The signed policy caps the file itself; the proxy caps the whole
+        # request, so the upload route gets the larger envelope limit.
+        snippet = self.text[self.text.index("(pi_dash_proxy)") :]
+        self.assertRegex(snippet, r"request_body @not_object_upload \{\n\s*max_size \{\$FILE_SIZE_LIMIT\}")
+        self.assertIn("max_size {$OBJECT_UPLOAD_MAX_SIZE}", self.block("handle @object_upload"))
+        not_upload = self.block("@not_object_upload")
+        for condition in ("method POST", "path /{$BUCKET_NAME}", 'expression `{env.USE_MINIO} == "1"`'):
+            self.assertIn(condition, not_upload)
 
     def test_route_wins_over_the_generated_web_routes(self):
-        # A bucket named like a workspace slug would otherwise be served the app.
-        self.assertLess(self.text.index("handle @object_storage"), self.text.index("# BEGIN MIGRATED ROUTES"))
+        begin = self.text.index("# BEGIN MIGRATED ROUTES")
+        self.assertLess(self.text.index("handle @object_upload"), begin)
+        self.assertLess(self.text.index("handle @object_download"), begin)
 
 
 class StartScriptTest(unittest.TestCase):
@@ -196,6 +236,23 @@ class StartScriptTest(unittest.TestCase):
         env = self.run_env_rewrite({"WEB_URL": "http://localhost:8080"})
         self.assertEqual(env["WEB_URL"], "http://localhost:8080")
         self.assertIn("http://localhost:8080", env["CORS_ALLOWED_ORIGINS"].split(","))
+
+    def test_upload_envelope_limit_is_the_file_limit_plus_one_mib(self):
+        self.assertEqual(self.run_env_rewrite({})["OBJECT_UPLOAD_MAX_SIZE"], str(5242880 + 1048576))
+        env = self.run_env_rewrite({"FILE_SIZE_LIMIT": "10485760"})
+        self.assertEqual(env["OBJECT_UPLOAD_MAX_SIZE"], str(10485760 + 1048576))
+
+    def test_header_prints_without_a_terminal(self):
+        # `docker compose up -d` gives the entrypoint no TTY and no TERM.
+        result = subprocess.run(
+            ["bash", "-ec", f'source "{BUNDLE / "start.sh"}"; print_header; echo after-header'],
+            env={"PATH": os.environ["PATH"]},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("after-header", result.stdout)
 
     def test_origin_defaults_to_the_domain(self):
         env = self.run_env_rewrite({})

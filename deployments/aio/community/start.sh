@@ -1,7 +1,11 @@
 #!/bin/bash -e
 
 print_header(){
-    clear
+    # Only on a terminal: `docker compose up -d` gives no TTY and no TERM,
+    # and a failing `clear` would end this `bash -e` entrypoint.
+    if [ -t 1 ]; then
+        clear || true
+    fi
     echo "------------------------------------------------"
     echo "Pi Dash Community (All-In-One)"
     echo "------------------------------------------------"
@@ -166,7 +170,12 @@ update_env_file(){
     update_env_value "LIVE_SERVER_SECRET_KEY" "$LIVE_SERVER_SECRET_KEY"
 
     # Optional environment variables
-    update_env_value "FILE_SIZE_LIMIT" "${FILE_SIZE_LIMIT:-5242880}"
+    local file_size_limit=${FILE_SIZE_LIMIT:-5242880}
+    update_env_value "FILE_SIZE_LIMIT" "$file_size_limit"
+    # The proxy's cap on a browser upload request: the file plus 1 MiB for
+    # the multipart boundaries and signed form fields. The signed policy
+    # still caps the file itself at FILE_SIZE_LIMIT.
+    update_env_value "OBJECT_UPLOAD_MAX_SIZE" "$((file_size_limit + 1048576))"
 
     update_env_value "API_KEY_RATE_LIMIT" "${API_KEY_RATE_LIMIT:-120/minute}"
 

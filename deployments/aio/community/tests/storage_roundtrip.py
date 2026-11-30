@@ -5,7 +5,10 @@
 
 Signs with the backend's own S3Storage, exactly as an upload request on the
 canonical origin would, then acts as the browser: a multipart POST of the
-presigned fields to the bucket root, and a GET of the signed URL. The same
+presigned fields to the bucket root (also of a file at exactly
+FILE_SIZE_LIMIT), and a GET of the signed URL, which must come back
+sandboxed. Unsigned GETs under the bucket path are the web app's (a
+workspace may share the bucket's name), never MinIO's. The same
 round trip then runs through a byte-for-byte TCP forward on another local
 port, which is what an SSH forward (``ssh -L``) gives a browser.
 
@@ -13,7 +16,8 @@ Needs a running proxy (``--origin``) that serves apps/proxy/Caddyfile.aio.ce
 and MinIO behind it with the bucket already created, and the backend's
 requirements installed. The storage settings come from the environment:
 USE_MINIO=1, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_S3_BUCKET_NAME,
-AWS_REGION, AWS_S3_ENDPOINT_URL (the internal endpoint) and ALLOWED_HOSTS.
+AWS_REGION, AWS_S3_ENDPOINT_URL (the internal endpoint), ALLOWED_HOSTS and
+FILE_SIZE_LIMIT (default 5242880).
 
 Run: python deployments/aio/community/tests/storage_roundtrip.py --origin http://localhost:8080
 """
@@ -87,12 +91,31 @@ def multipart(fields, filename, content, content_type):
     return b"".join(parts), f"multipart/form-data; boundary={boundary}"
 
 
-def status_of(request):
+def fetch(request):
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
-            return response.status, response.read()
+            return response.status, response.headers, response.read()
     except urllib.error.HTTPError as error:
-        return error.code, error.read()
+        return error.code, error.headers, error.read()
+
+
+def status_of(request):
+    code, _, body = fetch(request)
+    return code, body
+
+
+def from_minio(headers):
+    # MinIO stamps every response, errors included, with a request id.
+    return "x-amz-request-id" in {name.lower() for name in headers}
+
+
+def post_object(storage, key, content, signed_size):
+    post = storage.generate_presigned_post(key, "image/png", signed_size)
+    body, content_type = multipart(post["fields"], "photo.png", content, "image/png")
+    code, text = status_of(
+        urllib.request.Request(post["url"], data=body, method="POST", headers={"Content-Type": content_type})
+    )
+    return post, code, text
 
 
 def browser_request(origin):
@@ -111,39 +134,54 @@ def roundtrip(origin, label):
     key = f"aio-e2e/{uuid.uuid4().hex}-photo.png"
     content = secrets.token_bytes(2048)
 
-    post = storage.generate_presigned_post(key, "image/png", len(content))
+    post, code, text = post_object(storage, key, content, len(content))
     expect(post["url"] == f"{origin}/{bucket}", f"{label}: POST target {post['url']} is not the bucket root")
-    body, content_type = multipart(post["fields"], "photo.png", content, "image/png")
-    code, text = status_of(
-        urllib.request.Request(post["url"], data=body, method="POST", headers={"Content-Type": content_type})
-    )
     expect(code == 204, f"{label}: presigned POST returned {code}: {text[:300]!r}")
 
     url = storage.generate_presigned_url(key)
     expect(url.startswith(f"{origin}/{bucket}/{key}?"), f"{label}: signed GET is not path-style on {origin}")
-    code, got = status_of(urllib.request.Request(url))
+    code, headers, got = fetch(urllib.request.Request(url))
     expect(code == 200 and got == content, f"{label}: signed GET returned {code}, {len(got)} bytes")
+    csp = headers.get("Content-Security-Policy", "")
+    expect("sandbox" in csp and "default-src 'none'" in csp, f"{label}: object not sandboxed, CSP {csp!r}")
+    expect(headers.get("X-Content-Type-Options") == "nosniff", f"{label}: object served without nosniff")
 
-    code, _ = status_of(urllib.request.Request(f"{origin}/{bucket}/{key}"))
-    expect(code == 403, f"{label}: unsigned GET returned {code}, bucket must stay private")
+    for path in (f"/{bucket}/{key}", f"/{bucket}", f"/{bucket}/projects"):
+        code, headers, got = fetch(urllib.request.Request(f"{origin}{path}"))
+        expect(not from_minio(headers), f"{label}: unsigned GET {path} reached MinIO ({code})")
+        expect(got != content, f"{label}: unsigned GET {path} returned the object")
     tampered = url[:-1] + ("0" if url[-1] != "0" else "1")  # last hex digit of X-Amz-Signature
     code, _ = status_of(urllib.request.Request(tampered))
     expect(code == 403, f"{label}: tampered signature returned {code}")
+
+    # The multipart envelope must fit through the proxy for a file at the
+    # limit; the signed policy, not the proxy, refuses anything larger.
+    limit = int(os.environ.get("FILE_SIZE_LIMIT", "5242880"))
+    _, code, text = post_object(storage, f"aio-e2e/{uuid.uuid4().hex}-limit.png", secrets.token_bytes(limit), limit)
+    expect(code == 204, f"{label}: POST of a file at FILE_SIZE_LIMIT returned {code}: {text[:300]!r}")
+    big = secrets.token_bytes(limit + 1)
+    _, code, text = post_object(storage, f"aio-e2e/{uuid.uuid4().hex}-big.png", big, limit)
+    expect(code == 400 and b"EntityTooLarge" in text, f"{label}: POST over the signed limit returned {code}")
 
     # Server-side calls use the internal endpoint, not the browser origin.
     server = S3Storage(request=browser_request(origin), is_server=True)
     expect(server.s3_client.meta.endpoint_url == os.environ["AWS_S3_ENDPOINT_URL"], f"{label}: server endpoint")
     metadata = server.get_object_metadata(key)
     expect(metadata and metadata["ContentLength"] == len(content), f"{label}: internal HEAD failed: {metadata}")
-    print(f"PASS {label}: POST {post['url']} 204, signed GET 200, unsigned 403, internal HEAD ok")
+    print(
+        f"PASS {label}: POST {post['url']} 204 (also at FILE_SIZE_LIMIT, 400 above it), signed GET 200 "
+        "sandboxed, unsigned GETs not MinIO's, tampered 403, internal HEAD ok"
+    )
 
 
 def canonical_host_only():
-    """Django refuses Host headers outside ALLOWED_HOSTS before anything is signed."""
+    """S3Storage refuses Host headers outside ALLOWED_HOSTS before anything is signed."""
     from django.core.exceptions import DisallowedHost
 
+    from pi_dash.settings.storage import S3Storage
+
     try:
-        browser_request("http://attacker.example:8080").get_host()
+        S3Storage(request=browser_request("http://attacker.example:8080"))
     except DisallowedHost:
         print("PASS a non-canonical Host header is refused before signing")
         return
