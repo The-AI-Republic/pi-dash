@@ -128,6 +128,11 @@ update_env_file(){
         update_env_value "SITE_ADDRESS" ":80"
     fi
     update_env_value "WEB_URL" "$app_protocol://$DOMAIN_NAME"
+    # The first-admin claim redirects here, so setup stays on the setup
+    # listener. Match the address the operator's browser uses for it.
+    if [ -n "$SETUP_BASE_URL" ]; then
+        update_env_value "SETUP_BASE_URL" "$SETUP_BASE_URL"
+    fi
     update_env_value "CORS_ALLOWED_ORIGINS" "http://$DOMAIN_NAME,https://$DOMAIN_NAME"
 
     # update database url

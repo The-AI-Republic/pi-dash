@@ -106,6 +106,8 @@ The first instance admin is claimed on the setup listener (container port `8090`
 
 2. Open `http://localhost:8090/god-mode/` on the host (or through the SSH forward) and enter the proof together with the admin's details. The proof is used up by a successful claim.
 
+   The claim redirects to `SETUP_BASE_URL` (default `http://localhost:8090`), so a rejected claim returns to the setup form and a successful one signs you in on the setup listener. If you forward a different local port, set `-e SETUP_BASE_URL=http://localhost:<port>`.
+
 ## Configuration Options
 
 ### Optional Environment Variables
@@ -115,6 +117,7 @@ The first instance admin is claimed on the setup listener (container port `8090`
 - `SITE_ADDRESS`: Server bind address (default: `:80`)
 - `SETUP_SITE_ADDRESS`: Setup listener bind address, the only listener that serves the first-admin claim (default: `:8090`)
 - `SETUP_ALLOWED_PEERS`: Space-separated CIDR ranges (or `private_ranges`) a connection to the setup listener may come from; checked against the socket address, not forwarded headers (default: `private_ranges`)
+- `SETUP_BASE_URL`: Where the first-admin claim redirects: the setup listener's address as your browser reaches it (default: `http://localhost:8090`)
 
 #### File Handling
 
