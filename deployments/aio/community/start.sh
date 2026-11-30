@@ -162,7 +162,11 @@ update_env_file(){
     # The proxy's cap on a browser upload request: the file plus 1 MiB for
     # the multipart boundaries and signed form fields. The signed policy
     # still caps the file itself at FILE_SIZE_LIMIT.
-    update_env_value "OBJECT_UPLOAD_MAX_SIZE" "$((file_size_limit + 1048576))"
+    # 10#: decimal like Django, even with a leading zero.
+    case "$file_size_limit" in
+        ''|*[!0-9]*) echo "FILE_SIZE_LIMIT must be a whole number of bytes, got '$file_size_limit'" >&2; exit 1 ;;
+    esac
+    update_env_value "OBJECT_UPLOAD_MAX_SIZE" "$((10#$file_size_limit + 1048576))"
 
     update_env_value "API_KEY_RATE_LIMIT" "${API_KEY_RATE_LIMIT:-120/minute}"
 

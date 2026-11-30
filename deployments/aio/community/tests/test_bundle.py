@@ -367,6 +367,13 @@ class StartScriptTest(unittest.TestCase):
         env = self.run_env_rewrite({"FILE_SIZE_LIMIT": "10485760"})
         self.assertEqual(env["OBJECT_UPLOAD_MAX_SIZE"], str(10485760 + 1048576))
 
+    def test_upload_envelope_limit_reads_the_file_limit_as_decimal(self):
+        # Django parses FILE_SIZE_LIMIT as decimal; bash would read 0-prefixed
+        # values as octal (08000000 aborts, 010000000 is 2097152).
+        for value in ("08000000", "010000000"):
+            env = self.run_env_rewrite({"FILE_SIZE_LIMIT": value})
+            self.assertEqual(env["OBJECT_UPLOAD_MAX_SIZE"], str(int(value) + 1048576), value)
+
     def test_header_prints_without_a_terminal(self):
         # `docker compose up -d` gives the entrypoint no TTY and no TERM.
         result = subprocess.run(
