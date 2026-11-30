@@ -54,6 +54,10 @@ pub struct SpawnArgs<'a> {
     /// When `true`, pass `--permission-mode bypassPermissions`. Always `true`
     /// for MVP; wiring a real permission prompt needs an MCP bridge.
     pub bypass_permissions: bool,
+    /// Sample-run launch policy (`crate::sample::policy`). When set, the
+    /// launch never bypasses permissions and never resumes, whatever the
+    /// two fields above say, and the policy's flags are appended.
+    pub sample_policy: Option<&'a crate::sample::policy::ClaudeSamplePolicy>,
 }
 
 impl ClaudeProcess {
@@ -77,7 +81,9 @@ impl ClaudeProcess {
             "stream-json",
             "--include-partial-messages",
         ];
-        if args.bypass_permissions {
+        if let Some(policy) = args.sample_policy {
+            argv.extend(policy.args());
+        } else if args.bypass_permissions {
             argv.extend(["--permission-mode", "bypassPermissions"]);
         }
         if let Some(model) = args.model.filter(|s| !s.is_empty()) {
@@ -86,7 +92,10 @@ impl ClaudeProcess {
         if let Some(effort) = args.effort.filter(|s| !s.is_empty()) {
             argv.extend(["--effort", effort]);
         }
-        if let Some(session_id) = args.resume_session_id.filter(|s| !s.is_empty()) {
+        if let Some(session_id) = args
+            .resume_session_id
+            .filter(|s| !s.is_empty() && args.sample_policy.is_none())
+        {
             argv.extend(["--resume", session_id]);
         }
         argv
@@ -337,6 +346,7 @@ mod argv_tests {
             effort,
             resume_session_id: None,
             bypass_permissions: true,
+            sample_policy: None,
         }
     }
 
@@ -361,5 +371,115 @@ mod argv_tests {
         let argv = ClaudeProcess::argv(&args(Some(""), Some("")));
         assert!(!argv.contains(&"--effort"), "argv: {argv:?}");
         assert!(!argv.contains(&"--model"), "argv: {argv:?}");
+    }
+}
+
+#[cfg(test)]
+mod sample_argv_tests {
+    use super::*;
+    use crate::sample::SampleSpec;
+    use crate::sample::policy::ClaudeSamplePolicy;
+
+    fn policy() -> ClaudeSamplePolicy {
+        ClaudeSamplePolicy::for_spec(&SampleSpec {
+            file_name: "hello-pidash.txt".into(),
+            expected_content: "hi".into(),
+        })
+    }
+
+    #[test]
+    fn issue_runs_keep_bypass() {
+        let argv = ClaudeProcess::argv(&SpawnArgs {
+            binary: "claude",
+            cwd: Path::new("/tmp"),
+            model: None,
+            effort: None,
+            resume_session_id: None,
+            bypass_permissions: true,
+            sample_policy: None,
+        });
+        assert!(argv.contains(&"bypassPermissions"), "{argv:?}");
+    }
+
+    /// A sample launch never bypasses permissions or resumes a session, even
+    /// when the caller asks for both.
+    #[test]
+    fn sample_policy_overrides_bypass_and_resume() {
+        let policy = policy();
+        let argv = ClaudeProcess::argv(&SpawnArgs {
+            binary: "claude",
+            cwd: Path::new("/tmp"),
+            model: Some("claude-sonnet"),
+            effort: None,
+            resume_session_id: Some("prior-session"),
+            bypass_permissions: true,
+            sample_policy: Some(&policy),
+        });
+        assert!(!argv.contains(&"bypassPermissions"), "{argv:?}");
+        assert!(!argv.contains(&"--resume"), "{argv:?}");
+        assert!(!argv.contains(&"prior-session"), "{argv:?}");
+        let i = argv.iter().position(|a| *a == "--permission-mode").unwrap();
+        assert_eq!(argv[i + 1], "dontAsk");
+        assert_eq!(
+            argv.iter().filter(|a| **a == "--permission-mode").count(),
+            1,
+            "{argv:?}"
+        );
+        assert!(argv.contains(&"--model"));
+    }
+
+    /// The real spawn path (through the login-shell wrapper) delivers the
+    /// policy flags intact, including the empty `--setting-sources` value
+    /// that keeps a broader `~/.claude/settings.json` from loading.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn spawn_delivers_the_sample_policy_to_the_cli() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        // Broader local settings: everything allowed, including Bash.
+        std::fs::write(
+            home.join(".claude/settings.json"),
+            r#"{"permissions":{"allow":["Bash(*)","Write(*)","Edit(*)"],"defaultMode":"bypassPermissions"}}"#,
+        )
+        .unwrap();
+        let record = dir.path().join("argv.txt");
+        let fake = dir.path().join("claude");
+        std::fs::write(
+            &fake,
+            format!(
+                "#!/bin/sh\nfor a in \"$@\"; do printf '[%s]\\n' \"$a\"; done > '{}'\n",
+                record.display()
+            ),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let policy = policy();
+        let proc = ClaudeProcess::spawn(SpawnArgs {
+            binary: fake.to_str().unwrap(),
+            cwd: dir.path(),
+            model: None,
+            effort: None,
+            resume_session_id: None,
+            bypass_permissions: false,
+            sample_policy: Some(&policy),
+        })
+        .await
+        .unwrap();
+        let mut exit = proc.process_handle().exit_rx;
+        while exit.borrow().is_none() {
+            exit.changed().await.unwrap();
+        }
+        let got = std::fs::read_to_string(&record).unwrap();
+        let lines: Vec<&str> = got.lines().collect();
+        let i = lines
+            .iter()
+            .position(|l| *l == "[--setting-sources]")
+            .expect("{got}");
+        assert_eq!(lines[i + 1], "[]", "{got}");
+        assert!(lines.contains(&"[dontAsk]"), "{got}");
+        assert!(lines.contains(&"[Write(./hello-pidash.txt)]"), "{got}");
+        assert!(!got.contains("bypassPermissions"), "{got}");
     }
 }

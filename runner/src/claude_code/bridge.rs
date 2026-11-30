@@ -58,6 +58,7 @@ impl Bridge {
             effort: effort_default.as_deref(),
             resume_session_id,
             bypass_permissions: true,
+            sample_policy: None,
         })
         .await?;
         Ok(Self {
@@ -65,6 +66,35 @@ impl Bridge {
             session_id: resume_session_id
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned),
+            model: model_default.filter(|s| !s.is_empty()),
+            init_seen: false,
+            pending: VecDeque::new(),
+        })
+    }
+
+    /// Launch a fresh process and session for a sample run under `policy`:
+    /// no `bypassPermissions`, no resume, local settings files ignored
+    /// (`crate::sample::policy::ClaudeSamplePolicy`).
+    pub async fn spawn_sample(
+        binary: &str,
+        cwd: &Path,
+        model_default: Option<String>,
+        effort_default: Option<String>,
+        policy: &crate::sample::policy::ClaudeSamplePolicy,
+    ) -> Result<Self> {
+        let proc = ClaudeProcess::spawn(SpawnArgs {
+            binary,
+            cwd,
+            model: model_default.as_deref(),
+            effort: effort_default.as_deref(),
+            resume_session_id: None,
+            bypass_permissions: false,
+            sample_policy: Some(policy),
+        })
+        .await?;
+        Ok(Self {
+            proc,
+            session_id: None,
             model: model_default.filter(|s| !s.is_empty()),
             init_seen: false,
             pending: VecDeque::new(),

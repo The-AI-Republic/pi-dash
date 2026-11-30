@@ -33,6 +33,9 @@ pub struct Bridge {
     /// starts. Defaults to the historical full-access posture; the local chat
     /// lane overrides it per session from the user's chosen approval mode.
     pub engine_settings: EngineThreadSettings,
+    /// Sample-run thread policy. When set it replaces `engine_settings` on
+    /// `thread/start`, and the bridge never resumes a saved thread.
+    sample_policy: Option<crate::sample::policy::CodexSamplePolicy>,
     initialized: bool,
     thread_id: Option<String>,
     /// A saved thread to resume on the first `warm` (local chat continuation
@@ -112,6 +115,7 @@ impl Bridge {
             model_default,
             effort_default,
             engine_settings,
+            sample_policy: None,
             initialized: false,
             thread_id: None,
             resume_thread_id: resume_thread_id
@@ -124,6 +128,39 @@ impl Bridge {
         })
     }
 
+    /// Launch a fresh app-server for a sample run. Its one thread is started
+    /// (never resumed) under `policy`, which takes precedence over the local
+    /// `config.toml` (`crate::sample::policy::CodexSamplePolicy`).
+    pub async fn spawn_sample(
+        binary: &str,
+        cwd: &Path,
+        model_default: Option<String>,
+        effort_default: Option<String>,
+        env: &AgentEnv,
+        policy: crate::sample::policy::CodexSamplePolicy,
+    ) -> Result<Self> {
+        let mut bridge = Self::spawn_with_env_and_resume(
+            binary,
+            cwd,
+            model_default,
+            effort_default,
+            EngineThreadSettings::default(),
+            env,
+            None,
+        )
+        .await?;
+        bridge.sample_policy = Some(policy);
+        Ok(bridge)
+    }
+
+    /// Put an existing bridge (e.g. one over a fake app-server in tests)
+    /// under a sample thread policy before its first `warm`.
+    pub fn with_sample_policy(mut self, policy: crate::sample::policy::CodexSamplePolicy) -> Self {
+        self.resume_thread_id = None;
+        self.sample_policy = Some(policy);
+        self
+    }
+
     /// Bridge that speaks to an already-constructed AppServer. Used in
     /// integration tests to substitute a fake process.
     pub fn from_server(server: AppServer, model_default: Option<String>) -> Self {
@@ -132,6 +169,7 @@ impl Bridge {
             model_default,
             effort_default: None,
             engine_settings: EngineThreadSettings::default(),
+            sample_policy: None,
             initialized: false,
             thread_id: None,
             resume_thread_id: None,
@@ -212,7 +250,11 @@ impl Bridge {
         if let Some(thread_id) = self.thread_id.as_ref() {
             return Ok(thread_id.clone());
         }
-        if let Some(resume_id) = self.resume_thread_id.take() {
+        if let Some(resume_id) = self
+            .resume_thread_id
+            .take()
+            .filter(|_| self.sample_policy.is_none())
+        {
             match self.resume_thread(&resume_id).await {
                 Ok(thread_id) => {
                     self.thread_id = Some(thread_id.clone());
@@ -270,24 +312,40 @@ impl Bridge {
 
     async fn start_thread(&mut self, cwd: &Path) -> Result<String> {
         let id = self.server.alloc_id();
-        let line = jsonrpc::request(
-            id,
-            "thread/start",
-            &ThreadStartParams {
-                cwd: cwd.to_string_lossy().to_string(),
-                model: self.model_default.clone(),
-                // Per-thread posture. Defaults to the historical full-access
-                // stance; the local chat lane overrides it from the user's
-                // chosen approval mode (see `approval::mode`). The managed
-                // config's own `sandbox_mode`/`approval_policy` are shadowed by
-                // these per-thread values, which is why they must be set here.
-                sandbox: self.engine_settings.sandbox.into(),
-                approval_policy: self.engine_settings.approval_policy.into(),
-            },
-        )?;
+        let line = jsonrpc::request(id, "thread/start", &self.thread_start_params(cwd))?;
         self.server.send_raw(&line).await?;
         let resp = self.await_response(id, ENGINE_STARTUP_TIMEOUT).await?;
         thread_id_of(&resp).context("thread/start missing threadId")
+    }
+
+    /// `thread/start` params for this bridge. A sample policy, when set,
+    /// replaces the engine posture and adds its config overrides.
+    fn thread_start_params(&self, cwd: &Path) -> ThreadStartParams {
+        let cwd = cwd.to_string_lossy().to_string();
+        let model = self.model_default.clone();
+        if let Some(policy) = &self.sample_policy {
+            return ThreadStartParams {
+                cwd,
+                model,
+                sandbox: policy.sandbox.into(),
+                approval_policy: policy.approval_policy.into(),
+                ephemeral: Some(policy.ephemeral),
+                config: Some(policy.config.clone()),
+            };
+        }
+        ThreadStartParams {
+            cwd,
+            model,
+            // Per-thread posture. Defaults to the historical full-access
+            // stance; the local chat lane overrides it from the user's
+            // chosen approval mode (see `approval::mode`). The managed
+            // config's own `sandbox_mode`/`approval_policy` are shadowed by
+            // these per-thread values, which is why they must be set here.
+            sandbox: self.engine_settings.sandbox.into(),
+            approval_policy: self.engine_settings.approval_policy.into(),
+            ephemeral: None,
+            config: None,
+        }
     }
 
     async fn resume_thread(&mut self, thread_id: &str) -> Result<String> {

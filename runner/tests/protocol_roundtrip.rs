@@ -83,6 +83,7 @@ fn envelope_roundtrips_all_server_variants() {
             deadline: None,
             assignment_token: None,
             assignment_protocol: None,
+            sample: None,
         },
         ServerMsg::Assign {
             run_id: Uuid::new_v4(),
@@ -100,6 +101,7 @@ fn envelope_roundtrips_all_server_variants() {
             deadline: None,
             assignment_token: None,
             assignment_protocol: None,
+            sample: None,
         },
         ServerMsg::Cancel {
             run_id: Uuid::new_v4(),
