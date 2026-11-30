@@ -147,6 +147,21 @@ routes (GET/PATCH, merge-into, replace-candidates). Nothing pending.
 
 ```
 
+### G8 — work-item tree route pending its Rust port (1 row)
+
+Fix: PDASHOSS01-405 (new-system PR #3491). The old-system half (#3490)
+added Django's `GET .../work-items/{issue_id}/tree/` (`IssueTreeAPIEndpoint`)
+and merged first, per the two-PR rule, so the route has no Rust handler
+until #3491 lands. Until then Rust serves it through the edge
+fallback, which proxies to Django. Tracked here by PDASHOSS01-431 so
+main stays green in between. When #3491 merges, delete this block and
+the `G8` rule in `route_inventory._gap_for_unmatched`, or the check
+reports a stale entry.
+
+```expected-routes
+G8 :: /api/v1/workspaces/{slug}/projects/{project_id}/work-items/{issue_id}/tree/ :: no-rust-route
+```
+
 ### Rust-only routes (11, all justified in-script)
 
 New Rust-only surface fails the check until a justification is added to
@@ -240,7 +255,7 @@ W-cloud-agent :: cloud_agent.sweep_stale_runs :: absent-from-rust-table
 
 ### W-github-sync (3 rows; retired in Rust by PDASHOSS01-358)
 
-PDASHOSS01-358 (c111c75d3, #3041, github_* sunset) deleted the legacy
+PDASHOSS01-358 (c111c75d3, #3041, github\_\* sunset) deleted the legacy
 `github_sync_task` poller from the Rust worker: no Rust registration,
 the 4h beat runs `git_sync.sync_all_bindings` instead, and the deploy
 step drops queued `pi_dash.bgtasks.github_sync_task.%` rows. Django
