@@ -25,13 +25,18 @@ import pytest
 
 from _harness import admin_client
 from _harness.redirects import assert_success_redirect
-from _harness.settings import base_url
+from _harness.settings import base_url, setup_base_url
 
 STRONG_PASSWORD = "Fresh-Strong-Pass-9!x"  # zxcvbn >= 3 on both estimators
 
 
 def _admin_base():
     return base_url() + "/god-mode/"
+
+
+def _setup_base():
+    """Where the first-admin claim redirects (``SETUP_BASE_URL``)."""
+    return setup_base_url() + "/god-mode/"
 
 
 def _primed_client(cookies=None):
@@ -132,8 +137,8 @@ def test_signup_multipart_success_creates_admin_and_logs_in(bare_world):
             "is_telemetry_enabled": "False",
         },
     )
-    location = assert_success_redirect(res, base=_admin_base())
-    assert location == _admin_base() + "general/"
+    location = assert_success_redirect(res, base=_setup_base())
+    assert location == _setup_base() + "general/"
     session_key = _cookie_from(res, "admin-session-id")
     with db.connect() as conn:
         with conn.cursor() as cur:
@@ -163,8 +168,8 @@ def test_signup_multipart_csrf_field_token(bare_world):
             "csrfmiddlewaretoken": token,
         },
     )
-    location = assert_success_redirect(res, base=_admin_base())
-    assert location == _admin_base() + "general/"
+    location = assert_success_redirect(res, base=_setup_base())
+    assert location == _setup_base() + "general/"
     _cookie_from(res, "admin-session-id")
 
 

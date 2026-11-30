@@ -54,13 +54,18 @@ import pytest
 
 from _harness import admin_client
 from _harness.redirects import assert_error_redirect, assert_success_redirect, query_of
-from _harness.settings import base_url
+from _harness.settings import base_url, setup_base_url
 
 STRONG_PASSWORD = "Fresh-Strong-Pass-9!x"  # zxcvbn >= 3 on both estimators
 
 
 def _admin_base():
     return base_url() + "/god-mode/"
+
+
+def _setup_base():
+    """Where the first-admin claim redirects (``SETUP_BASE_URL``)."""
+    return setup_base_url() + "/god-mode/"
 
 
 def _primed_client(cookies=None):
@@ -130,8 +135,8 @@ def test_signup_success_creates_admin_and_logs_in(bare_world):
             "is_telemetry_enabled": "False",
         },
     )
-    location = assert_success_redirect(res, base=_admin_base())
-    assert location == _admin_base() + "general/"
+    location = assert_success_redirect(res, base=_setup_base())
+    assert location == _setup_base() + "general/"
     session_key = _cookie_from(res, "admin-session-id")
     _cookie_from(res, "csrftoken")  # login() rotates the CSRF secret
     with db.connect() as conn:
@@ -199,7 +204,7 @@ def test_signup_nulls_both_instance_audit_columns(bare_world):
             "company_name": "Acme",
         },
     )
-    assert_success_redirect(res, base=_admin_base())
+    assert_success_redirect(res, base=_setup_base())
     with db.connect() as conn:
         with conn.cursor() as cur:
             cur.execute("select created_by_id, updated_by_id from instances;")
@@ -213,7 +218,7 @@ def test_signup_minimal_form_uses_defaults(bare_world):
         "/api/instances/admins/sign-up/",
         data={"setup_proof": bare_world["proof"], "email": "plain@example.com", "password": STRONG_PASSWORD, "first_name": "Plain"},
     )
-    assert_success_redirect(res, base=_admin_base())
+    assert_success_redirect(res, base=_setup_base())
     with db.connect() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT is_telemetry_enabled, instance_name FROM instances;")
@@ -227,7 +232,7 @@ def test_signup_missing_fields_echoes_payload(bare_world):
 
     client = _primed_client()
     res = client.post("/api/instances/admins/sign-up/", data={"setup_proof": bare_world["proof"], "email": "a@example.com"})
-    location = assert_error_redirect(res, base=_admin_base(), error_code=5155)
+    location = assert_error_redirect(res, base=_setup_base(), error_code=5155)
     # keep_blank_values: the "" last_name/company_name echoes are in the URL.
     params = {k: v[0] for k, v in parse_qs(urlparse(location).query, keep_blank_values=True).items()}
     assert params == {
@@ -247,7 +252,7 @@ def test_signup_weak_password(bare_world):
         "/api/instances/admins/sign-up/",
         data={"setup_proof": bare_world["proof"], "email": "weak@example.com", "password": "password", "first_name": "Weak"},
     )
-    location = assert_error_redirect(res, base=_admin_base(), error_code=5021)
+    location = assert_error_redirect(res, base=_setup_base(), error_code=5021)
     assert query_of(location)["email"] == "weak@example.com"
 
 
@@ -259,7 +264,7 @@ def test_signup_existing_user(bare_world):
         "/api/instances/admins/sign-up/",
         data={"setup_proof": bare_world["proof"], "email": "Dup@Example.COM", "password": STRONG_PASSWORD, "first_name": "Dup"},
     )
-    location = assert_error_redirect(res, base=_admin_base(), error_code=5180)
+    location = assert_error_redirect(res, base=_setup_base(), error_code=5180)
     assert query_of(location)["email"] == "dup@example.com"
 
 
@@ -269,7 +274,7 @@ def test_signup_invalid_email(bare_world):
         "/api/instances/admins/sign-up/",
         data={"setup_proof": bare_world["proof"], "email": "not-an-email", "password": STRONG_PASSWORD, "first_name": "Bad"},
     )
-    assert_error_redirect(res, base=_admin_base(), error_code=5160)
+    assert_error_redirect(res, base=_setup_base(), error_code=5160)
 
 
 def test_signup_second_admin_rejected(world):
@@ -278,7 +283,7 @@ def test_signup_second_admin_rejected(world):
         "/api/instances/admins/sign-up/",
         data={"email": "second@example.com", "password": STRONG_PASSWORD, "first_name": "Second"},
     )
-    location = assert_error_redirect(res, base=_admin_base(), error_code=5150)
+    location = assert_error_redirect(res, base=_setup_base(), error_code=5150)
     assert query_of(location) == {"error_code": "5150", "error_message": "ADMIN_ALREADY_EXIST"}
 
 
@@ -288,7 +293,7 @@ def test_signup_no_instance(empty_db):
         "/api/instances/admins/sign-up/",
         data={"email": "x@example.com", "password": STRONG_PASSWORD, "first_name": "X"},
     )
-    assert_error_redirect(res, base=_admin_base(), error_code=5000)
+    assert_error_redirect(res, base=_setup_base(), error_code=5000)
 
 
 def _claim_rows(db, email):
@@ -330,7 +335,7 @@ def test_signup_bad_telemetry_value_is_500_and_rolls_back(bare_world):
     retry = _primed_client().post(
         "/api/instances/admins/sign-up/", data={**payload, "is_telemetry_enabled": "False"}
     )
-    assert_success_redirect(retry, base=_admin_base())
+    assert_success_redirect(retry, base=_setup_base())
     assert _claim_rows(db, "tele@example.com") == (1, 1, (True, ""))
 
 
@@ -351,7 +356,7 @@ def test_signup_missing_user_agent_is_500_and_rolls_back(bare_world):
     assert res.status_code == 500
     assert _claim_rows(db, "noua@example.com") == UNTOUCHED
     retry = _primed_client().post("/api/instances/admins/sign-up/", data=payload)
-    assert_success_redirect(retry, base=_admin_base())
+    assert_success_redirect(retry, base=_setup_base())
     assert _claim_rows(db, "noua@example.com")[:2] == (1, 1)
 
 
@@ -373,7 +378,7 @@ def _claim_payload(email, proof=None):
 def test_signup_without_the_setup_proof_is_rejected(bare_world, proof):
     db = bare_world["db"]
     res = _primed_client().post("/api/instances/admins/sign-up/", data=_claim_payload("noproof@example.com", proof))
-    location = assert_error_redirect(res, base=_admin_base(), error_code=INVALID_SETUP_PROOF)
+    location = assert_error_redirect(res, base=_setup_base(), error_code=INVALID_SETUP_PROOF)
     assert query_of(location) == {"error_code": "5195", "error_message": "INVALID_SETUP_PROOF"}
     assert _claim_rows(db, "noproof@example.com") == UNTOUCHED
     # A failed attempt does not burn the proof.
@@ -387,15 +392,15 @@ def test_signup_proof_check_precedes_field_and_user_checks(bare_world):
     db.make_user("taken@example.com")
     client = _primed_client()
     res = client.post("/api/instances/admins/sign-up/", data=_claim_payload("taken@example.com", "wrong"))
-    assert_error_redirect(res, base=_admin_base(), error_code=INVALID_SETUP_PROOF)
+    assert_error_redirect(res, base=_setup_base(), error_code=INVALID_SETUP_PROOF)
     res = client.post("/api/instances/admins/sign-up/", data={"setup_proof": "wrong"})
-    assert_error_redirect(res, base=_admin_base(), error_code=INVALID_SETUP_PROOF)
+    assert_error_redirect(res, base=_setup_base(), error_code=INVALID_SETUP_PROOF)
 
 
 def test_signup_without_an_issued_proof_is_rejected(db):
     db.make_instance()
     res = _primed_client().post("/api/instances/admins/sign-up/", data=_claim_payload("nobody@example.com", "anything"))
-    assert_error_redirect(res, base=_admin_base(), error_code=INVALID_SETUP_PROOF)
+    assert_error_redirect(res, base=_setup_base(), error_code=INVALID_SETUP_PROOF)
 
 
 def test_signup_consumes_the_proof(bare_world):
@@ -403,13 +408,13 @@ def test_signup_consumes_the_proof(bare_world):
     res = _primed_client().post(
         "/api/instances/admins/sign-up/", data=_claim_payload("first@example.com", bare_world["proof"])
     )
-    assert_success_redirect(res, base=_admin_base())
+    assert_success_redirect(res, base=_setup_base())
     assert _stored_proof(db) == (None, None)
     # Claim after setup: the used proof gets ADMIN_ALREADY_EXIST.
     res = _primed_client().post(
         "/api/instances/admins/sign-up/", data=_claim_payload("again@example.com", bare_world["proof"])
     )
-    assert_error_redirect(res, base=_admin_base(), error_code=5150)
+    assert_error_redirect(res, base=_setup_base(), error_code=5150)
     assert _claim_rows(db, "again@example.com")[:2] == (0, 1)
 
 
@@ -419,9 +424,9 @@ def test_signup_rotation_invalidates_the_old_proof(bare_world):
     new = _issue_setup_proof(db, bare_world["instance"]["id"])
     client = _primed_client()
     res = client.post("/api/instances/admins/sign-up/", data=_claim_payload("rot@example.com", old))
-    assert_error_redirect(res, base=_admin_base(), error_code=INVALID_SETUP_PROOF)
+    assert_error_redirect(res, base=_setup_base(), error_code=INVALID_SETUP_PROOF)
     res = client.post("/api/instances/admins/sign-up/", data=_claim_payload("rot@example.com", new))
-    assert_success_redirect(res, base=_admin_base())
+    assert_success_redirect(res, base=_setup_base())
 
 
 def test_concurrent_claims_create_exactly_one_admin(bare_world):

@@ -353,6 +353,7 @@ fn infra_entries(into: &mut HashMap<String, ConfigEntry>) {
         // Base URLs.
         ("ADMIN_BASE_URL", V::Null),
         ("ADMIN_BASE_PATH", V::from("/god-mode/")),
+        ("SETUP_BASE_URL", V::Null),
         ("SPACE_BASE_URL", V::Null),
         ("SPACE_BASE_PATH", V::from("/spaces/")),
         ("APP_BASE_URL", V::Null),
