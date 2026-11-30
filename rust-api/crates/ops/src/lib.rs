@@ -15,6 +15,7 @@
 //! * [`instance`] — the instance lifecycle commands (PIDASHCONV-809).
 //! * [`prompting`] — the prompting revalidate command (PIDASHCONV-810;
 //!   the legacy `reseed_*_template` commands were removed in NEWPIDASH-404).
+//! * [`https_cutover`] — the HTTPS cutover command (PDASHOSS01-402).
 //!
 //! # Embedding (the cloud binary)
 //!
@@ -46,6 +47,7 @@
 //! variants into the embedding enum, that test fails.
 
 pub mod boot;
+pub mod https_cutover;
 pub mod instance;
 pub mod prompting;
 pub mod repair;
@@ -191,6 +193,13 @@ pub enum OpsCommand {
     /// Re-validate active prompt-section overrides; flag broken ones.
     #[command(name = "revalidate_section_overrides")]
     RevalidateSectionOverrides(prompting::RevalidateArgs),
+    // --- https cutover (PDASHOSS01-402) ---
+    /// After switching to HTTPS: end every session, approval and machine credential issued over HTTP.
+    #[command(
+        name = "https_cutover",
+        about = "After switching to HTTPS: end every session, approval and machine credential issued over HTTP."
+    )]
+    HttpsCutover(https_cutover::HttpsCutoverArgs),
 }
 
 /// Print one stdout line (Django's `self.stdout.write` appends `\n`).
@@ -325,6 +334,14 @@ pub async fn run(command: OpsCommand) -> Result<(), Box<dyn std::error::Error>> 
         }
         // --- prompting (PIDASHCONV-810; reseed removed NEWPIDASH-404) ---
         OpsCommand::RevalidateSectionOverrides(args) => prompting::run_revalidate(args).await,
+        // --- https cutover (PDASHOSS01-402): `CommandError` shape, like instance ---
+        OpsCommand::HttpsCutover(args) => {
+            https_cutover::run(args).await.unwrap_or_else(|error| {
+                eprintln!("{error}");
+                std::process::exit(1);
+            });
+            Ok(())
+        }
     }
 }
 

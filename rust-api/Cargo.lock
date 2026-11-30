@@ -3171,6 +3171,8 @@ dependencies = [
  "pidash-db",
  "pidash-jobs",
  "pidash-services",
+ "pidash-types",
+ "redis",
  "reqwest",
  "rpassword",
  "sea-orm",
