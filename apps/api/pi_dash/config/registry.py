@@ -250,6 +250,7 @@ _ENV_INFRA = {
     # Base URLs
     "ADMIN_BASE_URL": None,
     "ADMIN_BASE_PATH": "/god-mode/",
+    "SETUP_BASE_URL": None,
     "SPACE_BASE_URL": None,
     "SPACE_BASE_PATH": "/spaces/",
     "APP_BASE_URL": None,
