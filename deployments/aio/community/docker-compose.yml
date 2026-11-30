@@ -17,6 +17,9 @@
 # Required in .env next to this file (or the environment): APP_RELEASE,
 # SECRET_KEY, LIVE_SERVER_SECRET_KEY, POSTGRES_PASSWORD, RABBITMQ_PASSWORD,
 # AWS_SECRET_ACCESS_KEY. Generate secrets with: openssl rand -hex 32
+# AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY must be URL-safe (letters,
+# digits, '-', '_'; hex is): the bucket bootstrap hands them to mc inside a
+# URL, where '@', ':' or '/' would break it.
 #
 # Run: docker compose -f deployments/aio/community/docker-compose.yml up -d
 name: pi-dash-aio
@@ -98,6 +101,9 @@ services:
   pi-dash-mq:
     image: rabbitmq:3.13.6-management-alpine
     restart: unless-stopped
+    # RabbitMQ keys its state in rabbitmq_data by node name, which comes
+    # from the hostname; a fixed one lets a recreated container reopen it.
+    hostname: pi-dash-mq
     environment:
       RABBITMQ_DEFAULT_USER: pi_dash
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}

@@ -16,6 +16,8 @@ services:
     environment:
       SITE_ADDRESS: ":80"
       FILE_SIZE_LIMIT: "5242880"
+      # What start.sh derives in the image: FILE_SIZE_LIMIT + 1 MiB.
+      OBJECT_UPLOAD_MAX_SIZE: "6291456"
       BUCKET_NAME: ${AWS_S3_BUCKET_NAME:-uploads}
       USE_MINIO: "1"
       MINIO_UPSTREAM: pi-dash-minio:9000
