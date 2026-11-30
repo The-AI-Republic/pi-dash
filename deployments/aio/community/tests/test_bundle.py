@@ -147,9 +147,34 @@ class AioReleaseCompatibilityTest(unittest.TestCase):
         depends = self.services["aio"]["depends_on"]
         self.assertEqual(depends["pi-dash-aio-check"]["condition"], "service_completed_successfully")
 
-    def test_image_declares_the_bundle_contract(self):
+    def run_marker_step(self, backend_marker):
+        # The Dockerfile step that writes the contract, run against a fake
+        # copied backend: the contract follows the backend's own capability
+        # file, not the wrapper being rebuilt with an older PI_DASH_VERSION.
         dockerfile = (BUNDLE / "Dockerfile").read_text()
-        self.assertIn("RUN echo 1 > /app/compose-bundle", dockerfile)
+        steps = [l for l in dockerfile.splitlines() if l.startswith("RUN ") and "/app/compose-bundle" in l]
+        self.assertEqual(len(steps), 1, steps)
+        with tempfile.TemporaryDirectory() as tmp:
+            backend = Path(tmp) / "backend" / "pi_dash"
+            backend.mkdir(parents=True)
+            if backend_marker is not None:
+                (backend / "aio_compose_bundle").write_text(backend_marker)
+            out = Path(tmp) / "compose-bundle"
+            script = steps[0][4:].replace("/app/backend", str(backend.parent)).replace("/app/compose-bundle", str(out))
+            result = subprocess.run(["sh", "-c", script], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return out.read_text() if out.exists() else None
+
+    def test_image_declares_the_contract_only_for_a_capable_backend(self):
+        self.assertEqual(self.run_marker_step("1\n"), "1\n")
+        self.assertIsNone(self.run_marker_step(None))
+        self.assertIsNone(self.run_marker_step("0\n"))
+
+    def test_backend_ships_its_capability_file(self):
+        # Dockerfile.api copies pi_dash/ to /code, which the AIO image copies
+        # to /app/backend.
+        self.assertEqual((ROOT / "apps/api/pi_dash/aio_compose_bundle").read_text(), "1\n")
+        self.assertIn("COPY pi_dash pi_dash/", (ROOT / "apps/api/Dockerfile.api").read_text())
 
     def run_check(self, marker):
         # The check exactly as Compose hands it to /bin/sh ($$ is a literal $).

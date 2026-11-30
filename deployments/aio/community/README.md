@@ -31,7 +31,7 @@ umask 077
 docker compose up -d
 ```
 
-`APP_RELEASE` must name an AIO image built with this bundle. The first supported release is the first one cut after the bundle landed; no published release has it yet. Older images force `USE_MINIO=0` and lack the bucket routes, so uploads would fail: the one-shot `pi-dash-aio-check` service refuses any image without `/app/compose-bundle` and `aio` does not start (`docker compose logs pi-dash-aio-check` says why).
+`APP_RELEASE` must name an AIO image built with this bundle. The first supported release is the first one cut after the bundle landed; no published release has it yet. Older images force `USE_MINIO=0` and lack the bucket routes, so uploads would fail: the one-shot `pi-dash-aio-check` service refuses any image without `/app/compose-bundle` (written only when the image's backend ships `pi_dash/aio_compose_bundle`, so a wrapper rebuilt on an older backend is refused too) and `aio` does not start (`docker compose logs pi-dash-aio-check` says why).
 
 `POSTGRES_PASSWORD`, `RABBITMQ_PASSWORD`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` must be URL-safe (letters, digits, `-`, `_`; hex is): they go unencoded into `DATABASE_URL`, `AMQP_URL` and the bucket bootstrap's `mc` URL.
 
