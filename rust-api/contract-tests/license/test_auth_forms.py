@@ -190,9 +190,9 @@ def test_signup_minimal_form_uses_defaults(bare_world):
     with db.connect() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT is_telemetry_enabled, instance_name FROM instances;")
-            # Missing is_telemetry_enabled arrives as boolean True; missing
-            # company_name arrives as "" and is stored verbatim.
-            assert cur.fetchone() == (True, "")
+            # Telemetry is opt-in: a missing is_telemetry_enabled stores
+            # off; missing company_name arrives as "" and is stored verbatim.
+            assert cur.fetchone() == (False, "")
 
 
 def test_signup_missing_fields_echoes_payload(bare_world):
@@ -210,7 +210,7 @@ def test_signup_missing_fields_echoes_payload(bare_world):
         "first_name": "False",
         "last_name": "",
         "company_name": "",
-        "is_telemetry_enabled": "True",
+        "is_telemetry_enabled": "False",
     }
 
 
@@ -264,12 +264,13 @@ def test_signup_no_instance(empty_db):
     assert_error_redirect(res, base=_admin_base(), error_code=5000)
 
 
-def test_signup_bad_telemetry_value_is_500_after_partial_commit(bare_world):
-    # BooleanField.get_prep_value coerces case-sensitively: lowercase
-    # 'true' raises on instance.save(), uncaught, AFTER the user, profile
-    # and admin rows have committed. Both backends answer 500 here (Django
-    # renders its DEBUG page, Rust the JSON generic branch), so this pins
-    # the status and the partial commit, not the body.
+@pytest.mark.parametrize(
+    "posted, stored",
+    [("true", True), ("on", True), ("false", False), ("banana", False), ("", False)],
+)
+def test_signup_telemetry_is_opt_in(bare_world, posted, stored):
+    # Only an explicit yes (any case) opts in; anything else is off and the
+    # sign-up still succeeds (lowercase values used to 500 after commit).
     db = bare_world["db"]
     client = _primed_client()
     res = client.post(
@@ -278,32 +279,24 @@ def test_signup_bad_telemetry_value_is_500_after_partial_commit(bare_world):
             "email": "tele@example.com",
             "password": STRONG_PASSWORD,
             "first_name": "Tele",
-            "is_telemetry_enabled": "true",
+            "is_telemetry_enabled": posted,
         },
     )
-    assert res.status_code == 500
+    assert_success_redirect(res, base=_admin_base())
     with db.connect() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT COUNT(*) FROM users WHERE email = %s;", ("tele@example.com",))
-            assert cur.fetchone()[0] == 1
-            cur.execute("SELECT COUNT(*) FROM instance_admins;")
-            assert cur.fetchone()[0] == 1
-            # The instance row itself was never written (name untouched).
-            cur.execute("SELECT instance_name FROM instances;")
-            assert cur.fetchone()[0] == "Contract Instance"
-            # Write-order pin: user.save() committed BEFORE the admin insert
-            # and the instance save that raised, so the user row is stamped
-            # — but login() never ran, so the signal stamp stayed NULL.
-            cur.execute(
-                "SELECT last_login_time, last_login_ip, last_login_uagent, last_login"
-                " FROM users WHERE email = %s;",
-                ("tele@example.com",),
-            )
-            login_time, login_ip, uagent, last_login = cur.fetchone()
-            assert login_time is not None
-            assert login_ip == "127.0.0.1"
-            assert uagent.startswith("python-httpx")
-            assert last_login is None
+            cur.execute("SELECT is_setup_done, is_telemetry_enabled FROM instances;")
+            assert cur.fetchone() == (True, stored)
+
+
+def test_signup_error_echoes_parsed_telemetry(bare_world):
+    client = _primed_client()
+    res = client.post(
+        "/api/instances/admins/sign-up/",
+        data={"email": "a@example.com", "is_telemetry_enabled": "on"},
+    )
+    location = assert_error_redirect(res, base=_admin_base(), error_code=5155)
+    assert query_of(location)["is_telemetry_enabled"] == "True"
 
 
 def test_signup_missing_user_agent_is_500_with_no_admin_row(bare_world):
