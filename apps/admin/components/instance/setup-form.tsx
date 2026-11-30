@@ -37,8 +37,13 @@ type TError = {
   message: string | undefined;
 };
 
+// The server reports a missing, wrong, rotated or already used setup proof
+// with this one code.
+const INVALID_SETUP_PROOF_CODE = "5195";
+
 // form data
 type TFormData = {
+  setup_proof: string;
   first_name: string;
   last_name: string;
   email: string;
@@ -49,6 +54,7 @@ type TFormData = {
 };
 
 const defaultFromData: TFormData = {
+  setup_proof: "",
   first_name: "",
   last_name: "",
   email: "",
@@ -69,6 +75,7 @@ export function InstanceSetupForm() {
   const isTelemetryEnabledParam = searchParams?.get("is_telemetry_enabled") !== "False";
   const errorCode = searchParams?.get("error_code") || undefined;
   const errorMessage = searchParams?.get("error_message") || undefined;
+  const isInvalidSetupProof = errorCode === INVALID_SETUP_PROOF_CODE;
   // state
   const [showPassword, setShowPassword] = useState({
     password: false,
@@ -128,13 +135,21 @@ export function InstanceSetupForm() {
     () =>
       !(
         !isSubmitting &&
+        formData.setup_proof &&
         formData.first_name &&
         formData.email &&
         formData.password &&
         getPasswordStrength(formData.password) === E_PASSWORD_STRENGTH.STRENGTH_VALID &&
         formData.password === formData.confirm_password
       ),
-    [formData.confirm_password, formData.email, formData.first_name, formData.password, isSubmitting]
+    [
+      formData.confirm_password,
+      formData.email,
+      formData.first_name,
+      formData.password,
+      formData.setup_proof,
+      isSubmitting,
+    ]
   );
 
   const password = formData?.password ?? "";
@@ -165,6 +180,37 @@ export function InstanceSetupForm() {
             <input type="hidden" name="csrfmiddlewaretoken" value={csrfToken} />
             <input type="hidden" name="is_telemetry_enabled" value={formData.is_telemetry_enabled ? "True" : "False"} />
 
+            <div className="w-full space-y-1">
+              <label className="text-13 font-medium text-tertiary" htmlFor="setup_proof">
+                Setup proof <span className="text-danger-primary">*</span>
+              </label>
+              <Input
+                className="w-full border border-subtle !bg-surface-1 placeholder:text-placeholder"
+                id="setup_proof"
+                name="setup_proof"
+                type="password"
+                inputSize="md"
+                placeholder="Printed by the setup command"
+                value={formData.setup_proof}
+                onChange={(e) => handleFormChange("setup_proof", e.target.value.trim())}
+                hasError={isInvalidSetupProof}
+                autoComplete="off"
+                // autoFocus is intentional: this is the first field of the
+                // standalone instance-setup page so keyboard flow starts here.
+                // eslint-disable-next-line jsx-a11y/no-autofocus
+                autoFocus
+              />
+              {isInvalidSetupProof ? (
+                <p className="px-1 text-11 text-danger-primary">
+                  This setup proof is not valid. Issue a new one with the setup proof rotation command and try again.
+                </p>
+              ) : (
+                <p className="px-1 text-11 text-tertiary">
+                  The one-time proof shown in the terminal where you ran setup.
+                </p>
+              )}
+            </div>
+
             <div className="flex flex-col items-center gap-4 sm:flex-row">
               <div className="w-full space-y-1">
                 <label className="text-13 font-medium text-tertiary" htmlFor="first_name">
@@ -185,10 +231,6 @@ export function InstanceSetupForm() {
                     }
                   }}
                   autoComplete="off"
-                  // autoFocus is intentional: this is the first field of the
-                  // standalone instance-setup page so keyboard flow starts here.
-                  // eslint-disable-next-line jsx-a11y/no-autofocus
-                  autoFocus
                   maxLength={50}
                 />
               </div>
