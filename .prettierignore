@@ -20,6 +20,12 @@ rust-api/crates/services/src/prompting/fragments/
 rust-api/crates/services/src/prompting/sections/
 rust-api/crates/services/src/prompting/work_types/
 
+# Rendered prompt snapshots are byte-compared by
+# prompting::composer::tests::rendered_prompts_match_fixtures; the oxfmt
+# markdown formatter (lint-staged, check:format) must leave them alone
+# (NEWPIDASH-434).
+rust-api/fixtures/prompting/rendered/
+
 # Rendered-prompt fixtures are byte pins of the Rust composer's output
 # (rendered_prompts_match_fixtures); a Markdown reformat makes them stop matching.
 rust-api/fixtures/prompting/rendered/
