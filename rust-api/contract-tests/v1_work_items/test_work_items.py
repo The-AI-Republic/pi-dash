@@ -10,7 +10,7 @@ import pytest
 
 from _harness.diffs import expect
 
-from .conftest import ENVELOPE_KEYS, issue_url
+from .conftest import ENVELOPE_KEYS, django_lacks_active_run, issue_url
 
 pytestmark = pytest.mark.contract
 
@@ -66,6 +66,14 @@ ISSUE_DETAIL_KEYS = (
 )
 
 
+def detail_keys(body):
+    """ISSUE_DETAIL_KEYS, minus ``active_run`` while the Django half of
+    PDASHOSS01-407 is not in the checkout (see ``django_lacks_active_run``)."""
+    if django_lacks_active_run(body):
+        return ISSUE_DETAIL_KEYS - {"active_run"}
+    return ISSUE_DETAIL_KEYS
+
+
 def test_issue_list_shape(api, world):
     response = api.get(issue_url(world))
     assert response.status_code == 200
@@ -97,7 +105,8 @@ def test_issue_detail_shape(api, world):
     response = api.get(issue_url(world, world["issue"]["id"]))
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == ISSUE_DETAIL_KEYS, f"keys changed: {sorted(set(body) ^ ISSUE_DETAIL_KEYS)}"
+    expected = detail_keys(body)
+    assert set(body) == expected, f"keys changed: {sorted(set(body) ^ expected)}"
     assert body["id"] == world["issue"]["id"]
     assert body["has_open_blockers"] is False
 
@@ -194,7 +203,7 @@ def test_deprecated_issues_prefix_parity(api, world):
     assert set(listed["results"][0]) == ISSUE_ROW_KEYS
     detail = api.get(f"/api/v1/workspaces/{slug}/projects/{project_id}/issues/{issue_id}/")
     assert detail.status_code == 200
-    assert set(detail.json()) == ISSUE_DETAIL_KEYS
+    assert set(detail.json()) == detail_keys(detail.json())
 
 
 def test_issue_by_identifier(api, world):
@@ -202,7 +211,7 @@ def test_issue_by_identifier(api, world):
     identifier = f"{project_identifier(world)}-{world['issue']['sequence_id']}"
     response = api.get(f"/api/v1/workspaces/{world['workspace']['slug']}/work-items/{identifier}/")
     assert response.status_code == 200
-    assert set(response.json()) == ISSUE_DETAIL_KEYS
+    assert set(response.json()) == detail_keys(response.json())
     assert response.json()["id"] == world["issue"]["id"]
 
 

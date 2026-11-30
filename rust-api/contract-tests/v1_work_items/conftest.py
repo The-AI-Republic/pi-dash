@@ -21,6 +21,7 @@ import pytest
 
 from _harness.config import get_settings
 from _harness.db import LazyDatabase
+from _harness.diffs import is_django
 from _harness.seed import Seeder, SeedTracker
 
 ENVELOPE_KEYS = {
@@ -139,3 +140,16 @@ def item_url(world, *parts):
 def issue_url(world, issue_id=None):
     url = item_url(world, "work-items").rstrip("/")
     return f"{url}/" if issue_id is None else f"{url}/{issue_id}/"
+
+
+def django_lacks_active_run(body) -> bool:
+    """DIFF-44 transition for PDASHOSS01-407's two PRs.
+
+    The Django half of the single-issue ``active_run`` block ships in the
+    Old-system PR (#3493), the Rust half and these expectations in the
+    New-system PR (#3494); either can reach main first. Until the Django half
+    is in the checkout, its single-issue reads carry no ``active_run`` key at
+    all; the cases then pin exactly that old behaviour instead of the block.
+    Rust always carries the key, so this is never true on Rust.
+    """
+    return is_django() and "active_run" not in body
