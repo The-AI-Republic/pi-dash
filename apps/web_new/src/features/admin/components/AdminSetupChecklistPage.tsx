@@ -22,7 +22,13 @@ import {
   type SetupStepId,
   type SetupStepStatus,
 } from "../setupChecklist.js";
-import { useEnsureSetupProject, useEnsureSetupWorkspace, useSetupSnapshot } from "../setupChecklistApi.js";
+import {
+  SETUP_APP_SIGN_IN_HREF,
+  SetupAppSessionMissingError,
+  useEnsureSetupProject,
+  useEnsureSetupWorkspace,
+  useSetupSnapshot,
+} from "../setupChecklistApi.js";
 import {
   deriveWorkspaceSlug,
   ORGANIZATION_SIZE_BANDS,
@@ -53,6 +59,23 @@ export function AdminSetupChecklistPage(): React.ReactElement {
   let body: React.ReactNode;
   if (snapshot.isPending) {
     body = <Spinner label="Reading setup progress" />;
+  } else if (snapshot.isError && snapshot.error instanceof SetupAppSessionMissingError) {
+    body = (
+      <div
+        role="alert"
+        data-testid="setup-app-sign-in"
+        className="flex flex-col items-start gap-(--space-3) rounded-(--radius-card) border border-(--border) bg-(--surface) p-(--space-4)"
+      >
+        <h2 className="text-emphasis text-(--text)">Sign in to Pi Dash first</h2>
+        <p className="text-body text-(--text-muted)">
+          You are signed in to God Mode, but workspaces and projects belong to your Pi Dash account, which has its own
+          sign-in. Sign in with the same email, and you will come straight back to this checklist.
+        </p>
+        <a href={SETUP_APP_SIGN_IN_HREF} className="text-body font-medium text-(--accent) hover:underline">
+          Sign in to Pi Dash
+        </a>
+      </div>
+    );
   } else if (snapshot.isError) {
     body = (
       <div role="alert" className="flex flex-col items-start gap-(--space-3)">

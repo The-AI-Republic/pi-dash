@@ -17,6 +17,7 @@ import {
   checkInstanceWorkspaceSlug,
   createInstanceWorkspace,
   createProject,
+  isApiError,
   listPods,
   listProjects,
   listWorkspaces,
@@ -50,9 +51,39 @@ export const SETUP_PROJECT_FAILED_TITLE = "Project not created";
 export const SETUP_PROJECT_FAILED_MESSAGE = "Nothing changed on the server that the checklist can see. Try again.";
 export const SETUP_PROBE_FAILED_MESSAGE = "The workspace address could not be checked. Nothing was created. Try again.";
 
+/**
+ * Where the checklist sends an admin with no app session: the sign-in
+ * entry (/), which keeps `next_path` and comes back here afterwards.
+ */
+export const SETUP_APP_SIGN_IN_HREF = "/?next_path=%2Fgod-mode%2Fsetup%2F";
+
+/**
+ * The checklist's reads and writes are the app's own workspace, project
+ * and pod endpoints, which take the app session. God Mode sign-in sets
+ * only the admin session, so an admin who came straight from God Mode
+ * gets a 401 here until they also sign in to the app.
+ */
+export class SetupAppSessionMissingError extends Error {
+  constructor(options?: { cause?: unknown }) {
+    super("The checklist needs an app session; God Mode sign-in alone is not enough.", options);
+    this.name = "SetupAppSessionMissingError";
+  }
+}
+
+function isUnauthorized(error: unknown): boolean {
+  return isApiError(error) && error.status === 401;
+}
+
 /** Read what the server already holds for each step, stopping at the first gap. */
 export async function readSetupSnapshot(client: ApiClient): Promise<SetupSnapshot> {
-  const workspace = pickSetupWorkspace(await listWorkspaces(client));
+  let workspaces: Awaited<ReturnType<typeof listWorkspaces>>;
+  try {
+    workspaces = await listWorkspaces(client);
+  } catch (error) {
+    if (isUnauthorized(error)) throw new SetupAppSessionMissingError({ cause: error });
+    throw error;
+  }
+  const workspace = pickSetupWorkspace(workspaces);
   if (workspace === null) return EMPTY_SETUP_SNAPSHOT;
   const project = pickSetupProject(await listProjects(client, workspace.slug));
   if (project === null) return { workspace, project: null, pod: null };
