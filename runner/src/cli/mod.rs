@@ -19,6 +19,7 @@ pub mod label;
 // `pub` so the CLI contract tests can drive the page subcommands directly.
 pub mod page;
 mod project;
+mod recheck;
 mod reconnect;
 mod remove;
 pub mod resolve;
@@ -75,6 +76,7 @@ const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("stop", Operator),
     ("restart", Operator),
     ("reconnect", Operator),
+    ("recheck", Operator),
     ("status", Operator),
     ("tui", Operator),
     ("doctor", Operator),
@@ -115,6 +117,7 @@ fn command_name(cmd: &Command) -> &'static str {
         Command::Stop(_) => "stop",
         Command::Restart(_) => "restart",
         Command::Reconnect(_) => "reconnect",
+        Command::Recheck(_) => "recheck",
         Command::Status(_) => "status",
         Command::Tui(_) => "tui",
         Command::Doctor(_) => "doctor",
@@ -339,6 +342,10 @@ pub enum Command {
     /// (all runners, or just `<runner>`).
     Reconnect(reconnect::Args),
 
+    /// Check again, inside the service, whether runners are ready (agent
+    /// on the service's PATH, provider signed in). Keeps the enrollment.
+    Recheck(recheck::Args),
+
     /// Print service + daemon status.
     Status(status::Args),
 
@@ -461,6 +468,7 @@ pub async fn run(cli: Cli) -> Result<()> {
         Command::Stop(args) => stop::run(args, &paths).await,
         Command::Restart(args) => restart::run(args, &paths).await,
         Command::Reconnect(args) => reconnect::run(args, &paths).await,
+        Command::Recheck(args) => recheck::run(args, &paths).await,
         Command::Status(args) => status::run(args, &paths).await,
         Command::Tui(args) => tui::run(args, &paths).await,
         Command::Doctor(args) => doctor::run(args, &paths).await,
@@ -613,6 +621,7 @@ mod tests {
             "stop",
             "restart",
             "reconnect",
+            "recheck",
             "status",
             "tui",
             "doctor",

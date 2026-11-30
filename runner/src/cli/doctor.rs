@@ -191,6 +191,60 @@ pub async fn execute(paths: &Paths, runner_filter: Option<&str>) -> Result<Repor
     Ok(Report { checks })
 }
 
+/// The checks that decide one runner's readiness (see
+/// `daemon::readiness`): its agent binary starts, its provider credentials
+/// are present, git works, and for a Pi Dash Agent runner the engine is
+/// installed. Every failing check counts, including the non-blocking auth
+/// check `pidash doctor` only warns about. Run inside the daemon, these see
+/// the service's own `PATH` and environment.
+pub async fn readiness_checks(
+    cfg: &crate::config::schema::Config,
+    r: &crate::config::schema::RunnerConfig,
+) -> Vec<Check> {
+    let mut checks = Vec::new();
+    run_agent_checks(
+        &mut checks,
+        None,
+        r.agent.kind,
+        &r.codex.binary,
+        &r.claude_code.binary,
+        &r.cursor_agent.binary,
+        &r.openclaw.binary,
+        &r.grok.binary,
+        &r.antigravity.binary,
+        &r.muse_code.binary,
+        crate::agent::auth::is_managed_codex(&r.codex),
+    )
+    .await;
+    if r.agent.kind == crate::config::schema::AgentKind::PidashAgent {
+        let engine = crate::pidash_agent::locate::resolve(&cfg.engine);
+        checks.push(Check {
+            name: "engine".to_string(),
+            ok: engine.is_ok(),
+            detail: match engine {
+                Ok(e) => e.binary.display().to_string(),
+                Err(e) => e.to_string(),
+            },
+            blocker: true,
+        });
+    }
+    checks.push(match check_git().await {
+        Ok(detail) => Check {
+            name: "git".to_string(),
+            ok: true,
+            detail,
+            blocker: true,
+        },
+        Err(e) => Check {
+            name: "git".to_string(),
+            ok: false,
+            detail: e.to_string(),
+            blocker: true,
+        },
+    });
+    checks
+}
+
 /// Run the agent binary + auth checks for one runner. `prefix` is `Some(name)`
 /// in multi-runner installs so the report distinguishes which runner failed
 /// — `codex@laptop` vs `codex@build-box` — and `None` in the single-runner
