@@ -720,6 +720,23 @@ impl StateHandle {
         count
     }
 
+    /// Publish a new attempt of `s.run_id`. An earlier attempt of the same
+    /// run may still be marked as only reporting its result; that marker
+    /// belongs to the old attempt, so it is dropped in the same step.
+    pub async fn begin_attempt(&self, s: CurrentRunSummary) {
+        let _publish = self.publish.lock().await;
+        {
+            let mut pending = self
+                .report_pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if *pending == Some(s.run_id) {
+                *pending = None;
+            }
+        }
+        self.publish_current_run(Some(s)).await;
+    }
+
     pub async fn set_current_run(&self, s: Option<CurrentRunSummary>) {
         let _publish = self.publish.lock().await;
         self.publish_current_run(s).await;

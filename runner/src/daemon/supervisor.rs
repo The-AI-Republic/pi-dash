@@ -2290,6 +2290,12 @@ fn take_drain_report(
         let held = msgs
             .into_iter()
             .find(|m| terminal_run_id(m) == Some(run_id));
+        // Never started (still waiting for a machine slot or for the
+        // runner's cleanup reservation): the entry stays waiting, with its
+        // sequence, for the next start to restore. No `DaemonRestart`.
+        if held.is_none() && coord.is_some_and(|c| c.held_phase(run_id) == Some("waiting")) {
+            return None;
+        }
         let managed = coord.is_some_and(|c| c.holds_run(run_id));
         let msg = match (held, coord.filter(|_| managed)) {
             (Some(msg), Some(c)) => {
@@ -3244,13 +3250,13 @@ impl RunnerLoop {
             done_rx,
         });
         self.state
-            .set_current_run(Some(CurrentRunSummary {
+            .begin_attempt(CurrentRunSummary {
                 run_id,
                 thread_id: None,
                 status: "preparing".to_string(),
                 started_at: Utc::now(),
                 events: 0,
-            }))
+            })
             .await;
         let runner_paths = self.runner_paths.clone();
         let daemon_paths = self.paths.clone();
@@ -9647,6 +9653,64 @@ mod tests {
         );
     }
 
+    /// A run still waiting in the machine queue (for a slot, or for its
+    /// runner's cleanup reservation) never started: the shutdown drain
+    /// leaves its entry waiting for the next start instead of recording a
+    /// `DaemonRestart` over it.
+    #[tokio::test]
+    async fn the_drain_leaves_a_never_started_waiting_run_queued() {
+        let tmp = tempfile::tempdir().unwrap();
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = crate::daemon::run_queue::Coordinator::new(queue_dir, 1).unwrap();
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: uuid::Uuid::new_v4(),
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        let state = StateHandle::new(crate::config::schema::Config {
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+            version: 2,
+            daemon: Default::default(),
+            runners: vec![],
+            cli: None,
+        });
+        state
+            .set_current_run(Some(CurrentRunSummary {
+                run_id,
+                thread_id: None,
+                status: "preparing".to_string(),
+                started_at: Utc::now(),
+                events: 0,
+            }))
+            .await;
+        let taken = take_drain_report(&state, Some(&coord), run_id, || ClientMsg::RunFailed {
+            run_id,
+            reason: FailureReason::DaemonRestart,
+            detail: None,
+            ended_at: Utc::now(),
+            tokens: None,
+            model: None,
+        });
+        assert!(taken.is_none(), "the drain reported a never-started run");
+        assert!(coord.terminal_pending().is_empty());
+        assert_eq!(coord.held_phase(run_id), Some("waiting"));
+    }
+
     /// Review of #3502 at 968b972 (MUST 6): the drain reads the in-flight
     /// run before it locks the terminal hold. A worker whose send failed can
     /// clear the run and end its release in between; its real result is
@@ -10548,6 +10612,36 @@ mod tests {
         drop(coord);
         let after = reopen_queue(queue_dir);
         assert!(after.terminal_pending().is_empty());
+    }
+
+    /// A new attempt of a run whose earlier result is still undelivered is a
+    /// live run: starting it drops the old attempt's pending-report marker,
+    /// so a restart can no longer treat the executing attempt as report-only.
+    #[tokio::test]
+    async fn a_new_attempt_of_a_pending_run_blocks_a_restart() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, _out_rx) = mpsc::channel::<Envelope<ClientMsg>>(1);
+        let cfg = runner_config("reattempt", "WEB", tmp.path().join("wd"));
+        let inst = RunnerInstance::new(cfg, &paths, out_tx);
+        let run_id = uuid::Uuid::new_v4();
+        let summary = |status: &str| CurrentRunSummary {
+            run_id,
+            thread_id: None,
+            status: status.to_string(),
+            started_at: Utc::now(),
+            events: 0,
+        };
+        inst.state.set_current_run(Some(summary("reporting"))).await;
+        inst.state.set_report_pending(run_id);
+        assert!(ensure_idle(&inst).is_ok());
+
+        inst.state.begin_attempt(summary("preparing")).await;
+        assert_eq!(inst.state.report_pending(), None);
+        assert!(
+            ensure_idle(&inst).is_err(),
+            "a new attempt of the same run was treated as report-only"
+        );
     }
 
     /// Review of #3502 at 7ba3185 (MUST 1): a runner whose only "work" is
