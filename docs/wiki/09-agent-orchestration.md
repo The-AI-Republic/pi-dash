@@ -36,7 +36,7 @@ blockers.rs / relations.rs / entries.rs  ← run graph support
 composer.rs    ← assembles a final prompt from fragments + context
 context.rs     ← gathers context (work item, project state, prior runs)
 renderer.rs    ← template render
-fragments/     ← reusable prompt fragments
+sections/      ← reusable prompt sections (compiled into the binary)
 registry.rs / seed.rs  ← persisted prompt templates + seed defaults
 ```
 
@@ -139,7 +139,7 @@ the free-retry one. Refusals are out of this taxonomy — `REFUSED` +
 
 ## Extending the system
 
-- **New phase** — add to the phase table in the services crate and a matching prompt template in `prompting/fragments/` + `seed.rs`.
+- **New phase** — add to the phase table in the services crate and a matching prompt template in `prompting/sections/` + `seed.rs`.
 - **Custom scheduling rule** — add a rule to `scheduler/builtins.rs`.
 - **New agent** — implement the agent trait in `runner/src/agent/` (Rust). The cloud side is agent-agnostic: it only cares about the prompt and the done-signal contract.
 

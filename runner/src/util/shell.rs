@@ -75,6 +75,11 @@ pub struct RunEnv {
     /// cgroup backend needs no command-line help (the supervisor moves
     /// the spawned pid after spawn).
     pub backend: BackendKind,
+    /// The run's anchored process group (process-group backend): agents
+    /// join it rather than leading groups of their own, so the run's claim
+    /// never depends on reading a pid after spawn (PDASHOSS01-417). `None`
+    /// on other backends, or when no anchored group could be created.
+    pub process_group: Option<i32>,
     /// Directory holding only a `pidash` symlink to the daemon's own binary
     /// (`<data_dir>/runtime/bin`, NEWPIDASH-363). Prepended to the agent's
     /// `PATH` after rc files run so the agent always invokes the daemon's
@@ -134,21 +139,22 @@ pub const AGENT_NAME_ENV: &str = "PIDASH_AGENT_NAME";
 fn apply_run_env(cmd: &mut Command) {
     if let Ok(env) = RUN_ENV.try_with(|e| e.clone()) {
         cmd.env(RUN_ID_ENV, env.run_id.to_string());
-        if let Some(issue) = env.issue_identifier {
+        if let Some(issue) = &env.issue_identifier {
             cmd.env(ISSUE_IDENTIFIER_ENV, issue);
         }
-        if let Some(project) = env.project_identifier {
+        if let Some(project) = &env.project_identifier {
             cmd.env(PROJECT_ENV, project);
         }
-        if let Some(agent) = env.agent_name {
+        if let Some(agent) = &env.agent_name {
             cmd.env(AGENT_NAME_ENV, agent);
         }
         #[cfg(unix)]
         if env.backend == BackendKind::ProcessGroup {
-            // Own process group so cleanup can signal the whole group.
-            // A child that `setsid`s escapes it (documented limit of
-            // the process-group backend).
-            cmd.process_group(0);
+            // The run's anchored group (or a group of its own when there
+            // is none) so cleanup can signal the whole group. A child that
+            // `setsid`s escapes it (documented limit of the process-group
+            // backend).
+            cmd.process_group(env.process_group.unwrap_or(0));
         }
         if let Some(dir) = &env.runner_bin_dir {
             cmd.env(RUNNER_BIN_ENV, dir.as_os_str());
@@ -618,6 +624,7 @@ mod tests {
                 RunEnv {
                     run_id,
                     backend: BackendKind::None,
+                    process_group: None,
                     runner_bin_dir: None,
                     config_dir: None,
                     data_dir: None,
@@ -635,6 +642,44 @@ mod tests {
         );
     }
 
+    /// PDASHOSS01-417: on the process-group backend the agent joins the
+    /// run's anchored group instead of leading one of its own, so the
+    /// run's claim never depends on reading the agent's pid after spawn.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test]
+    async fn process_group_runs_spawn_agents_into_the_runs_group() {
+        let owner = crate::util::group_ownership::GroupOwner::new_anchored().expect("anchored");
+        let pgid = owner.pgid();
+        let mut child = RUN_ENV
+            .scope(
+                RunEnv {
+                    run_id: uuid::Uuid::new_v4(),
+                    backend: BackendKind::ProcessGroup,
+                    process_group: Some(pgid),
+                    runner_bin_dir: None,
+                    config_dir: None,
+                    data_dir: None,
+                    runner_exe: None,
+                    issue_identifier: None,
+                    project_identifier: None,
+                    agent_name: None,
+                },
+                async { login_shell_command("sleep", &["30"], None) },
+            )
+            .await
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let joined = child
+            .id()
+            .and_then(|pid| crate::util::procinfo::info(pid as i32))
+            .map(|p| p.pgid);
+        let _ = child.kill().await;
+        assert_eq!(joined, Some(pgid), "agent did not join the run's group");
+    }
+
     /// NEWPIDASH-320 §6.3: issue runs export the issue, project and agent
     /// name; scheduler runs omit the issue; chat (no scope) exports none.
     #[tokio::test]
@@ -645,6 +690,7 @@ mod tests {
                 RunEnv {
                     run_id,
                     backend: BackendKind::None,
+                    process_group: None,
                     runner_bin_dir: None,
                     config_dir: None,
                     data_dir: None,
@@ -674,6 +720,7 @@ mod tests {
                 RunEnv {
                     run_id,
                     backend: BackendKind::None,
+                    process_group: None,
                     runner_bin_dir: None,
                     config_dir: None,
                     data_dir: None,
@@ -1063,6 +1110,7 @@ mod tests {
         RunEnv {
             run_id: uuid::Uuid::new_v4(),
             backend: BackendKind::None,
+            process_group: None,
             runner_bin_dir: Some(bin_dir.to_path_buf()),
             config_dir: Some(PathBuf::from("/daemon/pidash")),
             data_dir: Some(PathBuf::from("/daemon/pidash/data")),
@@ -1119,9 +1167,9 @@ mod tests {
     #[cfg(not(target_os = "windows"))]
     #[tokio::test]
     async fn runner_bin_pin_applies_to_plain_bridge_command() {
-        // Non-Codex bridges (Muse Code, Claude Code, Cursor, OpenClaw, Grok)
-        // call plain `login_shell_command` with no AgentEnv at all; the
-        // RUN_ENV pin must still reach them.
+        // Non-Codex bridges (Muse Code, Claude Code, Cursor, OpenClaw, Grok,
+        // Antigravity) call plain `login_shell_command` with no AgentEnv at
+        // all; the RUN_ENV pin must still reach them.
         let decoy_dir = tempfile::tempdir().expect("tempdir for decoy bin");
         marker_pidash(decoy_dir.path(), "decoy-pidash");
         let daemon_dir = tempfile::tempdir().expect("tempdir for daemon bin");

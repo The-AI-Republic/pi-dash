@@ -70,7 +70,7 @@ Internal REST is allowed to change freely because the web frontend and the API s
 
 ## Where state lives
 
-- **Postgres** — primary OLTP store (work items, users, runs, approvals, etc.). The Rust backend reads it through SeaORM entities in `rust-api/crates/db/src/entity/` (Django's migration history in `apps/api/` stays the single schema history for the shared database, so the frozen fallback can still run against it).
+- **Postgres** — primary OLTP store (work items, users, runs, approvals, etc.). The Rust backend reads it through SeaORM entities in `rust-api/crates/db/src/entity/`. Rust owns the schema — new changes are written only as Rust migrations — while the frozen `apps/api/` Django migration history is kept as the baseline so the fallback can still run against the shared database (see [06 — Backend architecture](./06-backend-architecture.md)).
 - **Postgres job queue** — background jobs run on the `rust_job_queue` tables drained by `pidash-api worker`. There is no AMQP path in the active system (the old Celery + RabbitMQ broker is frozen with the Django backend).
 - **Redis / Valkey** — cache, throttling, ephemeral pub/sub between web ↔ runner.
 - **MinIO / S3** — file/attachment object storage.

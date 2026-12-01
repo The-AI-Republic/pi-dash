@@ -42,7 +42,7 @@ Backend behaviour is pinned by the pytest suites in `rust-api/contract-tests/<do
 
 ## Schema
 
-Django's migrations stay the single schema history so the frozen fallback can still run against the shared database. The Rust entities regenerate from the migrated schema (see the `entity` module docs in `crates/db/src/entity/`); the Rust code never runs its own DDL.
+Rust owns the schema: every schema change is written only as a Rust migration — no Django model or migration change is required, and `makemigrations` is never part of a schema change. The 255 Django migrations in `apps/api/` are the frozen baseline history so the fallback can still run against the shared database; the native Rust migrator (NEWPIDASH-380) will stamp that baseline on fresh installs and apply Rust migrations forward. Until it lands, the release/install migrator still applies the Django history while services run only the read-only `migrate check` and fail fast on a stale schema. While the fallback is kept, Rust migrations stay additive and give every new NOT NULL column a database-level default; Django follows passively. The Rust entities regenerate from the migrated schema (see the `entity` module docs in `crates/db/src/entity/`).
 
 ## Linting & formatting
 
