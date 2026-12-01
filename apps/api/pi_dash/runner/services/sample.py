@@ -17,9 +17,12 @@ sent), the content is posted on the issue and the issue moves to Done
 where it is, with a comment saying why.
 
 Dedupe: a project has at most one live sample issue (``external_source`` /
-``external_id`` mark it), and a repeated start returns the run already in
-flight, or the one that already passed, instead of starting another. A
-start after a failed run starts a new run on the same issue.
+``external_id`` mark it), and a repeated start on a runner returns that
+runner's run already in flight, or its run that already passed, instead of
+starting another. A run in flight on another runner of the project refuses
+the start (409 ``sample_running_elsewhere``). Any other start (after a
+failure, or on a runner that has not passed yet) starts a new run on the
+same issue and puts the issue back in its non-ticking start state.
 """
 
 from __future__ import annotations
@@ -97,11 +100,15 @@ def _is_project_member(user, project) -> bool:
 
 def _initial_state(project):
     """A state that does not tick: the sample run is a direct run, and an
-    issue in a ticking state would also get the normal agent run."""
+    issue in a ticking state would also get the normal agent run.
+
+    Backlog first ("Paused" is in the unstarted group and reads as a stopped
+    issue). ``State.objects`` already leaves out hidden states.
+    """
     from pi_dash.db.models import State
 
     states = State.objects.filter(project=project, is_triage=False)
-    for group in ("unstarted", "backlog"):
+    for group in ("backlog", "unstarted"):
         state = states.filter(group=group).order_by("-default", "sequence").first()
         if state is not None:
             return state
@@ -115,9 +122,11 @@ def _done_state(project):
     return states.filter(name="Done").first() or states.order_by("sequence").first()
 
 
-def _latest_reusable_run(issue):
-    """The run a repeated start should return: one in flight, else one
-    whose sample already passed. ``None`` means start a new run.
+def _latest_reusable_run(issue, runner):
+    """The run a repeated start on ``runner`` should return: its run in
+    flight, else its run whose sample already passed. ``None`` means start a
+    new run. A run in flight on another runner refuses the start: the issue
+    takes one run at a time, and that run is not this person's to see.
 
     "Passed" is this server's own check (:func:`verified_result`), not the
     runner's ``verified`` flag alone: a completed run whose result the
@@ -128,9 +137,16 @@ def _latest_reusable_run(issue):
 
     active = AgentRun.objects.filter(work_item=issue, status__in=NON_TERMINAL_STATUSES).order_by("-created_at").first()
     if active is not None:
-        return active
+        if active.pinned_runner_id == runner.pk:
+            return active
+        raise SampleStartError(
+            409,
+            "sample_running_elsewhere",
+            "the sample is already running on another runner of this project; try again when it ends",
+        )
     candidates = AgentRun.objects.filter(
         work_item=issue,
+        pinned_runner=runner,
         status=AgentRunStatus.COMPLETED,
         done_payload__sample_result__verified=True,
     ).order_by("-created_at")
@@ -175,7 +191,7 @@ def start_sample(user, runner_id) -> SampleStart:
             external_id=str(project.pk),
         ).first()
         if issue is not None:
-            existing = _latest_reusable_run(issue)
+            existing = _latest_reusable_run(issue, runner)
             if existing is not None:
                 return SampleStart(issue=issue, run=existing, created=False)
 
@@ -202,12 +218,19 @@ def start_sample(user, runner_id) -> SampleStart:
                 external_source=SAMPLE_EXTERNAL_SOURCE,
                 external_id=str(project.pk),
             )
-        elif issue.assigned_runner_id != runner.pk:
-            # A later start from another runner of the project: the sample
-            # runs where the person asked, not where it ran before.
-            issue.assigned_runner = runner
-            issue.assigned_pod = runner.pod
-            issue.save(update_fields=["assigned_runner", "assigned_pod", "updated_at"])
+        else:
+            if issue.assigned_runner_id != runner.pk:
+                # A later start from another runner of the project: the
+                # sample runs where the person asked, not where it ran before.
+                issue.assigned_runner = runner
+                issue.assigned_pod = runner.pod
+                issue.save(update_fields=["assigned_runner", "assigned_pod", "updated_at"])
+            # Back to the start state: after a failure the issue may have
+            # been moved into a ticking state, and after a pass on another
+            # runner it is Done.
+            start_state = _initial_state(project)
+            if start_state is not None:
+                _set_state(issue, start_state)
 
         run = AgentRun.objects.create(
             workspace_id=project.workspace_id,
@@ -274,43 +297,58 @@ def _post_comment(issue, html: str) -> None:
     )
 
 
-def _move_to_done(issue) -> None:
+def _set_state(issue, new) -> None:
     from pi_dash.db.models.issue import IssueActivity
     from pi_dash.orchestration.workpad import get_agent_system_user
 
-    done = _done_state(issue.project)
-    if done is None or issue.state_id == done.pk:
+    if issue.state_id == new.pk:
         return
     old = issue.state
-    issue.state = done
+    issue.state = new
     issue.save(update_fields=["state", "completed_at", "updated_at"])
     IssueActivity.objects.create(
         issue=issue,
         actor=get_agent_system_user(),
         verb="updated",
         old_value=old.name if old is not None else None,
-        new_value=done.name,
+        new_value=new.name,
         field="state",
         project_id=issue.project_id,
         workspace_id=issue.workspace_id,
         comment="updated the state to",
         old_identifier=old.id if old is not None else None,
-        new_identifier=done.id,
+        new_identifier=new.id,
         epoch=1,
     )
+
+
+def _move_to_done(issue) -> None:
+    done = _done_state(issue.project)
+    if done is not None:
+        _set_state(issue, done)
 
 
 def apply_sample_result(run) -> None:
     """Terminal hook for a sample run (called once per run, from
     ``apply_terminal_effects``). Failures already get the generic failure
-    comment; this handles COMPLETED."""
+    comment; this handles COMPLETED, and says why for the other endings
+    (blocked, cancelled, refused) that get no comment otherwise."""
     from pi_dash.runner.models import AgentRunStatus
 
     if not (run.run_config or {}).get("sample") or run.work_item_id is None:
         return
+    issue = run.work_item
+    if run.status in (AgentRunStatus.BLOCKED, AgentRunStatus.CANCELLED, AgentRunStatus.REFUSED):
+        _post_comment(
+            issue,
+            format_html(
+                "<p>The sample run ended without a result ({}). Run the sample again to retry.</p>",
+                run.status,
+            ),
+        )
+        return
     if run.status != AgentRunStatus.COMPLETED:
         return
-    issue = run.work_item
     result, why = verified_result(run)
     if result is None:
         _post_comment(

@@ -733,9 +733,10 @@ class RunnerSampleEndpoint(APIView):
     ticket on this runner (PDASHOSS01-395).
 
     Gives the runner's project its one sample issue, pinned to this runner,
-    and one run on it. A repeated start returns the run in flight, or the one
-    that already passed, with ``created: false`` and 200; a new run answers
-    201. The runner checks the output itself; a verified result is posted on
+    and one run on it. A repeated start on this runner returns its run in
+    flight, or its run that already passed, with ``created: false`` and 200;
+    a new run answers 201. A run in flight on another runner answers 409
+    ``sample_running_elsewhere``. The runner checks the output itself; a verified result is posted on
     the issue and the issue moves to Done.
     """
 

@@ -132,7 +132,7 @@ def test_start_creates_one_sample_issue_and_one_pinned_run(db, client, runner, s
     assert issue.external_source == sample_service.SAMPLE_EXTERNAL_SOURCE
     assert issue.assigned_runner_id == runner.id
     # A non-ticking state: the sample must not also get the normal agent run.
-    assert issue.state_id == states["Todo"].id
+    assert issue.state_id == states["Backlog"].id
     run = AgentRun.objects.get(work_item=issue)
     assert str(run.id) == resp.data["run"]["id"]
     assert run.pinned_runner_id == runner.id
@@ -285,7 +285,7 @@ def test_verified_result_is_posted_and_the_issue_moves_to_done(db, client, runne
 def test_unconfirmed_result_leaves_the_issue_open(db, client, runner, states, payload):
     issue = _complete(client, runner, states, payload)
 
-    assert issue.state_id == states["Todo"].id
+    assert issue.state_id == states["Backlog"].id
     [body] = _comments(issue)
     assert "could not be confirmed" in body
 
@@ -349,4 +349,126 @@ def test_rejected_sample_fails_with_its_reason_and_stays_open(db, client, runner
     run.refresh_from_db()
     assert run.failure_reason == "sample_rejected"
     issue = Issue.objects.get(pk=resp.data["issue"]["id"])
-    assert issue.state_id == states["Todo"].id
+    assert issue.state_id == states["Backlog"].id
+
+
+# -- start state, other runners and restarts ---------------------------------
+
+
+def _second_runner(project, owner, name="sampleR2"):
+    return Runner.objects.create(
+        owner=owner,
+        workspace=project.workspace,
+        pod=Pod.default_for_project(project),
+        name=name,
+        status=RunnerStatus.ONLINE,
+        last_heartbeat_at=timezone.now(),
+        refresh_token_generation=1,
+        enrolled_at=timezone.now(),
+    )
+
+
+@pytest.mark.unit
+def test_start_state_skips_hidden_states_and_prefers_backlog(db, client, runner, project):
+    """A default project since NEWPIDASH-417: "Todo" is hidden and "Paused" is
+    the visible unstarted state. The sample starts in "Backlog"."""
+    State.objects.filter(project=project).delete()
+    for name, group, default, hidden in (
+        ("Todo", "unstarted", False, True),
+        ("Paused", "unstarted", False, False),
+        ("Backlog", "backlog", True, False),
+        ("Done", "completed", False, False),
+    ):
+        State.all_state_objects.create(
+            project=project, workspace=project.workspace, name=name, group=group, default=default, is_hidden=hidden
+        )
+
+    resp = _start(client, runner)
+
+    assert resp.status_code == 201, resp.data
+    assert Issue.objects.get(pk=resp.data["issue"]["id"]).state.name == "Backlog"
+
+
+@pytest.mark.unit
+def test_start_on_another_runner_while_one_is_in_flight_is_refused(db, client, runner, states, project, member):
+    first = _start(client, runner)
+    other = _second_runner(project, member)
+
+    resp = _start(client, other)
+
+    assert resp.status_code == 409, resp.data
+    assert resp.data["code"] == "sample_running_elsewhere"
+    assert "run" not in resp.data
+    assert AgentRun.objects.filter(work_item_id=first.data["issue"]["id"]).count() == 1
+
+
+@pytest.mark.unit
+def test_another_runner_can_run_the_sample_after_one_passed(db, client, runner, states, project, member):
+    issue = _complete(client, runner, states, _verified_payload())
+    assert issue.state_id == states["Done"].id
+    passed = AgentRun.objects.get(work_item=issue)
+    other = _second_runner(project, member)
+
+    resp = _start(client, other)
+
+    assert resp.status_code == 201, resp.data
+    assert resp.data["issue"]["id"] == str(issue.id)
+    assert resp.data["run"]["id"] != str(passed.id)
+    issue.refresh_from_db()
+    assert issue.assigned_runner_id == other.id
+    # Back in the start state until this runner's run passes.
+    assert issue.state_id == states["Backlog"].id
+    assert issue.completed_at is None
+    # The first runner still gets its own passed run back.
+    again = _start(client, runner)
+    assert again.status_code == 409  # the second runner's run is in flight
+
+
+@pytest.mark.unit
+def test_restart_puts_the_issue_back_in_a_non_ticking_state(db, client, runner, states):
+    first = _start(client, runner)
+    run = AgentRun.objects.get(pk=first.data["run"]["id"])
+    _take(run, runner)
+    finalize_run_terminal(runner, run.id, AgentRunStatus.FAILED, error_detail="boom")
+    Issue.objects.filter(pk=first.data["issue"]["id"]).update(state=states["In Progress"])
+
+    again = _start(client, runner)
+
+    assert again.status_code == 201, again.data
+    issue = Issue.objects.get(pk=first.data["issue"]["id"])
+    assert issue.state_id == states["Backlog"].id
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("status", [AgentRunStatus.BLOCKED, AgentRunStatus.CANCELLED, AgentRunStatus.REFUSED])
+def test_sample_run_ending_without_a_result_says_why(db, client, runner, states, status):
+    resp = _start(client, runner)
+    run = AgentRun.objects.get(pk=resp.data["run"]["id"])
+    _take(run, runner)
+    finalize_run_terminal(runner, run.id, status)
+
+    issue = Issue.objects.get(pk=resp.data["issue"]["id"])
+    assert issue.state_id == states["Backlog"].id
+    bodies = _comments(issue)
+    assert any(f"ended without a result ({status.value})" in b for b in bodies), bodies
+
+
+@pytest.mark.unit
+def test_start_by_a_non_member_is_forbidden(db, client, runner, states, project, member):
+    ProjectMember.objects.filter(project=project, member=member).update(is_active=False)
+
+    resp = _start(client, runner)
+
+    assert resp.status_code == 403
+    assert resp.data["code"] == "not_project_member"
+
+
+@pytest.mark.unit
+def test_start_on_a_revoked_runner_is_refused(db, client, runner, states):
+    runner.revoked_at = timezone.now()
+    runner.save(update_fields=["revoked_at"])
+
+    resp = _start(client, runner)
+
+    assert resp.status_code == 409
+    assert resp.data["code"] == "runner_revoked"
