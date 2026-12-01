@@ -282,7 +282,7 @@ def test_archived_member_ids_exclude_soft_deleted_memberships(
     Replacing a module's members soft-deletes the old ``module_members``
     rows (PB-0372); the archived ``member_ids`` aggregate must apply the
     ``deleted_at IS NULL`` guard the live queryset carries (``base.py``),
-    so only live members render. Django pins the stale list (DIFF-72).
+    so only live members render. Django pins the stale list (DIFF-75).
     """
     ws = tenant_a["workspace"]["id"]
     user_a = tenant_a["user"]["id"]
@@ -315,11 +315,11 @@ def test_archived_member_ids_exclude_soft_deleted_memberships(
     )
     assert r.status_code == 200, r.text
     assert set(r.json()["member_ids"]) == set(expect(
-        "DIFF-72", django=[user_a, user_b], rust=[user_a],
+        "DIFF-75", django=[user_a, user_b], rust=[user_a],
     )), r.json()["member_ids"]
     r = api.get(_archived_url(tenant_a, project_a), headers=auth_a)
     assert r.status_code == 200, r.text
     entry = next(m for m in r.json() if m["id"] == mid)
     assert set(entry["member_ids"]) == set(expect(
-        "DIFF-72", django=[user_a, user_b], rust=[user_a],
+        "DIFF-75", django=[user_a, user_b], rust=[user_a],
     )), entry["member_ids"]

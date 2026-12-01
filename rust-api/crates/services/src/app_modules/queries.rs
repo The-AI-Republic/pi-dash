@@ -51,7 +51,7 @@
 //!    `~Q(members__id__isnull=True)` and omits the
 //!    `modulemember__deleted_at__isnull=True` clause Q1 has
 //!    (`base.py:283-286`) — soft-deleted memberships aggregate in the
-//!    archive path. Fixed by NEWPIDASH-288 (DIFF-72): the runtime
+//!    archive path. Fixed by NEWPIDASH-288 (DIFF-75): the runtime
 //!    archived fetch guards like live; the `false` helper shape and the
 //!    Q4 fixture stay to pin Django's behaviour, never unified.
 //! 3. Q6 `cycle_id` carries a doubled `deleted_at IS NULL` (manager +
@@ -251,7 +251,7 @@ pub const ESTIMATE_GROUPS: &[Option<&str>] = &[
 ///
 /// `member_deleted_guard = true` adds `module_members.deleted_at IS NULL`
 /// (Q1); `false` omits it (Q4 archive path — Django's shape, kept to pin
-/// the oracle; the runtime archived fetch now passes `true`, DIFF-72).
+/// the oracle; the runtime archived fetch now passes `true`, DIFF-75).
 pub fn member_ids_sql(member_deleted_guard: bool) -> String {
     let bridge = if member_deleted_guard {
         " AND module_members.deleted_at IS NULL"
@@ -773,7 +773,7 @@ mod tests {
         assert!(base.ends_with(", '{}')"));
         // Q4 (archive.py:250): unguarded on Django — the helper keeps
         // this shape to pin the oracle (runtime archive now guards,
-        // DIFF-72).
+        // DIFF-75).
         let archive = member_ids_sql(false);
         assert!(
             !archive.contains("module_members.deleted_at IS NULL"),

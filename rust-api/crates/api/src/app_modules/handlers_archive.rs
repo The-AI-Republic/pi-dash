@@ -235,7 +235,7 @@ fn shift_datetime_utc(value: &Value) -> String {
 /// — same annotations as the main queryset but `archived_at IS NOT NULL`)
 /// over the tenant scope, `-is_favorite, -created_at`, optional module
 /// filter. `member_ids` carries the `deleted_at IS NULL` guard the live
-/// queryset has (old bug fixed, DIFF-72; Django still aggregates the
+/// queryset has (old bug fixed, DIFF-75; Django still aggregates the
 /// soft-deleted memberships).
 async fn fetch_archived_rows(
     pool: &sqlx::PgPool,
@@ -246,7 +246,7 @@ async fn fetch_archived_rows(
 ) -> Result<Vec<Map<String, Value>>, Denial> {
     let db = pidash_db::pool::sea_orm_connection(pool);
     // Archive queryset: archived rows with the soft-delete member filter
-    // (old bug fixed, DIFF-72), detail id when scoped.
+    // (old bug fixed, DIFF-75), detail id when scoped.
     let rows =
         crate::app_issues::list_engine::query_built::<super::handlers_modules::ModuleRowData>(
             &db,
