@@ -202,11 +202,13 @@ export function InstanceSetupForm() {
               />
               {isInvalidSetupProof ? (
                 <p className="px-1 text-11 text-danger-primary">
-                  This setup proof is not valid. Issue a new one with the setup proof rotation command and try again.
+                  This setup proof is not valid. Issue a new one by running{" "}
+                  <code>python manage.py rotate_setup_proof</code> in a terminal on the API server, then try again.
                 </p>
               ) : (
                 <p className="px-1 text-11 text-tertiary">
-                  The one-time proof shown in the terminal where you ran setup.
+                  The one-time proof printed by <code>python manage.py rotate_setup_proof</code>, run in a terminal on
+                  the API server.
                 </p>
               )}
             </div>
