@@ -10,15 +10,17 @@
 #
 # Steps, each timed (seconds) into <results>/results.tsv and summary.md:
 #   preflight      docker, compose v2, git and curl are present
-#   checkout       the checkout is at --commit with a clean tree
+#   checkout       the checkout is at --commit with a clean tree and has the
+#                  pilot prerequisites (see --check-prereqs)
 #                  (--fresh-clone <dir>: clone the pin there first)
 #   build          deployments/pilot/build-images.sh: every image from source
 #   quickstart     deployments/pilot/quickstart.sh (./setup.sh quickstart)
 #   readiness      the aio container turns healthy, /app/healthcheck.sh says
 #                  ready and the API answers on the canonical origin
 #   setup_guard    the public listener refuses the first-admin sign-up (403),
-#                  the setup listener answers on loopback, and the setup
-#                  proof is never printed to a non-interactive output
+#                  the bundle publishes the setup listener on loopback only
+#                  (read with docker compose port) and it answers there, and
+#                  the setup proof is never printed to a non-interactive output
 #   telemetry      telemetry is off on a fresh install (opt-in only)
 #   first_admin    [operator] the first admin is claimed with a setup proof
 #   checklist      [operator] the setup checklist made a workspace and project
@@ -36,7 +38,8 @@
 #   --fresh-clone <dir>     clone --commit from --repo-url into <dir> and use it
 #   --repo-url <url>        default https://github.com/The-AI-Republic/pi-dash.git
 #   --port <port>           HTTP port of the install (default 8080)
-#   --setup-port <port>     setup listener port on loopback (default 8090)
+#   --setup-port <port>     setup listener's container port (default 8090); the
+#                           host port is whatever the bundle publishes it on
 #   --only <a,b,...>        run only these steps (e.g. an upgrade:
 #                           --only preflight,checkout,build,quickstart,readiness)
 #   --no-operator           skip the operator steps
@@ -44,6 +47,10 @@
 #   --ready-timeout <s>     how long to wait for readiness (default 900)
 #   --results <dir>         where to write results (default ./pilot-smoke-<utc time>)
 #   --dry-run               print every step and command; run nothing
+#   --check-prereqs         only check that the checkout (--repo) has what the
+#                           pilot needs: the AIO compose bundle publishing the
+#                           setup listener on loopback, the AIO Dockerfile and
+#                           the quickstart. No --commit needed; exit 0 or 1.
 #
 # Exit: 0 every selected step passed; 1 a step failed; 2 nothing failed but
 # some steps were skipped (not a pass for pilot sign-off).
@@ -58,6 +65,9 @@ ALL_STEPS="preflight checkout build quickstart readiness setup_guard telemetry f
 OPERATOR_STEPS="first_admin checklist runner sample"
 # A failure here leaves nothing to test after it.
 FOUNDATION_STEPS="preflight checkout build quickstart readiness"
+# Files the pilot scripts need in the pinned checkout. All of them come from
+# the OSS prerequisite PRs (AIO compose bundle, setup listener, quickstart).
+PREREQS="deployments/aio/community/docker-compose.yml deployments/aio/community/Dockerfile deployments/quickstart/quickstart.sh"
 
 COMMIT=""
 REPO="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
@@ -71,6 +81,7 @@ OPERATOR_TIMEOUT=3600
 READY_TIMEOUT=900
 RESULTS=""
 DRY_RUN=0
+CHECK_PREREQS=0
 POLL="${PIDASH_SMOKE_POLL:-5}"
 
 PROJECT="${PIDASH_QUICKSTART_PROJECT:-pidash-quickstart}"
@@ -94,10 +105,36 @@ while [ $# -gt 0 ]; do
     --ready-timeout) need_value "$1" $#; READY_TIMEOUT="$2"; shift 2 ;;
     --results) need_value "$1" $#; RESULTS="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
-    -h|--help) sed -n '2,52p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --check-prereqs) CHECK_PREREQS=1; shift ;;
+    -h|--help) sed -n '2,60p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option: $1 (see --help)" ;;
   esac
 done
+
+[[ "$SETUP_PORT" =~ ^[0-9]+$ ]] || die "not a number: $SETUP_PORT"
+
+# Prints one line per missing prerequisite in the checkout; silent when none.
+missing_prereqs() {
+  local f compose="$REPO/deployments/aio/community/docker-compose.yml"
+  for f in $PREREQS; do
+    [ -f "$REPO/$f" ] || printf 'missing %s\n' "$f"
+  done
+  if [ -f "$compose" ] && ! grep -Eq "127\.0\.0\.1:[^\"' ]*:$SETUP_PORT([\"' /]|\$)" "$compose"; then
+    printf 'the compose bundle does not publish the setup listener (container port %s) on 127.0.0.1\n' "$SETUP_PORT"
+  fi
+}
+
+if [ "$CHECK_PREREQS" = 1 ]; then
+  [ -n "$FRESH_CLONE" ] && REPO="$FRESH_CLONE"
+  problems="$(missing_prereqs)"
+  if [ -n "$problems" ]; then
+    printf 'smoke: %s lacks pilot prerequisites (they come with the OSS prerequisite PRs):\n' "$REPO" >&2
+    printf '%s\n' "$problems" | sed 's/^/  /' >&2
+    exit 1
+  fi
+  say "smoke: $REPO has every pilot prerequisite"
+  exit 0
+fi
 
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || die "--commit must be a full 40-character lowercase commit sha (got '${COMMIT}')"
 for n in "$PORT" "$SETUP_PORT" "$OPERATOR_TIMEOUT" "$READY_TIMEOUT"; do
@@ -112,7 +149,7 @@ TAG="pilot-${COMMIT:0:12}"
 COMPOSE_FILE="$REPO/deployments/aio/community/docker-compose.yml"
 ENV_FILE="$QS_HOME/pidash.env"
 ORIGIN="http://localhost:$PORT"
-SETUP_ORIGIN="http://127.0.0.1:$SETUP_PORT"
+SETUP_ORIGIN=""   # from the running bundle: resolve_setup_origin
 
 if [ "$DRY_RUN" = 0 ]; then
   RESULTS="${RESULTS:-./pilot-smoke-$(date -u +%Y%m%dT%H%M%SZ)}"
@@ -204,7 +241,7 @@ step_preflight() {
 }
 
 step_checkout() {
-  local head
+  local head problems
   if [ -n "$FRESH_CLONE" ]; then
     # The guide's install commands: fetch exactly the pinned commit.
     if [ "$DRY_RUN" = 0 ] && [ -e "$FRESH_CLONE" ] && [ -n "$(ls -A "$FRESH_CLONE" 2>/dev/null)" ]; then
@@ -217,11 +254,14 @@ step_checkout() {
   fi
   if [ "$DRY_RUN" = 1 ]; then
     say "  check: $REPO is at $COMMIT with no local changes"
+    say "  check: it has $PREREQS, and the bundle publishes port $SETUP_PORT on 127.0.0.1"
     return 0
   fi
   head="$(git -C "$REPO" rev-parse HEAD 2>/dev/null)" || { DETAIL="$REPO is not a git checkout"; return 1; }
   [ "$head" = "$COMMIT" ] || { DETAIL="checkout is at $head, not the pin $COMMIT"; return 1; }
   [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ] || { DETAIL="checkout has local changes"; return 1; }
+  problems="$(missing_prereqs | paste -sd ';' -)"
+  [ -z "$problems" ] || { DETAIL="the pin lacks pilot prerequisites: $problems"; return 1; }
   DETAIL="$REPO at $COMMIT"
 }
 
@@ -261,25 +301,44 @@ step_readiness() {
   DETAIL="healthy; healthcheck ready; API answers on $ORIGIN"
 }
 
+# Sets SETUP_ORIGIN from where the running bundle publishes the setup
+# listener. Returns 1 when it is not published, 2 when not on loopback.
+resolve_setup_origin() {
+  local addr
+  SETUP_ORIGIN=""
+  addr="$(compose port aio "$SETUP_PORT" 2>/dev/null | head -n 1)"
+  case "$addr" in
+    127.0.0.1:[1-9]*|"[::1]":[1-9]*) SETUP_ORIGIN="http://$addr" ;;
+    ""|*:0) return 1 ;;
+    *) SETUP_HOST_ADDR="$addr"; return 2 ;;
+  esac
+}
+
 step_setup_guard() {
   local status out rc
   if [ "$DRY_RUN" = 1 ]; then
     say "  check: POST $ORIGIN/api/instances/admins/sign-up/ answers 403 (public listener)"
-    say "  check: $SETUP_ORIGIN/god-mode/ answers (setup listener on loopback)"
+    say "  + docker compose -p $PROJECT ... port aio $SETUP_PORT   (must be 127.0.0.1:<port>)"
+    say "  check: http://127.0.0.1:<that port>/god-mode/ answers (setup listener)"
     say "  check: rotate_setup_proof refuses a non-interactive output"
     return 0
   fi
   status="$(http_status POST "$ORIGIN/api/instances/admins/sign-up/")"
   [ "$status" = 403 ] || { DETAIL="public sign-up answered $status, expected 403"; return 1; }
+  resolve_setup_origin
+  case $? in
+    1) DETAIL="the bundle does not publish the setup listener (container port $SETUP_PORT); it must be published on 127.0.0.1"; return 1 ;;
+    2) DETAIL="the setup listener is published on $SETUP_HOST_ADDR, not on loopback (127.0.0.1)"; return 1 ;;
+  esac
   status="$(http_status GET "$SETUP_ORIGIN/god-mode/")"
-  [ "$status" != 000 ] || { DETAIL="setup listener does not answer on $SETUP_ORIGIN (is port $SETUP_PORT published on 127.0.0.1?)"; return 1; }
+  [ "$status" != 000 ] || { DETAIL="setup listener does not answer on $SETUP_ORIGIN"; return 1; }
   out="$(manage rotate_setup_proof 2>&1)"
   rc=$?
   if [ "$rc" -eq 0 ] || ! printf '%s' "$out" | grep -q "non-interactive"; then
     DETAIL="rotate_setup_proof did not refuse a non-interactive output"
     return 1
   fi
-  DETAIL="public sign-up 403; setup listener answers; proof needs a terminal"
+  DETAIL="public sign-up 403; setup listener answers on $SETUP_ORIGIN; proof needs a terminal"
 }
 
 step_telemetry() {
@@ -307,9 +366,13 @@ operator_wait() {  # <check function> <what it waits for>
 }
 
 step_first_admin() {
+  local origin host_port
+  [ -n "$SETUP_ORIGIN" ] || [ "$DRY_RUN" = 1 ] || resolve_setup_origin
+  origin="${SETUP_ORIGIN:-http://127.0.0.1:<setup port>}"
+  host_port="${origin##*:}"
   say "  OPERATOR: in another terminal on this host, issue a setup proof (shown once):"
   say "      cd $REPO && deployments/pilot/manage.sh rotate_setup_proof"
-  say "    then open $SETUP_ORIGIN/god-mode/ (from another machine: ssh -L $SETUP_PORT:127.0.0.1:$SETUP_PORT <host>)"
+  say "    then open $origin/god-mode/ (from another machine: ssh -L $host_port:127.0.0.1:$host_port <host>)"
   say "    and create the first admin with that proof. Leave telemetry off unless you choose to share it."
   operator_wait has_admin "an instance admin exists"
 }
@@ -332,6 +395,16 @@ step_sample() {
   operator_wait sample_done "the sample ticket was verified and is Done"
 }
 
+# On a failed rehearsal the backup stays for the operator to recover from or
+# inspect; say so loudly, because it holds pidash.env and its secrets.
+backup_kept() {  # <dir> <detail>
+  DETAIL="$2"
+  if [ -e "$1" ]; then
+    DETAIL="$DETAIL; backup kept at $1 (holds secrets: delete it when done)"
+    printf '  WARNING: backup kept at %s; it holds pidash.env and its secrets. Delete it when done.\n' "$1"
+  fi
+}
+
 step_backup_restore() {
   local before after dir="$RESULTS/backup"
   if [ "$DRY_RUN" = 1 ]; then
@@ -345,13 +418,13 @@ step_backup_restore() {
   before="$(admin_count)"
   compose stop > /dev/null 2>&1 || { DETAIL="compose stop failed"; return 1; }
   PIDASH_QUICKSTART_PROJECT="$PROJECT" PIDASH_QUICKSTART_HOME="$QS_HOME" \
-    bash "$REPO/deployments/pilot/volumes.sh" backup "$dir" || { DETAIL="backup failed"; return 1; }
+    bash "$REPO/deployments/pilot/volumes.sh" backup "$dir" || { backup_kept "$dir" "backup failed"; return 1; }
   PIDASH_QUICKSTART_PROJECT="$PROJECT" PIDASH_QUICKSTART_HOME="$QS_HOME" \
-    bash "$REPO/deployments/pilot/volumes.sh" restore "$dir" || { DETAIL="restore failed"; return 1; }
-  bash "$REPO/deployments/pilot/quickstart.sh" --port "$PORT" || { DETAIL="restart after restore failed"; return 1; }
-  poll "$READY_TIMEOUT" aio_healthy || { DETAIL="not healthy after restore"; return 1; }
+    bash "$REPO/deployments/pilot/volumes.sh" restore "$dir" || { backup_kept "$dir" "restore failed (the install is stopped)"; return 1; }
+  bash "$REPO/deployments/pilot/quickstart.sh" --port "$PORT" || { backup_kept "$dir" "restart after restore failed"; return 1; }
+  poll "$READY_TIMEOUT" aio_healthy || { backup_kept "$dir" "not healthy after restore"; return 1; }
   after="$(admin_count)"
-  [ -n "$before" ] && [ "$before" = "$after" ] || { DETAIL="admins before restore: ${before:-?}, after: ${after:-?}"; return 1; }
+  [ -n "$before" ] && [ "$before" = "$after" ] || { backup_kept "$dir" "admins before restore: ${before:-?}, after: ${after:-?}"; return 1; }
   rm -rf "$dir"   # it holds secrets; the rehearsal is done
   DETAIL="backup and restore of every volume; $after admin(s) kept"
 }

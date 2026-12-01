@@ -49,6 +49,17 @@ step below uses it, so the install is the same on every pilot machine.
    git checkout --detach FETCH_HEAD
    ```
 
+   Check that the pin has everything the pilot needs (the all-in-one compose
+   bundle publishing the setup port on `127.0.0.1`, its Dockerfile and the
+   quickstart):
+
+   ```bash
+   deployments/pilot/smoke.sh --check-prereqs
+   ```
+
+   If it lists anything missing, the pin predates the pilot; ask the
+   maintainers for a newer one.
+
 2. Build the images from source. This takes a while the first time (often
    30 to 60 minutes):
 

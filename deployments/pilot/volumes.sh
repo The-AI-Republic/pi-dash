@@ -49,6 +49,7 @@ case "$ACTION" in
     mkdir -p "$DIR"
     chmod 700 "$DIR"
     DIR="$(cd "$DIR" && pwd -P)"
+    rm -f "$DIR/volumes.list.tmp"   # left by an earlier failed backup
     for vol in $volumes; do
       short="$(docker volume inspect -f '{{index .Labels "com.docker.compose.volume"}}' "$vol")"
       printf 'volumes: backing up %s\n' "$vol"
@@ -69,9 +70,16 @@ case "$ACTION" in
   restore)
     [ -f "$DIR/volumes.list" ] || die "$DIR has no volumes.list; is it a backup made by volumes.sh?"
     DIR="$(cd "$DIR" && pwd -P)"
+    # Read every archive through before any volume is emptied, so a missing
+    # or damaged backup leaves the current data alone.
     while read -r vol short; do
       [ -n "$vol" ] || continue
-      [ -f "$DIR/$vol.tgz" ] || die "missing archive $DIR/$vol.tgz"
+      [ -f "$DIR/$vol.tgz" ] || die "missing archive $DIR/$vol.tgz; nothing was restored"
+      docker run --rm -v "$DIR:/backup:ro" "$IMAGE" tar -tzf "/backup/$vol.tgz" > /dev/null \
+        || die "archive $DIR/$vol.tgz is unreadable or damaged; nothing was restored"
+    done < "$DIR/volumes.list"
+    while read -r vol short; do
+      [ -n "$vol" ] || continue
       if ! docker volume inspect "$vol" > /dev/null 2>&1; then
         docker volume create --label "$LABEL" --label "com.docker.compose.volume=$short" "$vol" > /dev/null
       fi

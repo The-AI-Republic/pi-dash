@@ -43,19 +43,39 @@ case "$1" in
   run)
     # Emulate the tar container: find the /backup mount and the archive.
     dir=""; for a in "$@"; do case "$a" in *:/backup|*:/backup:ro) dir="${a%%:/backup*}" ;; esac; done
+    case "$*" in
+      *" tar -tzf "*)
+        for v in ${FAKE_BAD_ARCHIVES:-}; do case "$*" in *"/backup/$v.tgz"*) exit 2 ;; esac; done
+        exit 0 ;;
+      *"-xzf"*) touch "$FAKE_LOG.restored"; exit 0 ;;
+    esac
     for a in "$@"; do case "$a" in /backup/*.tgz) touch "$dir/${a#/backup/}" ;; esac; done
     exit 0 ;;
 esac
 if [ "$1" = "compose" ]; then
   [ -n "$FAKE_NO_COMPOSE" ] && exit 1
+  if [ -n "$FAKE_APP" ]; then
+    # Run manage.sh's in-container script here, with $FAKE_APP as /app.
+    while [ $# -gt 0 ] && [ "$1" != "-c" ]; do shift; done
+    script="$2"; shift 3
+    exec bash -c "${script//\/app/$FAKE_APP}" _ "$@"
+  fi
   case "$*" in
     *" version"*) echo "2.29.0"; exit 0 ;;
     *" ps -q aio"*) echo "aio123"; exit 0 ;;
+    *" port aio "*)
+      [ -n "${FAKE_SETUP_PUBLISH-127.0.0.1:8090}" ] || { echo "no port 8090/tcp for container aio" >&2; exit 1; }
+      echo "${FAKE_SETUP_PUBLISH-127.0.0.1:8090}"; exit 0 ;;
     *healthcheck.sh*) echo "${FAKE_HEALTHCHECK:-ready}"; exit 0 ;;
     *rotate_setup_proof*)
       if [ -n "$FAKE_PROOF_LEAK" ]; then echo "Setup proof: abc"; exit 0; fi
       echo "CommandError: Refusing to print a setup proof to a non-interactive output." >&2; exit 1 ;;
-    *InstanceAdmin*) echo "SMOKE_RESULT=${FAKE_ADMINS-1}" ;;
+    *InstanceAdmin*)
+      if [ -e "$FAKE_LOG.restored" ] && [ -n "${FAKE_ADMINS_AFTER_RESTORE:-}" ]; then
+        echo "SMOKE_RESULT=$FAKE_ADMINS_AFTER_RESTORE"
+      else
+        echo "SMOKE_RESULT=${FAKE_ADMINS-1}"
+      fi ;;
     *is_telemetry_enabled*) echo "SMOKE_RESULT=${FAKE_TELEMETRY:-off}" ;;
     *Workspace*) echo "SMOKE_RESULT=${FAKE_WORKSPACES:-1}" ;;
     *Runner*) echo "SMOKE_RESULT=${FAKE_RUNNERS:-1}" ;;
@@ -71,7 +91,7 @@ printf 'curl %s\n' "$*" >> "$FAKE_LOG"
 url="${@: -1}"
 case "$url" in
   */api/instances/admins/sign-up/) echo -n "${FAKE_SIGNUP:-403}" ;;
-  */god-mode/) echo -n "${FAKE_SETUP:-200}" ;;
+  */god-mode/) printf '%s\n' "$url" >> "$FAKE_LOG.setup_urls"; echo -n "${FAKE_SETUP:-200}" ;;
   */api/instances/) echo -n "${FAKE_API:-200}" ;;
   *) echo -n 000 ;;
 esac
@@ -84,6 +104,14 @@ printf 'setup.sh %s APP_RELEASE=%s PI_DASH_HTTP_PORT=%s COMPOSE=%s\n' \
 [ -n "$FAKE_QS_FAIL" ] && exit 1
 exit 0
 """
+
+PILOT_SCRIPTS = ("smoke.sh", "build-images.sh", "quickstart.sh", "volumes.sh", "manage.sh")
+# What the pilot scripts need from the pinned checkout (smoke.sh PREREQS).
+PREREQ_FILES = (
+    "deployments/aio/community/docker-compose.yml",
+    "deployments/aio/community/Dockerfile",
+    "deployments/quickstart/quickstart.sh",
+)
 
 ALL_STEPS = [
     "preflight", "checkout", "build", "quickstart", "readiness", "setup_guard",
@@ -130,13 +158,16 @@ class PilotTestBase(unittest.TestCase):
     def make_checkout(self):
         """A git checkout with the real pilot scripts and stub everything else."""
         co = self.tmp / "checkout"
-        for name in ("smoke.sh", "build-images.sh", "quickstart.sh", "volumes.sh", "manage.sh"):
+        for name in PILOT_SCRIPTS:
             write_exe(co / "deployments/pilot" / name, (PILOT / name).read_text())
         write_exe(co / "setup.sh", FAKE_SETUP)
         aio = co / "deployments/aio/community"
         aio.mkdir(parents=True)
         (aio / "Dockerfile").write_text("FROM scratch\n")
-        (aio / "docker-compose.yml").write_text("services: {}\n")
+        (aio / "docker-compose.yml").write_text(
+            'services:\n  aio:\n    ports:\n      - "127.0.0.1:${PI_DASH_HTTP_PORT:-8080}:80"\n'
+            '      - "127.0.0.1:8090:8090"\n')
+        write_exe(co / "deployments/quickstart/quickstart.sh", "#!/bin/bash\n")
         (aio / "variables.env").write_text("APP_RELEASE=stable\nAPI_BASE_URL=http://x\nSITE_ADDRESS=:80\n")
         (co / "apps/proxy").mkdir(parents=True)
         (co / "apps/proxy/Caddyfile.aio.ce").write_text(":80\n")
@@ -316,11 +347,113 @@ class SmokeTest(PilotTestBase):
             self.assertEqual(st[s], "SKIP")
         self.assertEqual(st["readiness"], "PASS")
 
-    def test_backup_restore_needs_same_admins(self):
-        # The fake answers the same count before and after; a broken read fails.
+    def test_backup_restore_fails_on_unreadable_admin_count(self):
         r = self.smoke("--only", "backup_restore", extra={"FAKE_ADMINS": ""})
         self.assertEqual(r.returncode, 1)
-        self.assertIn("admins before restore", r.stdout)
+        self.assertIn("admins before restore: ?", r.stdout)
+
+    def test_backup_restore_fails_when_admins_differ_and_keeps_backup(self):
+        r = self.smoke("--only", "backup_restore", extra={"FAKE_ADMINS_AFTER_RESTORE": "0"})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("admins before restore: 1, after: 0", r.stdout)
+        # Kept for the operator to inspect, and they are told it holds secrets.
+        self.assertTrue((self.results / "backup").is_dir())
+        self.assertIn(f"backup kept at {self.results / 'backup'}", r.stdout)
+        self.assertIn("secrets", r.stdout)
+
+    # --- prerequisites in the pinned checkout ----------------------------
+
+    def remove_and_commit(self, rel):
+        git(self.checkout, "rm", "-q", rel)
+        git(self.checkout, "commit", "-q", "-m", f"drop {rel}")
+        self.sha = git(self.checkout, "rev-parse", "HEAD")
+
+    def test_checkout_fails_without_compose_bundle(self):
+        self.remove_and_commit("deployments/aio/community/docker-compose.yml")
+        r = self.smoke()
+        self.assertEqual(r.returncode, 1)
+        st = self.statuses()
+        self.assertEqual(st["checkout"], "FAIL")
+        self.assertEqual(st["build"], "NOT RUN")
+        self.assertIn("deployments/aio/community/docker-compose.yml", r.stdout)
+        self.assertFalse(any(c.startswith("build") for c in self.calls()), "no build without the bundle")
+
+    def test_checkout_fails_without_quickstart(self):
+        self.remove_and_commit("deployments/quickstart/quickstart.sh")
+        r = self.smoke("--only", "checkout")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("deployments/quickstart/quickstart.sh", r.stdout)
+
+    def test_checkout_fails_when_bundle_does_not_publish_setup_port(self):
+        compose = self.checkout / "deployments/aio/community/docker-compose.yml"
+        compose.write_text(compose.read_text().replace('      - "127.0.0.1:8090:8090"\n', ""))
+        git(self.checkout, "commit", "-q", "-am", "no setup port")
+        self.sha = git(self.checkout, "rev-parse", "HEAD")
+        r = self.smoke("--only", "checkout")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("does not publish the setup listener", r.stdout)
+
+    def test_check_prereqs_mode(self):
+        r = self.run_script("smoke.sh", "--check-prereqs")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.remove_and_commit("deployments/aio/community/docker-compose.yml")
+        r = self.run_script("smoke.sh", "--check-prereqs")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("deployments/aio/community/docker-compose.yml", r.stderr)
+        self.assertEqual(self.calls(), [])
+
+    # --- setup listener port comes from the running bundle -------------
+
+    def test_setup_guard_uses_published_setup_port(self):
+        r = self.smoke("--only", "setup_guard", extra={"FAKE_SETUP_PUBLISH": "127.0.0.1:18090"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(any(" port aio 8090" in c for c in self.calls()))
+        urls = Path(str(self.log) + ".setup_urls").read_text().split()
+        self.assertEqual(urls, ["http://127.0.0.1:18090/god-mode/"])
+
+    def test_setup_guard_fails_when_setup_port_not_published(self):
+        r = self.smoke("--only", "setup_guard", extra={"FAKE_SETUP_PUBLISH": ""})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("does not publish the setup listener", r.stdout)
+
+    def test_setup_guard_refuses_setup_port_beyond_loopback(self):
+        r = self.smoke("--only", "setup_guard", extra={"FAKE_SETUP_PUBLISH": "0.0.0.0:8090"})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not on loopback", r.stdout)
+
+    def test_first_admin_hint_uses_published_setup_port(self):
+        r = self.smoke("--only", "first_admin", extra={"FAKE_SETUP_PUBLISH": "127.0.0.1:18090"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("http://127.0.0.1:18090/god-mode/", r.stdout)
+        self.assertIn("ssh -L 18090:127.0.0.1:18090", r.stdout)
+
+
+class RealTreeTest(unittest.TestCase):
+    """The real smoke.sh against this repository, not a stub checkout.
+
+    Passes before and after the prerequisites land: it checks that the
+    prerequisite check reports exactly what this tree is missing. The hard
+    merge gate is the CI step that runs `smoke.sh --check-prereqs`.
+    """
+
+    def test_check_prereqs_matches_this_tree(self):
+        r = subprocess.run(["bash", str(PILOT / "smoke.sh"), "--check-prereqs"],
+                           capture_output=True, text=True, timeout=60)
+        missing = [f for f in PREREQ_FILES if not (REPO / f).is_file()]
+        for f in PREREQ_FILES:
+            if f in missing:
+                self.assertIn(f, r.stderr)
+            else:
+                self.assertNotIn(f"missing {f}", r.stderr)
+        if missing:
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        compose = REPO / PREREQ_FILES[0]
+        if not missing and "127.0.0.1" in compose.read_text() and ":8090" in compose.read_text():
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_scripts_reference_the_checked_compose_path(self):
+        for name in ("smoke.sh", "quickstart.sh", "manage.sh"):
+            self.assertIn("deployments/aio/community/docker-compose.yml", (PILOT / name).read_text(), name)
 
 
 class BuildImagesTest(PilotTestBase):
@@ -395,10 +528,53 @@ class VolumesTest(PilotTestBase):
         self.assertEqual(len(restores), 2)
         self.assertIn(SECRET, (self.qs_home / "pidash.env").read_text())
 
+    def test_backup_ignores_stale_list_from_failed_run(self):
+        b = self.tmp / "b"
+        b.mkdir(mode=0o700)
+        (b / "volumes.list.tmp").write_text("pidash-quickstart_gone gone\n")
+        r = self.run_script("volumes.sh", "backup", str(b))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((b / "volumes.list").read_text(), "pidash-quickstart_pgdata pgdata\n")
+
+    def test_restore_checks_every_archive_before_touching_a_volume(self):
+        b = self.tmp / "b"
+        r = self.run_script("volumes.sh", "backup", str(b), extra={"FAKE_VOLUMES": self.VOLS})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.run_script("volumes.sh", "restore", str(b),
+                            extra={"FAKE_BAD_ARCHIVES": "pidash-quickstart_uploads"})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("pidash-quickstart_uploads.tgz", r.stderr)
+        self.assertFalse(any(c.startswith("run ") and "-xzf" in c for c in self.calls()),
+                         "no volume may be emptied when any archive is unreadable")
+
     def test_backup_without_volumes_fails(self):
         r = self.run_script("volumes.sh", "backup", str(self.tmp / "b"), extra={"FAKE_VOLUMES": ""})
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("no volumes", r.stderr)
+
+
+class ManageTest(PilotTestBase):
+    """manage.sh's in-container script, run here with a fake /app."""
+
+    def test_env_file_values_are_taken_literally(self):
+        app = self.tmp / "app"
+        (app / "backend").mkdir(parents=True)
+        (app / "pi_dash.env").write_text(
+            "# comment\n\nSPACED=hello world\nDOLLAR=$HOME/x\nGLOB=*\nQUOTE=it's\n"
+            "EMPTY=\nbad key=1\nLAST=no-newline")
+        write_exe(self.bin / "python", "#!/bin/bash\n"
+                  "printf 'args=%s\\n' \"$*\"\n"
+                  "for k in SPACED DOLLAR GLOB QUOTE EMPTY LAST; do printf '%s=[%s]\\n' \"$k\" \"${!k-unset}\"; done\n")
+        r = self.run_script("manage.sh", "check_readiness", "--verbose", extra={"FAKE_APP": str(app)})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        out = r.stdout.splitlines()
+        self.assertIn("args=manage.py check_readiness --verbose", out)
+        self.assertIn("SPACED=[hello world]", out)
+        self.assertIn("DOLLAR=[$HOME/x]", out)
+        self.assertIn("GLOB=[*]", out)
+        self.assertIn("QUOTE=[it's]", out)
+        self.assertIn("EMPTY=[]", out)
+        self.assertIn("LAST=[no-newline]", out)
 
 
 if __name__ == "__main__":
