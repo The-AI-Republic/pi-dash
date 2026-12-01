@@ -549,3 +549,36 @@ def test_issue_detail_live_state_carries_agent_health():
     data = IssueDetailSerializer()._serialize_agent_live_state(state)
     assert data["agent_health"] == "unhealthy"
     assert data["agent_last_activity_at"] == IssueDetailSerializer()._serialize_datetime(last)
+
+
+def test_issue_agent_status_nulls_latest_run_live_state_when_it_is_the_active_run(
+    db, create_user, workspace, project, pod
+):
+    """The issue page reads live state from ``active_run`` only. When the
+    latest run is that same active run, ``latest_run.live_state`` is sent as
+    an explicit null, never the populated snapshot and never an omitted key:
+    the web clients parse it as nullable (PDASHOSS01-424)."""
+    from pi_dash.app.serializers.issue import IssueDetailSerializer
+    from pi_dash.db.models import Issue, State
+
+    # Unstarted, so moving the issue does not ask orchestration for a run.
+    state = State.objects.create(name="Todo", project=project, group="unstarted")
+    issue = Issue.objects.create(
+        name="Live state on the issue page", workspace=workspace, project=project, state=state, created_by=create_user
+    )
+    runner = _make_runner(create_user, workspace, pod)
+    run = _make_run(create_user, workspace, pod, runner)
+    run.work_item = issue
+    run.save(update_fields=["work_item"])
+    upsert_runner_live_state(
+        runner,
+        {"observed_run_id": str(run.id), "last_event_kind": "tool_call", "turn_count": 2},
+    )
+
+    status = IssueDetailSerializer(issue).data["agent_status"]
+
+    assert status["active_run"]["id"] == status["latest_run"]["id"] == str(run.id)
+    assert status["active_run"]["live_state"]["observed_run_id"] == str(run.id)
+    assert status["active_run"]["live_state"]["turn_count"] == 2
+    assert "live_state" in status["latest_run"]
+    assert status["latest_run"]["live_state"] is None
