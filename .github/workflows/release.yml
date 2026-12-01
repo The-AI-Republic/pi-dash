@@ -67,8 +67,12 @@ jobs:
           if ! git merge-base --is-ancestor "$SHA" origin/main; then
             echo "::error::$SHA is not on main; only merged commits can be released"; exit 1
           fi
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+          # Exit 2 means the tag is absent; any other failure is not an answer.
+          rc=0; git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null || rc=$?
+          if [ "$rc" -eq 0 ]; then
             echo "::error::$TAG already exists; release tags are never moved"; exit 1
+          elif [ "$rc" -ne 2 ]; then
+            echo "::error::could not check whether $TAG exists (git exit $rc)"; exit 1
           fi
           version="$(git show "$SHA:runner/Cargo.toml" | sed -n 's/^version *= *"\(.*\)"/\1/p' | head -n1)"
           if [ "pidash-v$version" != "$TAG" ]; then
@@ -540,6 +544,10 @@ jobs:
       - plan
       - scan
     environment: release-publisher
+    # One publish at a time across both release workflows, never cancelled.
+    concurrency:
+      group: release-publisher
+      cancel-in-progress: false
     if: ${{ !cancelled() && needs.scan.result == 'success' }}
     runs-on: "ubuntu-22.04"
     permissions:
@@ -555,6 +563,7 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.sha }}
           path: source
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: release-candidate
