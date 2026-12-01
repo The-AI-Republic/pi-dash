@@ -7546,7 +7546,7 @@ export class WebNewDriver implements ParityDriver {
   }
 
   /**
-   * The "(default) " decoration (NEWPIDASH-234, DIFF-51) is a new-feature
+   * The "(default) " decoration (NEWPIDASH-234, DIFF-72) is a new-feature
    * prefix on the workspace default's visible names; parity reads compare
    * project identity, not the decoration, so sidebar and card reads strip
    * it and heading matches accept either form. The decoration itself is
@@ -9248,7 +9248,7 @@ export class WebNewDriver implements ParityDriver {
   // Implemented by the shell area gate (NEWFRONT-295) against the
   // ProjectsListScreen/View/Header/Card components.
   private projectCardByName(name: string): Locator {
-    // DIFF-51: the workspace default's card heading carries the "(default) "
+    // DIFF-72: the workspace default's card heading carries the "(default) "
     // prefix on the new app, so the exact heading match accepts either form.
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return this.page

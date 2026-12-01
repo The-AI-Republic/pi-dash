@@ -22106,7 +22106,7 @@ export async function serverDeleteProjectRaw(
 }
 
 /**
- * Raw v1 project delete (NEWPIDASH-234, DIFF-51): the v1 preamble takes
+ * Raw v1 project delete (NEWPIDASH-234, DIFF-72): the v1 preamble takes
  * `X-Api-Key`, never the session cookie, so this helper takes a minted
  * token where the app-path helper takes a session.
  */

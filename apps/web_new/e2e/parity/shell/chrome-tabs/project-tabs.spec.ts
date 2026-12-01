@@ -83,7 +83,7 @@ test(
             async () => {
               const names = await driver.switcherOptionNames();
               // The seed is the workspace default: the new switcher prefixes
-              // its label (DIFF-51), the old one renders the raw name.
+              // its label (DIFF-72), the old one renders the raw name.
               const seedLabel = driver.target === "web_new" ? `(default) ${seed.projectName}` : seed.projectName;
               const hasSeed = names.includes(seedLabel);
               const hasSecond = names.some((n) => n.length > 10 && SECOND_NAME.startsWith(n.replace(/\.{3}$/, "")));

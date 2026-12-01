@@ -1,7 +1,7 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// New-feature scenarios (NEWPIDASH-234, DIFF-51): the workspace default
+// New-feature scenarios (NEWPIDASH-234, DIFF-72): the workspace default
 // project is pinned to the top of the sidebar until the member reorders,
 // shows a "(default) " prefix on visible names, and offers no delete
 // action. No parity-inventory row covers this feature (the inventory
@@ -44,7 +44,7 @@ async function findDefaultProject(
   throw new Error("[parity] the seed carries no default project for the default-project scenario.");
 }
 
-test("the sidebar pins the default project first and prefixes its names (DIFF-51)", async ({
+test("the sidebar pins the default project first and prefixes its names (DIFF-72)", async ({
   driver,
   seed,
 }) => {
@@ -92,7 +92,7 @@ test("the sidebar pins the default project first and prefixes its names (DIFF-51
   }
 });
 
-test("the default project's delete is disabled with its reason, not offered (DIFF-51)", async ({
+test("the default project's delete is disabled with its reason, not offered (DIFF-72)", async ({
   driver,
   seed,
 }) => {
@@ -113,7 +113,7 @@ test("the default project's delete is disabled with its reason, not offered (DIF
   }
 });
 
-test("the v1 delete path refuses the default project with 400 (DIFF-51)", async ({
+test("the v1 delete path refuses the default project with 400 (DIFF-72)", async ({
   driver,
   seed,
 }) => {
@@ -134,7 +134,7 @@ test("the v1 delete path refuses the default project with 400 (DIFF-51)", async 
   }
 });
 
-test("the archived default's card offers restore without delete (DIFF-51)", async ({ driver, seed }) => {
+test("the archived default's card offers restore without delete (DIFF-72)", async ({ driver, seed }) => {
   // New-app only: the old app's archived Restore + Delete footer is pinned
   // by SHELL-038, and the old app offers the default's delete as usual.
   test.skip(driver.target !== "web_new");
