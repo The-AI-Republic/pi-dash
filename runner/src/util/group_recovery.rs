@@ -7,7 +7,7 @@
 //! run's group from a stranger's that reused the id.
 //!
 //! Each anchored run group (see [`crate::util::group_ownership`]) gets a
-//! record in `<data_dir>/run_groups/<run_id>.json`: the group id, the
+//! record in `<data_dir>/run_groups/<run_id>.<anchor pid>.<anchor start>.json`: the group id, the
 //! anchor's pid and exact start time, and the pid of the daemon that owns
 //! it. The record is removed once the anchor is reaped, so only a daemon
 //! that never finished cleanup leaves one behind. On macOS the anchor
@@ -157,8 +157,15 @@ fn write_record_at(path: &Path, record: &GroupRecord) -> std::io::Result<()> {
     Ok(())
 }
 
-fn record_path(dir: &Path, run_id: Uuid) -> PathBuf {
-    dir.join(format!("{run_id}.json"))
+/// One record per attempt: the run id alone is not unique, because the
+/// cloud can reassign a run (to another runner on this daemon) while an
+/// earlier attempt's group is still unresolved. The anchor's identity
+/// (its pid leads the group) tells the attempts apart.
+fn record_name(record: &GroupRecord) -> String {
+    format!(
+        "{}.{}.{}",
+        record.run_id, record.anchor_pid, record.anchor_start
+    )
 }
 
 /// Write atomically (temp file, then rename), so a crash never leaves a
@@ -166,8 +173,9 @@ fn record_path(dir: &Path, run_id: Uuid) -> PathBuf {
 fn write_record(dir: &Path, record: &GroupRecord) -> std::io::Result<PathBuf> {
     use std::io::Write;
     std::fs::create_dir_all(dir)?;
-    let path = record_path(dir, record.run_id);
-    let tmp = dir.join(format!(".{}.tmp", record.run_id));
+    let name = record_name(record);
+    let path = dir.join(format!("{name}.json"));
+    let tmp = dir.join(format!(".{name}.tmp"));
     let mut f = std::fs::File::create(&tmp)?;
     f.write_all(&serde_json::to_vec(record).map_err(std::io::Error::other)?)?;
     f.sync_all()?;
@@ -1368,13 +1376,51 @@ mod process_tests {
         );
     }
 
+    /// Two attempts of one run (the cloud reassigned it, possibly to another
+    /// runner on this daemon) each keep their own record: the second
+    /// attempt's group must not overwrite the first one's, or recovery
+    /// would lose the first group while its processes may still run.
+    #[test]
+    fn each_attempt_of_a_run_keeps_its_own_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let run_id = Uuid::new_v4();
+        let first = GroupRecord {
+            run_id,
+            pgid: 10,
+            anchor_pid: 10,
+            anchor_start: 500,
+            owner_pid: 77,
+            runner_id: Some(Uuid::new_v4()),
+            survivors: Vec::new(),
+        };
+        let second = GroupRecord {
+            run_id,
+            pgid: 20,
+            anchor_pid: 20,
+            anchor_start: 900,
+            owner_pid: 77,
+            runner_id: Some(Uuid::new_v4()),
+            survivors: Vec::new(),
+        };
+        let a = write_record(dir.path(), &first).unwrap();
+        let b = write_record(dir.path(), &second).unwrap();
+        assert_ne!(a, b);
+        let mut on_disk: Vec<GroupRecord> = list_records(dir.path())
+            .unwrap()
+            .into_iter()
+            .filter_map(|(_, l)| l.held())
+            .collect();
+        on_disk.sort_by_key(|r| r.pgid);
+        assert_eq!(on_disk, vec![first, second]);
+    }
+
     #[test]
     fn a_spawned_group_is_recorded_until_its_anchor_is_reaped() {
         let dir = tempfile::tempdir().unwrap();
         let mut owner = GroupOwner::new_anchored().expect("anchored group");
         let run_id = Uuid::new_v4();
         record_in(dir.path(), run_id, None, &mut owner);
-        let path = record_path(dir.path(), run_id);
+        let path = owner.record_path().unwrap().to_path_buf();
         let record: GroupRecord = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         let anchor = owner.anchor_identity().unwrap();
         assert_eq!(
@@ -1411,7 +1457,7 @@ mod process_tests {
         let mut owner = GroupOwner::new_anchored().expect("anchored group");
         let run_id = Uuid::new_v4();
         record_in(dir.path(), run_id, None, &mut owner);
-        let path = record_path(dir.path(), run_id);
+        let path = owner.record_path().unwrap().to_path_buf();
         let anchor = owner.anchor_identity().unwrap();
 
         drop(owner);
@@ -1445,7 +1491,7 @@ mod process_tests {
         let mut owner = GroupOwner::new_anchored().expect("anchored group");
         let run_id = Uuid::new_v4();
         record_in(dir.path(), run_id, None, &mut owner);
-        let path = record_path(dir.path(), run_id);
+        let path = owner.record_path().unwrap().to_path_buf();
         let anchor = owner.anchor_identity().unwrap();
         let mut member = spawn_member(owner.pgid());
         let live = match owner.observe() {
@@ -1483,7 +1529,7 @@ mod process_tests {
         let mut owner = GroupOwner::new_anchored().expect("anchored group");
         let run_id = Uuid::new_v4();
         record_in(dir.path(), run_id, None, &mut owner);
-        let path = record_path(dir.path(), run_id);
+        let path = owner.record_path().unwrap().to_path_buf();
         let before = std::fs::read(&path).unwrap();
         let mut member = spawn_member(owner.pgid());
         let live = match owner.observe() {

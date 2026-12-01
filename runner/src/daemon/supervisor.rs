@@ -1786,6 +1786,12 @@ async fn drain_in_flight_runs(
     // A managed run's report is persisted to the SQLite terminal outbox in
     // the same step that takes it (`take_drain_report`), so a worker that
     // finishes cleanup meanwhile cannot free the run's queue row first.
+    // Freeze queue admission first: a run the drain leaves `waiting` must
+    // not be admitted by a slot freed later in shutdown, after its terminal
+    // hold is already marked drained.
+    if let Some(c) = coord.as_deref() {
+        c.freeze_admission();
+    }
     let snapshot: Vec<(uuid::Uuid, uuid::Uuid, ClientMsg, RunnerOut, bool)> = {
         let guard = runners.read().await;
         guard
@@ -9224,6 +9230,48 @@ mod tests {
         });
         assert!(taken.is_none(), "the drain reported a never-started run");
         assert!(coord.terminal_pending().is_empty());
+        assert_eq!(coord.held_phase(run_id), Some("waiting"));
+    }
+
+    /// The drain leaves a waiting run queued, so admission must be frozen
+    /// before it takes its snapshot: otherwise a slot freed during shutdown
+    /// admits the skipped run, which moves to `starting` with its result
+    /// already suppressed, and the next start only restores `waiting` rows.
+    #[tokio::test]
+    async fn the_drain_freezes_admission_so_a_skipped_run_stays_waiting() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir, 1).unwrap());
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: uuid::Uuid::new_v4(),
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        let runners: Arc<RwLock<HelloRunnerMap>> = Arc::new(RwLock::new(HelloRunnerMap::new()));
+        drain_in_flight_runs(
+            runners,
+            &paths,
+            Some(coord.clone()),
+            DaemonShutdownTrigger::Unknown,
+            None,
+        )
+        .await;
+        // A slot is free, but shutdown has frozen admission.
+        assert_eq!(coord.admit(run_id), Ok(false));
         assert_eq!(coord.held_phase(run_id), Some("waiting"));
     }
 
