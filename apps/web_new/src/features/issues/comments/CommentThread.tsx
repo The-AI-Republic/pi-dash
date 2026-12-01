@@ -84,8 +84,9 @@ export interface CommentThreadProps {
   memberRole?: number | null;
   /**
    * Comment & Run (ISS-193): post the draft, then dispatch a continuation
-   * run. Undefined hides the action; a null workspace id (the workspace
-   * read still landing) hides it too.
+   * run. Undefined hides the run option (the composer posts comments
+   * alone); a null workspace id (the workspace read still landing) hides
+   * it too.
    */
   commentAndRun?: { workspaceId: string | null; disabled: boolean; disabledReason?: string | undefined } | undefined;
 }
