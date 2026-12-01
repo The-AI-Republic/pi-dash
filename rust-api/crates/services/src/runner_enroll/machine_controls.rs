@@ -2,12 +2,14 @@
 
 //! Owner machine controls (`machine_identity.py` `parse/update_machine_controls`).
 //!
-//! The web PATCH allows `engine_paused_by_owner` / `engine_team_runs` /
-//! `label`; the daemon PATCH allows `engine_paused_by_owner` / `label`.
-//! Parse validates unknown keys, label string/collapse/128, bool types,
-//! with the `{"error": <message>}` bodies. Update locks the row, gates
-//! owner/revoked, saves changed fields + `updated_at`, then runs the
-//! pause side effects. An empty `label` resets to `host_label[:128]`.
+//! The web PATCH allows `engine_paused_by_owner` / `label`; the daemon
+//! PATCH allows `engine_paused_by_owner` / `label`. `engine_team_runs`
+//! is rejected everywhere (NEWPIDASH-436 removed team runs; the column
+//! stays until a later cleanup). Parse validates unknown keys, label
+//! string/collapse/128, bool types, with the `{"error": <message>}`
+//! bodies. Update locks the row, gates owner/revoked, saves changed
+//! fields + `updated_at`, then runs the pause side effects. An empty
+//! `label` resets to `host_label[:128]`.
 
 use sea_orm::{ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, QuerySelect};
 use uuid::Uuid;
@@ -20,14 +22,13 @@ use super::dispatch_rules;
 pub const MACHINE_LABEL_MAX: usize = 128;
 
 /// Web PATCH allowed fields (`runners.py` `DevMachineDeleteEndpoint.FIELDS`).
-pub const WEB_FIELDS: [&str; 3] = ["engine_paused_by_owner", "engine_team_runs", "label"];
+pub const WEB_FIELDS: [&str; 2] = ["engine_paused_by_owner", "label"];
 /// Daemon PATCH allowed fields (`machines.py` `DaemonDevMachineEndpoint.FIELDS`).
 pub const DAEMON_FIELDS: [&str; 2] = ["engine_paused_by_owner", "label"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MachineControls {
     pub engine_paused_by_owner: Option<bool>,
-    pub engine_team_runs: Option<bool>,
     pub label: Option<String>,
 }
 
@@ -112,8 +113,6 @@ pub fn parse_machine_controls(
             };
             if *field == "engine_paused_by_owner" {
                 values.engine_paused_by_owner = Some(flag);
-            } else if *field == "engine_team_runs" {
-                values.engine_team_runs = Some(flag);
             }
         }
     }
@@ -153,20 +152,15 @@ pub async fn update_machine_controls(
         }
     }
     let mut changed_paused = machine.engine_paused_by_owner;
-    let mut changed_team = machine.engine_team_runs;
     if let Some(value) = values.engine_paused_by_owner {
         changed_paused = value;
-    }
-    if let Some(value) = values.engine_team_runs {
-        changed_team = value;
     }
     let was_paused = dispatch_rules::engine_paused(
         machine.engine_paused_by_owner,
         &machine.engine_auto_pause_reason,
     );
-    let changed = label != machine.label
-        || changed_paused != machine.engine_paused_by_owner
-        || changed_team != machine.engine_team_runs;
+    let changed =
+        label != machine.label || changed_paused != machine.engine_paused_by_owner;
     if changed {
         use sea_orm::sea_query::Expr;
         dev_machine::Entity::update_many()
@@ -174,10 +168,6 @@ pub async fn update_machine_controls(
             .col_expr(
                 dev_machine::Column::EnginePausedByOwner,
                 Expr::value(changed_paused),
-            )
-            .col_expr(
-                dev_machine::Column::EngineTeamRuns,
-                Expr::value(changed_team),
             )
             .col_expr(dev_machine::Column::UpdatedAt, Expr::value(now))
             .filter(dev_machine::Column::Id.eq(machine_id))
@@ -197,7 +187,6 @@ pub async fn update_machine_controls(
     let mut model = machine;
     model.label = label;
     model.engine_paused_by_owner = changed_paused;
-    model.engine_team_runs = changed_team;
     if changed {
         model.updated_at = now.into();
     }
@@ -230,18 +219,22 @@ mod tests {
             parse_machine_controls(&map(json!({"host_label": "x"})), &WEB_FIELDS).unwrap_err();
         assert_eq!(
             err,
-            "only these fields can be changed here: engine_paused_by_owner, engine_team_runs, label"
+            "only these fields can be changed here: engine_paused_by_owner, label"
         );
     }
 
     #[test]
-    fn parse_daemon_rejects_team_runs() {
-        let err = parse_machine_controls(&map(json!({"engine_team_runs": true})), &DAEMON_FIELDS)
-            .unwrap_err();
-        assert_eq!(
-            err,
-            "only these fields can be changed here: engine_paused_by_owner, label"
-        );
+    fn parse_both_endpoints_reject_team_runs() {
+        // NEWPIDASH-436: team runs are gone; the write path rejects the
+        // field instead of storing it.
+        for allowed in [&WEB_FIELDS[..], &DAEMON_FIELDS[..]] {
+            let err = parse_machine_controls(&map(json!({"engine_team_runs": true})), allowed)
+                .unwrap_err();
+            assert_eq!(
+                err,
+                "only these fields can be changed here: engine_paused_by_owner, label"
+            );
+        }
     }
 
     #[test]

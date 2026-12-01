@@ -1497,7 +1497,8 @@ async fn scope_machine_patch(
 
 /// `PATCH /api/runners/dev-machines/<machine_id>/` (`runners.py`
 /// `DevMachineDeleteEndpoint.patch` + `machine_identity.py`): owner
-/// controls (`engine_paused_by_owner` / `engine_team_runs` / `label`).
+/// controls (`engine_paused_by_owner` / `label`; `engine_team_runs`
+/// is rejected — NEWPIDASH-436).
 /// Flow: workspace 400, membership 403, parse 400, scope 404, update
 /// errors; the response is the annotated `_serialize_dev_machine`.
 pub async fn dev_machine_patch(

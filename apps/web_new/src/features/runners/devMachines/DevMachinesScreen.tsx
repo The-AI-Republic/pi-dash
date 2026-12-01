@@ -35,7 +35,6 @@ export const MACHINE_SETTING_FAILED_BODY = {
   rename: "Could not rename the computer.",
   renameUnsupported: "This server cannot rename computers yet. Update Pi Dash on the server and try again.",
   pause: "Could not change the Pi Dash Agent's pause.",
-  teamRuns: "Could not change who can start runs on this computer's Pi Dash Agent.",
   merge: "Could not merge the computers.",
   removePidashAgent: "Could not remove the Pi Dash Agent from the project.",
   forbidden: "Only the computer's owner can change this.",
@@ -170,13 +169,6 @@ export function DevMachinesScreen({
           request.machine,
           { engine_paused_by_owner: request.paused },
           MACHINE_SETTING_FAILED_BODY.pause
-        );
-        return;
-      case "team-runs":
-        void toggleSetting(
-          request.machine,
-          { engine_team_runs: request.enabled },
-          MACHINE_SETTING_FAILED_BODY.teamRuns
         );
         return;
       default:

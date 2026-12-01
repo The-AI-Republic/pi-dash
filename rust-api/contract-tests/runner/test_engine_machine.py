@@ -91,7 +91,7 @@ def test_web_patch_machine_unknown_key_400(user_client, daemon_world, seeder):
         json={"workspace": daemon_world["workspace"]["id"], "bogus": 1},
     )
     assert response.status_code == 400
-    assert response.json() == {"error": "only these fields can be changed here: engine_paused_by_owner, engine_team_runs, label"}
+    assert response.json() == {"error": "only these fields can be changed here: engine_paused_by_owner, label"}
 
 
 def test_web_patch_machine_label_errors(user_client, daemon_world, seeder):
@@ -107,9 +107,13 @@ def test_web_patch_machine_label_errors(user_client, daemon_world, seeder):
     too_long = user_client.patch(f"{WEB}/dev-machines/{machine['id']}/", json={"workspace": ws, "label": "x" * 129})
     assert too_long.status_code == 400
     assert too_long.json() == {"error": "label must be at most 128 characters"}
-    bad_bool = user_client.patch(f"{WEB}/dev-machines/{machine['id']}/", json={"workspace": ws, "engine_team_runs": "yes"})
+    bad_bool = user_client.patch(f"{WEB}/dev-machines/{machine['id']}/", json={"workspace": ws, "engine_paused_by_owner": "yes"})
     assert bad_bool.status_code == 400
-    assert bad_bool.json() == {"error": "engine_team_runs must be a boolean"}
+    assert bad_bool.json() == {"error": "engine_paused_by_owner must be a boolean"}
+    # NEWPIDASH-436: the removed team-runs opt-in is an unknown key.
+    team_runs = user_client.patch(f"{WEB}/dev-machines/{machine['id']}/", json={"workspace": ws, "engine_team_runs": True})
+    assert team_runs.status_code == 400
+    assert team_runs.json() == {"error": "only these fields can be changed here: engine_paused_by_owner, label"}
 
 
 def test_web_patch_machine_empty_label_resets(user_client, daemon_world, seeder):
