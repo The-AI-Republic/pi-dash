@@ -4942,15 +4942,23 @@ fn json_error_message(value: &serde_json::Value) -> Option<String> {
     None
 }
 
+/// Placeholder for a failure whose agent reported no text at all, so the
+/// `Core error:` line is never blank (PDASHOSS01-435).
+const EMPTY_CORE_ERROR: &str = "(the agent reported no error message)";
+
 fn core_error_summary(base: &str, diagnostic_signal: Option<&str>) -> String {
-    let Some(signal) = diagnostic_signal else {
-        return base.to_string();
+    let core = match diagnostic_signal {
+        Some(signal) => signal
+            .strip_prefix("stderr JSON error: ")
+            .or_else(|| signal.strip_prefix("stderr: "))
+            .unwrap_or(signal),
+        None => base,
     };
-    signal
-        .strip_prefix("stderr JSON error: ")
-        .or_else(|| signal.strip_prefix("stderr: "))
-        .unwrap_or(signal)
-        .to_string()
+    if core.trim().is_empty() {
+        EMPTY_CORE_ERROR.to_string()
+    } else {
+        core.to_string()
+    }
 }
 
 fn assemble_failure_detail(
@@ -6423,6 +6431,7 @@ impl AssignWorker {
                 // the bridge's classifier text.
                 let raw_base = detail
                     .clone()
+                    .filter(|d| !d.trim().is_empty())
                     .unwrap_or_else(|| "agent reported failure".to_string());
                 // OpenHub free-quota codes in the terminal detail get the
                 // same treatment as on the willRetry notices: clear stop
@@ -8403,6 +8412,19 @@ mod tests {
         assert!(detail.contains(
             "- stderr context (3 line(s) (plus 42 low-signal line(s) filtered from agent stderr))"
         ));
+    }
+
+    #[test]
+    fn failure_detail_never_has_a_blank_core_error() {
+        let stderr = crate::agent::StderrSnapshot {
+            lines: Vec::new(),
+            dropped: 0,
+        };
+        let detail = assemble_failure_detail("  ", None, &stderr, Utc::now());
+        assert!(
+            detail.starts_with("Core error: (the agent reported no error message)\n"),
+            "got: {detail}"
+        );
     }
 
     #[test]
