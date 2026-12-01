@@ -1002,17 +1002,19 @@ describe("browse route", () => {
     expect(within(panel).queryByRole("button", { name: "Abort run" })).toBeNull();
   });
 
-  it("mounts Comment & Run in the composer once the workspace resolves (ISS-193)", async () => {
+  it("mounts the Comment split control once the workspace resolves (ISS-193, NEWPIDASH-307)", async () => {
     renderBrowse(true, undefined, { details: "member", me: true });
     await findStrip();
-    expect(await screen.findByRole("button", { name: "Comment & Run" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Comment" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Comment options" })).toBeInTheDocument();
   });
 
-  it("keeps Comment & Run off until the workspace read resolves (ISS-193)", async () => {
+  it("keeps the run option off until the workspace read resolves (ISS-193, NEWPIDASH-307)", async () => {
     renderBrowse(true, undefined, { details: "member", me: true, unresolvedWorkspace: true });
     await screen.findByTestId("issue-detail-widgets");
     expect(screen.getByRole("group", { name: "Add comment" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Comment & Run" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Comment" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Comment options" })).toBeNull();
   });
 });
 

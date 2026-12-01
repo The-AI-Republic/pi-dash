@@ -832,13 +832,20 @@ describe("relations, links and run-ai widgets", () => {
         return locator();
       },
       getByTestId: (id: string) => (id === "issue-run-ai" ? locator({ count: async () => 0 }) : locator()),
-      getByRole: (role: string, options?: unknown) => {
-        const want = (options as { name?: string } | undefined)?.name ?? "";
-        if (role === "group") return locator({ locator: () => editor });
-        if (role === "button" && want === "Comment & Run") {
+      getByRole: (role: string) => {
+        if (role === "group") {
           return locator({
-            click: async () => void calls.push("run"),
-            isDisabled: async () => calls.includes("typed"),
+            locator: () => editor,
+            getByRole: (innerRole: string, innerOptions?: unknown) => {
+              const innerWant = (innerOptions as { name?: string } | undefined)?.name ?? "";
+              if (innerRole === "button" && innerWant === "Comment") {
+                return locator({
+                  click: async () => void calls.push("run"),
+                  isDisabled: async () => calls.includes("typed"),
+                });
+              }
+              return locator();
+            },
           });
         }
         return locator();
