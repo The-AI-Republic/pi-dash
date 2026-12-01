@@ -198,6 +198,16 @@ pub struct GroupedIssueRow {
     pub state_group: Option<String>,
 }
 
+/// One grouped lane from the shared operations core: the viewpoint
+/// relation plus its visible items, sorted and capped
+/// (`operations::relations::grouped_items`). The executor renders chat
+/// items on top.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupedRelationBucket {
+    pub relation: String,
+    pub items: Vec<GroupedIssueRow>,
+}
+
 /// `issue_activity.delay` enqueue the relation tools fan out
 /// (`relations._log_activity`).
 #[derive(Debug, Clone, PartialEq)]
@@ -550,22 +560,17 @@ pub trait ToolStore {
         activity: &RelationActivity,
     ) -> Result<(), StoreError>;
 
-    /// Every live row touching the issue in its workspace, self-pairs
-    /// excluded (`relations.grouped_relations` row fetch).
-    async fn grouped_relation_rows(
-        &self,
-        issue_id: &Uuid,
-        workspace_id: &Uuid,
-    ) -> Result<Vec<PairRow>, StoreError>;
-
-    /// The other ends narrowed to the viewer's visible pool
-    /// (`grouped_relations` second fetch, `id__in` + workspace).
-    async fn visible_grouped_issues(
+    /// Grouped relations through the shared operations core: pair fetch
+    /// plus bucket plus visible pool plus sort plus cap, every lane
+    /// present (`operations::relations::grouped_items`). The executor
+    /// renders the chat items on top; the store keeps no grouping logic
+    /// of its own.
+    async fn grouped_relation_items(
         &self,
         deps: &AssistantDeps,
-        ids: &[Uuid],
+        issue_id: &Uuid,
         workspace_id: &Uuid,
-    ) -> Result<Vec<GroupedIssueRow>, StoreError>;
+    ) -> Result<Vec<GroupedRelationBucket>, StoreError>;
 
     /// One ancestor-chain step for the `_resolve_parent` cycle walk
     /// (`Issue.objects.filter(pk).values_list("parent_id").first()` —
@@ -2109,94 +2114,40 @@ impl ToolStore for PgToolStore {
         Ok(())
     }
 
-    async fn grouped_relation_rows(
-        &self,
-        issue_id: &Uuid,
-        workspace_id: &Uuid,
-    ) -> Result<Vec<PairRow>, StoreError> {
-        // Every live row touching the issue in its workspace, self-pairs
-        // excluded (`GROUPED_RELATIONS_SQL`).
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
-        let rows: Vec<(Uuid, Uuid, Uuid, String)> = issue_relations::Entity::find()
-            .select_only()
-            .columns([
-                issue_relations::Column::Id,
-                issue_relations::Column::IssueId,
-                issue_relations::Column::RelatedIssueId,
-                issue_relations::Column::RelationType,
-            ])
-            .filter(
-                Condition::any()
-                    .add(issue_relations::Column::IssueId.eq(*issue_id))
-                    .add(issue_relations::Column::RelatedIssueId.eq(*issue_id)),
-            )
-            .filter(issue_relations::Column::WorkspaceId.eq(*workspace_id))
-            .filter(
-                Condition::all()
-                    .add(issue_relations::Column::IssueId.eq(*issue_id))
-                    .add(issue_relations::Column::RelatedIssueId.eq(*issue_id))
-                    .not(),
-            )
-            .filter(issue_relations::Column::DeletedAt.is_null())
-            .into_tuple()
-            .all(&db)
-            .await
-            .map_err(orm_err)?;
-        Ok(rows
-            .into_iter()
-            .map(|(id, issue_id, related_issue_id, relation_type)| PairRow {
-                id,
-                issue_id,
-                related_issue_id,
-                relation_type,
-            })
-            .collect())
-    }
-
-    async fn visible_grouped_issues(
+    async fn grouped_relation_items(
         &self,
         deps: &AssistantDeps,
-        ids: &[Uuid],
+        issue_id: &Uuid,
         workspace_id: &Uuid,
-    ) -> Result<Vec<GroupedIssueRow>, StoreError> {
-        if ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        #[derive(Debug, FromQueryResult)]
-        struct GroupedRead {
-            id: Uuid,
-            project_identifier: String,
-            sequence_id: i32,
-            name: String,
-            state_name: Option<String>,
-            state_group: Option<String>,
-        }
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
-        let rows: Vec<GroupedRead> = scoped_issues_base(deps.user_id, &deps.workspace_slug)
-            .select_only()
-            .columns([
-                issues::Column::Id,
-                issues::Column::SequenceId,
-                issues::Column::Name,
-            ])
-            .column_as(projects::Column::Identifier, "project_identifier")
-            .column_as(states::Column::Name, "state_name")
-            .column_as(states::Column::Group, "state_group")
-            .filter(issues::Column::Id.is_in(ids.to_vec()))
-            .filter(issues::Column::WorkspaceId.eq(*workspace_id))
-            .into_model()
-            .all(&db)
-            .await
-            .map_err(orm_err)?;
-        Ok(rows
+    ) -> Result<Vec<GroupedRelationBucket>, StoreError> {
+        // The shared operations core owns the pair fetch, the viewpoint
+        // bucketing, the visible-pool narrowing, the sort and the cap;
+        // this seam only maps lanes onto chat rows.
+        let buckets = pidash_services::operations::relations::grouped_items(
+            &self.pool,
+            &deps.workspace_slug,
+            &deps.user_id,
+            issue_id,
+            workspace_id,
+        )
+        .await
+        .map_err(|error| StoreError::Db(format!("{error:?}")))?;
+        Ok(buckets
             .into_iter()
-            .map(|row| GroupedIssueRow {
-                id: row.id,
-                project_identifier: row.project_identifier,
-                sequence_id: i64::from(row.sequence_id),
-                name: row.name,
-                state_name: row.state_name,
-                state_group: row.state_group,
+            .map(|bucket| GroupedRelationBucket {
+                relation: bucket.relation.to_owned(),
+                items: bucket
+                    .items
+                    .into_iter()
+                    .map(|item| GroupedIssueRow {
+                        id: item.id,
+                        project_identifier: item.project_identifier,
+                        sequence_id: i64::from(item.sequence_id),
+                        name: item.name,
+                        state_name: item.state_name,
+                        state_group: item.state_group,
+                    })
+                    .collect(),
             })
             .collect())
     }
