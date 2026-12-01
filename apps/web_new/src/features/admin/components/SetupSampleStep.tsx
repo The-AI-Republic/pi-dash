@@ -118,6 +118,10 @@ export function SetupSampleStep({ scope, projectIdentifier, onVerified }: SetupS
           Runner
           <select
             value={selected?.id ?? ""}
+            // Fixed while a start is in flight: switching resets the
+            // mutation, which would drop the answer and leave the step
+            // unable to start again.
+            disabled={start.isPending}
             onChange={(event) => {
               setRunnerId(event.target.value);
               start.reset();

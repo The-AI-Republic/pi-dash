@@ -37,6 +37,8 @@ interface FakeServer {
   outcome: Outcome;
   /** When set, the next start is refused with this code. */
   refuseNext: string | null;
+  /** When set, a start waits for this before it answers. */
+  holdStart: Promise<void> | null;
 }
 
 const server = vi.hoisted<{ current: FakeServer | null }>(() => ({ current: null }));
@@ -139,6 +141,7 @@ vi.mock("@pidash/api-client", async (importOriginal) => {
     }),
     startRunnerSample: vi.fn(async (_client: unknown, runnerId: string) => {
       const fake = state();
+      if (fake.holdStart !== null) await fake.holdStart;
       if (fake.refuseNext !== null) {
         const code = fake.refuseNext;
         fake.refuseNext = null;
@@ -212,6 +215,7 @@ function freshServer(): FakeServer {
     starts: 0,
     outcome: "pass",
     refuseNext: null,
+    holdStart: null,
   };
 }
 
@@ -438,5 +442,21 @@ describe("AdminSetupChecklistPage sample step", () => {
     fireEvent.click(await runButton());
     await within(sampleStep()).findByTestId("setup-sample-verified");
     expect(vi.mocked(startRunnerSample)).toHaveBeenLastCalledWith(expect.anything(), "runner-beta");
+  });
+
+  it("keeps the runner fixed while a start is in flight", async () => {
+    state().runners = [fakeRunner("beta"), fakeRunner("alpha")];
+    let release = (): void => {};
+    state().holdStart = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    load();
+    const select = await within(await findSampleStep()).findByLabelText("Runner");
+    fireEvent.click(await runButton());
+    await waitFor(() => expect(select).toBeDisabled());
+    release();
+    await within(sampleStep()).findByTestId("setup-sample-verified");
+    expect(select).not.toBeDisabled();
+    expect(state().starts).toBe(1);
   });
 });
