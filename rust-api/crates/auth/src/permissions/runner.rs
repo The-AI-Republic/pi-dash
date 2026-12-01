@@ -10,13 +10,13 @@
 //!
 //! `filter_runs_usable_by_runner` is an ORM queryset transform; the kernel
 //! carries its predicate as [`RunUsability`] so domain ports write the same
-//! `EXISTS` clauses in SQL: a run qualifies when it was created by the
-//! runner's owner, is owned by the owner, its issue involves the owner
-//! (created by, or assigned through an `IssueAssignee` row whose
-//! `deleted_at` is NULL — the M2M would ignore the soft-delete stamp and
-//! keep granting rights to every user ever assigned), or its scheduler
-//! binding was authored by the owner. Non-private runners match nothing
-//! (`qs.none()`).
+//! `EXISTS` clauses in SQL (NEWPIDASH-436, starter-only): a run qualifies
+//! when it was created by the runner's owner; otherwise only when it is
+//! automatic and its issue involves the owner (created by, or assigned
+//! through an `IssueAssignee` row whose `deleted_at` is NULL — the M2M
+//! would ignore the soft-delete stamp and keep granting rights to every
+//! user ever assigned) or its scheduler binding was authored by the
+//! owner. Non-private runners match nothing (`qs.none()`).
 
 use pidash_types::{UserId, WorkspaceId};
 
