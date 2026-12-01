@@ -115,11 +115,15 @@ credentials and the live ruleset check fails.
 ## Scanner allowlist
 
 `allowlist.txt` lists `<rule> <path-glob>` pairs the generic credential rules
-skip, each with a reason. It never applies to the denylist. Package-manager
-trees inside images (`node_modules`, `site-packages`, `dist-packages`,
-`.cargo`) are skipped by the generic rules for the same reason, and are still
-checked against the denylist. Nothing else is skipped: web bundles under
-`usr/share/nginx/html` and application code under `lib/` get every rule.
+skip, each with a reason. It never applies to the denylist. Installed
+package trees (`node_modules`, `site-packages`, `dist-packages`) are skipped
+by the generic rules for the same reason, but only inside the image archives
+the scan names with `--image-archives` (the platform workflow names
+`candidate/images`), and they are still checked against the denylist. A
+plain file, or a member of any other archive (a zip or tarball committed to
+the source tree, a runner release asset), gets every rule whatever its path.
+Nothing else is skipped: `.cargo`, web bundles under `usr/share/nginx/html`
+and application code under `lib/` get every rule.
 
 A finding names the rule, the path and the line. A denylist finding gives
 only the marker's position in the private list (`marker #3`), never a hash
@@ -127,11 +131,36 @@ of it. File and archive member paths are checked against the denylist too.
 A blob the scanner cannot open (zstd, lz4, 7z, rar, ...) or a corrupt one is
 reported as `unreadable`, never passed as clean.
 
+## Bootstrap
+
+The `publication gate policy` check runs the checker from the base branch
+and never the pull request's own; when the base branch has no checker it
+fails. So the pull request that first adds the gate cannot pass that check:
+a release owner runs `check-policy` and the gate tests on it by hand, merges
+it with code-owner review, and only then makes the check required (step 5).
+
+## Recovering from a partial publish
+
+The publisher creates the tag before it pushes images or creates the
+release, and tags are never moved. If a later step fails, re-running the
+publisher fails at tag creation because the tag exists. Do not delete or
+move the tag. Fix the cause and release the next version; that version is
+burned. If the images and release for it are already complete apart from
+the failed step, a release owner may finish that one step by hand from the
+approved candidate artifact (the files `verify-manifest` accepted), never
+from a rebuild.
+
+Before the first release, confirm the `release-publisher` environment
+limits deployments to `main` and requires reviewers: `workflow_dispatch`
+runs the workflow file from the chosen ref, so those settings, which
+`check-policy` cannot see, are what keep a branch's edited workflow away
+from the publisher's credentials.
+
 ## Running it locally
 
 ```bash
 python3 -m pip install pyyaml
 python3 -m unittest discover -s .github/publication-gate/tests
 python3 .github/publication-gate/gate.py check-policy
-python3 .github/publication-gate/gate.py scan <dir-or-file>...
+python3 .github/publication-gate/gate.py scan [--image-archives <dir>] <dir-or-file>...
 ```

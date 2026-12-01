@@ -409,6 +409,7 @@ jobs:
         with:
           ref: ${{ needs.branch_build_setup.outputs.sha }}
           path: source
+          persist-credentials: false
       - uses: actions/download-artifact@v6
         with:
           name: platform-candidate
@@ -428,7 +429,10 @@ jobs:
           mkdir tree
           git -C source archive "$SHA" | tar -x -C tree
           cd source
-          python3 .github/publication-gate/gate.py scan --denylist-env PUBLICATION_DENYLIST --require-denylist ../candidate ../tree
+          # Only the exported image archives may skip installed package
+          # trees; the source tree and every other file get every rule.
+          python3 .github/publication-gate/gate.py scan --denylist-env PUBLICATION_DENYLIST --require-denylist \
+            --image-archives ../candidate/images ../candidate ../tree
       - id: approve
         name: Approve this exact candidate
         run: |
@@ -530,6 +534,9 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # Log out however this step ends, so a failed push leaves no
+          # credentials in the runner's auth file.
+          trap 'skopeo logout docker.io || true' EXIT
           printf '%s' "$DOCKERHUB_TOKEN" | skopeo login docker.io -u "$DOCKERHUB_USERNAME" --password-stdin
           # image-tags.txt lists the version tag first and :stable / :latest
           # last, so every image has its version tag before any floating tag
@@ -550,7 +557,6 @@ jobs:
               echo "Pushed ${name}:${tag} @ ${digest}"
             done
           done
-          skopeo logout docker.io
 
       - name: Create the GitHub Release
         if: ${{ env.BUILD_RELEASE == 'true' }}

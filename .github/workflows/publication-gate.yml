@@ -43,13 +43,14 @@ jobs:
       - name: Policy, as the base branch defines it
         run: |
           set -euo pipefail
-          if [ -f base/.github/publication-gate/gate.py ]; then
-            python -I base/.github/publication-gate/gate.py check-policy --repo-root change
-          else
-            # Bootstrap only: the gate is not on the base branch yet.
-            echo "No checker on the base branch yet; using the change's."
-            python -I change/.github/publication-gate/gate.py check-policy --repo-root change
+          if [ ! -f base/.github/publication-gate/gate.py ]; then
+            # Fail closed: a pull request never checks itself. Until the gate
+            # is on the base branch, the change that adds it is checked by
+            # hand (README, "Bootstrap").
+            echo "::error::the base branch has no publication gate checker; refusing to run the change's own"
+            exit 1
           fi
+          python -I base/.github/publication-gate/gate.py check-policy --repo-root change
 
   tests:
     name: publication gate tests
