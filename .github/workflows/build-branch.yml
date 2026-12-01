@@ -122,7 +122,7 @@ jobs:
           else
             echo "BUILDX_PLATFORMS=linux/amd64" >> $GITHUB_OUTPUT
           fi
-          BR_NAME=$(printf '%s' "$TARGET_BRANCH" | sed 's/[^a-zA-Z0-9.-]//g')
+          BR_NAME=$(printf '%s' "$TARGET_BRANCH" | sed 's/[^a-zA-Z0-9.-]/-/g')
           echo "TARGET_BRANCH=$BR_NAME" >> $GITHUB_OUTPUT
 
           case "$BUILD_TYPE" in Build|Release) ;; *) echo "::error::unknown build_type"; exit 1 ;; esac

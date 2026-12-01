@@ -455,12 +455,13 @@ SECRET_RULES = [
 ]
 # Well-known placeholder values from public documentation.
 PUBLIC_EXAMPLES = {b"AKIAIOSFODNN7EXAMPLE"}
-# Vendored third-party trees carry their own test keys. Generic secret rules
-# skip them; the denylist still applies everywhere.
-# Only real package-manager trees: everything else in an image (web bundles
-# under usr/share/nginx/html, app code under lib/ or usr/local/lib/) is
-# first-party output and gets every rule.
-THIRD_PARTY_PARTS = ("node_modules", "site-packages", "dist-packages", ".cargo")
+# Installed package trees inside an image layer carry their own test keys.
+# Generic secret rules skip them there, and only there: a plain file (the
+# source tree the tag exposes, or a candidate file) gets every rule whatever
+# its path, and the denylist applies everywhere. Everything else in an image
+# (web bundles under usr/share/nginx/html, app code under lib/ or
+# usr/local/lib/) is first-party output and gets every rule too.
+THIRD_PARTY_PARTS = ("node_modules", "site-packages", "dist-packages")
 # Compressed or archive formats the scanner cannot open. A blob in one of
 # them is reported as unreadable, never passed as clean.
 UNREADABLE_MAGIC = {
@@ -487,10 +488,22 @@ class Finding:
     location: str
     detail: str
 
+    withheld: bool = False
+
     def __str__(self):
         # Never print the matched value, nor anything derived from a denylist
-        # marker: the report itself is public CI output.
-        return f"{self.rule}: {self.location} ({self.detail})"
+        # marker: the report itself is public CI output. A denylist finding,
+        # or any finding whose path holds a marker, prints no path at all.
+        location = "(location withheld)" if self.withheld or self.rule == "denylist" else self.location
+        return f"{self.rule}: {location} ({self.detail})"
+
+
+def _withhold_marked_locations(findings, denylist):
+    needles = [m.lower() for m in denylist if m]
+    for f in findings:
+        if any(n in f.location.lower() for n in needles):
+            f.withheld = True
+    return findings
 
 
 def parse_allowlist(text):
@@ -521,9 +534,12 @@ def denylist_from_env(var):
     return [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
 
 
-def _is_third_party(path):
-    parts = re.split(r"/|!/", path.replace("\\", "/"))
-    return any(p in THIRD_PARTY_PARTS for p in parts)
+def _is_third_party(location):
+    """True only for a member inside an archive (an image layer), never a plain file."""
+    outer, sep, inner = location.replace("\\", "/").partition("!/")
+    if not sep:
+        return False
+    return any(p in THIRD_PARTY_PARTS for p in re.split(r"/|!/", inner))
 
 
 def _allowed(rule, location, allowlist):
@@ -578,7 +594,7 @@ def _scan_name(name, location, ctx):
     lowered = name.encode("utf-8", "surrogateescape").lower()
     for i, needle in enumerate(_needles(ctx)):
         if needle in lowered:
-            ctx["findings"].append(Finding("denylist", location, f"marker #{i + 1} in the path"))
+            ctx["findings"].append(Finding("denylist", location, f"marker #{i + 1} in a path"))
 
 
 def _scan_stream(fh, location, ctx, depth=0):
@@ -680,7 +696,7 @@ def _scan_content(stream, location, ctx):
                 if at >= 0:
                     # Only the marker's position in the private list, never a
                     # hash of it: a short marker's hash is easy to reverse.
-                    findings.append(Finding("denylist", location, f"marker #{i + 1}, line {line(at)}"))
+                    findings.append(Finding("denylist", location, f"marker #{i + 1} in a file, line {line(at)}"))
                     hit.add(key)
         tail = window[-OVERLAP:]
         lines_before += window.count(b"\n", 0, len(window) - len(tail))
@@ -689,9 +705,10 @@ def _scan_content(stream, location, ctx):
 def _scan_bytes(data, location, denylist, allowlist, findings, depth=0):
     ctx = {"denylist": denylist, "allowlist": allowlist, "findings": findings}
     _scan_stream(io.BytesIO(data), location, ctx, depth)
+    _withhold_marked_locations(findings, denylist)
 
 
-def _walk(root, skip_git=False):
+def _walk(root):
     """Regular files under root, and every entry that is not one.
 
     Nothing is followed: a symlink (to a file or a directory) could point
@@ -704,8 +721,6 @@ def _walk(root, skip_git=False):
         for d in list(dirnames):
             if (here / d).is_symlink():
                 others.append(here / d)
-                dirnames.remove(d)
-            elif skip_git and d == ".git":
                 dirnames.remove(d)
         for f in filenames:
             p = here / f
@@ -730,7 +745,9 @@ def scan_paths(paths, denylist, allowlist):
         if root.is_file():
             files, others, base = [root.name], [], root.parent
         else:
-            (files, others), base = _walk(root, skip_git=True), root
+            # Nothing is skipped, not even .git: the manifest approves every
+            # file in a candidate, so every file is scanned.
+            (files, others), base = _walk(root), root
         for rel in others:
             findings.append(Finding(_kind(base / rel), rel, "not a regular file; not followed"))
         for rel in files:
@@ -738,7 +755,7 @@ def scan_paths(paths, denylist, allowlist):
             fd = os.open(base / rel, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
             with os.fdopen(fd, "rb") as fh:
                 _scan_stream(fh, rel, ctx)
-    return findings
+    return _withhold_marked_locations(findings, denylist)
 
 
 def self_test(denylist):
