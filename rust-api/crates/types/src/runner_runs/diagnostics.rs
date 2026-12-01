@@ -569,6 +569,12 @@ fn reason_display(
             "Pi Dash runner",
             "Retried automatically — the runner was still finishing its previous run.",
         ),
+        "agent_start_timeout" => (
+            K::RunnerLifecycle,
+            S::PidashRunner,
+            "Pi Dash runner",
+            "Retried automatically — the engine did not start in time; check the runner machine if it persists.",
+        ),
         "timeout" => (
             K::AgentStalled,
             S::Agent,
@@ -1331,6 +1337,25 @@ mod tests {
                 .expect("classifies");
         let value = serde_json::to_value(&d).expect("serializes");
         assert!(value.get("quota").is_none());
+    }
+
+    #[test]
+    fn engine_start_timeout_diagnostic_names_the_runner() {
+        // NEWPIDASH-420: the stored start-timeout reason renders as a
+        // runner-side lifecycle diagnostic (not "Unknown"), so the failure
+        // comment says what happened and that the retry was free.
+        let detail = classify_run_error_for_reason(
+            Some("timed out waiting for muse exec's run.lifecycle.started record: deadline has elapsed"),
+            Some("agent_start_timeout"),
+        )
+        .expect("classifies");
+        assert_eq!(detail.source, RunErrorSource::PidashRunner);
+        assert_eq!(detail.kind, RunErrorKind::RunnerLifecycle);
+        assert_eq!(
+            detail.failure_reason.as_deref(),
+            Some("agent_start_timeout")
+        );
+        assert!(detail.action.contains("Retried automatically"));
     }
 
     #[test]

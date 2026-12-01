@@ -3086,6 +3086,41 @@ mod tests {
     }
 
     #[test]
+    fn engine_start_timeout_free_retries_then_falls_back() {
+        // NEWPIDASH-420: a start timeout never reached the agent, so the
+        // run retries free; after FREE_RETRY_MAX_ATTEMPTS consecutive start
+        // timeouts the backstop stops the clock instead of retrying free
+        // forever.
+        let run = failed_run(
+            "agent_start_timeout",
+            "timed out waiting for muse exec's run.lifecycle.started record: deadline has elapsed",
+            "",
+            1,
+        );
+        let (outcome, row) = run_ended_with(armed_row(3), &run);
+        assert_eq!(
+            outcome.decision.reason,
+            "failed:agent_start_timeout:free-retry-1"
+        );
+        assert!(outcome.decision.queued);
+        assert!(row.pending_entry_free, "fire_tick will not spend the pool");
+        let run = failed_run("agent_start_timeout", "", "", 3);
+        let (outcome, _) = run_ended_with(armed_row(3), &run);
+        assert_eq!(
+            outcome.decision.reason,
+            "failed:agent_start_timeout:free-retry-3"
+        );
+        let run = failed_run("agent_start_timeout", "", "", 4);
+        let (outcome, row) = run_ended_with(armed_row(3), &run);
+        assert_eq!(
+            outcome.decision.reason,
+            "failed:agent_start_timeout:repeated-failure-stopped"
+        );
+        assert!(!row.enabled);
+        assert_eq!(row.disarm_reason, "repeated_failure");
+    }
+
+    #[test]
     fn free_retry_on_a_switched_off_clock_falls_through() {
         let mut row = armed_row(3);
         row.user_disabled = true;
