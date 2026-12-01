@@ -934,9 +934,9 @@ export interface ParityDriver {
   postComment(text: string): Promise<void>;
   /** Type into the composer without submitting; the draft stays editable. */
   typeComment(text: string): Promise<void>;
-  /** Click the `Comment & Run` composer control; ends settled. */
+  /** Click the primary `Comment` composer control (posts, then dispatches a run); ends settled. */
   clickCommentAndRun(): Promise<void>;
-  /** True while Comment & Run is disabled (the empty-composer short-circuit). */
+  /** True while the primary `Comment` control is disabled (the empty-composer short-circuit). */
   commentAndRunDisabled(): Promise<boolean>;
   // --- Sidebar + workspace navigation (NEWFRONT-125, SHELL-046..062). Appended;
   // --- existing entries above are untouched per the shared driver contract.

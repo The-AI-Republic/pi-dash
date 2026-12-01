@@ -5167,10 +5167,13 @@ export class WebNewDriver implements ParityDriver {
     await editor.pressSequentially(text, { timeout: WebNewDriver.WAIT_MS });
   }
   async clickCommentAndRun(): Promise<void> {
-    await this.page.getByRole("button", { name: "Comment & Run" }).first().click({ timeout: WebNewDriver.WAIT_MS });
+    await this.composerBox()
+      .getByRole("button", { name: "Comment", exact: true })
+      .first()
+      .click({ timeout: WebNewDriver.WAIT_MS });
   }
   async commentAndRunDisabled(): Promise<boolean> {
-    const button = this.page.getByRole("button", { name: "Comment & Run" }).first();
+    const button = this.composerBox().getByRole("button", { name: "Comment", exact: true }).first();
     await button.waitFor({ timeout: WebNewDriver.WAIT_MS });
     return button.isDisabled().catch(() => true);
   }
