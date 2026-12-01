@@ -41,12 +41,16 @@ SKIP_TABLES = {"pidash_schema_migrations"}
 RUST_ONLY_TABLES = {"rust_job_queue", "rust_job_schedule", "rust_runner_model_catalog"}
 # Columns whose values depend on the run wall-clock or are generated fresh
 # on every install. The payloads are still compared exactly:
-# - `django_migrations.applied` (run time); (app, name) pairs compared.
+# - `django_migrations.applied` (run time) and `django_migrations.id`
+#   (surrogate: Django interleaves history rows in apply order while the
+#   migrator stamps the baseline then appends the forward ports, so ids
+#   can never match); (app, name) pairs compared.
 # - `loop_jobs`: `update_or_create` mints a fresh id and `dtstart = now()`
 #   on every migrate (db/0149_loop_mvp); slug + payload compared.
 # - `prompt_template`: reseed migrations mint fresh ids on every migrate;
 #   name + body + version + flags compared.
 SKIP_COLUMNS = {
+    ("django_migrations", "id"),
     ("django_migrations", "applied"),
     ("loop_jobs", "id"),
     ("loop_jobs", "dtstart"),

@@ -1,6 +1,6 @@
 //! Baseline migration set: every Django migration at the leaf the
-//! snapshot was cut at (`db/0183`, `runner/0043`; rebased for
-//! `runner/0044` once NEWPIDASH-372 merges).
+//! snapshot was cut at (`db/0183`, `runner/0043`; the Django-authored
+//! tail — `db/0184`, `runner/0044` — arrives as forward ports).
 //!
 //! Generated — do not hand-edit. Re-generate with:
 //! `python3 rust-api/crates/migration/baseline/generate_baseline.py`,

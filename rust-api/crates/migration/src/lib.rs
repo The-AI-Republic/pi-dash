@@ -24,6 +24,7 @@
 
 mod baseline;
 pub mod ensure;
+mod ports;
 
 pub use baseline::BASELINE;
 
@@ -51,11 +52,15 @@ pub const LOCK_ID: i64 = 0x5049_4441_5348_4D4F;
 
 /// Forward ports after the baseline: `(django_app, django_name)` pairs in
 /// application order. Only for the pre-decision Django-authored tail —
-/// `runner/0044` (NEWPIDASH-372), the last change authored with a Django
-/// half, which imports its `django_migrations` row on adopted databases and
-/// applies its SQL on fresh ones. New schema changes are written natively
+/// `db/0184` (NEWPIDASH-417) and `runner/0044` (NEWPIDASH-372), the last
+/// changes authored with a Django half, each of which imports its
+/// `django_migrations` row on adopted databases and applies its SQL file
+/// on fresh ones (see `ports`). New schema changes are written natively
 /// in Rust (`NATIVE` below), never as ports.
-pub const FORWARDS: &[(&str, &str)] = &[];
+pub const FORWARDS: &[(&str, &str)] = &[
+    ("db", "0184_paused_state_is_hidden"),
+    ("runner", "0044_agentrun_queue_columns"),
+];
 
 /// Native-only migrations: no Django `(app, name)` history entry is stamped
 /// (NEWPIDASH-379 decision part 3: Django follows passively; new schema
@@ -395,15 +400,14 @@ impl MigrationName for Port {
 
 #[async_trait::async_trait]
 impl MigrationTrait for Port {
-    async fn up(&self, _manager: &SchemaManager) -> Result<(), DbErr> {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Forward ports exist only for the pre-decision Django-authored
-        // tail (runner/0044): each port checks `django_migrations` first
-        // and imports (skips DDL for) migrations Django already applied,
-        // executes its SQL otherwise, then records the Django row —
-        // exactly like the cloud migrator's ports. New schema changes
-        // never land here; they are native (`PortNative`).
-        let _ = self.index;
-        Err(DbErr::Custom("No forward ports registered yet".into()))
+        // tail (`db/0184`, `runner/0044`): each port checks
+        // `django_migrations` first and imports (skips DDL for) migrations
+        // Django already applied, executes its SQL otherwise, then records
+        // the Django row — exactly like the cloud migrator's ports. New
+        // schema changes never land here; they are native (`PortNative`).
+        ports::apply(manager, self.index).await
     }
 
     async fn down(&self, _manager: &SchemaManager) -> Result<(), DbErr> {
@@ -581,8 +585,9 @@ mod tests {
 
     #[test]
     fn baseline_covers_the_leaf() {
-        // The snapshot is cut at db/0183 + runner/0043 (rebased for
-        // runner/0044 once NEWPIDASH-372 merges); every app present.
+        // The snapshot is cut at db/0183 + runner/0043; the Django-authored
+        // tail (db/0184, runner/0044) arrives as forward ports; every app
+        // present.
         assert_eq!(BASELINE.len(), 290);
         for leaf in [
             ("db", "0183_merge_ai_completed_and_project_settings"),
@@ -716,9 +721,23 @@ mod tests {
             .iter()
             .map(|m| m.name().to_string())
             .collect::<Vec<_>>();
-        assert_eq!(names, [BASELINE_VERSION.to_string(), native_version(0)]);
-        // Forwards land next: runner/0044 once NEWPIDASH-372 merges.
-        assert!(FORWARDS.is_empty());
+        assert_eq!(
+            names,
+            [
+                BASELINE_VERSION.to_string(),
+                version(0),
+                version(1),
+                native_version(0)
+            ]
+        );
+        // Only the pre-decision Django-authored tail lands as ports.
+        assert_eq!(
+            FORWARDS,
+            &[
+                ("db", "0184_paused_state_is_hidden"),
+                ("runner", "0044_agentrun_queue_columns")
+            ]
+        );
         assert_eq!(NATIVE, &[("rust", "0002_ensure_schema_tables")]);
     }
 
