@@ -56,6 +56,9 @@ describe("readSampleResult", () => {
 describe("deriveSampleView", () => {
   it("is running until the run settles", () => {
     expect(isFinalRunStatus("assigned")).toBe(false);
+    for (const status of ["completed", "failed", "cancelled", "refused", "blocked"] as const) {
+      expect(isFinalRunStatus(status)).toBe(true);
+    }
     expect(deriveSampleView(run({ status: "assigned" }), undefined)).toEqual({ kind: "running", status: "assigned" });
   });
 
@@ -74,15 +77,17 @@ describe("deriveSampleView", () => {
   });
 
   it("explains a failed run by its failure reason", () => {
-    const rejected = run({ status: "failed", error_code: "sample_rejected" });
+    // The server keeps the runner's reason in failure_reason; error_code stays empty.
+    const rejected = run({ status: "failed", failure_reason: "sample_rejected" });
     expect(deriveSampleView(rejected, undefined)).toEqual({ kind: "failed", message: sampleFailureMessage(rejected) });
     expect(sampleFailureMessage(rejected)).toMatch(/supported version/);
-    expect(sampleFailureMessage(run({ status: "failed", error_code: "sample_verification_failed" }))).toMatch(
+    expect(sampleFailureMessage(run({ status: "failed", failure_reason: "sample_verification_failed" }))).toMatch(
       /did not find the expected file/
     );
     expect(sampleFailureMessage(run({ status: "cancelled" }))).toBe("The sample run was cancelled.");
     expect(sampleFailureMessage(run({ status: "failed", error: "boom" }))).toMatch(/boom/);
     expect(sampleFailureMessage(run({ status: "refused" }))).toBe("The sample run did not finish.");
+    expect(sampleFailureMessage(run({ status: "blocked" }))).toMatch(/blocked/);
   });
 });
 
@@ -90,6 +95,7 @@ describe("sampleStartRefusalMessage", () => {
   it("maps known refusal codes and falls back for the rest", () => {
     expect(sampleStartRefusalMessage("runner_offline")).toMatch(/not connected/);
     expect(sampleStartRefusalMessage("runner_paused")).toMatch(/paused/);
+    expect(sampleStartRefusalMessage("sample_running_elsewhere")).toMatch(/already running on another runner/);
     expect(sampleStartRefusalMessage("something_new")).toBe(SAMPLE_START_FAILED_MESSAGE);
     expect(sampleStartRefusalMessage(null)).toBe(SAMPLE_START_FAILED_MESSAGE);
   });

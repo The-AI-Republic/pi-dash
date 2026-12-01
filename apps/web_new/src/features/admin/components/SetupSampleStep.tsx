@@ -11,6 +11,7 @@ import * as React from "react";
 import { deriveSampleView, sampleStartRefusalMessage, SAMPLE_START_FAILED_MESSAGE } from "../setupSample.js";
 import {
   SampleStartRefusedError,
+  usePassedSample,
   useSampleIssueState,
   useSampleRun,
   useSampleRunners,
@@ -32,11 +33,18 @@ interface SetupSampleStepProps {
 
 export function SetupSampleStep({ scope, projectIdentifier, onVerified }: SetupSampleStepProps): React.ReactElement {
   const runners = useSampleRunners(scope);
+  const passed = usePassedSample(scope);
   const start = useStartSample();
   const [runnerId, setRunnerId] = React.useState<string | null>(null);
-  const started = start.data;
+  // Guards a second click that lands before the mutation re-renders as pending.
+  const starting = React.useRef(false);
+  // The last run a start here answered (kept through a refused retry);
+  // otherwise a sample that already passed, found without starting
+  // anything, so it shows with no runner connected.
+  const [lastStart, setLastStart] = React.useState<RunnerSampleStart | null>(null);
+  const started = lastStart ?? passed.data ?? undefined;
 
-  if (runners.isPending) return <Spinner label="Looking for runners in this project" />;
+  if (runners.isPending || passed.isPending) return <Spinner label="Looking for runners in this project" />;
   if (runners.isError) {
     return (
       <div role="alert" className="flex flex-col items-start gap-(--space-3)">
@@ -70,6 +78,11 @@ export function SetupSampleStep({ scope, projectIdentifier, onVerified }: SetupS
   }
 
   const selected = choices.find((row) => row.id === runnerId) ?? choices[0] ?? null;
+  // Run again on the runner the admin picked, else on the one the last
+  // run used; the button names it, so a switch is never silent.
+  const lastRunner = started?.run.runner ?? started?.run.pinned_runner ?? null;
+  const retryRunner =
+    choices.find((row) => row.id === runnerId) ?? choices.find((row) => row.id === lastRunner) ?? choices[0] ?? null;
   const refusal =
     start.error instanceof SampleStartRefusedError
       ? sampleStartRefusalMessage(start.error.code)
@@ -77,9 +90,18 @@ export function SetupSampleStep({ scope, projectIdentifier, onVerified }: SetupS
         ? SAMPLE_START_FAILED_MESSAGE
         : null;
 
-  const run = (): void => {
-    if (selected === null || start.isPending) return;
-    start.mutate(selected.id);
+  const runOn = (target: { id: string } | null): void => {
+    if (target === null || start.isPending || starting.current) return;
+    starting.current = true;
+    start.mutate(target.id, {
+      onSuccess: (answer) => setLastStart(answer),
+      onSettled: () => {
+        starting.current = false;
+      },
+      // A refusal often means the runners changed (stopped, paused,
+      // revoked): read them again so the step offers what is left.
+      onError: () => void runners.refetch(),
+    });
   };
 
   return (
@@ -99,6 +121,7 @@ export function SetupSampleStep({ scope, projectIdentifier, onVerified }: SetupS
             onChange={(event) => {
               setRunnerId(event.target.value);
               start.reset();
+              setLastStart(null);
             }}
             className="rounded-(--radius-control) border border-(--border) bg-(--surface) px-(--space-3) py-(--space-2)"
           >
@@ -118,7 +141,7 @@ export function SetupSampleStep({ scope, projectIdentifier, onVerified }: SetupS
         </p>
       ) : null}
       {started === undefined ? (
-        <Button type="button" variant="primary" size="medium" loading={start.isPending} onClick={run}>
+        <Button type="button" variant="primary" size="medium" loading={start.isPending} onClick={() => runOn(selected)}>
           Run the sample
         </Button>
       ) : (
@@ -128,7 +151,10 @@ export function SetupSampleStep({ scope, projectIdentifier, onVerified }: SetupS
           started={started}
           projectIdentifier={projectIdentifier}
           retrying={start.isPending}
-          onRetry={run}
+          retryRunnerName={retryRunner?.name ?? null}
+          onRetry={() => runOn(retryRunner)}
+          rechecking={runners.isFetching}
+          onRecheck={() => void runners.refetch()}
           onVerified={onVerified}
         />
       )}
@@ -141,7 +167,11 @@ interface SampleProgressProps {
   started: RunnerSampleStart;
   projectIdentifier: string;
   retrying: boolean;
+  /** The runner "Run it again" uses; null when no connected runner is left. */
+  retryRunnerName: string | null;
   onRetry: () => void;
+  rechecking: boolean;
+  onRecheck: () => void;
   onVerified: () => void;
 }
 
@@ -150,7 +180,10 @@ function SampleProgress({
   started,
   projectIdentifier,
   retrying,
+  retryRunnerName,
   onRetry,
+  rechecking,
+  onRecheck,
   onVerified,
 }: SampleProgressProps): React.ReactElement {
   const runQuery = useSampleRun(started.run.id);
@@ -169,11 +202,24 @@ function SampleProgress({
 
   if (view.kind === "running") {
     return (
-      <div role="status" data-testid="setup-sample-progress" className="flex items-center gap-(--space-2)">
-        <Spinner label="Sample running" />
-        <p className={MUTED}>
-          {issueKey} is {view.status === "completed" ? "being checked" : view.status.replaceAll("_", " ")}.
-        </p>
+      <div role="status" data-testid="setup-sample-progress" className="flex flex-col items-start gap-(--space-2)">
+        <div className="flex items-center gap-(--space-2)">
+          <Spinner label="Sample running" />
+          <p className={MUTED}>
+            {issueKey} is {view.status === "completed" ? "being checked" : view.status.replaceAll("_", " ")}.
+          </p>
+        </div>
+        {view.status !== "completed" ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="small"
+            loading={runQuery.isFetching}
+            onClick={() => void runQuery.refetch()}
+          >
+            Check progress
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -199,9 +245,21 @@ function SampleProgress({
   return (
     <div role="alert" data-testid="setup-sample-failed" className="flex flex-col items-start gap-(--space-3)">
       <p className="text-body text-(--text)">{message}</p>
-      <Button type="button" variant="secondary" size="small" loading={retrying} onClick={onRetry}>
-        Run it again
-      </Button>
+      {retryRunnerName !== null ? (
+        <Button type="button" variant="secondary" size="small" loading={retrying} onClick={onRetry}>
+          Run it again on {retryRunnerName}
+        </Button>
+      ) : (
+        <>
+          <p className={MUTED}>
+            No runner in this project is connected, so the sample cannot run again yet. Start a runner on its machine
+            and check again.
+          </p>
+          <Button type="button" variant="secondary" size="small" loading={rechecking} onClick={onRecheck}>
+            Check again
+          </Button>
+        </>
+      )}
     </div>
   );
 }

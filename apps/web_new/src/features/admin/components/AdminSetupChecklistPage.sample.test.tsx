@@ -5,21 +5,25 @@
 // The sample step against an in-memory stand-in for the server. The
 // workspace, project and default pod already exist, so the checklist
 // opens at the sample. The stand-in keeps the server's sample rules: one
-// sample issue per project, a repeated start answers the run in flight
-// or the one that passed, and only a start after a failure adds a run.
-// A "reload" mounts the page again with an empty query cache.
+// sample issue per project; a repeated start on the same runner answers
+// the run in flight or the one that passed; a start while the sample runs
+// on another runner is refused (409 sample_running_elsewhere); any other
+// start adds a run. A failed run carries the runner's reason in
+// `failure_reason` (the run's `error_code` stays empty), like the real
+// run detail. A "reload" mounts the page again with an empty query cache.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AgentRun, Pod, Project, Runner, Workspace } from "@pidash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Outcome = "pass" | "verification_failed" | "rejected" | "unaccepted" | "stay_running";
+type Outcome = "pass" | "verification_failed" | "rejected" | "unaccepted" | "stay_running" | "blocked";
 
 interface FakeRun {
   id: string;
+  runner: string;
   status: AgentRun["status"];
-  error_code: string;
+  failure_reason: string;
   done_payload: Record<string, unknown> | null;
   accepted: boolean;
 }
@@ -63,8 +67,11 @@ function asRun(row: FakeRun): AgentRun {
   return {
     id: row.id,
     status: row.status,
+    runner: row.runner,
+    work_item: ISSUE_ID,
     error: "",
-    error_code: row.error_code,
+    error_code: "",
+    failure_reason: row.failure_reason,
     done_payload: row.done_payload,
   } as AgentRun;
 }
@@ -83,16 +90,21 @@ function settle(fake: FakeServer, row: FakeRun): void {
       fake.issueStateId = DONE_STATE;
       return;
     case "unaccepted":
+      // The runner verified the file, but its report fails the server's
+      // own check (the checksum does not match the content).
       row.status = "completed";
-      row.done_payload = { sample_result: { ...RESULT, content: "something else" } };
+      row.done_payload = { sample_result: { ...RESULT, sha256: "0".repeat(64) } };
       return;
     case "verification_failed":
       row.status = "failed";
-      row.error_code = "sample_verification_failed";
+      row.failure_reason = "sample_verification_failed";
       return;
     case "rejected":
       row.status = "failed";
-      row.error_code = "sample_rejected";
+      row.failure_reason = "sample_rejected";
+      return;
+    case "blocked":
+      row.status = "blocked";
       return;
   }
 }
@@ -133,17 +145,23 @@ vi.mock("@pidash/api-client", async (importOriginal) => {
         throw new actual.ApiError({ status: 409, code, message: code, body: { error: code, code } });
       }
       if (!fake.runners.some((row) => row.id === runnerId)) throw new Error("unknown runner");
-      const final = new Set(["completed", "failed", "cancelled", "refused"]);
+      const final = new Set(["completed", "failed", "cancelled", "refused", "blocked"]);
+      const inFlight = fake.runs.find((row) => !final.has(row.status));
+      if (inFlight !== undefined && inFlight.runner !== runnerId) {
+        const code = "sample_running_elsewhere";
+        throw new actual.ApiError({ status: 409, code, message: code, body: { error: code, code } });
+      }
       const reusable =
-        fake.runs.find((row) => !final.has(row.status)) ??
-        fake.runs.find((row) => row.status === "completed" && row.accepted);
+        inFlight ?? fake.runs.find((row) => row.runner === runnerId && row.status === "completed" && row.accepted);
       const issue = { id: ISSUE_ID, project_id: PROJECT_ID, sequence_id: 1, name: "Sample ticket" };
       if (reusable !== undefined) return { created: false, issue, run: asRun(reusable) };
+      fake.issueStateId = TODO_STATE;
       fake.starts += 1;
       const row: FakeRun = {
         id: `00000000-0000-4000-8000-${String(fake.starts).padStart(12, "0")}`,
+        runner: runnerId,
         status: "assigned",
-        error_code: "",
+        failure_reason: "",
         done_payload: null,
         accepted: false,
       };
@@ -157,7 +175,12 @@ vi.mock("@pidash/api-client", async (importOriginal) => {
       settle(fake, row);
       return asRun(row);
     }),
-    getIssue: vi.fn(async () => ({ id: ISSUE_ID, state_id: state().issueStateId })),
+    listRuns: vi.fn(async (_client: unknown, query: { workspaceId?: string; projectId?: string }) => {
+      if (query.workspaceId !== WORKSPACE_ID || query.projectId !== PROJECT_ID) throw new Error("wrong run scope");
+      const results = state().runs.map(asRun);
+      return { results, count: results.length, total_count: results.length, total_pages: 1, page: 1, per_page: 200 };
+    }),
+    getIssue: vi.fn(async () => ({ id: ISSUE_ID, sequence_id: 1, state_id: state().issueStateId })),
     listStates: vi.fn(async () => [
       { id: TODO_STATE, group: "unstarted" },
       { id: DONE_STATE, group: "completed" },
@@ -219,6 +242,7 @@ async function runButton(name: string | RegExp = "Run the sample"): Promise<HTML
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
   server.current = freshServer();
   createAppClient("https://api.test", () => Promise.reject(new Error("unexpected raw request")));
 });
@@ -241,6 +265,8 @@ describe("AdminSetupChecklistPage sample step", () => {
     const button = await runButton();
     fireEvent.click(button);
     fireEvent.click(button);
+    const { startRunnerSample } = await import("@pidash/api-client");
+    expect(vi.mocked(startRunnerSample)).toHaveBeenCalledTimes(1);
 
     const verified = await within(sampleStep()).findByTestId("setup-sample-verified");
     expect(verified).toHaveTextContent("Hello from Pi Dash!");
@@ -251,14 +277,16 @@ describe("AdminSetupChecklistPage sample step", () => {
     expect(state().starts).toBe(1);
   });
 
-  it("a start after a reload shows the run that already passed instead of running it again", async () => {
+  it("after a reload shows the sample that already passed without starting anything", async () => {
     load();
     fireEvent.click(await runButton());
     await within(sampleStep()).findByTestId("setup-sample-verified");
 
     load();
-    fireEvent.click(await runButton());
-    await within(sampleStep()).findByTestId("setup-sample-verified");
+    await within(await findSampleStep()).findByTestId("setup-sample-verified");
+    await waitFor(() => expect(sampleStep().dataset.status).toBe("done"));
+    const { startRunnerSample } = await import("@pidash/api-client");
+    expect(vi.mocked(startRunnerSample)).toHaveBeenCalledTimes(1);
     expect(state().starts).toBe(1);
   });
 
@@ -284,9 +312,87 @@ describe("AdminSetupChecklistPage sample step", () => {
     expect(sampleStep().dataset.status).toBe("current");
 
     state().outcome = "pass";
-    fireEvent.click(await runButton("Run it again"));
+    fireEvent.click(await runButton("Run it again on laptop"));
     await within(sampleStep()).findByTestId("setup-sample-verified");
     expect(state().starts).toBe(2);
+  });
+
+  it("reads progress again only when asked, then shows the verified result", async () => {
+    state().outcome = "stay_running";
+    load();
+    fireEvent.click(await runButton());
+    await within(sampleStep()).findByText(/DEMO-1 is running/);
+    const { getRun } = await import("@pidash/api-client");
+    const reads = vi.mocked(getRun).mock.calls.length;
+
+    const row = state().runs[0];
+    if (row === undefined) throw new Error("no run");
+    row.status = "completed";
+    row.done_payload = { sample_result: RESULT };
+    row.accepted = true;
+    state().issueStateId = DONE_STATE;
+    expect(vi.mocked(getRun).mock.calls.length).toBe(reads);
+    fireEvent.click(await runButton("Check progress"));
+    await within(sampleStep()).findByTestId("setup-sample-verified");
+  });
+
+  it("treats a blocked run as finished and offers another run", async () => {
+    state().outcome = "blocked";
+    load();
+    fireEvent.click(await runButton());
+    expect(await within(sampleStep()).findByTestId("setup-sample-failed")).toHaveTextContent(/blocked/);
+    state().outcome = "pass";
+    fireEvent.click(await runButton("Run it again on laptop"));
+    await within(sampleStep()).findByTestId("setup-sample-verified");
+    expect(state().starts).toBe(2);
+  });
+
+  it("says why it cannot run again when no connected runner is left", async () => {
+    state().outcome = "verification_failed";
+    load();
+    fireEvent.click(await runButton());
+    await within(sampleStep()).findByTestId("setup-sample-failed");
+    // The runner stopped since the list was read: the server refuses the
+    // start, and the step reads the runners again.
+    state().runners = [fakeRunner("laptop", "offline")];
+    state().refuseNext = "runner_offline";
+    fireEvent.click(await runButton("Run it again on laptop"));
+    const failed = await within(sampleStep()).findByTestId("setup-sample-failed");
+    await within(failed).findByText(/No runner in this project is connected/);
+    expect(within(failed).queryByRole("button", { name: /Run it again/ })).toBeNull();
+    state().runners = [fakeRunner("laptop")];
+    fireEvent.click(within(failed).getByRole("button", { name: "Check again" }));
+    await within(sampleStep()).findByRole("button", { name: "Run it again on laptop" });
+  });
+
+  it("shows a passed sample after a reload even when no runner is connected any more", async () => {
+    load();
+    fireEvent.click(await runButton());
+    await within(sampleStep()).findByTestId("setup-sample-verified");
+
+    state().runners = [fakeRunner("laptop", "offline")];
+    load();
+    const verified = await within(await findSampleStep()).findByTestId("setup-sample-verified");
+    expect(verified).toHaveTextContent(SHA);
+    await waitFor(() => expect(sampleStep().dataset.status).toBe("done"));
+    expect(screen.getByText(/setup checklist is complete/i)).toBeInTheDocument();
+    expect(state().starts).toBe(1);
+  });
+
+  it("explains a start refused because the sample runs on another runner", async () => {
+    state().outcome = "stay_running";
+    state().runners = [fakeRunner("alpha"), fakeRunner("beta")];
+    load();
+    fireEvent.click(await runButton());
+    await within(sampleStep()).findByText(/DEMO-1 is running/);
+
+    load();
+    fireEvent.change(await within(await findSampleStep()).findByLabelText("Runner"), {
+      target: { value: "runner-beta" },
+    });
+    fireEvent.click(await runButton());
+    expect(await within(sampleStep()).findByRole("alert")).toHaveTextContent(/already running on another runner/);
+    expect(state().starts).toBe(1);
   });
 
   it("explains a sample the runner refused (unsupported agent or version)", async () => {

@@ -14,8 +14,8 @@
 import { RunnerSampleResult } from "@pidash/api-client";
 import type { AgentRun, Runner, RunnerList, RunStatus } from "@pidash/api-client";
 
-/** Run statuses after which the run never changes again. */
-const FINAL_RUN_STATUSES: ReadonlySet<RunStatus> = new Set(["completed", "failed", "cancelled", "refused"]);
+/** Run statuses after which the run never changes again (the server's terminal set). */
+const FINAL_RUN_STATUSES: ReadonlySet<RunStatus> = new Set(["completed", "failed", "cancelled", "refused", "blocked"]);
 
 export function isFinalRunStatus(status: RunStatus): boolean {
   return FINAL_RUN_STATUSES.has(status);
@@ -67,8 +67,9 @@ export function deriveSampleView(run: AgentRun, issueStateGroup: string | null |
 }
 
 /** Why a sample run did not pass, in words a first-time admin can act on. */
-export function sampleFailureMessage(run: Pick<AgentRun, "status" | "error_code" | "error">): string {
-  switch (run.error_code) {
+export function sampleFailureMessage(run: Pick<AgentRun, "status" | "failure_reason" | "error">): string {
+  // The runner's reason lands in failure_reason; error_code stays empty on that path.
+  switch (run.failure_reason) {
     case "sample_rejected":
       return "The runner turned the sample down before starting the agent. The sample needs Claude Code or Codex at a supported version.";
     case "sample_verification_failed":
@@ -77,6 +78,7 @@ export function sampleFailureMessage(run: Pick<AgentRun, "status" | "error_code"
       break;
   }
   if (run.status === "cancelled") return "The sample run was cancelled.";
+  if (run.status === "blocked") return "The sample run stopped as blocked before it finished.";
   if (run.error !== "") return `The sample run did not finish: ${run.error}`;
   return "The sample run did not finish.";
 }
@@ -90,6 +92,8 @@ const START_REFUSALS: Record<string, string> = {
   not_project_member: "Only members of this project can run the sample here.",
   forbidden: "Only the runner's owner can run the sample on it.",
   runner_not_found: "That runner is no longer available. Check again for runners.",
+  sample_running_elsewhere:
+    "The sample is already running on another runner in this project. Wait for it to finish, or pick that runner to follow it.",
 };
 
 export const SAMPLE_START_FAILED_MESSAGE = "The sample could not be started. Nothing ran. Try again.";

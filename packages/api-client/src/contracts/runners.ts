@@ -231,8 +231,8 @@ export type RunnerSampleIssue = z.infer<typeof RunnerSampleIssue>;
 
 /**
  * The sample start answer. `created` is false when the server handed
- * back the run already in flight, or the one that already passed,
- * instead of starting another.
+ * back this runner's run already in flight, or the one it already
+ * passed, instead of starting another.
  */
 export const RunnerSampleStart = z.object({
   created: z.boolean(),
@@ -252,11 +252,13 @@ export type RunnerSampleResult = z.infer<typeof RunnerSampleResult>;
 
 /**
  * Start the first-run sample on one runner: the runner's project gets
- * its one sample issue and one run on it. A repeated start answers the
- * run in flight or the one that already passed; a start after a failed
- * run starts a new one. Refusals are 404 `runner_not_found`, 403
- * `forbidden` / `not_project_member`, and 409 `runner_revoked`,
- * `runner_has_no_pod`, `runner_paused` or `runner_offline`.
+ * its one sample issue and one run on it. A repeated start on the same
+ * runner answers its run in flight or the one it already passed; any
+ * other start (after a failure, or on another runner) starts a new one.
+ * Refusals are 404 `runner_not_found`, 403 `forbidden` /
+ * `not_project_member`, and 409 `runner_revoked`, `runner_has_no_pod`,
+ * `runner_paused`, `runner_offline` or `sample_running_elsewhere` (the
+ * sample is in flight on another runner of the project).
  */
 export async function startRunnerSample(client: ApiClient, runnerId: string): Promise<RunnerSampleStart> {
   const path = `/api/runners/${runnerId}/sample/`;
