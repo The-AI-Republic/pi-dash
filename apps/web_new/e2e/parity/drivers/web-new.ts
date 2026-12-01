@@ -5139,9 +5139,13 @@ export class WebNewDriver implements ParityDriver {
     await input.setInputFiles([{ name: file.name, mimeType: file.mime, buffer: file.bytes }]);
   }
   async clickWidgetAction(name: string): Promise<void> {
-    // The Run AI slot renders its own dispatch button instead of the
-    // generic action-row button, so fall back to it by testid.
-    if (name === "Manually Run AI" && (await this.page.getByTestId("issue-run-ai").count()) > 0) {
+    // The run control lives on its own Properties row (NEWPIDASH-306),
+    // not in the action strip, so the run labels fall back to it by
+    // testid; anything else stays a strip lookup.
+    if (
+      (name === "Start Run" || name === "Start Extra Run" || name === "Rework" || name === "Manually Run AI") &&
+      (await this.page.getByTestId("issue-run-ai").count()) > 0
+    ) {
       await this.page.getByTestId("issue-run-ai").first().click({ timeout: WebNewDriver.WAIT_MS });
       return;
     }

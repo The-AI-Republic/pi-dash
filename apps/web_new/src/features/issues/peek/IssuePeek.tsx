@@ -31,7 +31,6 @@ import { CommentThread } from "../comments/CommentThread.js";
 import { AgentStatusPanel } from "../detail/agent/AgentStatusPanel.js";
 import { DetailHeaderActions } from "../detail/DetailHeaderActions.js";
 import { DetailMainColumn } from "../detail/DetailMainColumn.js";
-import { IssueRunAIAction } from "../detail/IssueAgentActions.js";
 import { ParentBanner } from "../detail/ParentBanner.js";
 import { useSavePipeline } from "../detail/savePipeline.js";
 import { IssuePropertiesSidebar } from "../detail/sidebar/index.js";
@@ -365,17 +364,6 @@ export function IssuePeek({
           }}
           extraSections={widgetSections}
           onAttach={() => attachmentsRef.current?.openPicker()}
-          runAIAction={
-            <IssueRunAIAction
-              workspaceSlug={workspaceSlug}
-              workspaceId={workspace?.id ?? null}
-              projectId={projectId}
-              issue={issue}
-              disabled={!writable}
-              label="Manually Run AI"
-              size="medium"
-            />
-          }
           createProjects={
             project === undefined
               ? []
@@ -424,6 +412,7 @@ export function IssuePeek({
       <AgentStatusPanel workspaceSlug={workspaceSlug} issue={issue} refresh={refreshDetail} />
       <IssuePropertiesSidebar
         workspaceSlug={workspaceSlug}
+        workspaceId={workspace?.id ?? null}
         projectId={projectId}
         issue={issue}
         editable={editable}
