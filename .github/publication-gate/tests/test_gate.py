@@ -1282,3 +1282,40 @@ class LegacyEncryptedPrivateKey(unittest.TestCase):
         findings = []
         gate._scan_bytes(pem.encode(), "keys/id_rsa", [], [], findings)
         self.assertEqual([f.rule for f in findings], ["private-key"])
+
+
+class CargoDistHostIsNotInTheGatedPath(unittest.TestCase):
+    """`cargo dist host` is cargo-dist's own publish path. The publisher
+    creates the tag and the release, so no job may run `dist host`; the plan
+    job plans the staged tag with `cargo dist plan --tag=...` instead."""
+
+    def test_dist_host_outside_the_publisher_is_refused(self):
+        for cmd in (
+            "cargo dist host --steps=create --tag=pidash-v1.0.0 --output-format=json",
+            "dist host --steps=upload --steps=release",
+        ):
+            wf = _workflow(
+                "on: workflow_dispatch\npermissions:\n  contents: read\njobs:\n  plan:\n    runs-on: ubuntu-22.04\n"
+                f"    steps:\n      - run: {cmd}\n"
+            )
+            problems = gate.policy_problems("wf.yml", wf, REPO)
+            self.assertTrue(any("dist host" in p for p in problems), (cmd, problems))
+
+    def test_dist_plan_is_allowed(self):
+        wf = _workflow(
+            "on: workflow_dispatch\npermissions:\n  contents: read\njobs:\n  plan:\n    runs-on: ubuntu-22.04\n"
+            "    steps:\n      - run: cargo dist plan --tag=pidash-v1.0.0 --output-format=json\n"
+        )
+        self.assertFalse(any("dist host" in p for p in gate.policy_problems("wf.yml", wf, REPO)))
+
+    def test_release_plan_job_plans_the_staged_tag_without_hosting(self):
+        wf = _workflow((REPO / ".github/workflows/release.yml").read_text())
+        runs = "\n".join(s.get("run") or "" for s in wf["jobs"]["plan"]["steps"])
+        self.assertNotIn("dist host", runs)
+        step = next(s["run"] for s in wf["jobs"]["plan"]["steps"] if s.get("id") == "plan")
+        self.assertRegex(step, r"cargo dist plan\b")
+        self.assertIn("needs.stage.outputs.tag", step)
+
+    def test_no_workflow_runs_dist_host(self):
+        for path in sorted((REPO / ".github/workflows").glob("*.y*ml")):
+            self.assertNotRegex(path.read_text(), r"\bdist\s+host\b", path.name)
