@@ -6,11 +6,20 @@
 //! the operator's `auth.json`, so the existing login still works. MCP
 //! servers, hooks, skills, plugins, `AGENTS.md`, rules and saved sessions in
 //! the operator's `CODEX_HOME` are not there. The directory is removed when
-//! the [`SampleCodexHome`] is dropped.
+//! the [`SampleCodexHome`] is dropped; a directory a crashed runner left
+//! behind is swept by the next sample run once it is [`STALE_AFTER`] old.
 
 use std::path::{Path, PathBuf};
 
 use super::policy::CodexSamplePolicy;
+
+/// The name prefix of a sample `CODEX_HOME` under the scratch directory.
+const HOME_PREFIX: &str = "codex-home-";
+
+/// How old a leftover sample `CODEX_HOME` must be before a later sample
+/// run removes it. No sample run lasts this long, so a concurrent run's
+/// home is never touched.
+pub const STALE_AFTER: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 
 /// The operator's Codex home: the runner's configured `codex_home`, else
 /// `$CODEX_HOME`, else `~/.codex`.
@@ -28,6 +37,10 @@ pub fn operator_codex_home(configured: Option<&Path>) -> Option<PathBuf> {
 #[derive(Debug)]
 pub struct SampleCodexHome {
     dir: PathBuf,
+    /// Set when `auth.json` had to be copied rather than linked: the
+    /// operator's file and the bytes copied, so a login Codex refreshed
+    /// during the run is written back on drop.
+    copied_auth: Option<(PathBuf, Vec<u8>)>,
 }
 
 impl SampleCodexHome {
@@ -40,12 +53,16 @@ impl SampleCodexHome {
         operator_home: Option<&Path>,
         policy: &CodexSamplePolicy,
     ) -> std::io::Result<Self> {
-        let dir = parent.join(format!("codex-home-{run_id}"));
+        sweep_stale(parent, STALE_AFTER);
+        let dir = parent.join(format!("{HOME_PREFIX}{run_id}"));
         if dir.exists() {
             std::fs::remove_dir_all(&dir)?;
         }
         std::fs::create_dir_all(&dir)?;
-        let home = Self { dir };
+        let mut home = Self {
+            dir,
+            copied_auth: None,
+        };
         let operator_config = operator_home
             .map(|h| h.join("config.toml"))
             .and_then(|p| std::fs::read_to_string(p).ok());
@@ -56,8 +73,9 @@ impl SampleCodexHome {
         if let Some(auth) = operator_home
             .map(|h| h.join("auth.json"))
             .filter(|p| p.is_file())
+            && let AuthLink::Copied(original) = link_auth(&auth, &home.dir.join("auth.json"))?
         {
-            link_auth(&auth, &home.dir.join("auth.json"))?;
+            home.copied_auth = Some((auth, original));
         }
         Ok(home)
     }
@@ -69,6 +87,9 @@ impl SampleCodexHome {
 
 impl Drop for SampleCodexHome {
     fn drop(&mut self) {
+        if let Some((operator_auth, original)) = &self.copied_auth {
+            copy_back_if_refreshed(&self.dir.join("auth.json"), operator_auth, original);
+        }
         if let Err(e) = std::fs::remove_dir_all(&self.dir)
             && e.kind() != std::io::ErrorKind::NotFound
         {
@@ -77,18 +98,85 @@ impl Drop for SampleCodexHome {
     }
 }
 
+/// How `auth.json` reached the sample home.
+enum AuthLink {
+    Linked,
+    /// Copied, with the bytes copied (the fallback where symlinks are not
+    /// available, so never built on Unix).
+    #[cfg_attr(unix, allow(dead_code))]
+    Copied(Vec<u8>),
+}
+
 /// Link (not copy) `auth.json`, so a token Codex refreshes during the run is
 /// written through to the operator's own file. Where symlinks are not
-/// available, fall back to a copy.
-fn link_auth(src: &Path, dst: &Path) -> std::io::Result<()> {
+/// available, fall back to a copy, written back on drop when it changed.
+fn link_auth(src: &Path, dst: &Path) -> std::io::Result<AuthLink> {
     #[cfg(unix)]
     {
-        std::os::unix::fs::symlink(src, dst)
+        std::os::unix::fs::symlink(src, dst).map(|()| AuthLink::Linked)
     }
     #[cfg(not(unix))]
     {
-        std::os::windows::fs::symlink_file(src, dst)
-            .or_else(|_| std::fs::copy(src, dst).map(|_| ()))
+        match std::os::windows::fs::symlink_file(src, dst) {
+            Ok(()) => Ok(AuthLink::Linked),
+            Err(_) => {
+                let original = std::fs::read(src)?;
+                std::fs::write(dst, &original)?;
+                Ok(AuthLink::Copied(original))
+            }
+        }
+    }
+}
+
+/// Write the sample home's copy of `auth.json` back to the operator's file
+/// when Codex changed it (a refreshed login), so the rotated refresh token
+/// is not lost with the sample home. The operator's file is left alone when
+/// it changed meanwhile itself, or when the copy is gone or empty.
+fn copy_back_if_refreshed(copy: &Path, operator_auth: &Path, original: &[u8]) {
+    let Ok(current) = std::fs::read(copy) else {
+        return;
+    };
+    if current.is_empty() || current == original {
+        return;
+    }
+    if std::fs::read(operator_auth).ok().as_deref() != Some(original) {
+        tracing::warn!(
+            file = ?operator_auth,
+            "the Codex login changed during the sample run; keeping the operator's file"
+        );
+        return;
+    }
+    if let Err(e) = std::fs::write(operator_auth, &current) {
+        tracing::warn!(file = ?operator_auth, error = %e, "could not write back the refreshed Codex login");
+    }
+}
+
+/// Remove `codex-home-*` directories under `parent` older than `max_age`:
+/// left behind by a runner that stopped before dropping its
+/// [`SampleCodexHome`]. Best-effort.
+fn sweep_stale(parent: &Path, max_age: std::time::Duration) {
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return;
+    };
+    let now = std::time::SystemTime::now();
+    for entry in entries.flatten() {
+        if !entry.file_name().to_string_lossy().starts_with(HOME_PREFIX) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let stale = meta
+            .modified()
+            .ok()
+            .and_then(|m| now.duration_since(m).ok())
+            .is_some_and(|age| age >= max_age);
+        if meta.is_dir()
+            && stale
+            && let Err(e) = std::fs::remove_dir_all(entry.path())
+        {
+            tracing::warn!(dir = ?entry.path(), error = %e, "could not remove a stale sample CODEX_HOME");
+        }
     }
 }
 
@@ -143,5 +231,66 @@ mod tests {
         .unwrap();
         assert!(home.path().join("config.toml").is_file());
         assert!(!home.path().join("auth.json").exists());
+    }
+
+    #[test]
+    fn create_sweeps_only_stale_sample_homes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = tmp.path().join(format!("{HOME_PREFIX}old"));
+        let fresh = tmp.path().join(format!("{HOME_PREFIX}fresh"));
+        let other = tmp.path().join("keep-me");
+        for d in [&old, &fresh, &other] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let past = std::time::SystemTime::now() - STALE_AFTER - std::time::Duration::from_secs(60);
+        for d in [&old, &other] {
+            std::fs::File::open(d).unwrap().set_modified(past).unwrap();
+        }
+        let home = SampleCodexHome::create(
+            tmp.path(),
+            uuid::Uuid::new_v4(),
+            None,
+            &CodexSamplePolicy::new(),
+        )
+        .unwrap();
+        assert!(!old.exists(), "a stale sample home is swept");
+        assert!(
+            fresh.exists(),
+            "a recent sample home may belong to a live run"
+        );
+        assert!(other.exists(), "only sample homes are swept");
+        assert!(home.path().is_dir());
+    }
+
+    #[test]
+    fn a_refreshed_copied_login_is_written_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let operator = tmp.path().join("operator-auth.json");
+        let copy = tmp.path().join("copy-auth.json");
+        std::fs::write(&operator, "old").unwrap();
+        std::fs::write(&copy, "old").unwrap();
+        copy_back_if_refreshed(&copy, &operator, b"old");
+        assert_eq!(std::fs::read_to_string(&operator).unwrap(), "old");
+        std::fs::write(&copy, "refreshed").unwrap();
+        copy_back_if_refreshed(&copy, &operator, b"old");
+        assert_eq!(std::fs::read_to_string(&operator).unwrap(), "refreshed");
+    }
+
+    #[test]
+    fn a_copied_login_does_not_overwrite_a_newer_operator_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let operator = tmp.path().join("operator-auth.json");
+        let copy = tmp.path().join("copy-auth.json");
+        std::fs::write(&operator, "operator logged in again").unwrap();
+        std::fs::write(&copy, "refreshed").unwrap();
+        copy_back_if_refreshed(&copy, &operator, b"old");
+        assert_eq!(
+            std::fs::read_to_string(&operator).unwrap(),
+            "operator logged in again"
+        );
+        std::fs::write(&copy, "").unwrap();
+        std::fs::write(&operator, "old").unwrap();
+        copy_back_if_refreshed(&copy, &operator, b"old");
+        assert_eq!(std::fs::read_to_string(&operator).unwrap(), "old");
     }
 }
