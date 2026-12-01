@@ -88,7 +88,9 @@
 //!     (`recent_visit.py:33`) applies AFTER the optional `?entity_name=`
 //!     filter — a non-listed entity name yields `[]`.
 //! 14. R3: the estimates id query (`estimate.py:23-25`) has NO member
-//!     scoping — any project in the workspace qualifies.
+//!     scoping in Django — any project in the workspace qualifies. Old bug
+//!     fix (NEWPIDASH-371, DIFF-71): the new system scopes Q1 to the
+//!     caller's active, non-deleted project memberships.
 //!
 //! Code truths the fixture under-records (ported from the code; the gaps
 //! are listed in the PR, and the tests pin the code shape, not the gap):
@@ -190,12 +192,15 @@ pub fn state_group_order(index_1based: usize, count: usize) -> f64 {
 // ---------------------------------------------------------------------------
 
 /// R3 Q1 (`:23-25`): `values_list("estimate_id", flat=True)` over projects
-/// in the workspace with a non-null estimate. Ported bug 14: NO member
-/// scoping — any project in the workspace qualifies. The `estimate__isnull`
-/// check renders on the local `estimate_id` column (no join).
+/// in the workspace with a non-null estimate. Old bug fix (NEWPIDASH-371,
+/// DIFF-71): Django scopes to no membership (any project qualifies), but
+/// the new system scopes Q1 to projects where the caller holds an active,
+/// non-deleted `project_members` row — the project-level estimate routes'
+/// rule (`ProjectEntityPermission`; guests keep that rule). The
+/// `estimate__isnull` check renders on the local `estimate_id` column.
 pub fn estimate_ids_q1_sql() -> String {
     format!(
-        "SELECT projects.estimate_id FROM projects WHERE projects.workspace_id = {} AND projects.estimate_id IS NOT NULL AND projects.deleted_at IS NULL",
+        "SELECT projects.estimate_id FROM projects JOIN project_members pm ON pm.project_id = projects.id WHERE projects.workspace_id = {} AND projects.estimate_id IS NOT NULL AND projects.deleted_at IS NULL AND pm.member_id = :user AND pm.is_active = TRUE AND pm.deleted_at IS NULL",
         workspace_id_by_slug_sql()
     )
 }
@@ -1205,12 +1210,16 @@ mod tests {
     }
 
     #[test]
-    fn r3_estimates_two_queries_no_member_scope() {
-        // Ported bug 14: Q1 has NO member filter.
+    fn r3_estimates_two_queries_member_scope() {
+        // Old bug fix (NEWPIDASH-371, DIFF-71): Q1 IS member-scoped —
+        // Django's unscoped shape (ported bug 14) is gone.
         let q1 = estimate_ids_q1_sql();
         assert!(q1.contains("SELECT projects.estimate_id FROM projects"));
         assert!(q1.contains("projects.estimate_id IS NOT NULL"));
-        assert!(!q1.contains("member"));
+        assert!(q1.contains("JOIN project_members pm ON pm.project_id = projects.id"));
+        assert!(q1.contains("pm.member_id = :user"));
+        assert!(q1.contains("pm.is_active = TRUE"));
+        assert!(q1.contains("pm.deleted_at IS NULL"));
         let scope = estimate_scope_where();
         assert!(scope.contains("estimates.id IN (:estimate_ids)"));
         assert!(scope.contains("slug = :slug"));
@@ -1646,14 +1655,17 @@ mod tests {
             state_group_order(2, 4),
             states["row"]["order"].as_f64().unwrap()
         );
-        // Estimates: no member scoping, points prefetch.
+        // Estimates: the fixture records Django truth (no member
+        // scoping); the new system diverges (old bug fix NEWPIDASH-371,
+        // DIFF-71): Q1 is scoped to the caller's active, non-deleted
+        // project memberships.
         let estimates = case(&fixture, "estimates");
         assert_eq!(estimates["source"], "views/workspace/estimate.py:23-30");
         assert!(estimates["row"]["member_scoping"]
             .as_str()
             .unwrap_or("")
             .contains("NONE"));
-        assert!(!estimate_ids_q1_sql().contains("member"));
+        assert!(estimate_ids_q1_sql().contains("pm.member_id = :user"));
         // Modules: six counts, always -created_at.
         let modules = case(&fixture, "modules");
         assert_eq!(modules["source"], "views/workspace/module.py:36-108");

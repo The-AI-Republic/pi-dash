@@ -54,6 +54,10 @@ def clean_db(db):
                 "dev_machine",
             ):
                 cur.execute(f"DELETE FROM {runner_table}")
+            # Estimates rows are referenced by projects.estimate_id: null
+            # the back-link before the estimates delete below (raw SQL
+            # does not run Django's SET_NULL).
+            cur.execute("UPDATE projects SET estimate_id = NULL WHERE estimate_id IS NOT NULL")
             for table in (
                 "issue_sequences",
                 "issue_assignees",
@@ -64,6 +68,12 @@ def clean_db(db):
                 # Labels carry a project FK; the duplicate-rows suite
                 # (PIDASHCONV-1372) seeds them directly.
                 "labels",
+                # Estimates carry a project FK and projects.estimate_id
+                # points back at them; the estimates-scoping suite
+                # (NEWPIDASH-371) seeds both tables directly. Points go
+                # before estimates; the back-link is nulled first below.
+                "estimate_points",
+                "estimates",
                 # Modules carry workspace/project FKs and module_issues
                 # references issues; the grouped-m2m None-bucket suite
                 # (NEWPIDASH-152) seeds them directly.
