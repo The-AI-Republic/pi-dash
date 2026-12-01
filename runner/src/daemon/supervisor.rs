@@ -1427,7 +1427,7 @@ async fn quiesce_for_replacement(inst: &RunnerInstance) -> Result<ReplacementHol
                     .unwrap_or(false);
             if !handed {
                 anyhow::bail!(
-                    "runner {:?} has a chat runtime whose processes are still stopping; try again when it is idle",
+                    "runner {:?} has a chat turn in flight or a chat runtime whose processes are still stopping; try again when it is idle",
                     inst.name
                 );
             }
@@ -3134,6 +3134,14 @@ async fn hand_over_for_replacement(
     run_busy: bool,
 ) -> bool {
     if run_busy {
+        return false;
+    }
+    // A cloud chat turn in flight: the worker reads `Release` as an
+    // interrupt and would cancel the turn, so only idle chat is handed over.
+    if current
+        .as_ref()
+        .is_some_and(|chat| *chat.active_rx.borrow())
+    {
         return false;
     }
     release_chat_dir(current, stopping).await
@@ -11161,6 +11169,36 @@ mod tests {
         drop(hold);
         assert!(!inst.replacing.load(std::sync::atomic::Ordering::SeqCst));
         assert!(crate::ipc::chat::claim_working_copy(&inst.chat_active).is_some());
+    }
+
+    /// A cloud chat turn in flight refuses the replacement handoff: the
+    /// worker reads `Release` as an interrupt, so sending it would cancel
+    /// the user's turn. Only an idle runtime is handed over.
+    #[tokio::test]
+    async fn the_replacement_handoff_refuses_while_a_cloud_chat_turn_is_active() {
+        let (tx, mut cmd_rx) = mpsc::channel(8);
+        let (_active_tx, active_rx) = watch::channel(true);
+        let (_done_tx, done_rx) = oneshot::channel();
+        let (_clean_tx, clean_rx) = oneshot::channel();
+        let mut current = Some(CurrentChat {
+            chat_session_id: uuid::Uuid::new_v4(),
+            tx,
+            active_rx,
+            done_rx,
+            clean_rx,
+        });
+        let mut stopping = None;
+        let handed = tokio::time::timeout(
+            Duration::from_secs(2),
+            hand_over_for_replacement(&mut current, &mut stopping, false),
+        )
+        .await;
+        assert_eq!(handed.ok(), Some(false), "the handoff did not refuse");
+        assert!(current.is_some() && stopping.is_none());
+        assert!(
+            cmd_rx.try_recv().is_err(),
+            "the active turn was sent a Release"
+        );
     }
 
     /// The cloud half of the replacement handoff: an idle cloud chat runtime
