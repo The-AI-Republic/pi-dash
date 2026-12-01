@@ -20,8 +20,11 @@ use super::SampleSpec;
 /// - `--tools Read,Write` leaves only the file read and write tools; Bash,
 ///   web access and the rest do not exist in the session.
 /// - `--strict-mcp-config` with no `--mcp-config` loads no MCP servers.
-/// - `--allowedTools Write(./<file>)` pre-approves writing the expected file
-///   in the working directory and nothing else.
+/// - `--allowedTools Edit(./<file>)` pre-approves writing the expected file
+///   in the working directory and nothing else. Claude Code matches file
+///   paths for every file-editing tool, Write included, through `Edit(...)`
+///   rules; a `Write(...)` rule matches nothing, so `dontAsk` would deny
+///   the write.
 /// - `--no-session-persistence` keeps the session from being saved or
 ///   resumed later.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,7 +43,7 @@ impl ClaudeSamplePolicy {
             "Read,Write".to_string(),
             "--strict-mcp-config".to_string(),
             "--allowedTools".to_string(),
-            format!("Write(./{})", spec.file_name),
+            format!("Edit(./{})", spec.file_name),
             "--no-session-persistence".to_string(),
         ];
         Self { args }
@@ -206,7 +209,7 @@ mod tests {
         assert_eq!(after("--setting-sources"), "");
         assert_eq!(after("--permission-mode"), "dontAsk");
         assert_eq!(after("--tools"), "Read,Write");
-        assert_eq!(after("--allowedTools"), "Write(./hello-pidash.txt)");
+        assert_eq!(after("--allowedTools"), "Edit(./hello-pidash.txt)");
         assert!(args.contains(&"--strict-mcp-config"));
         assert!(!args.contains(&"--mcp-config"));
         assert!(args.contains(&"--no-session-persistence"));

@@ -7482,7 +7482,7 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess_sample","
         assert!(!argv.contains("[--resume]"), "{argv}");
         assert!(argv.contains("[--setting-sources]\n[]\n"), "{argv}");
         assert!(argv.contains("[dontAsk]"), "{argv}");
-        assert!(argv.contains("[Write(./hello-pidash.txt)]"), "{argv}");
+        assert!(argv.contains("[Edit(./hello-pidash.txt)]"), "{argv}");
 
         // 2. An unsupported provider version rejects the sample; the agent
         //    is never launched for the run.

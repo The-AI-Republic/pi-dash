@@ -472,7 +472,7 @@ mod sample_argv_tests {
             .expect("{got}");
         assert_eq!(lines[i + 1], "[]", "{got}");
         assert!(lines.contains(&"[dontAsk]"), "{got}");
-        assert!(lines.contains(&"[Write(./hello-pidash.txt)]"), "{got}");
+        assert!(lines.contains(&"[Edit(./hello-pidash.txt)]"), "{got}");
         assert!(!got.contains("bypassPermissions"), "{got}");
     }
 }
