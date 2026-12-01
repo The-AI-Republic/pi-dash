@@ -39,7 +39,7 @@ if [ "$1" = "info" ]; then
   [ -n "$FAKE_NO_DAEMON" ] && { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
   case "$*" in
     *MemTotal*) echo "${FAKE_MEM:-8589934592}" ;;
-    *DockerRootDir*) echo "/nonexistent-docker-root" ;;
+    *DockerRootDir*) echo "${FAKE_ROOT:-/nonexistent-docker-root}" ;;
   esac
   exit 0
 fi
@@ -76,6 +76,13 @@ def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def lock_id(pid):
+    """What quickstart writes into its lock: pid and process start time."""
+    start = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)],
+                           capture_output=True, text=True).stdout
+    return f"{pid} {' '.join(start.split())}"
 
 
 def read_env(path):
@@ -236,6 +243,81 @@ class QuickstartTest(unittest.TestCase):
         self.assertNotIn("deadbeefcafe0123", out)
         self.assertNotIn("AKIAEXAMPLE", out)
 
+    def test_rerun_keeps_hand_edited_settings(self):
+        self.assertEqual(self.run_qs().returncode, 0)
+        first = read_env(self.env_file())
+        text = self.env_file().read_text()
+        text = text.replace("APP_DOMAIN=localhost", "APP_DOMAIN=pi.example.com")
+        text = re.sub(r"(?m)^CORS_ALLOWED_ORIGINS=.*$",
+                      "CORS_ALLOWED_ORIGINS=https://pi.example.com", text)
+        self.env_file().write_text(text + "CERT_EMAIL=ops@example.com\n")
+        r = self.run_qs()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        env = read_env(self.env_file())
+        self.assertEqual(env["APP_DOMAIN"], "pi.example.com")
+        self.assertEqual(env["CORS_ALLOWED_ORIGINS"], "https://pi.example.com")
+        self.assertEqual(env["CERT_EMAIL"], "ops@example.com")
+        self.assertEqual({k: env[k] for k in SECRET_KEYS}, {k: first[k] for k in SECRET_KEYS})
+
+    def test_port_change_keeps_custom_urls_and_moves_default_ones(self):
+        self.assertEqual(self.run_qs().returncode, 0)
+        text = re.sub(r"(?m)^CORS_ALLOWED_ORIGINS=.*$",
+                      "CORS_ALLOWED_ORIGINS=https://pi.example.com", self.env_file().read_text())
+        self.env_file().write_text(text)
+        (self.tmp / "running").unlink()
+        new_port = free_port()
+        self.port = new_port
+        r = self.run_qs()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        env = read_env(self.env_file())
+        self.assertEqual(env["LISTEN_HTTP_PORT"], str(new_port))
+        self.assertEqual(env["WEB_URL"], f"http://localhost:{new_port}")
+        self.assertEqual(env["CORS_ALLOWED_ORIGINS"], "https://pi.example.com")
+
+    def test_port_change_on_running_stack_checks_the_new_port(self):
+        self.assertEqual(self.run_qs().returncode, 0)
+        old_port = self.port
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen()
+            self.port = s.getsockname()[1]
+            r = self.run_qs()
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(str(self.port), r.stdout + r.stderr)
+        self.assertEqual(read_env(self.env_file())["LISTEN_HTTP_PORT"], str(old_port))
+
+    def test_docker_root_disk_is_checked_when_on_this_host(self):
+        root = self.tmp / "docker-root"
+        root.mkdir()
+        df = self.bin / "df"  # the Docker root is nearly full; the install home is not
+        df.write_text('#!/bin/bash\n'
+                      'if [ "${@: -1}" = "$FAKE_ROOT" ]; then\n'
+                      '  echo "Filesystem 1024-blocks Used Available Capacity Mounted"\n'
+                      '  echo "/dev/x 100000 99000 1000 99% /x"; exit 0\nfi\n'
+                      f'exec {subprocess.run(["bash", "-c", "command -v df"], capture_output=True, text=True).stdout.strip()} "$@"\n')
+        df.chmod(0o755)
+        r = self.run_qs(extra={"FAKE_ROOT": str(root), "PIDASH_QUICKSTART_MIN_DISK_MB": "100"})
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(f"disk space at {root}", r.stdout + r.stderr)
+
+    def test_docker_root_inside_a_vm_is_reported_not_silently_skipped(self):
+        r = self.run_qs()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("/nonexistent-docker-root", r.stdout + r.stderr)
+        self.assertIn("could not check", (r.stdout + r.stderr).lower())
+
+    def test_missing_parent_dirs_follow_the_users_umask(self):
+        home = self.tmp / "xdg" / "share" / "install"
+        r = subprocess.run(
+            ["bash", str(SETUP), "quickstart", "--port", str(self.port)],
+            env=dict(self.env, PIDASH_QUICKSTART_HOME=str(home)),
+            capture_output=True, text=True, timeout=30, cwd=self.tmp, umask=0o022,
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(stat.S_IMODE((self.tmp / "xdg").stat().st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE((self.tmp / "xdg" / "share").stat().st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE(home.stat().st_mode), 0o700)
+
     # --- interrupt and resume -------------------------------------------
 
     def test_interrupt_then_rerun_resumes(self):
@@ -262,24 +344,53 @@ class QuickstartTest(unittest.TestCase):
         again = read_env(self.env_file())
         self.assertEqual({k: again[k] for k in SECRET_KEYS}, {k: first[k] for k in SECRET_KEYS})
 
-    def test_stale_lock_from_killed_run_is_taken_over(self):
+    def make_lock(self, holder):
         self.home.mkdir(mode=0o700)
         lock = self.home / ".lock"
-        lock.mkdir()
-        (lock / "pid").write_text("999999\n")
+        os.symlink(holder, lock)
+        return lock
+
+    def test_stale_lock_from_killed_run_is_taken_over(self):
+        lock = self.make_lock("999999 Mon Jan  1 00:00:00 2024")
         r = self.run_qs()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertFalse(lock.exists())
+        self.assertFalse(os.path.lexists(lock))
+
+    def test_lock_with_reused_pid_is_taken_over(self):
+        # The recorded pid is alive (this test) but is a different process now.
+        lock = self.make_lock(f"{os.getpid()} Mon Jan  1 00:00:00 2024")
+        r = self.run_qs()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(os.path.lexists(lock))
 
     def test_live_lock_blocks_second_run(self):
-        self.home.mkdir(mode=0o700)
-        lock = self.home / ".lock"
-        lock.mkdir()
-        (lock / "pid").write_text(f"{os.getpid()}\n")
+        lock = self.make_lock(lock_id(os.getpid()))
         r = self.run_qs()
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("already running", (r.stdout + r.stderr).lower())
-        self.assertTrue(lock.exists())
+        self.assertTrue(os.path.lexists(lock))
+        self.assertFalse(self.env_file().exists())
+
+    def test_concurrent_takeover_of_stale_lock_lets_one_run_in(self):
+        for attempt in range(8):
+            with self.subTest(attempt=attempt):
+                if self.home.exists():
+                    subprocess.run(["rm", "-rf", str(self.home)], check=True)
+                self.log.unlink(missing_ok=True)
+                self.make_lock("999999 Mon Jan  1 00:00:00 2024")
+                env = dict(self.env, FAKE_UP="hang")
+                procs = [subprocess.Popen(
+                    ["bash", str(SETUP), "quickstart", "--port", str(self.port)],
+                    env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    text=True, cwd=self.tmp, start_new_session=True,
+                ) for _ in range(3)]
+                time.sleep(1.5)
+                ups = sum(" up " in c for c in self.docker_calls())
+                for p in procs:
+                    if p.poll() is None:
+                        os.killpg(p.pid, signal.SIGINT)
+                    p.communicate(timeout=20)
+                self.assertEqual(ups, 1, "exactly one run may hold the lock")
 
     def test_never_reports_ready(self):
         r = self.run_qs()

@@ -6,6 +6,7 @@
 #   - secrets are generated once from the OS random source and kept in an
 #     owner-only directory outside the checkout; they are never passed on a
 #     command line or printed;
+#   - settings you edit in the env file (and keys you add) are kept;
 #   - the compose project name is fixed and volumes are never removed, so a
 #     re-run resumes the same installation with the same data.
 #
@@ -20,6 +21,7 @@
 #   PIDASH_QUICKSTART_MIN_DISK_MB   minimum free disk (default: 10240)
 
 set -euo pipefail
+ORIG_UMASK="$(umask)"
 umask 077
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -31,23 +33,33 @@ PROJECT="${PIDASH_QUICKSTART_PROJECT:-pidash-quickstart}"
 MIN_MEM_MB="${PIDASH_QUICKSTART_MIN_MEM_MB:-4096}"
 MIN_DISK_MB="${PIDASH_QUICKSTART_MIN_DISK_MB:-10240}"
 ENV_FILE="$INSTALL_DIR/pidash.env"
-LOCK_DIR="$INSTALL_DIR/.lock"
+LOCK="$INSTALL_DIR/.lock"
+TAKEOVER_DIR="$INSTALL_DIR/.lock.takeover"
 
 # Keys whose values are secret: generated once, never rewritten, redacted.
 SECRET_KEYS=(SECRET_KEY LIVE_SERVER_SECRET_KEY POSTGRES_PASSWORD RABBITMQ_PASSWORD
   AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY)
+# Other keys the quickstart writes when they are missing. An existing value is
+# kept; only the listen ports (and URLs still on their default) follow --port.
+SETTING_KEYS=(POSTGRES_USER POSTGRES_DB PGDATABASE DATABASE_URL RABBITMQ_USER
+  RABBITMQ_VHOST AMQP_URL USE_MINIO APP_DOMAIN WEB_URL CORS_ALLOWED_ORIGINS
+  LISTEN_HTTP_PORT LISTEN_HTTPS_PORT DEBUG)
 
 HTTP_PORT=""
 HTTPS_PORT=""
+STORED_HTTP_PORT=""
+STORED_HTTPS_PORT=""
 TMP_FILE=""
 HAVE_LOCK=0
+HAVE_TAKEOVER=0
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'quickstart: %s\n' "$*" >&2; exit 1; }
 
 cleanup() {
   [ -n "$TMP_FILE" ] && rm -f "$TMP_FILE"
-  [ "$HAVE_LOCK" = 1 ] && rm -rf "$LOCK_DIR"
+  [ "$HAVE_LOCK" = 1 ] && rm -f "$LOCK"
+  [ "$HAVE_TAKEOVER" = 1 ] && rmdir "$TAKEOVER_DIR" 2>/dev/null
   return 0
 }
 on_interrupt() {
@@ -90,7 +102,7 @@ compose() { docker compose -p "$PROJECT" -f "$COMPOSE_FILE" --env-file "$ENV_FIL
 redact() {
   awk -v secret_keys="${SECRET_KEYS[*]} DATABASE_URL AMQP_URL" '
     BEGIN { n = split(secret_keys, k, " "); for (i = 1; i <= n; i++) want[k[i]] = 1 }
-    FNR == NR {
+    FILENAME == ARGV[1] {
       p = index($0, "=")
       if (p > 1 && (substr($0, 1, p - 1) in want) && length(substr($0, p + 1)) >= 8)
         secrets[++count] = substr($0, p + 1)
@@ -130,7 +142,7 @@ redact() {
 # --- preflight: read-only checks, nothing is written before they pass ---------
 
 preflight() {
-  local mem_bytes arch avail_kb probe root
+  local mem_bytes arch avail_kb probe root running
 
   command -v docker >/dev/null 2>&1 || die "Docker is not installed. Install Docker Engine or Docker Desktop first."
   docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is required (the 'docker compose' plugin was not found)."
@@ -152,8 +164,11 @@ preflight() {
   probe="$INSTALL_DIR"
   while [ ! -d "$probe" ]; do probe="$(dirname "$probe")"; done
   root="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)"
+  if [ -n "$root" ] && [ ! -d "$root" ]; then
+    say "note: could not check free disk space in Docker's storage ($root is not on this machine, e.g. inside the Docker Desktop VM). Make sure it has $MIN_DISK_MB MB free."
+    root=""
+  fi
   for dir in "$probe" ${root:+"$root"}; do
-    [ -d "$dir" ] || continue
     avail_kb="$(df -Pk "$dir" | awk 'NR == 2 { print $4 }')"
     [[ "$avail_kb" =~ ^[0-9]+$ ]] || die "could not read free disk space for $dir."
     if [ $((avail_kb / 1024)) -lt "$MIN_DISK_MB" ]; then
@@ -161,14 +176,16 @@ preflight() {
     fi
   done
 
-  # Ports are only checked on a fresh start; a running stack holds them itself.
-  if [ -z "$(compose ps -q 2>/dev/null || true)" ]; then
-    for port in "$HTTP_PORT" "$HTTPS_PORT"; do
-      if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-        die "port $port is already in use on this machine. Free it or pass --port / --https-port."
-      fi
-    done
-  fi
+  # A running stack holds its stored ports itself; any other port must be free.
+  running="$(compose ps -q 2>/dev/null || true)"
+  for port in "$HTTP_PORT" "$HTTPS_PORT"; do
+    if [ -n "$running" ] && { [ "$port" = "$STORED_HTTP_PORT" ] || [ "$port" = "$STORED_HTTPS_PORT" ]; }; then
+      continue
+    fi
+    if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+      die "port $port is already in use on this machine. Free it or pass --port / --https-port."
+    fi
+  done
 }
 
 # --- install directory, lock and env file -------------------------------------
@@ -176,7 +193,7 @@ preflight() {
 prepare_install_dir() {
   local parent resolved
   parent="$(dirname "$INSTALL_DIR")"
-  mkdir -p "$parent"
+  (umask "$ORIG_UMASK" && mkdir -p "$parent")
   resolved="$(cd "$parent" && pwd -P)/$(basename "$INSTALL_DIR")"
   case "$resolved/" in
     "$REPO_DIR"/*) die "the install directory must be outside the source checkout ($resolved)." ;;
@@ -194,18 +211,38 @@ prepare_install_dir() {
   fi
 }
 
+# The lock is a symlink whose target names the holder (pid and process start
+# time), so it is created atomically together with its content.
+lock_id() {
+  local start
+  start="$(ps -o lstart= -p "$1" 2>/dev/null | tr -s ' \t' ' ' || true)"
+  start="${start# }"
+  printf '%s %s' "$1" "${start% }"
+}
+
+lock_is_live() {
+  local pid="${1%% *}"
+  [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null && [ "$(lock_id "$pid")" = "$1" ]
+}
+
 take_lock() {
-  local pid
-  if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-    pid="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
-    if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
-      die "another quickstart is already running (pid $pid)."
-    fi
-    rm -rf "$LOCK_DIR"   # left by a run that was killed
-    mkdir "$LOCK_DIR" || die "could not take the lock at $LOCK_DIR."
+  local me holder
+  me="$(lock_id $$)"
+  if ln -s "$me" "$LOCK" 2>/dev/null; then HAVE_LOCK=1; return 0; fi
+  holder="$(readlink "$LOCK" 2>/dev/null || true)"
+  lock_is_live "$holder" && die "another quickstart is already running (pid ${holder%% *})."
+  # Stale: its run was killed, or its pid now belongs to another process.
+  # Replace it under a second lock so that two runs cannot both take it over.
+  mkdir "$TAKEOVER_DIR" 2>/dev/null \
+    || die "another quickstart is taking over the lock. If none is running, remove $TAKEOVER_DIR and re-run."
+  HAVE_TAKEOVER=1
+  if [ "$(readlink "$LOCK" 2>/dev/null || true)" = "$holder" ]; then
+    rm -rf "$LOCK"
+    ln -s "$me" "$LOCK" 2>/dev/null && HAVE_LOCK=1
   fi
-  HAVE_LOCK=1
-  printf '%s\n' "$$" > "$LOCK_DIR/pid"
+  rmdir "$TAKEOVER_DIR"
+  HAVE_TAKEOVER=0
+  [ "$HAVE_LOCK" = 1 ] || die "another quickstart is already running."
 }
 
 new_secret() {
@@ -224,8 +261,25 @@ project_volumes() {
   docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null || true
 }
 
+# The value written for a key that is missing from the env file.
+default_value() {
+  case "$1" in
+    POSTGRES_USER|POSTGRES_DB|PGDATABASE|RABBITMQ_USER|RABBITMQ_VHOST) echo "pi-dash" ;;
+    DATABASE_URL) echo "postgresql://pi-dash:$2@pi-dash-db/pi-dash" ;;
+    AMQP_URL) echo "amqp://pi-dash:$3@pi-dash-mq:5672/pi-dash" ;;
+    USE_MINIO) echo 1 ;;
+    APP_DOMAIN) echo localhost ;;
+    WEB_URL|CORS_ALLOWED_ORIGINS) echo "http://localhost:$HTTP_PORT" ;;
+    LISTEN_HTTP_PORT) echo "$HTTP_PORT" ;;
+    LISTEN_HTTPS_PORT) echo "$HTTPS_PORT" ;;
+    DEBUG) echo 0 ;;
+  esac
+}
+
+# Rewrite the env file atomically: every existing line is kept as it is, except
+# the listen ports and URLs still on their old default; missing keys are added.
 write_env_file() {
-  local key value i=0 pg="" mq="" volumes_checked=0
+  local key value line pg="" mq="" volumes_checked=0 seen=" "
   local secret=()
   for key in "${SECRET_KEYS[@]}"; do
     if value="$(env_get "$key")"; then
@@ -237,35 +291,35 @@ write_env_file() {
       volumes_checked=1
       value="$(new_secret)"
     fi
-    secret+=("$value")
+    secret+=("$key=$value")
     [ "$key" = POSTGRES_PASSWORD ] && pg="$value"
     [ "$key" = RABBITMQ_PASSWORD ] && mq="$value"
   done
 
-  [ -n "$HTTP_PORT" ] || HTTP_PORT="$(env_get LISTEN_HTTP_PORT || echo 8080)"
-  [ -n "$HTTPS_PORT" ] || HTTPS_PORT="$(env_get LISTEN_HTTPS_PORT || echo 8443)"
-  valid_port "$HTTP_PORT" || die "invalid --port: $HTTP_PORT"
-  valid_port "$HTTPS_PORT" || die "invalid --https-port: $HTTPS_PORT"
-
   TMP_FILE="$(mktemp "$INSTALL_DIR/.pidash.env.XXXXXX")"
   {
-    echo "# Written by ./setup.sh quickstart. Contains secrets: keep it private."
-    echo "# Secret values are kept across re-runs; other values are refreshed."
-    for key in "${SECRET_KEYS[@]}"; do echo "$key=${secret[$i]}"; i=$((i + 1)); done
-    echo "POSTGRES_USER=pi-dash"
-    echo "POSTGRES_DB=pi-dash"
-    echo "PGDATABASE=pi-dash"
-    echo "DATABASE_URL=postgresql://pi-dash:$pg@pi-dash-db/pi-dash"
-    echo "RABBITMQ_USER=pi-dash"
-    echo "RABBITMQ_VHOST=pi-dash"
-    echo "AMQP_URL=amqp://pi-dash:$mq@pi-dash-mq:5672/pi-dash"
-    echo "USE_MINIO=1"
-    echo "APP_DOMAIN=localhost"
-    echo "WEB_URL=http://localhost:$HTTP_PORT"
-    echo "CORS_ALLOWED_ORIGINS=http://localhost:$HTTP_PORT"
-    echo "LISTEN_HTTP_PORT=$HTTP_PORT"
-    echo "LISTEN_HTTPS_PORT=$HTTPS_PORT"
-    echo "DEBUG=0"
+    if [ -f "$ENV_FILE" ]; then
+      while IFS= read -r line || [ -n "$line" ]; do
+        key="${line%%=*}"
+        case "$key" in
+          LISTEN_HTTP_PORT) line="$key=$HTTP_PORT" ;;
+          LISTEN_HTTPS_PORT) line="$key=$HTTPS_PORT" ;;
+          WEB_URL|CORS_ALLOWED_ORIGINS)
+            [ "${line#*=}" = "http://localhost:$STORED_HTTP_PORT" ] && line="$key=http://localhost:$HTTP_PORT" ;;
+        esac
+        [ "$line" != "$key" ] && seen="$seen$key "
+        printf '%s\n' "$line"
+      done < "$ENV_FILE"
+    else
+      echo "# Written by ./setup.sh quickstart. Contains secrets: keep it private."
+      echo "# Your edits are kept across re-runs; secrets are generated once."
+    fi
+    for line in "${secret[@]}"; do
+      case "$seen" in *" ${line%%=*} "*) ;; *) printf '%s\n' "$line" ;; esac
+    done
+    for key in "${SETTING_KEYS[@]}"; do
+      case "$seen" in *" $key "*) ;; *) echo "$key=$(default_value "$key" "$pg" "$mq")" ;; esac
+    done
   } > "$TMP_FILE"
   chmod 600 "$TMP_FILE"
   mv -f "$TMP_FILE" "$ENV_FILE"
@@ -275,8 +329,12 @@ write_env_file() {
 # --- main ----------------------------------------------------------------------
 
 # Ports must be known for the preflight; use stored values on a re-run.
-if [ -z "$HTTP_PORT" ] && [ -r "$ENV_FILE" ]; then HTTP_PORT="$(env_get LISTEN_HTTP_PORT || true)"; fi
-if [ -z "$HTTPS_PORT" ] && [ -r "$ENV_FILE" ]; then HTTPS_PORT="$(env_get LISTEN_HTTPS_PORT || true)"; fi
+if [ -r "$ENV_FILE" ]; then
+  STORED_HTTP_PORT="$(env_get LISTEN_HTTP_PORT || true)"
+  STORED_HTTPS_PORT="$(env_get LISTEN_HTTPS_PORT || true)"
+fi
+HTTP_PORT="${HTTP_PORT:-$STORED_HTTP_PORT}"
+HTTPS_PORT="${HTTPS_PORT:-$STORED_HTTPS_PORT}"
 HTTP_PORT="${HTTP_PORT:-8080}"
 HTTPS_PORT="${HTTPS_PORT:-8443}"
 valid_port "$HTTP_PORT" || die "invalid --port: $HTTP_PORT"
