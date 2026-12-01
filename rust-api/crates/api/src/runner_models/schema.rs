@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
-//! Runner LLM model catalog (NEWPIDASH-169, NEWPIDASH-302): table shape,
-//! seed and guards.
+//! Runner LLM model catalog (NEWPIDASH-169, NEWPIDASH-302, NEWPIDASH-396):
+//! table shape, seed and guards.
 //!
 //! The table is Rust-owned, like `rust_job_queue`: created by the
 //! `m000002_ensure_schema` native migration (NEWPIDASH-380), never through
@@ -15,8 +15,8 @@
 /// here so existing callers and tests keep compiling.
 pub use pidash_migration::ensure::{
     ensure_catalog_schema as ensure_schema, ensure_catalog_schema_sql as ensure_schema_sql,
-    ensure_check_sql, ensure_index_sql, SeedRow, ALTER_AGENT_CHECK_DROP_SQL, OPENHUB_SEED, SEED,
-    SEED_COUNT,
+    ensure_check_sql, ensure_index_sql, SeedRow, ALTER_AGENT_CHECK_DROP_SQL, ANTIGRAVITY_SEED,
+    OPENHUB_SEED, SEED, SEED_COUNT,
 };
 
 #[cfg(test)]
@@ -24,7 +24,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn seed_has_30_rows_with_claude_opus_and_openhub_preselected() {
+    fn seed_has_32_rows_with_claude_opus_and_openhub_preselected() {
         assert_eq!(SEED.len(), SEED_COUNT);
         // Two preselected: one per agent group (runner + openhub).
         let preselected: Vec<_> = SEED.iter().filter(|row| row.5).collect();
@@ -50,12 +50,14 @@ mod tests {
     }
 
     #[test]
-    fn seed_covers_codex_cursor_grok_and_openhub() {
+    fn seed_covers_codex_cursor_grok_antigravity_and_openhub() {
         let count = |agent: &str| SEED.iter().filter(|row| row.0 == agent).count();
         assert_eq!(count("claude-code"), 6);
         assert_eq!(count("codex"), 7);
         assert_eq!(count("cursor-agent"), 12);
         assert_eq!(count("grok"), 2);
+        // Antigravity (NEWPIDASH-396): the documented `agy` model ids.
+        assert_eq!(count("antigravity"), 2);
         assert_eq!(count("open-claw"), 0);
         assert_eq!(count("muse-code"), 0);
         assert_eq!(count("openhub"), 3);
@@ -82,6 +84,23 @@ mod tests {
     }
 
     #[test]
+    fn seed_antigravity_rows_mirror_backfill_seed() {
+        // The back-fill path inserts exactly the SEED antigravity rows.
+        let seeded: Vec<_> = SEED.iter().filter(|row| row.0 == "antigravity").collect();
+        assert_eq!(ANTIGRAVITY_SEED.len(), seeded.len());
+        for (seed_row, backfill_row) in seeded.iter().zip(ANTIGRAVITY_SEED.iter()) {
+            assert_eq!(seed_row.1, backfill_row.1);
+            assert_eq!(seed_row.2, backfill_row.2);
+            assert!(
+                backfill_row.3.is_empty(),
+                "antigravity rows carry no efforts"
+            );
+            assert_eq!(seed_row.4, backfill_row.4);
+        }
+        assert_eq!(ANTIGRAVITY_SEED.len(), 2);
+    }
+
+    #[test]
     fn seed_codex_rows_offer_all_four_efforts() {
         for row in SEED.iter().filter(|row| row.0 == "codex") {
             assert_eq!(row.3, &["low", "medium", "high", "xhigh"]);
@@ -93,7 +112,14 @@ mod tests {
 
     #[test]
     fn seed_sort_order_is_dense_per_agent() {
-        for agent in ["claude-code", "codex", "cursor-agent", "grok", "openhub"] {
+        for agent in [
+            "claude-code",
+            "codex",
+            "cursor-agent",
+            "grok",
+            "antigravity",
+            "openhub",
+        ] {
             let mut orders: Vec<i32> = SEED
                 .iter()
                 .filter(|row| row.0 == agent)

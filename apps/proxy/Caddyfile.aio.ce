@@ -13,6 +13,16 @@
         reverse_proxy localhost:3004
     }
 
+    # Email logo images (NEWPIDASH-376): the frozen Django collectstatic
+    # output is gone, so the templates' /static/logos/* URLs are served
+    # from the web_new bundle (apps/web_new/public/static/logos/, copied
+    # into /app/web_new by the aio image). Above the generated block on
+    # purpose; the generated /static exclusions must keep missing it.
+    handle /static/logos/* {
+        root * /app/web_new
+        file_server
+    }
+
     # BEGIN MIGRATED ROUTES (generated from apps/web_new/migrated-routes.json — do not edit; run `pnpm --filter web_new coexistence:generate`)
     handle /sign-in* {
         root * /app/web_new
@@ -458,6 +468,19 @@
     handle @web_new_57 {
         root * /app/web_new
         try_files {path} {path}/ /index.html
+        file_server
+    }
+    # web_new's bundles (/assets/) and public files (apps/web_new/public/): web_new first, then the old app.
+    @web_new_static {
+        path /assets/* /apple-touch-icon.svg /empty-state/* /icon-contrast.svg /icon.svg /illustrations/* /logos/* /manifest.desktop.webmanifest /manifest.webmanifest /social-card.svg /static/* /world-map.svg
+        file {
+            root /app/web_new
+        }
+    }
+    handle @web_new_static {
+        root * /app/web_new
+        @web_new_webmanifest path *.webmanifest
+        header @web_new_webmanifest Content-Type application/manifest+json
         file_server
     }
     # END MIGRATED ROUTES

@@ -477,6 +477,18 @@ fn fold_for_rules(detail: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// Whether `text` matches the provider-quota text rule
+/// (`_AGENT_TEXT_RULES[AGENT_PROVIDER_QUOTA].search`), with the same
+/// `İ`/`ı` folding as the classifier. Used by the quota diagnostics
+/// (PDASHOSS01-435) to pick the provider's own message out of a detail.
+pub fn matches_quota_text(text: &str) -> bool {
+    let haystack = fold_for_rules(text);
+    agent_text_rules()
+        .iter()
+        .find(|(reason, _)| *reason == RunFailureReason::AgentProviderQuota)
+        .is_some_and(|(_, pattern)| pattern.is_match(&haystack))
+}
+
 /// `_classify_agent_text` (`failure.py`).
 fn classify_agent_text(detail: &str) -> RunFailureReason {
     let haystack = fold_for_rules(detail);

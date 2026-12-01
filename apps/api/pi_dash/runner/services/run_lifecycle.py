@@ -574,7 +574,12 @@ def finalize_run_terminal(
             error_detail, runner_reason=str(runner_failure_reason or "")
         ).value
     if new_status == AgentRunStatus.FAILED and error_detail:
-        error_detail = enrich_run_error(error_detail, runner=runner, model=model)
+        error_detail = enrich_run_error(
+            error_detail,
+            runner=runner,
+            model=model,
+            failure_reason=updates.get("failure_reason", ""),
+        )
         updates["error"] = error_detail[:16000]
     if new_status == AgentRunStatus.REFUSED:
         # A safety-classifier decline. Record the category (always set, so the

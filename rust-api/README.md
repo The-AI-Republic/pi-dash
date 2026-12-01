@@ -412,9 +412,9 @@ Rust migrator owns the schema — `pidash-api migrate` (`crates/migration/`)
 applies the baseline snapshot plus forward migrations written natively in
 Rust. The baseline stamps the full `django_migrations` history (so a
 fallback Django still sees a fully migrated database); native forward
-migrations record only the migrator's own history. The one pre-decision
-Django-authored tail change (`runner/0044`, NEWPIDASH-372) is carried as a
-port that imports its Django row.
+migrations record only the migrator's own history. The two pre-decision
+Django-authored tail changes (`db/0184`, NEWPIDASH-417; `runner/0044`,
+NEWPIDASH-372) are carried as ports that import their Django rows.
 
 One pool, two handles (D5): the `DatabaseConnection` wraps the existing
 primary sqlx pool and opens no connections of its own. The binary builds
@@ -511,10 +511,10 @@ Python fleet). Every `python manage.py <cmd>` became
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `docker-entrypoint-api.sh`          | wait_for_db → migrate check → machine signature → register-instance → configure-instance → create_bucket → clear_cache → `serve --bind 0.0.0.0:${PORT:-8000}` |
 | `docker-entrypoint-api-local.sh`    | same boot + `DJANGO_SETTINGS_MODULE` default → `serve --bind 0.0.0.0:8000`                                                                                    |
-| `docker-entrypoint-worker.sh`       | waits → min(nproc,8) concurrency → `worker "${worker_args[@]}"` (--concurrency, --queue)                                                                      |
-| `docker-entrypoint-worker-local.sh` | waits → `worker`                                                                                                                                              |
-| `docker-entrypoint-beat.sh`         | waits → `worker` (no `exec`, like Python)                                                                                                                     |
-| `docker-entrypoint-beat-local.sh`   | waits → `worker`                                                                                                                                              |
+| `docker-entrypoint-worker.sh`       | wait_for_db → migrate check → min(nproc,8) concurrency → `worker "${worker_args[@]}"` (--concurrency, --queue)                                                  |
+| `docker-entrypoint-worker-local.sh` | wait_for_db → migrate check → `worker`                                                                                                                        |
+| `docker-entrypoint-beat.sh`         | wait_for_db → migrate check → `worker` (no `exec`, like Python)                                                                                               |
+| `docker-entrypoint-beat-local.sh`   | wait_for_db → migrate check → `worker`                                                                                                                        |
 | `docker-entrypoint-migrator.sh`     | wait_for_db → `pidash-api migrate up` (native Rust, no Python)                                                                                                |
 
 Deltas from the Python boot (each documented at the script line):
