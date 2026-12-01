@@ -60,6 +60,7 @@
 //!   returns `None` for that arm — the caller applies match-nothing.
 
 use pidash_types::runner_runs::{DEFAULT_PER_PAGE, MAX_PER_PAGE};
+use sea_query::extension::postgres::PgExpr;
 use sea_query::{Alias, Condition, Expr, JoinType, Query, SimpleExpr};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -405,12 +406,11 @@ fn issue_triggerer_admitted(run_alias: &str) -> Condition {
             Expr::col((Alias::new("U0"), "id"))
                 .eq(Expr::col((Alias::new(run_alias), "work_item_id"))),
         )
-        .and_where(Expr::cust_with_values(
-            "\"U1\".\"settings\" ->> 'issue_run_policy' = $1",
-            [sea_query::Value::String(Some(Box::new(
-                "project_members".to_owned(),
-            )))],
-        ))
+        .and_where(
+            Expr::col((Alias::new("U1"), Alias::new("settings")))
+                .cast_json_field("issue_run_policy")
+                .eq("project_members"),
+        )
         .limit(1u64)
         .to_owned();
     Condition::any()
