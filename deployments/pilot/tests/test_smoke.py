@@ -97,8 +97,10 @@ case "$url" in
 esac
 """
 
-# Stands in for ./setup.sh: logs what the quickstart was given.
+# Stands in for ./setup.sh: logs what the quickstart was given. It has the
+# same `quickstart` subcommand dispatch as the real one (OSS PR 4).
 FAKE_SETUP = r"""#!/bin/bash
+if [ "${1:-}" != "quickstart" ]; then exit 64; fi
 printf 'setup.sh %s APP_RELEASE=%s PI_DASH_HTTP_PORT=%s COMPOSE=%s\n' \
   "$*" "$APP_RELEASE" "$PI_DASH_HTTP_PORT" "$PIDASH_QUICKSTART_COMPOSE" >> "$FAKE_LOG"
 [ -n "$FAKE_QS_FAIL" ] && exit 1
@@ -106,10 +108,14 @@ exit 0
 """
 
 PILOT_SCRIPTS = ("smoke.sh", "build-images.sh", "quickstart.sh", "volumes.sh", "manage.sh")
-# What the pilot scripts need from the pinned checkout (smoke.sh PREREQS).
+# What the pilot scripts need from the pinned checkout (smoke.sh PREREQS):
+# the AIO bundle and image with its readiness HEALTHCHECK, and ./setup.sh's
+# quickstart subcommand with the script it runs.
 PREREQ_FILES = (
     "deployments/aio/community/docker-compose.yml",
     "deployments/aio/community/Dockerfile",
+    "deployments/aio/community/healthcheck.sh",
+    "setup.sh",
     "deployments/quickstart/quickstart.sh",
 )
 
@@ -163,7 +169,9 @@ class PilotTestBase(unittest.TestCase):
         write_exe(co / "setup.sh", FAKE_SETUP)
         aio = co / "deployments/aio/community"
         aio.mkdir(parents=True)
-        (aio / "Dockerfile").write_text("FROM scratch\n")
+        (aio / "Dockerfile").write_text(
+            'FROM scratch\nCOPY healthcheck.sh /app/healthcheck.sh\nHEALTHCHECK CMD ["/app/healthcheck.sh"]\n')
+        write_exe(aio / "healthcheck.sh", "#!/bin/sh\necho ready\n")
         (aio / "docker-compose.yml").write_text(
             'services:\n  aio:\n    ports:\n      - "127.0.0.1:${PI_DASH_HTTP_PORT:-8080}:80"\n'
             '      - "127.0.0.1:8090:8090"\n')
@@ -241,6 +249,31 @@ class SmokeTest(PilotTestBase):
         self.assertIn("| backup_restore | PASS |", summary)
         self.assertFalse((self.results / "backup").exists(), "the backup holds secrets; removed after the rehearsal")
 
+    def test_default_results_go_outside_the_checkout(self):
+        # Results may hold a kept backup with secrets; never inside the git tree.
+        state = self.tmp / "state"
+        r = subprocess.run(
+            ["bash", str(self.checkout / "deployments/pilot/smoke.sh"), "--commit", self.sha,
+             "--only", "preflight,checkout"],
+            env=dict(self.env, XDG_STATE_HOME=str(state)), capture_output=True, text=True,
+            timeout=60, cwd=self.checkout,
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(git(self.checkout, "status", "--porcelain", "--untracked-files=all"), "")
+        runs = list((state / "pidash/pilot-smoke").glob("*/summary.md"))
+        self.assertEqual(len(runs), 1, r.stdout)
+        self.assertIn(str(runs[0]), r.stdout)
+
+    def test_default_results_without_xdg_state_home(self):
+        r = subprocess.run(
+            ["bash", str(self.checkout / "deployments/pilot/smoke.sh"), "--commit", self.sha,
+             "--only", "preflight"],
+            env=self.env, capture_output=True, text=True, timeout=60, cwd=self.checkout,
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        home = Path(self.env["HOME"])
+        self.assertEqual(len(list((home / ".local/state/pidash/pilot-smoke").glob("*/results.tsv"))), 1)
+
     def test_never_publishes_and_never_prints_secrets(self):
         r = self.smoke()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -292,6 +325,21 @@ class SmokeTest(PilotTestBase):
         self.assertEqual(st["readiness"], "FAIL")
         self.assertEqual(st["setup_guard"], "NOT RUN")
         self.assertIn("unapplied migrations", r.stdout)
+
+    def test_readiness_detail_redacts_urls_and_credentials(self):
+        # summary.md is meant to be pasted into a public pilot feedback issue.
+        leak = f"not ready: database postgresql://pi_dash:{SECRET}@pi-dash-db:5432/pi_dash password={SECRET}"
+        r = self.smoke(extra={"FAKE_HEALTH": "unhealthy", "FAKE_HEALTHCHECK": leak})
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn(SECRET, r.stdout)
+        self.assertNotIn(SECRET, (self.results / "results.tsv").read_text())
+        self.assertNotIn(SECRET, (self.results / "summary.md").read_text())
+        self.assertIn("not ready: database <url>", r.stdout)
+
+    def test_setup_listener_server_error_is_not_an_answer(self):
+        r = self.smoke("--only", "setup_guard", extra={"FAKE_SETUP": "500"})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("answered 500", r.stdout)
 
     def test_readiness_needs_healthcheck_ready(self):
         r = self.smoke("--only", "readiness", extra={"FAKE_HEALTHCHECK": "not ready: cache"})
@@ -384,6 +432,37 @@ class SmokeTest(PilotTestBase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("deployments/quickstart/quickstart.sh", r.stdout)
 
+    def test_checkout_fails_when_setup_sh_has_no_quickstart(self):
+        # quickstart.sh runs `./setup.sh quickstart`; the gate checks that.
+        (self.checkout / "setup.sh").write_text("#!/bin/bash\necho 'usage: setup.sh'\n")
+        git(self.checkout, "commit", "-q", "-am", "old setup.sh")
+        self.sha = git(self.checkout, "rev-parse", "HEAD")
+        r = self.smoke("--only", "checkout")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("setup.sh has no quickstart subcommand", r.stdout)
+
+    def test_checkout_fails_without_setup_sh(self):
+        self.remove_and_commit("setup.sh")
+        r = self.smoke("--only", "checkout")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("missing setup.sh", r.stdout)
+
+    def test_checkout_fails_without_aio_healthcheck(self):
+        # Readiness polls the aio container's health and runs /app/healthcheck.sh.
+        self.remove_and_commit("deployments/aio/community/healthcheck.sh")
+        r = self.smoke("--only", "checkout")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("deployments/aio/community/healthcheck.sh", r.stdout)
+
+    def test_checkout_fails_when_image_has_no_healthcheck(self):
+        df = self.checkout / "deployments/aio/community/Dockerfile"
+        df.write_text("FROM scratch\n")
+        git(self.checkout, "commit", "-q", "-am", "no HEALTHCHECK")
+        self.sha = git(self.checkout, "rev-parse", "HEAD")
+        r = self.smoke("--only", "checkout")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Dockerfile has no HEALTHCHECK", r.stdout)
+
     def test_checkout_fails_when_bundle_does_not_publish_setup_port(self):
         compose = self.checkout / "deployments/aio/community/docker-compose.yml"
         compose.write_text(compose.read_text().replace('      - "127.0.0.1:8090:8090"\n', ""))
@@ -437,19 +516,21 @@ class RealTreeTest(unittest.TestCase):
     """
 
     def test_check_prereqs_matches_this_tree(self):
+        # smoke.sh is the one source of truth for what a prerequisite is; this
+        # only checks that it reports this tree's missing files and that a
+        # pass means none are missing.
         r = subprocess.run(["bash", str(PILOT / "smoke.sh"), "--check-prereqs"],
                            capture_output=True, text=True, timeout=60)
         missing = [f for f in PREREQ_FILES if not (REPO / f).is_file()]
         for f in PREREQ_FILES:
             if f in missing:
-                self.assertIn(f, r.stderr)
+                self.assertIn(f"missing {f}", r.stderr)
             else:
                 self.assertNotIn(f"missing {f}", r.stderr)
         if missing:
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        compose = REPO / PREREQ_FILES[0]
-        if not missing and "127.0.0.1" in compose.read_text() and ":8090" in compose.read_text():
-            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        if r.returncode == 0:
+            self.assertEqual(missing, [])
 
     def test_guide_commands_are_executable(self):
         # The guide runs these as `deployments/pilot/<name> ...`, not via bash.
@@ -534,6 +615,19 @@ class VolumesTest(PilotTestBase):
         restores = [c for c in self.calls() if c.startswith("run ") and "-xzf" in c]
         self.assertEqual(len(restores), 2)
         self.assertIn(SECRET, (self.qs_home / "pidash.env").read_text())
+
+    def test_restore_passes_archive_path_as_an_argument(self):
+        # The volume name from volumes.list never becomes shell code in the
+        # restore container.
+        b = self.tmp / "b"
+        b.mkdir()
+        (b / "volumes.list").write_text("pidash-quickstart_x'$(touch${IFS}pwned)' x\n")
+        (b / "pidash-quickstart_x'$(touch${IFS}pwned)'.tgz").write_text("")
+        r = self.run_script("volumes.sh", "restore", str(b))
+        restore = [c for c in self.calls() if c.startswith("run ") and "-xzf" in c]
+        self.assertEqual(len(restore), 1, r.stdout + r.stderr)
+        self.assertNotIn("/backup/", restore[0].split(" sh -c ", 1)[1].split(" _ ", 1)[0])
+        self.assertTrue(restore[0].endswith(" _ /backup/pidash-quickstart_x'$(touch${IFS}pwned)'.tgz"))
 
     def test_backup_ignores_stale_list_from_failed_run(self):
         b = self.tmp / "b"

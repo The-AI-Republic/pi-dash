@@ -85,7 +85,7 @@ case "$ACTION" in
       fi
       printf 'volumes: restoring %s\n' "$vol"
       docker run --rm -v "$vol:/data" -v "$DIR:/backup:ro" "$IMAGE" \
-        sh -c "find /data -mindepth 1 -delete && tar -C /data -xzf '/backup/$vol.tgz'"
+        sh -c 'find /data -mindepth 1 -delete && tar -C /data -xzf "$1"' _ "/backup/$vol.tgz"
     done < "$DIR/volumes.list"
     if [ -f "$DIR/pidash.env" ]; then
       mkdir -p "$QS_HOME"

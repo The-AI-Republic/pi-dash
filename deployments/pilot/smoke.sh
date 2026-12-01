@@ -45,12 +45,15 @@
 #   --no-operator           skip the operator steps
 #   --operator-timeout <s>  how long to wait for each operator step (default 3600)
 #   --ready-timeout <s>     how long to wait for readiness (default 900)
-#   --results <dir>         where to write results (default ./pilot-smoke-<utc time>)
+#   --results <dir>         where to write results (default
+#                           ${XDG_STATE_HOME:-~/.local/state}/pidash/pilot-smoke/<utc time>,
+#                           outside the checkout: a kept backup holds secrets)
 #   --dry-run               print every step and command; run nothing
 #   --check-prereqs         only check that the checkout (--repo) has what the
 #                           pilot needs: the AIO compose bundle publishing the
-#                           setup listener on loopback, the AIO Dockerfile and
-#                           the quickstart. No --commit needed; exit 0 or 1.
+#                           setup listener on loopback, the AIO Dockerfile with
+#                           its HEALTHCHECK and healthcheck.sh, and ./setup.sh
+#                           with its quickstart subcommand and script. No --commit needed; exit 0 or 1.
 #
 # Exit: 0 every selected step passed; 1 a step failed; 2 nothing failed but
 # some steps were skipped (not a pass for pilot sign-off).
@@ -65,9 +68,15 @@ ALL_STEPS="preflight checkout build quickstart readiness setup_guard telemetry f
 OPERATOR_STEPS="first_admin checklist runner sample"
 # A failure here leaves nothing to test after it.
 FOUNDATION_STEPS="preflight checkout build quickstart readiness"
-# Files the pilot scripts need in the pinned checkout. All of them come from
-# the OSS prerequisite PRs (AIO compose bundle, setup listener, quickstart).
-PREREQS="deployments/aio/community/docker-compose.yml deployments/aio/community/Dockerfile deployments/quickstart/quickstart.sh"
+# Files the pilot scripts need in the pinned checkout, each for what runs it.
+# All come from the OSS prerequisite PRs (AIO compose bundle, readiness,
+# setup listener, quickstart):
+#   docker-compose.yml   every compose call (quickstart, readiness, backup)
+#   Dockerfile           build-images.sh; its HEALTHCHECK drives readiness
+#   healthcheck.sh       the readiness step runs /app/healthcheck.sh
+#   setup.sh             quickstart.sh runs `./setup.sh quickstart` ...
+#   quickstart.sh        ... which runs deployments/quickstart/quickstart.sh
+PREREQS="deployments/aio/community/docker-compose.yml deployments/aio/community/Dockerfile deployments/aio/community/healthcheck.sh setup.sh deployments/quickstart/quickstart.sh"
 
 COMMIT=""
 REPO="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
@@ -119,6 +128,13 @@ missing_prereqs() {
   for f in $PREREQS; do
     [ -f "$REPO/$f" ] || printf 'missing %s\n' "$f"
   done
+  if [ -f "$REPO/setup.sh" ] && ! grep -Eq '"\$\{?1(:-)?\}?" *!?= *"?quickstart"?|^[[:space:]]*"?quickstart"?\)' "$REPO/setup.sh"; then
+    printf 'setup.sh has no quickstart subcommand\n'
+  fi
+  if [ -f "$REPO/deployments/aio/community/Dockerfile" ] \
+    && ! grep -Eq '^[[:space:]]*HEALTHCHECK[[:space:]]' "$REPO/deployments/aio/community/Dockerfile"; then
+    printf 'the AIO Dockerfile has no HEALTHCHECK (readiness needs it)\n'
+  fi
   if [ -f "$compose" ] && ! grep -Eq "127\.0\.0\.1:[^\"' ]*:$SETUP_PORT([\"' /]|\$)" "$compose"; then
     printf 'the compose bundle does not publish the setup listener (container port %s) on 127.0.0.1\n' "$SETUP_PORT"
   fi
@@ -152,7 +168,9 @@ ORIGIN="http://localhost:$PORT"
 SETUP_ORIGIN=""   # from the running bundle: resolve_setup_origin
 
 if [ "$DRY_RUN" = 0 ]; then
-  RESULTS="${RESULTS:-./pilot-smoke-$(date -u +%Y%m%dT%H%M%SZ)}"
+  # Never inside the checkout by default: a failed backup rehearsal keeps a
+  # backup there that holds pidash.env and its secrets.
+  RESULTS="${RESULTS:-${XDG_STATE_HOME:-$HOME/.local/state}/pidash/pilot-smoke/$(date -u +%Y%m%dT%H%M%SZ)}"
   mkdir -p "$RESULTS" || die "cannot create results directory $RESULTS"
   RESULTS="$(cd "$RESULTS" && pwd -P)"
   printf 'step\tstatus\tseconds\tdetail\n' > "$RESULTS/results.tsv"
@@ -183,6 +201,13 @@ django() {
   local out
   out="$(manage shell -c "$1" 2>/dev/null)" || return 1
   printf '%s\n' "$out" | sed -n 's/^SMOKE_RESULT=//p' | tail -n 1
+}
+
+# Healthcheck output goes into results.tsv and summary.md, which operators
+# paste into a public feedback issue: drop URLs and anything credential-like.
+redact() {
+  sed -E -e 's#[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]]*#<url>#g' \
+    -e 's#((pass(word)?|secret|token|key)[A-Za-z_]*[=:])[^[:space:]]*#\1<redacted>#Ig' | cut -c1-200
 }
 
 http_status() {  # method url -> status code (000 when nothing answers)
@@ -254,7 +279,8 @@ step_checkout() {
   fi
   if [ "$DRY_RUN" = 1 ]; then
     say "  check: $REPO is at $COMMIT with no local changes"
-    say "  check: it has $PREREQS, and the bundle publishes port $SETUP_PORT on 127.0.0.1"
+    say "  check: it has $PREREQS; setup.sh has the quickstart subcommand,"
+    say "         the AIO Dockerfile a HEALTHCHECK, and the bundle publishes port $SETUP_PORT on 127.0.0.1"
     return 0
   fi
   head="$(git -C "$REPO" rev-parse HEAD 2>/dev/null)" || { DETAIL="$REPO is not a git checkout"; return 1; }
@@ -291,11 +317,11 @@ step_readiness() {
     return 0
   fi
   if ! poll "$READY_TIMEOUT" aio_healthy; then
-    why="$(compose exec -T aio /app/healthcheck.sh < /dev/null 2>&1 | tail -n 1)"
+    why="$(compose exec -T aio /app/healthcheck.sh < /dev/null 2>&1 | tail -n 1 | redact)"
     DETAIL="aio not healthy after ${READY_TIMEOUT}s: ${why:-no healthcheck output}"
     return 1
   fi
-  why="$(compose exec -T aio /app/healthcheck.sh < /dev/null 2>&1 | tail -n 1)"
+  why="$(compose exec -T aio /app/healthcheck.sh < /dev/null 2>&1 | tail -n 1 | redact)"
   [ "$why" = ready ] || { DETAIL="healthcheck.sh says: $why"; return 1; }
   poll "${PIDASH_SMOKE_API_TIMEOUT:-60}" api_answers || { DETAIL="$ORIGIN/api/instances/ does not answer 2xx"; return 1; }
   DETAIL="healthy; healthcheck ready; API answers on $ORIGIN"
@@ -331,7 +357,10 @@ step_setup_guard() {
     2) DETAIL="the setup listener is published on $SETUP_HOST_ADDR, not on loopback (127.0.0.1)"; return 1 ;;
   esac
   status="$(http_status GET "$SETUP_ORIGIN/god-mode/")"
-  [ "$status" != 000 ] || { DETAIL="setup listener does not answer on $SETUP_ORIGIN"; return 1; }
+  case "$status" in
+    000) DETAIL="setup listener does not answer on $SETUP_ORIGIN"; return 1 ;;
+    5??) DETAIL="setup listener on $SETUP_ORIGIN answered $status"; return 1 ;;
+  esac
   out="$(manage rotate_setup_proof 2>&1)"
   rc=$?
   if [ "$rc" -eq 0 ] || ! printf '%s' "$out" | grep -q "non-interactive"; then

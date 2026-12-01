@@ -39,7 +39,8 @@ jobs:
       - name: Run pilot script tests
         run: python3 -m unittest discover -v -s deployments/pilot/tests
       # Merge gate: the pilot scripts need the AIO compose bundle (publishing
-      # the setup listener on 127.0.0.1), its Dockerfile and the quickstart.
+      # the setup listener on 127.0.0.1), its Dockerfile with the readiness
+      # HEALTHCHECK and healthcheck.sh, and ./setup.sh's quickstart subcommand.
       # Red until the OSS prerequisite PRs are on the base branch.
       - name: Pilot prerequisites are in this tree
         run: bash deployments/pilot/smoke.sh --check-prereqs

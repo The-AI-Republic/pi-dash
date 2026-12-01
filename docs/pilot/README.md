@@ -49,9 +49,10 @@ step below uses it, so the install is the same on every pilot machine.
    git checkout --detach FETCH_HEAD
    ```
 
-   Check that the pin has everything the pilot needs (the all-in-one compose
-   bundle publishing the setup port on `127.0.0.1`, its Dockerfile and the
-   quickstart):
+   Check that the pin has everything the pilot needs: the all-in-one compose
+   bundle publishing the setup port on `127.0.0.1`, its Dockerfile with the
+   readiness `HEALTHCHECK` and `healthcheck.sh`, and `./setup.sh` with its
+   `quickstart` subcommand and the script it runs:
 
    ```bash
    deployments/pilot/smoke.sh --check-prereqs
@@ -147,8 +148,14 @@ that the setup proof is never printed into a pipe, and that telemetry is off.
 For the steps a person does (first admin, checklist, runner, sample ticket)
 it prints what to do and waits until the instance shows they are done.
 Finally it rehearses a backup and restore and checks the instance comes back
-with the same admin. Results, with timings, go to
-`pilot-smoke-<time>/summary.md`.
+with the same admin. The rehearsal stops the instance and replaces every
+volume, so run the full smoke test before your team starts using the
+instance; on an instance in use, leave `backup_restore` out of `--only`.
+Results, with timings, go to
+`~/.local/state/pidash/pilot-smoke/<time>/summary.md` (under
+`$XDG_STATE_HOME` when it is set), outside your checkout; `--results <dir>`
+puts them elsewhere. If the rehearsal fails, the backup it kept there holds
+your secrets: delete it when you are done.
 
 Exit codes: `0` everything passed, `1` a step failed, `2` some steps were
 skipped (`--no-operator` skips the person-driven steps; that is not a pass).
@@ -211,7 +218,9 @@ Restore replaces the current contents of every volume with the backup.
 
 ## Telemetry
 
-Telemetry is **off** unless an instance admin turns it on. You can opt in
+Telemetry is **off** unless an instance admin turns it on (pins that carry
+the telemetry opt-in change; on older code the first-admin form starts with
+it on, and the smoke test's `telemetry` step fails). You can opt in
 when you create the first admin, or later in the instance admin settings,
 and opt out again the same way. When it is on, the instance shares anonymous
 counts (that it is installed, and whether the sample ticket ran); no issue
