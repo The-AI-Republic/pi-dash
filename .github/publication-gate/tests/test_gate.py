@@ -808,5 +808,43 @@ class PublishingWorkflowHygiene(unittest.TestCase):
         narrowed["conditions"]["ref_name"]["include"] = ["refs/tags/v*"]
         self.assertTrue(gate.ruleset_problems(narrowed))
 
+
+class PublishRunsAreNotInterrupted(unittest.TestCase):
+    """Review SHOULDs: a publish is never cancelled midway, the publisher
+    leaves no token on disk, and stage never reads an error as 'tag absent'."""
+
+    def _wf(self, name):
+        return _workflow((REPO / ".github/workflows" / name).read_text())
+
+    def _publisher(self, wf):
+        return next(job for job in wf["jobs"].values() if job.get("environment") == "release-publisher")
+
+    def test_no_dispatch_cancels_a_running_publish(self):
+        for name in gate.PUBLISHING_WORKFLOWS:
+            with self.subTest(name=name):
+                wf = self._wf(name)
+                top = wf.get("concurrency") or {}
+                self.assertFalse(isinstance(top, dict) and top.get("cancel-in-progress"))
+                job = self._publisher(wf).get("concurrency") or {}
+                self.assertIsInstance(job, dict)
+                self.assertTrue(job.get("group"))
+                self.assertIs(job.get("cancel-in-progress"), False)
+
+    def test_publisher_checkout_keeps_no_credentials(self):
+        for name in gate.PUBLISHING_WORKFLOWS:
+            with self.subTest(name=name):
+                for step in self._publisher(self._wf(name))["steps"]:
+                    if str(step.get("uses", "")).startswith("actions/checkout@"):
+                        self.assertIs((step.get("with") or {}).get("persist-credentials"), False)
+
+    def test_tag_existence_check_tells_errors_from_absence(self):
+        for name in gate.PUBLISHING_WORKFLOWS:
+            with self.subTest(name=name):
+                text = (REPO / ".github/workflows" / name).read_text()
+                self.assertIn("git ls-remote --exit-code", text)
+                self.assertNotIn("if git ls-remote", text)
+                self.assertIn('-ne 2 ]', text)
+
+
 if __name__ == "__main__":
     unittest.main()
