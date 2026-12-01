@@ -146,12 +146,20 @@ def _runner_location(runner: Any = None) -> str:
     return "dev machine"
 
 
-def enrich_run_error(error: str, *, runner: Any = None, model: Any = None) -> str:
-    """Add operator guidance before persisting known agent failures."""
+def enrich_run_error(error: str, *, runner: Any = None, model: Any = None, failure_reason: str = "") -> str:
+    """Add operator guidance before persisting known agent failures.
+
+    ``failure_reason`` is the canonical reason the write path just stored;
+    a provider-quota failure gets a header naming the provider, the runner,
+    the reset time and the provider's own message (PDASHOSS01-435).
+    """
 
     detail = (error or "").strip()
     if not detail or _ENRICHED_RAW_ERROR_MARKER in detail:
         return detail
+
+    if str(failure_reason or "").strip() == _QUOTA_REASON:
+        return _enrich_quota_error(detail, runner=runner, model=model)
 
     diagnostic = classify_run_error(detail)
     if diagnostic is None or diagnostic["kind"] != "agent_authentication":
@@ -168,6 +176,180 @@ def enrich_run_error(error: str, *, runner: Any = None, model: Any = None) -> st
         f"{_ENRICHED_RAW_ERROR_MARKER}\n"
         f"{detail}"
     )
+
+
+# -- Provider-quota context (PDASHOSS01-435) --------------------------------
+#
+# A quota failure must say which provider account ran out, on which runner,
+# and when the limit resets, so an operator (or an automation) can route the
+# retry to a runner that still has quota. The write path stores that as a
+# header above the raw error (``_enrich_quota_error``); the read path parses
+# it back into ``error_diagnostic["quota"]``, falling back to extracting the
+# provider message and reset time from an un-enriched error (older rows).
+
+_QUOTA_REASON = "agent_error.provider_quota_limit"
+_QUOTA_HEADER_PREFIX = "Provider quota limit:"
+_QUOTA_FIELD_PROVIDER = "Provider: "
+_QUOTA_FIELD_RUNNER = "Runner: "
+_QUOTA_FIELD_RESETS = "Resets at: "
+_QUOTA_FIELD_MESSAGE = "Provider message: "
+_QUOTA_UNKNOWN = "unknown"
+_QUOTA_NOT_REPORTED = "not reported"
+_QUOTA_MESSAGE_MAX_CHARS = 500
+#: Line prefixes the runner's failure-detail assembly puts in front of the
+#: provider's text (``supervisor.rs::assemble_failure_detail``), stripped in
+#: this order so the message reads as the provider wrote it.
+_QUOTA_LINE_PREFIXES = (
+    "Core error:",
+    "watchdog:",
+    "diagnostic signal:",
+    "stderr JSON error:",
+    "stderr:",
+)
+
+_RESET_EPOCH_RE = re.compile(r"usage limit reached\|([0-9]{9,11})", re.IGNORECASE)
+_RESET_JSON_NUM_RE = re.compile(r'"resets_?at"\s*:\s*([0-9]{9,11})', re.IGNORECASE)
+_RESET_JSON_STR_RE = re.compile(r'"resets_?at"\s*:\s*"([^"\n]{1,64})"', re.IGNORECASE)
+_RESET_TRY_AGAIN_RE = re.compile(r"\btry again (at|in)\s+([^\n;|]{1,120})", re.IGNORECASE)
+_RESET_RESETS_RE = re.compile(r"\bresets?\s+(?:(at|on|in)\s+)?([^\n;|]{1,120})", re.IGNORECASE)
+
+
+def _epoch_iso(raw: str) -> str:
+    from datetime import datetime, timezone
+
+    return datetime.fromtimestamp(int(raw), tz=timezone.utc).isoformat()
+
+
+def _clean_reset_text(value: str) -> str:
+    cut = value.find(". ")
+    if cut >= 0:
+        value = value[:cut]
+    return value.strip().rstrip(".").strip()
+
+
+def extract_quota_reset(detail: str) -> str | None:
+    """The limit's reset time as the provider reported it, ``None`` when it
+    reported none. Epoch values become ISO-8601 UTC; wording such as
+    ``3:05 PM`` or ``in 4 days`` is kept verbatim (relative to the failure).
+    Rules are tried in order and the first one that matches wins."""
+
+    text = str(detail or "")
+    for pattern in (_RESET_EPOCH_RE, _RESET_JSON_NUM_RE):
+        match = pattern.search(text)
+        if match:
+            return _epoch_iso(match.group(1))
+    match = _RESET_JSON_STR_RE.search(text)
+    if match:
+        value = match.group(1).strip()
+        if value:
+            return value
+    for pattern in (_RESET_TRY_AGAIN_RE, _RESET_RESETS_RE):
+        match = pattern.search(text)
+        if not match:
+            continue
+        value = _clean_reset_text(match.group(2))
+        if not value:
+            continue
+        if (match.group(1) or "").lower() == "in":
+            return f"in {value}"
+        return value
+    return None
+
+
+def _quota_text_pattern():
+    from pi_dash.runner.failure import RunFailureReason, _AGENT_TEXT_RULES
+
+    for reason, pattern in _AGENT_TEXT_RULES:
+        if reason == RunFailureReason.AGENT_PROVIDER_QUOTA:
+            return pattern
+    raise LookupError("quota text rule missing")
+
+
+def extract_quota_message(detail: str) -> str | None:
+    """The provider's own quota message: the first line of ``detail`` the
+    quota classifier rule matches, with the runner's assembly prefixes
+    removed. ``None`` when no line says anything quota-like."""
+
+    pattern = _quota_text_pattern()
+    for line in str(detail or "").splitlines():
+        cleaned = line.strip()
+        if cleaned.startswith("- "):
+            cleaned = cleaned[2:].strip()
+        for prefix in _QUOTA_LINE_PREFIXES:
+            if cleaned.startswith(prefix):
+                cleaned = cleaned[len(prefix) :].strip()
+        if cleaned and pattern.search(cleaned):
+            return cleaned[:_QUOTA_MESSAGE_MAX_CHARS]
+    return None
+
+
+def _single_line(value: str) -> str:
+    return " ".join(str(value or "").split())
+
+
+def _enrich_quota_error(detail: str, *, runner: Any = None, model: Any = None) -> str:
+    provider = infer_agent_label(runner=runner, error=detail, model=model)
+    runner_name = _single_line(getattr(runner, "name", "") or "")
+    resets_at = extract_quota_reset(detail)
+    message = extract_quota_message(detail)
+
+    subject = provider or "the AI agent"
+    if runner_name:
+        subject = f'{subject} on runner "{runner_name}"'
+    reset_clause = f"resets at {resets_at}" if resets_at else "reset time not reported"
+    return (
+        f"{_QUOTA_HEADER_PREFIX} {subject}; {reset_clause}.\n"
+        f"{_QUOTA_FIELD_PROVIDER}{provider or _QUOTA_UNKNOWN}\n"
+        f"{_QUOTA_FIELD_RUNNER}{runner_name or _QUOTA_UNKNOWN}\n"
+        f"{_QUOTA_FIELD_RESETS}{resets_at or _QUOTA_NOT_REPORTED}\n"
+        f"{_QUOTA_FIELD_MESSAGE}{message or _QUOTA_NOT_REPORTED}\n\n"
+        f"{_ENRICHED_RAW_ERROR_MARKER}\n"
+        f"{detail}"
+    )
+
+
+def quota_context(detail: str) -> dict[str, str | None]:
+    """``error_diagnostic["quota"]``: provider, runner, reset time and the
+    provider's message for a quota failure. Read from the enriched header
+    when the write path stored one, otherwise extracted from the raw text
+    (provider and runner are then unknown)."""
+
+    text = str(detail or "")
+    if text.startswith(_QUOTA_HEADER_PREFIX) and _ENRICHED_RAW_ERROR_MARKER in text:
+        header = text.split(_ENRICHED_RAW_ERROR_MARKER, 1)[0]
+        fields: dict[str, str] = {}
+        for line in header.splitlines():
+            for prefix in (_QUOTA_FIELD_PROVIDER, _QUOTA_FIELD_RUNNER, _QUOTA_FIELD_RESETS, _QUOTA_FIELD_MESSAGE):
+                if line.startswith(prefix) and prefix not in fields:
+                    fields[prefix] = line[len(prefix) :].strip()
+
+        def _value(prefix: str, missing: str) -> str | None:
+            value = fields.get(prefix, "")
+            return None if not value or value == missing else value
+
+        return {
+            "provider": _value(_QUOTA_FIELD_PROVIDER, _QUOTA_UNKNOWN),
+            "runner_name": _value(_QUOTA_FIELD_RUNNER, _QUOTA_UNKNOWN),
+            "resets_at": _value(_QUOTA_FIELD_RESETS, _QUOTA_NOT_REPORTED),
+            "provider_message": _value(_QUOTA_FIELD_MESSAGE, _QUOTA_NOT_REPORTED),
+        }
+    return {
+        "provider": None,
+        "runner_name": None,
+        "resets_at": extract_quota_reset(text),
+        "provider_message": extract_quota_message(text),
+    }
+
+
+def _quota_action(context: dict[str, str | None]) -> str:
+    provider = context.get("provider")
+    runner_name = context.get("runner_name")
+    resets_at = context.get("resets_at")
+    subject = f"The {provider} account" if provider else "The provider account"
+    if runner_name:
+        subject = f'{subject} on runner "{runner_name}"'
+    reset_clause = f" (resets {resets_at})" if resets_at else ""
+    return f"{subject} is out of quota or credits{reset_clause}. Add credits or raise the limit, then re-run."
 
 
 # Display routing for the stored canonical taxonomy
@@ -316,7 +498,13 @@ def _diagnostic_from_reason(reason: str, detail: str) -> dict[str, Any] | None:
         action = f"Re-authenticate {action_agent} on the runner machine, then restart the Pi Dash runner."
     if source == "agent" and agent_label:
         source_label = agent_label
-    return {
+    quota = None
+    if reason == _QUOTA_REASON:
+        quota = quota_context(detail)
+        action = _quota_action(quota)
+        if quota["provider"]:
+            source_label = quota["provider"]
+    diagnostic = {
         "source": source,
         "source_label": source_label,
         "kind": kind,
@@ -324,6 +512,9 @@ def _diagnostic_from_reason(reason: str, detail: str) -> dict[str, Any] | None:
         "action": action,
         "failure_reason": reason,
     }
+    if quota is not None:
+        diagnostic["quota"] = quota
+    return diagnostic
 
 
 def classify_run_error(error: str, failure_reason: str = "") -> dict[str, Any] | None:
