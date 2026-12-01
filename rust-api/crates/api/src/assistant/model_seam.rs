@@ -9,25 +9,30 @@
 //! The pure decisions (`has_usable_llm_config`, `pidash_agent_profile`,
 //! `pidash_agent_credential`) are the trait defaults, which delegate to
 //! the ported [`pidash_services::assistant::seams`] logic — there is
-//! exactly one CE implementation of each. Only title generation is
-//! spelled out here: it needs decrypt + provider HTTP, which live at
-//! this layer (the `title` layering rule), so the trait declares it and
-//! this struct runs the exact CE path the generate-title handler ran
-//! before the seam existed (`llm_config.rs`, moved verbatim):
+//! exactly one CE implementation of each. Title generation and the
+//! page-assistant editor task are spelled out here: they need decrypt +
+//! provider HTTP, which live at this layer (the `title` layering rule),
+//! so the trait declares them and this struct runs the exact CE paths
+//! the handlers ran before the seams existed (title: `llm_config.rs`;
+//! editor task: the external `ai-assistant/` handler), moved verbatim:
 //! config-row gates, KMS/fernet decrypt, one provider call, the shared
 //! response pipeline. `Ok("")` stays the caller's `generation_failed`
 //! (the view's `if not title`); provider HTTP failures arrive as
 //! [`AssistantError::ProviderUnreachable`], which renders byte-identical
-//! to the view-inline 502.
+//! to the view-inline 502. The editor task keeps the legacy byte-exact
+//! 400/500 bodies the contract pins.
 
 use std::sync::Arc;
 
 use serde_json::Value;
 
 use pidash_db::config::Settings;
+use pidash_services::app_integrations::external as external_service;
 use pidash_services::assistant::llm as llm_service;
 use pidash_services::assistant::title as title_service;
-use pidash_services::extensions::{AssistantModelSeam, SeamFuture, TitleError, TitleRequest};
+use pidash_services::extensions::{
+    AssistantModelSeam, EditorTaskError, EditorTaskRequest, SeamFuture, TitleError, TitleRequest,
+};
 use pidash_types::assistant::errors::AssistantError;
 
 /// CE assistant seam: BYOK only. Holds the resolved settings so title
@@ -55,7 +60,100 @@ fn map_crypto_error(err: pidash_services::assistant::crypto::CryptoError) -> Tit
     }
 }
 
+/// One editor-task provider call (the ported `get_llm_response`,
+/// `base.py:123-145`, moved verbatim from the external handler): the
+/// OpenAI chat-completions POST every provider goes through, with the
+/// 10 s timeout. Returns the first choice's text; *any* failure — auth,
+/// rate limit, transport, or an unparsable payload — is `None`, and the
+/// caller answers the single generic 500.
+async fn run_editor_task(
+    api_key: &str,
+    model: &str,
+    provider: &str,
+    task: &str,
+    prompt: &str,
+) -> Option<String> {
+    let model = external_service::rewrite_model(provider, model);
+    let content = external_service::final_text(task, prompt);
+    let payload = serde_json::json!({
+        "model": model,
+        "messages": [{"role": "user", "content": content}],
+    });
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .ok()?;
+    let response = client
+        .post("https://api.openai.com/v1/chat/completions")
+        .bearer_auth(api_key)
+        .header(
+            axum::http::header::CONTENT_TYPE.as_str(),
+            "application/json",
+        )
+        .body(serde_json::to_string(&payload).ok()?)
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let bytes = response.bytes().await.ok()?;
+    let payload: Value = serde_json::from_slice(&bytes).ok()?;
+    payload
+        .get("choices")
+        .and_then(|choices| choices.as_array())
+        .and_then(|choices| choices.first())
+        .and_then(|choice| choice.get("message"))
+        .and_then(|message| message.get("content"))
+        .and_then(|content| content.as_str())
+        .map(str::to_owned)
+}
+
 impl AssistantModelSeam for CeAssistantSeam {
+    fn editor_task(
+        &self,
+        request: EditorTaskRequest,
+    ) -> SeamFuture<'_, Result<String, EditorTaskError>> {
+        Box::pin(async move {
+            // The ported `llm_config` (`base.py:81-96`), verbatim: the
+            // instance row wins, a missing key or an unknown
+            // provider/model answers the exact 400 (the handler passes
+            // its `config_value` reads through untouched).
+            let Some(instance) = request.instance else {
+                return Err(EditorTaskError::Legacy {
+                    status: 400,
+                    body: external_service::LLM_CONFIG_REQUIRED_BODY,
+                });
+            };
+            let (api_key, model, provider) = match external_service::resolve_llm_config(
+                instance.api_key.as_deref(),
+                instance.provider.as_deref(),
+                instance.model.as_deref(),
+            ) {
+                Ok(triple) => triple,
+                Err(_) => {
+                    return Err(EditorTaskError::Legacy {
+                        status: 400,
+                        body: external_service::LLM_CONFIG_REQUIRED_BODY,
+                    });
+                }
+            };
+            // The ported `get_llm_response` call (`base.py:123-145`),
+            // verbatim: every provider goes through the OpenAI
+            // chat-completions POST with the 10 s timeout, and any
+            // failure — auth, rate limit, transport, unparsable payload —
+            // answers the single generic 500.
+            match run_editor_task(&api_key, &model, &provider, &request.task, &request.prompt).await
+            {
+                Some(text) => Ok(text),
+                None => Err(EditorTaskError::Legacy {
+                    status: 500,
+                    body: external_service::LLM_INTERNAL_ERROR_BODY,
+                }),
+            }
+        })
+    }
+
     fn generate_title(&self, request: TitleRequest) -> SeamFuture<'_, Result<String, TitleError>> {
         Box::pin(async move {
             let Some(byok) = request.byok else {
@@ -194,7 +292,9 @@ async fn run_title(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_services::extensions::{ByokTitleInputs, CredentialError};
+    use pidash_services::extensions::{
+        ByokTitleInputs, CredentialError, EditorTaskRequest, InstanceEditorInputs,
+    };
 
     fn seam() -> CeAssistantSeam {
         CeAssistantSeam::new(Arc::new(Settings::test_defaults()))
@@ -202,6 +302,76 @@ mod tests {
 
     fn user() -> uuid::Uuid {
         uuid::Uuid::nil()
+    }
+
+    fn task_request(instance: Option<InstanceEditorInputs>) -> EditorTaskRequest {
+        EditorTaskRequest {
+            user_id: user(),
+            task: "Polish".to_owned(),
+            prompt: "draft".to_owned(),
+            instance,
+        }
+    }
+
+    fn instance_inputs(api_key: &str, provider: &str, model: &str) -> InstanceEditorInputs {
+        InstanceEditorInputs {
+            api_key: Some(api_key.to_owned()),
+            provider: Some(provider.to_owned()),
+            model: Some(model.to_owned()),
+        }
+    }
+
+    #[tokio::test]
+    async fn editor_task_without_instance_answers_the_exact_400() {
+        let err = seam()
+            .editor_task(task_request(None))
+            .await
+            .expect_err("no instance config");
+        assert_eq!(
+            err,
+            EditorTaskError::Legacy {
+                status: 400,
+                body: external_service::LLM_CONFIG_REQUIRED_BODY,
+            }
+        );
+        assert_eq!(
+            external_service::LLM_CONFIG_REQUIRED_BODY,
+            r#"{"error":"LLM provider API key and model are required"}"#
+        );
+    }
+
+    #[tokio::test]
+    async fn editor_task_with_missing_key_answers_the_exact_400() {
+        let err = seam()
+            .editor_task(task_request(Some(instance_inputs("", "openai", "m"))))
+            .await
+            .expect_err("missing key");
+        assert_eq!(
+            err,
+            EditorTaskError::Legacy {
+                status: 400,
+                body: external_service::LLM_CONFIG_REQUIRED_BODY,
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn editor_task_with_unknown_provider_answers_the_exact_400() {
+        let err = seam()
+            .editor_task(task_request(Some(instance_inputs(
+                "k",
+                "not-a-provider",
+                "m",
+            ))))
+            .await
+            .expect_err("unknown provider");
+        assert_eq!(
+            err,
+            EditorTaskError::Legacy {
+                status: 400,
+                body: external_service::LLM_CONFIG_REQUIRED_BODY,
+            }
+        );
     }
 
     fn byok() -> ByokTitleInputs {

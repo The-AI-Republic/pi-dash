@@ -744,6 +744,23 @@ mod tests {
             Box::pin(async { Err(pidash_services::extensions::TitleError::ServerError) })
         }
 
+        fn editor_task(
+            &self,
+            request: pidash_services::extensions::EditorTaskRequest,
+        ) -> pidash_services::extensions::SeamFuture<
+            '_,
+            Result<String, pidash_services::extensions::EditorTaskError>,
+        > {
+            let _ = request;
+            Box::pin(async {
+                Err(pidash_services::extensions::EditorTaskError::Assistant(
+                    pidash_types::assistant::errors::AssistantError::Internal(
+                        "grant profile seam".to_owned(),
+                    ),
+                ))
+            })
+        }
+
         fn pidash_agent_profile(
             &self,
             user: Uuid,
