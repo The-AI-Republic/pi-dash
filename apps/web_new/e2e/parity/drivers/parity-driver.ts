@@ -926,7 +926,7 @@ export interface ParityDriver {
   linkRowTarget(rowName: string): Promise<{ href: string; target: string | null } | null>;
   /** Upload a file through the Attachments widget; ends with the row rendered. */
   uploadAttachment(file: { name: string; mime: string; bytes: Buffer }): Promise<void>;
-  /** Click the widget action-row button (e.g. `Manually Run AI`); ends settled. */
+  /** Click the widget action-row button (e.g. `Attach`, or a run label like `Start Run`); ends settled. */
   clickWidgetAction(name: string): Promise<void>;
   /** True when the named widget action-row control is present and disabled (NEWPIDASH-141). */
   widgetActionDisabled(name: string): Promise<boolean>;
