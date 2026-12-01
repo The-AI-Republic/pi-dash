@@ -286,11 +286,18 @@ class Scanner(unittest.TestCase):
         self.assertNotIn(SYNTHETIC_GH, report)
 
     def test_third_party_paths_skip_generic_rules_but_not_the_denylist(self):
-        dep = self.tmp / "node_modules" / "pkg"
-        dep.mkdir(parents=True)
-        (dep / "test.pem").write_text(SYNTHETIC_KEY + "\n")
+        def layer(text):
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+                data = text.encode()
+                info = tarfile.TarInfo("app/node_modules/pkg/test.pem")
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+            return buf.getvalue()
+
+        (self.tmp / "layer.tar.gz").write_bytes(layer(SYNTHETIC_KEY + "\n"))
         self.assertEqual(self.scan(), [])
-        (dep / "test.pem").write_text(SYNTHETIC_MARKER + "\n")
+        (self.tmp / "layer.tar.gz").write_bytes(layer(SYNTHETIC_MARKER + "\n"))
         self.assertTrue(self.scan(denylist=[SYNTHETIC_MARKER]))
 
     def test_allowlist_entry_suppresses_one_path(self):
@@ -365,11 +372,28 @@ class ScannerCoversFirstPartyBundles(unittest.TestCase):
                 self.assertEqual([f.rule for f in findings], ["aws-access-key"])
 
     def test_real_package_trees_are_still_skipped(self):
-        for rel in ("app/node_modules/pkg/test.pem", "usr/lib/python3/site-packages/pkg/key.pem"):
+        # Only inside an archive member of the candidate (an image layer).
+        for rel in ("layer.tar!/app/node_modules/pkg/test.pem", "layer.tar!/usr/lib/python3/site-packages/pkg/key.pem"):
             with self.subTest(rel=rel):
                 findings = []
                 gate._scan_bytes(SYNTHETIC_KEY.encode(), rel, [], [], findings)
                 self.assertEqual(findings, [])
+
+    def test_cargo_and_source_tree_package_paths_are_scanned(self):
+        # A committed key under .cargo/ or node_modules/ in the source tree
+        # (or a plain candidate file) becomes public at the tag.
+        for rel in ("runner/.cargo/config.toml", "app/node_modules/pkg/key.env", "layer.tar!/root/.cargo/credentials.toml"):
+            with self.subTest(rel=rel):
+                findings = []
+                gate._scan_bytes(f'AWS_ACCESS_KEY_ID = "{SYNTHETIC_AWS}"'.encode(), rel, [], [], findings)
+                self.assertEqual([f.rule for f in findings], ["aws-access-key"])
+
+    def test_key_under_cargo_in_a_scanned_tree_is_found(self):
+        tree = pathlib.Path(tempfile.mkdtemp())
+        (tree / "runner" / ".cargo").mkdir(parents=True)
+        (tree / "runner" / ".cargo" / "config.toml").write_text(f'AWS_ACCESS_KEY_ID = "{SYNTHETIC_AWS}"\n')
+        findings = gate.scan_paths([tree], denylist=[], allowlist=[])
+        self.assertEqual([f.rule for f in findings], ["aws-access-key"])
 
 
 class PolicyCheckerRunsFromTheBase(unittest.TestCase):
@@ -638,6 +662,95 @@ class DenylistReports(unittest.TestCase):
         tmp = pathlib.Path(tempfile.mkdtemp())
         (tmp / f"{SYNTHETIC_MARKER}.txt").write_text("ok\n")
         self.assertTrue(gate.scan_paths([tmp], denylist=[SYNTHETIC_MARKER], allowlist=[]))
+
+
+class DenylistLocationsAreWithheld(unittest.TestCase):
+    """A marker in a path must not reach the public scan log."""
+
+    def report(self, findings):
+        return "\n".join(str(f) for f in findings).lower()
+
+    def test_marker_in_a_file_name_never_appears_in_the_output(self):
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        (tmp / "docs").mkdir()
+        (tmp / "docs" / f"{SYNTHETIC_MARKER}-notes.md").write_text(f"also {SYNTHETIC_MARKER} and {SYNTHETIC_AWS}\n")
+        os.environ["PG_TEST_DENYLIST"] = base64.b64encode(SYNTHETIC_MARKER.encode()).decode()
+        out = io.StringIO()
+        try:
+            from contextlib import redirect_stdout
+
+            with redirect_stdout(out):
+                rc = gate.main(["scan", "--denylist-env", "PG_TEST_DENYLIST", str(tmp)])
+        finally:
+            del os.environ["PG_TEST_DENYLIST"]
+        self.assertNotEqual(rc, 0)
+        self.assertIn("marker #1", out.getvalue())
+        self.assertNotIn(SYNTHETIC_MARKER.lower(), out.getvalue().lower())
+        # The non-denylist finding on that file is reported, location withheld.
+        self.assertIn("aws-access-key", out.getvalue())
+
+    def test_marker_in_an_archive_member_name_never_appears(self):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tar:
+            data = f"k={SYNTHETIC_GH}\n".encode()
+            info = tarfile.TarInfo(f"srv/{SYNTHETIC_MARKER.upper()}/readme.txt")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        (tmp / "image.tar").write_bytes(buf.getvalue())
+        findings = gate.scan_paths([tmp], denylist=[SYNTHETIC_MARKER], allowlist=[])
+        self.assertEqual(sorted({f.rule for f in findings}), ["denylist", "github-token"])
+        self.assertNotIn(SYNTHETIC_MARKER.lower(), self.report(findings))
+
+    def test_denylist_content_finding_hides_the_path(self):
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        (tmp / "install.sh").write_text(f"echo {SYNTHETIC_MARKER}\n")
+        findings = gate.scan_paths([tmp], denylist=[SYNTHETIC_MARKER], allowlist=[])
+        self.assertEqual([f.rule for f in findings], ["denylist"])
+        self.assertNotIn("install.sh", self.report(findings))
+        self.assertIn("marker #1", self.report(findings))
+
+
+class ScannerReadsGitDirectoriesInACandidate(unittest.TestCase):
+    """A .git directory inside a candidate is approved by the manifest, so it is scanned."""
+
+    def test_leak_inside_a_candidate_git_directory_is_found(self):
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        (tmp / ".git").mkdir()
+        (tmp / ".git" / "config").write_text(f"token={SYNTHETIC_GH}\n")
+        findings = gate.scan_paths([tmp], denylist=[], allowlist=[])
+        self.assertEqual([f.rule for f in findings], ["github-token"])
+
+
+class BranchImageTags(unittest.TestCase):
+    """Non-release images keep main's tag names: disallowed characters become '-'."""
+
+    def _line(self, var):
+        text = (REPO / ".github/workflows/build-branch.yml").read_text()
+        return next(line.strip() for line in text.splitlines() if line.strip().startswith(f"{var}=$("))
+
+    def _run(self, line, **env):
+        import subprocess
+
+        out = subprocess.run(
+            ["bash", "-c", f'set -euo pipefail; {line}; printf "%s" "${line.split("=", 1)[0]}"'],
+            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **env},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return out.stdout
+
+    def test_branch_with_slash_and_underscore_maps_like_main(self):
+        line = self._line("BR_NAME")
+        for branch, tag in (("feature/foo_bar", "feature-foo-bar"), ("main", "main"), ("pi-dash/x.1", "pi-dash-x.1")):
+            with self.subTest(branch=branch):
+                self.assertEqual(self._run(line, TARGET_BRANCH=branch), tag)
+
+    def test_release_version_sanitizer_is_unchanged(self):
+        line = self._line("FLAT_RELEASE_VERSION")
+        self.assertEqual(self._run(line, RELEASE_VERSION="v1.2.3"), "v1.2.3")
+        self.assertEqual(self._run(line, RELEASE_VERSION="v1.2.3;x"), "v1.2.3x")
 
 
 class UnknownCompression(unittest.TestCase):
