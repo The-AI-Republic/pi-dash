@@ -1228,3 +1228,57 @@ class InstallerContainers(unittest.TestCase):
         findings = gate.scan_paths([path], denylist=[self.MARKER], allowlist=[])
         self.assertIn("denylist", [f.rule for f in findings])
         self.assertNotIn(self.MARKER, "\n".join(str(f) for f in findings))
+
+
+class SmokeTestVersionIsExact(unittest.TestCase):
+    """The release smoke test compares the binary's version exactly."""
+
+    def _case_block(self):
+        wf = _workflow((REPO / ".github/workflows/release.yml").read_text())
+        run = next(s["run"] for s in wf["jobs"]["scan"]["steps"] if "--version" in (s.get("run") or ""))
+        start = run.index("case ")
+        return run[start : run.index("esac", start) + 4]
+
+    def _ok(self, out, tag):
+        import subprocess
+
+        script = 'out="$OUT"\n' + self._case_block()
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "OUT": out, "TAG": tag}
+        return subprocess.run(["bash", "-c", script], env=env, capture_output=True).returncode == 0
+
+    def test_only_the_exact_version_passes(self):
+        self.assertTrue(self._ok("pidash 0.1.10", "pidash-v0.1.10"))
+        self.assertFalse(self._ok("pidash 0.1.10", "pidash-v0.1.1"))
+        self.assertFalse(self._ok("pidash 10.1.1", "pidash-v0.1.1"))
+        self.assertFalse(self._ok("pidash 0.1.1-rc.1", "pidash-v0.1.1"))
+        self.assertFalse(self._ok("", "pidash-v0.1.1"))
+
+
+class LocalActionsStayInTheCheckout(unittest.TestCase):
+    def test_a_local_action_outside_the_checkout_is_refused_and_not_read(self):
+        root = pathlib.Path(tempfile.mkdtemp())
+        repo = root / "repo"
+        (repo / ".github/workflows").mkdir(parents=True)
+        outside = root / "outside"
+        outside.mkdir()
+        (outside / "action.yml").write_text("runs:\n  using: composite\n  steps: [\n")  # not YAML
+        wf = _workflow(
+            "on: workflow_dispatch\npermissions:\n  contents: read\njobs:\n  a:\n    runs-on: ubuntu-22.04\n"
+            "    steps:\n      - uses: ./../outside\n"
+        )
+        problems = gate.policy_problems("wf.yml", wf, repo)
+        self.assertTrue(any("outside the checkout" in p for p in problems), problems)
+
+
+class LegacyEncryptedPrivateKey(unittest.TestCase):
+    def test_proc_type_pem_key_is_found(self):
+        pem = (
+            "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,"
+            + "0F" * 16
+            + "\n\n"
+            + "Qk" * 40
+            + "\n-----END RSA PRIVATE KEY-----\n"
+        )
+        findings = []
+        gate._scan_bytes(pem.encode(), "keys/id_rsa", [], [], findings)
+        self.assertEqual([f.rule for f in findings], ["private-key"])
