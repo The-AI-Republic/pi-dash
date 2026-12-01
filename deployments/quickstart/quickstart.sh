@@ -307,7 +307,8 @@ write_env_file() {
           WEB_URL|CORS_ALLOWED_ORIGINS)
             [ "${line#*=}" = "http://localhost:$STORED_HTTP_PORT" ] && line="$key=http://localhost:$HTTP_PORT" ;;
         esac
-        [ "$line" != "$key" ] && seen="$seen$key "
+        # Only real KEY=VALUE lines count; a comment naming a key does not.
+        [[ "$line" != "$key" && "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && seen="$seen$key "
         printf '%s\n' "$line"
       done < "$ENV_FILE"
     else

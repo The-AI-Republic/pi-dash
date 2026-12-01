@@ -259,6 +259,19 @@ class QuickstartTest(unittest.TestCase):
         self.assertEqual(env["CERT_EMAIL"], "ops@example.com")
         self.assertEqual({k: env[k] for k in SECRET_KEYS}, {k: first[k] for k in SECRET_KEYS})
 
+    def test_commented_out_key_is_written_again(self):
+        # A comment that mentions a key (here a disabled SECRET_KEY line) must
+        # not stop the real key from being written on the next run.
+        self.assertEqual(self.run_qs().returncode, 0)
+        text = re.sub(r"(?m)^SECRET_KEY=", "# old SECRET_KEY=", self.env_file().read_text())
+        text = re.sub(r"(?m)^APP_DOMAIN=", "# was APP_DOMAIN=", text)
+        self.env_file().write_text(text)
+        r = self.run_qs()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        env = read_env(self.env_file())
+        self.assertRegex(env.get("SECRET_KEY", ""), r"^[0-9a-f]{64}$")
+        self.assertEqual(env.get("APP_DOMAIN"), "localhost")
+
     def test_port_change_keeps_custom_urls_and_moves_default_ones(self):
         self.assertEqual(self.run_qs().returncode, 0)
         text = re.sub(r"(?m)^CORS_ALLOWED_ORIGINS=.*$",
