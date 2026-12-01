@@ -44,6 +44,9 @@ struct Inner {
     /// runner is reserved): they keep their sequence but are skipped.
     unready: std::collections::HashSet<Uuid>,
     revision: u64,
+    /// Set once by graceful shutdown: no entry is admitted afterwards, so a
+    /// run the shutdown drain left `waiting` stays waiting for the next start.
+    frozen: bool,
     blocked_reason: Option<String>,
     #[allow(dead_code)]
     lock: Option<std::fs::File>,
@@ -77,6 +80,7 @@ impl Coordinator {
             active: HashMap::new(),
             unready: Default::default(),
             revision: 0,
+            frozen: false,
             blocked_reason: None,
             lock: Some(lock_file),
         };
@@ -315,6 +319,14 @@ impl Coordinator {
         }
     }
 
+    /// Freeze admission for graceful shutdown. Waiting entries keep their
+    /// `waiting` phase; admitted ones are unaffected.
+    pub fn freeze_admission(&self) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.frozen = true;
+        }
+    }
+
     pub fn admit(&self, run_id: Uuid) -> Result<bool, String> {
         Ok(self.try_admit_fifo(run_id))
     }
@@ -327,7 +339,7 @@ impl Coordinator {
             Ok(g) => g,
             Err(_) => return false,
         };
-        if (inner.active.len() as u16) >= inner.limit {
+        if inner.frozen || (inner.active.len() as u16) >= inner.limit {
             return false;
         }
         // Strict FIFO among ready entries: only the oldest one may claim a

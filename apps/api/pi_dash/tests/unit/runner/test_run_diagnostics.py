@@ -192,3 +192,96 @@ def test_enrich_agent_authentication_error_adds_actionable_cloud_log_message():
     assert diagnostic["source"] == "agent"
     assert diagnostic["source_label"] == "Claude Code"
     assert diagnostic["summary"] == "401 authentication_failed"
+
+
+# -- PDASHOSS01-435: provider-quota context ---------------------------------
+
+_QUOTA = "agent_error.provider_quota_limit"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("Claude AI usage limit reached|1764543600", "2025-11-30T23:00:00+00:00"),
+        ('{"error":{"type":"usage_limit_reached","resets_at":1764543600}}', "2025-11-30T23:00:00+00:00"),
+        ('{"error":{"code":"quota exceeded","resets_at":"2026-12-01T00:00:00Z"}}', "2026-12-01T00:00:00Z"),
+        ("You've hit your usage limit. Try again at Dec 1st, 2026 3:05 PM. Upgrade.", "Dec 1st, 2026 3:05 PM"),
+        ("You've hit your usage limit. Try again in 4 days 2 hours.", "in 4 days 2 hours"),
+        ("5-hour limit reached ∙ resets 3pm (America/Los_Angeles)", "3pm (America/Los_Angeles)"),
+        ("Your credit balance is too low", None),
+    ],
+)
+def test_extract_quota_reset_time(raw, expected):
+    from pi_dash.runner.diagnostics import extract_quota_reset
+
+    assert extract_quota_reset(raw) == expected
+
+
+def test_quota_diagnostic_on_unenriched_error_extracts_message_and_reset():
+    detail = "Error trace:\n  stderr: noise\n  You've hit your usage limit. Try again at 3:05 PM."
+
+    diagnostic = classify_run_error(detail, failure_reason=_QUOTA)
+
+    assert diagnostic["quota"] == {
+        "provider": None,
+        "runner_name": None,
+        "resets_at": "3:05 PM",
+        "provider_message": "You've hit your usage limit. Try again at 3:05 PM.",
+    }
+    assert diagnostic["action"] == (
+        "The provider account is out of quota or credits (resets 3:05 PM). Add credits or raise the limit, then re-run."
+    )
+
+
+def test_quota_diagnostic_without_any_context_keeps_the_generic_action():
+    diagnostic = classify_run_error("boom", failure_reason=_QUOTA)
+
+    assert diagnostic["quota"] == {"provider": None, "runner_name": None, "resets_at": None, "provider_message": None}
+    assert diagnostic["action"] == (
+        "The provider account is out of quota or credits. Add credits or raise the limit, then re-run."
+    )
+
+
+def test_non_quota_diagnostic_has_no_quota_key():
+    diagnostic = classify_run_error("boom", failure_reason="agent_error.provider_server_error")
+
+    assert "quota" not in diagnostic
+
+
+def test_enrich_quota_error_names_provider_runner_and_reset():
+    runner = SimpleNamespace(name="mini-codex-01", host_label="", capabilities=["agent:codex"], dev_machine=None)
+    raw = "You've hit your usage limit. Try again at 3:05 PM."
+
+    enriched = enrich_run_error(raw, runner=runner, failure_reason=_QUOTA)
+
+    assert enriched == (
+        'Provider quota limit: Codex on runner "mini-codex-01"; resets at 3:05 PM.\n'
+        "Provider: Codex\n"
+        "Runner: mini-codex-01\n"
+        "Resets at: 3:05 PM\n"
+        "Provider message: You've hit your usage limit. Try again at 3:05 PM.\n\n"
+        "Raw agent error:\n"
+        f"{raw}"
+    )
+    # Idempotent.
+    assert enrich_run_error(enriched, runner=runner, failure_reason=_QUOTA) == enriched
+
+
+def test_enrich_quota_error_without_runner_or_reset():
+    raw = "insufficient_quota"
+
+    enriched = enrich_run_error(raw, failure_reason=_QUOTA)
+
+    assert enriched.splitlines()[:5] == [
+        "Provider quota limit: the AI agent; reset time not reported.",
+        "Provider: unknown",
+        "Runner: unknown",
+        "Resets at: not reported",
+        "Provider message: insufficient_quota",
+    ]
+    assert classify_run_error(enriched, failure_reason=_QUOTA)["quota"] == {
+        "provider": None,
+        "runner_name": None,
+        "resets_at": None,
+        "provider_message": "insufficient_quota",
+    }

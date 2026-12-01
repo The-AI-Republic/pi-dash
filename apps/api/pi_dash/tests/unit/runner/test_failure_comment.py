@@ -792,3 +792,102 @@ def test_metrics_reports_failed_runs_by_reason(db, create_user, workspace, pod, 
     body = response.content.decode()
     assert 'pi_dash_runs_failed_by_reason{reason="agent_error.provider_auth_or_access"} 2' in body
     assert 'pi_dash_runs_failed_by_reason{reason="timeout"} 1' in body
+
+
+# ---------------------------------------------------------------------------
+# PDASHOSS01-435: a provider-quota failure names provider, runner, reset time
+# ---------------------------------------------------------------------------
+
+_CODEX_QUOTA_DETAIL = (
+    "Core error: You've hit your usage limit. Upgrade to Pro "
+    "(https://openai.com/chatgpt/pricing) or try again at 3:05 PM.\n\n"
+    "Error trace:\n- watchdog: agent reported failure"
+)
+
+
+@pytest.mark.unit
+def test_quota_failure_comment_and_run_record_carry_provider_runner_and_reset(
+    db, create_user, workspace, project, pod, issue
+):
+    from pi_dash.runner.diagnostics import classify_run_error
+
+    _arm_clock(issue, project)
+    runner = _make_runner(create_user, workspace, pod, name="mini-codex-01")
+    runner.capabilities = ["agent:codex"]
+    runner.save(update_fields=["capabilities"])
+    run = _make_run(create_user, workspace, pod, runner, issue)
+
+    finalize_run_terminal(
+        runner,
+        run.id,
+        AgentRunStatus.FAILED,
+        error_detail=_CODEX_QUOTA_DETAIL,
+        runner_failure_reason="agent_crash",
+    )
+
+    run.refresh_from_db()
+    assert run.failure_reason == "agent_error.provider_quota_limit"
+    # The run record (``error`` + ``error_diagnostic``) carries the context.
+    assert "Provider: Codex\n" in run.error
+    assert "Runner: mini-codex-01\n" in run.error
+    assert "Resets at: 3:05 PM\n" in run.error
+    assert "Provider message: You've hit your usage limit." in run.error
+    assert f"Raw agent error:\n{_CODEX_QUOTA_DETAIL}" in run.error
+    diagnostic = classify_run_error(run.error, failure_reason=run.failure_reason)
+    assert diagnostic["quota"] == {
+        "provider": "Codex",
+        "runner_name": "mini-codex-01",
+        "resets_at": "3:05 PM",
+        "provider_message": (
+            "You've hit your usage limit. Upgrade to Pro (https://openai.com/chatgpt/pricing) or try again at 3:05 PM."
+        ),
+    }
+    assert diagnostic["source_label"] == "Codex"
+
+    comments = list(IssueComment.objects.filter(issue=issue))
+    assert len(comments) == 1
+    body = comments[0].comment_html
+    assert "Provider quota or credit limit" in body
+    assert "The Codex account on runner &quot;mini-codex-01&quot; is out of quota or credits (resets 3:05 PM)" in body
+    assert "Provider: Codex" in body
+    assert "Runner: mini-codex-01" in body
+    assert "Resets at: 3:05 PM" in body
+
+
+@pytest.mark.unit
+def test_quota_failure_without_reset_time_still_names_provider_and_runner(
+    db, create_user, workspace, project, pod, issue
+):
+    from pi_dash.runner.diagnostics import classify_run_error
+
+    _arm_clock(issue, project)
+    runner = _make_runner(create_user, workspace, pod, name="mini-claude-02")
+    runner.capabilities = ["agent:claude_code"]
+    runner.save(update_fields=["capabilities"])
+    run = _make_run(create_user, workspace, pod, runner, issue)
+    raw = "API Error: 402 Your credit balance is too low to access the Anthropic API."
+
+    finalize_run_terminal(
+        runner,
+        run.id,
+        AgentRunStatus.FAILED,
+        error_detail=raw,
+        runner_failure_reason="agent_crash",
+    )
+
+    run.refresh_from_db()
+    assert run.failure_reason == "agent_error.provider_quota_limit"
+    assert "Provider: Claude Code\n" in run.error
+    assert "Runner: mini-claude-02\n" in run.error
+    assert "Resets at: not reported\n" in run.error
+    diagnostic = classify_run_error(run.error, failure_reason=run.failure_reason)
+    assert diagnostic["quota"] == {
+        "provider": "Claude Code",
+        "runner_name": "mini-claude-02",
+        "resets_at": None,
+        "provider_message": raw,
+    }
+
+    body = IssueComment.objects.get(issue=issue).comment_html
+    assert "The Claude Code account on runner &quot;mini-claude-02&quot; is out of quota or credits." in body
+    assert "Resets at: not reported" in body

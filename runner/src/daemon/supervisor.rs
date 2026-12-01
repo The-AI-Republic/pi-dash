@@ -1889,6 +1889,12 @@ async fn drain_in_flight_runs(
     // A managed run's report is persisted to the SQLite terminal outbox in
     // the same step that takes it (`take_drain_report`), so a worker that
     // finishes cleanup meanwhile cannot free the run's queue row first.
+    // Freeze queue admission first: a run the drain leaves `waiting` must
+    // not be admitted by a slot freed later in shutdown, after its terminal
+    // hold is already marked drained.
+    if let Some(c) = coord.as_deref() {
+        c.freeze_admission();
+    }
     let snapshot: Vec<(uuid::Uuid, uuid::Uuid, ClientMsg, RunnerOut, bool)> = {
         let guard = runners.read().await;
         guard
@@ -5340,15 +5346,23 @@ fn json_error_message(value: &serde_json::Value) -> Option<String> {
     None
 }
 
+/// Placeholder for a failure whose agent reported no text at all, so the
+/// `Core error:` line is never blank (PDASHOSS01-435).
+const EMPTY_CORE_ERROR: &str = "(the agent reported no error message)";
+
 fn core_error_summary(base: &str, diagnostic_signal: Option<&str>) -> String {
-    let Some(signal) = diagnostic_signal else {
-        return base.to_string();
+    let core = match diagnostic_signal {
+        Some(signal) => signal
+            .strip_prefix("stderr JSON error: ")
+            .or_else(|| signal.strip_prefix("stderr: "))
+            .unwrap_or(signal),
+        None => base,
     };
-    signal
-        .strip_prefix("stderr JSON error: ")
-        .or_else(|| signal.strip_prefix("stderr: "))
-        .unwrap_or(signal)
-        .to_string()
+    if core.trim().is_empty() {
+        EMPTY_CORE_ERROR.to_string()
+    } else {
+        core.to_string()
+    }
 }
 
 fn assemble_failure_detail(
@@ -6821,6 +6835,7 @@ impl AssignWorker {
                 // the bridge's classifier text.
                 let raw_base = detail
                     .clone()
+                    .filter(|d| !d.trim().is_empty())
                     .unwrap_or_else(|| "agent reported failure".to_string());
                 // OpenHub free-quota codes in the terminal detail get the
                 // same treatment as on the willRetry notices: clear stop
@@ -9033,6 +9048,19 @@ mod tests {
     }
 
     #[test]
+    fn failure_detail_never_has_a_blank_core_error() {
+        let stderr = crate::agent::StderrSnapshot {
+            lines: Vec::new(),
+            dropped: 0,
+        };
+        let detail = assemble_failure_detail("  ", None, &stderr, Utc::now());
+        assert!(
+            detail.starts_with("Core error: (the agent reported no error message)\n"),
+            "got: {detail}"
+        );
+    }
+
+    #[test]
     fn assemble_failure_detail_uses_watchdog_when_no_better_signal_exists() {
         let stderr = crate::agent::StderrSnapshot::default();
         let detail = assemble_failure_detail("agent stdout closed", None, &stderr, Utc::now());
@@ -9829,6 +9857,48 @@ mod tests {
         });
         assert!(taken.is_none(), "the drain reported a never-started run");
         assert!(coord.terminal_pending().is_empty());
+        assert_eq!(coord.held_phase(run_id), Some("waiting"));
+    }
+
+    /// The drain leaves a waiting run queued, so admission must be frozen
+    /// before it takes its snapshot: otherwise a slot freed during shutdown
+    /// admits the skipped run, which moves to `starting` with its result
+    /// already suppressed, and the next start only restores `waiting` rows.
+    #[tokio::test]
+    async fn the_drain_freezes_admission_so_a_skipped_run_stays_waiting() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir, 1).unwrap());
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: uuid::Uuid::new_v4(),
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        let runners: Arc<RwLock<HelloRunnerMap>> = Arc::new(RwLock::new(HelloRunnerMap::new()));
+        drain_in_flight_runs(
+            runners,
+            &paths,
+            Some(coord.clone()),
+            DaemonShutdownTrigger::Unknown,
+            None,
+        )
+        .await;
+        // A slot is free, but shutdown has frozen admission.
+        assert_eq!(coord.admit(run_id), Ok(false));
         assert_eq!(coord.held_phase(run_id), Some("waiting"));
     }
 
