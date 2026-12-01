@@ -47,6 +47,13 @@ jobs:
       tag: ${{ steps.check.outputs.tag }}
       sha: ${{ steps.check.outputs.sha }}
     steps:
+      # workflow_dispatch runs this file from the ref it was started on, so
+      # a run from any other ref would use that ref's copy of these checks.
+      - name: Refuse a ref other than main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::start this workflow from main (got '$GITHUB_REF'); pick the commit to release with the sha input"; exit 1
+          fi
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

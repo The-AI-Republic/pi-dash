@@ -10,6 +10,9 @@ installers, the self-host assets and the Docker images.
    (runner) or `Branch Build CE` (platform), with the full SHA of a commit
    that is already on `main`. Code reaches `main` only through reviewed pull
    requests, so the candidate is always built from a gated ref. The run
+   must itself be started from `main` (`refs/heads/main`): its first step
+   refuses any other ref, because `workflow_dispatch` runs the workflow file
+   from the chosen ref and a branch's copy could drop these checks. It also
    refuses a SHA that is not on `main` and a tag that already exists.
 2. **Build.** Every artifact is built from that SHA. Docker images are built
    into OCI archives; nothing is pushed.
@@ -75,11 +78,14 @@ credentials and the live ruleset check fails.
    its App ID.
 2. **Environments.**
    - `release-publisher`: required reviewers (the release owners), *Prevent
-     self-review* on, deployment branches limited to `main`. Variable
+     self-review* on, deployment branches limited to `main` (*Selected
+     branches and tags*, one rule for the branch `main`, so only runs whose
+     ref is `refs/heads/main` can deploy). Variable
      `PUBLISHER_APP_ID`; secrets `PUBLISHER_APP_PRIVATE_KEY`,
      `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `AWS_ACCESS_KEY_ID`,
      `AWS_SECRET_ACCESS_KEY`.
-   - `publication-scan`: deployment branches limited to `main`. Secret
+   - `publication-scan`: deployment branches limited to `main`, the same
+     way. Secret
      `PUBLICATION_DENYLIST`: base64 of a text file with one literal marker per
      line (names and strings that must never appear in public output). The
      list stays out of this repository so the markers stay private. The scan
@@ -108,16 +114,25 @@ credentials and the live ruleset check fails.
 
 ## Scanner allowlist
 
-`allowlist.txt` lists `<rule> <path-glob>` pairs the generic credential rules
-skip, each with a reason. It never applies to the denylist. Installed
-package trees (`node_modules`, `site-packages`, `dist-packages`) are skipped
-by the generic rules for the same reason, but only inside the image archives
-the scan names with `--image-archives` (the platform workflow names
-`candidate/images`), and they are still checked against the denylist. A
-plain file, or a member of any other archive (a zip or tarball committed to
-the source tree, a runner release asset), gets every rule whatever its path.
-Nothing else is skipped: `.cargo`, web bundles under `usr/share/nginx/html`
-and application code under `lib/` get every rule.
+No path is skipped. Every file, archive member and image layer gets every
+generic credential rule and the denylist, whatever its path: installed
+package trees (`node_modules`, `site-packages`, `dist-packages`), `.cargo`,
+web bundles under `usr/share/nginx/html` and application code alike.
+
+When a known, harmless match (a package's test fixture, say) blocks a
+release, `allowlist.txt` can let that one file through. Each line names one
+generic rule and either the SHA-256 of the exact content that matched or the
+exact scanned path, with a reason in a comment above it:
+
+```text
+# pkg 1.2.3 ships a throwaway test key in its fixtures
+private-key sha256:<64 hex digits of the file's content>
+```
+
+Path patterns, a `*` rule and denylist entries are refused. A digest entry
+is the one to use for image layers, whose paths include the layer digest;
+it stops matching as soon as the file changes. Prefer fixing the file;
+never allowlist a real credential.
 
 A finding names the rule, the path and the line. A denylist finding gives
 only the marker's position in the private list (`marker #3`), never a hash
@@ -156,5 +171,5 @@ from the publisher's credentials.
 python3 -m pip install pyyaml
 python3 -m unittest discover -s .github/publication-gate/tests
 python3 .github/publication-gate/gate.py check-policy
-python3 .github/publication-gate/gate.py scan [--image-archives <dir>] <dir-or-file>...
+python3 .github/publication-gate/gate.py scan <dir-or-file>...
 ```

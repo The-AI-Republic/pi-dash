@@ -76,6 +76,13 @@ jobs:
       image_version: ${{ steps.set_env_variables.outputs.IMAGE_VERSION }}
 
     steps:
+      # workflow_dispatch runs this file from the ref it was started on, so
+      # a run from any other ref would use that ref's copy of these checks.
+      - name: Refuse a ref other than main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::start this workflow from main (got '$GITHUB_REF'); pick the commit to build with the sha input"; exit 1
+          fi
       - name: Checkout Files
         uses: actions/checkout@v6
         with:
@@ -104,14 +111,16 @@ jobs:
         run: |
           set -euo pipefail
           # A platform release must carry the version RELEASING.md bumps in
-          # the root package.json of the staged commit (not of the ref the
-          # run was started from). Plain builds are not releases; skip them.
+          # the root package.json of the staged commit. The check script also
+          # comes from the staged commit, not from the ref the run was
+          # started from. Plain builds are not releases; skip them.
           if [ "${BUILD_TYPE}" != "Release" ]; then
             echo "Not a release build; skipping the version check."
             exit 0
           fi
           git show "$SHA:package.json" > "$RUNNER_TEMP/staged-package.json"
-          node .github/scripts/check-release-version.mjs "${RELEASE_VERSION}" "$RUNNER_TEMP/staged-package.json"
+          git show "$SHA:.github/scripts/check-release-version.mjs" > "$RUNNER_TEMP/check-release-version.mjs"
+          node "$RUNNER_TEMP/check-release-version.mjs" "${RELEASE_VERSION}" "$RUNNER_TEMP/staged-package.json"
 
       - id: set_env_variables
         name: Set Environment Variables
@@ -417,10 +426,10 @@ jobs:
           mkdir tree
           git -C source archive "$SHA" | tar -x -C tree
           cd source
-          # Only the exported image archives may skip installed package
-          # trees; the source tree and every other file get every rule.
+          # Every file gets every rule: the image archives, the rest of the
+          # candidate and the source tree.
           python3 .github/publication-gate/gate.py scan --denylist-env PUBLICATION_DENYLIST --require-denylist \
-            --image-archives ../candidate/images ../candidate ../tree
+            ../candidate ../tree
       - id: approve
         name: Approve this exact candidate
         run: |

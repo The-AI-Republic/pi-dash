@@ -30,7 +30,6 @@ import argparse
 import base64
 import bz2
 import dataclasses
-import fnmatch
 import gzip
 import hashlib
 import io
@@ -99,6 +98,10 @@ PUBLISHING_COMMANDS = [
 ]
 PUBLISHING_ACTIONS = ("softprops/action-gh-release", "docker/login-action", "aws-actions/configure-aws-credentials")
 # The only actions the publisher may run before it has verified the candidate.
+# workflow_dispatch runs the workflow file from the ref it was started on, so
+# a run from a feature branch would use that branch's copy of the gate. The
+# publisher must wait for a job whose first step refuses any other ref.
+MAIN_REF_GUARD = re.compile(r'"\$GITHUB_REF"\s*!=\s*"refs/heads/main"')
 PRE_VERIFY_ACTIONS = ("actions/checkout@", "actions/download-artifact@")
 # Expression contexts an outside party can influence. In a publishing
 # workflow they reach a script through env, never pasted into `run`.
@@ -246,8 +249,40 @@ def _step_publishes(where, step, after=""):
     return problems
 
 
-def _publisher_problems(where, job, steps, scanners):
+def _needs(job):
+    needs = job.get("needs") or []
+    return [needs] if isinstance(needs, str) else list(needs)
+
+
+def _guards_main(job):
+    steps = job.get("steps") or []
+    first = steps[0] if steps and isinstance(steps[0], dict) else {}
+    run = first.get("run", "") or ""
+    return (
+        bool(MAIN_REF_GUARD.search(run))
+        and "exit 1" in run
+        and "if" not in first
+        and first.get("continue-on-error") in (None, False)
+        and job.get("continue-on-error") in (None, False)
+    )
+
+
+def _upstream(jobs, name, seen=None):
+    seen = set() if seen is None else seen
+    for dep in _needs(jobs.get(name) or {}):
+        if dep not in seen:
+            seen.add(dep)
+            _upstream(jobs, dep, seen)
+    return seen
+
+
+def _publisher_problems(where, job, steps, scanners, jobs=None, name=None):
     problems = []
+    jobs = jobs or {}
+    if not any(_guards_main(jobs.get(dep) or {}) for dep in _upstream(jobs, name)):
+        problems.append(
+            f"{where}: the publisher does not wait for a job whose first, unconditional step refuses any ref but refs/heads/main"
+        )
     needs = job.get("needs") or []
     needs = [needs] if isinstance(needs, str) else needs
     needed_scans = set(needs) & set(scanners)
@@ -337,7 +372,7 @@ def policy_problems(name, doc, repo_root=REPO_ROOT, publishing=True):
             if publishing and any(UNTRUSTED_IN_RUN.search(e) for e in _EXPRESSION.findall(step.get("run", "") or "")):
                 problems.append(f"{where}: puts an inputs/env/event expression straight into a run script; pass it through env")
         if is_publisher:
-            problems += _publisher_problems(where, job, steps, scanners)
+            problems += _publisher_problems(where, job, steps, scanners, jobs, job_name)
             continue
         writes = (_writes if publishing else _publish_writes)(job.get("permissions"))
         if writes:
@@ -456,15 +491,10 @@ SECRET_RULES = [
 ]
 # Well-known placeholder values from public documentation.
 PUBLIC_EXAMPLES = {b"AKIAIOSFODNN7EXAMPLE"}
-# Installed package trees inside an image layer carry their own test keys.
-# Generic secret rules skip them there, and only there: inside an archive
-# the caller names as an image archive (`scan --image-archives DIR`). A plain
-# file, or a member of any other archive (one committed to the source tree
-# the tag exposes, or a candidate file), gets every rule whatever its path,
-# and the denylist applies everywhere. Everything else in an image (web
-# bundles under usr/share/nginx/html, app code under lib/ or usr/local/lib/)
-# is first-party output and gets every rule too.
-THIRD_PARTY_PARTS = ("node_modules", "site-packages", "dist-packages")
+# No path is skipped by the generic rules: a credential baked into an image
+# ships whether it sits in an installed package tree (node_modules,
+# site-packages), a web bundle or app code. Known noise goes in the
+# allowlist as an exact content digest or an exact path, one entry at a time.
 # Compressed or archive formats the scanner cannot open. A blob in one of
 # them is reported as unreadable, never passed as clean.
 UNREADABLE_MAGIC = {
@@ -509,14 +539,30 @@ def _withhold_marked_locations(findings, denylist):
     return findings
 
 
+_DIGEST_ENTRY = re.compile(r"sha256:[0-9a-f]{64}")
+
+
 def parse_allowlist(text):
-    """Lines of `<rule> <path-glob>`; '#' starts a comment."""
+    """Lines of `<rule> sha256:<hex>` or `<rule> <exact path>`; '#' starts a comment.
+
+    An entry names one generic rule and either the sha256 of the exact
+    content that matched or the exact scanned path. Path patterns, wildcard
+    rules and the denylist are refused: noise is allowed one known file at a
+    time, never by a blanket skip.
+    """
     entries = []
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines(), 1):
         line = line.split("#", 1)[0].strip()
-        if line:
-            rule, _, glob = line.partition(" ")
-            entries.append((rule.strip(), glob.strip()))
+        if not line:
+            continue
+        rule, _, target = (part.strip() for part in line.partition(" "))
+        if rule not in {r for r, _ in SECRET_RULES}:
+            raise ValueError(f"allowlist line {number}: '{rule}' is not a generic credential rule")
+        if not target or any(c in target for c in "*?[]") or (
+            target.startswith("sha256:") and not _DIGEST_ENTRY.fullmatch(target)
+        ):
+            raise ValueError(f"allowlist line {number}: give a sha256:<64 hex> digest or an exact path")
+        entries.append((rule, target))
     return entries
 
 
@@ -537,25 +583,8 @@ def denylist_from_env(var):
     return [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
 
 
-def _is_third_party(members, ctx):
-    """True only for a member of a named image archive inside a package tree.
-
-    `members` holds the member names leading to this content, outermost
-    first, and is empty for a plain file. It comes from the archive readers,
-    never from parsing a location string, so a `!` in a directory name means
-    nothing here.
-    """
-    if not ctx.get("image") or not members:
-        return False
-    return any(p in THIRD_PARTY_PARTS for name in members for p in name.replace("\\", "/").split("/"))
-
-
-def _allowed(rule, location, allowlist):
-    inner = location.replace("\\", "/")
-    for a_rule, glob in allowlist:
-        if a_rule in (rule, "*") and (fnmatch.fnmatch(inner, glob) or fnmatch.fnmatch(inner, f"*/{glob}")):
-            return True
-    return False
+def _allowed(rule, location, digest, allowlist):
+    return (rule, f"sha256:{digest}") in allowlist or (rule, location.replace("\\", "/")) in allowlist
 
 
 def _fingerprint(rule, value):
@@ -605,7 +634,7 @@ def _scan_name(name, location, ctx):
             ctx["findings"].append(Finding("denylist", location, f"marker #{i + 1} in a path"))
 
 
-def _scan_stream(fh, location, ctx, depth=0, members=()):
+def _scan_stream(fh, location, ctx, depth=0):
     """Scan a stream, recursing into compressed data and archives.
 
     Archives are read member by member, so multi-gigabyte image archives and
@@ -625,7 +654,7 @@ def _scan_stream(fh, location, ctx, depth=0, members=()):
         else:
             inner = lzma.LZMAFile(stream)
         try:
-            _scan_stream(inner, location, ctx, depth + 1, members)
+            _scan_stream(inner, location, ctx, depth + 1)
             return
         except (OSError, EOFError, lzma.LZMAError, ValueError, zlib.error):
             # Truncated or corrupt: what it holds is unknown, so not clean.
@@ -648,7 +677,7 @@ def _scan_stream(fh, location, ctx, depth=0, members=()):
                     _scan_name(info.filename, f"{location}!/{info.filename}", ctx)
                     if not info.is_dir():
                         with zf.open(info) as member:
-                            _scan_stream(member, f"{location}!/{info.filename}", ctx, depth + 1, (*members, info.filename))
+                            _scan_stream(member, f"{location}!/{info.filename}", ctx, depth + 1)
             return
         except zipfile.BadZipFile:
             stream = io.BufferedReader(_Chain(data, io.BytesIO(b"")))
@@ -659,20 +688,21 @@ def _scan_stream(fh, location, ctx, depth=0, members=()):
                 for member in tar:
                     _scan_name(member.name, f"{location}!/{member.name}", ctx)
                     if member.isfile():
-                        _scan_stream(
-                            tar.extractfile(member), f"{location}!/{member.name}", ctx, depth + 1, (*members, member.name)
-                        )
+                        _scan_stream(tar.extractfile(member), f"{location}!/{member.name}", ctx, depth + 1)
             return
         except tarfile.TarError:
             ctx["findings"].append(Finding("unreadable", location, "corrupt tar"))
             return
 
-    _scan_content(stream, location, ctx, members)
+    _scan_content(stream, location, ctx)
 
 
-def _scan_content(stream, location, ctx, members=()):
+def _scan_content(stream, location, ctx):
     allowlist, findings = ctx["allowlist"], ctx["findings"]
-    third_party = _is_third_party(members, ctx)
+    # Generic findings wait for the whole content's digest, which an
+    # allowlist entry may name.
+    generic = []
+    digest = hashlib.sha256()
     hit = set()
     needles = _needles(ctx)
     tail = b""
@@ -681,23 +711,23 @@ def _scan_content(stream, location, ctx, members=()):
         chunk = stream.read(CHUNK)
         if not chunk:
             break
+        digest.update(chunk)
         window = tail + chunk
 
         def line(pos):
             return lines_before + window.count(b"\n", 0, pos) + 1
 
-        if not third_party:
-            for rule, pattern in SECRET_RULES:
-                if rule in hit:
+        for rule, pattern in SECRET_RULES:
+            if rule in hit:
+                continue
+            for match in pattern.finditer(window):
+                value = match.group(0)
+                if value in PUBLIC_EXAMPLES:
                     continue
-                for match in pattern.finditer(window):
-                    value = match.group(0)
-                    if value in PUBLIC_EXAMPLES or _allowed(rule, location, allowlist):
-                        continue
-                    detail = f"fingerprint {_fingerprint(rule, value)}, line {line(match.start())}"
-                    findings.append(Finding(rule, location, detail))
-                    hit.add(rule)
-                    break
+                detail = f"fingerprint {_fingerprint(rule, value)}, line {line(match.start())}"
+                generic.append(Finding(rule, location, detail))
+                hit.add(rule)
+                break
         if needles:
             lowered = window.lower()
             for i, needle in enumerate(needles):
@@ -710,10 +740,12 @@ def _scan_content(stream, location, ctx, members=()):
                     hit.add(key)
         tail = window[-OVERLAP:]
         lines_before += window.count(b"\n", 0, len(window) - len(tail))
+    sha = digest.hexdigest()
+    findings.extend(f for f in generic if not _allowed(f.rule, location, sha, allowlist))
 
 
-def _scan_bytes(data, location, denylist, allowlist, findings, depth=0, image=False):
-    ctx = {"denylist": denylist, "allowlist": allowlist, "findings": findings, "image": image}
+def _scan_bytes(data, location, denylist, allowlist, findings, depth=0):
+    ctx = {"denylist": denylist, "allowlist": allowlist, "findings": findings}
     _scan_stream(io.BytesIO(data), location, ctx, depth)
     _withhold_marked_locations(findings, denylist)
 
@@ -751,21 +783,10 @@ def _kind(path):
     return "unreadable-directory" if path.is_dir() else "special-file"
 
 
-def _within(path, roots):
-    path = os.path.abspath(path)
-    return any(path == r or path.startswith(r.rstrip(os.sep) + os.sep) for r in roots)
-
-
-def scan_paths(paths, denylist, allowlist, image_paths=()):
-    """Scan files and directories, opening archives and compressed blobs.
-
-    `image_paths` names the image archives (files, or directories holding
-    them). Only inside those do installed package trees skip the generic
-    secret rules.
-    """
+def scan_paths(paths, denylist, allowlist):
+    """Scan files and directories, opening archives and compressed blobs."""
     findings = []
     ctx = {"denylist": denylist, "allowlist": allowlist, "findings": findings}
-    image_roots = [os.path.abspath(p) for p in image_paths]
     for root in paths:
         root = pathlib.Path(root)
         if root.is_symlink() or not (root.is_file() or root.is_dir()):
@@ -780,7 +801,6 @@ def scan_paths(paths, denylist, allowlist, image_paths=()):
         for rel in others:
             findings.append(Finding(_kind(base / rel), rel, "not a regular file, or not readable; not followed"))
         for rel in files:
-            ctx["image"] = _within(base / rel, image_roots)
             _scan_name(rel, rel, ctx)
             fd = os.open(base / rel, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
             with os.fdopen(fd, "rb") as fh:
@@ -897,12 +917,6 @@ def main(argv=None):
     p_scan = sub.add_parser("scan")
     p_scan.add_argument("--denylist-env")
     p_scan.add_argument("--require-denylist", action="store_true")
-    p_scan.add_argument(
-        "--image-archives",
-        action="append",
-        default=[],
-        help="image archive, or directory of them, whose installed package trees skip the generic rules",
-    )
     p_scan.add_argument("paths", nargs="+")
     p_self = sub.add_parser("self-test")
     p_self.add_argument("--denylist-env")
@@ -936,7 +950,7 @@ def main(argv=None):
             ok = self_test(denylist)
             print("scanner self-test passed" if ok else "::error::scanner self-test failed: a planted leak was not rejected")
             return 0 if ok else 1
-        findings = scan_paths(args.paths, denylist=denylist, allowlist=load_allowlist(), image_paths=args.image_archives)
+        findings = scan_paths(args.paths, denylist=denylist, allowlist=load_allowlist())
         for f in findings:
             print(f"::error::{f}")
         print("scan clean" if not findings else f"{len(findings)} finding(s); nothing may be published")

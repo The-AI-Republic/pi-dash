@@ -973,7 +973,10 @@ class NarrowAllowlist(unittest.TestCase):
 
         data = (SYNTHETIC_MARKER + "\n").encode()
         (self.tmp / "a.txt").write_bytes(data)
-        allow = gate.parse_allowlist(f"denylist sha256:{hashlib.sha256(data).hexdigest()}\n")
+        entry = f"denylist sha256:{hashlib.sha256(data).hexdigest()}"
+        with self.assertRaises(ValueError):
+            gate.parse_allowlist(entry + "\n")
+        allow = [tuple(entry.split(" "))]
         self.assertEqual([f.rule for f in gate.scan_paths([self.tmp], denylist=[SYNTHETIC_MARKER], allowlist=allow)], ["denylist"])
 
     def test_exact_path_entry_matches_only_that_path(self):
