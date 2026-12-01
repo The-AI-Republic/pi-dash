@@ -4690,6 +4690,21 @@ impl AssignWorker {
         }
     }
 
+    /// Pick the `FailureReason` for a failed engine startup, before any
+    /// cursor exists. A missing sign-in stays `agent_auth_missing`; a
+    /// startup-deadline expiry — the engine never came up, so the run
+    /// produced nothing — reports `agent_start_timeout` (a free retry on
+    /// the cloud side) instead of spending a tick as a crash.
+    fn startup_failure_reason(&self, err: &anyhow::Error) -> FailureReason {
+        if crate::acp::bridge::HandshakeAuthError::find(err).is_some() {
+            FailureReason::AgentAuthMissing
+        } else if crate::agent::is_engine_start_timeout(err) {
+            FailureReason::AgentStartTimeout
+        } else {
+            self.crash_reason()
+        }
+    }
+
     async fn run(
         &mut self,
         run_id: uuid::Uuid,
@@ -5021,16 +5036,12 @@ impl AssignWorker {
                     // expired or was revoked) is a missing sign-in, not a
                     // crash: report `agent_auth_missing` with the agent's fix
                     // hint, mirroring the turn-time mapping in
-                    // `BridgeCursor::translate`.
+                    // `BridgeCursor::translate`. A startup-deadline expiry
+                    // is `agent_start_timeout` (a free retry); anything else
+                    // is a crash.
                     let auth = crate::acp::bridge::HandshakeAuthError::find(&e);
-                    let reason = if auth.is_some() {
-                        FailureReason::AgentAuthMissing
-                    } else {
-                        self.crash_reason()
-                    };
-                    let base = auth
-                        .map(|a| a.detail())
-                        .unwrap_or_else(|| format!("{e:#}"));
+                    let reason = self.startup_failure_reason(&e);
+                    let base = auth.map(|a| a.detail()).unwrap_or_else(|| format!("{e:#}"));
                     let detail = self.build_failure_detail(&base, &bridge).await;
                     hist.append(&HistoryEntry::Footer {
                         ts: Utc::now(),
@@ -7923,6 +7934,70 @@ mod tests {
         );
         assert_eq!(journal[0].ended_at, ended_at);
         assert!(journal[0].trigger.is_none());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn engine_start_timeout_reports_agent_start_timeout() {
+        // NEWPIDASH-420: a run that hits the startup deadline never reached
+        // the agent, so it must report `agent_start_timeout` (a free retry)
+        // rather than spend a tick as a crash.
+        use anyhow::Context as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        paths.ensure().unwrap();
+        let config = runner_config("timeouttest", "WEB", tmp.path().join("wd"));
+        let runner_paths = paths.for_runner(config.runner_id);
+        runner_paths.ensure().unwrap();
+        let (out_tx, _out_rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+        let worker = AssignWorker {
+            runner_paths,
+            daemon_paths: paths.clone(),
+            runner_config: config.clone(),
+            state: StateHandle::new(Config {
+                engine: Default::default(),
+                auth: Default::default(),
+                version: 2,
+                daemon: Default::default(),
+                runners: vec![config.clone()],
+                cli: None,
+                auth_event: None,
+            }),
+            approvals: ApprovalRouter::new(),
+            out: RunnerOut::new(config.runner_id, out_tx),
+            cancel: tokio_util::sync::CancellationToken::new(),
+            engine: crate::pidash_agent::manager::PidashAgentManager::new(
+                None,
+                paths.clone(),
+                WorkspaceTokens::default(),
+                None,
+            ),
+            coordinator: None,
+            queue_blocked: false,
+        };
+        // A bridge-style startup wait expiry: the `Elapsed` survives the
+        // bridge's `.context(..)?`, exactly as the muse/claude/cursor waits do.
+        let elapsed = tokio::time::timeout(
+            std::time::Duration::from_millis(1),
+            std::future::pending::<()>(),
+        )
+        .await
+        .expect_err("pending never resolves");
+        let err = anyhow::Error::new(elapsed)
+            .context("timed out waiting for muse exec's run.lifecycle.started record");
+        assert!(matches!(
+            worker.startup_failure_reason(&err),
+            FailureReason::AgentStartTimeout
+        ));
+        // The outer startup wrapper's typed expiry reads the same.
+        let err: anyhow::Error = crate::agent::EngineStartTimeout::new().into();
+        assert!(matches!(
+            worker.startup_failure_reason(&err),
+            FailureReason::AgentStartTimeout
+        ));
+        // A genuine startup failure (no timeout in the chain) still spends
+        // a tick as a crash.
+        let err = anyhow::anyhow!("muse exec stdout closed before emitting run.lifecycle.started");
+        assert_eq!(worker.startup_failure_reason(&err), worker.crash_reason());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
