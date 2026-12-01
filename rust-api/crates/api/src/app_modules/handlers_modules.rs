@@ -1004,7 +1004,8 @@ fn estimate_annotation(group: Option<&str>) -> sea_orm::sea_query::SimpleExpr {
 /// `ARRAY_AGG` (it includes NULLs) and yield `{NULL}` for memberless
 /// modules instead of `{}` (NEWPIDASH-63 review defect), so the member
 /// rows never join the outer query. `member_deleted_guard = true` adds
-/// the `deleted_at IS NULL` filter (archive path omits it, ported bug).
+/// the `deleted_at IS NULL` filter (both the live and the archived fetch
+/// pass `true`; Django's archive queryset omits it, DIFF-72).
 fn member_ids_select(member_deleted_guard: bool) -> sea_orm::sea_query::SelectStatement {
     let mut stmt = SeaQuery::select();
     stmt.expr(crate::app_issues::list_engine::id_array(mcol(
@@ -1026,9 +1027,10 @@ fn member_ids_annotation(member_deleted_guard: bool) -> sea_orm::sea_query::Simp
 /// The annotated module-row statement shared by the list/detail fetch and
 /// the archived fetch. `member_deleted_guard` selects the `member_ids`
 /// deleted-at filter: the main queryset filters soft-deleted members
-/// (`base.py:217-222`) while the archive queryset does not
-/// (`archive.py:244-253`, ported bug). `archived_only` marks the archive
-/// fetch (`archived_at IS NOT NULL`); otherwise unarchived rows only.
+/// (`base.py:217-222`); Django's archive queryset does not
+/// (`archive.py:244-253`, DIFF-72) but the archived fetch passes `true`
+/// anyway. `archived_only` marks the archive fetch
+/// (`archived_at IS NOT NULL`); otherwise unarchived rows only.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn module_rows_statement(
     slug: &str,
@@ -4087,10 +4089,12 @@ mod modules1_seaorm_tests {
 
     #[test]
     fn module_rows_archived_variant_pins_flags() {
-        let sql = module_rows_stmt("acme", None, false, true, false);
+        let sql = module_rows_stmt("acme", None, false, true, true);
         assert!(sql.contains(r#""m"."archived_at" IS NOT NULL"#), "{sql}");
         assert!(sql.contains(r#"FROM "module_members" AS "mm""#), "{sql}");
-        assert!(!sql.contains(r#""mm"."deleted_at" IS NULL"#), "{sql}");
+        // Archived rows carry the soft-delete member filter, like live
+        // (old bug fixed, DIFF-72; Django still omits it).
+        assert!(sql.contains(r#""mm"."deleted_at" IS NULL"#), "{sql}");
         assert!(!sql.contains(r#""m"."archived_at" IS NULL"#), "{sql}");
     }
 

@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 
 from .conftest import module_url, modules_url
 
+from _harness.diffs import expect
 from _harness.seed import estimate, estimate_point
 
 SERVER_ERROR = {"error": "Something went wrong please try again later"}
@@ -271,3 +272,54 @@ def test_archived_detail_completion_chart_uses_actor_timezone(
         assert points_chart[tokyo_day] == 0.0, points_chart
     finally:
         _drop_estimates(db, project_a)
+
+
+def test_archived_member_ids_exclude_soft_deleted_memberships(
+    api, seed, tenant_a, project_a, auth_a,
+):
+    """Archived list/detail drop members removed before archiving (PB-0376).
+
+    Replacing a module's members soft-deletes the old ``module_members``
+    rows (PB-0372); the archived ``member_ids`` aggregate must apply the
+    ``deleted_at IS NULL`` guard the live queryset carries (``base.py``),
+    so only live members render. Django pins the stale list (DIFF-72).
+    """
+    ws = tenant_a["workspace"]["id"]
+    user_a = tenant_a["user"]["id"]
+    user_b = seed.user()["id"]
+    seed.member(ws, user_b, role=20)
+    seed.project_member(project_a, ws, user_b, role=20)
+    r = api.post(
+        modules_url(tenant_a, project_a), headers=auth_a,
+        json={
+            "name": "CT0376 archived members",
+            "status": "completed",
+            "member_ids": [user_a, user_b],
+        },
+    )
+    assert r.status_code == 201, r.text
+    mid = r.json()["id"]
+    r = api.patch(
+        module_url(tenant_a, project_a, mid), headers=auth_a,
+        json={"member_ids": [user_a]},
+    )
+    assert r.status_code == 200, r.text
+    assert set(r.json()["member_ids"]) == {user_a}, r.json()["member_ids"]
+    r = api.get(module_url(tenant_a, project_a, mid), headers=auth_a)
+    assert r.status_code == 200, r.text
+    assert set(r.json()["member_ids"]) == {user_a}, r.json()["member_ids"]
+    r = api.post(_archive_url(tenant_a, project_a, mid), headers=auth_a)
+    assert r.status_code == 200, r.text
+    r = api.get(
+        f"{_archived_url(tenant_a, project_a)}{mid}/", headers=auth_a,
+    )
+    assert r.status_code == 200, r.text
+    assert set(r.json()["member_ids"]) == set(expect(
+        "DIFF-72", django=[user_a, user_b], rust=[user_a],
+    )), r.json()["member_ids"]
+    r = api.get(_archived_url(tenant_a, project_a), headers=auth_a)
+    assert r.status_code == 200, r.text
+    entry = next(m for m in r.json() if m["id"] == mid)
+    assert set(entry["member_ids"]) == set(expect(
+        "DIFF-72", django=[user_a, user_b], rust=[user_a],
+    )), entry["member_ids"]
