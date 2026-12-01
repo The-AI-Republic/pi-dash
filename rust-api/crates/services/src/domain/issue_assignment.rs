@@ -34,7 +34,7 @@ use pidash_auth::permissions::runner::{
 };
 use pidash_db::entity::{
     agent_run, dev_machine, issue_activities, issue_assignees, issue_comments, issues, pod,
-    project_members, projects, runner, users,
+    project_members, projects, runner, scheduler_bindings, users,
 };
 use pidash_types::runner_runs::{AgentRunStatus, AgentRunTrigger, HUMAN_TRIGGERS};
 
@@ -1245,6 +1245,7 @@ pub struct RunWaitInputs {
     pub work_item_id: Option<Uuid>,
     pub pod_id: Uuid,
     pub created_by_id: Uuid,
+    pub scheduler_binding_id: Option<Uuid>,
     pub trigger: String,
     pub created_at: chrono::DateTime<chrono::FixedOffset>,
 }
@@ -1259,6 +1260,7 @@ impl From<&agent_run::Model> for RunWaitInputs {
             work_item_id: run.work_item_id,
             pod_id: run.pod_id,
             created_by_id: run.created_by_id,
+            scheduler_binding_id: run.scheduler_binding_id,
             trigger: run.trigger.clone(),
             created_at: run.created_at,
         }
@@ -1269,26 +1271,177 @@ impl From<&agent_run::Model> for RunWaitInputs {
 /// run for the issue, newest first — exactly
 /// `AgentRun.objects.filter(work_item=obj, status=QUEUED)
 /// .exclude(pinned_runner__isnull=True).order_by("-created_at").first()`
-/// (`serializers/issue.py:get_dispatch_wait`). Returned as
-/// [`RunWaitInputs`] so [`build_dispatch_wait`] computes from one shape
-/// for both the SeaORM row and the L2 projection callers. `None` when
-/// no QUEUED pinned run exists.
+/// (`serializers/issue.py:get_dispatch_wait`) — and, when no pinned run
+/// waits, the newest QUEUED unpinned run, so a starter with no available
+/// runner still sees why their shared-queue run waits (NEWPIDASH-436).
+/// Returned as [`RunWaitInputs`] so [`build_dispatch_wait`] computes from
+/// one shape for both the SeaORM row and the L2 projection callers.
+/// `None` when no QUEUED run exists.
 pub async fn fetch_active_dispatch_run(
     db: &impl ConnectionTrait,
     issue_id: Uuid,
 ) -> Result<Option<RunWaitInputs>, sea_orm::DbErr> {
-    let row = agent_run::Entity::find()
+    let pinned = agent_run::Entity::find()
         .filter(agent_run::Column::WorkItemId.eq(issue_id))
         .filter(agent_run::Column::Status.eq(AgentRunStatus::Queued.value()))
         .filter(agent_run::Column::PinnedRunnerId.is_not_null())
         .order_by_desc(agent_run::Column::CreatedAt)
         .one(db)
         .await?;
-    Ok(row.map(|model| RunWaitInputs::from(&model)))
+    if pinned.is_some() {
+        return Ok(pinned.map(|model| RunWaitInputs::from(&model)));
+    }
+    let unpinned = agent_run::Entity::find()
+        .filter(agent_run::Column::WorkItemId.eq(issue_id))
+        .filter(agent_run::Column::Status.eq(AgentRunStatus::Queued.value()))
+        .order_by_desc(agent_run::Column::CreatedAt)
+        .one(db)
+        .await?;
+    Ok(unpinned.map(|model| RunWaitInputs::from(&model)))
 }
 
-/// The `dispatch_wait` object for a QUEUED pinned run (design §14.3), else
-/// `Null`. Dedicated pins are always `releasable: false` (H-13);
+/// `dispatch_wait.reason` for a QUEUED shared-queue run whose starter
+/// has no usable runner (NEWPIDASH-436): none, offline, paused or busy.
+/// The run waits instead of falling back to a teammate's machine, and
+/// the issue page says so plainly.
+pub const NO_STARTER_RUNNER_AVAILABLE: &str = "no_starter_runner_available";
+
+/// Owners that could take `run` under the starter-only drain rule
+/// (mirrors [`runs_usable_by_runner_predicate`](crate::runner_runs::guards::runs_usable_by_runner_predicate)'s
+/// ownership arms): a human starter's own id; for automatic runs the
+/// starter plus the binding author and — for binding-less clock ticks —
+/// the issue's people.
+async fn starter_eligible_owner_ids(
+    db: &impl ConnectionTrait,
+    run: &RunWaitInputs,
+    human: bool,
+) -> Result<HashSet<Uuid>, sea_orm::DbErr> {
+    let mut eligible = HashSet::new();
+    eligible.insert(run.created_by_id);
+    if !human {
+        if let Some(binding_id) = run.scheduler_binding_id {
+            if let Some(binding) = scheduler_bindings::Entity::find_by_id(binding_id)
+                .one(db)
+                .await?
+            {
+                if let Some(actor) = binding.actor_id {
+                    eligible.insert(actor);
+                }
+            }
+        }
+        if let Some(issue_id) = run.work_item_id {
+            if let Some(issue) = issues::Entity::find_by_id(issue_id).one(db).await? {
+                if let Some(created_by) = issue.created_by_id {
+                    eligible.insert(created_by);
+                }
+                for assignee in issue_people(db, issue_id).await? {
+                    eligible.insert(assignee);
+                }
+            }
+        }
+    }
+    Ok(eligible)
+}
+
+/// Whether any runner of `eligible` owners in the run's pod could take
+/// work right now: private, non-revoked, not `pinned_only` (which never
+/// takes unpinned work), online with a fresh heartbeat, unpaused, and
+/// idle. Mirrors the drain's candidate filter plus the transient
+/// availability the drain itself observes.
+async fn starter_has_usable_runner(
+    db: &impl ConnectionTrait,
+    run: &RunWaitInputs,
+    eligible: &HashSet<Uuid>,
+) -> Result<bool, sea_orm::DbErr> {
+    let owners: Vec<Uuid> = eligible.iter().copied().collect();
+    if owners.is_empty() {
+        return Ok(false);
+    }
+    let candidates = runner::Entity::find()
+        .filter(runner::Column::OwnerId.is_in(owners))
+        .filter(runner::Column::PodId.eq(run.pod_id))
+        .filter(runner::Column::Visibility.eq(0_i16))
+        .filter(runner::Column::Status.ne(RUNNER_STATUS_REVOKED))
+        .filter(runner::Column::PodDispatch.ne(POD_DISPATCH_PINNED_ONLY))
+        .all(db)
+        .await?;
+    let now = Utc::now();
+    for candidate in candidates {
+        if candidate.paused_at.is_some() {
+            continue;
+        }
+        if runner_is_offline(&candidate, now) {
+            continue;
+        }
+        if candidate.provisioning
+            == pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED
+        {
+            let machine = match candidate.dev_machine_id {
+                Some(machine_id) => dev_machine::Entity::find_by_id(machine_id).one(db).await?,
+                None => None,
+            };
+            if runner_paused_reason(&candidate, machine.as_ref()).is_some() {
+                continue;
+            }
+        }
+        if is_busy(db, candidate.id).await? {
+            continue;
+        }
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// The starter's display name for the wait object, if they are known.
+async fn starter_display_name(
+    db: &impl ConnectionTrait,
+    user_id: Uuid,
+) -> Result<Option<String>, sea_orm::DbErr> {
+    Ok(users::Entity::find_by_id(user_id)
+        .one(db)
+        .await?
+        .map(|user| user.display_name))
+}
+
+/// The `dispatch_wait` object for a QUEUED unpinned run: `Null` while a
+/// usable runner exists (dispatch is imminent), else the
+/// [`NO_STARTER_RUNNER_AVAILABLE`] object. There is no pin to name, so
+/// `runner` is null and `releasable` is false.
+async fn build_unpinned_dispatch_wait(
+    db: &impl ConnectionTrait,
+    run: &RunWaitInputs,
+) -> Result<Value, sea_orm::DbErr> {
+    let human = AgentRunTrigger::from_value(run.trigger.as_str())
+        .map(|trigger| HUMAN_TRIGGERS.contains(&trigger))
+        .unwrap_or(true);
+    let eligible = starter_eligible_owner_ids(db, run, human).await?;
+    if starter_has_usable_runner(db, run, &eligible).await? {
+        return Ok(Value::Null);
+    }
+    let starter_name = if human {
+        starter_display_name(db, run.created_by_id).await?
+    } else {
+        None
+    };
+    Ok(json!({
+        "reason": NO_STARTER_RUNNER_AVAILABLE,
+        "pin_kind": run.pin_kind,
+        "runner": Value::Null,
+        "runner_name": starter_name,
+        "queued_at": iso(Some(run.created_at)),
+        "runner_last_seen_at": Value::Null,
+        "runs_ahead": 0,
+        "pause_reason": Value::Null,
+        "expires_at": Value::Null,
+        "releasable": false,
+    }))
+}
+
+/// The `dispatch_wait` object for a QUEUED run (design §14.3), else
+/// `Null`. Pinned runs render the pinned-runner reasons; unpinned
+/// shared-queue runs render [`NO_STARTER_RUNNER_AVAILABLE`] when the
+/// starter has no usable runner, else `Null` (dispatch is imminent).
+/// Dedicated pins are always `releasable: false` (H-13);
 /// `pause_reason` is set only with `runner_paused`; `expires_at` is
 /// `queued_at + DEDICATED_RUN_QUEUED_MAX_AGE_SECS` for dedicated pins,
 /// else `null`.
@@ -1297,8 +1450,11 @@ pub async fn build_dispatch_wait(
     run: &RunWaitInputs,
     viewer_id: Option<Uuid>,
 ) -> Result<Value, sea_orm::DbErr> {
-    if run.status != AgentRunStatus::Queued.value() || run.pinned_runner_id.is_none() {
+    if run.status != AgentRunStatus::Queued.value() {
         return Ok(Value::Null);
+    }
+    if run.pinned_runner_id.is_none() {
+        return build_unpinned_dispatch_wait(db, run).await;
     }
     let pinned = run.pinned_runner_id;
     let pinned_runner = match pinned {
@@ -1535,6 +1691,16 @@ pub async fn dedicated_run_refusal(
     Ok(None)
 }
 
+/// Refusal `error` text when someone other than the dedicated runner's
+/// owner starts a run (NEWPIDASH-436 §11.2): the run is never queued,
+/// so the message names who may start it.
+pub fn pinned_not_owner_error(owner_display_name: &str) -> String {
+    format!(
+        "This issue runs on {}'s runner; only {} can start runs on it",
+        owner_display_name, owner_display_name
+    )
+}
+
 /// Plain-words pause phrase for refusal `error` text (§11.2).
 pub fn refusal_pause_phrase(pause_reason: &str) -> &'static str {
     match pause_reason {
@@ -1640,10 +1806,18 @@ pub async fn dedicated_refusal_body(
         None => "the dedicated runner is unavailable".to_owned(),
         Some(assigned) => match code {
             "assigned_runner_not_owner" => {
-                format!(
-                    "{} cannot take this run (not the runner's owner)",
-                    assigned.name
-                )
+                let owner_name = users::Entity::find_by_id(assigned.owner_id)
+                    .one(db)
+                    .await?
+                    .map(|user| user.display_name)
+                    .filter(|name| !name.is_empty());
+                match owner_name {
+                    Some(owner_name) => pinned_not_owner_error(&owner_name),
+                    None => format!(
+                        "{} cannot take this run (not the runner's owner)",
+                        assigned.name
+                    ),
+                }
             }
             "assigned_runner_paused" => {
                 let phrase =
@@ -3610,5 +3784,143 @@ mod tests {
             false,
             None
         ));
+    }
+
+    #[test]
+    fn pinned_not_owner_error_names_owner() {
+        assert_eq!(
+            super::pinned_not_owner_error("Alice"),
+            "This issue runs on Alice's runner; only Alice can start runs on it"
+        );
+    }
+
+    /// Starter-only agreement against a scratch Postgres (NEWPIDASH-436):
+    /// the drain predicate, `runner_may_take_run` (the kernel
+    /// `dispatch_wait` shares) and the new unpinned wait reason agree —
+    /// Bob's run waits with `no_starter_runner_available` until his own
+    /// runner is usable, Alice's own click stays takable, ticks and
+    /// scheduler runs follow the trigger author, and a teammate's click
+    /// on a pinned issue is refused with the named message.
+    #[tokio::test]
+    #[ignore = "needs a scratch Postgres via DATABASE_URL"]
+    async fn live_starter_only_wait_and_pinned_refusal() {
+        let url = std::env::var("DATABASE_URL").expect("export DATABASE_URL");
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&url)
+            .await
+            .expect("pool");
+        let schema = format!("s436_{}", Uuid::new_v4().simple());
+        for stmt in [
+            format!("CREATE SCHEMA {schema}"),
+            format!("SET search_path TO {schema}"),
+            "CREATE TABLE users (password text NOT NULL, last_login timestamptz, id uuid PRIMARY KEY, username text NOT NULL, mobile_number text, email text, first_name text NOT NULL, last_name text NOT NULL, avatar text NOT NULL, date_joined timestamptz NOT NULL, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL, last_location text NOT NULL, created_location text NOT NULL, is_superuser boolean NOT NULL, is_managed boolean NOT NULL, is_password_expired boolean NOT NULL, is_active boolean NOT NULL, is_staff boolean NOT NULL, is_email_verified boolean NOT NULL, is_password_autoset boolean NOT NULL, token text NOT NULL, user_timezone text NOT NULL, last_active timestamptz, last_login_time timestamptz, last_logout_time timestamptz, last_login_ip text NOT NULL, last_logout_ip text NOT NULL, last_login_medium text NOT NULL, last_login_uagent text NOT NULL, token_updated_at timestamptz, is_bot boolean NOT NULL, cover_image text, display_name text NOT NULL, avatar_asset_id uuid, cover_image_asset_id uuid, bot_type text, is_email_valid boolean NOT NULL, masked_at timestamptz, is_password_reset_required boolean NOT NULL)".to_owned(),
+            "CREATE TABLE runner (id uuid PRIMARY KEY, name text NOT NULL, capabilities jsonb NOT NULL, status text NOT NULL, os text NOT NULL, arch text NOT NULL, runner_version text NOT NULL, protocol_version integer NOT NULL, last_heartbeat_at timestamptz, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL, revoked_at timestamptz, owner_id uuid NOT NULL, workspace_id uuid NOT NULL, pod_id uuid NOT NULL, host_label text NOT NULL, refresh_token_hash text NOT NULL, refresh_token_fingerprint text NOT NULL, refresh_token_generation integer NOT NULL, previous_refresh_token_hash text NOT NULL, access_token_signing_key_version integer NOT NULL, enrollment_token_hash text NOT NULL, enrollment_token_fingerprint text NOT NULL, enrolled_at timestamptz, revoked_reason text NOT NULL, visibility smallint NOT NULL, dev_machine_id uuid, dev_metadata jsonb NOT NULL, provisioning text NOT NULL, pod_dispatch text NOT NULL, paused_at timestamptz, paused_by_id uuid)".to_owned(),
+            "CREATE TABLE issues (created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL, id uuid PRIMARY KEY, name text NOT NULL, description_json jsonb NOT NULL, priority text NOT NULL, start_date date, target_date date, sequence_id integer NOT NULL, created_by_id uuid, parent_id uuid, project_id uuid NOT NULL, state_id uuid, updated_by_id uuid, workspace_id uuid NOT NULL, description_html text NOT NULL, description_stripped text, completed_at timestamptz, sort_order double precision NOT NULL, point integer, archived_at date, is_draft boolean NOT NULL, external_id text, external_source text, description_binary bytea, estimate_point_id uuid, type_id uuid, deleted_at timestamptz, git_work_branch text NOT NULL, assigned_pod_id uuid, assigned_runner_id uuid, workpad text NOT NULL, created_via text, agent_executor text, complexity_score integer NOT NULL, work_type text)".to_owned(),
+            "CREATE TABLE issue_assignees (created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL, id uuid PRIMARY KEY, assignee_id uuid NOT NULL, created_by_id uuid, issue_id uuid NOT NULL, project_id uuid NOT NULL, updated_by_id uuid, workspace_id uuid NOT NULL, deleted_at timestamptz)".to_owned(),
+            "CREATE TABLE scheduler_bindings (created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL, deleted_at timestamptz, id uuid PRIMARY KEY, extra_context text NOT NULL, enabled boolean NOT NULL, next_run_at timestamptz, last_error text NOT NULL, actor_id uuid, created_by_id uuid, updated_by_id uuid, workspace_id uuid, project_id uuid, scheduler_id uuid NOT NULL, last_run_id uuid, dtstart timestamptz NOT NULL, tzid text NOT NULL, rrule text NOT NULL, rdates jsonb NOT NULL, exdates jsonb NOT NULL, pod_id uuid, outcome_mode text NOT NULL)".to_owned(),
+            "CREATE TABLE agent_run (id uuid PRIMARY KEY, status text NOT NULL, prompt text NOT NULL, run_config jsonb NOT NULL, required_capabilities jsonb NOT NULL, thread_id text NOT NULL, lease_expires_at timestamptz, done_payload jsonb, created_at timestamptz NOT NULL, assigned_at timestamptz, started_at timestamptz, ended_at timestamptz, owner_id uuid, workspace_id uuid NOT NULL, runner_id uuid, work_item_id uuid, parent_run_id uuid, pod_id uuid NOT NULL, created_by_id uuid NOT NULL, pinned_runner_id uuid, pin_kind text NOT NULL, scheduler_binding_id uuid, llm_model text NOT NULL, trigger text NOT NULL, prompt_manifest jsonb, executor_kind text NOT NULL, dispatch_attempts integer NOT NULL, cancel_requested_at timestamptz, cancel_reason text NOT NULL, tool_plan jsonb NOT NULL, terminal_hooks_applied_at timestamptz, terminal_capacity_released_at timestamptz, phase_kind text NOT NULL, work_type text NOT NULL, agent_metadata jsonb NOT NULL, usage jsonb NOT NULL, input_tokens bigint, output_tokens bigint, total_tokens bigint, error_details jsonb NOT NULL, refusal_category text, failure_reason text NOT NULL, assignment_token uuid, assignment_protocol smallint NOT NULL, capacity_wait jsonb)".to_owned(),
+        ] {
+            sqlx::query(&stmt).execute(&pool).await.expect("setup");
+        }
+        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let alice = Uuid::new_v4();
+        let bob = Uuid::new_v4();
+        let agent_user = Uuid::new_v4();
+        let ws = Uuid::new_v4();
+        let project = Uuid::new_v4();
+        let pod = Uuid::new_v4();
+        let open_issue = Uuid::new_v4();
+        let pinned_issue = Uuid::new_v4();
+        let alice_r = Uuid::new_v4();
+        let bob_r = Uuid::new_v4();
+        let binding = Uuid::new_v4();
+        sqlx::query("INSERT INTO users (id, password, username, first_name, last_name, avatar, date_joined, created_at, updated_at, last_location, created_location, is_superuser, is_managed, is_password_expired, is_active, is_staff, is_email_verified, is_password_autoset, token, user_timezone, last_login_ip, last_logout_ip, last_login_medium, last_login_uagent, is_bot, display_name, is_email_valid, is_password_reset_required) VALUES ($1,'','alice','A','A','',now(),now(),now(),'','',false,false,false,true,false,false,false,'','UTC','','','','',false,'Alice',false,false), ($2,'','bob','B','B','',now(),now(),now(),'','',false,false,false,true,false,false,false,'','UTC','','','','',false,'Bob',false,false)")
+            .bind(alice).bind(bob).execute(&pool).await.unwrap();
+        // (id, name, owner): offline manual runners; flipped online per case.
+        for (id, name, owner) in [(alice_r, "alice-box", alice), (bob_r, "bob-box", bob)] {
+            sqlx::query("INSERT INTO runner (id, name, capabilities, status, os, arch, runner_version, protocol_version, last_heartbeat_at, created_at, updated_at, owner_id, workspace_id, pod_id, host_label, refresh_token_hash, refresh_token_fingerprint, refresh_token_generation, previous_refresh_token_hash, access_token_signing_key_version, enrollment_token_hash, enrollment_token_fingerprint, revoked_reason, visibility, dev_metadata, provisioning, pod_dispatch) VALUES ($1,$2,'{}','offline','','','',1,NULL,now(),now(),$3,$4,$5,'','','',0,'',1,'','', '',0,'{}','manual','pod_member')")
+                .bind(id).bind(name).bind(owner).bind(ws).bind(pod)
+                .execute(&pool).await.unwrap();
+        }
+        sqlx::query("INSERT INTO issues (created_at, updated_at, id, name, description_json, priority, sequence_id, created_by_id, project_id, workspace_id, description_html, sort_order, is_draft, git_work_branch, workpad, complexity_score) VALUES (now(),now(),$1,'open','{}','',0,$2,$3,$4,'',0,false,'','',0)")
+            .bind(open_issue).bind(alice).bind(project).bind(ws).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO issues (created_at, updated_at, id, name, description_json, priority, sequence_id, created_by_id, project_id, workspace_id, description_html, sort_order, is_draft, git_work_branch, workpad, complexity_score, assigned_runner_id) VALUES (now(),now(),$1,'pinned','{}','',0,$2,$3,$4,'',0,false,'','',0,$5)")
+            .bind(pinned_issue).bind(alice).bind(project).bind(ws).bind(alice_r).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO scheduler_bindings (created_at, updated_at, id, extra_context, enabled, last_error, actor_id, scheduler_id, dtstart, tzid, rrule, rdates, exdates, outcome_mode) VALUES (now(),now(),$1,'',true,'',$2,$3,now(),'UTC','','[]','[]','')")
+            .bind(binding).bind(alice).bind(Uuid::new_v4()).execute(&pool).await.unwrap();
+        let wait_inputs = |created_by: Uuid, trigger: &str, work_item: Option<Uuid>, sched: Option<Uuid>| RunWaitInputs {
+            id: Uuid::new_v4(),
+            status: "queued".to_owned(),
+            pinned_runner_id: None,
+            pin_kind: "locality".to_owned(),
+            work_item_id: work_item,
+            pod_id: pod,
+            created_by_id: created_by,
+            scheduler_binding_id: sched,
+            trigger: trigger.to_owned(),
+            created_at: Utc::now().into(),
+        };
+        let mut mismatches = Vec::new();
+        let mut check = |label: &str, ok: bool| {
+            if !ok {
+                mismatches.push(label.to_owned());
+            }
+        };
+        // 1. Bob's human run with no usable runner anywhere waits.
+        let bob_run = wait_inputs(bob, "run_ai", Some(open_issue), None);
+        let wait = super::build_dispatch_wait(&db, &bob_run, Some(bob)).await.unwrap();
+        check("bob waits with no runners", wait["reason"] == super::NO_STARTER_RUNNER_AVAILABLE && wait["runner"].is_null() && wait["runner_name"] == "Bob" && wait["releasable"] == false);
+        // 2. Bob's own runner online serves it silently (no banner).
+        sqlx::query("UPDATE runner SET status='online', last_heartbeat_at=now() WHERE id=$1").bind(bob_r).execute(&pool).await.unwrap();
+        check("bob online dispatches silently", super::build_dispatch_wait(&db, &bob_run, Some(bob)).await.unwrap().is_null());
+        // 3. Offline / paused / busy all wait again.
+        sqlx::query("UPDATE runner SET status='offline', last_heartbeat_at=NULL WHERE id=$1").bind(bob_r).execute(&pool).await.unwrap();
+        check("bob offline waits", super::build_dispatch_wait(&db, &bob_run, Some(bob)).await.unwrap()["reason"] == super::NO_STARTER_RUNNER_AVAILABLE);
+        sqlx::query("UPDATE runner SET status='online', last_heartbeat_at=now(), paused_at=now() WHERE id=$1").bind(bob_r).execute(&pool).await.unwrap();
+        check("bob paused waits", super::build_dispatch_wait(&db, &bob_run, Some(bob)).await.unwrap()["reason"] == super::NO_STARTER_RUNNER_AVAILABLE);
+        sqlx::query("UPDATE runner SET paused_at=NULL WHERE id=$1").bind(bob_r).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO agent_run (id, status, prompt, run_config, required_capabilities, thread_id, created_at, workspace_id, pod_id, created_by_id, pin_kind, llm_model, trigger, executor_kind, dispatch_attempts, cancel_reason, tool_plan, phase_kind, work_type, agent_metadata, usage, error_details, failure_reason, assignment_protocol, runner_id, work_item_id) VALUES ($1,'running','','{}','[]','',now(),$2,$3,$4,'locality','','direct','local_runner',0,'','[]','','','{}','{}','{}','',0,$5,$6)")
+            .bind(Uuid::new_v4()).bind(ws).bind(pod).bind(bob).bind(bob_r).bind(open_issue).execute(&pool).await.unwrap();
+        check("bob busy waits", super::build_dispatch_wait(&db, &bob_run, Some(bob)).await.unwrap()["reason"] == super::NO_STARTER_RUNNER_AVAILABLE);
+        sqlx::query("DELETE FROM agent_run WHERE runner_id=$1").bind(bob_r).execute(&pool).await.unwrap();
+        sqlx::query("UPDATE runner SET status='offline', last_heartbeat_at=NULL WHERE id=$1").bind(bob_r).execute(&pool).await.unwrap();
+        // 4. Kernel agreement: Bob's runner takes Bob's run, never Alice's issue for Bob.
+        let bob_row = runner::Entity::find_by_id(bob_r).one(&db).await.unwrap().unwrap();
+        let alice_row = runner::Entity::find_by_id(alice_r).one(&db).await.unwrap().unwrap();
+        let open_row = issues::Entity::find_by_id(open_issue).one(&db).await.unwrap().unwrap();
+        check("bob runner takes bob run", super::runner_may_take_run(&db, &bob_row, Some(bob), true, Some(&open_row)).await.unwrap());
+        check("alice runner refuses bob run", !super::runner_may_take_run(&db, &alice_row, Some(bob), true, Some(&open_row)).await.unwrap());
+        // 5. Ticks follow the issue's people; scheduler runs follow the binding author.
+        sqlx::query("UPDATE runner SET status='online', last_heartbeat_at=now() WHERE id=$1").bind(alice_r).execute(&pool).await.unwrap();
+        let tick = wait_inputs(agent_user, "tick", Some(open_issue), None);
+        check("tick dispatches on alice issue", super::build_dispatch_wait(&db, &tick, None).await.unwrap().is_null());
+        let sched = wait_inputs(alice, "scheduler", None, Some(binding));
+        check("scheduler dispatches for binding author", super::build_dispatch_wait(&db, &sched, None).await.unwrap().is_null());
+        // 6. Pinned issue: Bob refused with the named message, Alice proceeds.
+        let pinned_row = issues::Entity::find_by_id(pinned_issue).one(&db).await.unwrap().unwrap();
+        check("bob refused on pinned issue", super::dedicated_run_refusal(&db, &pinned_row, true, Some(bob), false).await.unwrap() == Some("assigned_runner_not_owner"));
+        check("alice passes on pinned issue", super::dedicated_run_refusal(&db, &pinned_row, true, Some(alice), false).await.unwrap().is_none());
+        let body = super::dedicated_refusal_body(&db, &pinned_row, "assigned_runner_not_owner").await.unwrap();
+        check("refusal names alice", body["error"] == "This issue runs on Alice's runner; only Alice can start runs on it");
+        check("refusal options", body["options"] == serde_json::json!(["run_on_my_runner", "pod_once"]));
+        // 7. Nothing usable anywhere: the tick waits too (nameless starter).
+        sqlx::query("UPDATE runner SET status='offline', last_heartbeat_at=NULL WHERE id=$1").bind(alice_r).execute(&pool).await.unwrap();
+        let tick_wait = super::build_dispatch_wait(&db, &tick, None).await.unwrap();
+        check("tick waits with all runners down", tick_wait["reason"] == super::NO_STARTER_RUNNER_AVAILABLE && tick_wait["runner_name"].is_null());
+        // 8. Fetch prefers the pinned run, then falls back to the unpinned one.
+        let run_un = Uuid::new_v4();
+        let run_pin = Uuid::new_v4();
+        sqlx::query("INSERT INTO agent_run (id, status, prompt, run_config, required_capabilities, thread_id, created_at, workspace_id, pod_id, created_by_id, pin_kind, llm_model, trigger, executor_kind, dispatch_attempts, cancel_reason, tool_plan, phase_kind, work_type, agent_metadata, usage, error_details, failure_reason, assignment_protocol, work_item_id) VALUES ($1,'queued','','{}','[]','',now(),$2,$3,$4,'locality','','run_ai','local_runner',0,'','[]','','','{}','{}','{}','',0,$5)")
+            .bind(run_un).bind(ws).bind(pod).bind(bob).bind(open_issue).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO agent_run (id, status, prompt, run_config, required_capabilities, thread_id, created_at, workspace_id, pod_id, created_by_id, pin_kind, llm_model, trigger, executor_kind, dispatch_attempts, cancel_reason, tool_plan, phase_kind, work_type, agent_metadata, usage, error_details, failure_reason, assignment_protocol, work_item_id, pinned_runner_id) VALUES ($1,'queued','','{}','[]','',now() - interval '1 minute',$2,$3,$4,'dedicated','','run_ai','local_runner',0,'','[]','','','{}','{}','{}','',0,$5,$6)")
+            .bind(run_pin).bind(ws).bind(pod).bind(alice).bind(open_issue).bind(alice_r).execute(&pool).await.unwrap();
+        let fetched = super::fetch_active_dispatch_run(&db, open_issue).await.unwrap().expect("a wait");
+        check("fetch prefers pinned", fetched.id == run_pin);
+        sqlx::query("DELETE FROM agent_run WHERE id=$1").bind(run_pin).execute(&pool).await.unwrap();
+        let fetched = super::fetch_active_dispatch_run(&db, open_issue).await.unwrap().expect("a wait");
+        check("fetch falls back to unpinned", fetched.id == run_un);
+        sqlx::query(&format!("DROP SCHEMA {schema} CASCADE")).execute(&pool).await.unwrap();
+        assert!(mismatches.is_empty(), "wrong wait/refusal: {mismatches:?}");
     }
 }

@@ -29,17 +29,20 @@ export const RunErrorDiagnostic = z.object({
 export type RunErrorDiagnostic = z.infer<typeof RunErrorDiagnostic>;
 
 /**
- * Why a queued pinned run has not dispatched yet (hybrid assignment,
- * design §14.3). Computed, never stored; null without a pin. `reason`
+ * Why a queued run has not dispatched yet (hybrid assignment,
+ * design §14.3). Computed, never stored. Pinned runs name their pin;
+ * unpinned shared-queue runs carry the starter-only wait
+ * (`no_starter_runner_available`) with a null runner. `reason`
  * stays an open string (runner_offline, runner_busy,
- * runner_not_permitted, dispatching); `releasable` tells the client
- * whether the requester may release this run to the pod.
+ * runner_not_permitted, no_starter_runner_available, dispatching);
+ * `releasable` tells the client whether the requester may release
+ * this run to the pod.
  */
 export const DispatchWait = z.object({
   reason: z.string(),
   pin_kind: z.string(),
-  runner: uuid(),
-  runner_name: z.string(),
+  runner: z.nullable(uuid()),
+  runner_name: z.nullable(z.string()),
   queued_at: nullableDateTime(),
   runner_last_seen_at: nullableDateTime(),
   runs_ahead: z.number(),

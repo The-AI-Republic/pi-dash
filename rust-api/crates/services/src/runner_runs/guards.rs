@@ -1075,6 +1075,43 @@ mod tests {
                 mismatches.push(label);
             }
         }
+        // Scheduler runs carry no work item: the binding author's runners
+        // take them, anyone else's do not — whatever the creator says.
+        for (label, binding_actor, run_creator, takable) in [
+            ("scheduler, owner binding", owner, owner, true),
+            ("scheduler, stranger binding", mate, mate, false),
+            ("scheduler, owner binding via author arm", owner, mate, true),
+        ] {
+            let binding = Uuid::new_v4();
+            let run = Uuid::new_v4();
+            sqlx::query("INSERT INTO scheduler_bindings (id, actor_id) VALUES ($1, $2)")
+                .bind(binding)
+                .bind(binding_actor)
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO agent_run (id, created_by_id, trigger, scheduler_binding_id) VALUES ($1, $2, 'scheduler', $3)")
+                .bind(run)
+                .bind(run_creator)
+                .bind(binding)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let query = Query::select()
+                .column((Alias::new("agent_run"), Alias::new("id")))
+                .from(Alias::new("agent_run"))
+                .and_where(Expr::col((Alias::new("agent_run"), Alias::new("id"))).eq(run))
+                .cond_where(predicate.clone())
+                .to_owned()
+                .to_string(PostgresQueryBuilder);
+            let found = sqlx::query(&query)
+                .fetch_optional(&pool)
+                .await
+                .expect(label);
+            if found.is_some() != takable {
+                mismatches.push(label);
+            }
+        }
         sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
             .execute(&pool)
             .await
