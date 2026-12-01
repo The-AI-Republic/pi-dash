@@ -20,6 +20,8 @@ export interface CardMenuStanding {
   isAuthorized: boolean;
   /** Project admin: archive on active cards, restore/delete on archived. */
   isAdmin: boolean;
+  /** The workspace default project: its delete entry hides for every role. */
+  isDefault: boolean;
 }
 
 export interface CardMenuCallbacks {
@@ -78,7 +80,9 @@ export function selectCardMenuEntries(standing: CardMenuStanding, callbacks: Car
       onSelect: callbacks.onRestore,
     });
   }
-  if (standing.archived && standing.isAdmin && callbacks.onDelete !== null) {
+  // The workspace default project cannot be deleted (NEWPIDASH-234): the
+  // entry hides for every role, workspace admins included.
+  if (standing.archived && standing.isAdmin && !standing.isDefault && callbacks.onDelete !== null) {
     entries.push({
       label: "Delete",
       icon: <Trash2 size={16} strokeWidth={1.5} aria-hidden="true" />,

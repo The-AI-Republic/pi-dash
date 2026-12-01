@@ -150,6 +150,11 @@ afterEach(() => {
 });
 
 describe("SidebarProjectRow links", () => {
+  it("prefixes the workspace default project, nothing else (NEWPIDASH-234)", () => {
+    setup({ project: project({ is_default: true }) });
+    expect(screen.getByTestId("project-row-link")).toHaveTextContent("(default) Atlas");
+  });
+
   it("links tracking with a cold member store", () => {
     setup();
     expect(screen.getByTestId("project-row-link")).toHaveAttribute("href", `/acme/projects/${PROJECT_ID}/issues`);

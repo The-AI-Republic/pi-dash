@@ -83,7 +83,11 @@ function workspacePropertiesPayload(limit: number, mode: string): Record<string,
   };
 }
 
-function projectPropertiesPayload(projectId: string, sortOrder: number): Record<string, unknown> {
+function projectPropertiesPayload(
+  projectId: string,
+  sortOrder: number,
+  preferences: Record<string, unknown> = {}
+): Record<string, unknown> {
   return {
     id: "623e4567-e89b-12d3-a456-426614174005",
     workspace: WS_ID,
@@ -93,7 +97,7 @@ function projectPropertiesPayload(projectId: string, sortOrder: number): Record<
     display_filters: {},
     display_properties: {},
     rich_filters: {},
-    preferences: {},
+    preferences,
     sort_order: sortOrder,
     created_by: null,
     updated_by: null,
@@ -105,6 +109,8 @@ function projectPropertiesPayload(projectId: string, sortOrder: number): Record<
 interface StubOptions {
   limit?: number;
   mode?: string;
+  /** Preferences served on each project user-properties GET. */
+  prefs?: Record<string, unknown>;
 }
 
 function stubClient(options: StubOptions = {}) {
@@ -120,6 +126,17 @@ function stubClient(options: StubOptions = {}) {
       };
     }
     if (url.endsWith("/user-properties/") && (init.method ?? "GET") === "GET") {
+      // Project-scoped reads serve project preferences; the workspace read
+      // serves the display properties the cap and mode hooks consume.
+      const match = /\/projects\/([^/]+)\/user-properties\//.exec(url);
+      if (match !== null) {
+        return {
+          status: 200,
+          url,
+          headers: { get: () => null },
+          text: async () => JSON.stringify(projectPropertiesPayload(match[1] ?? PROJECT_A, 0, options.prefs ?? {})),
+        };
+      }
       return {
         status: 200,
         url,
@@ -388,6 +405,52 @@ describe("SidebarProjectsGroup loading and empty states", () => {
     setup({ projects: [], projectsStatus: "success", canCreateProject: false });
     expect(screen.queryByTestId("sidebar-create-project")).not.toBeInTheDocument();
     expect(screen.queryByTestId("sidebar-empty-create-project")).not.toBeInTheDocument();
+  });
+});
+
+describe("SidebarProjectsGroup default pin (NEWPIDASH-234)", () => {
+  const DEFAULT_SPAN = project(PROJECT_A, "Spark", { sort_order: 65535, is_default: true });
+  const SECOND_SPAN = project(PROJECT_B, "Atlas", { sort_order: 20000 });
+
+  it("pins the default to the top while never reordered", async () => {
+    setup({ projects: [SECOND_SPAN, DEFAULT_SPAN] }, { prefs: {} });
+    await waitFor(() => expect(rowNames()).toEqual(["(default) Spark", "Atlas"]));
+  });
+
+  it("keeps the stored order once the marker is cleared", async () => {
+    setup(
+      { projects: [SECOND_SPAN, DEFAULT_SPAN] },
+      { prefs: { sidebar: { default_pinned: false } } }
+    );
+    await waitFor(() => expect(rowNames()).toEqual(["Atlas", "(default) Spark"]));
+  });
+
+  it("unpins when the first drag lands, even with no stored change", async () => {
+    // Stored order is already [Atlas, Spark]; dragging the pinned Spark
+    // to the bottom changes nothing stored, but still counts as a
+    // reorder: the marker clears and the stored order shows.
+    stubRowRects({
+      [PROJECT_A]: { top: 0, bottom: 30 },
+      [PROJECT_B]: { top: 30, bottom: 60 },
+    });
+    const h = setup({ projects: [SECOND_SPAN, DEFAULT_SPAN] }, { prefs: {} });
+    await waitFor(() => expect(rowNames()).toEqual(["(default) Spark", "Atlas"]));
+    const handles = screen.getAllByTestId("project-drag-handle");
+    fireEvent.pointerDown(handles[0]!);
+    pointerMove(500);
+    pointerUp();
+    await waitFor(() => {
+      const flagPatch = h.calls.find(
+        (call) =>
+          call.method === "PATCH" && call.body !== "" && JSON.parse(call.body).preferences !== undefined
+      );
+      expect(flagPatch?.url).toContain(`/api/workspaces/acme/projects/${PROJECT_A}/user-properties/`);
+      expect(JSON.parse(flagPatch?.body ?? "{}").preferences).toEqual({ sidebar: { default_pinned: false } });
+    });
+    // No sort_order write: the stored order already matched the intent.
+    expect(
+      h.calls.filter((call) => call.body !== "" && JSON.parse(call.body).sort_order !== undefined)
+    ).toHaveLength(0);
   });
 });
 

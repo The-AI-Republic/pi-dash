@@ -21,7 +21,7 @@ import { getAppClient } from "../../../core/api/client.js";
 import { isClientSideClick } from "../../../shared/shell/index.js";
 import { projectPropertiesQueryOptions } from "../api/tabPreferences.js";
 import { parseNavigationPrefs, selectProjectTabs } from "../tabs.js";
-import { resolveProjectRowHref, revealRow } from "../sidebar.js";
+import { displayProjectName, resolveProjectRowHref, revealRow } from "../sidebar.js";
 import {
   SidebarProjectQuickMenu,
   copyMessages,
@@ -160,7 +160,7 @@ export function SidebarProjectRow({
             highlighted ? `${ROW_LINK_TONE} bg-(--subtle) text-(--text)` : `${ROW_LINK_TONE} text-(--text-muted)`
           }
         >
-          <span className="truncate">{project.name}</span>
+          <span className="truncate">{displayProjectName(project)}</span>
         </a>
         <SidebarProjectQuickMenu workspaceSlug={workspaceSlug} project={project} onNavigate={onNavigate} />
       </div>

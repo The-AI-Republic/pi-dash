@@ -60,10 +60,10 @@ export function ProjectTabStrip({
   return (
     <ProjectTabChrome
       workspaceSlug={workspaceSlug}
-      project={{ id: project.id, name: project.name }}
+      project={{ id: project.id, name: project.name, isDefault: project.is_default }}
       joinedProjects={projects.data
         .filter((entry) => entry.member_role !== null)
-        .map((entry) => ({ id: entry.id, name: entry.name }))}
+        .map((entry) => ({ id: entry.id, name: entry.name, isDefault: entry.is_default }))}
       tabs={tabs}
       activeKey={activeKey}
       activeHref={activeHref}

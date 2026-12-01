@@ -97,13 +97,18 @@ export type {
 } from "./tabs.js";
 export {
   compareSidebarOrder,
+  DEFAULT_PROJECT_PREFIX,
+  displayProjectName,
   isAggregateRowActive,
   isProjectsGroupRoute,
   isSidebarProject,
   isSubnavEntryActive,
+  mergeSidebarDefaultPinned,
   moveProjectToIndex,
+  pinDefaultProject,
   projectOrderPatch,
   PROJECT_ORDER_STEP,
+  readSidebarDefaultPinned,
   resolveDropTarget,
   resolveProjectRowHref,
   resolveReorder,

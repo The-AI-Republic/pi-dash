@@ -59,6 +59,7 @@ function setup(status = 204) {
         workspaceSlug="acme"
         projectId={PROJECT_ID}
         projectName="Website relaunch"
+        isDefault={false}
         onNavigate={onNavigate}
       />
     </QueryClientProvider>
@@ -70,7 +71,7 @@ function setupDefaultNavigation(status = 204) {
   stub(status);
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <GeneralDangerZone workspaceSlug="acme" projectId={PROJECT_ID} projectName="Website relaunch" />
+      <GeneralDangerZone workspaceSlug="acme" projectId={PROJECT_ID} projectName="Website relaunch" isDefault={false} />
     </QueryClientProvider>
   );
 }
@@ -84,6 +85,20 @@ describe("GeneralDangerZone", () => {
     expect(screen.getByRole("region", { name: "Danger zone" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Archive" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+  });
+
+  it("disables delete with its hint on the default project (NEWPIDASH-234)", () => {
+    stub();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <GeneralDangerZone workspaceSlug="acme" projectId={PROJECT_ID} projectName="Website relaunch" isDefault />
+      </QueryClientProvider>
+    );
+    expect(screen.getByRole("button", { name: "Archive" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+    expect(screen.getByText("The default project cannot be deleted.")).toBeInTheDocument();
+    // The disabled delete never opens the confirm dialog.
+    expect(screen.queryByRole("button", { name: "Delete project" })).toBeNull();
   });
 
   it("archives from the confirm dialog and returns to the project list", async () => {

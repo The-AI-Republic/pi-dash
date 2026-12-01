@@ -30,7 +30,8 @@ function renderHeader(overrides: Partial<ArchivesHeaderProps> = {}) {
     workspaceSlug: "acme",
     projectId: "p1",
     projectName: "Web",
-    joinedProjects: [{ id: "p1", name: "Web" }],
+    projectIsDefault: false,
+    joinedProjects: [{ id: "p1", name: "Web", isDefault: false }],
     terminal: "Work items",
     count: 2,
     showBadge: true,
@@ -107,8 +108,8 @@ describe("ArchivesHeader", () => {
     stubViewport(false);
     const { onSelectProject } = renderHeader({
       joinedProjects: [
-        { id: "p1", name: "Web" },
-        { id: "p2", name: "Mobile" },
+        { id: "p1", name: "Web", isDefault: false },
+        { id: "p2", name: "Mobile", isDefault: false },
       ],
     });
 

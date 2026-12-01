@@ -26,6 +26,7 @@ function standing(overrides: Partial<CardMenuStanding> = {}): CardMenuStanding {
     isMember: true,
     isAuthorized: true,
     isAdmin: true,
+    isDefault: false,
     ...overrides,
   };
 }
@@ -66,6 +67,11 @@ describe("selectCardMenuEntries", () => {
   it("offers restore and delete to project admins on archived cards", () => {
     const entries = selectCardMenuEntries(standing({ archived: true }), CALLBACKS);
     expect(labels(entries)).toEqual(["Restore", "Delete"]);
+  });
+
+  it("hides delete for the workspace default project, for every role (NEWPIDASH-234)", () => {
+    const entries = selectCardMenuEntries(standing({ archived: true, isDefault: true }), CALLBACKS);
+    expect(labels(entries)).toEqual(["Restore"]);
   });
 
   it("hides restore and delete until their dialogs are wired", () => {

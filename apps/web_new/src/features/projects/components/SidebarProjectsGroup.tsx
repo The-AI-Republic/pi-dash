@@ -12,18 +12,22 @@
 // entries above.
 
 import { Skeleton } from "@pidash/kit";
+import { useQuery } from "@tanstack/react-query";
 import type { Project } from "@pidash/api-client";
 import { ChevronRight, Ellipsis, List, Plus } from "lucide-react";
 import * as React from "react";
 
+import { getAppClient } from "../../../core/api/client.js";
 import { CrossAppLink } from "../../../shared/coexistence/index.js";
-import { useUpdateProjectOrder } from "../api/projectOrder.js";
-import { useProjectListCap, useWorkspaceProperties } from "../api/tabPreferences.js";
+import { useUnpinSidebarDefault, useUpdateProjectOrder } from "../api/projectOrder.js";
+import { projectPropertiesQueryOptions, useProjectListCap, useWorkspaceProperties } from "../api/tabPreferences.js";
 import { hasOverflow } from "../overflow.js";
 import { isTabbedMode } from "../tabs.js";
 import {
   isAggregateRowActive,
   isProjectsGroupRoute,
+  pinDefaultProject,
+  readSidebarDefaultPinned,
   resolveDropTarget,
   resolveReorder,
   selectSidebarProjects,
@@ -70,8 +74,20 @@ export function SidebarProjectsGroup({
   const cap = useProjectListCap(workspaceSlug);
   const workspaceProperties = useWorkspaceProperties(workspaceSlug);
   const tabbed = isTabbedMode(workspaceProperties.data?.navigation_control_preference ?? "ACCORDION");
-  const reorder = useUpdateProjectOrder(workspaceSlug);
-  const joined = React.useMemo(() => selectSidebarProjects(projects), [projects]);
+  const stored = React.useMemo(() => selectSidebarProjects(projects), [projects]);
+  // NEWPIDASH-234: the workspace default stays pinned to the top until
+  // the member reorders (the drag clears the marker on the default's
+  // user-properties). The drop math below always runs on the stored
+  // order, so the single reorder write lands intent-correct either way.
+  const defaultProjectId = stored.find((project) => project.is_default)?.id;
+  const reorder = useUpdateProjectOrder(workspaceSlug, defaultProjectId);
+  const unpinDefault = useUnpinSidebarDefault(workspaceSlug, defaultProjectId);
+  const defaultProps = useQuery({
+    ...projectPropertiesQueryOptions(getAppClient(), workspaceSlug, defaultProjectId ?? ""),
+    enabled: defaultProjectId !== undefined,
+  });
+  const pinned = readSidebarDefaultPinned(defaultProps.data?.preferences);
+  const joined = pinned ? pinDefaultProject(stored) : stored;
   const visible = sliceVisibleProjects(joined, cap);
   const [closed, setClosed] = React.useState(false);
   const [overflowOpen, setOverflowOpen] = React.useState(false);
@@ -105,8 +121,13 @@ export function SidebarProjectsGroup({
       setTarget(null);
       setSourceId(null);
       if (!commit || drop === null) return;
-      const write = resolveReorder(joined, sourceId, drop);
+      // The drop targets displayed adjacency; the write resolves on the
+      // stored order, where that adjacency names the same neighbors.
+      // A drop that matches the stored order writes nothing but still
+      // counts as a reorder: unpin so the stored order shows (234).
+      const write = resolveReorder(stored, sourceId, drop);
       if (write !== null) reorder.mutate(write);
+      else unpinDefault();
     };
     const up = (): void => finish(true);
     const cancel = (): void => finish(false);
@@ -120,7 +141,7 @@ export function SidebarProjectsGroup({
       window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("blur", cancel);
     };
-  }, [sourceId, joined, reorder]);
+  }, [sourceId, stored, reorder, unpinDefault]);
 
   return (
     <section
@@ -207,6 +228,7 @@ export function SidebarProjectsGroup({
           <LazySidebarOverflowPanel
             workspaceSlug={workspaceSlug}
             projects={joined}
+            storedOrdered={stored}
             canCreateProject={canCreateProject}
             tabbed={tabbed}
             currentPath={currentPath}

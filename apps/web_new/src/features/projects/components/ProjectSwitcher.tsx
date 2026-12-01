@@ -9,9 +9,14 @@ import { Avatar, Menu, Tooltip } from "@pidash/kit";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 
+import { displayProjectName } from "../sidebar.js";
+
 export interface SwitcherProject {
   id: string;
+  /** Stored name; the switcher prefixes the default at render. */
   name: string;
+  /** Workspace default project: renders with the "(default)" prefix. */
+  isDefault: boolean;
 }
 
 export interface ProjectSwitcherProps {
@@ -21,8 +26,9 @@ export interface ProjectSwitcherProps {
 }
 
 export function ProjectSwitcher({ current, joined, onSelectProject }: ProjectSwitcherProps): React.ReactElement {
+  const currentLabel = displayProjectName({ name: current.name, is_default: current.isDefault });
   return (
-    <Tooltip content={current.name}>
+    <Tooltip content={currentLabel}>
       <span className="flex min-w-0 items-center">
         <Menu
           trigger={
@@ -38,13 +44,13 @@ export function ProjectSwitcher({ current, joined, onSelectProject }: ProjectSwi
                 data-testid="project-switcher-name"
                 className="text-emphasis max-w-44 min-w-0 flex-1 truncate text-left text-(--text)"
               >
-                {current.name}
+                {currentLabel}
               </span>
               <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" className="shrink-0 text-(--text-muted)" />
             </button>
           }
           items={joined.map((project) => ({
-            label: project.name,
+            label: displayProjectName({ name: project.name, is_default: project.isDefault }),
             itemKey: project.id,
             icon: <Avatar name={project.name} size="small" />,
             onSelect: () => onSelectProject(project.id),

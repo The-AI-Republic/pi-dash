@@ -165,6 +165,7 @@ export function ProjectsListView({ workspaceSlug, archived = false }: ProjectsLi
           workspaceSlug={workspaceSlug}
           projectId={lifecycle.project.id}
           projectName={lifecycle.project.name}
+          isDefault={lifecycle.project.is_default}
           open
           onOpenChange={closeLifecycle}
         />

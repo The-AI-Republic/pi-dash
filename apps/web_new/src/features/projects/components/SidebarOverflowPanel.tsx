@@ -15,16 +15,24 @@ import * as React from "react";
 
 import { isClientSideClick, useShellChrome } from "../../../shared/shell/index.js";
 
-import { useUpdateProjectOrder } from "../api/projectOrder.js";
+import { useUnpinSidebarDefault, useUpdateProjectOrder } from "../api/projectOrder.js";
 import { filterOverflowProjects } from "../overflow.js";
-import { resolveDropTarget, resolveReorder, type SidebarDropRow, type SidebarDropTarget } from "../sidebar.js";
+import {
+  displayProjectName,
+  resolveDropTarget,
+  resolveReorder,
+  type SidebarDropRow,
+  type SidebarDropTarget,
+} from "../sidebar.js";
 import { SidebarProjectQuickMenu } from "./SidebarProjectQuickMenu.js";
 import { SidebarProjectExpandToggle, SidebarProjectSubnav } from "./SidebarProjectSubnav.js";
 
 export interface SidebarOverflowPanelProps {
   workspaceSlug: string;
-  /** Joined projects in sidebar order; the panel lists them all. */
+  /** Joined projects in display order; the panel lists them all. */
   projects: Project[];
+  /** Joined projects in stored order; drag writes resolve against it. */
+  storedOrdered: Project[];
   /** Workspace admin/member standing; guests read false. */
   canCreateProject: boolean;
   /** Tabbed mode navigates on row clicks; accordion mode expands instead. */
@@ -42,6 +50,7 @@ export interface SidebarOverflowPanelProps {
 export function SidebarOverflowPanel({
   workspaceSlug,
   projects,
+  storedOrdered,
   canCreateProject,
   tabbed,
   currentPath,
@@ -61,7 +70,9 @@ export function SidebarOverflowPanel({
   const targetRef = React.useRef<SidebarDropTarget | null>(null);
   const panelRef = React.useRef<HTMLDivElement>(null);
   const listRef = React.useRef<HTMLUListElement>(null);
-  const reorder = useUpdateProjectOrder(workspaceSlug);
+  const defaultProjectId = storedOrdered.find((project) => project.is_default)?.id;
+  const reorder = useUpdateProjectOrder(workspaceSlug, defaultProjectId);
+  const unpinDefault = useUnpinSidebarDefault(workspaceSlug, defaultProjectId);
   const sidebarCollapsed = useShellChrome((state) => state.sidebarCollapsed);
   const sidebarWidth = useShellChrome((state) => state.sidebarWidth);
   const filtered = filterOverflowProjects(projects, query);
@@ -127,10 +138,13 @@ export function SidebarOverflowPanel({
       setTarget(null);
       setSourceId(null);
       if (!commit || drop === null) return;
-      // The math runs on the full joined order, so rows hidden by the
-      // search keep their relative positions.
-      const write = resolveReorder(projects, sourceId, drop);
+      // The math runs on the full stored order, so rows hidden by the
+      // search keep their relative positions and the pinned display
+      // never distorts the write (NEWPIDASH-234). A drop matching the
+      // stored order still counts as a reorder: unpin so it shows.
+      const write = resolveReorder(storedOrdered, sourceId, drop);
       if (write !== null) reorder.mutate(write);
+      else unpinDefault();
     };
     const up = (): void => finish(true);
     const cancel = (): void => finish(false);
@@ -144,7 +158,7 @@ export function SidebarOverflowPanel({
       window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("blur", cancel);
     };
-  }, [sourceId, projects, reorder]);
+  }, [sourceId, storedOrdered, reorder, unpinDefault]);
 
   function rowClick(event: React.MouseEvent<HTMLAnchorElement>, href: string): void {
     if (!isClientSideClick(event)) return;
@@ -269,7 +283,7 @@ export function SidebarOverflowPanel({
                     <span className="text-caption shrink-0 rounded-(--radius-control) border border-(--border) px-(--space-2) py-px font-[family-name:var(--font-mono)]">
                       {project.identifier}
                     </span>
-                    <span className="truncate">{project.name}</span>
+                    <span className="truncate">{displayProjectName(project)}</span>
                   </a>
                   <SidebarProjectQuickMenu
                     workspaceSlug={workspaceSlug}

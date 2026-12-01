@@ -45,6 +45,7 @@ export function ArchivesDetailFrame({
         workspaceSlug={workspaceSlug}
         projectId={projectId}
         projectName={archives.project.name}
+        projectIsDefault={archives.project.is_default}
         joinedProjects={archives.joined}
         terminal={detailCrumb ?? null}
         count={null}

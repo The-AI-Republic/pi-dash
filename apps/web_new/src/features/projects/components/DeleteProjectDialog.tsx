@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Delete-project dialog (SHELL-039; written from
-// parity/specs/shell.md §3). Deletion is double-gated: the exact
-// project name plus the ritual phrase arm the destructive button,
-// and anything less keeps it disabled. Correct entries remove the
-// project with a success notice; a refused write toasts and keeps
-// the dialog open. Reached from the project list and the settings
-// danger zone.
+// parity/specs/shell.md §3, plus the default-project refusal from
+// NEWPIDASH-234). Deletion is double-gated: the exact project name
+// plus the ritual phrase arm the destructive button, and anything less
+// keeps it disabled. The workspace default project cannot be deleted
+// at all: the dialog refuses with its reason instead of the confirm
+// inputs. Correct entries remove the project with a success notice; a
+// refused write toasts and keeps the dialog open. Reached from the
+// project list and the settings danger zone.
 import { Button, Dialog, Input } from "@pidash/kit";
 import * as React from "react";
 
@@ -20,6 +22,8 @@ export interface DeleteProjectDialogProps {
   workspaceSlug: string;
   projectId: string;
   projectName: string;
+  /** The workspace default project: the dialog refuses outright. */
+  isDefault?: boolean | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Where the view goes after the delete lands; omitted by hosts that stay put. */
@@ -31,10 +35,14 @@ export function canDeleteProject(typedName: string, confirm: string, projectName
   return typedName === projectName && confirm === DELETE_CONFIRM_PHRASE;
 }
 
+/** Notice the dialog shows for the default project instead of confirming. */
+export const DEFAULT_DELETE_NOTICE = "The default project cannot be deleted.";
+
 export function DeleteProjectDialog({
   workspaceSlug,
   projectId,
   projectName,
+  isDefault = false,
   open,
   onOpenChange,
   onNavigate,
@@ -49,7 +57,7 @@ export function DeleteProjectDialog({
   }, [open]);
 
   const remove = useDeleteProject();
-  const armed = canDeleteProject(typedName, confirm, projectName);
+  const armed = !isDefault && canDeleteProject(typedName, confirm, projectName);
 
   function submit(): void {
     if (!armed) return;
@@ -67,7 +75,11 @@ export function DeleteProjectDialog({
   return (
     <Dialog
       title="Delete project"
-      description={`Delete ${projectName}? Everything inside it is removed for good and this cannot be undone.`}
+      description={
+        isDefault
+          ? DEFAULT_DELETE_NOTICE
+          : `Delete ${projectName}? Everything inside it is removed for good and this cannot be undone.`
+      }
       open={open}
       onOpenChange={onOpenChange}
       actions={
@@ -81,22 +93,26 @@ export function DeleteProjectDialog({
         </>
       }
     >
-      <div className="flex flex-col gap-(--space-4)">
-        <Input
-          label={`Enter the project name ${projectName} to continue:`}
-          value={typedName}
-          onChange={(event) => setTypedName(event.target.value)}
-          placeholder="Project name"
-          autoComplete="off"
-        />
-        <Input
-          label={`To confirm, type ${DELETE_CONFIRM_PHRASE} below:`}
-          value={confirm}
-          onChange={(event) => setConfirm(event.target.value)}
-          placeholder={`Enter '${DELETE_CONFIRM_PHRASE}'`}
-          autoComplete="off"
-        />
-      </div>
+      {isDefault ? (
+        <p className="text-body text-(--text-muted)">{DEFAULT_DELETE_NOTICE}</p>
+      ) : (
+        <div className="flex flex-col gap-(--space-4)">
+          <Input
+            label={`Enter the project name ${projectName} to continue:`}
+            value={typedName}
+            onChange={(event) => setTypedName(event.target.value)}
+            placeholder="Project name"
+            autoComplete="off"
+          />
+          <Input
+            label={`To confirm, type ${DELETE_CONFIRM_PHRASE} below:`}
+            value={confirm}
+            onChange={(event) => setConfirm(event.target.value)}
+            placeholder={`Enter '${DELETE_CONFIRM_PHRASE}'`}
+            autoComplete="off"
+          />
+        </div>
+      )}
     </Dialog>
   );
 }
