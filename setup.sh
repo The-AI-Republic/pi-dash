@@ -18,10 +18,16 @@ echo -e "${BOLD}${BLUE}                   Pi Dash - Project Management Tool     
 echo -e "${BOLD}${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 echo -e "${BOLD}Setting up your development environment...${NC}\n"
 
-# Function to handle file copying with error checking
+# Function to handle file copying with error checking. An existing destination
+# is kept, so re-running setup never discards local edits or secrets.
 copy_env_file() {
     local source=$1
     local destination=$2
+
+    if [ -f "$destination" ]; then
+        echo -e "${GREEN}✓${NC} Kept existing $destination"
+        return 0
+    fi
 
     if [ ! -f "$source" ]; then
         echo -e "${RED}Error: Source file $source does not exist.${NC}"
@@ -59,8 +65,10 @@ for service in "${services[@]}"; do
     copy_env_file "${prefix}.env.example" "${prefix}.env" || success=false
 done
 
-# Generate SECRET_KEY for Django
-if [ -f "./apps/api/.env" ]; then
+# Generate SECRET_KEY for Django (once; an existing key is kept)
+if [ -f "./apps/api/.env" ] && grep -q '^SECRET_KEY=' ./apps/api/.env; then
+    echo -e "${GREEN}✓${NC} Kept existing SECRET_KEY in apps/api/.env"
+elif [ -f "./apps/api/.env" ]; then
     echo -e "\n${YELLOW}Generating Django SECRET_KEY...${NC}"
     SECRET_KEY=$(tr -dc 'a-z0-9' < /dev/urandom | head -c50)
 
