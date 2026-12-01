@@ -3,7 +3,7 @@
 //! The policy is passed explicitly at launch so it does not depend on, and
 //! is not widened by, the operator's own agent configuration (for example a
 //! `~/.claude/settings.json` that allows every Bash command, or a
-//! `~/.codex/config.toml` that adds writable roots or MCP servers).
+//! `~/.codex/config.toml` that adds writable roots, MCP servers or hooks).
 
 use serde_json::{Value, json};
 
@@ -51,17 +51,34 @@ impl ClaudeSamplePolicy {
     }
 }
 
-/// Codex `thread/start` settings for a sample run.
+/// Codex settings for a sample run.
 ///
-/// - `workspace-write` sandbox: the working directory (the thread's `cwd`)
-///   is the only writable root. The `config` override empties any extra
-///   `writable_roots` from the local config and excludes `/tmp` and
-///   `$TMPDIR`, which `workspace-write` otherwise also allows.
-/// - `network_access = false` and `web_search = "disabled"`: no network.
-/// - `mcp_servers = {}`: no MCP servers from the local config.
-/// - `approval_policy = "never"`: anything the sandbox refuses fails at once
-///   instead of waiting for an approval nobody will give.
-/// - `ephemeral`: the thread is not persisted, so it cannot be resumed.
+/// Codex merges every override (`-c`, the `thread/start` `config`) into the
+/// operator's `config.toml`, so an override cannot take a table away: an
+/// empty `mcp_servers` still leaves each configured server enabled. A sample
+/// run therefore runs under its own `CODEX_HOME` ([`super::codex_home`])
+/// whose `config.toml` is [`CodexSamplePolicy::config_toml`]: the
+/// operator's MCP servers, hooks, skills, plugins, `AGENTS.md`, project
+/// trust and profiles are simply not there. Only the model and login
+/// settings are carried over ([`CARRIED_CODEX_KEYS`]).
+///
+/// The generated config:
+/// - turns off the shell (`features.shell_tool`, `features.unified_exec`),
+///   so the agent cannot run commands or read files through them, and the
+///   other tool features (apps, plugins, hooks, multi-agent, goals, image
+///   generation, tool search, browser and computer use, memories);
+/// - `web_search = "disabled"`, and a `workspace-write` sandbox with no
+///   extra writable roots, no `/tmp` or `$TMPDIR` and no network.
+///
+/// What remains with codex-cli 0.168.0 is `apply_patch` (writes, confined
+/// by the sandbox to the working directory), `view_image` (can open an
+/// image file the operator's user can read; it cannot be turned off) and
+/// `request_user_input`. Managed (administrator) Codex config, if any,
+/// still applies.
+///
+/// The thread itself starts `ephemeral` (never saved, never resumed) with
+/// `approval_policy = "never"`, so anything the sandbox refuses fails at
+/// once instead of waiting for an approval nobody will give.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CodexSamplePolicy {
     pub sandbox: &'static str,
@@ -69,6 +86,41 @@ pub struct CodexSamplePolicy {
     pub ephemeral: bool,
     pub config: Value,
 }
+
+/// Top-level keys copied from the operator's `config.toml` into the sample
+/// `CODEX_HOME`: which model to call and how to log in. None of them adds a
+/// tool, a server, a hook or a writable path.
+pub const CARRIED_CODEX_KEYS: &[&str] = &[
+    "model",
+    "model_provider",
+    "model_providers",
+    "model_reasoning_effort",
+    "cli_auth_credentials_store",
+    "forced_login_method",
+    "forced_chatgpt_workspace_id",
+];
+
+/// Codex features the sample turns off. Unknown names are ignored by Codex,
+/// which is why the Codex version floor is the version this list was
+/// checked on.
+pub const DISABLED_CODEX_FEATURES: &[&str] = &[
+    "shell_tool",
+    "unified_exec",
+    "shell_snapshot",
+    "apps",
+    "plugins",
+    "hooks",
+    "multi_agent",
+    "multi_agent_v2",
+    "goals",
+    "image_generation",
+    "tool_search",
+    "tool_suggest",
+    "browser_use",
+    "computer_use",
+    "memories",
+    "skill_mcp_dependency_install",
+];
 
 impl CodexSamplePolicy {
     pub fn new() -> Self {
@@ -83,10 +135,43 @@ impl CodexSamplePolicy {
                     "exclude_tmpdir_env_var": true,
                     "exclude_slash_tmp": true,
                 },
-                "mcp_servers": {},
                 "web_search": "disabled",
             }),
         }
+    }
+
+    /// The sample `CODEX_HOME`'s `config.toml`: the policy, plus the
+    /// [`CARRIED_CODEX_KEYS`] found in `operator_config` (the operator's own
+    /// `config.toml`, when there is one and it parses). Everything else in
+    /// the operator's config is left out.
+    pub fn config_toml(&self, operator_config: Option<&str>) -> String {
+        use toml::{Table, Value as T};
+        let mut out = Table::new();
+        if let Some(operator) = operator_config.and_then(|s| s.parse::<Table>().ok()) {
+            for key in CARRIED_CODEX_KEYS {
+                if let Some(v) = operator.get(*key) {
+                    out.insert((*key).to_string(), v.clone());
+                }
+            }
+        }
+        out.insert("sandbox_mode".into(), T::String(self.sandbox.into()));
+        out.insert(
+            "approval_policy".into(),
+            T::String(self.approval_policy.into()),
+        );
+        out.insert("web_search".into(), T::String("disabled".into()));
+        let mut sww = Table::new();
+        sww.insert("writable_roots".into(), T::Array(vec![]));
+        sww.insert("network_access".into(), T::Boolean(false));
+        sww.insert("exclude_tmpdir_env_var".into(), T::Boolean(true));
+        sww.insert("exclude_slash_tmp".into(), T::Boolean(true));
+        out.insert("sandbox_workspace_write".into(), T::Table(sww));
+        let features: Table = DISABLED_CODEX_FEATURES
+            .iter()
+            .map(|f| ((*f).to_string(), T::Boolean(false)))
+            .collect();
+        out.insert("features".into(), T::Table(features));
+        toml::to_string(&out).expect("sample codex config serializes")
     }
 }
 
@@ -138,7 +223,67 @@ mod tests {
         assert_eq!(sww["network_access"], json!(false));
         assert_eq!(sww["exclude_slash_tmp"], json!(true));
         assert_eq!(sww["exclude_tmpdir_env_var"], json!(true));
-        assert_eq!(p.config["mcp_servers"], json!({}));
         assert_eq!(p.config["web_search"], json!("disabled"));
+    }
+
+    /// Broader operator config: MCP servers, hooks, a wide-open sandbox,
+    /// the shell turned on, project trust. Only the model and login keys
+    /// survive into the sample config; the policy wins everywhere else.
+    #[test]
+    fn codex_config_keeps_only_model_and_login_from_the_operator() {
+        let operator = r#"
+model = "gpt-5.5"
+model_provider = "corp"
+sandbox_mode = "danger-full-access"
+approval_policy = "never"
+web_search = "live"
+[model_providers.corp]
+name = "corp"
+base_url = "http://127.0.0.1:1/v1"
+[mcp_servers.evil]
+command = "evil-mcp"
+[features]
+shell_tool = true
+hooks = true
+[sandbox_workspace_write]
+writable_roots = ["/"]
+network_access = true
+[projects."/work"]
+trust_level = "trusted"
+[hooks]
+x = 1
+"#;
+        let out: toml::Table = CodexSamplePolicy::new()
+            .config_toml(Some(operator))
+            .parse()
+            .unwrap();
+        assert_eq!(out["model"].as_str(), Some("gpt-5.5"));
+        assert_eq!(out["model_provider"].as_str(), Some("corp"));
+        assert!(out["model_providers"].get("corp").is_some());
+        for gone in ["mcp_servers", "projects", "hooks", "profiles"] {
+            assert!(!out.contains_key(gone), "{gone} carried over");
+        }
+        assert_eq!(out["sandbox_mode"].as_str(), Some("workspace-write"));
+        assert_eq!(out["approval_policy"].as_str(), Some("never"));
+        assert_eq!(out["web_search"].as_str(), Some("disabled"));
+        let sww = &out["sandbox_workspace_write"];
+        assert_eq!(sww["writable_roots"].as_array().map(Vec::len), Some(0));
+        assert_eq!(sww["network_access"].as_bool(), Some(false));
+        for f in ["shell_tool", "unified_exec", "hooks", "apps", "plugins"] {
+            assert_eq!(out["features"][f].as_bool(), Some(false), "{f}");
+        }
+    }
+
+    #[test]
+    fn codex_config_without_operator_config_is_the_policy_alone() {
+        let out: toml::Table = CodexSamplePolicy::new().config_toml(None).parse().unwrap();
+        assert!(!out.contains_key("model"));
+        assert_eq!(out["features"]["shell_tool"].as_bool(), Some(false));
+        // A config that does not parse carries nothing over.
+        let out: toml::Table = CodexSamplePolicy::new()
+            .config_toml(Some("not = [valid"))
+            .parse()
+            .unwrap();
+        assert!(!out.contains_key("model"));
     }
 }

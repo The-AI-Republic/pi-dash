@@ -6,7 +6,11 @@
 //! intended, so the runner refuses to start a sample on a version below the
 //! floor, or on a version it cannot read at all.
 
+use std::time::Duration;
+
 use semver::Version;
+
+use crate::util::shell::{AgentEnv, login_shell_command_with_env};
 
 use super::SampleError;
 
@@ -29,35 +33,67 @@ impl SampleProvider {
     ///
     /// Claude Code: `--setting-sources`, `--tools`, `--strict-mcp-config`,
     /// `--no-session-persistence` and the `dontAsk` permission mode.
-    /// Codex: `thread/start` with `ephemeral`, per-thread `config` overrides
-    /// and the top-level `web_search` setting.
+    /// Codex: the `features.shell_tool` / `features.unified_exec` switches
+    /// and the other tool features the sample turns off, `thread/start` with
+    /// `ephemeral`, and `web_search = "disabled"`. 0.168.0 is the version the
+    /// resulting tool list was checked on (only `apply_patch`, `view_image`
+    /// and `request_user_input` remain); an older CLI may not know a switch
+    /// and would silently keep that tool.
     pub fn min_version(self) -> Version {
         match self {
             Self::ClaudeCode => Version::new(2, 1, 0),
-            Self::Codex => Version::new(0, 153, 0),
+            Self::Codex => Version::new(0, 168, 0),
         }
     }
 }
 
-/// First `MAJOR.MINOR.PATCH` token in a `--version` line, e.g.
-/// `2.1.323 (Claude Code)` or `codex-cli 0.168.0`.
-pub fn parse_version(output: &str) -> Option<Version> {
-    output
-        .split(|c: char| c.is_whitespace() || c == '(' || c == ')' || c == ',')
-        .map(|tok| tok.trim_start_matches('v'))
-        .find_map(|tok| {
-            let mut parts = tok.splitn(3, '.');
-            let major = parts.next()?.parse::<u64>().ok()?;
-            let minor = parts.next()?.parse::<u64>().ok()?;
-            let rest = parts.next()?;
-            let patch_digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-            let patch = patch_digits.parse::<u64>().ok()?;
-            Some(Version::new(major, minor, patch))
-        })
+/// How long `<binary> --version` may take before the probe gives up.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Run `<binary> --version` through the same login-shell wrapper and
+/// [`AgentEnv`] the launch uses, and return the last non-empty stdout line.
+///
+/// The last line, not the first: a login shell's rc files run before the
+/// binary, so anything they print comes first and cannot stand in for the
+/// version. `None` when the probe fails, exits non-zero or times out.
+pub async fn probe_version(binary: &str, env: &AgentEnv) -> Option<String> {
+    let mut cmd = login_shell_command_with_env(binary, &["--version"], None, env);
+    cmd.stdin(std::process::Stdio::null());
+    cmd.kill_on_drop(true);
+    let out = tokio::time::timeout(PROBE_TIMEOUT, cmd.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let line = text.lines().rev().find(|l| !l.trim().is_empty())?.trim();
+    Some(line.chars().take(64).collect())
+}
+
+/// Read a version from the provider's exact `--version` line:
+/// `2.1.323 (Claude Code)` or `codex-cli 0.168.0`. Pre-releases, build
+/// metadata and any other text around the version are not accepted.
+pub fn parse_version(provider: SampleProvider, line: &str) -> Option<Version> {
+    let line = line.trim();
+    let core = match provider {
+        SampleProvider::ClaudeCode => line.strip_suffix(" (Claude Code)")?,
+        SampleProvider::Codex => line.strip_prefix("codex-cli ")?,
+    };
+    let mut parts = core.split('.');
+    let mut next = || -> Option<u64> {
+        let p = parts.next()?;
+        (!p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+            .then(|| p.parse().ok())
+            .flatten()
+    };
+    let version = Version::new(next()?, next()?, next()?);
+    parts.next().is_none().then_some(version)
 }
 
 /// Accept the installed version only when it is readable and at or above the
-/// provider's floor. `output` is the first line of `<binary> --version`, or
+/// provider's floor. `output` is the line [`probe_version`] read, or
 /// `None` when the probe failed.
 pub fn check_provider_version(
     provider: SampleProvider,
@@ -71,7 +107,7 @@ pub fn check_provider_version(
              to enforce its permission policy"
         )));
     };
-    let Some(found) = parse_version(output) else {
+    let Some(found) = parse_version(provider, output) else {
         return Err(SampleError::Rejected(format!(
             "could not read a version from `{output}`; the sample needs {name} {min} or newer \
              to enforce its permission policy"
@@ -93,18 +129,61 @@ mod tests {
     #[test]
     fn parses_real_version_lines() {
         assert_eq!(
-            parse_version("2.1.323 (Claude Code)"),
+            parse_version(SampleProvider::ClaudeCode, "2.1.323 (Claude Code)"),
             Some(Version::new(2, 1, 323))
         );
         assert_eq!(
-            parse_version("codex-cli 0.168.0"),
+            parse_version(SampleProvider::Codex, "codex-cli 0.168.0"),
             Some(Version::new(0, 168, 0))
         );
-        assert_eq!(
-            parse_version("codex-cli v0.170.1-alpha.2"),
-            Some(Version::new(0, 170, 1))
-        );
-        assert_eq!(parse_version("claude"), None);
+        assert_eq!(parse_version(SampleProvider::ClaudeCode, "claude"), None);
+    }
+
+    /// Only the provider's exact `--version` shape counts: pre-releases,
+    /// another provider's line and stray text around a version are not read
+    /// as a supported version.
+    #[test]
+    fn version_lines_are_matched_strictly() {
+        for line in [
+            "2.1.0-beta (Claude Code)",
+            "2.1.0",
+            "welcome 9.9.9 (Claude Code)",
+            "codex-cli 0.168.0",
+        ] {
+            assert_eq!(
+                parse_version(SampleProvider::ClaudeCode, line),
+                None,
+                "{line}"
+            );
+        }
+        for line in [
+            "codex-cli v0.170.1-alpha.2",
+            "codex-cli 0.170.1-alpha.2",
+            "0.170.1",
+            "motd codex-cli 9.9.9",
+            "2.1.0 (Claude Code)",
+        ] {
+            assert_eq!(parse_version(SampleProvider::Codex, line), None, "{line}");
+        }
+    }
+
+    /// The probe reads the last line the binary printed, so text a login
+    /// shell's rc files print before it cannot stand in for the version.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probe_reads_the_binarys_own_last_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = dir.path().join("fake-codex");
+        std::fs::write(
+            &fake,
+            "#!/bin/sh\necho 'codex-cli 9.9.9'\necho 'codex-cli 0.100.0'\n",
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let line = probe_version(fake.to_str().unwrap(), &AgentEnv::default()).await;
+        assert_eq!(line.as_deref(), Some("codex-cli 0.100.0"));
+        assert!(check_provider_version(SampleProvider::Codex, line.as_deref()).is_err());
     }
 
     #[test]
@@ -113,6 +192,7 @@ mod tests {
             check_provider_version(SampleProvider::ClaudeCode, Some("2.1.0 (Claude Code)")).is_ok()
         );
         assert!(check_provider_version(SampleProvider::Codex, Some("codex-cli 0.168.0")).is_ok());
+        assert!(check_provider_version(SampleProvider::Codex, Some("codex-cli 0.167.9")).is_err());
     }
 
     #[test]

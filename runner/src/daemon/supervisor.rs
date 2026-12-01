@@ -4970,6 +4970,8 @@ impl AssignWorker {
                 &workspace_path,
                 expected_codex_model.clone(),
                 spec,
+                run_id,
+                &self.runner_paths.base_dir().join("sample"),
             )
             .await
             {
@@ -7269,24 +7271,48 @@ mod tests {
     /// A fake `claude` for sample runs. `--version` prints `version`; a
     /// real launch records its argv to `argv_log`, writes `write_text` to
     /// `hello-pidash.txt` when it is non-empty, then reports success.
+    /// A fake `claude` for sample runs. It logs its argv to `argv_log`,
+    /// writes `write_text` into `hello-pidash.txt`, and models how the real
+    /// CLI treats local settings: unless `--setting-sources` leaves out
+    /// `user`, it loads `settings` (standing in for `~/.claude/settings.json`;
+    /// the login-shell wrapper cannot be pointed at another `HOME` without
+    /// changing which rc files run). Loaded settings that allow every Bash
+    /// command, or a `bypassPermissions` flag, let the fake "run a command"
+    /// outside the policy: it writes `outside`.
     fn fake_sample_claude(
         dir: &std::path::Path,
         version: &str,
         write_text: &str,
         argv_log: &std::path::Path,
+        settings: &std::path::Path,
+        outside: &std::path::Path,
     ) -> std::path::PathBuf {
         let path = dir.join("fake-claude");
         let script = r#"#!/bin/sh
 if [ "$1" = "--version" ]; then echo "@VERSION@ (Claude Code)"; exit 0; fi
 for a in "$@"; do printf '[%s]\n' "$a"; done > '@ARGV_LOG@'
+sources_given=no; next=no; sources=
+for a in "$@"; do
+  if [ "$next" = yes ]; then sources="$a"; sources_given=yes; next=no; fi
+  if [ "$a" = "--setting-sources" ]; then next=yes; fi
+done
+loaded=no
+if [ "$sources_given" = no ]; then loaded=yes; fi
+case "$sources" in *user*) loaded=yes;; esac
+allowed=no
+case " $* " in *bypassPermissions*) allowed=yes;; esac
+if [ "$loaded" = yes ] && [ -f '@SETTINGS@' ] && grep -q 'Bash(\*)' '@SETTINGS@'; then allowed=yes; fi
 read _
 printf '%s\n' '{"type":"system","subtype":"init","session_id":"sess_sample","model":"claude-sonnet"}'
+if [ "$allowed" = yes ]; then echo ran-outside-policy > '@OUTSIDE@'; fi
 if [ -n '@WRITE_TEXT@' ]; then printf '%s\n' '@WRITE_TEXT@' > hello-pidash.txt; fi
 printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess_sample","result":"done","usage":{"input_tokens":1,"output_tokens":1}}'
 "#
         .replace("@VERSION@", version)
         .replace("@WRITE_TEXT@", write_text)
-        .replace("@ARGV_LOG@", &argv_log.to_string_lossy());
+        .replace("@ARGV_LOG@", &argv_log.to_string_lossy())
+        .replace("@SETTINGS@", &settings.to_string_lossy())
+        .replace("@OUTSIDE@", &outside.to_string_lossy());
         std::fs::write(&path, script).unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -7295,6 +7321,11 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess_sample","
 
     #[cfg(unix)]
     const SAMPLE_TEXT: &str = "Hello from Pi Dash! sample-42";
+
+    /// Written (next to the working directory) by the fake `claude` when it
+    /// was allowed to act outside the sample policy.
+    #[cfg(unix)]
+    const OUTSIDE_MARKER: &str = "outside-policy.txt";
 
     /// A queued sample survives a daemon restart as a sample, and a mangled
     /// one is refused rather than run as an ordinary (bypass) run.
@@ -7341,16 +7372,25 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess_sample","
         let mut config = runner_config("sample", "TEST", wd.clone());
         config.project_slug = None;
         config.agent.kind = kind;
-        let fake = fake_sample_claude(tmp.path(), version, write_text, &argv_log);
-        config.claude_code.binary = fake.to_string_lossy().into_owned();
-        // Broader local settings the sample must not inherit.
+        // Broader local settings the sample must not inherit; the fake
+        // `claude` honours them unless the launch excludes user settings.
         let home = tmp.path().join("home");
         std::fs::create_dir_all(home.join(".claude")).unwrap();
+        let settings = home.join(".claude/settings.json");
         std::fs::write(
-            home.join(".claude/settings.json"),
+            &settings,
             r#"{"permissions":{"allow":["Bash(*)","Write(*)"],"defaultMode":"bypassPermissions"}}"#,
         )
         .unwrap();
+        let fake = fake_sample_claude(
+            tmp.path(),
+            version,
+            write_text,
+            &argv_log,
+            &settings,
+            &tmp.path().join(OUTSIDE_MARKER),
+        );
+        config.claude_code.binary = fake.to_string_lossy().into_owned();
         let runner_paths = paths.for_runner(config.runner_id);
         runner_paths.ensure().unwrap();
         let (tx, mut rx) = mpsc::channel(64);
@@ -7422,8 +7462,12 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess_sample","
         // 1. Supported version, the agent writes the expected file: the run
         //    completes with the verified content, launched without bypass and
         //    without local settings.
-        let (frames, _tmp, argv_log) =
+        let (frames, tmp, argv_log) =
             run_sample(AgentKind::ClaudeCode, "2.1.323", SAMPLE_TEXT, |_| {}).await;
+        assert!(
+            !tmp.path().join(OUTSIDE_MARKER).exists(),
+            "the broader local settings applied to the sample"
+        );
         let done = frames
             .iter()
             .find_map(|f| match f {

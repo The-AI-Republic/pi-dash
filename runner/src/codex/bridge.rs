@@ -36,6 +36,9 @@ pub struct Bridge {
     /// Sample-run thread policy. When set it replaces `engine_settings` on
     /// `thread/start`, and the bridge never resumes a saved thread.
     sample_policy: Option<crate::sample::policy::CodexSamplePolicy>,
+    /// The sample-only `CODEX_HOME` the app-server runs under; removed when
+    /// the bridge is dropped.
+    _sample_home: Option<crate::sample::codex_home::SampleCodexHome>,
     initialized: bool,
     thread_id: Option<String>,
     /// A saved thread to resume on the first `warm` (local chat continuation
@@ -116,6 +119,7 @@ impl Bridge {
             effort_default,
             engine_settings,
             sample_policy: None,
+            _sample_home: None,
             initialized: false,
             thread_id: None,
             resume_thread_id: resume_thread_id
@@ -128,9 +132,9 @@ impl Bridge {
         })
     }
 
-    /// Launch a fresh app-server for a sample run. Its one thread is started
-    /// (never resumed) under `policy`, which takes precedence over the local
-    /// `config.toml` (`crate::sample::policy::CodexSamplePolicy`).
+    /// Launch a fresh app-server for a sample run under `home` (`env` must
+    /// point `codex_home` at it). Its one thread is started (never resumed)
+    /// under `policy` (`crate::sample::policy::CodexSamplePolicy`).
     pub async fn spawn_sample(
         binary: &str,
         cwd: &Path,
@@ -138,7 +142,9 @@ impl Bridge {
         effort_default: Option<String>,
         env: &AgentEnv,
         policy: crate::sample::policy::CodexSamplePolicy,
+        home: crate::sample::codex_home::SampleCodexHome,
     ) -> Result<Self> {
+        debug_assert_eq!(env.codex_home.as_deref(), Some(home.path()));
         let mut bridge = Self::spawn_with_env_and_resume(
             binary,
             cwd,
@@ -150,6 +156,7 @@ impl Bridge {
         )
         .await?;
         bridge.sample_policy = Some(policy);
+        bridge._sample_home = Some(home);
         Ok(bridge)
     }
 
@@ -170,6 +177,7 @@ impl Bridge {
             effort_default: None,
             engine_settings: EngineThreadSettings::default(),
             sample_policy: None,
+            _sample_home: None,
             initialized: false,
             thread_id: None,
             resume_thread_id: None,

@@ -429,20 +429,13 @@ mod sample_argv_tests {
     }
 
     /// The real spawn path (through the login-shell wrapper) delivers the
-    /// policy flags intact, including the empty `--setting-sources` value
-    /// that keeps a broader `~/.claude/settings.json` from loading.
+    /// policy flags intact, including the empty `--setting-sources` value.
+    /// That the local settings then do not apply is covered by the daemon
+    /// test `sample_runs_use_the_policy_and_verify_output`.
     #[cfg(unix)]
     #[tokio::test]
-    async fn spawn_delivers_the_sample_policy_to_the_cli() {
+    async fn spawn_delivers_the_sample_policy_argv_intact() {
         let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().join("home");
-        std::fs::create_dir_all(home.join(".claude")).unwrap();
-        // Broader local settings: everything allowed, including Bash.
-        std::fs::write(
-            home.join(".claude/settings.json"),
-            r#"{"permissions":{"allow":["Bash(*)","Write(*)","Edit(*)"],"defaultMode":"bypassPermissions"}}"#,
-        )
-        .unwrap();
         let record = dir.path().join("argv.txt");
         let fake = dir.path().join("claude");
         std::fs::write(

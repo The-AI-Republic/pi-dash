@@ -6,9 +6,12 @@
 //! 1. **Launch policy** ([`policy`]). Every sample run starts a fresh agent
 //!    process and a fresh session (never resumed), with permission settings
 //!    passed at launch that take precedence over the operator's local agent
-//!    configuration. Claude Code runs without `bypassPermissions`; Codex gets
-//!    a `workspace-write` thread rooted at the working directory with no
-//!    network. Writing the expected file is allowed; anything else is denied.
+//!    configuration. Claude Code runs without `bypassPermissions`, with only
+//!    the Read and Write tools and only the expected file pre-approved. Codex
+//!    runs under a sample-only `CODEX_HOME` with no shell, no MCP servers and
+//!    no network, in a `workspace-write` sandbox rooted at the working
+//!    directory; see [`policy::CodexSamplePolicy`] for exactly which tools
+//!    remain.
 //! 2. **Provider version gate** ([`version`]). An installed agent too old to
 //!    honour that policy rejects the sample with a clear message instead of
 //!    running it with weaker settings.
@@ -21,6 +24,7 @@
 //! The cloud marks a run as a sample by attaching a [`SampleSpec`] to the
 //! `Assign` frame. Runs without one are untouched.
 
+pub mod codex_home;
 pub mod policy;
 pub mod verify;
 pub mod version;

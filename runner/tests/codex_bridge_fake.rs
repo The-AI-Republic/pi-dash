@@ -559,6 +559,8 @@ async fn sample_policy_reaches_thread_start_and_skips_resume() {
     assert_eq!(sww["network_access"], false);
     assert_eq!(sww["exclude_slash_tmp"], true);
     assert_eq!(sww["exclude_tmpdir_env_var"], true);
-    assert_eq!(p["config"]["mcp_servers"], serde_json::json!({}));
+    // MCP servers are kept out by the sample CODEX_HOME, not by an override
+    // (Codex merges overrides): see tests/sample_codex_real.rs.
+    assert!(p["config"].get("mcp_servers").is_none());
     assert_eq!(p["config"]["web_search"], "disabled");
 }

@@ -530,6 +530,8 @@ impl AgentBridge {
         cwd: &Path,
         model_override: Option<String>,
         spec: &crate::sample::SampleSpec,
+        run_id: Uuid,
+        scratch_dir: &Path,
     ) -> std::result::Result<Self, SampleLaunchError> {
         use crate::sample::version::{SampleProvider, check_provider_version};
         let (provider, binary) = match runner.agent.kind {
@@ -545,8 +547,34 @@ impl AgentBridge {
             }
         };
         spec.validate().map_err(SampleLaunchError::Rejected)?;
-        let env = agent_env_for_config(runner);
-        let version = crate::util::shell::binary_version(binary, &env).await;
+        // The version is probed with exactly the environment the launch
+        // below uses, so it is the same binary: Claude Code launches with no
+        // Pi Dash environment, Codex with the runner's environment under the
+        // sample-only `CODEX_HOME`.
+        let codex_policy = crate::sample::policy::CodexSamplePolicy::new();
+        let (env, codex_home) = match provider {
+            SampleProvider::ClaudeCode => (crate::util::shell::AgentEnv::default(), None),
+            SampleProvider::Codex => {
+                let operator = crate::sample::codex_home::operator_codex_home(
+                    runner.codex.codex_home.as_deref(),
+                );
+                let home = crate::sample::codex_home::SampleCodexHome::create(
+                    scratch_dir,
+                    run_id,
+                    operator.as_deref(),
+                    &codex_policy,
+                )
+                .map_err(|e| {
+                    SampleLaunchError::Spawn(
+                        anyhow::Error::new(e).context("create the sample CODEX_HOME"),
+                    )
+                })?;
+                let mut env = agent_env_for_config(runner);
+                env.codex_home = Some(home.path().to_path_buf());
+                (env, Some(home))
+            }
+        };
+        let version = crate::sample::version::probe_version(binary, &env).await;
         check_provider_version(provider, version.as_deref())
             .map_err(SampleLaunchError::Rejected)?;
         let bridge = match provider {
@@ -579,7 +607,8 @@ impl AgentBridge {
                     runner.codex.effort_default.clone(),
                 ),
                 &env,
-                crate::sample::policy::CodexSamplePolicy::new(),
+                codex_policy,
+                codex_home.expect("codex sample home"),
             )
             .await
             .map(AgentBridge::Codex),
