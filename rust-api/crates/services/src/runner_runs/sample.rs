@@ -32,6 +32,23 @@ use crate::domain::comments as comment_domain;
 /// project id, so the pair names the one sample issue of a project.
 pub const SAMPLE_EXTERNAL_SOURCE: &str = "pidash_sample";
 
+/// The sample launch policy version a runner must report
+/// (`sample_policy` in its Hello, kept in `dev_metadata`). A runner
+/// without it ignores the `sample` field and would run the prompt under
+/// the operator's own agent config.
+pub const SAMPLE_POLICY_VERSION: u64 = 1;
+
+/// `runner_applies_sample_policy(runner)`: `dev_metadata.sample_policy`
+/// is an int (not a bool or float) of at least [`SAMPLE_POLICY_VERSION`].
+pub fn runner_applies_sample_policy(dev_metadata: &Value) -> bool {
+    match dev_metadata.get("sample_policy") {
+        Some(Value::Number(version)) => version
+            .as_u64()
+            .is_some_and(|version| version >= SAMPLE_POLICY_VERSION),
+        _ => false,
+    }
+}
+
 /// What the sample run must produce: one plain file name (the runner
 /// rejects anything else) and one short line of text.
 pub const SAMPLE_FILE_NAME: &str = "hello-pidash.txt";
@@ -248,7 +265,7 @@ pub async fn apply_sample_result(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     run_id: Uuid,
     actors: SampleActors,
-) -> Result<(), sqlx::Error> {
+) -> Result<Option<SampleStateMove>, sqlx::Error> {
     let run = orm::agent_run::Entity::find_by_id(run_id)
         .select_only()
         .columns([
@@ -262,11 +279,11 @@ pub async fn apply_sample_result(
         .await
         .map_err(into_sqlx)?;
     let Some((status, run_config, done_payload, Some(work_item_id))) = run else {
-        return Ok(());
+        return Ok(None);
     };
     let ended_without_result = ENDED_WITHOUT_RESULT.contains(&status.as_str());
     if !is_sample_run(&run_config) || (status != "completed" && !ended_without_result) {
-        return Ok(());
+        return Ok(None);
     }
     let issue = orm::issues::Entity::find_by_id(work_item_id)
         .select_only()
@@ -281,7 +298,7 @@ pub async fn apply_sample_result(
         .await
         .map_err(into_sqlx)?;
     let Some((id, project_id, workspace_id, state_id)) = issue else {
-        return Ok(());
+        return Ok(None);
     };
     let issue = IssueFacts {
         id,
@@ -290,10 +307,14 @@ pub async fn apply_sample_result(
         state_id,
     };
     if ended_without_result {
-        return post_comment(tx, &issue, actors, ended_comment_html(&status)).await;
+        post_comment(tx, &issue, actors, ended_comment_html(&status)).await?;
+        return Ok(None);
     }
     match verified_result(&run_config, done_payload.as_ref()) {
-        Err(why) => post_comment(tx, &issue, actors, unconfirmed_comment_html(why)).await,
+        Err(why) => {
+            post_comment(tx, &issue, actors, unconfirmed_comment_html(why)).await?;
+            Ok(None)
+        }
         Ok(result) => {
             post_comment(tx, &issue, actors, passed_comment_html(&result)).await?;
             move_to_done(tx, &issue, actors).await
@@ -386,16 +407,17 @@ async fn done_state(
 /// `_move_to_done(issue)`: `issue.save(update_fields=["state",
 /// "completed_at", "updated_at"])` (completed group stamps
 /// `completed_at`) plus the state `IssueActivity` by the agent user.
-/// The orchestration and git-sync transition signals this save fires
-/// are no-ops for the sample issue (a non-ticking state moving to a
-/// non-trigger state, and no synced remote issue).
+/// The post-save signals that save fires (completion comment and the
+/// orchestration transition, which disarms a ticker left armed by a
+/// ticking state) are the returned [`SampleStateMove`], fired by the
+/// caller once the transaction commits.
 async fn move_to_done(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     issue: &IssueFacts,
     actors: SampleActors,
-) -> Result<(), sqlx::Error> {
+) -> Result<Option<SampleStateMove>, sqlx::Error> {
     let Some((done_id, done_name)) = done_state(tx, issue.project_id).await? else {
-        return Ok(());
+        return Ok(None);
     };
     set_state(tx, issue, (done_id, done_name, true), actors).await
 }
@@ -413,13 +435,14 @@ pub struct SampleIssue {
 /// `_set_state(issue, start_state)` on a restart (`start_sample`): the
 /// state change and its `IssueActivity`, a no-op when the issue is
 /// already there. `start` is `(id, name)` of a non-completed state, so
-/// `completed_at` is cleared.
+/// `completed_at` is cleared. The returned move is the save's post-save
+/// signals, for the caller to fire after commit ([`fire_state_move`]).
 pub async fn reset_issue_state(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     issue: SampleIssue,
     start: (Uuid, String),
     actors: SampleActors,
-) -> Result<(), sqlx::Error> {
+) -> Result<Option<SampleStateMove>, sqlx::Error> {
     let facts = IssueFacts {
         id: issue.id,
         project_id: issue.project_id,
@@ -433,15 +456,17 @@ pub async fn reset_issue_state(
 /// "completed_at", "updated_at"])` (a completed group stamps
 /// `completed_at`, any other clears it) plus the state `IssueActivity`
 /// by the agent user. `new` is `(id, name, is_completed_group)`.
+/// Returns the state move when the state changed (`None` when the issue
+/// was already there, as the receivers return on equal states).
 async fn set_state(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     issue: &IssueFacts,
     new: (Uuid, String, bool),
     actors: SampleActors,
-) -> Result<(), sqlx::Error> {
+) -> Result<Option<SampleStateMove>, sqlx::Error> {
     let (done_id, done_name, completed) = new;
     if issue.state_id == Some(done_id) {
-        return Ok(());
+        return Ok(None);
     }
     let old_name: Option<String> = match issue.state_id {
         Some(old_id) => orm::states::Entity::find_by_id(old_id)
@@ -488,7 +513,79 @@ async fn set_state(
     .insert(&TxConn::new(tx))
     .await
     .map_err(into_sqlx)?;
-    Ok(())
+    Ok(Some(SampleStateMove {
+        issue_id: issue.id,
+        prev_state_id: issue.state_id,
+        current_state_id: Some(done_id),
+        created_by: actors.created_by,
+        actor_id: actors.created_by.unwrap_or(actors.agent_user_id),
+    }))
+}
+
+/// A sample issue state change whose post-save signals still have to
+/// fire: Django's `issue.save()` runs `trigger_completion_comment` and
+/// the orchestration `fire_state_transition` receiver
+/// (`handle_issue_state_transition`, which disarms the ticker when the
+/// issue leaves In Progress, In Review or In Test). Rust fires both
+/// after the write commits, like every other issue save.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SampleStateMove {
+    pub issue_id: Uuid,
+    pub prev_state_id: Option<Uuid>,
+    pub current_state_id: Option<Uuid>,
+    /// The ambient request user (`None` on worker paths).
+    pub created_by: Option<Uuid>,
+    /// Who the transition drains act for: the request user, else the
+    /// agent system user.
+    pub actor_id: Uuid,
+}
+
+impl SampleStateMove {
+    /// The receiver's request: `actor=None`, `dispatch_immediate` and
+    /// `moved_by_run` at their defaults (`True`, unset).
+    pub fn fire_request(&self, now: DateTime<Utc>) -> crate::orchestration::entries::FireRequest {
+        crate::orchestration::entries::FireRequest {
+            issue_id: self.issue_id,
+            prev_state_id: self.prev_state_id,
+            current_state_id: self.current_state_id,
+            dispatch_immediate: true,
+            moved_by_run: None,
+            now,
+            jitter_secs: 0.0,
+            created_by: self.created_by,
+            pod_once: false,
+        }
+    }
+}
+
+/// Fire a committed [`SampleStateMove`]'s post-save signals through the
+/// binary's [`IssueTransitionHook`], in `Issue.save()` order: the
+/// completion comment, then the orchestration transition. Best-effort,
+/// like the receivers: a failure is logged and the save stands.
+///
+/// [`IssueTransitionHook`]: crate::domain::transition::IssueTransitionHook
+pub async fn fire_state_move(
+    hook: &dyn crate::domain::transition::IssueTransitionHook,
+    state_move: SampleStateMove,
+) {
+    use crate::orchestration::entries::FireOutcome;
+    hook.enqueue_completion_comment(
+        state_move.issue_id,
+        state_move.prev_state_id,
+        state_move.current_state_id,
+    )
+    .await;
+    match hook
+        .fire(state_move.actor_id, state_move.fire_request(Utc::now()))
+        .await
+    {
+        Ok(FireOutcome::Failed { log_line, .. }) => tracing::error!("{log_line}"),
+        Ok(_) => {}
+        Err(()) => tracing::error!(
+            issue_id = %state_move.issue_id,
+            "sample: state transition fire failed"
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -507,6 +604,26 @@ mod tests {
             "sha256": sha256_hex("Hello from Pi Dash!\n"),
             "verified": true,
         })
+    }
+
+    #[test]
+    fn sample_policy_gate_matches_django() {
+        assert!(runner_applies_sample_policy(&json!({"sample_policy": 1})));
+        assert!(runner_applies_sample_policy(
+            &json!({"sample_policy": 2, "x": 1})
+        ));
+        for refused in [
+            json!({}),
+            json!({"sample_policy": 0}),
+            json!({"sample_policy": "1"}),
+            json!({"sample_policy": true}),
+            json!({"sample_policy": 1.5}),
+            json!({"sample_policy": -1}),
+            json!([]),
+            Value::Null,
+        ] {
+            assert!(!runner_applies_sample_policy(&refused), "{refused}");
+        }
     }
 
     #[test]

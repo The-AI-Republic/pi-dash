@@ -920,6 +920,7 @@ pub async fn execute_terminal_effects(
     let refusal_category = locked.refusal_category().to_owned();
     let binding_id = locked.scheduler_binding_id;
     let mut pending_handoff = false;
+    let mut sample_state_move = None;
     if locked.terminal_hooks_applied_at.is_none() {
         let handoff = lifecycle_kernel::has_project_move_handoff(&locked.run_config);
         if status == AgentRunStatus::Failed && !handoff {
@@ -965,8 +966,9 @@ pub async fn execute_terminal_effects(
             let mut savepoint = hooks.inner().begin().await.map_err(db)?;
             let applied = apply_sample_hook(&mut savepoint, ports, run_id, created_by).await;
             match applied {
-                Ok(()) => {
+                Ok(state_move) => {
                     savepoint.commit().await.map_err(db)?;
+                    sample_state_move = state_move;
                 }
                 Err(error) => {
                     savepoint.rollback().await.map_err(db)?;
@@ -1017,6 +1019,16 @@ pub async fn execute_terminal_effects(
         hooks.commit().await.map_err(db)?;
     } else {
         hooks.rollback().await.map_err(db)?;
+    }
+
+    if let Some(state_move) = sample_state_move {
+        // The sample's move to Done fires its `issue.save()` signals
+        // once the hooks transaction has committed.
+        pidash_services::runner_runs::sample::fire_state_move(
+            ports.issue_transition_hook().as_ref(),
+            state_move,
+        )
+        .await;
     }
 
     if pending_handoff {
@@ -1200,13 +1212,13 @@ async fn post_failure_comment(
 
 /// `apply_sample_result(run)` (`runner/services/sample.py`) inside the
 /// sample savepoint. `Err` rolls back to the savepoint (logged by the
-/// caller).
+/// caller); `Ok` carries the state move to fire after commit.
 async fn apply_sample_hook(
     hooks: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     ports: &impl RunnerPorts,
     run_id: Uuid,
     created_by: Option<Uuid>,
-) -> Result<(), TerminalEffectsError> {
+) -> Result<Option<pidash_services::runner_runs::sample::SampleStateMove>, TerminalEffectsError> {
     let agent_user_id = ports
         .agent_system_user_id()
         .await

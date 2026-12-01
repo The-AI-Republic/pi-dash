@@ -33,10 +33,13 @@ def _idem() -> dict:
     return {"Idempotency-Key": uuid.uuid4().hex}
 
 
-def _open_session(machine_client, runner_id):
+def _open_session(machine_client, runner_id, hello=None):
     """A live daemon session, so the start's assign frame delivers
-    (``enqueue_for_runner`` raises ``RunnerOfflineError`` without one)."""
-    response = machine_client.post(f"{DAEMON}/runners/{runner_id}/sessions/", json={})
+    (``enqueue_for_runner`` raises ``RunnerOfflineError`` without one).
+    The Hello reports the sample launch policy by default, as a runner
+    that applies it does."""
+    body = {"sample_policy": 1} if hello is None else hello
+    response = machine_client.post(f"{DAEMON}/runners/{runner_id}/sessions/", json=body)
     assert response.status_code == 201, response.text
 
 
@@ -70,6 +73,7 @@ def sample_world(seeder, daemon_world, machine_flow, machine_client):
     db = seeder.db
     issues = "SELECT id FROM issues WHERE project_id = %s"
     runs = f"SELECT id FROM agent_run WHERE work_item_id IN ({issues})"
+    db.execute(f"DELETE FROM issue_agent_ticker WHERE issue_id IN ({issues})", (project_id,))
     db.execute(f"DELETE FROM agent_run_event WHERE agent_run_id IN ({runs})", (project_id,))
     db.execute(f"DELETE FROM run_message_dedupe WHERE run_id IN ({runs})", (project_id,))
     db.execute(f"DELETE FROM agent_run_tool_call WHERE agent_run_id IN ({runs})", (project_id,))
@@ -453,3 +457,134 @@ def test_restart_puts_the_issue_back_in_its_start_state(
     assert activity["comment"] == "updated the state to"
     assert str(activity["old_identifier"]) == sample_world["states"]["started"]["id"]
     assert str(activity["new_identifier"]) == sample_world["states"]["backlog"]["id"]
+
+
+def _arm_ticker(seeder, issue_id):
+    """An armed clock row, as a ticking state leaves it."""
+    seeder.db.execute(
+        "INSERT INTO issue_agent_ticker (id, issue_id, user_disabled, used, enabled, "
+        "next_run_at, disarm_reason, granted, pending_entry, pending_entry_free, "
+        "pending_entry_trigger, waited, created_at, updated_at) "
+        "VALUES (%s, %s, false, 0, true, now() + interval '1 hour', '', 0, false, false, "
+        "'', 0, now(), now())",
+        (str(uuid.uuid4()), issue_id),
+    )
+
+
+def _ticker(seeder, issue_id):
+    return seeder.db.fetchone(
+        "SELECT enabled, disarm_reason, next_run_at FROM issue_agent_ticker WHERE issue_id = %s",
+        (issue_id,),
+    )
+
+
+def test_session_open_records_the_sample_policy(
+    user_client, machine_client, sample_world, seeder
+):
+    runner_id = sample_world["runner_id"]
+    policy = "SELECT dev_metadata -> 'sample_policy' FROM runner WHERE id = %s"
+    assert seeder.db.fetchval(policy, (runner_id,)) == 1
+    _open_session(machine_client, runner_id, hello={})
+    assert seeder.db.fetchval(policy, (runner_id,)) is None
+
+
+def test_start_on_a_runner_without_the_sample_policy_is_refused(
+    user_client, machine_client, sample_world, seeder
+):
+    """A runner that predates the sample policy would ignore the ``sample``
+    field and run the prompt under the operator's own agent config."""
+    runner_id = sample_world["runner_id"]
+    _open_session(machine_client, runner_id, hello={})
+    _go_online(seeder, runner_id)
+    response = _start(user_client, runner_id)
+    assert response.status_code == 409, response.text
+    assert response.json() == {
+        "error": "the runner's Pi Dash CLI is too old to run the sample safely; "
+        "update it and try again",
+        "code": "runner_outdated",
+    }
+    assert (
+        seeder.db.fetchval(
+            "SELECT count(*) FROM issues WHERE project_id = %s", (sample_world["project_id"],)
+        )
+        == 0
+    )
+
+
+def test_restart_from_a_ticking_state_disarms_the_ticker(
+    user_client, machine_client, sample_world, seeder
+):
+    """The reset is an ``issue.save()``: leaving In Progress puts the clock
+    to sleep, so the scheduler does not also pick the issue up."""
+    runner_id = sample_world["runner_id"]
+    started = _start(user_client, runner_id).json()
+    issue_id = started["issue"]["id"]
+    _complete(seeder, machine_client, runner_id, started["run"]["id"], {"summary": "old"})
+    seeder.db.execute(
+        "UPDATE issues SET state_id = %s WHERE id = %s",
+        (sample_world["states"]["started"]["id"], issue_id),
+    )
+    _arm_ticker(seeder, issue_id)
+    again = _start(user_client, runner_id)
+    assert again.status_code == 201, again.text
+    assert _issue_row(seeder, issue_id)["state_name"] == "Backlog"
+    ticker = _ticker(seeder, issue_id)
+    assert ticker["enabled"] is False
+    assert ticker["disarm_reason"] == "left_ticking_state"
+    assert ticker["next_run_at"] is None
+
+
+def test_verified_completion_from_a_ticking_state_disarms_the_ticker(
+    user_client, machine_client, sample_world, seeder
+):
+    runner_id = sample_world["runner_id"]
+    started = _start(user_client, runner_id).json()
+    issue_id = started["issue"]["id"]
+    seeder.db.execute(
+        "UPDATE issues SET state_id = %s WHERE id = %s",
+        (sample_world["states"]["started"]["id"], issue_id),
+    )
+    _arm_ticker(seeder, issue_id)
+    _complete(
+        seeder,
+        machine_client,
+        runner_id,
+        started["run"]["id"],
+        {"sample_result": _sample_result()},
+    )
+    assert _issue_row(seeder, issue_id)["state_name"] == "Done"
+    ticker = _ticker(seeder, issue_id)
+    assert ticker["enabled"] is False
+    assert ticker["disarm_reason"] == "left_ticking_state"
+
+
+def test_restart_without_a_backlog_or_unstarted_state_keeps_the_state(
+    user_client, machine_client, sample_world, seeder
+):
+    """``_initial_state`` is ``None`` without a visible backlog or unstarted
+    state: a restart leaves the issue where it is (the default-state
+    fallback belongs to ``Issue.save`` on create only)."""
+    runner_id = sample_world["runner_id"]
+    started = _start(user_client, runner_id).json()
+    issue_id = started["issue"]["id"]
+    _complete(
+        seeder,
+        machine_client,
+        runner_id,
+        started["run"]["id"],
+        {"sample_result": _sample_result(sha="0" * 64)},
+    )
+    states = sample_world["states"]
+    seeder.db.execute(
+        "UPDATE issues SET state_id = %s WHERE id = %s", (states["done"]["id"], issue_id)
+    )
+    seeder.db.execute(
+        "UPDATE states SET is_hidden = true WHERE id IN (%s, %s)",
+        (states["backlog"]["id"], states["todo"]["id"]),
+    )
+    seeder.db.execute(
+        'UPDATE states SET "default" = true WHERE id = %s', (states["started"]["id"],)
+    )
+    again = _start(user_client, runner_id)
+    assert again.status_code == 201, again.text
+    assert _issue_row(seeder, issue_id)["state_name"] == "Done"

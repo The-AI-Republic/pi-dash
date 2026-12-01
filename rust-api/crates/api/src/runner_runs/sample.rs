@@ -81,6 +81,9 @@ struct Started {
     issue: IssueSummary,
     run_id: Uuid,
     created: bool,
+    /// A restart's state reset, whose post-save signals fire after
+    /// commit.
+    state_move: Option<sample_kernel::SampleStateMove>,
 }
 
 /// The facts the start reads off the runner, its pod and its project.
@@ -113,6 +116,15 @@ pub async fn start_sample(
         Ok(started) => started,
         Err(response) => return response,
     };
+    if let Some(state_move) = started.state_move {
+        // The reset's `issue.save()` signals (Django runs them inside
+        // the save, before the run row): best-effort, the start stands.
+        sample_kernel::fire_state_move(
+            &crate::issue_transition::AppTransitionHook::new(&state, &pool),
+            state_move,
+        )
+        .await;
+    }
     if started.created {
         // `dispatch_after_commit(run.id)`.
         if let Err(response) =
@@ -341,6 +353,7 @@ async fn start_locked(
                 },
                 run_id,
                 created: false,
+                state_move: None,
             });
         }
     }
@@ -365,8 +378,16 @@ async fn start_locked(
             "the runner is offline; start it to run the sample",
         ));
     }
+    if !sample_kernel::runner_applies_sample_policy(&runner.dev_metadata) {
+        return Err(refusal(
+            StatusCode::CONFLICT,
+            "runner_outdated",
+            "the runner's Pi Dash CLI is too old to run the sample safely; update it and try again",
+        ));
+    }
 
     let now = now_micros();
+    let mut state_move = None;
     let issue = match existing {
         None => create_sample_issue(tx, scope, user_id, now).await?,
         Some(issue) => {
@@ -386,14 +407,17 @@ async fn start_locked(
             }
             // Back to the start state: after a failure the issue may
             // have been moved into a ticking state, and after a pass on
-            // another runner it is Done.
-            if let Some(start) = initial_state(tx, project_id).await? {
+            // another runner it is Done. With no backlog or unstarted
+            // state the issue stays where it is (`_initial_state` is
+            // `None`; the default-state fallback is `Issue.save`'s, on
+            // create only).
+            if let Some(start) = start_state(tx, project_id).await? {
                 if issue.state_id != Some(start.0) {
                     let agent_user_id =
                         pidash_services::domain::identity::agent_system_user_id(pool)
                             .await
                             .map_err(|_| server_error())?;
-                    sample_kernel::reset_issue_state(
+                    state_move = sample_kernel::reset_issue_state(
                         tx.inner(),
                         sample_kernel::SampleIssue {
                             id: issue.id,
@@ -453,6 +477,7 @@ async fn start_locked(
         issue,
         run_id,
         created: true,
+        state_move,
     })
 }
 
@@ -638,28 +663,31 @@ async fn create_sample_issue(
     })
 }
 
+/// `State.objects.filter(project=project, is_triage=False)`: not
+/// deleted, not the triage group, not hidden.
+fn visible_states(project_id: Uuid) -> sea_orm::Select<orm::states::Entity> {
+    use orm::states::{Column, Entity};
+    Entity::find()
+        .select_only()
+        .columns([Column::Id, Column::Name])
+        .filter(Column::ProjectId.eq(project_id))
+        .filter(Column::IsTriage.eq(false))
+        .filter(Column::IsHidden.eq(false))
+        .filter(Column::DeletedAt.is_null())
+        .filter(Column::Group.ne("triage"))
+}
+
 /// `_initial_state(project)`: a state that does not tick — the first
-/// non-triage `backlog` state, else `unstarted`, by `-default, sequence`
-/// (`State.objects`: not deleted, not the triage group, not hidden). With
-/// neither, `Issue.save`'s own fallback: the default non-triage state,
-/// else the first one. Returns `(id, name)`.
-async fn initial_state(
+/// non-triage `backlog` state, else `unstarted`, by `-default, sequence`;
+/// `None` with neither. A restart resets to it only when there is one.
+/// Returns `(id, name)`.
+async fn start_state(
     tx: &mut DbTransaction<'_>,
     project_id: Uuid,
 ) -> Result<Option<(Uuid, String)>, Response> {
-    use orm::states::{Column, Entity};
-    let base = || {
-        Entity::find()
-            .select_only()
-            .columns([Column::Id, Column::Name])
-            .filter(Column::ProjectId.eq(project_id))
-            .filter(Column::IsTriage.eq(false))
-            .filter(Column::IsHidden.eq(false))
-            .filter(Column::DeletedAt.is_null())
-            .filter(Column::Group.ne("triage"))
-    };
+    use orm::states::Column;
     for group in ["backlog", "unstarted"] {
-        let found = base()
+        let found = visible_states(project_id)
             .filter(Column::Group.eq(group))
             .order_by_desc(Column::Default)
             .order_by_asc(Column::Sequence)
@@ -671,6 +699,21 @@ async fn initial_state(
             return Ok(found);
         }
     }
+    Ok(None)
+}
+
+/// The created issue's state: [`start_state`], else `Issue.save`'s own
+/// fallback for `state=None` — the default non-triage state, else the
+/// first one. Returns `(id, name)`.
+async fn initial_state(
+    tx: &mut DbTransaction<'_>,
+    project_id: Uuid,
+) -> Result<Option<(Uuid, String)>, Response> {
+    use orm::states::Column;
+    if let Some(start) = start_state(tx, project_id).await? {
+        return Ok(Some(start));
+    }
+    let base = || visible_states(project_id);
     let default = base()
         .filter(Column::Default.eq(true))
         .order_by_asc(Column::Sequence)
