@@ -33,6 +33,7 @@ async fn spawn_leaky_agent(
                 issue_identifier: None,
                 project_identifier: None,
                 agent_name: None,
+                mark_pr_ready_on_finish: true,
             },
             async { login_shell_command("bash", &["-c", script], None) },
         )

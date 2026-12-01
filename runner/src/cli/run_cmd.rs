@@ -39,6 +39,11 @@ pub enum RunCmdCommand {
     /// hand-off (In Progress runs), move the issue and report the result.
     /// Use it as the last action of the run. Pass the current state's name
     /// to `--to` to stay where the issue is.
+    ///
+    /// With `--result done` into a review, test or completed state, the
+    /// run's open draft pull requests are marked ready for review; any
+    /// other finish keeps them drafts and says why in the comment (runner
+    /// setting `[runner.pull_requests] mark_ready_on_finish`).
     Finish(FinishArgs),
 }
 
@@ -304,11 +309,93 @@ pub async fn cmd_finish(client: &ApiClient, mut args: FinishArgs) -> Result<(), 
         .as_deref()
         .map(|p| read_markdown("--handoff-file", p))
         .transpose()?;
+    // Settle the run's draft pull requests (PDASHOSS01-436): decide before
+    // the request, so a kept draft's reason rides on the finish comment;
+    // mark ready only after the server accepted the move.
+    let gh = super::pr_ready::GhCli;
+    let prs = settle_drafts_plan(client, &args, &gh, comment).await;
+    for note in &prs.notes {
+        eprintln!("note: {note}");
+    }
     let path = finish_path(&client.env.workspace_slug, run_id);
-    let body = finish_body(&args, comment, handoff);
+    let body = finish_body(&args, prs.comment, handoff);
     let resp = client.post(&path, &body).await?;
     println!("{}", finish_summary(&resp));
+    for line in super::pr_ready::mark_ready(&gh, &prs.to_ready) {
+        eprintln!("note: {line}");
+    }
     Ok(())
+}
+
+/// The draft pull request plan for this finish. Reads the setting, the
+/// target state's group and the issue's attached reviews; a read that
+/// fails only narrows what the plan can see (an unknown group never marks
+/// anything ready), it never fails the finish.
+async fn settle_drafts_plan(
+    client: &ApiClient,
+    args: &FinishArgs,
+    gh: &dyn super::pr_ready::GhPrs,
+    comment: Option<String>,
+) -> super::pr_ready::Plan {
+    use super::pr_ready::{PR_READY_ENV, enabled_from_env, plan, state_group};
+    let enabled = enabled_from_env(std::env::var(PR_READY_ENV).ok().as_deref());
+    if !enabled {
+        return plan(
+            gh,
+            false,
+            args.result.as_wire(),
+            &args.to,
+            None,
+            None,
+            comment,
+        );
+    }
+    let issue_ident = std::env::var(crate::util::shell::ISSUE_IDENTIFIER_ENV).ok();
+    let project = std::env::var(crate::util::shell::PROJECT_ENV).ok();
+    let mut notes = Vec::new();
+    let issue = match issue_ident.as_deref() {
+        Some(ident) => match super::issue::get_issue(client, ident).await {
+            Ok(v) => Some(v),
+            Err(e) => {
+                notes.push(format!(
+                    "could not read the issue's code reviews: {}",
+                    e.message
+                ));
+                None
+            }
+        },
+        None => None,
+    };
+    let group = match super::state::list_states(
+        client,
+        None,
+        None,
+        issue_ident.as_deref(),
+        project.as_deref(),
+    )
+    .await
+    {
+        Ok(states) => state_group(&states, &args.to).map(str::to_owned),
+        Err(e) => {
+            notes.push(format!(
+                "could not read the project's states: {}",
+                e.message
+            ));
+            None
+        }
+    };
+    let mut p = plan(
+        gh,
+        true,
+        args.result.as_wire(),
+        &args.to,
+        group.as_deref(),
+        issue.as_ref(),
+        comment,
+    );
+    notes.append(&mut p.notes);
+    p.notes = notes;
+    p
 }
 
 pub fn finish_path(workspace_slug: &str, run_id: &str) -> String {

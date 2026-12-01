@@ -102,6 +102,10 @@ pub struct RunEnv {
     /// Agent display name plus model, e.g. `Claude Code (claude-opus-4-8)`
     /// (NEWPIDASH-320 §6.3). `None` for chat sessions.
     pub agent_name: Option<String>,
+    /// The runner's `[runner.pull_requests] mark_ready_on_finish`
+    /// (PDASHOSS01-436), exported as [`PR_READY_ENV`] so `pidash run
+    /// finish` knows whether to mark the run's draft pull requests ready.
+    pub mark_pr_ready_on_finish: bool,
 }
 
 /// Environment variable name the agent reads for its run id.
@@ -130,6 +134,10 @@ pub const PROJECT_ENV: &str = "PIDASH_PROJECT";
 /// Environment variable naming the agent (NEWPIDASH-320 §6.3).
 pub const AGENT_NAME_ENV: &str = "PIDASH_AGENT_NAME";
 
+/// Environment variable carrying the runner's draft pull request setting
+/// (`1` or `0`; PDASHOSS01-436). Read by `cli::pr_ready`.
+pub const PR_READY_ENV: &str = crate::cli::pr_ready::PR_READY_ENV;
+
 /// Apply the task-scoped per-run environment, when there is one.
 ///
 /// The `PIDASH_*` namespacing is the rc-file hardening (see the module
@@ -148,6 +156,14 @@ fn apply_run_env(cmd: &mut Command) {
         if let Some(agent) = env.agent_name {
             cmd.env(AGENT_NAME_ENV, agent);
         }
+        cmd.env(
+            PR_READY_ENV,
+            if env.mark_pr_ready_on_finish {
+                "1"
+            } else {
+                "0"
+            },
+        );
         #[cfg(unix)]
         if env.backend == BackendKind::ProcessGroup {
             // The run's anchored group (or a group of its own when there
@@ -632,6 +648,7 @@ mod tests {
                     issue_identifier: None,
                     project_identifier: None,
                     agent_name: None,
+                    mark_pr_ready_on_finish: true,
                 },
                 async { login_shell_command("claude", &[], None) },
             )
@@ -663,6 +680,7 @@ mod tests {
                     issue_identifier: None,
                     project_identifier: None,
                     agent_name: None,
+                    mark_pr_ready_on_finish: true,
                 },
                 async { login_shell_command("sleep", &["30"], None) },
             )
@@ -698,6 +716,7 @@ mod tests {
                     issue_identifier: Some("FX-7".into()),
                     project_identifier: Some("FX".into()),
                     agent_name: Some("Muse Code (muse-spark)".into()),
+                    mark_pr_ready_on_finish: true,
                 },
                 async { login_shell_command("muse", &[], None) },
             )
@@ -728,6 +747,7 @@ mod tests {
                     issue_identifier: None,
                     project_identifier: Some("FX".into()),
                     agent_name: Some("Codex".into()),
+                    mark_pr_ready_on_finish: false,
                 },
                 async { login_shell_command("codex", &[], None) },
             )
@@ -736,6 +756,16 @@ mod tests {
         assert_eq!(
             env_value(&sched_cmd, PROJECT_ENV),
             Some(OsString::from("FX"))
+        );
+        // PDASHOSS01-436: the runner's draft pull request setting rides
+        // along, on and off.
+        assert_eq!(
+            env_value(&issue_cmd, PR_READY_ENV),
+            Some(OsString::from("1"))
+        );
+        assert_eq!(
+            env_value(&sched_cmd, PR_READY_ENV),
+            Some(OsString::from("0"))
         );
     }
 
@@ -1118,6 +1148,7 @@ mod tests {
             issue_identifier: None,
             project_identifier: None,
             agent_name: None,
+            mark_pr_ready_on_finish: true,
         }
     }
 
