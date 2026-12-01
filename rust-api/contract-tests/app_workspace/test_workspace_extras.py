@@ -22,7 +22,7 @@ import uuid
 import pytest
 
 from _harness import env
-from _harness.diffs import expect
+from _harness.diffs import expect, is_rust
 from _harness.seed import Seed
 
 THEME_KEYS = {
@@ -723,6 +723,114 @@ def test_estimates_empty(user_api, space):
 def test_estimates_anon(anon_api, space):
     res = anon_api.get(f"/api/workspaces/{space['slug']}/estimates/")
     assert res.status_code == 401
+
+
+# --- workspace estimates private-project scoping (NEWPIDASH-371, DIFF-71) ---
+# `GET /workspaces/<slug>/estimates/` collected the estimate of every
+# project in the workspace (`estimate.py:23-25` has no membership filter
+# behind `WorkspaceEntityPermission`), so a workspace guest or a member
+# outside a private (network 0) project read that project's estimate names
+# and point values, while `projects/<id>/estimates/` answered 403 to the
+# same caller. Rust ported the unscoped Q1 (ported bug 14). The fix scopes
+# Q1 to the caller's active, non-deleted project memberships; Django keeps
+# the leak, pinned by the `django=` arms below.
+
+
+def _seed_estimates_scoping(world, ws_id, admin_id, other_id, other_project_role):
+    """P1 (admin+other, `est-E`) + private P2 (admin only, `est-EP`)."""
+    import uuid
+    from datetime import datetime, timezone
+
+    db = world["db"]
+    now = datetime.now(timezone.utc)
+    p1 = db.make_project(ws_id, "EST", name="EST")
+    p2 = db.make_project(ws_id, "ESTPRIV", name="Estimate Private")
+    with db.connect() as conn:
+        with conn.cursor() as cur:
+            for project_id, member_id, role in (
+                (p1["id"], admin_id, 20),
+                (p2["id"], admin_id, 20),
+                (p1["id"], other_id, other_project_role),
+            ):
+                cur.execute(
+                    "INSERT INTO project_members (id, workspace_id, project_id, member_id, role, is_active, deleted_at, created_at, updated_at, view_props, default_props, sort_order, preferences) VALUES (%s,%s,%s,%s,%s,true,NULL,%s,%s,'{}','{}',65535,'{}')",
+                    (str(uuid.uuid4()), ws_id, project_id, member_id, role, now, now),
+                )
+            e1 = str(uuid.uuid4())
+            e2 = str(uuid.uuid4())
+            cur.execute(
+                "INSERT INTO estimates (id, created_at, updated_at, name, description, type, last_used, project_id, workspace_id, created_by_id) VALUES (%s,%s,%s,'est-E','','points',false,%s,%s,%s)",
+                (e1, now, now, p1["id"], ws_id, admin_id),
+            )
+            cur.execute(
+                "INSERT INTO estimates (id, created_at, updated_at, name, description, type, last_used, project_id, workspace_id, created_by_id) VALUES (%s,%s,%s,'est-EP','','points',false,%s,%s,%s)",
+                (e2, now, now, p2["id"], ws_id, admin_id),
+            )
+            for index, (size, value) in enumerate((("S", "1"), ("M", "2"), ("L", "3"))):
+                cur.execute(
+                    "INSERT INTO estimate_points (id, created_at, updated_at, key, description, value, estimate_id, project_id, workspace_id) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                    (str(uuid.uuid4()), now, now, index + 1, size, value, e1, p1["id"], ws_id),
+                )
+            cur.execute(
+                "INSERT INTO estimate_points (id, created_at, updated_at, key, description, value, estimate_id, project_id, workspace_id) VALUES (%s,%s,%s,%s,'',%s,%s,%s,%s)",
+                (str(uuid.uuid4()), now, now, 1, "SECRET-1", e2, p2["id"], ws_id),
+            )
+            cur.execute("UPDATE projects SET estimate_id = %s WHERE id = %s", (e1, p1["id"]))
+            cur.execute("UPDATE projects SET estimate_id = %s WHERE id = %s", (e2, p2["id"]))
+        conn.commit()
+    return p1, p2
+
+
+def test_estimates_private_hidden_from_non_member(member_api, user_api, world, space):
+    ws_id = space["id"]
+    admin_id = world["user"]["id"]
+    other_id = world["other"]["id"]
+    _p1, p2 = _seed_estimates_scoping(world, ws_id, admin_id, other_id, 15)
+
+    # Control: the project-level route refuses the same caller on both backends.
+    res = member_api.get(f"/api/workspaces/{space['slug']}/projects/{p2['id']}/estimates/")
+    assert res.status_code == 403, res.text
+
+    res = member_api.get(f"/api/workspaces/{space['slug']}/estimates/")
+    assert res.status_code == 200, res.text
+    assert [row["name"] for row in res.json()] == expect(
+        "DIFF-71", django=["est-E", "est-EP"], rust=["est-E"]
+    )
+    if is_rust():
+        assert "SECRET-1" not in res.text
+    else:
+        assert "SECRET-1" in res.text
+
+    # Control: the admin (member of both projects) still sees both estimates.
+    res = user_api.get(f"/api/workspaces/{space['slug']}/estimates/")
+    assert res.status_code == 200, res.text
+    assert [row["name"] for row in res.json()] == ["est-E", "est-EP"]
+
+
+def test_estimates_private_hidden_from_guest(guest_api, user_api, world, space):
+    ws_id = space["id"]
+    admin_id = world["user"]["id"]
+    other_id = world["other"]["id"]
+    _p1, p2 = _seed_estimates_scoping(world, ws_id, admin_id, other_id, 5)
+
+    # Control: the project-level route refuses the same caller on both backends.
+    res = guest_api.get(f"/api/workspaces/{space['slug']}/projects/{p2['id']}/estimates/")
+    assert res.status_code == 403, res.text
+
+    res = guest_api.get(f"/api/workspaces/{space['slug']}/estimates/")
+    assert res.status_code == 200, res.text
+    assert [row["name"] for row in res.json()] == expect(
+        "DIFF-71", django=["est-E", "est-EP"], rust=["est-E"]
+    )
+    if is_rust():
+        assert "SECRET-1" not in res.text
+    else:
+        assert "SECRET-1" in res.text
+
+    # Control: the admin (member of both projects) still sees both estimates.
+    res = user_api.get(f"/api/workspaces/{space['slug']}/estimates/")
+    assert res.status_code == 200, res.text
+    assert [row["name"] for row in res.json()] == ["est-E", "est-EP"]
 
 
 def test_modules_empty(user_api, space):

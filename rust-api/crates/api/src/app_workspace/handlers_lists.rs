@@ -45,8 +45,10 @@
 //!   tombstone guard. The asymmetry is kept, never unified.
 //! * `state.order = index / count` is an in-memory mutation, never saved;
 //!   the serializer reads the mutated values ([`state_group_order`]).
-//! * The estimates id query has NO member scoping — any project in the
-//!   workspace qualifies.
+//! * The estimates id query had NO member scoping in Django — any project
+//!   in the workspace qualified. Old bug fix (NEWPIDASH-371, DIFF-71):
+//!   the new system scopes Q1 to the caller's active, non-deleted project
+//!   memberships (the project-level estimate routes' rule).
 //! * `member_ids` renders literal `null` on the workspace module list: the
 //!   declared `ListField(allow_null=True)` reads the missing
 //!   `member_ids` attribute, and `allow_null` turns the miss into `None`
@@ -617,12 +619,23 @@ async fn states_list(
 // Unit 3 — workspace estimates (W29, `estimate.py:17-32`)
 // ---------------------------------------------------------------------------
 
-/// R3 Q1 executed SELECT: project estimate ids in the workspace.
-/// No member scoping (ported bug).
-fn estimate_ids_stmt(slug: &str) -> SelectStatement {
+/// R3 Q1 executed SELECT: project estimate ids in the workspace, scoped
+/// to the caller's active, non-deleted project memberships (old bug fix
+/// NEWPIDASH-371, DIFF-71 — the project-level estimate routes' rule).
+fn estimate_ids_stmt(slug: &str, user_id: uuid::Uuid) -> SelectStatement {
     let mut stmt = Query::select();
     stmt.column(projects::Column::EstimateId)
         .from(projects::Entity)
+        .join_as(
+            JoinType::InnerJoin,
+            project_members::Entity,
+            a("pm"),
+            col("pm", project_members::Column::ProjectId)
+                .equals((a("projects"), projects::Column::Id)),
+        )
+        .and_where(col("pm", project_members::Column::MemberId).eq(user_id))
+        .and_where(col("pm", project_members::Column::IsActive).eq(true))
+        .and_where(col("pm", project_members::Column::DeletedAt).is_null())
         .and_where(
             col("projects", projects::Column::WorkspaceId)
                 .binary(BinOper::Equal, workspace_id_sub(slug)),
@@ -781,11 +794,12 @@ async fn estimates_list(
     }
     let timezone = actor_timezone(&pool, &user_id).await?;
     let db = pidash_db::pool::sea_orm_connection(&pool);
-    let ids: Vec<uuid::Uuid> = query_built::<EstimateIdRow>(&db, &estimate_ids_stmt(&slug))
-        .await?
-        .into_iter()
-        .map(|row| row.estimate_id)
-        .collect();
+    let ids: Vec<uuid::Uuid> =
+        query_built::<EstimateIdRow>(&db, &estimate_ids_stmt(&slug, user_id))
+            .await?
+            .into_iter()
+            .map(|row| row.estimate_id)
+            .collect();
     // Empty Q1 short-circuits to no rows (Django `pk__in=[]`); the
     // `is_in` below would render the same, so keep the single
     // statement shape but skip the empty fetch's round trip only when
@@ -1738,14 +1752,18 @@ mod tests {
             "{states}"
         );
 
-        let ids = sql_text(&estimate_ids_stmt("acme"));
+        let user = uuid::Uuid::parse_str("10000000-0000-0000-0000-0000000000bb").unwrap();
+        let ids = sql_text(&estimate_ids_stmt("acme", user));
         assert!(
             ids.contains("\"projects\".\"estimate_id\" IS NOT NULL"),
             "{ids}"
         );
         assert!(ids.contains("\"projects\".\"deleted_at\" IS NULL"), "{ids}");
-        // Ported bug: Q1 has no member scoping.
-        assert!(!ids.contains("member_id"), "{ids}");
+        // Old bug fix (NEWPIDASH-371, DIFF-71): Q1 IS member-scoped.
+        assert!(ids.contains("\"project_members\""), "{ids}");
+        assert!(ids.contains("\"member_id\""), "{ids}");
+        assert!(ids.contains("\"is_active\""), "{ids}");
+        assert!(ids.contains("\"deleted_at\" IS NULL"), "{ids}");
 
         let ids = vec![uuid::Uuid::parse_str("95845993-b07e-4300-a896-a4e252d94459").unwrap()];
         let estimates = sql_text(&estimates_stmt("acme", &ids));
@@ -1850,27 +1868,28 @@ mod tests {
         assert!(rows[0].is_default, "states default decodes");
 
         // Estimates: Q1 chains into Q2, name ASC, `type` decodes;
-        // points keep value (text) order.
-        let ids: Vec<uuid::Uuid> = query_built::<EstimateIdRow>(&db, &estimate_ids_stmt("acme"))
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|r| r.estimate_id)
-            .collect();
+        // points keep value (text) order. Old bug fix (NEWPIDASH-371,
+        // DIFF-71): Q1 is member-scoped, so the archived project the
+        // caller is not a member of (dd/e2) drops out.
+        let ids: Vec<uuid::Uuid> =
+            query_built::<EstimateIdRow>(&db, &estimate_ids_stmt("acme", user))
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|r| r.estimate_id)
+                .collect();
         let mut sorted = ids.clone();
         sorted.sort();
-        let mut wanted = vec![
-            uuid::Uuid::parse_str("10000000-0000-0000-0000-0000000000e1").unwrap(),
-            uuid::Uuid::parse_str("10000000-0000-0000-0000-0000000000e2").unwrap(),
-        ];
+        let mut wanted =
+            vec![uuid::Uuid::parse_str("10000000-0000-0000-0000-0000000000e1").unwrap()];
         wanted.sort();
         assert_eq!(sorted, wanted, "estimate Q1 ids");
         let rows = query_built::<EstimateListRow>(&db, &estimates_stmt("acme", &ids))
             .await
             .unwrap();
         let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
-        assert_eq!(names, vec!["A", "B"], "estimates");
-        assert_eq!(rows[1].estimate_type, "points", "estimates type decodes");
+        assert_eq!(names, vec!["B"], "estimates");
+        assert_eq!(rows[0].estimate_type, "points", "estimates type decodes");
         let points = query_built::<EstimatePointListRow>(&db, &estimate_points_stmt(&ids))
             .await
             .unwrap();
@@ -1949,7 +1968,7 @@ mod tests {
             "CREATE TEMP TABLE IF NOT EXISTS project_members (id uuid PRIMARY KEY, project_id uuid, member_id uuid, is_active boolean, deleted_at timestamptz, workspace_id uuid)",
             "CREATE TEMP TABLE IF NOT EXISTS workspace_members (id uuid PRIMARY KEY, workspace_id uuid, member_id uuid, role smallint, is_active boolean, deleted_at timestamptz)",
             "CREATE TEMP TABLE IF NOT EXISTS labels (id uuid PRIMARY KEY, parent_id uuid, name text, color text, project_id uuid, workspace_id uuid, sort_order float8, created_at timestamptz, deleted_at timestamptz)",
-            "CREATE TEMP TABLE IF NOT EXISTS states (id uuid PRIMARY KEY, project_id uuid, workspace_id uuid, name text, color text, \"group\" text, \"default\" boolean, description text, sequence float8, is_triage boolean, deleted_at timestamptz)",
+            "CREATE TEMP TABLE IF NOT EXISTS states (id uuid PRIMARY KEY, project_id uuid, workspace_id uuid, name text, color text, \"group\" text, \"default\" boolean, description text, sequence float8, is_triage boolean, is_hidden boolean DEFAULT false, deleted_at timestamptz)",
             "CREATE TEMP TABLE IF NOT EXISTS estimates (id uuid PRIMARY KEY, created_at timestamptz, updated_at timestamptz, deleted_at timestamptz, name text, description text, type text, last_used boolean, created_by_id uuid, updated_by_id uuid, project_id uuid, workspace_id uuid)",
             "CREATE TEMP TABLE IF NOT EXISTS estimate_points (id uuid PRIMARY KEY, created_at timestamptz, updated_at timestamptz, deleted_at timestamptz, key int, description text, value text, created_by_id uuid, updated_by_id uuid, project_id uuid, workspace_id uuid, estimate_id uuid)",
             "CREATE TEMP TABLE IF NOT EXISTS cycles (id uuid PRIMARY KEY, workspace_id uuid, project_id uuid, name text, description text, start_date timestamptz, end_date timestamptz, owned_by_id uuid, view_props jsonb, sort_order float8, external_source text, external_id text, progress_snapshot jsonb, logo_props jsonb, archived_at timestamptz, deleted_at timestamptz, created_at timestamptz)",
@@ -1967,7 +1986,9 @@ mod tests {
             "INSERT INTO workspaces (id, slug) VALUES ('10000000-0000-0000-0000-0000000000aa','acme')",
             "INSERT INTO users (id, user_timezone, is_bot) VALUES ('10000000-0000-0000-0000-0000000000bb','UTC',false)",
             "INSERT INTO projects (id, workspace_id, estimate_id) VALUES ('10000000-0000-0000-0000-0000000000cc','10000000-0000-0000-0000-0000000000aa','10000000-0000-0000-0000-0000000000e1')",
-            // Archived project still feeds Q1 (no archived filter there).
+            // Archived project dd (estimate e2): the caller is not a
+            // member of it, so the member-scoped Q1 (NEWPIDASH-371)
+            // excludes it.
             "INSERT INTO projects (id, workspace_id, estimate_id, archived_at) VALUES ('10000000-0000-0000-0000-0000000000dd','10000000-0000-0000-0000-0000000000aa','10000000-0000-0000-0000-0000000000e2','2026-01-01T00:00:00Z')",
             "INSERT INTO project_members (id, project_id, member_id, is_active, workspace_id) VALUES (gen_random_uuid(),'10000000-0000-0000-0000-0000000000cc','10000000-0000-0000-0000-0000000000bb',true,'10000000-0000-0000-0000-0000000000aa')",
             "INSERT INTO workspace_members (id, workspace_id, member_id, role, is_active) VALUES (gen_random_uuid(),'10000000-0000-0000-0000-0000000000aa','10000000-0000-0000-0000-0000000000bb',20,true)",
