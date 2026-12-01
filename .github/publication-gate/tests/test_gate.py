@@ -848,3 +848,158 @@ class PublishRunsAreNotInterrupted(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --------------------------------------------------------------------------
+# Third automated review (PR at e46af5a)
+# --------------------------------------------------------------------------
+
+
+def _tar_gz(members):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, data in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def _oci_archive(layer):
+    """An image archive the way buildx exports one: a tar holding layer blobs."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        info = tarfile.TarInfo("blobs/sha256/" + "a" * 64)
+        info.size = len(layer)
+        tar.addfile(info, io.BytesIO(layer))
+    return buf.getvalue()
+
+
+class PackageTreeSkipNeedsAnImage(unittest.TestCase):
+    """Only archives named as image archives skip package trees."""
+
+    KEY_LINE = f'AWS_ACCESS_KEY_ID = "{SYNTHETIC_AWS}"\n'.encode()
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+
+    def test_bang_in_a_plain_directory_name_gets_every_rule(self):
+        d = self.tmp / "tree" / "docs!" / "node_modules"
+        d.mkdir(parents=True)
+        (d / "creds.env").write_bytes(self.KEY_LINE)
+        findings = gate.scan_paths([self.tmp / "tree"], denylist=[], allowlist=[])
+        self.assertEqual([f.rule for f in findings], ["aws-access-key"])
+
+    def test_committed_zip_with_a_package_tree_is_flagged(self):
+        (self.tmp / "tree" / "tools").mkdir(parents=True)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("node_modules/pkg/.env", self.KEY_LINE)
+        (self.tmp / "tree" / "tools" / "bundle.zip").write_bytes(buf.getvalue())
+        findings = gate.scan_paths([self.tmp / "tree"], denylist=[], allowlist=[])
+        self.assertEqual([f.rule for f in findings], ["aws-access-key"])
+
+    def test_committed_tarball_with_a_package_tree_is_flagged(self):
+        (self.tmp / "tree").mkdir()
+        (self.tmp / "tree" / "vendor.tar.gz").write_bytes(_tar_gz({"app/node_modules/pkg/.env": self.KEY_LINE}))
+        findings = gate.scan_paths([self.tmp / "tree"], denylist=[], allowlist=[])
+        self.assertEqual([f.rule for f in findings], ["aws-access-key"])
+
+    def _candidate(self):
+        images = self.tmp / "candidate" / "images"
+        images.mkdir(parents=True)
+        layer = _tar_gz({"usr/lib/node_modules/pkg/test.env": self.KEY_LINE})
+        (images / "pi-dash-web.tar").write_bytes(_oci_archive(layer))
+        return self.tmp / "candidate", images
+
+    def test_package_tree_inside_a_named_image_archive_is_skipped(self):
+        candidate, images = self._candidate()
+        self.assertEqual(gate.scan_paths([candidate], denylist=[], allowlist=[], image_paths=[images]), [])
+
+    def test_the_same_archive_not_named_as_an_image_gets_every_rule(self):
+        candidate, _ = self._candidate()
+        findings = gate.scan_paths([candidate], denylist=[], allowlist=[])
+        self.assertEqual([f.rule for f in findings], ["aws-access-key"])
+
+    def test_first_party_files_in_an_image_still_get_every_rule(self):
+        images = self.tmp / "images"
+        images.mkdir()
+        layer = _tar_gz({"usr/share/nginx/html/assets/index.js": self.KEY_LINE})
+        (images / "web.tar").write_bytes(_oci_archive(layer))
+        findings = gate.scan_paths([images], denylist=[], allowlist=[], image_paths=[images])
+        self.assertEqual([f.rule for f in findings], ["aws-access-key"])
+
+    def test_package_tree_in_an_image_still_gets_the_denylist(self):
+        images = self.tmp / "images"
+        images.mkdir()
+        layer = _tar_gz({"usr/lib/node_modules/pkg/notes.txt": (SYNTHETIC_MARKER + "\n").encode()})
+        (images / "web.tar").write_bytes(_oci_archive(layer))
+        findings = gate.scan_paths([images], denylist=[SYNTHETIC_MARKER], allowlist=[], image_paths=[images])
+        self.assertEqual([f.rule for f in findings], ["denylist"])
+
+    def test_scan_cli_takes_image_archive_directories(self):
+        candidate, images = self._candidate()
+        self.assertNotEqual(gate.main(["scan", str(candidate)]), 0)
+        self.assertEqual(gate.main(["scan", "--image-archives", str(images), str(candidate)]), 0)
+
+    def test_only_the_platform_scan_names_image_archives(self):
+        for name, expected in (("build-branch.yml", True), ("release.yml", False)):
+            with self.subTest(workflow=name):
+                text = (REPO / ".github/workflows" / name).read_text()
+                scan = next(line for line in text.splitlines() if "gate.py scan" in line)
+                self.assertEqual("--image-archives ../candidate/images" in scan, expected)
+
+
+class PolicyCheckFailsClosedWithoutABaseChecker(unittest.TestCase):
+    """The policy job never runs the pull request's own checker."""
+
+    def test_change_checker_is_never_run(self):
+        wf = _workflow((REPO / ".github/workflows/publication-gate.yml").read_text())
+        job = next(v for v in wf["jobs"].values() if v.get("name") == "publication gate policy")
+        runs = "\n".join(s.get("run", "") or "" for s in job["steps"])
+        self.assertNotIn("change/.github/publication-gate/gate.py", runs)
+        self.assertNotRegex(runs, r"python[^\n]*\bchange/")
+        self.assertIn("exit 1", runs)
+
+
+class ScannerReportsWhatItCannotRead(unittest.TestCase):
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+
+    def test_corrupt_deflate_data_is_unreadable_not_a_crash(self):
+        good = gzip.compress(b"x" * 100000)
+        bad = good[:10] + b"\xff" * 64 + good[74:]
+        findings = []
+        gate._scan_bytes(bad, "blobs/sha256/z", [], [], findings)
+        self.assertEqual([f.rule for f in findings], ["unreadable"])
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads every directory")
+    def test_unlistable_directory_is_reported_and_refused(self):
+        locked = self.tmp / "locked"
+        locked.mkdir()
+        (locked / "a.txt").write_text(f"{SYNTHETIC_AWS}\n")
+        locked.chmod(0)
+        try:
+            findings = gate.scan_paths([self.tmp], denylist=[], allowlist=[])
+            self.assertEqual([f.rule for f in findings], ["unreadable-directory"])
+            with self.assertRaises(ValueError):
+                gate.build_manifest(self.tmp, "v0", "0" * 40)
+        finally:
+            locked.chmod(0o755)
+
+
+class PublishingWorkflowCleanup(unittest.TestCase):
+    def _steps(self, name, job):
+        return _workflow((REPO / ".github/workflows" / name).read_text())["jobs"][job]["steps"]
+
+    def test_scan_checkouts_leave_no_token(self):
+        for name, job in (("release.yml", "scan"), ("build-branch.yml", "branch_build_scan")):
+            with self.subTest(workflow=name):
+                for s in self._steps(name, job):
+                    if str(s.get("uses", "")).startswith("actions/checkout"):
+                        self.assertIs((s.get("with") or {}).get("persist-credentials"), False)
+
+    def test_registry_logout_runs_even_when_a_push_fails(self):
+        runs = [s.get("run", "") or "" for s in self._steps("build-branch.yml", "publish")]
+        push = next(r for r in runs if "skopeo copy" in r)
+        self.assertRegex(push, r"trap\b[^\n]*skopeo logout[^\n]*EXIT")
