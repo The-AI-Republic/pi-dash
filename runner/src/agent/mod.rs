@@ -49,16 +49,74 @@ pub const ENGINE_STARTUP_TIMEOUT: Duration = Duration::from_secs(120);
 /// Dropping a startup call part-way leaves the bridge mid-handshake, so a
 /// caller that times out or abandons one must discard the bridge rather than
 /// reuse it.
+///
+/// A deadline expiry surfaces as the typed [`EngineStartTimeout`] below so
+/// the supervisor can tell "the engine never came up" (a free retry) apart
+/// from "the engine came up and then failed" (a crash that spends a tick).
 pub async fn within_startup_deadline<T>(
     start: impl std::future::Future<Output = Result<T>>,
 ) -> Result<T> {
     match tokio::time::timeout(ENGINE_STARTUP_TIMEOUT, start).await {
         Ok(result) => result,
-        Err(_) => anyhow::bail!(
-            "engine startup timed out after {}s",
-            ENGINE_STARTUP_TIMEOUT.as_secs()
-        ),
+        Err(_) => Err(EngineStartTimeout::new().into()),
     }
+}
+
+/// Marker for an engine-startup deadline expiry: the run never reached the
+/// agent, so failing it must not spend a tick.
+///
+/// The `Display` keeps the historic `"engine startup timed out after {n}s"`
+/// detail text byte-identical to the pre-typed error.
+#[derive(Debug)]
+pub struct EngineStartTimeout {
+    budget: Duration,
+}
+
+impl EngineStartTimeout {
+    /// A startup expiry for the standard [`ENGINE_STARTUP_TIMEOUT`] budget.
+    pub fn new() -> Self {
+        Self {
+            budget: ENGINE_STARTUP_TIMEOUT,
+        }
+    }
+}
+
+impl Default for EngineStartTimeout {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl std::fmt::Display for EngineStartTimeout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "engine startup timed out after {}s",
+            self.budget.as_secs()
+        )
+    }
+}
+
+impl std::error::Error for EngineStartTimeout {}
+
+/// True when a failed engine startup never reached the agent because a
+/// startup deadline expired.
+///
+/// Matches two shapes: the typed [`EngineStartTimeout`] from
+/// [`within_startup_deadline`], and a bare `tokio::time::error::Elapsed`
+/// anywhere in the chain — every bridge bounds its own startup wait with
+/// the same budget via `tokio::time::timeout(..).await.context(..)?`, which
+/// preserves the `Elapsed` as the chain source. Only startup failures reach
+/// this check (the supervisor calls it solely on the `run_one_shot` error
+/// path, before any cursor exists), so any timeout there means the engine
+/// never came up.
+pub fn is_engine_start_timeout(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| {
+        cause.downcast_ref::<EngineStartTimeout>().is_some()
+            || cause
+                .downcast_ref::<tokio::time::error::Elapsed>()
+                .is_some()
+    })
 }
 
 /// Bounded ring buffer of recent stderr lines from an agent subprocess.
@@ -822,11 +880,11 @@ fn selected_effort(
 
 #[cfg(test)]
 mod tests {
-    use super::{ExitRelay, ExitSnapshot};
     use super::{
-        STDERR_LINE_CAP_BYTES, StderrBuffer, sanitize_stderr_line, selected_effort, selected_model,
-        strip_ansi_codes,
+        EngineStartTimeout, STDERR_LINE_CAP_BYTES, StderrBuffer, is_engine_start_timeout,
+        sanitize_stderr_line, selected_effort, selected_model, strip_ansi_codes,
     };
+    use super::{ExitRelay, ExitSnapshot};
     use chrono::Utc;
     use std::time::Duration;
 
@@ -1141,5 +1199,41 @@ mod tests {
     #[test]
     fn selected_model_returns_none_when_unset() {
         assert_eq!(selected_model(None, None), None);
+    }
+
+    /// The outer startup wrapper surfaces a typed expiry whose detail text
+    /// keeps the historic message (failure comments name it).
+    #[test]
+    fn startup_deadline_expiry_is_typed_and_message_stable() {
+        let err = EngineStartTimeout::new();
+        assert_eq!(format!("{err}"), "engine startup timed out after 120s");
+        let err: anyhow::Error = err.into();
+        assert!(is_engine_start_timeout(&err));
+    }
+
+    /// Every bridge bounds its own startup wait the same way
+    /// (`tokio::time::timeout(..).await.context(..)?`), which preserves the
+    /// `Elapsed` as the chain source — that shape must also read as a start
+    /// timeout. A plain agent-side failure must not.
+    #[tokio::test]
+    async fn bridge_style_startup_wait_expiry_reads_as_start_timeout() {
+        let elapsed = tokio::time::timeout(Duration::from_millis(1), std::future::pending::<()>())
+            .await
+            .expect_err("pending never resolves");
+        let err =
+            anyhow::Error::new(elapsed).context("timed out waiting for run.lifecycle.started");
+        assert!(is_engine_start_timeout(&err));
+        // The pre-context shape (bare `Elapsed`) counts too.
+        let bare: anyhow::Error =
+            tokio::time::timeout(Duration::from_millis(1), std::future::pending::<()>())
+                .await
+                .expect_err("pending never resolves")
+                .into();
+        assert!(is_engine_start_timeout(&bare));
+        // A genuine agent-side failure is not a start timeout.
+        let crash: anyhow::Error = anyhow::anyhow!("codex rpc error -1: something broke");
+        assert!(!is_engine_start_timeout(&crash));
+        let wrapped = crash.context("engine failed during startup handshake");
+        assert!(!is_engine_start_timeout(&wrapped));
     }
 }
