@@ -806,6 +806,12 @@ pub const ROUTES: &[RouteRow] = &[
     // through to the GET proxy arm (NEWPIDASH-31).
     RouteRow { group: "runner_web", path: "/api/runners/{runner_id}/pause/",
         owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
+    // Runner reconfigure (edit working dir / agent / model through the
+    // machine control channel): POST + status GET, Rust-only.
+    RouteRow { group: "runner_web", path: "/api/runners/{runner_id}/reconfigure/",
+        owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
+    RouteRow { group: "runner_web", path: "/api/runners/{runner_id}/reconfigure/{request_id}/",
+        owned: &["GET"], proxied: &["POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "runner_web", path: "/api/runners/{runner_id}/resume/",
         owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "runner_web", path: "/api/runners/{runner_id}/revive/",
@@ -2083,7 +2089,9 @@ mod tests {
             4,
             "auth mail group drifted"
         );
-        assert_eq!(expected_rust.len(), 78, "worker-owned count drifted");
+        // 81 -> 78 with the retired execute plane (f77224102), then -> 75
+        // with the three github_sync_task names (#3041).
+        assert_eq!(expected_rust.len(), 75, "worker-owned count drifted");
 
         let table_rust: std::collections::BTreeSet<&str> =
             TASKS.iter().map(|row| row.name).collect();

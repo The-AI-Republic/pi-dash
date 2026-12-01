@@ -378,6 +378,18 @@ pub trait ToolStore {
         project_id: &Uuid,
     ) -> Result<Vec<StateRow>, StoreError>;
 
+    /// The project's stage switches, for the dispatch tool's
+    /// switched-off-stage check. Defaults to both stages on.
+    /// Implemented by the one stage-switch read in
+    /// `pidash_services::domain::project_settings` (NEWPIDASH-338 item 8).
+    async fn project_settings(
+        &self,
+        _deps: &AssistantDeps,
+        _project_id: &Uuid,
+    ) -> Result<pidash_types::orchestration::StageSwitches, StoreError> {
+        Ok(pidash_types::orchestration::StageSwitches::ALL)
+    }
+
     /// `Label.objects.filter(project_id, workspace__slug)` in name
     /// order (`projects.list_labels :41-43`).
     async fn project_labels(
@@ -1384,6 +1396,17 @@ impl ToolStore for PgToolStore {
                 actor_email: row.actor_email,
             })
             .collect())
+    }
+
+    async fn project_settings(
+        &self,
+        _deps: &AssistantDeps,
+        project_id: &Uuid,
+    ) -> Result<pidash_types::orchestration::StageSwitches, StoreError> {
+        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        pidash_services::domain::project_settings::stage_switches_for_project(&db, *project_id)
+            .await
+            .map_err(orm_err)
     }
 
     async fn project_states(

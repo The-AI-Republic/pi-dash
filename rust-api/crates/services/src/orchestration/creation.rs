@@ -102,6 +102,7 @@ use pidash_types::agent_runs::AgentExecutorKind;
 pub use pidash_types::orchestration::PROJECT_MOVE_HANDOFF_CONFIG_KEY;
 use pidash_types::orchestration::{ContinuationOutcome, PhaseConfig, StateRef, TransitionOutcome};
 
+use crate::domain::project_settings::AgentStages;
 use crate::prompting::{composer, context, recipes, work_types};
 use crate::run_creation::UserFlags;
 
@@ -468,10 +469,10 @@ pub const BUNDLE_ASSIGNEES_SQL: &str = "SELECT u.display_name, u.email FROM issu
     JOIN users u ON u.id = ia.assignee_id WHERE ia.issue_id = $1 \
     ORDER BY u.created_at DESC";
 
-/// `State.objects.filter(project=…)` (`context.py:538-544`): triage
-/// excluded, `sequence` order. `$1` is the project id.
+/// `State.objects.filter(project=…)` (`context.py:538-544`): triage and
+/// hidden states excluded, `sequence` order. `$1` is the project id.
 pub const BUNDLE_PROJECT_STATES_SQL: &str = "SELECT name, \"group\", description FROM states \
-    WHERE project_id = $1 AND deleted_at IS NULL AND \"group\" != 'triage' ORDER BY sequence";
+    WHERE project_id = $1 AND deleted_at IS NULL AND \"group\" != 'triage' AND is_hidden = FALSE ORDER BY sequence";
 
 /// Direct children (`context.py:94-107`): live, non-triage,
 /// non-archived, non-draft, oldest first. `$1` is the issue id.
@@ -563,6 +564,56 @@ pub const BUNDLE_OVERRIDES_SQL: &str = "SELECT section_key, body, version, user_
 /// The workspace slug + name (`context.py:567-570`). `$1` is the
 /// workspace id.
 pub const BUNDLE_WORKSPACE_SQL: &str = "SELECT slug, name FROM workspaces WHERE id = $1";
+
+/// The issue's last runs for `stage_history` (lean workflow design §8.3),
+/// newest first; the context renders them oldest first. `$1` is the issue
+/// id, `$2` the new run id (excluded).
+pub const BUNDLE_STAGE_HISTORY_SQL: &str = "SELECT phase_kind, \
+    done_payload->>'status' AS result, done_payload->>'note' AS note, created_at \
+    FROM agent_run WHERE work_item_id = $1 AND id != $2 ORDER BY created_at DESC LIMIT 10";
+
+/// The lean-workflow prompt inputs the creation bundle carries on top of
+/// the Django-era ones: the project's stage setting and the run history. Loaded by [`load_stage_inputs`].
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct StageInputs {
+    pub agent_stages: AgentStages,
+    pub stage_history: Vec<context::StageHistoryRow>,
+}
+
+/// Run the stage-inputs queries on any connection — every render-bundle
+/// store (jobs creation + handoff, the services move twin, the api preview)
+/// shares this one loader. The settings come from the one stage-switch
+/// read ([`crate::domain::project_settings::stage_switches_for_project`]);
+/// a bag that fails to parse reads as the default (Auto), like
+/// `ProjectClockPolicy::with_stages`.
+pub async fn load_stage_inputs(
+    conn: &impl sea_orm::ConnectionTrait,
+    project_id: Uuid,
+    issue_id: Uuid,
+    run_id: Uuid,
+) -> Result<StageInputs, sea_orm::DbErr> {
+    use sea_orm::DbBackend;
+    let backend = DbBackend::Postgres;
+    let agent_stages =
+        crate::domain::project_settings::agent_stages_for_project(conn, project_id).await?;
+    let rows = conn
+        .query_all(backend.build(&orm::bundle_stage_history_select(issue_id, run_id)))
+        .await?;
+    let mut stage_history = Vec::with_capacity(rows.len());
+    for row in rows {
+        let created_at: DateTime<chrono::FixedOffset> = row.try_get("", "created_at")?;
+        stage_history.push(context::StageHistoryRow {
+            phase_kind: row.try_get("", "phase_kind")?,
+            result: row.try_get("", "result")?,
+            note: row.try_get("", "note")?,
+            date: created_at.format("%Y-%m-%d").to_string(),
+        });
+    }
+    Ok(StageInputs {
+        agent_stages,
+        stage_history,
+    })
+}
 
 /// The INSERT as executed: [`RUN_INSERT_SQL`] plus `RETURNING` the
 /// [`RUN_VIEW_COLUMNS`] projection, like `objects.create`.
@@ -1078,8 +1129,8 @@ pub mod orm {
             .to_owned()
     }
 
-    /// [`super::BUNDLE_PROJECT_STATES_SQL`]: live non-triage states by
-    /// `sequence`.
+    /// [`super::BUNDLE_PROJECT_STATES_SQL`]: live non-triage, non-hidden
+    /// states by `sequence`.
     pub fn bundle_project_states_select(project_id: Uuid) -> SelectStatement {
         Query::select()
             .columns([
@@ -1091,6 +1142,7 @@ pub mod orm {
             .and_where(Expr::col(states::Column::ProjectId).eq(project_id))
             .and_where(Expr::col(states::Column::DeletedAt).is_null())
             .and_where(Expr::col(states::Column::Group).ne("triage"))
+            .and_where(Expr::col(states::Column::IsHidden).eq(false))
             .order_by(states::Column::Sequence, Order::Asc)
             .to_owned()
     }
@@ -1350,6 +1402,29 @@ pub mod orm {
                     .add(Expr::col(C::UserId).is_null())
                     .add(Expr::col(C::UserId).eq(user_id)),
             )
+            .to_owned()
+    }
+
+    /// `"agent_run"."done_payload" ->> '<key>'`: one `done_payload` key as
+    /// text (NULL when absent or JSON null).
+    pub fn done_payload_text(key: &str) -> sea_orm::sea_query::SimpleExpr {
+        use sea_orm::sea_query::extension::postgres::PgExpr;
+        Expr::col((run::Entity, run::Column::DonePayload)).cast_json_field(key)
+    }
+
+    /// [`super::BUNDLE_STAGE_HISTORY_SQL`]: output names `phase_kind`,
+    /// `result`, `note`, `created_at`.
+    pub fn bundle_stage_history_select(issue_id: Uuid, run_id: Uuid) -> SelectStatement {
+        Query::select()
+            .column((run::Entity, run::Column::PhaseKind))
+            .expr_as(done_payload_text("status"), alias("result"))
+            .expr_as(done_payload_text("note"), alias("note"))
+            .column((run::Entity, run::Column::CreatedAt))
+            .from(run::Entity)
+            .and_where(run_col(run::Column::WorkItemId).eq(issue_id))
+            .and_where(run_col(run::Column::Id).ne(run_id))
+            .order_by((run::Entity, run::Column::CreatedAt), Order::Desc)
+            .limit(10)
             .to_owned()
     }
 
@@ -1802,6 +1877,9 @@ pub struct RenderBundle {
     /// The ticker-stashed resume parent `done_payload` (may be absent).
     pub ticker_parent_payload: Option<Value>,
     pub override_rows: Vec<composer::OverrideRow>,
+    /// The project's stage setting, the latest hand-off and the run
+    /// history ([`load_stage_inputs`]).
+    pub stages: StageInputs,
 }
 
 /// The run half of a render call.
@@ -1905,6 +1983,88 @@ pub fn run_config_for_issue(
     config.insert("repo_ref".to_owned(), or_null(repo_ref));
     config.insert("git_work_branch".to_owned(), or_null(git_work_branch));
     Value::Object(config)
+}
+
+/// Hex SHA-256 of a workpad body (NEWPIDASH-320 §6.1). The endpoint's
+/// `updated_at` is the issue row's stamp — the agent's own state moves
+/// change it — so the stale-write guard hashes the body instead, which
+/// needs no migration.
+pub fn workpad_sha256(body: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(body.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The `run_config` key holding the workpad hash when the In Progress pass
+/// started, which the `finish` workpad gate compares against
+/// (`.ai_design/unified_workpad/design.md` §8.2). Only a continuation stamps
+/// it, copied from its In Progress parent, so a note written by an earlier
+/// run of the same pass counts. Server-only: the runner envelope never
+/// copies it, and `workpad_sha256` stays the snapshot's own hash (the
+/// update guard).
+pub const STAGE_START_WORKPAD_SHA256: &str = "stage_start_workpad_sha256";
+
+/// The [`STAGE_START_WORKPAD_SHA256`] a continuation of `parent` carries:
+/// the parent's own start hash, else its snapshot hash, when both runs are
+/// In Progress runs. `None` starts a new pass.
+pub fn continued_stage_start_sha(parent: &RunView, kind: &str) -> Option<String> {
+    if kind != recipes::KIND_CODING_TASK || parent.phase_kind != recipes::KIND_CODING_TASK {
+        return None;
+    }
+    parent
+        .run_config
+        .get(STAGE_START_WORKPAD_SHA256)
+        .or_else(|| parent.run_config.get("workpad_sha256"))
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
+/// Whether a run of this phase kind carries the workpad snapshot: every
+/// issue run (In Progress, review and test) reads and writes the workpad
+/// (`.ai_design/unified_workpad/design.md` U1). Scheduler runs have no
+/// issue and no workpad.
+pub fn carries_workpad(kind: &str) -> bool {
+    matches!(
+        kind,
+        recipes::KIND_CODING_TASK | recipes::KIND_REVIEW | recipes::KIND_TEST
+    )
+}
+
+/// Stamp the runner-context fields onto a run config (NEWPIDASH-320 §6.3,
+/// §6.1): `issue_identifier` for issue runs, `project_identifier` for
+/// issue and scheduler runs, and the workpad snapshot (`workpad_body` +
+/// `workpad_sha256`) for issue runs ([`carries_workpad`]). `None` leaves the
+/// config untouched, so old runners and old servers keep working: the envelope
+/// copies only keys that are present.
+pub fn stamp_run_context(
+    config: Value,
+    issue_identifier: Option<&str>,
+    project_identifier: Option<&str>,
+    workpad_body: Option<&str>,
+) -> Value {
+    let mut map = config.as_object().cloned().unwrap_or_default();
+    if let Some(identifier) = issue_identifier {
+        map.insert(
+            "issue_identifier".to_owned(),
+            Value::String(identifier.to_owned()),
+        );
+    }
+    if let Some(identifier) = project_identifier {
+        map.insert(
+            "project_identifier".to_owned(),
+            Value::String(identifier.to_owned()),
+        );
+    }
+    if let Some(body) = workpad_body {
+        map.insert("workpad_body".to_owned(), Value::String(body.to_owned()));
+        map.insert(
+            "workpad_sha256".to_owned(),
+            Value::String(workpad_sha256(body)),
+        );
+    }
+    Value::Object(map)
 }
 
 /// The runner to pin a follow-up to (`_pinned_runner_for`,
@@ -2178,6 +2338,7 @@ pub fn render_first_turn(
         related: Value::Array(related),
         relations,
         run_id: run.run_id.to_string(),
+        rendered_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         run_template_name: kind.to_owned(),
         attempt: context::compute_attempt(bundle.prior_run_count),
         trigger: Some(run.trigger.clone()),
@@ -2208,6 +2369,8 @@ pub fn render_first_turn(
             bundle.ticker_parent_payload.as_ref(),
         ),
         workpad_body: issue.workpad.clone().unwrap_or_default(),
+        agent_stages: bundle.stages.agent_stages,
+        stage_history: context::stage_history(&bundle.stages.stage_history),
     };
     let context_value = context::build_context(&input);
     // Override keys are workspace/user UUID strings (`load_index`),
@@ -2581,6 +2744,24 @@ pub async fn create_and_dispatch_run<S: CreationSeam + FinalizeAgentRunSeam>(
     let state = seam.state(issue.state_id).await?;
     let kind = phase_kind_for_issue(state);
     let run_id = Uuid::new_v4();
+    // Runner context (NEWPIDASH-320 §6.1, §6.3): the workpad snapshot
+    // rides along for every issue run (`.ai_design/unified_workpad/`).
+    let workpad_snapshot =
+        carries_workpad(&kind).then(|| issue.workpad.clone().unwrap_or_default());
+    let run_config = stamp_run_context(
+        run_config_for_issue(
+            project.repo_url.as_deref(),
+            project.base_branch.as_deref(),
+            issue.git_work_branch.as_deref(),
+            None,
+        ),
+        Some(&context::issue_identifier(
+            &project.identifier,
+            i64::from(issue.sequence_id),
+        )),
+        Some(&project.identifier),
+        workpad_snapshot.as_deref(),
+    );
     let run = seam
         .insert_run(&NewAgentRun {
             id: run_id,
@@ -2598,12 +2779,7 @@ pub async fn create_and_dispatch_run<S: CreationSeam + FinalizeAgentRunSeam>(
             trigger: req.trigger.clone(),
             phase_kind: kind.clone(),
             work_type: work_type_for_issue(&issue, &project).to_owned(),
-            run_config: run_config_for_issue(
-                project.repo_url.as_deref(),
-                project.base_branch.as_deref(),
-                issue.git_work_branch.as_deref(),
-                None,
-            ),
+            run_config,
             now: req.now,
             pin_kind: pin_kind.clone(),
         })
@@ -2726,17 +2902,36 @@ pub async fn create_continuation_run<S: CreationSeam + FinalizeAgentRunSeam>(
     } else {
         String::new()
     };
-    // Continuation inserts the literal repo snapshot, not the
-    // `_run_config_for_issue` refresh (`service.py:489-493`): same
-    // three keys, no base to strip.
-    let run_config = run_config_for_issue(
-        project.repo_url.as_deref(),
-        project.base_branch.as_deref(),
-        issue.git_work_branch.as_deref(),
-        None,
-    );
     let state = seam.state(issue.state_id).await?;
     let kind = phase_kind_for_issue(state);
+    // Continuation inserts the literal repo snapshot, not the
+    // `_run_config_for_issue` refresh (`service.py:489-493`): same
+    // three keys, no base to strip — plus the runner context
+    // (NEWPIDASH-320 §6.1, §6.3).
+    let workpad_snapshot =
+        carries_workpad(&kind).then(|| issue.workpad.clone().unwrap_or_default());
+    let mut run_config = stamp_run_context(
+        run_config_for_issue(
+            project.repo_url.as_deref(),
+            project.base_branch.as_deref(),
+            issue.git_work_branch.as_deref(),
+            None,
+        ),
+        Some(&context::issue_identifier(
+            &project.identifier,
+            i64::from(issue.sequence_id),
+        )),
+        Some(&project.identifier),
+        workpad_snapshot.as_deref(),
+    );
+    // The workpad gate measures from the start of the In Progress pass,
+    // not from this continuation (design §8.2).
+    if let (Some(start), Some(map)) = (
+        continued_stage_start_sha(&req.parent, &kind),
+        run_config.as_object_mut(),
+    ) {
+        map.insert(STAGE_START_WORKPAD_SHA256.to_owned(), Value::String(start));
+    }
     let run_id = Uuid::new_v4();
     let run = seam
         .insert_run(&NewAgentRun {
@@ -2853,11 +3048,34 @@ pub async fn create_project_move_handoff_run<S: CreationSeam + FinalizeAgentRunS
     if let Some(existing) = seam.active_run_for(issue.id).await? {
         return Ok(existing);
     }
-    let run_config = run_config_for_issue(
+    // The render kind still comes from the issue's current state even
+    // though the row stamps no `phase_kind` (see below; `finish` reads the
+    // kind from the state for such a run): it snapshots the current
+    // workpad exactly like the other builders (NEWPIDASH-320
+    // §6.1, §6.3). The parent's snapshot never rides along — it is
+    // stale by construction.
+    let render_kind = phase_kind_for_issue(seam.state(issue.state_id).await?);
+    let workpad_snapshot =
+        carries_workpad(&render_kind).then(|| issue.workpad.clone().unwrap_or_default());
+    let mut run_config = run_config_for_issue(
         project.repo_url.as_deref(),
         project.base_branch.as_deref(),
         issue.git_work_branch.as_deref(),
         Some(&req.parent.run_config),
+    );
+    if let Some(map) = run_config.as_object_mut() {
+        map.remove("workpad_body");
+        map.remove("workpad_sha256");
+        map.remove(STAGE_START_WORKPAD_SHA256);
+    }
+    let run_config = stamp_run_context(
+        run_config,
+        Some(&context::issue_identifier(
+            &project.identifier,
+            i64::from(issue.sequence_id),
+        )),
+        Some(&project.identifier),
+        workpad_snapshot.as_deref(),
     );
     let run_id = Uuid::new_v4();
     // The dedicated pin (§9.2) survives a project move — the issue
@@ -2908,9 +3126,9 @@ pub async fn create_project_move_handoff_run<S: CreationSeam + FinalizeAgentRunS
             .await;
     }
     // The render kind still comes from the issue's current state even
-    // though the row stamps no `phase_kind`.
-    let state = seam.state(issue.state_id).await?;
-    let kind = phase_kind_for_issue(state);
+    // though the row stamps no `phase_kind` (read once above for the
+    // workpad snapshot).
+    let kind = render_kind;
     let turn = match render_new_run(
         seam,
         issue.id,
@@ -3164,9 +3382,31 @@ pub async fn resolve_pod_for_issue<C: CreationSeam>(
     Ok(resolve_pod_select(None, default.as_ref()))
 }
 
+/// Section count of the `coding-task` recipe for `software`: 12 core
+/// sections (the `this-run` block first, NEWPIDASH-325) plus the
+/// `software.context` and `software.execute` slots. Diverges from the
+/// Django-captured FX6 manifests on purpose (D13).
+#[cfg(test)]
+const LEAN_CODING_SECTIONS: usize = 14;
+/// The `review` recipe for `software`: 8 core sections (likewise
+/// `this-run` first; `workpad` since the unified workpad) plus the
+/// `software.context` and `software.review` slots.
+#[cfg(test)]
+const LEAN_REVIEW_SECTIONS: usize = 10;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stage_queries_read_done_payload_keys_with_the_builder() {
+        use sea_orm::sea_query::PostgresQueryBuilder;
+        let issue = Uuid::nil();
+        let history =
+            orm::bundle_stage_history_select(issue, issue).to_string(PostgresQueryBuilder);
+        assert!(history.contains("\"agent_run\".\"done_payload\" ->> 'status' AS \"result\""));
+        assert!(history.contains("\"agent_run\".\"done_payload\" ->> 'note' AS \"note\""));
+    }
     use serde_json::json;
 
     static CREATE_DISPATCH: &str = include_str!(
@@ -3535,6 +3775,7 @@ mod tests {
             has_parent_run: false,
             ticker_parent_payload: None,
             override_rows: Vec::new(),
+            stages: Default::default(),
         }
     }
 
@@ -4020,6 +4261,118 @@ mod tests {
         );
     }
 
+    /// NEWPIDASH-320 §6.1, §6.3: the runner-context stamp — identifiers
+    /// for issue and scheduler runs, the workpad snapshot for
+    /// Unified workpad §8.2: a continuation inside the In Progress pass
+    /// carries the pass's start hash, so a note an earlier run of the pass
+    /// wrote still counts; any other pairing starts a new pass.
+    #[test]
+    fn continuation_carries_the_pass_start_workpad_hash() {
+        let mut parent = run_view(uid(0x60));
+        parent.run_config = json!({"workpad_sha256": "first"});
+        assert_eq!(
+            continued_stage_start_sha(&parent, recipes::KIND_CODING_TASK).as_deref(),
+            Some("first")
+        );
+        // A continuation of a continuation keeps the original start.
+        parent.run_config = json!({"workpad_sha256": "later", STAGE_START_WORKPAD_SHA256: "first"});
+        assert_eq!(
+            continued_stage_start_sha(&parent, recipes::KIND_CODING_TASK).as_deref(),
+            Some("first")
+        );
+        // Not an In Progress continuation: a new pass.
+        assert_eq!(
+            continued_stage_start_sha(&parent, recipes::KIND_REVIEW),
+            None
+        );
+        parent.phase_kind = recipes::KIND_REVIEW.to_owned();
+        assert_eq!(
+            continued_stage_start_sha(&parent, recipes::KIND_CODING_TASK),
+            None
+        );
+        // A parent from before NEWPIDASH-320 has no hash: not gated.
+        parent.phase_kind = recipes::KIND_CODING_TASK.to_owned();
+        parent.run_config = json!({});
+        assert_eq!(
+            continued_stage_start_sha(&parent, recipes::KIND_CODING_TASK),
+            None
+        );
+    }
+
+    /// every issue run. `None` leaves the config untouched.
+    #[test]
+    fn stamp_run_context_covers_kinds() {
+        let base = json!({
+            "repo_url": null,
+            "repo_ref": null,
+            "git_work_branch": null,
+        });
+        // Issue coding-task run: identifiers plus the workpad snapshot.
+        let coding = stamp_run_context(base.clone(), Some("FX6-1"), Some("FX6"), Some("# plan"));
+        assert_eq!(
+            coding,
+            json!({
+                "repo_url": null,
+                "repo_ref": null,
+                "git_work_branch": null,
+                "issue_identifier": "FX6-1",
+                "project_identifier": "FX6",
+                "workpad_body": "# plan",
+                "workpad_sha256": workpad_sha256("# plan"),
+            })
+        );
+        // Every issue run carries the workpad; scheduler runs never do.
+        assert!(carries_workpad(recipes::KIND_CODING_TASK));
+        assert!(carries_workpad(recipes::KIND_REVIEW));
+        assert!(carries_workpad(recipes::KIND_TEST));
+        assert!(!carries_workpad(recipes::KIND_SCHEDULER));
+        // No snapshot passed: identifiers only, no workpad keys.
+        let review = stamp_run_context(base.clone(), Some("FX6-1"), Some("FX6"), None);
+        assert_eq!(
+            review,
+            json!({
+                "repo_url": null,
+                "repo_ref": null,
+                "git_work_branch": null,
+                "issue_identifier": "FX6-1",
+                "project_identifier": "FX6",
+            })
+        );
+        // Scheduler run: project only.
+        let sched = stamp_run_context(base.clone(), None, Some("FX6"), None);
+        assert_eq!(
+            sched,
+            json!({
+                "repo_url": null,
+                "repo_ref": null,
+                "git_work_branch": null,
+                "project_identifier": "FX6",
+            })
+        );
+        // Empty workpad still snapshots (the runner writes an empty file).
+        let empty = stamp_run_context(base.clone(), Some("FX6-1"), Some("FX6"), Some(""));
+        assert_eq!(empty["workpad_body"], json!(""));
+        assert_eq!(
+            empty["workpad_sha256"],
+            json!("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+        );
+        // The base value is never mutated.
+        assert_eq!(
+            base,
+            json!({"repo_url": null, "repo_ref": null, "git_work_branch": null})
+        );
+    }
+
+    #[test]
+    fn workpad_sha256_is_hex_of_body() {
+        assert_eq!(
+            workpad_sha256(""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(workpad_sha256("# plan").len(), 64);
+        assert_ne!(workpad_sha256("# plan"), workpad_sha256("# plan\n"));
+    }
+
     #[test]
     fn pin_matrix_matches_m1_m10() {
         let clock = now();
@@ -4365,10 +4718,7 @@ mod tests {
             assert!(turn.text.contains(marker), "missing {marker}");
         }
         let manifest = turn.manifest.as_array().expect("bare list");
-        assert_eq!(
-            manifest.len(),
-            after["prompt_manifest"].as_array().unwrap().len()
-        );
+        assert_eq!(manifest.len(), LEAN_CODING_SECTIONS);
         assert_eq!(
             manifest[0]["section_key"],
             after["prompt_manifest"][0]["section_key"]
@@ -4399,9 +4749,10 @@ mod tests {
         .expect("renders");
         assert!(turn.text.contains("You are reviewing"));
         assert!(turn.text.contains("FX6-1"));
+        let _ = after;
         assert_eq!(
             turn.manifest.as_array().expect("bare list").len(),
-            after["prompt_manifest"].as_array().unwrap().len()
+            LEAN_REVIEW_SECTIONS
         );
     }
 
@@ -4454,14 +4805,15 @@ mod tests {
                 "repo_url": "https://example.com/fx6.git",
                 "repo_ref": "main",
                 "git_work_branch": null,
+                "issue_identifier": "FX6-1",
+                "project_identifier": "FX6",
+                "workpad_body": "",
+                "workpad_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
             })
         );
         let (prompt, manifest) = seam.saved_prompts.borrow()[&created].clone();
         assert!(prompt.contains("FX6-1"));
-        assert_eq!(
-            manifest.as_array().unwrap().len(),
-            case["after"]["prompt_manifest"].as_array().unwrap().len()
-        );
+        assert_eq!(manifest.as_array().unwrap().len(), LEAN_CODING_SECTIONS);
         // Owner stays NULL: the INSERT hardcodes it.
         assert!(RUN_INSERT_SQL.contains("owner_id"));
     }
@@ -4530,9 +4882,7 @@ mod tests {
         assert_eq!(inserted[0].phase_kind, "review");
         let created = outcome.created_run.unwrap();
         let manifest = &seam.saved_prompts.borrow()[&created].1;
-        // The review recipe for `software`: 9 core sections plus the
-        // `software.context` and `software.review` slots.
-        assert_eq!(manifest.as_array().unwrap().len(), 11);
+        assert_eq!(manifest.as_array().unwrap().len(), LEAN_REVIEW_SECTIONS);
     }
 
     #[tokio::test]
@@ -4877,13 +5227,19 @@ mod tests {
         );
         assert_eq!(seam.dispatched, vec![replacement.id]);
         // The replacement's config refreshed the repo snapshot (the
-        // marker never reaches the new row).
+        // marker never reaches the new row), stamped with the runner
+        // context (NEWPIDASH-320 §6.1, §6.3): H2 renders the coding-task
+        // prompt, so the current (empty) workpad rides along.
         assert_eq!(
             replacement.run_config,
             json!({
                 "repo_url": "https://example.com/fx6.git",
                 "repo_ref": "main",
                 "git_work_branch": null,
+                "issue_identifier": "FX6-1",
+                "project_identifier": "FX6",
+                "workpad_body": "",
+                "workpad_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
             })
         );
     }

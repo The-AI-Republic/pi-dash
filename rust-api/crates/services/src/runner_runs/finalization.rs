@@ -111,7 +111,9 @@ pub enum FinalizeError {
 /// (`yielded_at` set) and the incoming one carries no `status` of its
 /// own — then the stored yield keys survive onto a copy of the
 /// incoming payload (or onto `{}` for a non-dict incoming). A present
-/// `status`, even null, suppresses the merge.
+/// `status`, even null, suppresses the merge. `finish` stores no keys of
+/// its own since the unified workpad (`.ai_design/unified_workpad/
+/// design.md` U2), so nothing beyond the yield keys is kept.
 pub fn merge_done_payload(existing: &Value, incoming: &Value) -> Value {
     let yielded = existing
         .as_object()
@@ -124,9 +126,9 @@ pub fn merge_done_payload(existing: &Value, incoming: &Value) -> Value {
     let mut merged = incoming.as_object().cloned().unwrap_or_default();
     if !merged.contains_key("status") {
         if let Some(stored) = existing.as_object() {
-            for key in YIELD_KEYS {
-                if let Some(value) = stored.get(key) {
-                    merged.insert(key.to_owned(), value.clone());
+            for key in YIELD_KEYS.iter() {
+                if let Some(value) = stored.get(*key) {
+                    merged.insert((*key).to_owned(), value.clone());
                 }
             }
         }
@@ -1167,6 +1169,27 @@ mod tests {
             merged,
             json!({"conclusion": "c", "status": "s", "yielded_at": "x"})
         );
+    }
+
+    #[test]
+    fn merge_done_payload_keeps_no_hand_off_through_completion() {
+        // `finish` writes the yield keys; the runner's COMPLETED frame (no
+        // `status` of its own) then replaces `done_payload`. The yield keys
+        // survive; an old row's `stage_handoff` does not, since nothing
+        // reads it since the unified workpad.
+        let stored = json!({
+            "status": "done",
+            "yielded_at": "2026-11-19T00:00:00Z",
+            "note": "moved to review",
+            "stage_handoff": "### Hand-off\n**Produced:** the PR.",
+        });
+        let merged = merge_done_payload(&stored, &json!({}));
+        assert_eq!(merged["status"], json!("done"));
+        assert_eq!(merged["note"], json!("moved to review"));
+        assert!(merged.get("stage_handoff").is_none(), "{merged}");
+        // An incoming `status` still suppresses the merge wholesale.
+        let suppressed = merge_done_payload(&stored, &json!({"status": "x"}));
+        assert_eq!(suppressed, json!({"status": "x"}));
     }
 
     // ------------------------------------------------------------------

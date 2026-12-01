@@ -6,6 +6,9 @@
 // later slices mount their screens through `RunnersAreaShell`, build their
 // child links with `runnersPath`, and read data through the api hooks.
 
+// Display labels for reasoning-effort tiers (shared with the admin model catalog).
+export { EFFORT_LABELS } from "./addRunner/catalog.js";
+
 // In-app command-line setup (DESK-021): detect, install, self-approved login.
 export {
   CLI_SETUP_BUSY,
@@ -84,8 +87,6 @@ export {
 export type { ReplaceCandidate, ReplaceOutcome, ReplacePrompt, ReplaceDeps } from "./runtime/desktop-replace.js";
 export { MigrationNoticesDialog } from "./runtime/MigrationNoticesDialog.js";
 export { ReplaceMachineDialog } from "./runtime/ReplaceMachineDialog.js";
-export { registerSetUpPrompt, requestDaemonSetup } from "./runtime/setupPrompt.js";
-export type { SetUpReason, SetUpRequest } from "./runtime/setupPrompt.js";
 export { confirmRuntimeSignOut, registerSignOutPrompt } from "./runtime/signOutPrompt.js";
 export { RuntimeSignOutDialog } from "./runtime/SignOutDialog.js";
 export { registerRuntimeSignOutLifecycle, RuntimeSignOutLifecycle } from "./runtime/SignOutLifecycle.js";

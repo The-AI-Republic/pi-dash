@@ -78,7 +78,7 @@ use pidash_services::app_project::ser_project::next_work_item_sequence;
 use pidash_services::orchestration::creation::{state_name_group, CreationError};
 use pidash_services::orchestration::entries::PreflightSeam;
 use pidash_services::tasks_cleanup::workspace_seed as logic;
-use pidash_types::orchestration::{is_ticking_state, StateRef};
+use pidash_types::orchestration::{phase_config_for, StateRef};
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set};
 
@@ -1353,12 +1353,13 @@ impl SeedStore for PgSeedStore {
     }
 
     async fn max_state_sequence(&self, project_id: uuid::Uuid) -> Result<Option<f64>, String> {
-        // `StateManager`: triage excluded.
+        // `StateManager`: triage and hidden states excluded.
         let db = self.db();
         states::Entity::find()
             .filter(states::Column::ProjectId.eq(project_id))
             .filter(states::Column::DeletedAt.is_null())
             .filter(states::Column::Group.ne("triage".to_owned()))
+            .filter(states::Column::IsHidden.eq(false))
             .select_only()
             .column_as(Expr::col(states::Column::Sequence).max(), "max_sequence")
             .into_tuple::<Option<f64>>()
@@ -1956,7 +1957,7 @@ impl SeedStore for PgSeedStore {
             group: &seeded_group,
             name: &seeded_name,
         };
-        let seed_ticking = is_ticking_state(Some(&seeded_ref));
+        let seed_ticking = phase_config_for(Some(&seeded_ref)).is_some();
         let mut tx = pidash_db::tx::Transaction::begin(&self.pool)
             .await
             .map_err(Self::db_err)?;
@@ -3182,6 +3183,7 @@ mod tests {
             .filter(states::Column::ProjectId.eq(proj))
             .filter(states::Column::DeletedAt.is_null())
             .filter(states::Column::Group.ne("triage".to_owned()))
+            .filter(states::Column::IsHidden.eq(false))
             .select_only()
             .column_as(Expr::col(states::Column::Sequence).max(), "max_sequence")
             .build(DbBackend::Postgres)
@@ -3190,6 +3192,10 @@ mod tests {
         assert!(
             sql.contains("\"group\" <>"),
             "StateManager excludes triage: {sql}"
+        );
+        assert!(
+            sql.contains("\"is_hidden\" = FALSE"),
+            "StateManager excludes hidden states: {sql}"
         );
     }
 

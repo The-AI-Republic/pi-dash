@@ -114,6 +114,19 @@ pub const NOT_FOUND_BODY: &str = r#"{"error":"The requested resource does not ex
 /// (`db/models/project.py:213-218`).
 pub const PROJECT_NOT_FOUND_BODY: &str = r#"{"detail":"Project not found"}"#;
 
+/// Map a settings PATCH failure to the v1 denial shapes: 400s are
+/// the serializer field-errors body, 403s the `{"error": ...}` view
+/// body, a corrupt stored blob the generic 500.
+pub fn settings_patch_denial(
+    error: pidash_services::domain::project_settings::SettingsError,
+) -> Denial {
+    match error.status() {
+        403 => Denial::ForbiddenError("You don't have the required permissions.".to_owned()),
+        500 => Denial::ServerError,
+        _ => Denial::FieldErrors(error.body()),
+    }
+}
+
 /// Handler failure with its exact status + body.
 #[derive(Debug)]
 pub enum Denial {
@@ -821,6 +834,8 @@ const READ_FIELD_ORDER: &[&str] = &[
     "agent_ticking_enabled",
     "default_agent_executor",
     "dedicated_runner_lost_action",
+    "default_work_type",
+    "settings",
     "created_by",
     "updated_by",
     "workspace",
@@ -1158,6 +1173,22 @@ pub async fn render_project(
         "dedicated_runner_lost_action",
         Value::String(row_string(row, "dedicated_runner_lost_action")?),
     );
+    // PDASHOSS01-234: the resolved work-type key (`ProjectSerializer`
+    // `fields="__all__"` renders the model column verbatim, right after
+    // `dedicated_runner_lost_action` in model definition order).
+    put(
+        &mut map,
+        "default_work_type",
+        Value::String(row_string(row, "default_work_type")?),
+    );
+    // NEWPIDASH-278: validated settings with defaults filled in.
+    let settings_raw: Value = row
+        .try_get("", "settings")
+        .map_err(|_| Denial::ServerError)?;
+    let settings = pidash_services::domain::project_settings::parse_row_settings(&settings_raw)
+        .map(|parsed| pidash_services::domain::project_settings::render(&parsed.settings))
+        .map_err(|_| Denial::ServerError)?;
+    put(&mut map, "settings", settings);
     put(
         &mut map,
         "created_by",
@@ -1838,6 +1869,7 @@ pub const CREATE_FIELD_ORDER: &[&str] = &[
     "base_branch",
     "default_agent_executor",
     "dedicated_runner_lost_action",
+    "default_work_type",
 ];
 
 /// `ProjectUpdateSerializer` extra writable fields
@@ -1915,6 +1947,10 @@ async fn coerce_field(
         "dedicated_runner_lost_action" => {
             FieldValue::Str(coerce_choice(value, &["fail_to_backlog", "fall_back"])?)
         }
+        // PDASHOSS01-234: blank passes (`Project.save` resolves it on
+        // create); overlong answers the field `max_length` message before
+        // `validate()` runs the registry check, exactly like DRF.
+        "default_work_type" => FieldValue::Str(coerce_char(value, true, Some(32))?),
         _ => return Ok(None),
     }))
 }
@@ -3151,15 +3187,15 @@ pub async fn create_project_inner(
     // DRF `ValidationError`, so that escapes to `handle_exception` → 400
     // `{"error":"Please provide valid detail"}` — with no `ATOMIC_REQUESTS`,
     // the project row, its pod and the creator membership are already
-    // committed, while the lead membership, the 8 `DEFAULT_STATES` and
+    // committed, while the lead membership, the 10 `DEFAULT_STATES` and
     // `model_activity` never happen. Ported verbatim: any validated
     // `project_lead` (the creator included) ends the request here.
     if lead.is_some() {
         return Err(Denial::BadError("Please provide valid detail".to_owned()));
     }
-    // The 8 `DEFAULT_STATES` (`views/project.py:240-254`): `bulk_create`
+    // The 10 `DEFAULT_STATES` (`views/project.py:240-256`): `bulk_create`
     // calls no `save()`, so every row keeps `slug ""`.
-    for (name, color, sequence, group, default) in
+    for (name, color, sequence, group, default, is_hidden) in
         pidash_db::v1_projects::models::state::DEFAULT_STATES.iter()
     {
         insert_default_state(
@@ -3172,6 +3208,7 @@ pub async fn create_project_inner(
             *sequence,
             group,
             *default,
+            *is_hidden,
             &now,
         )
         .await?;
@@ -3467,6 +3504,36 @@ pub async fn patch_project_inner(
             DEFAULT_WORK_TYPE_LOCKED_MESSAGE.to_owned(),
         ));
     }
+    // NEWPIDASH-278: nested `settings` partial update. Not a v1
+    // serializer field — `coerce_write` ignores the key — so it is
+    // handled here: per-key permission (403), strict validation
+    // (400), then the atomic merge after the update write below.
+    let settings_merge = match merged.get("settings") {
+        None => None,
+        Some(fragment) => {
+            let facts =
+                project_base_facts(&pre.pool, &workspace_id, slug, &pre.actor.id, &project_id)
+                    .await?;
+            let project_role = if facts.is_project_admin {
+                pidash_auth::permissions::ROLE_ADMIN
+            } else {
+                pidash_auth::permissions::ROLE_GUEST
+            };
+            let workspace_role = if facts.is_workspace_admin {
+                pidash_auth::permissions::ROLE_ADMIN
+            } else {
+                pidash_auth::permissions::ROLE_GUEST
+            };
+            match pidash_services::domain::project_settings::authorize_and_validate(
+                fragment,
+                project_role,
+                workspace_role,
+            ) {
+                Ok(merge) => Some(merge),
+                Err(error) => return Err(settings_patch_denial(error)),
+            }
+        }
+    };
     let data = coerce_write(&pre.pool, &merged, true, true).await?;
     // Inherited `validate()` first (`ProjectCreateSerializer.validate`).
     let name = field_str(&data, "name");
@@ -3534,6 +3601,17 @@ pub async fn patch_project_inner(
         was_default,
     )
     .await?;
+    if let Some(merge) = &settings_merge {
+        pidash_services::domain::project_settings::apply_settings_merge(
+            &orm(&pre.pool),
+            merge,
+            chrono::Utc::now(),
+            pre.actor.id,
+            project_id,
+        )
+        .await
+        .map_err(|_| Denial::ServerError)?;
+    }
     // `intake_view` newly truthy + no default `Intake` → create it
     // (`views/project.py:431-438`, pre-save name in the title).
     let intake_view_now: bool = {
@@ -3880,9 +3958,9 @@ pub async fn delete_project_inner(
     Ok(no_content())
 }
 
-/// One `DEFAULT_STATES` row (`views/project.py:240-254`).
+/// One `DEFAULT_STATES` row (`views/project.py:240-256`).
 /// `bulk_create` calls no `save()`, so `slug` keeps the field default
-/// `""` (`db/models/state.py:97`) — the `save()` slugification (`:132`)
+/// `""` (`db/models/state.py:124`) — the `save()` slugification (`:160`)
 /// never runs on this path (PIDASHCONV-893).
 #[allow(clippy::too_many_arguments)]
 pub async fn insert_default_state(
@@ -3895,6 +3973,7 @@ pub async fn insert_default_state(
     sequence: f64,
     group: &str,
     default: bool,
+    is_hidden: bool,
     now: &chrono::DateTime<chrono::Utc>,
 ) -> Result<(), Denial> {
     pidash_services::domain::projects::states::add_default(
@@ -3907,6 +3986,7 @@ pub async fn insert_default_state(
             sequence,
             group,
             default,
+            is_hidden,
             created_by: *actor_id,
             now: *now,
         },
@@ -4359,6 +4439,23 @@ mod tests {
                 "default_state",
             ]
         );
+        // `settings` (NEWPIDASH-278): Django renders it after
+        // `default_work_type`, which follows `dedicated_runner_lost_action`
+        // (NEWPIDASH-313: model definition order).
+        let dedicated_at = READ_FIELD_ORDER
+            .iter()
+            .position(|key| *key == "dedicated_runner_lost_action")
+            .expect("dedicated_runner_lost_action");
+        let work_type_at = READ_FIELD_ORDER
+            .iter()
+            .position(|key| *key == "default_work_type")
+            .expect("default_work_type");
+        assert_eq!(work_type_at, dedicated_at + 1);
+        let settings_at = READ_FIELD_ORDER
+            .iter()
+            .position(|key| *key == "settings")
+            .expect("settings");
+        assert_eq!(READ_FIELD_ORDER[settings_at - 1], "default_work_type");
         assert_eq!(ALLOWED_SUMMARY_FIELDS.len(), 8);
     }
 
@@ -4493,6 +4590,11 @@ mod live_tests {
         );
         sel.expr_as(Expr::value(true), Alias::new("agent_ticking_enabled"));
         sel.expr_as(Expr::value("codex"), Alias::new("default_agent_executor"));
+        sel.expr_as(
+            Expr::value("fail_to_backlog"),
+            Alias::new("dedicated_runner_lost_action"),
+        );
+        sel.expr_as(Expr::value("general"), Alias::new("default_work_type"));
         sel.expr_as(Expr::value(None::<uuid::Uuid>), Alias::new("created_by_id"));
         sel.expr_as(Expr::value(None::<uuid::Uuid>), Alias::new("updated_by_id"));
         sel.expr_as(Expr::value(ws_id), Alias::new("workspace_id"));
@@ -4509,6 +4611,7 @@ mod live_tests {
             Expr::value(None::<uuid::Uuid>),
             Alias::new("default_state_id"),
         );
+        sel.expr_as(Expr::value(serde_json::json!({})), Alias::new("settings"));
         let row: Row =
             sea_orm::ConnectionTrait::query_one(&orm(&pool), DbBackend::Postgres.build(&sel))
                 .await

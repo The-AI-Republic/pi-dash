@@ -26,6 +26,13 @@ import { cloudAssistantKeys } from "../../cloud-assistant/index.js";
 import { sessionKeys, setSessionClient } from "../../../core/session/queries.js";
 import { cardAskOutcome, HomeAssistantCard, recentConversations } from "./HomeAssistantCard.js";
 
+// The Tiptap input is covered in shared/editor/ChatInput.test.tsx; here a
+// textarea with the same contract keeps the focus on this surface's logic.
+vi.mock("../../../shared/editor/ChatInput.js", () => import("../../../testSupport/chatInputStub.js"));
+
+const localChat = vi.hoisted(() => ({ enabled: false }));
+vi.mock("../../../core/platform/local-chat.js", () => ({ hasLocalChat: () => localChat.enabled }));
+
 const notified = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("../../../shared/shell/index.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../shared/shell/index.js")>();
@@ -149,6 +156,7 @@ let routerRef: { state: { location: { pathname: string } } } | null = null;
 
 afterEach(() => {
   routerRef = null;
+  localChat.enabled = false;
 });
 
 afterEach(() => {
@@ -179,6 +187,28 @@ describe("cardAskOutcome", () => {
 });
 
 describe("HomeAssistantCard", () => {
+  it("hands a desktop ask to local chat without creating or listing cloud conversations", async () => {
+    localChat.enabled = true;
+    renderCard({ config: CONFIGURED });
+    await screen.findByRole("region", { name: "Assistant" });
+    expect(screen.queryByTestId("home-recent-conversations")).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask the assistant" }), { target: { value: "hello native" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await screen.findByTestId("conversation");
+    expect(calls.filter((call) => call.method === "POST")).toEqual([]);
+    expect(calls.filter((call) => call.url.endsWith("/ai-assistant/threads/"))).toEqual([]);
+    expect((routerRef!.state.location as unknown as { state: { pendingMessage: string } }).state.pendingMessage).toBe(
+      "hello native"
+    );
+  });
+
+  it("does not show cloud history links on desktop even when cached", async () => {
+    localChat.enabled = true;
+    renderCard({ config: CONFIGURED, threads: [THREAD_1] });
+    await screen.findByRole("region", { name: "Assistant" });
+    expect(screen.queryByRole("link", { name: "Sprint summary" })).toBeNull();
+  });
+
   it("offers the entry, the pinned chips and up to five recents for members", async () => {
     const threads = Array.from({ length: 6 }, (_, index) =>
       makeThread({ id: `thread-${index}`, title: `Recent ${index}` })
@@ -312,20 +342,12 @@ describe("HomeAssistantCard", () => {
     expect(screen.getByRole("textbox", { name: "Ask the assistant" })).toHaveValue("first");
   });
 
-  it("grows the composer with its content up to the max height", async () => {
+  it("caps the composer's growth at the max height", async () => {
+    // The box grows with its content up to COMPOSER_MAX_HEIGHT (200px) and
+    // then scrolls inside itself (NEWPIDASH-301); the input owns the growth.
     renderCard({ threads: [], config: CONFIGURED });
-    const input = (await screen.findByRole("textbox", { name: "Ask the assistant" })) as HTMLTextAreaElement;
-    // jsdom has no layout, so fake scrollHeight to observe the capped
-    // growth (NEWPIDASH-301): 64px content -> 64px box, 500px content ->
-    // COMPOSER_MAX_HEIGHT (200px) box.
-    let fakeHeight = 0;
-    Object.defineProperty(input, "scrollHeight", { configurable: true, get: () => fakeHeight });
-    fakeHeight = 64;
-    fireEvent.change(input, { target: { value: "line" } });
-    await waitFor(() => expect(input.style.height).toBe("64px"));
-    fakeHeight = 500;
-    fireEvent.change(input, { target: { value: "line\nline" } });
-    await waitFor(() => expect(input.style.height).toBe("200px"));
+    const input = await screen.findByRole("textbox", { name: "Ask the assistant" });
+    expect(input).toHaveAttribute("data-max-height", "200");
   });
 
   it("hides the recent-conversations section when there are none", async () => {

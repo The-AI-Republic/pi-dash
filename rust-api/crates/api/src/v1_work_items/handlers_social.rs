@@ -280,6 +280,7 @@ impl From<operations::Error> for Denial {
             operations::Error::NotFound
             | operations::Error::NotFoundBody(_)
             | operations::Error::ProjectNotFound
+            | operations::Error::PreconditionFailed(_)
             | operations::Error::Rejection { .. } => Denial::ServerError,
         }
     }
@@ -1666,6 +1667,7 @@ async fn expand_issue(
         expanded_labels: &[],
         blockers: Some(&blockers),
         relations: None,
+        code_reviews: None,
         active_run: None,
         expansions: &[],
     })
@@ -4050,7 +4052,7 @@ pub async fn post_comment(
     }
 }
 
-async fn comment_post_inner(
+pub(super) async fn comment_post_inner(
     state: &AppState,
     headers: &HeaderMap,
     slug: &str,

@@ -434,7 +434,8 @@ pub mod ops {
     pub use pidash_services::user_settings::UserSettingsSchema;
     pub use pidash_services::v1_projects::tasks::model_activity_kwargs;
     pub use pidash_services::v1_work_items::tasks::issue_activity_kwargs;
-    pub use pidash_types::orchestration::is_ticking_state;
+    pub use pidash_types::orchestration::stage_runs_automatically;
+    pub use pidash_types::orchestration::StageSwitches;
     pub use pidash_types::orchestration::StateRef;
     pub use pidash_types::orchestration::TickerDecision;
     pub use pidash_types::orchestration::TickerEvent;
@@ -1022,7 +1023,7 @@ mod tests {
     }
 
     /// OVL-10 (PIDASHCONV-1656): the state `__all__` renderer resolves
-    /// through the SDK facade with the same 18-key wire bytes MCP
+    /// through the SDK facade with the same 19-key wire bytes MCP
     /// `list_states` ports today.
     #[test]
     fn read_state_all_renderer_is_exported() {
@@ -1041,6 +1042,7 @@ mod tests {
             "ct-state",
             15000.0,
             "backlog",
+            false,
             false,
             true,
             Some("github"),
@@ -1061,6 +1063,7 @@ mod tests {
                 "sequence",
                 "group",
                 "is_triage",
+                "is_hidden",
                 "default",
                 "external_source",
                 "external_id",

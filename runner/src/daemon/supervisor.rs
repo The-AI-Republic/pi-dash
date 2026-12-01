@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{RwLock, mpsc, oneshot, watch};
@@ -231,11 +232,30 @@ impl Supervisor {
                     tracing::warn!("run receipts storage unavailable: {e}");
                 })
                 .ok();
+        // The engine profile's chats run on the shared app-server
+        // (NEWPIDASH-333): readiness follows the engine manager through a
+        // weak handle, so the profile never keeps the manager alive.
+        let engine_weak = std::sync::Arc::downgrade(&engine);
+        let chat_availability: crate::pidash_agent::chat_server::AvailabilitySource =
+            std::sync::Arc::new(move || {
+                engine_weak
+                    .upgrade()
+                    .map(|engine| engine.chat_availability())
+                    .unwrap_or(crate::pidash_agent::chat_server::ChatAvailability {
+                        can_run: false,
+                        code: crate::pidash_agent::chat_server::ENGINE_START_FAILED.to_string(),
+                    })
+            });
+        let local_chat = Arc::new(crate::ipc::pidash_agent_chat::PidashAgentChatProfile::new(
+            config.daemon.dev_machine_id,
+            chat_availability,
+        ));
+        // Lifecycle hooks: sign-out/pause stops the shared child, a model
+        // profile change restarts it once idle.
+        engine.set_chat_lifecycle(local_chat.server_lifecycle());
         let spawn_ctx = RunnerSpawnCtx {
             engine: engine.clone(),
-            local_chat: Arc::new(crate::ipc::pidash_agent_chat::PidashAgentChatProfile::new(
-                config.daemon.dev_machine_id,
-            )),
+            local_chat,
             transport: transport.clone(),
             tokens: tokens.clone(),
             paths: paths.clone(),
@@ -451,6 +471,9 @@ impl Supervisor {
         }
 
         spawn_ctx.abort_all_tasks();
+        // Stop the shared chat server: running turns fail with
+        // `daemon_stopping` and the child is reaped with the daemon.
+        spawn_ctx.local_chat.server().shutdown().await;
         if let Some(h) = machine_handle {
             h.abort();
         }
@@ -744,6 +767,42 @@ impl RunnerSpawnCtx {
             .into_iter()
             .find(|i| i.name == name)
             .ok_or_else(|| anyhow::anyhow!("no running runner named {name:?}"))?;
+        self.reconfigure_instance_locked(inst, changes).await
+    }
+
+    /// [`Self::reconfigure_runner`] for the runner with id `runner_id`
+    /// (the cloud's `reconfigure_runner` machine command addresses runners
+    /// by id, since a rename changes the name).
+    pub(crate) async fn reconfigure_runner_by_id(
+        &self,
+        runner_id: uuid::Uuid,
+        changes: RunnerChanges,
+    ) -> Result<RunnerConfig> {
+        if changes.is_empty() {
+            anyhow::bail!("nothing to change");
+        }
+        if let Some(dir) = &changes.working_dir
+            && !dir.is_absolute()
+        {
+            anyhow::bail!(
+                "working dir must be an absolute path, got {}",
+                dir.display()
+            );
+        }
+        let _activation = self.activation_lock.lock().await;
+        let inst = self
+            .instance_by_id(runner_id)
+            .ok_or_else(|| anyhow::anyhow!("runner {runner_id} is not running on this machine"))?;
+        self.reconfigure_instance_locked(inst, changes).await
+    }
+
+    /// The body of a reconfigure, under the activation lock.
+    async fn reconfigure_instance_locked(
+        &self,
+        inst: RunnerInstance,
+        changes: RunnerChanges,
+    ) -> Result<RunnerConfig> {
+        let name = inst.name.clone();
         ensure_idle(&inst)?;
         let runner_id = inst.runner_id;
 
@@ -754,6 +813,23 @@ impl RunnerSpawnCtx {
         preview
             .validate()
             .map_err(|e| anyhow::anyhow!("invalid change: {e}"))?;
+        // A switched agent must be installed here, or the runner would
+        // come back up unable to run anything.
+        if changes.agent.is_some()
+            && let Some(block) = preview.runners.iter().find(|r| r.runner_id == runner_id)
+        {
+            let binary = agent_binary_for(block).to_string();
+            let env = crate::agent::agent_env_for_config(block);
+            if crate::util::shell::binary_version(&binary, &env)
+                .await
+                .is_none()
+            {
+                anyhow::bail!(
+                    "the {} CLI ({binary}) was not found on this machine; install it first",
+                    block.agent.kind.display_name()
+                );
+            }
+        }
 
         self.stop_runner_locked(runner_id).await;
         if let Some(dir) = &changes.working_dir
@@ -1204,6 +1280,79 @@ fn apply_runner_changes(
     if let Some(dir) = &changes.working_dir {
         block.workspace.working_dir = dir.clone();
     }
+    if let Some(name) = &changes.name {
+        let name = name.trim();
+        if name.is_empty() {
+            anyhow::bail!("runner name cannot be empty");
+        }
+        block.name = name.to_string();
+    }
+    if let Some(agent) = &changes.agent {
+        let kind = <AgentKind as clap::ValueEnum>::from_str(agent.trim(), false)
+            .map_err(|_| anyhow::anyhow!("unknown agent kind {agent:?}"))?;
+        if kind == AgentKind::PidashAgent || block.agent.kind == AgentKind::PidashAgent {
+            anyhow::bail!("the Pi Dash Agent cannot be switched to or from another agent");
+        }
+        block.agent.kind = kind;
+    }
+    let kind = block.agent.kind;
+    if kind == AgentKind::PidashAgent
+        && (changes.model.is_some() || changes.reasoning_effort.is_some())
+    {
+        anyhow::bail!("the Pi Dash Agent's model comes from Pi Dash");
+    }
+    if let Some(model) = &changes.model {
+        let model = model.trim();
+        let value = if model.is_empty() {
+            None
+        } else if crate::cli::runner_ops::model_applies_to_agent(kind, model) {
+            Some(model.to_string())
+        } else {
+            anyhow::bail!(
+                "model {model:?} does not apply to the {} agent",
+                kind.display_name()
+            );
+        };
+        if let Some(slot) = block.model_slot_mut(kind) {
+            *slot = value;
+        }
+        // Effort is only meaningful alongside an explicit model.
+        if block.configured_model().is_none()
+            && let Some(slot) = block.effort_slot_mut(kind)
+        {
+            *slot = None;
+        }
+    }
+    if let Some(effort) = &changes.reasoning_effort {
+        let effort = effort.trim().to_ascii_lowercase();
+        if effort.is_empty() {
+            if let Some(slot) = block.effort_slot_mut(kind) {
+                *slot = None;
+            }
+        } else {
+            let Some(tiers) = crate::cli::runner_ops::efforts_for_agent(kind) else {
+                anyhow::bail!(
+                    "reasoning effort only applies to the Codex, Claude Code and Muse Code agents, not {}",
+                    kind.display_name()
+                );
+            };
+            if !tiers.contains(&effort.as_str()) {
+                anyhow::bail!(
+                    "reasoning effort {effort:?} is not one of {}",
+                    tiers.join(", ")
+                );
+            }
+            if block.configured_model().is_none() {
+                anyhow::bail!(
+                    "reasoning effort needs a model; pick a {} model first",
+                    kind.display_name()
+                );
+            }
+            if let Some(slot) = block.effort_slot_mut(kind) {
+                *slot = Some(effort);
+            }
+        }
+    }
     Ok(())
 }
 
@@ -1235,6 +1384,7 @@ fn agent_binary_for(config: &crate::config::schema::RunnerConfig) -> &str {
         crate::config::schema::AgentKind::CursorAgent => &config.cursor_agent.binary,
         crate::config::schema::AgentKind::OpenClaw => &config.openclaw.binary,
         crate::config::schema::AgentKind::Grok => &config.grok.binary,
+        crate::config::schema::AgentKind::Antigravity => &config.antigravity.binary,
         crate::config::schema::AgentKind::MuseCode => &config.muse_code.binary,
         crate::config::schema::AgentKind::PidashAgent => {
             crate::pidash_agent::agent::binary_display()
@@ -2076,6 +2226,16 @@ fn attach_body_for_instance(
             .unwrap_or_default(),
         agent_versions,
         agent_kind: inst.config.agent.kind,
+        model: inst
+            .config
+            .configured_model()
+            .unwrap_or_default()
+            .to_string(),
+        reasoning_effort: inst
+            .config
+            .configured_reasoning_effort()
+            .unwrap_or_default()
+            .to_string(),
     }
 }
 
@@ -2212,6 +2372,71 @@ struct CurrentRun {
     run_id: uuid::Uuid,
     cancel: tokio_util::sync::CancellationToken,
     done_rx: oneshot::Receiver<()>,
+}
+
+/// Run context the cloud attaches to an `Assign` (NEWPIDASH-320 §6.3,
+/// §6.1): the issue and project identifiers plus, for `coding-task`
+/// runs, the workpad snapshot. All-`None` for old servers; chat turns
+/// never carry it.
+#[derive(Debug, Clone, Default)]
+struct AssignContext {
+    issue_identifier: Option<String>,
+    project_identifier: Option<String>,
+    workpad_body: Option<String>,
+    workpad_sha256: Option<String>,
+}
+
+impl AssignContext {
+    /// The `PIDASH_AGENT_NAME` value for this run:
+    /// `<display name> (<model>)`, e.g. `Claude Code (claude-opus-4-8)`.
+    /// The model is the assign's expected model, else the runner's
+    /// configured default, else omitted (NEWPIDASH-320 §6.3, decision D5).
+    fn agent_name(
+        &self,
+        kind: AgentKind,
+        expected_model: Option<&str>,
+        configured_model: Option<&str>,
+    ) -> String {
+        let display = kind.display_name();
+        match expected_model.or(configured_model) {
+            Some(model) => format!("{display} ({model})"),
+            None => display.to_string(),
+        }
+    }
+}
+
+/// Write the run's workpad snapshot to `<working_dir>/.pidash/` before
+/// the agent launches (NEWPIDASH-320 §6.1): `workpad.md` (empty when the
+/// workpad is empty) plus its `workpad.sha256` guard file. The CLI's
+/// `workpad update` sends the hash back as `if_body_sha256` and rewrites
+/// it from each response.
+fn materialise_workpad_snapshot(
+    working_dir: &std::path::Path,
+    body: &str,
+    sha256: &str,
+) -> std::io::Result<()> {
+    let dir = working_dir.join(".pidash");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("workpad.md"), body)?;
+    std::fs::write(dir.join("workpad.sha256"), format!("{sha256}\n"))?;
+    Ok(())
+}
+
+/// Remove a stale workpad snapshot from `<working_dir>/.pidash/`
+/// (NEWPIDASH-320 review): an assign without a snapshot (a scheduler run,
+/// or any run from a server older than the unified workpad) owns no
+/// workpad, and the runner reuses one `working_dir` across runs, so a
+/// previous run's `workpad.md` + `workpad.sha256` must not leak into it. Best-effort like the write
+/// path — missing files are fine, other errors warn.
+fn discard_stale_workpad_snapshot(working_dir: &std::path::Path) {
+    for name in ["workpad.md", "workpad.sha256"] {
+        let path = working_dir.join(".pidash").join(name);
+        if let Err(err) = std::fs::remove_file(&path)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(path = %path.display(), error = %err, "stale workpad snapshot delete failed; continuing without the file");
+        }
+    }
 }
 
 struct CurrentChat {
@@ -2398,6 +2623,7 @@ impl RunnerLoop {
             out: self.out.clone(),
             command_rx: rx,
             active_tx,
+            guidance_sent: false,
         };
         tokio::spawn(async move {
             worker.run(chat_session_id).await;
@@ -2416,6 +2642,7 @@ impl RunnerLoop {
         prompt: String,
         repo_url: Option<String>,
         expected_codex_model: Option<String>,
+        context: AssignContext,
     ) {
         let cancel = tokio_util::sync::CancellationToken::new();
         let (done_tx, done_rx) = oneshot::channel();
@@ -2456,7 +2683,7 @@ impl RunnerLoop {
                 queue_blocked,
             };
             if let Err(e) = worker
-                .run(run_id, prompt, repo_url, expected_codex_model)
+                .run(run_id, prompt, repo_url, expected_codex_model, context)
                 .await
             {
                 tracing::error!("run {run_id} failed: {e:#}");
@@ -2503,7 +2730,17 @@ impl RunnerLoop {
                         .get("expected_codex_model")
                         .and_then(|m| m.as_str())
                         .map(|s| s.to_string());
-                    self.reserve_and_spawn(entry.run_id, prompt, repo_url, model)
+                    // Payloads written before the run-context change lack
+                    // these keys — they read back as absent (old servers).
+                    let opt =
+                        |key: &str| v.get(key).and_then(|s| s.as_str()).map(|s| s.to_string());
+                    let context = AssignContext {
+                        issue_identifier: opt("issue_identifier"),
+                        project_identifier: opt("project_identifier"),
+                        workpad_body: opt("workpad_body"),
+                        workpad_sha256: opt("workpad_sha256"),
+                    };
+                    self.reserve_and_spawn(entry.run_id, prompt, repo_url, model, context)
                         .await;
                 }
                 _ => {
@@ -2631,6 +2868,10 @@ impl RunnerLoop {
                     repo_url,
                     expected_codex_model,
                     assignment_token,
+                    issue_identifier,
+                    project_identifier,
+                    workpad_body,
+                    workpad_sha256,
                     ..
                 } => {
                     // Cross-lane exclusion: a runner has one working dir shared
@@ -2743,11 +2984,25 @@ impl RunnerLoop {
                     // the FIFO sequence and persist the payload. The worker
                     // below holds this runner without starting until the
                     // coordinator admits it (oldest-first).
+                    // Run context rides the durable queue too, so a restart
+                    // between enqueue and admission keeps the env and the
+                    // workpad file (old daemons' payloads lack these keys —
+                    // the re-hydration reader treats them as absent).
+                    let context = AssignContext {
+                        issue_identifier,
+                        project_identifier,
+                        workpad_body,
+                        workpad_sha256,
+                    };
                     if let Some(coord) = self.coordinator.as_ref() {
                         let payload = serde_json::to_vec(&serde_json::json!({
                             "prompt": prompt,
                             "repo_url": repo_url,
                             "expected_codex_model": expected_codex_model,
+                            "issue_identifier": context.issue_identifier,
+                            "project_identifier": context.project_identifier,
+                            "workpad_body": context.workpad_body,
+                            "workpad_sha256": context.workpad_sha256,
                         }))
                         .unwrap_or_default();
                         if let Err(e) = coord.enqueue_assign(
@@ -2764,7 +3019,7 @@ impl RunnerLoop {
                             continue;
                         }
                     }
-                    self.reserve_and_spawn(run_id, prompt, repo_url, expected_codex_model)
+                    self.reserve_and_spawn(run_id, prompt, repo_url, expected_codex_model, context)
                         .await;
                 }
                 ServerMsg::Cancel { run_id, reason } => {
@@ -2800,8 +3055,9 @@ impl RunnerLoop {
                     decision,
                     ..
                 } => {
+                    let key = cloud_approval_key(&self.approvals, approval_id).await;
                     self.approvals
-                        .decide(&approval_id.to_string(), decision, DecisionSource::Cloud)
+                        .decide(&key, decision, DecisionSource::Cloud)
                         .await;
                     self.state.note_approvals_changed();
                 }
@@ -3281,6 +3537,11 @@ struct ChatWorker {
     out: RunnerOut,
     command_rx: mpsc::Receiver<ChatCommand>,
     active_tx: watch::Sender<bool>,
+    /// Whether the live bridge already received the CLI guidance
+    /// (NEWPIDASH-402). A worker owns one session runtime; a fresh
+    /// worker (revival) starts with a fresh subprocess, so this
+    /// starts false and is cleared whenever the bridge is dropped.
+    guidance_sent: bool,
 }
 
 impl ChatWorker {
@@ -3359,6 +3620,7 @@ impl ChatWorker {
                         }
                         workspace_path.take();
                         started_sent = false;
+                        self.guidance_sent = false;
                     }
                 }
                 ChatCommand::Message(turn) => {
@@ -3390,6 +3652,7 @@ impl ChatWorker {
                                 bridge.shutdown(Duration::from_secs(5)).await.ok();
                             }
                             started_sent = false;
+                            self.guidance_sent = false;
                             false
                         }
                     };
@@ -3520,6 +3783,7 @@ impl ChatWorker {
                 bridge.shutdown(Duration::from_secs(1)).await.ok();
             }
             *started_sent = false;
+            self.guidance_sent = false;
         }
 
         let already_warm = bridge.is_some();
@@ -3535,6 +3799,9 @@ impl ChatWorker {
                     workspace_path,
                     warm.model,
                     resume_id.as_deref(),
+                    None,
+                    // Chat turns have no runner log dir at hand; Antigravity
+                    // falls back to its default ACP log location.
                     None,
                 )
                 .await?,
@@ -3640,6 +3907,7 @@ impl ChatWorker {
                 bridge.shutdown(Duration::from_secs(1)).await.ok();
             }
             *started_sent = false;
+            self.guidance_sent = false;
         }
 
         let resume_id = chat_resume_id(
@@ -3654,6 +3922,9 @@ impl ChatWorker {
                     workspace_path,
                     turn.model.clone(),
                     resume_id.as_deref(),
+                    None,
+                    // Chat turns have no runner log dir at hand; Antigravity
+                    // falls back to its default ACP log location.
                     None,
                 )
                 .await?,
@@ -3685,9 +3956,17 @@ impl ChatWorker {
         let bridge = bridge_slot
             .as_mut()
             .ok_or_else(|| anyhow::anyhow!("chat bridge missing"))?;
+        // First turn of a bridge carries the CLI guidance
+        // (NEWPIDASH-402); later turns send the user's text verbatim.
+        let injected = !self.guidance_sent;
+        let prompt = if injected {
+            crate::chat_guidance::with_chat_guidance(&turn.content)
+        } else {
+            turn.content.clone()
+        };
         let payload = RunPayload {
             run_id: turn.message_id,
-            prompt: turn.content,
+            prompt,
             model: turn.model,
         };
         let turn_started_at = Instant::now();
@@ -3731,6 +4010,7 @@ impl ChatWorker {
                     bridge.shutdown(Duration::from_secs(5)).await.ok();
                 }
                 *started_sent = false;
+                self.guidance_sent = false;
                 self.out
                     .send(ClientMsg::ChatMessageCompleted {
                         chat_session_id,
@@ -3754,6 +4034,10 @@ impl ChatWorker {
                 return Ok(close_after_turn);
             }
         };
+        // The engine accepted the turn: the bridge is live and guided
+        // from here on (or was already). A later drop re-arms via the
+        // resets above (NEWPIDASH-402).
+        self.guidance_sent = true;
         let turn_id = cursor.thread_id().to_string();
         self.send_timing_event(
             chat_session_id,
@@ -4225,15 +4509,23 @@ fn json_error_message(value: &serde_json::Value) -> Option<String> {
     None
 }
 
+/// Placeholder for a failure whose agent reported no text at all, so the
+/// `Core error:` line is never blank (PDASHOSS01-435).
+const EMPTY_CORE_ERROR: &str = "(the agent reported no error message)";
+
 fn core_error_summary(base: &str, diagnostic_signal: Option<&str>) -> String {
-    let Some(signal) = diagnostic_signal else {
-        return base.to_string();
+    let core = match diagnostic_signal {
+        Some(signal) => signal
+            .strip_prefix("stderr JSON error: ")
+            .or_else(|| signal.strip_prefix("stderr: "))
+            .unwrap_or(signal),
+        None => base,
     };
-    signal
-        .strip_prefix("stderr JSON error: ")
-        .or_else(|| signal.strip_prefix("stderr: "))
-        .unwrap_or(signal)
-        .to_string()
+    if core.trim().is_empty() {
+        EMPTY_CORE_ERROR.to_string()
+    } else {
+        core.to_string()
+    }
 }
 
 fn assemble_failure_detail(
@@ -4393,6 +4685,7 @@ impl AssignWorker {
             | AgentKind::CursorAgent
             | AgentKind::OpenClaw
             | AgentKind::Grok
+            | AgentKind::Antigravity
             | AgentKind::MuseCode => FailureReason::AgentCrash,
         }
     }
@@ -4403,6 +4696,7 @@ impl AssignWorker {
         prompt: String,
         repo_url: Option<String>,
         expected_codex_model: Option<String>,
+        context: AssignContext,
     ) -> Result<()> {
         // Machine FIFO gate (NEWPIDASH-241 T6): hold this runner without
         // workspace preparation or agent start until the coordinator
@@ -4423,7 +4717,7 @@ impl AssignWorker {
                 Err(e) => anyhow::bail!("queue admission failed: {e}"),
             }
         }
-        self.handle_assign(run_id, prompt, repo_url, expected_codex_model)
+        self.handle_assign(run_id, prompt, repo_url, expected_codex_model, context)
             .await
     }
 
@@ -4433,6 +4727,7 @@ impl AssignWorker {
         prompt: String,
         repo_url: Option<String>,
         expected_codex_model: Option<String>,
+        context: AssignContext,
     ) -> Result<()> {
         // Per-run process containment (NEWPIDASH-255): create the run's
         // cgroup now and carry its backend on RUN_ENV so every agent
@@ -4440,15 +4735,44 @@ impl AssignWorker {
         // covering every exit path — normal end, failure, cancellation,
         // daemon shutdown and task abort alike.
         let mut guard = containment::create_run_group(run_id);
-        // Scope the run id over everything this run does so every agent
-        // subprocess the bridges spawn (and re-spawn per turn) inherits
-        // `PIDASH_RUN_ID` — see `util::shell::RUN_ENV`.
+        // Scope the run context over everything this run does so every
+        // agent subprocess the bridges spawn (and re-spawn per turn)
+        // inherits `PIDASH_RUN_ID` plus the issue/project/agent names —
+        // see `util::shell::RUN_ENV`. Chat turns never enter this scope,
+        // so they export none of them.
+        // Pin every agent run's `pidash` to this daemon binary
+        // (NEWPIDASH-363): `RUN_ENV` reaches all bridges (every agent kind,
+        // managed or user-enrolled) without per-bridge changes, and the
+        // wrapper re-exports it after rc files run. Config/data dirs ride
+        // along whenever the daemon itself has them set.
+        let agent_name = context.agent_name(
+            self.runner_config.agent.kind,
+            expected_codex_model.as_deref(),
+            self.runner_config.configured_model(),
+        );
         let scope = crate::util::shell::RUN_ENV.scope(
             crate::util::shell::RunEnv {
                 run_id,
                 backend: guard.backend_kind(),
+                process_group: guard.agent_pgid(),
+                runner_bin_dir: Some(crate::util::shell::ensure_daemon_pidash_link(
+                    &self.daemon_paths.data_dir,
+                )),
+                config_dir: std::env::var_os("PIDASH_CONFIG_DIR").map(PathBuf::from),
+                data_dir: std::env::var_os("PIDASH_DATA_DIR").map(PathBuf::from),
+                runner_exe: crate::util::shell::current_exe_canonical(),
+                issue_identifier: context.issue_identifier.clone(),
+                project_identifier: context.project_identifier.clone(),
+                agent_name: Some(agent_name),
             },
-            self.handle_assign_inner(run_id, prompt, repo_url, expected_codex_model, &mut guard),
+            self.handle_assign_inner(
+                run_id,
+                prompt,
+                repo_url,
+                expected_codex_model,
+                context,
+                &mut guard,
+            ),
         );
         // Cleanup runs even when the run fails: a failed run must not
         // leave its processes (or its parity-stack hook) behind.
@@ -4468,6 +4792,7 @@ impl AssignWorker {
         prompt: String,
         repo_url: Option<String>,
         expected_codex_model: Option<String>,
+        context: AssignContext,
         guard: &mut RunGroup,
     ) -> Result<()> {
         // Resolve the directory the agent runs in: this runner's single,
@@ -4505,6 +4830,28 @@ impl AssignWorker {
                 }
             }
         };
+        // Workpad snapshot (NEWPIDASH-320 §6.1): for issue runs (In
+        // Progress, review and test; unified workpad U1) the server attached
+        // `workpad_body` + `workpad_sha256` to the assign. Materialise them
+        // as files before the agent launches so the prompt never needs a
+        // re-fetch. An assign without them (scheduler runs, older servers)
+        // drops a previous run's files (the runner reuses one
+        // `working_dir` across runs) so they can't leak into this run. A
+        // stale or missing file is never fatal — the CLI falls back to
+        // `workpad get --to-file`.
+        if let Some(body) = context.workpad_body.as_deref() {
+            let sha = context.workpad_sha256.as_deref().unwrap_or("");
+            if let Err(err) = materialise_workpad_snapshot(&workspace_path, body, sha) {
+                tracing::warn!(%run_id, error = %err, "workpad snapshot write failed; continuing without the file");
+            }
+        } else {
+            discard_stale_workpad_snapshot(&workspace_path);
+        }
+        // The `.pidash/` scratch dir must never be committed, whatever the
+        // run carries (reuses the CLI context helper).
+        if let Err(err) = crate::cli::context::exclude_pidash_from_git(&workspace_path) {
+            tracing::warn!(%run_id, error = %err, ".pidash git exclude failed");
+        }
         // Fresh run starts clean: drop any hook left by a previous run
         // (the daemon-start sweep is the only other consumer), then
         // record the workspace so containment cleanup can find a hook
@@ -4568,10 +4915,12 @@ impl AssignWorker {
         // Bridge to the configured agent (Codex or Claude Code). `AgentBridge`
         // hides which CLI is actually being driven from the rest of this
         // worker; the event flow below is identical for both.
+        let logs_dir = self.runner_paths.logs_dir();
         let mut bridge = match AgentBridge::spawn_from_config(
             &self.runner_config,
             &workspace_path,
             expected_codex_model.clone(),
+            Some(logs_dir.as_path()),
         )
         .await
         {
@@ -4666,7 +5015,23 @@ impl AssignWorker {
             let mut cursor = match started {
                 Ok(c) => c,
                 Err(e) => {
-                    let detail = self.build_failure_detail(&format!("{e:#}"), &bridge).await;
+                    // A handshake that fails with the ACP
+                    // authentication-required error (code -32000 — e.g. `agy
+                    // acp` answering `session/new` when the cached sign-in
+                    // expired or was revoked) is a missing sign-in, not a
+                    // crash: report `agent_auth_missing` with the agent's fix
+                    // hint, mirroring the turn-time mapping in
+                    // `BridgeCursor::translate`.
+                    let auth = crate::acp::bridge::HandshakeAuthError::find(&e);
+                    let reason = if auth.is_some() {
+                        FailureReason::AgentAuthMissing
+                    } else {
+                        self.crash_reason()
+                    };
+                    let base = auth
+                        .map(|a| a.detail())
+                        .unwrap_or_else(|| format!("{e:#}"));
+                    let detail = self.build_failure_detail(&base, &bridge).await;
                     hist.append(&HistoryEntry::Footer {
                         ts: Utc::now(),
                         final_status: "failed".to_string(),
@@ -4677,7 +5042,7 @@ impl AssignWorker {
                     .ok();
                     self.send(ClientMsg::RunFailed {
                         run_id,
-                        reason: self.crash_reason(),
+                        reason,
                         detail: Some(detail),
                         ended_at: Utc::now(),
                         tokens: None,
@@ -5419,6 +5784,7 @@ impl AssignWorker {
                 // the bridge's classifier text.
                 let raw_base = detail
                     .clone()
+                    .filter(|d| !d.trim().is_empty())
                     .unwrap_or_else(|| "agent reported failure".to_string());
                 // OpenHub free-quota codes in the terminal detail get the
                 // same treatment as on the willRetry notices: clear stop
@@ -5538,6 +5904,20 @@ enum Outcome {
     Retry { code: &'static str },
 }
 
+/// Map a cloud `Decide` UUID back to the local approval id it was derived
+/// from. Engine-issued handles (e.g. `rpc:<uuid>:<json id>`) are not UUIDs, so
+/// the cloud only ever sees `uuid_or(handle)`; without this reverse lookup the
+/// decision would be parked as an early decision and never reach the engine.
+async fn cloud_approval_key(approvals: &ApprovalRouter, cloud_id: uuid::Uuid) -> String {
+    approvals
+        .list_pending()
+        .await
+        .into_iter()
+        .map(|rec| rec.approval_id)
+        .find(|local| uuid_or(local) == cloud_id)
+        .unwrap_or_else(|| cloud_id.to_string())
+}
+
 /// Best-effort: if codex hands us a non-UUID approval id (it shouldn't, per
 /// schema), derive a stable v5 UUID from it so the cloud sees the same id on
 /// retries instead of a fresh random one each time.
@@ -5558,13 +5938,117 @@ mod tests {
     use super::*;
     use crate::cloud::protocol::Envelope;
     use crate::config::schema::{
-        AgentSection, ApprovalPolicySection, ClaudeCodeSection, CodexSection, CursorAgentSection,
-        GrokSection, MuseCodeSection, OpenClawSection, RunnerConfig, WorkspaceSection,
+        AgentSection, AntigravitySection, ApprovalPolicySection, ClaudeCodeSection, CodexSection,
+        CursorAgentSection, GrokSection, MuseCodeSection, OpenClawSection, RunnerConfig,
+        WorkspaceSection,
     };
     use crate::daemon::state::ExecCommandSnapshot;
     use chrono::TimeZone;
     use std::path::PathBuf;
     use tokio::sync::Notify;
+
+    /// NEWPIDASH-320 §6.3, decision D5: `PIDASH_AGENT_NAME` is
+    /// `<display name> (<model>)`, with the assign's expected model first,
+    /// else the runner default, else the bare display name.
+    #[test]
+    fn agent_name_prefers_expected_model_then_default() {
+        let ctx = AssignContext::default();
+        assert_eq!(
+            ctx.agent_name(
+                AgentKind::ClaudeCode,
+                Some("claude-opus-4-8"),
+                Some("other")
+            ),
+            "Claude Code (claude-opus-4-8)"
+        );
+        assert_eq!(
+            ctx.agent_name(AgentKind::Codex, None, Some("gpt-5.3-codex")),
+            "Codex (gpt-5.3-codex)"
+        );
+        assert_eq!(ctx.agent_name(AgentKind::MuseCode, None, None), "Muse Code");
+    }
+
+    /// NEWPIDASH-320 §6.1: the workpad snapshot lands as two files under
+    /// `.pidash/`, byte-verbatim (the CLI sends the file content back
+    /// unchanged, so the guard hash must match exactly).
+    #[test]
+    fn workpad_snapshot_writes_body_and_hash_files() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let body = "# Plan\n\n- [ ] 1. Parent task\n";
+        materialise_workpad_snapshot(dir.path(), body, "deadbeef").expect("snapshot");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(".pidash/workpad.md")).expect("body"),
+            body
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(".pidash/workpad.sha256")).expect("hash"),
+            "deadbeef\n"
+        );
+    }
+
+    #[test]
+    fn workpad_snapshot_empty_body_writes_empty_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        materialise_workpad_snapshot(dir.path(), "", "e3b0c4").expect("snapshot");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(".pidash/workpad.md")).expect("body"),
+            ""
+        );
+    }
+
+    /// NEWPIDASH-320 review: an assign without a snapshot (scheduler runs)
+    /// must not see a previous run's files: they are removed — and missing files are fine.
+    #[test]
+    fn stale_workpad_snapshot_is_discarded() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        materialise_workpad_snapshot(dir.path(), "stale", "deadbeef").expect("snapshot");
+        discard_stale_workpad_snapshot(dir.path());
+        assert!(!dir.path().join(".pidash/workpad.md").exists());
+        assert!(!dir.path().join(".pidash/workpad.sha256").exists());
+        // Idempotent: nothing there is not an error.
+        discard_stale_workpad_snapshot(dir.path());
+    }
+
+    #[tokio::test]
+    async fn cloud_decide_resolves_engine_rpc_approval_handle() {
+        let approvals = ApprovalRouter::new();
+        let handle = format!("rpc:{}:7", uuid::Uuid::new_v4());
+        approvals
+            .open(ApprovalRecord {
+                approval_id: handle.clone(),
+                runner_id: uuid::Uuid::new_v4(),
+                run_id: uuid::Uuid::new_v4(),
+                kind: crate::cloud::protocol::ApprovalKind::CommandExecution,
+                payload: serde_json::json!({}),
+                reason: None,
+                requested_at: Utc::now(),
+                expires_at: None,
+                status: ApprovalStatus::Pending,
+            })
+            .await;
+
+        // The cloud only ever saw (and echoes back) the derived v5 UUID.
+        let key = cloud_approval_key(&approvals, uuid_or(&handle)).await;
+        assert_eq!(key, handle);
+        let resolved = approvals
+            .decide(
+                &key,
+                crate::cloud::protocol::ApprovalDecision::Accept,
+                DecisionSource::Cloud,
+            )
+            .await;
+        assert!(
+            resolved.is_some(),
+            "cloud decision must resolve the pending engine approval"
+        );
+
+        // Unknown ids fall through unchanged (early-decision buffering).
+        let other = uuid::Uuid::new_v4();
+        assert_eq!(
+            cloud_approval_key(&approvals, other).await,
+            other.to_string()
+        );
+    }
 
     fn paths_for(root: &std::path::Path) -> Paths {
         Paths {
@@ -5589,6 +6073,7 @@ mod tests {
             cursor_agent: CursorAgentSection::default(),
             openclaw: OpenClawSection::default(),
             grok: GrokSection::default(),
+            antigravity: AntigravitySection::default(),
             muse_code: MuseCodeSection::default(),
             approval_policy: ApprovalPolicySection::default(),
         }
@@ -5635,16 +6120,30 @@ mod tests {
         daemon: DaemonConfig,
         insts: &[&RunnerInstance],
     ) -> RunnerSpawnCtx {
+        let engine = crate::pidash_agent::manager::PidashAgentManager::new(
+            transport.as_ref().map(|t| t.cloud_url()),
+            paths.clone(),
+            tokens.clone(),
+            None,
+        );
+        // Test contexts read readiness from their manager, as production
+        // does; tests that need the engine override the profile afterwards.
+        let engine_weak = std::sync::Arc::downgrade(&engine);
+        let local_chat = Arc::new(crate::ipc::pidash_agent_chat::PidashAgentChatProfile::new(
+            daemon.dev_machine_id,
+            std::sync::Arc::new(move || {
+                engine_weak
+                    .upgrade()
+                    .map(|engine| engine.chat_availability())
+                    .unwrap_or(crate::pidash_agent::chat_server::ChatAvailability {
+                        can_run: false,
+                        code: "offline".to_string(),
+                    })
+            }),
+        ));
         RunnerSpawnCtx {
-            engine: crate::pidash_agent::manager::PidashAgentManager::new(
-                transport.as_ref().map(|t| t.cloud_url()),
-                paths.clone(),
-                tokens.clone(),
-                None,
-            ),
-            local_chat: Arc::new(crate::ipc::pidash_agent_chat::PidashAgentChatProfile::new(
-                daemon.dev_machine_id,
-            )),
+            engine,
+            local_chat,
             transport,
 
             tokens,
@@ -5892,6 +6391,7 @@ mod tests {
                 "main",
                 RunnerChanges {
                     working_dir: Some(new_dir.clone()),
+                    ..Default::default()
                 },
             )
             .await
@@ -5913,6 +6413,307 @@ mod tests {
         assert!(loop_running(&ctx, other.runner_id));
     }
 
+    fn changes_cfg(tmp: &std::path::Path, kind: AgentKind) -> (Config, uuid::Uuid) {
+        let paths = paths_for(tmp);
+        paths.ensure().unwrap();
+        let mut main = runner_config("main", "WEB", tmp.join("wd-main"));
+        main.agent.kind = kind;
+        let id = main.runner_id;
+        write_runners(
+            &paths,
+            vec![main, runner_config("other", "API", tmp.join("wd-other"))],
+        );
+        (crate::config::file::load_config(&paths).unwrap(), id)
+    }
+
+    fn block(cfg: &Config, id: uuid::Uuid) -> &RunnerConfig {
+        cfg.runners.iter().find(|r| r.runner_id == id).unwrap()
+    }
+
+    #[test]
+    fn apply_changes_sets_and_clears_the_codex_model_and_effort() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut cfg, id) = changes_cfg(tmp.path(), AgentKind::Codex);
+        apply_runner_changes(
+            &mut cfg,
+            id,
+            &RunnerChanges {
+                model: Some("gpt-5.5".into()),
+                reasoning_effort: Some("HIGH".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(block(&cfg, id).configured_model(), Some("gpt-5.5"));
+        assert_eq!(block(&cfg, id).configured_reasoning_effort(), Some("high"));
+
+        // Back to the agent default drops the effort with it.
+        apply_runner_changes(
+            &mut cfg,
+            id,
+            &RunnerChanges {
+                model: Some(String::new()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(block(&cfg, id).configured_model(), None);
+        assert_eq!(block(&cfg, id).configured_reasoning_effort(), None);
+    }
+
+    #[test]
+    fn apply_changes_sets_and_clears_the_muse_code_effort() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut cfg, id) = changes_cfg(tmp.path(), AgentKind::MuseCode);
+        // Like Codex, an effort needs a model.
+        let err = apply_runner_changes(
+            &mut cfg,
+            id,
+            &RunnerChanges {
+                reasoning_effort: Some("max".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("needs a model"), "{err}");
+
+        apply_runner_changes(
+            &mut cfg,
+            id,
+            &RunnerChanges {
+                model: Some("muse-spark".into()),
+                reasoning_effort: Some("Max".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(block(&cfg, id).configured_reasoning_effort(), Some("max"));
+
+        apply_runner_changes(
+            &mut cfg,
+            id,
+            &RunnerChanges {
+                reasoning_effort: Some(String::new()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(block(&cfg, id).configured_reasoning_effort(), None);
+
+        // Back to the agent default drops the effort with it.
+        apply_runner_changes(
+            &mut cfg,
+            id,
+            &RunnerChanges {
+                reasoning_effort: Some("ultra".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        apply_runner_changes(
+            &mut cfg,
+            id,
+            &RunnerChanges {
+                model: Some(String::new()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(block(&cfg, id).configured_reasoning_effort(), None);
+
+        apply_runner_changes(
+            &mut cfg,
+            id,
+            &RunnerChanges {
+                reasoning_effort: Some(String::new()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(block(&cfg, id).configured_reasoning_effort(), None);
+
+        let err = apply_runner_changes(
+            &mut cfg,
+            id,
+            &RunnerChanges {
+                reasoning_effort: Some("turbo".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("is not one of"), "{err}");
+    }
+
+    #[test]
+    fn apply_changes_switches_agent_and_applies_the_model_to_the_new_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut cfg, id) = changes_cfg(tmp.path(), AgentKind::Codex);
+        apply_runner_changes(
+            &mut cfg,
+            id,
+            &RunnerChanges {
+                agent: Some("claude-code".into()),
+                model: Some("claude-opus-5-5".into()),
+                name: Some("renamed".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let b = block(&cfg, id);
+        assert_eq!(b.agent.kind, AgentKind::ClaudeCode);
+        assert_eq!(
+            b.claude_code.model_default.as_deref(),
+            Some("claude-opus-5-5")
+        );
+        assert_eq!(b.name, "renamed");
+    }
+
+    #[test]
+    fn apply_changes_sets_the_claude_code_effort_and_refuses_it_elsewhere() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut cfg, id) = changes_cfg(tmp.path(), AgentKind::ClaudeCode);
+        apply_runner_changes(
+            &mut cfg,
+            id,
+            &RunnerChanges {
+                model: Some("claude-opus-4-8".into()),
+                reasoning_effort: Some("MAX".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(block(&cfg, id).configured_reasoning_effort(), Some("max"));
+        // Claude Code has no `minimal` level.
+        let err = apply_runner_changes(
+            &mut cfg,
+            id,
+            &RunnerChanges {
+                reasoning_effort: Some("minimal".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("is not one of"), "{err}");
+
+        let (mut cfg, id) = changes_cfg(tmp.path(), AgentKind::Grok);
+        let err = apply_runner_changes(
+            &mut cfg,
+            id,
+            &RunnerChanges {
+                model: Some("grok-4.3".into()),
+                reasoning_effort: Some("high".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("only applies to the Codex, Claude Code and Muse Code agents"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn apply_changes_refuses_mismatched_and_engine_settings() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut cfg, id) = changes_cfg(tmp.path(), AgentKind::ClaudeCode);
+        let refused = |cfg: &mut Config, changes: RunnerChanges| {
+            format!("{:#}", apply_runner_changes(cfg, id, &changes).unwrap_err())
+        };
+        let err = refused(
+            &mut cfg,
+            RunnerChanges {
+                model: Some("gpt-5.5".into()),
+                ..Default::default()
+            },
+        );
+        assert!(err.contains("does not apply"), "{err}");
+        let err = refused(
+            &mut cfg,
+            RunnerChanges {
+                reasoning_effort: Some("high".into()),
+                ..Default::default()
+            },
+        );
+        // Claude Code takes an effort, but only alongside a model.
+        assert!(err.contains("needs a model"), "{err}");
+        let err = refused(
+            &mut cfg,
+            RunnerChanges {
+                agent: Some("engine".into()),
+                ..Default::default()
+            },
+        );
+        assert!(err.contains("Pi Dash Agent"), "{err}");
+        let err = refused(
+            &mut cfg,
+            RunnerChanges {
+                agent: Some("emacs".into()),
+                ..Default::default()
+            },
+        );
+        assert!(err.contains("unknown agent kind"), "{err}");
+
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut engine, engine_id) = changes_cfg(tmp.path(), AgentKind::PidashAgent);
+        let err = format!(
+            "{:#}",
+            apply_runner_changes(
+                &mut engine,
+                engine_id,
+                &RunnerChanges {
+                    model: Some("m".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap_err()
+        );
+        assert!(err.contains("comes from Pi Dash"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn reconfigure_by_id_renames_and_changes_the_model_in_process() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        paths.ensure().unwrap();
+        let mut main = runner_config("main", "WEB", tmp.path().join("wd-main"));
+        main.agent.kind = AgentKind::Codex;
+        write_runners(&paths, vec![main.clone()]);
+        let ctx = running_ctx(&paths, std::slice::from_ref(&main)).await;
+
+        let block = ctx
+            .reconfigure_runner_by_id(
+                main.runner_id,
+                RunnerChanges {
+                    name: Some("main-renamed".into()),
+                    model: Some("gpt-5.5".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(block.name, "main-renamed");
+        assert_eq!(block.configured_model(), Some("gpt-5.5"));
+        let running = ctx.instance_by_id(main.runner_id).unwrap();
+        assert_eq!(running.name, "main-renamed");
+        assert_eq!(running.config.configured_model(), Some("gpt-5.5"));
+        assert!(loop_running(&ctx, main.runner_id));
+        let on_disk = crate::config::file::load_config(&paths).unwrap();
+        assert_eq!(on_disk.runners[0].name, "main-renamed");
+
+        let err = ctx
+            .reconfigure_runner_by_id(
+                uuid::Uuid::new_v4(),
+                RunnerChanges {
+                    model: Some("gpt-5.5".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("not running on this machine"));
+    }
+
     #[tokio::test]
     async fn reconfigure_is_refused_mid_run_and_for_a_colliding_dir() {
         let tmp = tempfile::tempdir().unwrap();
@@ -5930,6 +6731,7 @@ mod tests {
                 "main",
                 RunnerChanges {
                     working_dir: Some(tmp.path().join("wd-other").join("nested")),
+                    ..Default::default()
                 },
             )
             .await
@@ -5956,6 +6758,7 @@ mod tests {
                 "main",
                 RunnerChanges {
                     working_dir: Some(tmp.path().join("elsewhere")),
+                    ..Default::default()
                 },
             )
             .await
@@ -6314,6 +7117,7 @@ mod tests {
                     "Summarize these notes".into(),
                     None,
                     None,
+                    AssignContext::default(),
                 )
                 .await
                 .unwrap();
@@ -6337,6 +7141,123 @@ mod tests {
             );
             assert!(!wd.join(".git").exists());
         }
+    }
+
+    /// A fake Codex app-server that logs every request line to
+    /// `$PROMPT_LOG` and completes two turns (NEWPIDASH-402).
+    fn logging_codex_script() -> &'static str {
+        r#"
+            set -e
+            log() { printf '%s\n' "$1" >> "$PROMPT_LOG"; }
+            read line; log "$line"
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"capabilities":{}}}'
+            read line; log "$line"
+            read thread; log "$thread"
+            case "$thread" in *'"method":"thread/start"'*) ;; *) exit 1;; esac
+            printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"threadId":"th_chat"}}'
+            for n in 1 2; do
+                read turn; log "$turn"
+                case "$turn" in *'"method":"turn/start"'*) ;; *) exit 1;; esac
+                printf '%s\n' '{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"text":"hello"}}'
+                printf '%s\n' '{"jsonrpc":"2.0","method":"turn/completed","params":{"conclusion":"success","done":{"status":"ok","summary":"done"}}}'
+            done
+            sleep 0.3
+        "#
+    }
+
+    #[tokio::test]
+    async fn chat_turn_prefixes_guidance_only_on_the_first_turn() {
+        // The cloud-relayed lane is the second acceptance hook
+        // (NEWPIDASH-402): the first turn of a bridge carries the
+        // CLI guidance in its `turn/start` prompt, the second sends
+        // the user's text verbatim.
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("prompts.log");
+        let wd = tmp.path().join("work");
+        std::fs::create_dir_all(&wd).unwrap();
+        let config = runner_config("main", "WEB", wd);
+        let (tx, mut rx) = mpsc::channel::<Envelope<ClientMsg>>(64);
+        let (_cmd_tx, cmd_rx) = mpsc::channel(1);
+        let (active_tx, _active_rx) = watch::channel(false);
+        let mut chat = ChatWorker {
+            runner_config: config.clone(),
+            state: StateHandle::new(Config {
+                engine: Default::default(),
+                auth: Default::default(),
+                auth_event: None,
+                version: 2,
+                daemon: Default::default(),
+                runners: vec![config.clone()],
+                cli: None,
+            }),
+            approvals: ApprovalRouter::new(),
+            out: RunnerOut::new(config.runner_id, tx),
+            command_rx: cmd_rx,
+            active_tx,
+            guidance_sent: false,
+        };
+        let mut cmd = tokio::process::Command::new("sh");
+        cmd.arg("-c")
+            .arg(logging_codex_script())
+            .env("PROMPT_LOG", &log);
+        let server = crate::codex::app_server::AppServer::spawn_command(cmd)
+            .await
+            .expect("spawn fake codex");
+        let mut bridge = Some(AgentBridge::Codex(
+            crate::codex::bridge::Bridge::from_server(server, None),
+        ));
+        let mut workspace_path: Option<std::path::PathBuf> = None;
+        let (mut seq, mut started) = (0u64, false);
+        for content in ["list the open issues", "second question"] {
+            let turn = ChatTurn {
+                message_id: uuid::Uuid::new_v4(),
+                content: content.into(),
+                cwd: None,
+                model: None,
+                local_thread_id: None,
+                local_session_id: None,
+            };
+            let close = tokio::time::timeout(
+                Duration::from_secs(15),
+                chat.handle_turn(
+                    uuid::Uuid::new_v4(),
+                    turn,
+                    &mut bridge,
+                    &mut workspace_path,
+                    &mut seq,
+                    &mut started,
+                ),
+            )
+            .await
+            .expect("turn timed out")
+            .expect("turn ok");
+            assert!(!close, "turn completes without closing");
+        }
+        let turns: Vec<String> = std::fs::read_to_string(&log)
+            .expect("prompt log written")
+            .lines()
+            .filter(|line| line.contains("\"method\":\"turn/start\""))
+            .map(str::to_string)
+            .collect();
+        assert_eq!(turns.len(), 2, "two turn/start prompts logged");
+        assert!(
+            turns[0].contains("## Pi Dash CLI") && turns[0].contains("list the open issues"),
+            "first turn carries guidance plus user text"
+        );
+        assert!(
+            !turns[1].contains("## Pi Dash CLI") && turns[1].contains("second question"),
+            "second turn sends the user's text verbatim"
+        );
+        // The user-visible history (the cloud chat frames) never shows
+        // the injected text: frames carry no user content.
+        rx.close();
+        let mut leaked = false;
+        while let Some(env) = rx.recv().await {
+            if format!("{:?}", env.body).contains("## Pi Dash CLI") {
+                leaked = true;
+            }
+        }
+        assert!(!leaked, "no cloud chat frame leaks the injected text");
     }
 
     #[tokio::test]
@@ -6365,6 +7286,7 @@ mod tests {
             out: RunnerOut::new(config.runner_id, tx),
             command_rx: cmd_rx,
             active_tx,
+            guidance_sent: false,
         };
         let chat_dir = chat
             .resolve_chat_workspace(uuid::Uuid::new_v4(), None)
@@ -6570,6 +7492,19 @@ mod tests {
         assert!(detail.contains(
             "- stderr context (3 line(s) (plus 42 low-signal line(s) filtered from agent stderr))"
         ));
+    }
+
+    #[test]
+    fn failure_detail_never_has_a_blank_core_error() {
+        let stderr = crate::agent::StderrSnapshot {
+            lines: Vec::new(),
+            dropped: 0,
+        };
+        let detail = assemble_failure_detail("  ", None, &stderr, Utc::now());
+        assert!(
+            detail.starts_with("Core error: (the agent reported no error message)\n"),
+            "got: {detail}"
+        );
     }
 
     #[test]
@@ -7793,6 +8728,17 @@ mod tests {
         assert_eq!(
             RunnerLoop::agent_auth_missing_rejection(AgentKind::Grok, false, false),
             Some(FailureReason::AgentAuthMissing)
+        );
+        // Antigravity is gated by the NEWPIDASH-397 presence check (API key,
+        // ADC, or OS-keychain item; an unanswered keychain counts as present,
+        // so `has_credentials` is only false when a sign-in is provably absent).
+        assert_eq!(
+            RunnerLoop::agent_auth_missing_rejection(AgentKind::Antigravity, false, false),
+            Some(FailureReason::AgentAuthMissing)
+        );
+        assert_eq!(
+            RunnerLoop::agent_auth_missing_rejection(AgentKind::Antigravity, true, false),
+            None
         );
         assert_eq!(
             RunnerLoop::agent_auth_missing_rejection(AgentKind::OpenClaw, false, false),
