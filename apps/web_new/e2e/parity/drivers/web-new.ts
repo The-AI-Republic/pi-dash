@@ -32973,6 +32973,25 @@ export class WebNewDriver implements ParityDriver {
     return this.isShown(this.modulesCardSlot(name, "menu"));
   }
 
+  async modulesListCardQuickMenuOpacityOnHover(name: string): Promise<string> {
+    await this.modulesBoardCard(name).hover({ timeout: WebNewDriver.WAIT_MS });
+    const trigger = this.modulesCardSlot(name, "menu").getByTestId("module-row-menu-trigger").first();
+    // The trigger fades in over `transition-opacity` after hover starts, so
+    // a single immediate read can sample the transition mid-flight ("0").
+    // Poll until the settled value instead of asserting one frame.
+    let opacity = "";
+    await expect
+      .poll(
+        async () => {
+          opacity = ((await trigger.evaluate((node) => getComputedStyle(node).opacity)) ?? "").trim();
+          return opacity;
+        },
+        { timeout: WebNewDriver.WAIT_MS }
+      )
+      .toBe("1");
+    return opacity;
+  }
+
   async modulesListCardClickBody(name: string): Promise<void> {
     // The count line is plain card body: it carries no handler of its own,
     // so a press on it is the body press MOD-020 navigates from.

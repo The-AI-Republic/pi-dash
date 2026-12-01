@@ -7049,6 +7049,11 @@ export interface ParityDriver {
   modulesListCardFavoriteVisible(name: string): Promise<boolean>;
   /** Whether a board card's quick menu trigger renders. */
   modulesListCardQuickMenuVisible(name: string): Promise<boolean>;
+  /**
+   * Computed opacity of a board card's quick menu trigger after hovering
+   * the card ("1" when a mouse user can see it).
+   */
+  modulesListCardQuickMenuOpacityOnHover(name: string): Promise<string>;
   /** Click a card's body; ends on the module detail page. */
   modulesListCardClickBody(name: string): Promise<void>;
   /**
