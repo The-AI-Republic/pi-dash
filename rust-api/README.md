@@ -272,12 +272,12 @@ surprise overlay breakage. Add an export by editing `src/lib.rs`,
 The four `ee/` stubs are traits with CE defaults; the private crate
 replaces the implementation, never the callers:
 
-| Trait                    | Module                              | CE default                                                                                                                      | Python source                      |
-| ------------------------ | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `AssistantModelSeam`     | `pidash-services::extensions`       | `CeAssistantSeam` (`pidash-api::assistant::model_seam`; carried on `AppState`, install an alternate with `with_assistant_seam`) | `ee/assistant/model_provider.py`   |
-| `SttSeam`                | `pidash-services::extensions`       | `ByoSttSeam`                                                                                                                    | `ee/assistant/stt_provider.py`     |
-| `DesktopGate`            | `pidash-auth::permissions::desktop` | `SessionDesktopGate`                                                                                                            | `ee/authentication/desktop.py`     |
-| `UserSettingsSchema`     | `pidash-services::user_settings`    | `CeUserSettings`                                                                                                                | `ee/settings/user_settings.py`     |
+| Trait                | Module                              | CE default                                                                                                                      | Python source                    |
+| -------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `AssistantModelSeam` | `pidash-services::extensions`       | `CeAssistantSeam` (`pidash-api::assistant::model_seam`; carried on `AppState`, install an alternate with `with_assistant_seam`) | `ee/assistant/model_provider.py` |
+| `SttSeam`            | `pidash-services::extensions`       | `ByoSttSeam`                                                                                                                    | `ee/assistant/stt_provider.py`   |
+| `DesktopGate`        | `pidash-auth::permissions::desktop` | `SessionDesktopGate`                                                                                                            | `ee/authentication/desktop.py`   |
+| `UserSettingsSchema` | `pidash-services::user_settings`    | `CeUserSettings`                                                                                                                | `ee/settings/user_settings.py`   |
 
 Named route-group replacement (`crates/api/src/overlay.rs`, one group per
 §0 prefix): `Overlay::new().replace(RouteGroup::Auth, cloud_auth())` swaps
@@ -412,8 +412,10 @@ pidash_services::domain::run(&ctx, &db, |txn| {
 SeaORM 1.1 (`~1.1.20`, design `.ai_design/rust_orm/design.md` D1) has an
 entity for every OSS table (all but `django_*`, `auth_*` and the overlay's
 `cloud_*`); reads and writes migrate onto them
-(`.ai_design/rust_orm/reads.md`). The entities live at `crates/db/src/entity/`; Django
-stays the schema owner — there are no SeaORM migrations.
+(`.ai_design/rust_orm/reads.md`). The entities live at `crates/db/src/entity/`;
+Rust owns the schema — new tables and columns arrive through Rust
+migrations (NEWPIDASH-379), never through a Django model change, and
+`makemigrations` is never part of a schema change.
 
 One pool, two handles (D5): the `DatabaseConnection` wraps the existing
 primary sqlx pool and opens no connections of its own. The binary builds
@@ -432,7 +434,7 @@ It travels on the request and worker contexts next to the pools:
   `ctx.orm()`. The overlay binary sets it the same way when it builds
   its context for `register_oss_handlers`.
 
-Regenerating after a Django sync: the `entity` module doc
+Regenerating after a schema change: the `entity` module doc
 (`crates/db/src/entity/mod.rs`) holds the one command, which tables to copy,
 and every cleanup to re-apply; it is the single source, so this section does
 not repeat it. Finish with `cargo fmt`, the parity test below, and clippy.
@@ -506,28 +508,32 @@ One image, seven entrypoints (role = container `command`). Every
 (`ops instance <cmd>` for the nested group); the old `gunicorn`/`celery`
 exec lines became `serve` / `worker`:
 
-| Entrypoint                          | Boot steps                                                                                                                                                          |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docker-entrypoint-api.sh`          | wait_for_db → wait_for_migrations → machine signature → register-instance → configure-instance → create_bucket → clear_cache → `serve --bind 0.0.0.0:${PORT:-8000}` |
-| `docker-entrypoint-api-local.sh`    | same boot + `DJANGO_SETTINGS_MODULE` default → `serve --bind 0.0.0.0:8000`                                                                                          |
-| `docker-entrypoint-worker.sh`       | waits → min(nproc,8) concurrency → `worker "${worker_args[@]}"` (--concurrency, --queue)                                                                            |
-| `docker-entrypoint-worker-local.sh` | waits → `worker`                                                                                                                                                    |
-| `docker-entrypoint-beat.sh`         | waits → `worker` (no `exec`, like Python)                                                                                                                           |
-| `docker-entrypoint-beat-local.sh`   | waits → `worker`                                                                                                                                                    |
-| `docker-entrypoint-migrator.sh`     | wait_for_db → `python manage.py migrate $1` (stays Django)                                                                                                          |
+| Entrypoint                          | Boot steps                                                                                                                                                       |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker-entrypoint-api.sh`          | wait_for_db → check_migrations → machine signature → register-instance → configure-instance → create_bucket → clear_cache → `serve --bind 0.0.0.0:${PORT:-8000}` |
+| `docker-entrypoint-api-local.sh`    | same boot + `DJANGO_SETTINGS_MODULE` default → `serve --bind 0.0.0.0:8000`                                                                                       |
+| `docker-entrypoint-worker.sh`       | check → min(nproc,8) concurrency → `worker "${worker_args[@]}"` (--concurrency, --queue)                                                                         |
+| `docker-entrypoint-worker-local.sh` | check → `worker`                                                                                                                                                 |
+| `docker-entrypoint-beat.sh`         | check → `worker` (no `exec`, like Python)                                                                                                                        |
+| `docker-entrypoint-beat-local.sh`   | check → `worker`                                                                                                                                                 |
+| `docker-entrypoint-migrator.sh`     | wait_for_db → `python manage.py migrate $1` (stays Django)                                                                                                       |
 
 Deltas from the old Python boot (each documented at the script line):
-collectstatic dropped (API-only container); database migration is an
-install step that runs once before any service starts — the migrator runs
-`python manage.py migrate` from the Django image, is the only Python
-container, and exits after migrating (temporary until NEWPIDASH-380 lands
-the native Rust migrator; TODO in the compose files points at it);
-`serve` is single-process async with no worker-class or max-requests
-equivalent (scale with replicas); watchmedo / uvicorn --reload dropped in
--local scripts (`cargo watch` outside the image); beat roles run the full
-worker (no scheduler-only mode — the scheduler lock keeps worker + beat
-from double-scheduling); the migrator's `wait_for_db $1` drops `$1`
-(Django ignores it, clap rejects it).
+collectstatic dropped (API-only container); entrypoints run the fail-fast
+`check_migrations` where Python waited on `wait_for_migrations`
+(NEWPIDASH-378: a pending schema fails the container under `set -e`
+instead of hanging it; the wait command stays ported but no entrypoint
+calls it); database migration is an install step that runs once before any
+service starts — the migrator runs `python manage.py migrate` from the
+Django image, is the only Python container, and exits after migrating
+(temporary until NEWPIDASH-380 lands the native Rust migrator; TODO in the
+compose files points at it); `serve` is single-process async with no
+worker-class or max-requests equivalent (scale with replicas); watchmedo /
+uvicorn --reload dropped in -local scripts (`cargo watch` outside the
+image); beat roles run the full worker (no scheduler-only mode — the
+scheduler lock keeps worker + beat from double-scheduling); the
+migrator's `wait_for_db $1` drops `$1` (Django ignores it, clap rejects
+it).
 
 ### Environment
 
@@ -551,7 +557,7 @@ Every variable the image sets or the scripts and boot path consume:
 | `AWS_SECRET_ACCESS_KEY`         | (unset)                                | create and update bucket      | S3 credentials                                               |
 | `AWS_S3_ENDPOINT_URL`           | (unset)                                | create and update bucket      | S3-compatible endpoint (MinIO, LocalStack)                   |
 | `AWS_S3_BUCKET_NAME`            | (unset)                                | create and update bucket      | default bucket                                               |
-| `SEED_DIR`                      | (unset)                                | worker seed path, 811 loader  | unset: worker reads ./seeds, loader serves embedded data     |
+| `SEED_DIR`                      | (unset)                                | worker seed path, 811 loader  | unset: worker seeds the embedded catalog; set: override reads that dir flat |
 | `PIDASH_RELEASES_URL`           | GitHub releases API                    | register-instance             | override for the latest-release probe (tests)                |
 | `INSTANCE_CHANGELOG_URL`        | (Dockerfile default)                   | settings                      | preserved from the Python image                              |
 | `PYTHONDONTWRITEBYTECODE`       | `1`                                    | (none)                        | preserved key; no interpreter in this image                  |

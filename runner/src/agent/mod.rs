@@ -4,6 +4,7 @@
 //! not have to know which underlying CLI is driving a run.
 
 pub mod auth;
+pub mod keychain;
 pub mod package;
 
 use anyhow::Result;
@@ -253,6 +254,90 @@ pub struct ExitSnapshot {
     pub observed_at: DateTime<Utc>,
 }
 
+/// A one-shot engine's stable exit channel, fed only by its current turn's
+/// process.
+///
+/// Cursor, MuseCode and OpenClaw spawn one subprocess per turn but expose one
+/// exit watch for the bridge's lifetime (the supervisor subscribes before the
+/// first `run`). A turn's process can still be alive when the next turn
+/// replaces it, and its exit then lands after the next turn has started.
+/// Each process gets its own channel from [`ExitRelay::prepare`]; a relay task
+/// copies its exit into the shared channel only while that process is still
+/// the current one, so an old process's exit never marks the current turn as
+/// exited.
+#[derive(Clone)]
+pub struct ExitRelay {
+    tx: watch::Sender<Option<ExitSnapshot>>,
+    /// Generation of the current process. Held while publishing, so a bump in
+    /// [`PendingExit::activate`] and an old relay's send cannot interleave.
+    current: Arc<std::sync::Mutex<u64>>,
+}
+
+impl ExitRelay {
+    pub fn new() -> (Self, watch::Receiver<Option<ExitSnapshot>>) {
+        let (tx, rx) = watch::channel(None);
+        let relay = Self {
+            tx,
+            current: Arc::new(std::sync::Mutex::new(0)),
+        };
+        (relay, rx)
+    }
+
+    /// A fresh exit channel for a process about to be spawned. The process
+    /// becomes the current one only at [`PendingExit::activate`], called once
+    /// it has spawned: if the spawn fails, the previous process stays current
+    /// and its exit is still relayed.
+    pub fn prepare(&self) -> (watch::Sender<Option<ExitSnapshot>>, PendingExit) {
+        let (proc_tx, proc_rx) = watch::channel::<Option<ExitSnapshot>>(None);
+        let pending = PendingExit {
+            relay: self.clone(),
+            proc_rx,
+        };
+        (proc_tx, pending)
+    }
+}
+
+/// A spawned process's exit channel, not yet the relay's current one (see
+/// [`ExitRelay::prepare`]). Dropping it leaves the current process in place.
+pub struct PendingExit {
+    relay: ExitRelay,
+    proc_rx: watch::Receiver<Option<ExitSnapshot>>,
+}
+
+impl PendingExit {
+    /// Make this process the current one. Clears the shared value; a no-op
+    /// clear (already `None`) sends no notification, so a subscriber that
+    /// subscribed before `run` does not misread it as an exit. Earlier
+    /// processes stop relaying. An exit this process published before the
+    /// call is still relayed.
+    pub fn activate(self) {
+        let PendingExit { relay, mut proc_rx } = self;
+        let generation = {
+            let mut g = relay
+                .current
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *g += 1;
+            relay.tx.send_if_modified(|v| v.take().is_some());
+            *g
+        };
+        tokio::spawn(async move {
+            // `changed` still yields a value sent just before the sender drops.
+            while proc_rx.changed().await.is_ok() {
+                let snap = proc_rx.borrow_and_update().clone();
+                let g = relay
+                    .current
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if *g != generation {
+                    return;
+                }
+                relay.tx.send_replace(snap);
+            }
+        });
+    }
+}
+
 /// Events the bridge surfaces to the daemon's state machine. Agent-agnostic:
 /// Codex and Claude both translate their native protocols into this shape.
 #[derive(Debug, Clone)]
@@ -330,13 +415,17 @@ pub fn agent_env_for_config(runner: &RunnerConfig) -> crate::util::shell::AgentE
 }
 
 /// Enum dispatch over the concrete bridges. Each variant owns the agent's
-/// subprocess; the supervisor treats them uniformly.
+/// subprocess; the supervisor treats them uniformly. Grok and Antigravity
+/// share the native-ACP driver (`crate::acp`); they stay separate variants
+/// so each keeps its own profile (argv, model, interrupt and resume posture)
+/// and reports its own wire `agent_kind`.
 pub enum AgentBridge {
     Codex(crate::codex::bridge::Bridge),
     ClaudeCode(crate::claude_code::bridge::Bridge),
     CursorAgent(crate::cursor_agent::bridge::Bridge),
     OpenClaw(crate::openclaw::bridge::Bridge),
-    Grok(crate::grok::bridge::Bridge),
+    Grok(crate::acp::Bridge),
+    Antigravity(crate::acp::Bridge),
     MuseCode(crate::muse_code::bridge::Bridge),
 }
 
@@ -347,7 +436,8 @@ pub enum AgentCursor {
     ClaudeCode(crate::claude_code::bridge::BridgeCursor),
     CursorAgent(crate::cursor_agent::bridge::BridgeCursor),
     OpenClaw(crate::openclaw::bridge::BridgeCursor),
-    Grok(crate::grok::bridge::BridgeCursor),
+    Grok(crate::acp::BridgeCursor),
+    Antigravity(crate::acp::BridgeCursor),
     MuseCode(crate::muse_code::bridge::BridgeCursor),
 }
 
@@ -359,6 +449,7 @@ impl AgentCursor {
             AgentCursor::CursorAgent(c) => c.run_id,
             AgentCursor::OpenClaw(c) => c.run_id,
             AgentCursor::Grok(c) => c.run_id,
+            AgentCursor::Antigravity(c) => c.run_id,
             AgentCursor::MuseCode(c) => c.run_id,
         }
     }
@@ -370,6 +461,7 @@ impl AgentCursor {
             AgentCursor::CursorAgent(c) => &c.thread_id,
             AgentCursor::OpenClaw(c) => &c.thread_id,
             AgentCursor::Grok(c) => &c.thread_id,
+            AgentCursor::Antigravity(c) => &c.thread_id,
             AgentCursor::MuseCode(c) => &c.thread_id,
         }
     }
@@ -388,6 +480,7 @@ impl AgentCursor {
             AgentCursor::CursorAgent(_) => "cursor_agent",
             AgentCursor::OpenClaw(_) => "openclaw",
             AgentCursor::Grok(_) => "grok",
+            AgentCursor::Antigravity(_) => "antigravity",
             AgentCursor::MuseCode(_) => "muse_code",
         }
     }
@@ -399,6 +492,7 @@ impl AgentCursor {
             AgentCursor::CursorAgent(c) => c.model.as_deref(),
             AgentCursor::OpenClaw(c) => c.model.as_deref(),
             AgentCursor::Grok(c) => c.model.as_deref(),
+            AgentCursor::Antigravity(c) => c.model.as_deref(),
             AgentCursor::MuseCode(c) => c.model.as_deref(),
         }
     }
@@ -412,8 +506,9 @@ impl AgentBridge {
         runner: &RunnerConfig,
         cwd: &Path,
         model_override: Option<String>,
+        log_dir: Option<&Path>,
     ) -> Result<Self> {
-        Self::spawn_from_config_with_resume(runner, cwd, model_override, None, None).await
+        Self::spawn_from_config_with_resume(runner, cwd, model_override, None, None, log_dir).await
     }
 
     /// Spawn the configured agent, optionally resuming a session and, for the
@@ -421,12 +516,16 @@ impl AgentBridge {
     /// mode keeps the codex bridge's default (historical full-access) posture,
     /// which is what the cloud path passes so its behaviour is unchanged; only
     /// the local chat lane supplies an explicit mode.
+    ///
+    /// `log_dir` is the runner's log directory; the Antigravity bridge points
+    /// its ACP server log (`--log-file`) there. Ignored by every other agent.
     pub async fn spawn_from_config_with_resume(
         runner: &RunnerConfig,
         cwd: &Path,
         model_override: Option<String>,
         resume_session_id: Option<&str>,
         mode: Option<crate::cloud::protocol::ApprovalMode>,
+        log_dir: Option<&Path>,
     ) -> Result<Self> {
         match runner.agent.kind {
             AgentKind::Codex => {
@@ -509,14 +608,28 @@ impl AgentBridge {
                 Ok(AgentBridge::OpenClaw(b))
             }
             AgentKind::Grok => {
-                let b = crate::grok::bridge::Bridge::spawn_with_resume(
+                let b = crate::acp::Bridge::spawn_with_resume(
+                    crate::grok::PROFILE,
                     &runner.grok.binary,
+                    &crate::grok::argv(),
                     cwd,
                     selected_model(model_override, runner.grok.model_default.clone()),
                     resume_session_id,
                 )
                 .await?;
                 Ok(AgentBridge::Grok(b))
+            }
+            AgentKind::Antigravity => {
+                let b = crate::acp::Bridge::spawn_with_resume(
+                    crate::antigravity::PROFILE,
+                    &runner.antigravity.binary,
+                    &crate::antigravity::argv(log_dir),
+                    cwd,
+                    selected_model(model_override, runner.antigravity.model_default.clone()),
+                    resume_session_id,
+                )
+                .await?;
+                Ok(AgentBridge::Antigravity(b))
             }
             AgentKind::MuseCode => {
                 let b = crate::muse_code::bridge::Bridge::spawn_with_resume(
@@ -546,6 +659,7 @@ impl AgentBridge {
             AgentBridge::CursorAgent(b) => Ok(AgentCursor::CursorAgent(b.run(payload, cwd).await?)),
             AgentBridge::OpenClaw(b) => Ok(AgentCursor::OpenClaw(b.run(payload, cwd).await?)),
             AgentBridge::Grok(b) => Ok(AgentCursor::Grok(b.run(payload, cwd).await?)),
+            AgentBridge::Antigravity(b) => Ok(AgentCursor::Antigravity(b.run(payload, cwd).await?)),
             AgentBridge::MuseCode(b) => Ok(AgentCursor::MuseCode(b.run(payload, cwd).await?)),
         }
     }
@@ -563,6 +677,9 @@ impl AgentBridge {
                 Ok(AgentCursor::OpenClaw(b.run_one_shot(payload, cwd).await?))
             }
             AgentBridge::Grok(b) => Ok(AgentCursor::Grok(b.run_one_shot(payload, cwd).await?)),
+            AgentBridge::Antigravity(b) => Ok(AgentCursor::Antigravity(
+                b.run_one_shot(payload, cwd).await?,
+            )),
             AgentBridge::MuseCode(b) => {
                 Ok(AgentCursor::MuseCode(b.run_one_shot(payload, cwd).await?))
             }
@@ -581,6 +698,7 @@ impl AgentBridge {
             AgentBridge::CursorAgent(b) => b.warm(cwd).await,
             AgentBridge::OpenClaw(b) => b.warm(cwd).await,
             AgentBridge::Grok(b) => b.warm(cwd).await,
+            AgentBridge::Antigravity(b) => b.warm(cwd).await,
             AgentBridge::MuseCode(b) => b.warm(cwd).await,
         }
     }
@@ -598,6 +716,7 @@ impl AgentBridge {
             (AgentBridge::CursorAgent(b), AgentCursor::CursorAgent(c)) => b.next_events(c).await,
             (AgentBridge::OpenClaw(b), AgentCursor::OpenClaw(c)) => b.next_events(c).await,
             (AgentBridge::Grok(b), AgentCursor::Grok(c)) => b.next_events(c).await,
+            (AgentBridge::Antigravity(b), AgentCursor::Antigravity(c)) => b.next_events(c).await,
             (AgentBridge::MuseCode(b), AgentCursor::MuseCode(c)) => b.next_events(c).await,
             // These pairings are constructed together by `run`, so a mismatch
             // is a programmer error — fail loudly.
@@ -616,6 +735,7 @@ impl AgentBridge {
             AgentBridge::CursorAgent(b) => b.send_approval(approval_id, decision).await,
             AgentBridge::OpenClaw(b) => b.send_approval(approval_id, decision).await,
             AgentBridge::Grok(b) => b.send_approval(approval_id, decision).await,
+            AgentBridge::Antigravity(b) => b.send_approval(approval_id, decision).await,
             AgentBridge::MuseCode(b) => b.send_approval(approval_id, decision).await,
         }
     }
@@ -627,6 +747,7 @@ impl AgentBridge {
             AgentBridge::CursorAgent(b) => b.interrupt().await,
             AgentBridge::OpenClaw(b) => b.interrupt().await,
             AgentBridge::Grok(b) => b.interrupt().await,
+            AgentBridge::Antigravity(b) => b.interrupt().await,
             AgentBridge::MuseCode(b) => b.interrupt().await,
         }
     }
@@ -638,6 +759,7 @@ impl AgentBridge {
             AgentBridge::CursorAgent(b) => b.shutdown(grace).await,
             AgentBridge::OpenClaw(b) => b.shutdown(grace).await,
             AgentBridge::Grok(b) => b.shutdown(grace).await,
+            AgentBridge::Antigravity(b) => b.shutdown(grace).await,
             AgentBridge::MuseCode(b) => b.shutdown(grace).await,
         }
     }
@@ -653,6 +775,7 @@ impl AgentBridge {
             AgentBridge::CursorAgent(b) => b.process_handle(),
             AgentBridge::OpenClaw(b) => b.process_handle(),
             AgentBridge::Grok(b) => b.process_handle(),
+            AgentBridge::Antigravity(b) => b.process_handle(),
             AgentBridge::MuseCode(b) => b.process_handle(),
         }
     }
@@ -669,6 +792,7 @@ impl AgentBridge {
             AgentBridge::CursorAgent(b) => b.recent_stderr().await,
             AgentBridge::OpenClaw(b) => b.recent_stderr().await,
             AgentBridge::Grok(b) => b.recent_stderr().await,
+            AgentBridge::Antigravity(b) => b.recent_stderr().await,
             AgentBridge::MuseCode(b) => b.recent_stderr().await,
         }
     }
@@ -698,10 +822,103 @@ fn selected_effort(
 
 #[cfg(test)]
 mod tests {
+    use super::{ExitRelay, ExitSnapshot};
     use super::{
         STDERR_LINE_CAP_BYTES, StderrBuffer, sanitize_stderr_line, selected_effort, selected_model,
         strip_ansi_codes,
     };
+    use chrono::Utc;
+    use std::time::Duration;
+
+    /// Prepare and activate at once: a process that spawned.
+    fn spawned(relay: &ExitRelay) -> tokio::sync::watch::Sender<Option<ExitSnapshot>> {
+        let (tx, pending) = relay.prepare();
+        pending.activate();
+        tx
+    }
+
+    fn snap(code: i32) -> ExitSnapshot {
+        ExitSnapshot {
+            status_code: Some(code),
+            signal: None,
+            observed_at: Utc::now(),
+        }
+    }
+
+    #[tokio::test]
+    async fn exit_relay_ignores_a_replaced_process_and_relays_the_current_one() {
+        let (relay, rx) = ExitRelay::new();
+        let old = spawned(&relay);
+        let current = spawned(&relay);
+        // The replaced process exits after the next one became current.
+        let _ = old.send(Some(snap(1)));
+        drop(old);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(rx.borrow().is_none(), "a replaced process must not publish");
+
+        let _ = current.send(Some(snap(0)));
+        drop(current);
+        let mut rx2 = rx.clone();
+        let got = tokio::time::timeout(Duration::from_secs(2), rx2.wait_for(|v| v.is_some()))
+            .await
+            .expect("the current process's exit is relayed")
+            .expect("channel open")
+            .as_ref()
+            .and_then(|s| s.status_code);
+        assert_eq!(got, Some(0));
+    }
+
+    /// Review of #3503 at 4402e95: a turn whose process fails to spawn must
+    /// leave the previous process current, so its exit is still seen.
+    #[tokio::test]
+    async fn a_failed_spawn_keeps_the_previous_process_current() {
+        let (relay, mut rx) = ExitRelay::new();
+        let previous = spawned(&relay);
+        // The next turn prepares a channel, then its spawn fails.
+        let (failed_tx, failed) = relay.prepare();
+        drop(failed);
+        drop(failed_tx);
+        let _ = previous.send(Some(snap(3)));
+        let got = tokio::time::timeout(Duration::from_secs(2), rx.wait_for(|v| v.is_some()))
+            .await
+            .expect("the previous process's exit was not relayed")
+            .expect("open")
+            .as_ref()
+            .and_then(|s| s.status_code);
+        assert_eq!(got, Some(3));
+    }
+
+    /// An exit published between the spawn and `activate` is not lost.
+    #[tokio::test]
+    async fn an_exit_before_activation_is_relayed() {
+        let (relay, mut rx) = ExitRelay::new();
+        let (tx, pending) = relay.prepare();
+        let _ = tx.send(Some(snap(0)));
+        drop(tx);
+        pending.activate();
+        tokio::time::timeout(Duration::from_secs(2), rx.wait_for(|v| v.is_some()))
+            .await
+            .expect("an early exit was lost")
+            .expect("open");
+    }
+
+    #[tokio::test]
+    async fn exit_relay_next_clears_without_a_spurious_notification() {
+        let (relay, mut rx) = ExitRelay::new();
+        let _first = spawned(&relay);
+        assert!(
+            !rx.has_changed().unwrap(),
+            "clearing an already-empty value must not notify"
+        );
+        let second = spawned(&relay);
+        let _ = second.send(Some(snap(0)));
+        tokio::time::timeout(Duration::from_secs(2), rx.wait_for(|v| v.is_some()))
+            .await
+            .expect("relayed")
+            .expect("open");
+        let _third = spawned(&relay);
+        assert!(rx.borrow_and_update().is_none(), "next clears a prior exit");
+    }
 
     #[test]
     fn stderr_buffer_evicts_oldest_when_full() {
