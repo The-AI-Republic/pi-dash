@@ -924,6 +924,16 @@ pub enum BackendKind {
 }
 
 impl RunGroup {
+    /// The unit's id (names its cgroup and recovery record).
+    pub fn run_id(&self) -> Uuid {
+        self.run_id
+    }
+
+    /// Cgroup backend: the unit cgroup's `cgroup.procs`.
+    pub fn cgroup_procs(&self) -> Option<PathBuf> {
+        self.cgroup_dir.as_ref().map(|d| d.join("cgroup.procs"))
+    }
+
     /// The backend kind for `RUN_ENV` and logs.
     pub fn backend_kind(&self) -> BackendKind {
         self.backend
@@ -955,6 +965,11 @@ impl RunGroup {
         group.grace = Duration::from_millis(300);
         group.owner = GroupOwner::claim(leader).map(|o| Arc::new(Mutex::new(o)));
         group
+    }
+
+    /// A process-group unit whose anchor could not be created.
+    pub(crate) fn unanchored_for_test() -> Self {
+        bare_group(Uuid::new_v4(), BackendKind::ProcessGroup)
     }
 }
 

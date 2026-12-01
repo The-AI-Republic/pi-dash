@@ -65,6 +65,15 @@ impl DaemonShutdownTrigger {
     }
 }
 
+/// One cloud chat runtime counted as tearing down (see
+/// [`StateHandle::begin_chat_teardown`]).
+pub struct ChatTeardown(Arc<std::sync::atomic::AtomicUsize>);
+
+impl Drop for ChatTeardown {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 #[derive(Clone)]
 pub struct StateHandle {
     inner: Arc<Inner>,
@@ -86,13 +95,21 @@ pub struct StateHandle {
     /// Set while a finished run's cleanup is unresolved: its processes may
     /// still use the working copy, so local chat must not claim it.
     cleanup_reserved: Arc<AtomicBool>,
+    /// Cloud chat runtimes being torn down whose first cleanup pass has not
+    /// ended: their agents may still use the working copy, so local chat
+    /// must not claim it (see [`StateHandle::begin_chat_teardown`]).
+    chat_teardowns: Arc<std::sync::atomic::AtomicUsize>,
     /// A released terminal report could not be sent: the run's terminal
     /// outbox record must outlive its slot release.
     terminal_undelivered: Arc<AtomicBool>,
     /// A finished run whose terminal report could not be sent: it stays
     /// reported in flight (so the cloud's heartbeat reaper never fails it)
-    /// until the outbox retry delivers the report.
-    report_pending: Arc<std::sync::Mutex<Option<Uuid>>>,
+    /// until the outbox retry delivers the report. Kept with the
+    /// [`Self::published`] count at the time, which tells that attempt
+    /// apart from a new attempt of the same run published later.
+    report_pending: Arc<std::sync::Mutex<Option<(Uuid, u64)>>>,
+    /// How many times the in-flight run has been published.
+    published: Arc<std::sync::atomic::AtomicU64>,
     /// The pending run whose machine-queue slot the runner loop has not
     /// released yet.
     report_slot_held: Arc<std::sync::Mutex<Option<Uuid>>>,
@@ -286,8 +303,10 @@ impl StateHandle {
             shutdown_reason: Arc::new(std::sync::Mutex::new(None)),
             terminal_hold: Arc::new(std::sync::Mutex::new(TerminalHold::Off)),
             cleanup_reserved: Arc::new(AtomicBool::new(false)),
+            chat_teardowns: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             terminal_undelivered: Arc::new(AtomicBool::new(false)),
             report_pending: Arc::new(std::sync::Mutex::new(None)),
+            published: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             report_slot_held: Arc::new(std::sync::Mutex::new(None)),
             publish: Arc::new(Mutex::new(())),
         }
@@ -475,35 +494,45 @@ impl StateHandle {
     }
 
     pub fn set_report_pending(&self, run_id: Uuid) {
+        let published = self.published.load(Ordering::SeqCst);
         *self
             .report_pending
             .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(run_id);
+            .unwrap_or_else(|e| e.into_inner()) = Some((run_id, published));
     }
 
     /// The finished run kept in flight until its report is delivered.
     pub fn report_pending(&self) -> Option<Uuid> {
-        *self
-            .report_pending
+        self.report_pending
             .lock()
             .unwrap_or_else(|e| e.into_inner())
+            .map(|(run_id, _)| run_id)
     }
 
     /// `run_id`'s report reached the cloud (or was rejected for good): stop
-    /// reporting it in flight, unless a later run has replaced it.
+    /// reporting it in flight, unless a later run, or a later attempt of
+    /// the same run, has been published since.
     pub async fn clear_report_pending(&self, run_id: Uuid) {
         let cleared = {
             let mut pending = self
                 .report_pending
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            (*pending == Some(run_id)).then(|| pending.take()).is_some()
+            match *pending {
+                Some((id, published)) if id == run_id => {
+                    *pending = None;
+                    Some(published)
+                }
+                _ => None,
+            }
         };
-        if cleared {
-            // Checked and cleared under the publish lock: a newer run
-            // published meanwhile keeps its in-flight marker.
+        if let Some(published) = cleared {
+            // Checked and cleared under the publish lock: a newer run or
+            // attempt published meanwhile keeps its in-flight marker.
             let _publish = self.publish.lock().await;
-            if *self.rx_in_flight.borrow() == Some(run_id) {
+            if *self.rx_in_flight.borrow() == Some(run_id)
+                && self.published.load(Ordering::SeqCst) == published
+            {
                 self.publish_current_run(None).await;
             }
         }
@@ -534,6 +563,19 @@ impl StateHandle {
     /// may still use the working copy.
     pub fn cleanup_reserved(&self) -> bool {
         self.cleanup_reserved.load(Ordering::SeqCst)
+    }
+
+    /// Count a cloud chat runtime as tearing down until the guard drops.
+    /// Taken before its bridge shuts down, so local chat never sees the
+    /// working copy free while the runtime's agents are still stopping.
+    pub fn begin_chat_teardown(&self) -> ChatTeardown {
+        self.chat_teardowns.fetch_add(1, Ordering::SeqCst);
+        ChatTeardown(self.chat_teardowns.clone())
+    }
+
+    /// Whether a cloud chat runtime is still being torn down.
+    pub fn chat_teardown_pending(&self) -> bool {
+        self.chat_teardowns.load(Ordering::SeqCst) > 0
     }
 
     pub fn subscribe(&self) -> watch::Receiver<u64> {
@@ -688,7 +730,7 @@ impl StateHandle {
                 .report_pending
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            if *pending == Some(s.run_id) {
+            if pending.is_some_and(|(id, _)| id == s.run_id) {
                 *pending = None;
             }
         }
@@ -701,6 +743,7 @@ impl StateHandle {
     }
 
     async fn publish_current_run(&self, s: Option<CurrentRunSummary>) {
+        self.published.fetch_add(1, Ordering::SeqCst);
         let next = s.as_ref().map(|r| r.run_id);
         let prev = *self.tx_in_flight.borrow();
         // Clear the per-run observability snapshot only on a run-id
@@ -1207,6 +1250,27 @@ mod tests {
             Some(new),
             "the old run's clear erased the new run's in-flight marker"
         );
+    }
+
+    /// The cloud can reassign the same run while the outbox retry is
+    /// acknowledging its old attempt: the new attempt, published after the
+    /// report went pending, keeps its in-flight marker.
+    #[tokio::test]
+    async fn clearing_a_pending_report_never_erases_a_new_attempt_of_the_run() {
+        let state = empty_state();
+        let run = Uuid::new_v4();
+        state.set_current_run(Some(summary(run, "running"))).await;
+        state.set_report_pending(run);
+
+        state.set_current_run(Some(summary(run, "preparing"))).await;
+        state.clear_report_pending(run).await;
+
+        assert_eq!(
+            *state.rx_in_flight.borrow(),
+            Some(run),
+            "the old attempt's clear erased the new attempt's in-flight marker"
+        );
+        assert_eq!(state.report_pending(), None);
     }
 
     #[tokio::test]
