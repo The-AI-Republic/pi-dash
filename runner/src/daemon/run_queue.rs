@@ -54,6 +54,29 @@ struct Inner {
 
 type HMap = HashMap<Uuid, QueueEntry>;
 
+/// The stable message id (HTTP idempotency key) of a terminal outbox
+/// record: derived from its exact payload, so rewriting the same report
+/// keeps the same id, and a different report gets another.
+pub fn terminal_message_id(payload: &[u8]) -> Uuid {
+    const NAMESPACE: Uuid = Uuid::from_u128(0x6d1f_5b0e_2a4c_4f61_9c3e_8b7a_0d2e_4f17);
+    Uuid::new_v5(&NAMESPACE, payload)
+}
+
+/// The id every send of `entry`'s terminal report uses: the stored one, or
+/// (a record written before ids were stable) one derived from its payload.
+pub fn outbox_message_id(entry: &QueueEntry) -> Option<Uuid> {
+    entry
+        .pending_terminal_message_id
+        .as_deref()
+        .and_then(|id| id.parse().ok())
+        .or_else(|| {
+            entry
+                .pending_terminal_payload
+                .as_deref()
+                .map(terminal_message_id)
+        })
+}
+
 impl Coordinator {
     pub fn new(data_dir: PathBuf, limit: u16) -> Result<Self, String> {
         // Hold fs2 exclusive lock for daemon lifetime
@@ -420,6 +443,14 @@ impl Coordinator {
     /// Persist the exact terminal payload for crash-safe redelivery.
     /// The slot is NOT released here; `complete`/`complete_terminal`
     /// owns clearing after the cloud acknowledges.
+    /// The stable message id of `run_id`'s terminal outbox record, if any.
+    pub fn terminal_record_message_id(&self, run_id: Uuid) -> Option<Uuid> {
+        self.terminal_pending()
+            .iter()
+            .find(|e| e.run_id == run_id)
+            .and_then(outbox_message_id)
+    }
+
     pub fn persist_terminal(
         &self,
         run_id: Uuid,
