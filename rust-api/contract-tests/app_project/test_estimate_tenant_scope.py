@@ -1,6 +1,6 @@
 """Contract tests: estimate write routes reject foreign estimate/point ids.
 
-DIFF-71 (NEWPIDASH-370, old bug fix for PB-0584 + two unrecorded halves):
+DIFF-73 (NEWPIDASH-370, old bug fix for PB-0584 + two unrecorded halves):
 the bulk PATCH estimate lookup, the point create and the point destroy
 used the URL's estimate/point id without scoping it to the URL's project
 (or workspace), so any project member — even in another workspace —
@@ -16,7 +16,7 @@ from _harness.diffs import expect
 
 NOT_FOUND = {"error": "The required object does not exist."}
 
-PWN_NAME = "Pwned DIFF-71"
+PWN_NAME = "Pwned DIFF-73"
 PWN_VALUE = "pw64"
 
 
@@ -91,14 +91,14 @@ def test_bulk_partial_update_foreign_estimate(world, db):
         f"/estimates/{victim['estimate']['id']}/",
         json={"estimate": {"name": PWN_NAME},
               "estimate_points": [{"id": vpoint["id"]}]})
-    assert resp.status_code == expect("DIFF-71", django=200, rust=404)
+    assert resp.status_code == expect("DIFF-73", django=200, rust=404)
     if resp.status_code == 404:
         assert resp.json() == NOT_FOUND
     name, points = _victim_points(victim["client"], victim["ws"],
                                  victim["project"], victim["estimate"]["id"])
-    assert name == expect("DIFF-71", django=PWN_NAME,
+    assert name == expect("DIFF-73", django=PWN_NAME,
                           rust=victim["estimate"]["name"])
-    assert points == expect("DIFF-71", django=[(1, "S"), (2, "M"), (3, "L")],
+    assert points == expect("DIFF-73", django=[(1, "S"), (2, "M"), (3, "L")],
                              rust=[(1, "S"), (2, "M"), (3, "L")])
 
 
@@ -109,7 +109,7 @@ def test_point_create_foreign_estimate(world, db):
         f"/api/workspaces/{attacker['ws']['slug']}/projects/{attacker['project']['id']}"
         f"/estimates/{victim['estimate']['id']}/estimate-points/",
         json={"key": 9, "value": PWN_VALUE})
-    assert resp.status_code == expect("DIFF-71", django=200, rust=404)
+    assert resp.status_code == expect("DIFF-73", django=200, rust=404)
     if resp.status_code == 404:
         assert resp.json() == NOT_FOUND
     with db.cursor(row_factory=dict_row) as cur:
@@ -117,10 +117,10 @@ def test_point_create_foreign_estimate(world, db):
             "SELECT COUNT(*) AS n FROM estimate_points "
             "WHERE estimate_id=%s AND key=9 AND value=%s AND deleted_at IS NULL",
             (victim["estimate"]["id"], PWN_VALUE))
-        assert cur.fetchone()["n"] == expect("DIFF-71", django=1, rust=0)
+        assert cur.fetchone()["n"] == expect("DIFF-73", django=1, rust=0)
     _, points = _victim_points(victim["client"], victim["ws"],
                               victim["project"], victim["estimate"]["id"])
-    assert len(points) == expect("DIFF-71", django=4, rust=3)
+    assert len(points) == expect("DIFF-73", django=4, rust=3)
 
 
 def test_point_destroy_foreign_point(world, db):
@@ -134,7 +134,7 @@ def test_point_destroy_foreign_point(world, db):
         f"/api/workspaces/{attacker['ws']['slug']}/projects/{attacker['project']['id']}"
         f"/estimates/{attacker['estimate']['id']}/estimate-points/{target['id']}/",
         json={})
-    assert resp.status_code == expect("DIFF-71", django=200, rust=404)
+    assert resp.status_code == expect("DIFF-73", django=200, rust=404)
     if resp.status_code == 404:
         assert resp.json() == NOT_FOUND
     else:
@@ -146,10 +146,10 @@ def test_point_destroy_foreign_point(world, db):
         cur.execute("SELECT deleted_at FROM estimate_points WHERE id=%s",
                     (target["id"],))
         assert (cur.fetchone()["deleted_at"] is None) == expect(
-            "DIFF-71", django=False, rust=True)
+            "DIFF-73", django=False, rust=True)
     _, points = _victim_points(victim["client"], victim["ws"],
                               victim["project"], victim["estimate"]["id"])
-    assert points == expect("DIFF-71", django=[(2, "M"), (3, "L")],
+    assert points == expect("DIFF-73", django=[(2, "M"), (3, "L")],
                              rust=[(1, "S"), (2, "M"), (3, "L")])
 
 
@@ -162,12 +162,12 @@ def test_same_workspace_outsider_rename_404(world, db):
         f"/estimates/{victim['estimate']['id']}/",
         json={"estimate": {"name": PWN_NAME},
               "estimate_points": [{"id": vpoint["id"]}]})
-    assert resp.status_code == expect("DIFF-71", django=200, rust=404)
+    assert resp.status_code == expect("DIFF-73", django=200, rust=404)
     if resp.status_code == 404:
         assert resp.json() == NOT_FOUND
     name, _ = _victim_points(victim["client"], victim["ws"],
                             victim["project"], victim["estimate"]["id"])
-    assert name == expect("DIFF-71", django=PWN_NAME,
+    assert name == expect("DIFF-73", django=PWN_NAME,
                           rust=victim["estimate"]["name"])
 
 
@@ -178,7 +178,7 @@ def test_same_workspace_outsider_inject_404(world, db):
         f"/api/workspaces/{victim['ws']['slug']}/projects/{outsider['project']['id']}"
         f"/estimates/{victim['estimate']['id']}/estimate-points/",
         json={"key": 9, "value": PWN_VALUE})
-    assert resp.status_code == expect("DIFF-71", django=200, rust=404)
+    assert resp.status_code == expect("DIFF-73", django=200, rust=404)
     if resp.status_code == 404:
         assert resp.json() == NOT_FOUND
     with db.cursor(row_factory=dict_row) as cur:
@@ -186,7 +186,7 @@ def test_same_workspace_outsider_inject_404(world, db):
             "SELECT COUNT(*) AS n FROM estimate_points "
             "WHERE estimate_id=%s AND key=9 AND value=%s AND deleted_at IS NULL",
             (victim["estimate"]["id"], PWN_VALUE))
-        assert cur.fetchone()["n"] == expect("DIFF-71", django=1, rust=0)
+        assert cur.fetchone()["n"] == expect("DIFF-73", django=1, rust=0)
 
 
 def test_same_workspace_outsider_delete_404(world, db):
@@ -198,11 +198,11 @@ def test_same_workspace_outsider_delete_404(world, db):
         f"/api/workspaces/{victim['ws']['slug']}/projects/{outsider['project']['id']}"
         f"/estimates/{outsider['estimate']['id']}/estimate-points/{target['id']}/",
         json={})
-    assert resp.status_code == expect("DIFF-71", django=200, rust=404)
+    assert resp.status_code == expect("DIFF-73", django=200, rust=404)
     if resp.status_code == 404:
         assert resp.json() == NOT_FOUND
     with db.cursor(row_factory=dict_row) as cur:
         cur.execute("SELECT deleted_at FROM estimate_points WHERE id=%s",
                     (target["id"],))
         assert (cur.fetchone()["deleted_at"] is None) == expect(
-            "DIFF-71", django=False, rust=True)
+            "DIFF-73", django=False, rust=True)

@@ -31,12 +31,12 @@
 //! * Bulk `partial_update` looked the estimate up unscoped
 //!   (`Estimate.objects.get(pk=estimate_id)`, `:116`) — a UUID from any
 //!   project renamed it — while the points filter stayed scoped. Fixed
-//!   by NEWPIDASH-370, DIFF-71: the lookup is scoped to the URL's
+//!   by NEWPIDASH-370, DIFF-73: the lookup is scoped to the URL's
 //!   workspace slug + project id, or the 404.
 //! * `EstimatePointEndpoint.create` requires *truthy* key and value
 //!   (`:157`): `key=0` is rejected with 400 even though the model
 //!   default is 0 (fixture `point_create_zero_key_400`). Fixed by
-//!   NEWPIDASH-370, DIFF-71: the estimate must also exist live in the
+//!   NEWPIDASH-370, DIFF-73: the estimate must also exist live in the
 //!   URL's project and workspace, or the 404 — Django's unchecked
 //!   `estimate_id` injected a point into any estimate.
 //! * Point destroy runs `issues.update(estimate_point_id=new)` *inside*
@@ -45,7 +45,7 @@
 //!   reject a garbage id.
 //! * Point destroy looked the old point up by id alone (`:231-242`),
 //!   so any point could be deleted through any estimate path. Fixed by
-//!   NEWPIDASH-370, DIFF-71: the old point must belong to the URL's
+//!   NEWPIDASH-370, DIFF-73: the old point must belong to the URL's
 //!   estimate, project and workspace, or the 404 — which also answers a
 //!   missing point, where Django raises `AttributeError`
 //!   (`old_estimate_point.key` on `None`, `:236`) into a 500 (PB-0587).
@@ -2602,7 +2602,7 @@ fn bulk_patch_points_gate(points: Option<&Value>) -> PatchPoints<'_> {
 /// `BulkEstimatePointEndpoint.partial_update`
 /// (`estimate/base.py:108-144`): empty/missing points → the required
 /// 400; the estimate lookup is scoped to the URL's workspace slug +
-/// project id (NEWPIDASH-370, DIFF-71: Django's unscoped pk lookup let
+/// project id (NEWPIDASH-370, DIFF-73: Django's unscoped pk lookup let
 /// any project member rename/retype any estimate) or the 404; a truthy
 /// `estimate` dict renames/ retypes (no choices validation, `None`
 /// violates `NOT NULL` → the `IntegrityError` 400); matched points get
@@ -2637,7 +2637,7 @@ async fn bulk_partial_update(
         PatchPoints::IteratesNonDicts => None,
     };
     let estimate_id = parse_uuid_or_invalid(&estimate_raw)?;
-    // Scoped live lookup (NEWPIDASH-370, DIFF-71): the estimate must
+    // Scoped live lookup (NEWPIDASH-370, DIFF-73): the estimate must
     // belong to the URL's project in the URL's workspace, like
     // `bulk_destroy` — a foreign (or missing) id is the 404.
     let row = est_entity::Entity::find_by_id(estimate_id)
@@ -2910,7 +2910,7 @@ async fn bulk_destroy(
 /// overlong value is stored with 200 while bulk-create and point-update
 /// answer 400; Rust enforces the same cap and answers the identical
 /// `non_field_errors` 400, storing nothing). The estimate must exist
-/// live in the URL's project and workspace (NEWPIDASH-370, DIFF-71:
+/// live in the URL's project and workspace (NEWPIDASH-370, DIFF-73:
 /// Django's unchecked `estimate_id` injected a point into any estimate)
 /// or the 404 — the FK never decides.
 async fn point_create(
@@ -2941,7 +2941,7 @@ async fn point_create(
             KEY_VALUE_REQUIRED_BODY.to_owned(),
         ));
     }
-    // Scoped live-estimate check (NEWPIDASH-370, DIFF-71): the estimate
+    // Scoped live-estimate check (NEWPIDASH-370, DIFF-73): the estimate
     // must belong to the URL's project in the URL's workspace, like
     // `bulk_destroy` — a foreign (or missing) id is the 404, so no
     // point is injected into another project's estimate.
@@ -3219,7 +3219,7 @@ async fn point_partial_update(
 /// `new_estimate_id` branch only — the whole queryset updates, inside
 /// the loop), then the key-decrement over higher keys, the soft delete,
 /// and the 200 decremented-points array. The old point must belong to
-/// the URL's estimate, project and workspace (NEWPIDASH-370, DIFF-71:
+/// the URL's estimate, project and workspace (NEWPIDASH-370, DIFF-73:
 /// Django's id-only lookup deleted any point) or the 404 — which also
 /// answers a missing point, where Django raises `AttributeError`
 /// (`None.key`) into a 500 (PB-0587).
@@ -3320,7 +3320,7 @@ async fn point_destroy(
             .map_err(db_denial)?;
         }
     }
-    // `old_estimate_point` scoped (NEWPIDASH-370, DIFF-71): live-only
+    // `old_estimate_point` scoped (NEWPIDASH-370, DIFF-73): live-only
     // and bound to the URL's estimate, project and workspace — a
     // foreign (or missing) id is the 404, not Django's 500.
     let old = ep_entity::Entity::find_by_id(point_id)
