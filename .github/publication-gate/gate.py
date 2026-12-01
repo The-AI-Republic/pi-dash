@@ -44,6 +44,7 @@ import tarfile
 import tempfile
 import urllib.request
 import zipfile
+import zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
@@ -456,11 +457,13 @@ SECRET_RULES = [
 # Well-known placeholder values from public documentation.
 PUBLIC_EXAMPLES = {b"AKIAIOSFODNN7EXAMPLE"}
 # Installed package trees inside an image layer carry their own test keys.
-# Generic secret rules skip them there, and only there: a plain file (the
-# source tree the tag exposes, or a candidate file) gets every rule whatever
-# its path, and the denylist applies everywhere. Everything else in an image
-# (web bundles under usr/share/nginx/html, app code under lib/ or
-# usr/local/lib/) is first-party output and gets every rule too.
+# Generic secret rules skip them there, and only there: inside an archive
+# the caller names as an image archive (`scan --image-archives DIR`). A plain
+# file, or a member of any other archive (one committed to the source tree
+# the tag exposes, or a candidate file), gets every rule whatever its path,
+# and the denylist applies everywhere. Everything else in an image (web
+# bundles under usr/share/nginx/html, app code under lib/ or usr/local/lib/)
+# is first-party output and gets every rule too.
 THIRD_PARTY_PARTS = ("node_modules", "site-packages", "dist-packages")
 # Compressed or archive formats the scanner cannot open. A blob in one of
 # them is reported as unreadable, never passed as clean.
@@ -534,12 +537,17 @@ def denylist_from_env(var):
     return [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
 
 
-def _is_third_party(location):
-    """True only for a member inside an archive (an image layer), never a plain file."""
-    outer, sep, inner = location.replace("\\", "/").partition("!/")
-    if not sep:
+def _is_third_party(members, ctx):
+    """True only for a member of a named image archive inside a package tree.
+
+    `members` holds the member names leading to this content, outermost
+    first, and is empty for a plain file. It comes from the archive readers,
+    never from parsing a location string, so a `!` in a directory name means
+    nothing here.
+    """
+    if not ctx.get("image") or not members:
         return False
-    return any(p in THIRD_PARTY_PARTS for p in re.split(r"/|!/", inner))
+    return any(p in THIRD_PARTY_PARTS for name in members for p in name.replace("\\", "/").split("/"))
 
 
 def _allowed(rule, location, allowlist):
@@ -597,7 +605,7 @@ def _scan_name(name, location, ctx):
             ctx["findings"].append(Finding("denylist", location, f"marker #{i + 1} in a path"))
 
 
-def _scan_stream(fh, location, ctx, depth=0):
+def _scan_stream(fh, location, ctx, depth=0, members=()):
     """Scan a stream, recursing into compressed data and archives.
 
     Archives are read member by member, so multi-gigabyte image archives and
@@ -617,9 +625,9 @@ def _scan_stream(fh, location, ctx, depth=0):
         else:
             inner = lzma.LZMAFile(stream)
         try:
-            _scan_stream(inner, location, ctx, depth + 1)
+            _scan_stream(inner, location, ctx, depth + 1, members)
             return
-        except (OSError, EOFError, lzma.LZMAError, ValueError):
+        except (OSError, EOFError, lzma.LZMAError, ValueError, zlib.error):
             # Truncated or corrupt: what it holds is unknown, so not clean.
             ctx["findings"].append(Finding("unreadable", location, "corrupt compressed data"))
             return
@@ -640,7 +648,7 @@ def _scan_stream(fh, location, ctx, depth=0):
                     _scan_name(info.filename, f"{location}!/{info.filename}", ctx)
                     if not info.is_dir():
                         with zf.open(info) as member:
-                            _scan_stream(member, f"{location}!/{info.filename}", ctx, depth + 1)
+                            _scan_stream(member, f"{location}!/{info.filename}", ctx, depth + 1, (*members, info.filename))
             return
         except zipfile.BadZipFile:
             stream = io.BufferedReader(_Chain(data, io.BytesIO(b"")))
@@ -651,18 +659,20 @@ def _scan_stream(fh, location, ctx, depth=0):
                 for member in tar:
                     _scan_name(member.name, f"{location}!/{member.name}", ctx)
                     if member.isfile():
-                        _scan_stream(tar.extractfile(member), f"{location}!/{member.name}", ctx, depth + 1)
+                        _scan_stream(
+                            tar.extractfile(member), f"{location}!/{member.name}", ctx, depth + 1, (*members, member.name)
+                        )
             return
         except tarfile.TarError:
             ctx["findings"].append(Finding("unreadable", location, "corrupt tar"))
             return
 
-    _scan_content(stream, location, ctx)
+    _scan_content(stream, location, ctx, members)
 
 
-def _scan_content(stream, location, ctx):
+def _scan_content(stream, location, ctx, members=()):
     allowlist, findings = ctx["allowlist"], ctx["findings"]
-    third_party = _is_third_party(location)
+    third_party = _is_third_party(members, ctx)
     hit = set()
     needles = _needles(ctx)
     tail = b""
@@ -702,8 +712,8 @@ def _scan_content(stream, location, ctx):
         lines_before += window.count(b"\n", 0, len(window) - len(tail))
 
 
-def _scan_bytes(data, location, denylist, allowlist, findings, depth=0):
-    ctx = {"denylist": denylist, "allowlist": allowlist, "findings": findings}
+def _scan_bytes(data, location, denylist, allowlist, findings, depth=0, image=False):
+    ctx = {"denylist": denylist, "allowlist": allowlist, "findings": findings, "image": image}
     _scan_stream(io.BytesIO(data), location, ctx, depth)
     _withhold_marked_locations(findings, denylist)
 
@@ -712,11 +722,16 @@ def _walk(root):
     """Regular files under root, and every entry that is not one.
 
     Nothing is followed: a symlink (to a file or a directory) could point
-    outside the candidate, so it is reported, never read.
+    outside the candidate, so it is reported, never read. A directory that
+    cannot be listed is reported too, never silently left out.
     """
     root = pathlib.Path(root)
     files, others = [], []
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+
+    def unlistable(err):
+        others.append(pathlib.Path(err.filename))
+
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False, onerror=unlistable):
         here = pathlib.Path(dirpath)
         for d in list(dirnames):
             if (here / d).is_symlink():
@@ -730,13 +745,27 @@ def _walk(root):
 
 
 def _kind(path):
-    return "symlink" if pathlib.Path(path).is_symlink() else "special-file"
+    path = pathlib.Path(path)
+    if path.is_symlink():
+        return "symlink"
+    return "unreadable-directory" if path.is_dir() else "special-file"
 
 
-def scan_paths(paths, denylist, allowlist):
-    """Scan files and directories, opening archives and compressed blobs."""
+def _within(path, roots):
+    path = os.path.abspath(path)
+    return any(path == r or path.startswith(r.rstrip(os.sep) + os.sep) for r in roots)
+
+
+def scan_paths(paths, denylist, allowlist, image_paths=()):
+    """Scan files and directories, opening archives and compressed blobs.
+
+    `image_paths` names the image archives (files, or directories holding
+    them). Only inside those do installed package trees skip the generic
+    secret rules.
+    """
     findings = []
     ctx = {"denylist": denylist, "allowlist": allowlist, "findings": findings}
+    image_roots = [os.path.abspath(p) for p in image_paths]
     for root in paths:
         root = pathlib.Path(root)
         if root.is_symlink() or not (root.is_file() or root.is_dir()):
@@ -749,8 +778,9 @@ def scan_paths(paths, denylist, allowlist):
             # file in a candidate, so every file is scanned.
             (files, others), base = _walk(root), root
         for rel in others:
-            findings.append(Finding(_kind(base / rel), rel, "not a regular file; not followed"))
+            findings.append(Finding(_kind(base / rel), rel, "not a regular file, or not readable; not followed"))
         for rel in files:
+            ctx["image"] = _within(base / rel, image_roots)
             _scan_name(rel, rel, ctx)
             fd = os.open(base / rel, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
             with os.fdopen(fd, "rb") as fh:
@@ -867,6 +897,12 @@ def main(argv=None):
     p_scan = sub.add_parser("scan")
     p_scan.add_argument("--denylist-env")
     p_scan.add_argument("--require-denylist", action="store_true")
+    p_scan.add_argument(
+        "--image-archives",
+        action="append",
+        default=[],
+        help="image archive, or directory of them, whose installed package trees skip the generic rules",
+    )
     p_scan.add_argument("paths", nargs="+")
     p_self = sub.add_parser("self-test")
     p_self.add_argument("--denylist-env")
@@ -900,7 +936,7 @@ def main(argv=None):
             ok = self_test(denylist)
             print("scanner self-test passed" if ok else "::error::scanner self-test failed: a planted leak was not rejected")
             return 0 if ok else 1
-        findings = scan_paths(args.paths, denylist=denylist, allowlist=load_allowlist())
+        findings = scan_paths(args.paths, denylist=denylist, allowlist=load_allowlist(), image_paths=args.image_archives)
         for f in findings:
             print(f"::error::{f}")
         print("scan clean" if not findings else f"{len(findings)} finding(s); nothing may be published")

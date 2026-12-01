@@ -295,10 +295,14 @@ class Scanner(unittest.TestCase):
                 tar.addfile(info, io.BytesIO(data))
             return buf.getvalue()
 
+        def scan(denylist=()):
+            image = [self.tmp / "layer.tar.gz"]
+            return gate.scan_paths([self.tmp], denylist=list(denylist), allowlist=[], image_paths=image)
+
         (self.tmp / "layer.tar.gz").write_bytes(layer(SYNTHETIC_KEY + "\n"))
-        self.assertEqual(self.scan(), [])
+        self.assertEqual(scan(), [])
         (self.tmp / "layer.tar.gz").write_bytes(layer(SYNTHETIC_MARKER + "\n"))
-        self.assertTrue(self.scan(denylist=[SYNTHETIC_MARKER]))
+        self.assertTrue(scan(denylist=[SYNTHETIC_MARKER]))
 
     def test_allowlist_entry_suppresses_one_path(self):
         (self.tmp / "fixture.py").write_text(SYNTHETIC_KEY + "\n")
@@ -372,12 +376,20 @@ class ScannerCoversFirstPartyBundles(unittest.TestCase):
                 self.assertEqual([f.rule for f in findings], ["aws-access-key"])
 
     def test_real_package_trees_are_still_skipped(self):
-        # Only inside an archive member of the candidate (an image layer).
-        for rel in ("layer.tar!/app/node_modules/pkg/test.pem", "layer.tar!/usr/lib/python3/site-packages/pkg/key.pem"):
+        # Only inside a member of a named image archive, never by location text.
+        for rel in ("app/node_modules/pkg/test.pem", "usr/lib/python3/site-packages/pkg/key.pem"):
             with self.subTest(rel=rel):
+                layer = io.BytesIO()
+                with tarfile.open(fileobj=layer, mode="w:gz") as tar:
+                    data = SYNTHETIC_KEY.encode()
+                    info = tarfile.TarInfo(rel)
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
                 findings = []
-                gate._scan_bytes(SYNTHETIC_KEY.encode(), rel, [], [], findings)
+                gate._scan_bytes(layer.getvalue(), "images/web.tar", [], [], findings, image=True)
                 self.assertEqual(findings, [])
+                gate._scan_bytes(SYNTHETIC_KEY.encode(), f"layer.tar!/{rel}", [], [], findings, image=True)
+                self.assertEqual([f.rule for f in findings], ["private-key"])
 
     def test_cargo_and_source_tree_package_paths_are_scanned(self):
         # A committed key under .cargo/ or node_modules/ in the source tree
@@ -945,8 +957,8 @@ class PackageTreeSkipNeedsAnImage(unittest.TestCase):
     def test_only_the_platform_scan_names_image_archives(self):
         for name, expected in (("build-branch.yml", True), ("release.yml", False)):
             with self.subTest(workflow=name):
-                text = (REPO / ".github/workflows" / name).read_text()
-                scan = next(line for line in text.splitlines() if "gate.py scan" in line)
+                text = (REPO / ".github/workflows" / name).read_text().replace("\\\n", " ")
+                scan = " ".join(next(line for line in text.splitlines() if "gate.py scan" in line).split())
                 self.assertEqual("--image-archives ../candidate/images" in scan, expected)
 
 

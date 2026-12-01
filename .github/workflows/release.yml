@@ -489,6 +489,7 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.sha }}
           path: source
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: release-candidate
