@@ -97,6 +97,9 @@ PUBLISHING_COMMANDS = [
     (re.compile(r"\boras\s+(push|copy|cp|attach|tag)\b"), "oras push"),
     (re.compile(r"\baws\s+s3(api)?\b"), "aws s3"),
     (re.compile(r"\bput-parameter\b"), "ssm put-parameter"),
+    # cargo-dist's own publish path (hosting, upload, release, announce).
+    # The publisher creates the tag and release itself; nothing runs this.
+    (re.compile(r"\b(?:cargo\s+)?dist\s+host\b"), "dist host"),
 ]
 PUBLISHING_ACTIONS = ("softprops/action-gh-release", "docker/login-action", "aws-actions/configure-aws-credentials")
 # The only actions the publisher may run before it has verified the candidate.
