@@ -35,6 +35,10 @@ gh workflow run Release --ref main -f tag=pidash-vX.Y.Z -f sha="$(git rev-parse 
 
 The workflow builds, finishes and scans the candidate. After a release owner approves the `release-publisher` environment, the publisher creates the tag and publishes the scanned files to GitHub Releases. Do not push release tags yourself: the tag ruleset refuses them, and no workflow starts on a tag push.
 
+### Verifying a release
+
+Every runner and platform release carries `release-manifest.json` and its Sigstore bundle, signed by that family's release workflow on `main`. `release/verify/README.md` explains how to check a download, with a container or with cosign alone.
+
 ### Prereleases
 
 Tags with a SemVer suffix (`-rc.1`, `-alpha.1`, `-beta.1`) are deliberately **excluded** from `/releases/latest/`. The public install one-liners always serve the last stable release. To install a prerelease, use the tag-pinned URL:

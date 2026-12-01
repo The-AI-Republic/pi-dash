@@ -63,6 +63,12 @@ runs nothing but checkout and download before `verify-manifest
 that no secret sits in the publisher's job-level `env`. Other workflows may keep their own test secrets and write
 non-publishing scopes (checks, pull request comments, code scanning).
 
+The publisher also holds `id-token: write`, which it uses only to sign the
+scanned `release-manifest.json` with Sigstore. The signature bundle is the
+one file it adds after the scan; it verifies that bundle with
+`release/verify/release_manifest.py` before it creates the tag
+(`release/verify/README.md`).
+
 ## One-time setup (repository admin)
 
 These are repository settings, not code, so this change does not apply them.

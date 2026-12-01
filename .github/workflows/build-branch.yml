@@ -358,6 +358,18 @@ jobs:
             } > candidate/release/notes.md
           fi
 
+      # The signed release manifest: every self-host asset's digest and every
+      # image's digest, for users to verify against (release/verify/README.md).
+      # It is written before the scan, so it is part of the scanned candidate;
+      # the publisher signs these exact bytes.
+      - name: Write the release manifest
+        if: ${{ env.BUILD_RELEASE == 'true' }}
+        run: |
+          set -euo pipefail
+          python3 -I release/verify/release_manifest.py build candidate/assets \
+            --family platform --tag "$RELEASE_VERSION" --commit "$SHA" --repository "$GITHUB_REPOSITORY" \
+            --images-dir candidate/images --image-repository docker.io/airepublic
+
       - id: record
         name: Record the candidate
         run: |
@@ -442,6 +454,9 @@ jobs:
       - branch_build_scan
     permissions:
       contents: read
+      # Keyless Sigstore signing of the release manifest with this
+      # workflow's GitHub identity. Only the publisher holds it.
+      id-token: write
     env:
       SHA: ${{ needs.branch_build_setup.outputs.sha }}
       BUILD_RELEASE: ${{ needs.branch_build_setup.outputs.build_release }}
@@ -462,6 +477,24 @@ jobs:
           path: candidate
       - name: Publish only what was scanned
         run: python3 source/.github/publication-gate/gate.py verify-manifest candidate --expect-digest "$APPROVED_DIGEST"
+
+      # Sign the scanned manifest and check the signature the way a user
+      # will, before any tag, image or release exists. The bundle is the only
+      # file added after the scan, and it holds nothing but the signature,
+      # certificate and transparency-log proof for the scanned manifest.
+      - if: ${{ env.BUILD_RELEASE == 'true' }}
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Sign the release manifest
+        if: ${{ env.BUILD_RELEASE == 'true' }}
+        run: |
+          set -euo pipefail
+          mkdir -p signed
+          cosign sign-blob --yes --bundle signed/release-manifest.json.sigstore.json candidate/assets/release-manifest.json
+          python3 -I source/release/verify/release_manifest.py verify candidate/assets \
+            --family platform --tag "$RELEASE_VERSION" --repository "$GITHUB_REPOSITORY" \
+            --bundle signed/release-manifest.json.sigstore.json
 
       - id: app-token
         if: ${{ env.BUILD_RELEASE == 'true' }}
@@ -530,4 +563,4 @@ jobs:
           gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" \
             --title "$RELEASE_VERSION" \
             --notes-file candidate/release/notes.md \
-            candidate/assets/*
+            candidate/assets/* signed/release-manifest.json.sigstore.json

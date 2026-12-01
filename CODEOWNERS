@@ -28,6 +28,8 @@
 /.github/workflows/                @irichard00
 /.github/actions/build-image/      @irichard00
 /.github/scripts/check-release-version.mjs @irichard00
+# The release manifest builder and the verifier users run on a download.
+/release/verify/                   @irichard00
 
 # ---------------------------------------------------------------------------
 # License + attribution. Per AGPL-3.0 these must remain intact, so changes
