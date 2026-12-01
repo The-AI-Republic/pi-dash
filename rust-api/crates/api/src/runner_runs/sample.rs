@@ -6,16 +6,18 @@
 //! (`runner/services/sample.py`).
 //!
 //! Gives the runner's project its one sample issue, pinned to this
-//! runner, and one run on it. A repeated start returns the run in
-//! flight, or the one that already passed, with `created: false` and
-//! 200; a new run answers 201. The runner checks the output itself; the
+//! runner, and one run on it. A repeated start on this runner returns
+//! its run in flight, or its run that already passed, with `created:
+//! false` and 200; a new run answers 201 and puts the issue back in its
+//! start state. A run in flight on another runner answers 409
+//! `sample_running_elsewhere`. The runner checks the output itself; the
 //! terminal hook ([`pidash_services::runner_runs::sample`]) posts a
 //! verified result on the issue and moves the issue to Done.
 //!
 //! Refusals answer `{"error", "code"}`: 404 `runner_not_found`, 403
 //! `forbidden` / `not_project_member`, 409 `runner_revoked` /
-//! `runner_has_no_pod` / `runner_paused` / `runner_offline` (paused and
-//! offline only when a new run is needed).
+//! `runner_has_no_pod` / `sample_running_elsewhere` / `runner_paused` /
+//! `runner_offline` (paused and offline only when a new run is needed).
 
 use axum::extract::{Extension, Path, Request, State};
 use axum::http::StatusCode;
@@ -288,7 +290,7 @@ async fn start_in_transaction(
     let mut tx = DbTransaction::begin(pool)
         .await
         .map_err(|_| server_error())?;
-    let result = start_locked(&mut tx, scope, user_id).await;
+    let result = start_locked(&mut tx, pool, scope, user_id).await;
     match result {
         Ok(started) => {
             tx.commit().await.map_err(|_| server_error())?;
@@ -303,6 +305,7 @@ async fn start_in_transaction(
 
 async fn start_locked(
     tx: &mut DbTransaction<'_>,
+    pool: &PgPool,
     scope: &RunnerScope,
     user_id: Uuid,
 ) -> Result<Started, Response> {
@@ -329,7 +332,7 @@ async fn start_locked(
         .await
         .map_err(|_| server_error())?;
     if let Some(issue) = &existing {
-        if let Some(run_id) = latest_reusable_run(tx, issue.id).await? {
+        if let Some(run_id) = latest_reusable_run(tx, issue.id, runner.id).await? {
             return Ok(Started {
                 issue: IssueSummary {
                     id: issue.id,
@@ -387,6 +390,33 @@ async fn start_locked(
                     .await
                     .map_err(|_| server_error())?;
             }
+            // Back to the start state: after a failure the issue may
+            // have been moved into a ticking state, and after a pass on
+            // another runner it is Done.
+            if let Some(start) = initial_state(tx, project_id).await? {
+                if issue.state_id != Some(start.0) {
+                    let agent_user_id =
+                        pidash_services::domain::identity::agent_system_user_id(pool)
+                            .await
+                            .map_err(|_| server_error())?;
+                    sample_kernel::reset_issue_state(
+                        tx.inner(),
+                        sample_kernel::SampleIssue {
+                            id: issue.id,
+                            project_id: issue.project_id,
+                            workspace_id: issue.workspace_id,
+                            state_id: issue.state_id,
+                        },
+                        start,
+                        sample_kernel::SampleActors {
+                            agent_user_id,
+                            created_by: Some(user_id),
+                        },
+                    )
+                    .await
+                    .map_err(|_| server_error())?;
+                }
+            }
             IssueSummary {
                 id: issue.id,
                 project_id: issue.project_id,
@@ -432,21 +462,27 @@ async fn start_locked(
     })
 }
 
-/// `_latest_reusable_run(issue)`: the newest non-terminal run, else the
-/// newest `COMPLETED` run whose sample passed this server's own check
+/// `_latest_reusable_run(issue, runner)`: the newest non-terminal run
+/// when it is pinned to this runner (one pinned elsewhere refuses the
+/// start, 409 `sample_running_elsewhere`), else this runner's newest
+/// `COMPLETED` run whose sample passed this server's own check
 /// ([`sample_kernel::verified_result`]), not just the runner's `verified`
 /// flag. `None` means start a new run.
 async fn latest_reusable_run(
     tx: &mut DbTransaction<'_>,
     issue_id: Uuid,
+    runner_id: Uuid,
 ) -> Result<Option<Uuid>, Response> {
     let active: Vec<String> = NON_TERMINAL_STATUSES
         .iter()
         .map(|status| status.value().to_owned())
         .collect();
-    let in_flight: Option<Uuid> = orm::agent_run::Entity::find()
+    let in_flight: Option<(Uuid, Option<Uuid>)> = orm::agent_run::Entity::find()
         .select_only()
-        .column(orm::agent_run::Column::Id)
+        .columns([
+            orm::agent_run::Column::Id,
+            orm::agent_run::Column::PinnedRunnerId,
+        ])
         .filter(orm::agent_run::Column::WorkItemId.eq(issue_id))
         .filter(orm::agent_run::Column::Status.is_in(active))
         .order_by_desc(orm::agent_run::Column::CreatedAt)
@@ -454,8 +490,15 @@ async fn latest_reusable_run(
         .one(&TxConn::new(tx.inner()))
         .await
         .map_err(|_| server_error())?;
-    if in_flight.is_some() {
-        return Ok(in_flight);
+    if let Some((run_id, pinned)) = in_flight {
+        if pinned == Some(runner_id) {
+            return Ok(Some(run_id));
+        }
+        return Err(refusal(
+            StatusCode::CONFLICT,
+            "sample_running_elsewhere",
+            "the sample is already running on another runner of this project; try again when it ends",
+        ));
     }
     let completed: Vec<(Uuid, Value, Option<Value>)> = orm::agent_run::Entity::find()
         .select_only()
@@ -465,6 +508,7 @@ async fn latest_reusable_run(
             orm::agent_run::Column::DonePayload,
         ])
         .filter(orm::agent_run::Column::WorkItemId.eq(issue_id))
+        .filter(orm::agent_run::Column::PinnedRunnerId.eq(runner_id))
         .filter(orm::agent_run::Column::Status.eq(AgentRunStatus::Completed.value()))
         .order_by_desc(orm::agent_run::Column::CreatedAt)
         .into_tuple()
@@ -525,10 +569,10 @@ async fn create_sample_issue(
         .unwrap_or(1);
     let state = initial_state(tx, project_id).await?;
     let state_id = state.as_ref().map(|(id, _)| *id);
-    let completed_at = match &state {
-        Some((_, group)) if group == "completed" => Some(now),
-        _ => None,
-    };
+    // A backlog or unstarted state never stamps `completed_at`, and on
+    // `Issue.save`'s own fallback (no such state) the `state is None`
+    // branch leaves it NULL whatever the fallback's group.
+    let completed_at: Option<DateTime<Utc>> = None;
     let largest: Option<Option<f64>> = {
         let query = orm::issues::Entity::find()
             .select_only()
@@ -601,10 +645,10 @@ async fn create_sample_issue(
 }
 
 /// `_initial_state(project)`: a state that does not tick — the first
-/// non-triage `unstarted` state, else `backlog`, by `-default, sequence`
-/// (`State.objects`: not deleted, not the triage group). With neither,
-/// `Issue.save`'s own fallback: the default non-triage state, else the
-/// first one. Returns `(id, group)`.
+/// non-triage `backlog` state, else `unstarted`, by `-default, sequence`
+/// (`State.objects`: not deleted, not the triage group, not hidden). With
+/// neither, `Issue.save`'s own fallback: the default non-triage state,
+/// else the first one. Returns `(id, name)`.
 async fn initial_state(
     tx: &mut DbTransaction<'_>,
     project_id: Uuid,
@@ -613,13 +657,14 @@ async fn initial_state(
     let base = || {
         Entity::find()
             .select_only()
-            .columns([Column::Id, Column::Group])
+            .columns([Column::Id, Column::Name])
             .filter(Column::ProjectId.eq(project_id))
             .filter(Column::IsTriage.eq(false))
+            .filter(Column::IsHidden.eq(false))
             .filter(Column::DeletedAt.is_null())
             .filter(Column::Group.ne("triage"))
     };
-    for group in ["unstarted", "backlog"] {
+    for group in ["backlog", "unstarted"] {
         let found = base()
             .filter(Column::Group.eq(group))
             .order_by_desc(Column::Default)

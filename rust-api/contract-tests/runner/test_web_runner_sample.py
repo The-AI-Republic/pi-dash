@@ -3,8 +3,10 @@
 Port of the start / dedupe / verified-result behaviour of Django's
 ``RunnerSampleEndpoint`` and ``runner/services/sample.py``: a start gives
 the runner's project one sample issue (pinned to the runner, in a
-non-ticking state) and one run whose ``run_config`` carries the sample
-spec; a repeated start returns the same run; the runner's verified
+non-ticking state: the first visible backlog state) and one run whose
+``run_config`` carries the sample spec; a repeated start on the same runner
+returns the same run, a run in flight on another runner refuses the start,
+and a restart puts the issue back in its start state; the runner's verified
 completion posts the content on the issue and moves it to Done, while an
 unverifiable completion only comments. Refusals answer ``{error, code}``.
 """
@@ -151,8 +153,8 @@ def test_start_creates_one_pinned_issue_and_run(
     assert run["pin_kind"] == "dedicated"
 
     row = _issue_row(seeder, issue["id"])
-    # A non-ticking state: the first unstarted one.
-    assert row["state_name"] == "Todo"
+    # A non-ticking state: the first visible backlog one.
+    assert row["state_name"] == "Backlog"
     assert str(row["assigned_runner_id"]) == runner_id
     assert str(row["assigned_pod_id"]) == daemon_world["pod"]["id"]
     assert row["external_source"] == "pidash_sample"
@@ -218,9 +220,9 @@ def test_verified_completion_posts_content_and_moves_to_done(
         (issue_id,),
     )
     assert activity["verb"] == "updated"
-    assert (activity["old_value"], activity["new_value"]) == ("Todo", "Done")
+    assert (activity["old_value"], activity["new_value"]) == ("Backlog", "Done")
     assert activity["comment"] == "updated the state to"
-    assert str(activity["old_identifier"]) == sample_world["states"]["todo"]["id"]
+    assert str(activity["old_identifier"]) == sample_world["states"]["backlog"]["id"]
     assert str(activity["new_identifier"]) == sample_world["states"]["done"]["id"]
 
     # A start after the pass returns the passed run, not a new one.
@@ -259,7 +261,7 @@ def test_unverified_completion_only_comments(
     started = _start(user_client, runner_id).json()
     issue_id = started["issue"]["id"]
     _complete(seeder, machine_client, runner_id, started["run"]["id"], done_payload)
-    assert _issue_row(seeder, issue_id)["state_name"] == "Todo"
+    assert _issue_row(seeder, issue_id)["state_name"] == "Backlog"
     assert [c["comment_html"] for c in _comments(seeder, issue_id)] == [
         f"<p>The sample run finished, but its result could not be confirmed. {why}</p>"
     ]
@@ -336,3 +338,118 @@ def test_start_on_paused_runner_still_returns_the_run_in_flight(
     second = _start(user_client, runner_id)
     assert second.status_code == 200, second.text
     assert second.json()["run"]["id"] == first.json()["run"]["id"]
+
+
+def test_start_state_skips_hidden_states(user_client, sample_world, daemon_world, seeder):
+    """``State.objects`` leaves out hidden states (NEWPIDASH-417): a hidden
+    default backlog state is never the sample's start state."""
+    hidden = seeder.create_state(
+        daemon_world["workspace"]["id"],
+        sample_world["project_id"],
+        name="Hidden Backlog",
+        group="backlog",
+    )
+    seeder.db.execute(
+        'UPDATE states SET is_hidden = true, "default" = true WHERE id = %s', (hidden["id"],)
+    )
+    response = _start(user_client, sample_world["runner_id"])
+    assert response.status_code == 201, response.text
+    assert _issue_row(seeder, response.json()["issue"]["id"])["state_name"] == "Backlog"
+
+
+def _second_runner(seeder, runner_id):
+    """Another offline runner of the same owner in the same pod (a copy of
+    the world's runner with fresh identity and no tokens)."""
+    other = str(uuid.uuid4())
+    columns = [
+        row["column_name"]
+        for row in seeder.db.fetchall(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_name = 'runner' AND table_schema = current_schema() "
+            "ORDER BY ordinal_position"
+        )
+    ]
+    override = {
+        "id": "%s",
+        "name": "%s",
+        "status": "'offline'",
+        "last_heartbeat_at": "NULL",
+        "dev_machine_id": "NULL",
+        "refresh_token_hash": "''",
+        "refresh_token_fingerprint": "''",
+        "previous_refresh_token_hash": "''",
+        "enrollment_token_hash": "''",
+        "enrollment_token_fingerprint": "''",
+    }
+    select = ", ".join(override.get(c, f'"{c}"') for c in columns)
+    names = ", ".join(f'"{c}"' for c in columns)
+    seeder.db.execute(
+        f"INSERT INTO runner ({names}) SELECT {select} FROM runner WHERE id = %s",
+        (other, f"sample-second-{other[:8]}", runner_id),
+    )
+    return {"id": other}
+
+
+def test_start_on_another_runner_while_one_is_in_flight(
+    user_client, sample_world, daemon_world, seeder
+):
+    first = _start(user_client, sample_world["runner_id"])
+    assert first.status_code == 201, first.text
+    other = _second_runner(seeder, sample_world["runner_id"])
+    response = _start(user_client, other["id"])
+    assert response.status_code == 409, response.text
+    assert response.json() == {
+        "error": "the sample is already running on another runner of this project; "
+        "try again when it ends",
+        "code": "sample_running_elsewhere",
+    }
+    seeder.db.execute("DELETE FROM runner WHERE id = %s", (other["id"],))
+
+
+def test_another_runners_passed_run_is_not_reused(
+    user_client, machine_client, sample_world, daemon_world, seeder
+):
+    runner_id = sample_world["runner_id"]
+    started = _start(user_client, runner_id).json()
+    _complete(
+        seeder,
+        machine_client,
+        runner_id,
+        started["run"]["id"],
+        {"sample_result": _sample_result()},
+    )
+    other = _second_runner(seeder, sample_world["runner_id"])
+    # The second runner has not passed: it needs a new run, and it is
+    # offline, so the start is refused instead of answering with the
+    # first runner's run.
+    response = _start(user_client, other["id"])
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "runner_offline"
+    seeder.db.execute("DELETE FROM runner WHERE id = %s", (other["id"],))
+
+
+def test_restart_puts_the_issue_back_in_its_start_state(
+    user_client, machine_client, sample_world, seeder
+):
+    runner_id = sample_world["runner_id"]
+    started = _start(user_client, runner_id).json()
+    issue_id = started["issue"]["id"]
+    _complete(seeder, machine_client, runner_id, started["run"]["id"], {"summary": "old"})
+    seeder.db.execute(
+        "UPDATE issues SET state_id = %s WHERE id = %s",
+        (sample_world["states"]["started"]["id"], issue_id),
+    )
+    again = _start(user_client, runner_id)
+    assert again.status_code == 201, again.text
+    row = _issue_row(seeder, issue_id)
+    assert row["state_name"] == "Backlog"
+    assert row["completed_at"] is None
+    activity = seeder.db.fetchone(
+        "SELECT verb, old_value, new_value, comment, old_identifier, new_identifier "
+        "FROM issue_activities WHERE issue_id = %s AND field = 'state'",
+        (issue_id,),
+    )
+    assert (activity["old_value"], activity["new_value"]) == ("In Progress", "Backlog")
+    assert activity["comment"] == "updated the state to"
+    assert str(activity["old_identifier"]) == sample_world["states"]["started"]["id"]
+    assert str(activity["new_identifier"]) == sample_world["states"]["backlog"]["id"]

@@ -212,6 +212,18 @@ pub fn unconfirmed_comment_html(why: &str) -> String {
     )
 }
 
+/// The statuses that end a sample run with no result and no other
+/// comment (`FAILED` already gets the generic failure comment).
+const ENDED_WITHOUT_RESULT: [&str; 3] = ["blocked", "cancelled", "refused"];
+
+/// The comment for a sample run that ended blocked, cancelled or refused.
+pub fn ended_comment_html(status: &str) -> String {
+    format!(
+        "<p>The sample run ended without a result ({}). Run the sample again to retry.</p>",
+        escape(status)
+    )
+}
+
 /// Who writes the hook's rows: the agent system user is the comment and
 /// activity actor; `created_by` is the ambient request user (the runner
 /// owner on daemon endpoints, `None` on worker paths).
@@ -253,7 +265,8 @@ pub async fn apply_sample_result(
     let Some((status, run_config, done_payload, Some(work_item_id))) = run else {
         return Ok(());
     };
-    if !is_sample_run(&run_config) || status != "completed" {
+    let ended_without_result = ENDED_WITHOUT_RESULT.contains(&status.as_str());
+    if !is_sample_run(&run_config) || (status != "completed" && !ended_without_result) {
         return Ok(());
     }
     let issue = orm::issues::Entity::find_by_id(work_item_id)
@@ -277,6 +290,9 @@ pub async fn apply_sample_result(
         workspace_id,
         state_id,
     };
+    if ended_without_result {
+        return post_comment(tx, &issue, actors, ended_comment_html(&status)).await;
+    }
     match verified_result(&run_config, done_payload.as_ref()) {
         Err(why) => post_comment(tx, &issue, actors, unconfirmed_comment_html(why)).await,
         Ok(result) => {
@@ -336,7 +352,7 @@ async fn post_comment(
 
 /// `_done_state(project)`: the completed state named "Done", else the
 /// first completed state (`State.objects`: not deleted, not the triage
-/// group; `Meta.ordering` is `sequence`).
+/// group, not hidden; `Meta.ordering` is `sequence`).
 async fn done_state(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     project_id: Uuid,
@@ -348,6 +364,7 @@ async fn done_state(
             .columns([Column::Id, Column::Name])
             .filter(Column::ProjectId.eq(project_id))
             .filter(Column::Group.eq("completed"))
+            .filter(Column::IsHidden.eq(false))
             .filter(Column::DeletedAt.is_null())
             .order_by_asc(Column::Sequence)
     };
@@ -381,6 +398,49 @@ async fn move_to_done(
     let Some((done_id, done_name)) = done_state(tx, issue.project_id).await? else {
         return Ok(());
     };
+    set_state(tx, issue, (done_id, done_name, true), actors).await
+}
+
+/// The sample issue a restart puts back in its start state
+/// ([`reset_issue_state`]).
+#[derive(Debug, Clone, Copy)]
+pub struct SampleIssue {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub workspace_id: Uuid,
+    pub state_id: Option<Uuid>,
+}
+
+/// `_set_state(issue, start_state)` on a restart (`start_sample`): the
+/// state change and its `IssueActivity`, a no-op when the issue is
+/// already there. `start` is `(id, name)` of a non-completed state, so
+/// `completed_at` is cleared.
+pub async fn reset_issue_state(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    issue: SampleIssue,
+    start: (Uuid, String),
+    actors: SampleActors,
+) -> Result<(), sqlx::Error> {
+    let facts = IssueFacts {
+        id: issue.id,
+        project_id: issue.project_id,
+        workspace_id: issue.workspace_id,
+        state_id: issue.state_id,
+    };
+    set_state(tx, &facts, (start.0, start.1, false), actors).await
+}
+
+/// `_set_state(issue, new)`: `issue.save(update_fields=["state",
+/// "completed_at", "updated_at"])` (a completed group stamps
+/// `completed_at`, any other clears it) plus the state `IssueActivity`
+/// by the agent user. `new` is `(id, name, is_completed_group)`.
+async fn set_state(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    issue: &IssueFacts,
+    new: (Uuid, String, bool),
+    actors: SampleActors,
+) -> Result<(), sqlx::Error> {
+    let (done_id, done_name, completed) = new;
     if issue.state_id == Some(done_id) {
         return Ok(());
     }
@@ -397,7 +457,10 @@ async fn move_to_done(
     let now: DateTime<Utc> = Utc::now();
     orm::issues::Entity::update_many()
         .col_expr(orm::issues::Column::StateId, Expr::value(done_id))
-        .col_expr(orm::issues::Column::CompletedAt, Expr::value(now))
+        .col_expr(
+            orm::issues::Column::CompletedAt,
+            Expr::value(completed.then_some(now)),
+        )
         .col_expr(orm::issues::Column::UpdatedAt, Expr::value(now))
         .filter(orm::issues::Column::Id.eq(issue.id))
         .exec(&TxConn::new(tx))
@@ -459,6 +522,15 @@ mod tests {
         assert!(!is_sample_run(&json!({})));
         assert!(!is_sample_run(&json!({"sample": {}})));
         assert!(!is_sample_run(&json!({"sample": null})));
+    }
+
+    #[test]
+    fn ended_comment_matches_django() {
+        assert_eq!(
+            ended_comment_html("cancelled"),
+            "<p>The sample run ended without a result (cancelled). Run the sample again to retry.</p>"
+        );
+        assert_eq!(ENDED_WITHOUT_RESULT, ["blocked", "cancelled", "refused"]);
     }
 
     #[test]
