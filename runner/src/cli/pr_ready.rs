@@ -16,7 +16,9 @@
 //! - Any other finish (the run stopped incomplete, waits on a dependency or
 //!   a person, or sends the issue back): the drafts stay drafts, and the
 //!   finish comment says which pull requests stay drafts and why, so a
-//!   person or a tool can see it on the issue.
+//!   person or a tool can see it on the issue. A finish without a comment
+//!   (a timer tick where nothing changed) posts none: the reason is not
+//!   repeated on every tick, and the drafts are named on stderr instead.
 //! - While a run is active nothing here runs: only `run finish` calls it,
 //!   so a pull request opened as a draft stays one until the run ends.
 //!
@@ -170,13 +172,13 @@ pub fn draft_reason(drafts: &[String], result_wire: &str, to: &str) -> String {
     )
 }
 
-/// The finish comment with the draft reason appended (or the reason alone
-/// when the run sent no comment).
-pub fn with_draft_reason(comment: Option<String>, reason: &str) -> String {
-    match comment.filter(|c| !c.trim().is_empty()) {
-        Some(c) => format!("{}\n\n{reason}\n", c.trim_end()),
-        None => format!("{reason}\n"),
-    }
+/// The finish comment with the draft reason appended. `None` when the run
+/// sent no comment: a finish that says nothing (a timer tick where nothing
+/// changed) must not start posting a comment on every tick.
+pub fn with_draft_reason(comment: Option<String>, reason: &str) -> Option<String> {
+    comment
+        .filter(|c| !c.trim().is_empty())
+        .map(|c| format!("{}\n\n{reason}\n", c.trim_end()))
 }
 
 /// Mark each draft ready; returns one line per pull request.
@@ -228,13 +230,18 @@ pub fn plan(
             notes,
         };
     }
+    let mut notes = notes;
     let comment = if drafts.is_empty() {
         comment
     } else {
-        Some(with_draft_reason(
-            comment,
-            &draft_reason(&drafts, result_wire, to),
-        ))
+        let reason = draft_reason(&drafts, result_wire, to);
+        match with_draft_reason(comment, &reason) {
+            Some(c) => Some(c),
+            None => {
+                notes.push(format!("no finish comment, so not posted: {reason}"));
+                None
+            }
+        }
     };
     Plan {
         comment,
@@ -373,6 +380,17 @@ mod tests {
     /// What `run finish` does with the drafts: plan, then (the server
     /// having accepted the finish) mark ready. Returns the comment sent.
     fn settle(gh: &FakeGh, enabled: bool, result: &str, to: &str, issue: &Value) -> Option<String> {
+        settle_with(gh, enabled, result, to, issue, Some("Run note."))
+    }
+
+    fn settle_with(
+        gh: &FakeGh,
+        enabled: bool,
+        result: &str,
+        to: &str,
+        issue: &Value,
+        comment: Option<&str>,
+    ) -> Option<String> {
         let p = plan(
             gh,
             enabled,
@@ -380,7 +398,7 @@ mod tests {
             to,
             state_group(&states(), to),
             Some(issue),
-            None,
+            comment.map(str::to_owned),
         );
         mark_ready(gh, &p.to_ready);
         p.comment
@@ -390,7 +408,10 @@ mod tests {
     fn done_into_completed_leaves_the_pr_non_draft() {
         let gh = FakeGh::with(&[(PR1, true, true)], Some(PR1));
         let issue = issue_with(json!([{"url": PR1, "state": "open", "draft": true}]));
-        assert!(settle(&gh, true, "done", "Done", &issue).is_none());
+        assert_eq!(
+            settle(&gh, true, "done", "Done", &issue).as_deref(),
+            Some("Run note.")
+        );
         assert!(!gh.is_draft(PR1));
         assert_eq!(*gh.readied.borrow(), vec![PR1.to_owned()]);
     }
@@ -458,9 +479,15 @@ mod tests {
     fn the_setting_turns_auto_ready_off() {
         let gh = FakeGh::with(&[(PR1, true, true)], Some(PR1));
         let issue = issue_with(json!([{"url": PR1}]));
-        assert!(settle(&gh, false, "done", "Done", &issue).is_none());
+        assert_eq!(
+            settle(&gh, false, "done", "Done", &issue).as_deref(),
+            Some("Run note.")
+        );
         assert!(gh.is_draft(PR1));
-        assert!(settle(&gh, false, "progressed", "In Progress", &issue).is_none());
+        assert_eq!(
+            settle(&gh, false, "progressed", "In Progress", &issue).as_deref(),
+            Some("Run note.")
+        );
         for off in ["0", "false", " OFF ", "no"] {
             assert!(!enabled_from_env(Some(off)), "{off}");
         }
@@ -502,9 +529,28 @@ mod tests {
     fn the_reason_is_appended_to_the_run_comment() {
         let reason = draft_reason(&[PR1.to_owned(), PR2.to_owned()], "blocked", "Todo");
         assert!(reason.starts_with("These pull requests stay drafts: the run is blocked"));
-        let c = with_draft_reason(Some("Need access.\n".into()), &reason);
+        let c = with_draft_reason(Some("Need access.\n".into()), &reason).unwrap();
         assert!(c.starts_with("Need access.\n\nThese pull requests"));
         assert!(c.contains(&format!("- {PR1}\n- {PR2}")));
+    }
+
+    #[test]
+    fn a_silent_finish_posts_no_comment_but_keeps_the_draft() {
+        // A timer tick that sends no comment must not post one each tick.
+        let gh = FakeGh::with(&[(PR1, true, true)], Some(PR1));
+        let issue = issue_with(json!([]));
+        let p = plan(
+            &gh,
+            true,
+            "waiting_on_external",
+            "In Review",
+            state_group(&states(), "In Review"),
+            Some(&issue),
+            None,
+        );
+        assert_eq!(p.comment, None);
+        assert!(p.to_ready.is_empty());
+        assert!(p.notes.iter().any(|n| n.contains(PR1)), "{:?}", p.notes);
     }
 
     #[test]

@@ -354,7 +354,7 @@ async fn settle_drafts_plan(
     let project = std::env::var(crate::util::shell::PROJECT_ENV).ok();
     let mut notes = Vec::new();
     let issue = match issue_ident.as_deref() {
-        Some(ident) => match super::issue::get_issue(client, ident).await {
+        Some(ident) => match attached_code_reviews(client, ident).await {
             Ok(v) => Some(v),
             Err(e) => {
                 notes.push(format!(
@@ -398,6 +398,31 @@ async fn settle_drafts_plan(
     p
 }
 
+/// The issue's attached code reviews as `{"code_reviews": [...]}`, the
+/// shape [`super::pr_ready::attached_pr_urls`] reads. The work-item payload
+/// does not carry them, so they come from the issue's paginated
+/// `code-reviews/` list (Django `GitCodeReviewLinkListCreateAPIEndpoint`,
+/// Rust `v1_work_items::handlers_pr_links`).
+async fn attached_code_reviews(client: &ApiClient, ident: &str) -> Result<Value, CliError> {
+    let issue = super::resolve::resolve_issue(client, ident).await?;
+    let path = format!(
+        "workspaces/{}/projects/{}/work-items/{}/code-reviews/",
+        client.env.workspace_slug, issue.project_id, issue.id
+    );
+    let page = client.get(&path).await?;
+    Ok(code_reviews_doc(&page))
+}
+
+/// Wrap a `code-reviews/` response (paginated envelope or bare list).
+fn code_reviews_doc(page: &Value) -> Value {
+    let list = page
+        .get("results")
+        .cloned()
+        .or_else(|| page.as_array().map(|a| Value::Array(a.clone())))
+        .unwrap_or_else(|| Value::Array(Vec::new()));
+    json!({ "code_reviews": list })
+}
+
 pub fn finish_path(workspace_slug: &str, run_id: &str) -> String {
     format!("workspaces/{workspace_slug}/agent-runs/{run_id}/finish/")
 }
@@ -427,6 +452,25 @@ pub fn yield_path(workspace_slug: &str, run_id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn code_reviews_doc_feeds_attached_pr_urls() {
+        // PDASHOSS01-436: the work-item payload has no `code_reviews`; the
+        // `code-reviews/` list (paginated or bare) is wrapped so the draft
+        // plan sees the attached pull requests.
+        let url = "https://github.com/o/r/pull/7";
+        let page = json!({"count": 1, "results": [{"url": url, "state": "open", "merged": false, "draft": true}]});
+        assert_eq!(
+            super::super::pr_ready::attached_pr_urls(&code_reviews_doc(&page)),
+            vec![url.to_owned()]
+        );
+        let bare = json!([{"url": url}]);
+        assert_eq!(
+            super::super::pr_ready::attached_pr_urls(&code_reviews_doc(&bare)),
+            vec![url.to_owned()]
+        );
+        assert!(super::super::pr_ready::attached_pr_urls(&code_reviews_doc(&json!({}))).is_empty());
+    }
 
     #[test]
     fn explicit_run_id_wins_over_env() {
