@@ -49,6 +49,12 @@ class StubApi(http.server.BaseHTTPRequestHandler):
         pass
 
 
+# REQUIRE_CADDY=1 turns a missing binary into a failure instead of a skip,
+# for a job that must not report green without running these checks.
+if not CADDY and os.environ.get("REQUIRE_CADDY") == "1":
+    raise RuntimeError("caddy binary not found (set CADDY_BIN); REQUIRE_CADDY=1")
+
+
 @unittest.skipUnless(CADDY, "caddy binary not found (set CADDY_BIN)")
 class AioSetupListenerTest(unittest.TestCase):
     allowed_peers = None  # default of the Caddyfile
