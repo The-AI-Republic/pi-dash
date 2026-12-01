@@ -7941,7 +7941,6 @@ mod tests {
         // NEWPIDASH-420: a run that hits the startup deadline never reached
         // the agent, so it must report `agent_start_timeout` (a free retry)
         // rather than spend a tick as a crash.
-        use anyhow::Context as _;
         let tmp = tempfile::tempdir().unwrap();
         let paths = paths_for(tmp.path());
         paths.ensure().unwrap();
