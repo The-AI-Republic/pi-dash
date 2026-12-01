@@ -3019,6 +3019,10 @@ struct StoppingChat {
     clean_rx: oneshot::Receiver<()>,
     /// How long a handoff waits for `clean_rx` before refusing.
     deadline: tokio::time::Instant,
+    /// The runtime's task ended without confirming its unit clean, so
+    /// `clean_rx` has resolved closed and must not be polled again. Nothing
+    /// can prove the processes gone any more: the copy stays held.
+    unconfirmed: bool,
 }
 
 /// How long handing a chat runtime's working copy over waits for the old
@@ -3121,11 +3125,15 @@ async fn release_chat_dir(
             chat_session_id: chat.chat_session_id,
             clean_rx: chat.clean_rx,
             deadline: tokio::time::Instant::now() + CHAT_HANDOFF_BOUND,
+            unconfirmed: false,
         });
     }
     let Some(st) = stopping.as_mut() else {
         return true;
     };
+    if st.unconfirmed {
+        return false;
+    }
     match tokio::time::timeout_at(st.deadline, &mut st.clean_rx).await {
         Ok(Ok(())) => {
             *stopping = None;
@@ -3133,8 +3141,11 @@ async fn release_chat_dir(
         }
         // The runtime's task ended without confirming its unit clean (it
         // was aborted, or its cleanup panicked): nothing proves its agents'
-        // processes are gone, so the working copy stays held.
+        // processes are gone, so the working copy stays held. The closed
+        // receiver is not polled again (that would panic): every later
+        // handoff refuses at once.
         Ok(Err(_)) => {
+            st.unconfirmed = true;
             tracing::warn!(
                 chat_session_id = %st.chat_session_id,
                 "previous chat runtime ended without confirming its processes gone; not handing over the working copy"
@@ -3520,6 +3531,7 @@ impl RunnerLoop {
                                 chat_session_id: chat.chat_session_id,
                                 clean_rx: chat.clean_rx,
                                 deadline: tokio::time::Instant::now() + CHAT_HANDOFF_BOUND,
+                                unconfirmed: false,
                             });
                         }
                         continue;
@@ -11332,6 +11344,54 @@ mod tests {
             cmd_rx.try_recv().is_err(),
             "the active turn was sent a Release"
         );
+    }
+
+    /// A chat runtime whose task ends without confirming its unit clean
+    /// (aborted, or its cleanup panicked) drops `clean_tx` unsent. The
+    /// handoff must not read the closed channel as clean: nothing proves the
+    /// runtime's processes are gone. That holds for a live runtime being
+    /// released, for one that already ended on its own (the `wait_chat_done`
+    /// path, which moves it to `stopping`), and on every later attempt.
+    #[tokio::test]
+    async fn a_chat_runtime_that_ended_without_confirming_clean_is_not_handed_over() {
+        // Released while live.
+        let (tx, _cmd_rx) = mpsc::channel(8);
+        let (_active_tx, active_rx) = watch::channel(false);
+        let (done_tx, done_rx) = oneshot::channel::<()>();
+        let (clean_tx, clean_rx) = oneshot::channel::<()>();
+        drop(done_tx);
+        drop(clean_tx);
+        let mut current = Some(CurrentChat {
+            chat_session_id: uuid::Uuid::new_v4(),
+            tx,
+            active_rx,
+            done_rx,
+            clean_rx,
+        });
+        let mut stopping = None;
+        assert!(!release_chat_dir(&mut current, &mut stopping).await);
+        assert!(
+            stopping.is_some(),
+            "the unconfirmed runtime stopped holding the copy"
+        );
+        assert!(
+            !release_chat_dir(&mut current, &mut stopping).await,
+            "a later attempt handed the copy over"
+        );
+
+        // Ended on its own, then moved to `stopping` as the runner loop does.
+        let (clean_tx, clean_rx) = oneshot::channel::<()>();
+        drop(clean_tx);
+        let mut current = None;
+        let mut stopping = Some(StoppingChat {
+            chat_session_id: uuid::Uuid::new_v4(),
+            clean_rx,
+            deadline: tokio::time::Instant::now() + CHAT_HANDOFF_BOUND,
+            unconfirmed: false,
+        });
+        assert!(!release_chat_dir(&mut current, &mut stopping).await);
+        assert!(!release_chat_dir(&mut current, &mut stopping).await);
+        assert!(!hand_over_for_replacement(&mut current, &mut stopping, false).await);
     }
 
     /// The cloud half of the replacement handoff: an idle cloud chat runtime
