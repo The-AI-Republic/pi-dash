@@ -1967,11 +1967,17 @@ async fn drain_in_flight_runs(
     }
     let drains = snapshot
         .into_iter()
-        .map(|(runner_id, run_id, msg, out, _)| {
+        .map(|(runner_id, run_id, msg, out, is_managed)| {
+            // A managed run's report goes out under its outbox record's
+            // stable id, the key its later replays use too.
+            let message_id = coord
+                .as_deref()
+                .filter(|_| is_managed)
+                .and_then(|c| c.terminal_record_message_id(run_id));
             async move {
                 // Per-attempt timeout so one stuck cloud client can't keep
                 // a parallel sibling from completing in time.
-                match send_run_failed_bounded(out, msg, Duration::from_secs(2)).await {
+                match send_run_failed_bounded(out, msg, message_id, Duration::from_secs(2)).await {
                     RunFailedSend::Delivered => {
                         tracing::info!(%runner_id, %run_id, "drained in-flight run on shutdown");
                         Some(run_id)
@@ -2047,13 +2053,18 @@ enum RunFailedSend {
     TimedOut,
 }
 
-async fn send_run_failed_bounded(out: RunnerOut, msg: ClientMsg, bound: Duration) -> RunFailedSend {
+async fn send_run_failed_bounded(
+    out: RunnerOut,
+    msg: ClientMsg,
+    message_id: Option<uuid::Uuid>,
+    bound: Duration,
+) -> RunFailedSend {
     // An offline (signed-out) sender drops the message: the record must be
     // kept for the next authenticated runner.
     if out.is_offline() {
         return RunFailedSend::Failed(anyhow::anyhow!("runner is signed out"));
     }
-    match tokio::time::timeout(bound, out.send(msg)).await {
+    match tokio::time::timeout(bound, out.send_as(msg, message_id)).await {
         Ok(Ok(())) => RunFailedSend::Delivered,
         Ok(Err(e)) => RunFailedSend::Failed(e),
         Err(_) => RunFailedSend::TimedOut,
@@ -2168,7 +2179,7 @@ async fn replay_drain_journal_once(
                     tokens: None,
                     model: None,
                 };
-                match send_run_failed_bounded(out, msg, Duration::from_secs(10)).await {
+                match send_run_failed_bounded(out, msg, None, Duration::from_secs(10)).await {
                     RunFailedSend::Delivered => {
                         tracing::info!(
                             runner_id = %entry.runner_id, run_id = %entry.run_id,
@@ -2383,7 +2394,11 @@ fn take_drain_report(
         let msg = match (held, coord.filter(|_| managed)) {
             (Some(msg), Some(c)) => {
                 let payload = serde_json::to_vec(&msg).unwrap_or_default();
-                if let Err(e) = c.persist_terminal(run_id, &payload, &format!("drain-{run_id}")) {
+                if let Err(e) = c.persist_terminal(
+                    run_id,
+                    &payload,
+                    &crate::daemon::run_queue::terminal_message_id(&payload).to_string(),
+                ) {
                     tracing::warn!(%run_id, "drain: failed to persist terminal report: {e}");
                 }
                 msg
@@ -2394,7 +2409,11 @@ fn take_drain_report(
             (None, Some(c)) => {
                 let msg = fallback();
                 let payload = serde_json::to_vec(&msg).unwrap_or_default();
-                match c.persist_terminal_if_absent(run_id, &payload, &format!("drain-{run_id}")) {
+                match c.persist_terminal_if_absent(
+                    run_id,
+                    &payload,
+                    &crate::daemon::run_queue::terminal_message_id(&payload).to_string(),
+                ) {
                     Ok(true) => msg,
                     Ok(false) => c
                         .terminal_pending()
@@ -2556,7 +2575,14 @@ async fn replay_terminal_outbox_once(
             };
             let msg: Result<ClientMsg, _> = serde_json::from_slice(&payload);
             match msg {
-                Ok(m) => match send_run_failed_bounded(out, m, Duration::from_secs(10)).await {
+                Ok(m) => match send_run_failed_bounded(
+                    out,
+                    m,
+                    crate::daemon::run_queue::outbox_message_id(&entry),
+                    Duration::from_secs(10),
+                )
+                .await
+                {
                     RunFailedSend::Delivered => {
                         tracing::info!(run_id=%entry.run_id, "redelivered SQLite outbox terminal");
                         resolve().await;
@@ -5769,7 +5795,13 @@ impl AssignWorker {
             // record goes with the slot release.
             let payload = run_id.and_then(|r| self.persistable_terminal(r, &msg));
             let recorded = run_id.filter(|r| self.ensure_outbox_record(*r, payload.as_deref()));
-            if !self.deliver(msg).await {
+            // Sent under the record's stable id, the key its replays use.
+            let message_id = recorded.and_then(|r| {
+                self.coordinator
+                    .as_ref()
+                    .and_then(|c| c.terminal_record_message_id(r))
+            });
+            if !self.deliver_as(msg, message_id).await {
                 self.state.note_terminal_undelivered();
                 // Only a run with a retryable outbox record stays pending.
                 undelivered = undelivered.or(recorded);
@@ -6942,7 +6974,11 @@ impl AssignWorker {
         let Some(coord) = self.coordinator.as_ref() else {
             return;
         };
-        match coord.persist_terminal(run_id, payload, &format!("held-{run_id}")) {
+        match coord.persist_terminal(
+            run_id,
+            payload,
+            &crate::daemon::run_queue::terminal_message_id(payload).to_string(),
+        ) {
             Ok(true) => {}
             Ok(false) => {
                 tracing::warn!(%run_id, "held terminal report: no queue record to persist it in")
@@ -6966,7 +7002,11 @@ impl AssignWorker {
         let Some(payload) = payload else {
             return false;
         };
-        match coord.persist_terminal_if_absent(run_id, payload, &format!("held-{run_id}")) {
+        match coord.persist_terminal_if_absent(
+            run_id,
+            payload,
+            &crate::daemon::run_queue::terminal_message_id(payload).to_string(),
+        ) {
             Ok(_) => coord.terminal_pending().iter().any(|e| e.run_id == run_id),
             Err(e) => {
                 tracing::warn!(%run_id, "undelivered terminal report could not be recorded: {e}");
@@ -6977,6 +7017,12 @@ impl AssignWorker {
 
     /// Send `msg` now, bypassing the terminal hold. `false`: the send failed.
     async fn deliver(&self, msg: ClientMsg) -> bool {
+        self.deliver_as(msg, None).await
+    }
+
+    /// [`Self::deliver`] under `message_id` (a terminal outbox record's
+    /// stable id) when given.
+    async fn deliver_as(&self, msg: ClientMsg, message_id: Option<uuid::Uuid>) -> bool {
         // Clone the journal-relevant fields BEFORE the send consumes
         // `msg`: an undelivered RunFailed (NEWPIDASH-251) would
         // otherwise be discarded with only a warn log, leaving the
@@ -6994,7 +7040,7 @@ impl AssignWorker {
                 } => Some((*run_id, *reason, *ended_at, detail.clone())),
                 _ => None,
             };
-        if let Err(err) = self.out.send(msg).await {
+        if let Err(err) = self.out.send_as(msg, message_id).await {
             tracing::warn!(error = %err, "failed to send runner lifecycle message");
             // A managed run whose exact result is already in the SQLite
             // outbox is retried from there. A journal copy would be
@@ -10309,6 +10355,93 @@ mod tests {
     /// could not be sent stays reported in flight, so the cloud's heartbeat
     /// reaper cannot fail it before the outbox retry delivers the real
     /// result; once delivered, the runner stops reporting it.
+    /// The outbox contract: a terminal record carries one stable message id
+    /// (the HTTP idempotency key), used by the first send and by every
+    /// replay, so a report the cloud committed whose response was lost is
+    /// deduplicated instead of sent under a fresh key.
+    #[tokio::test]
+    async fn a_terminal_report_keeps_one_message_id_across_send_and_replay() {
+        for live_send_fails in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let paths = paths_for(tmp.path());
+            let (out_tx, mut out_rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+            let inst = RunnerInstance::new(
+                runner_config("idem", "WEB", tmp.path().join("wd")),
+                &paths,
+                out_tx,
+            );
+            let (tx, rx) = mpsc::channel(8);
+            let mut worker =
+                codex_worker(tmp.path(), tmp.path().join("wd"), &tmp.path().join("x"), tx);
+            worker.state = inst.state.clone();
+            let queue_dir = tmp.path().join("queue");
+            std::fs::create_dir_all(&queue_dir).unwrap();
+            let coord =
+                Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 1).unwrap());
+            let run_id = uuid::Uuid::new_v4();
+            coord
+                .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                    cloud_origin: "test".to_string(),
+                    runner_id: inst.runner_id,
+                    run_id,
+                    assignment_token: Some(uuid::Uuid::new_v4()),
+                    sequence: 1,
+                    queued_at: 0,
+                    phase: "waiting".to_string(),
+                    assignment_payload: vec![],
+                    report_revision: 0,
+                    process_scope_id: None,
+                    pending_terminal_payload: None,
+                    pending_terminal_message_id: None,
+                })
+                .unwrap();
+            assert!(coord.admit(run_id).unwrap());
+            worker.coordinator = Some(coord.clone());
+            inst.state
+                .set_current_run(Some(CurrentRunSummary {
+                    run_id,
+                    thread_id: None,
+                    status: "running".to_string(),
+                    started_at: Utc::now(),
+                    events: 0,
+                }))
+                .await;
+            worker.hold_terminal();
+            worker
+                .send(ClientMsg::RunCompleted {
+                    run_id,
+                    done_payload: serde_json::json!({"ok": true}),
+                    ended_at: Utc::now(),
+                    tokens: None,
+                    model: None,
+                })
+                .await;
+            let stored: uuid::Uuid = coord.terminal_pending()[0]
+                .pending_terminal_message_id
+                .as_deref()
+                .and_then(|id| id.parse().ok())
+                .expect("the held record has no message id");
+            worker.clear_current_run().await;
+            let mut rx = rx;
+            if live_send_fails {
+                drop(rx);
+                worker.release_terminal().await;
+                release_finished_slot(&coord, &inst.state, run_id);
+                assert_eq!(
+                    replay_terminal_outbox_once(&coord, &hello_map(&inst), true).await,
+                    1
+                );
+                let env = out_rx.try_recv().unwrap();
+                assert_eq!(env.message_id, stored, "the replay used a fresh key");
+            } else {
+                worker.release_terminal().await;
+                let env = rx.try_recv().unwrap();
+                assert!(matches!(env.body, ClientMsg::RunCompleted { .. }));
+                assert_eq!(env.message_id, stored, "the first send used a fresh key");
+            }
+        }
+    }
+
     #[tokio::test]
     async fn an_undelivered_run_stays_in_flight_until_the_retry_delivers_it() {
         let tmp = tempfile::tempdir().unwrap();
