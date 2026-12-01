@@ -95,6 +95,7 @@ describe("sampleStartRefusalMessage", () => {
   it("maps known refusal codes and falls back for the rest", () => {
     expect(sampleStartRefusalMessage("runner_offline")).toMatch(/not connected/);
     expect(sampleStartRefusalMessage("runner_paused")).toMatch(/paused/);
+    expect(sampleStartRefusalMessage("runner_outdated")).toMatch(/too old to run the sample safely/);
     expect(sampleStartRefusalMessage("sample_running_elsewhere")).toMatch(/already running on another runner/);
     expect(sampleStartRefusalMessage("something_new")).toBe(SAMPLE_START_FAILED_MESSAGE);
     expect(sampleStartRefusalMessage(null)).toBe(SAMPLE_START_FAILED_MESSAGE);

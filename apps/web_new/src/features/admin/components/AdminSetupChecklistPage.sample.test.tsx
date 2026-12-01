@@ -415,6 +415,18 @@ describe("AdminSetupChecklistPage sample step", () => {
     expect(screen.queryByText(/setup checklist is complete/i)).toBeNull();
   });
 
+  it("reads an unaccepted result again on request and shows it once the server accepts it", async () => {
+    state().outcome = "unaccepted";
+    load();
+    fireEvent.click(await runButton());
+    const step = sampleStep();
+    expect(await within(step).findByTestId("setup-sample-failed")).toHaveTextContent(/was not accepted/);
+    // The server moved the issue after the reads gave up.
+    state().issueStateId = DONE_STATE;
+    fireEvent.click(within(step).getByRole("button", { name: /check the result again/i }));
+    expect(await within(step).findByTestId("setup-sample-verified")).toBeInTheDocument();
+  });
+
   it("shows a refused start and starts nothing", async () => {
     state().refuseNext = "runner_offline";
     load();

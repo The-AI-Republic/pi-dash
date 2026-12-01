@@ -249,6 +249,19 @@ function SampleProgress({
   return (
     <div role="alert" data-testid="setup-sample-failed" className="flex flex-col items-start gap-(--space-3)">
       <p className="text-body text-(--text)">{message}</p>
+      {view.kind === "unconfirmed" && issueState.isError ? (
+        // The reads give up after a few seconds; the server may still move
+        // the issue later, so let the person read it again.
+        <Button
+          type="button"
+          variant="secondary"
+          size="small"
+          loading={issueState.isFetching}
+          onClick={() => void issueState.refetch()}
+        >
+          Check the result again
+        </Button>
+      ) : null}
       {retryRunnerName !== null ? (
         <Button type="button" variant="secondary" size="small" loading={retrying} onClick={onRetry}>
           Run it again on {retryRunnerName}
