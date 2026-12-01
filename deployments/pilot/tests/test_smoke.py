@@ -451,6 +451,13 @@ class RealTreeTest(unittest.TestCase):
         if not missing and "127.0.0.1" in compose.read_text() and ":8090" in compose.read_text():
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_guide_commands_are_executable(self):
+        # The guide runs these as `deployments/pilot/<name> ...`, not via bash.
+        guide = (REPO / "docs/pilot/README.md").read_text()
+        for name in ("smoke.sh", "build-images.sh", "quickstart.sh", "volumes.sh", "manage.sh"):
+            if f"deployments/pilot/{name}" in guide:
+                self.assertTrue(os.access(PILOT / name, os.X_OK), f"{name} is not executable")
+
     def test_scripts_reference_the_checked_compose_path(self):
         for name in ("smoke.sh", "quickstart.sh", "manage.sh"):
             self.assertIn("deployments/aio/community/docker-compose.yml", (PILOT / name).read_text(), name)
