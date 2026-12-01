@@ -37,7 +37,8 @@
 //!   `{}` means "all defaults".
 
 use chrono::{DateTime, Utc};
-use sea_orm::sea_query::Expr;
+use sea_orm::sea_query::extension::postgres::PgBinOper;
+use sea_orm::sea_query::{Alias, Expr};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, UpdateMany};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -473,7 +474,7 @@ pub fn render(settings: &ProjectSettings) -> Value {
 // ---------------------------------------------------------------------------
 
 /// The atomic partial-merge statement for [`apply_settings_merge`]:
-/// `UPDATE "projects" SET "settings" = "settings" || $1::jsonb,
+/// `UPDATE "projects" SET "settings" = "settings" || CAST($1 AS jsonb),
 /// "updated_at" = $2, "updated_by" = $3 WHERE "id" = $4 AND
 /// "deleted_at" IS NULL`. The `||` keeps any unknown keys (and any
 /// known keys the fragment does not touch) in place, so two writers
@@ -484,9 +485,12 @@ pub(crate) fn settings_merge_stmt(
     actor: Uuid,
     id: Uuid,
 ) -> UpdateMany<projects::Entity> {
-    // raw-sql: SeaORM cannot express the jsonb `||` merge itself;
-    // `cust_with_values` binds the validated fragment as one `$N`.
-    let settings = Expr::cust_with_values("\"settings\" || $1::jsonb", [merge.clone()]);
+    // `"settings" || CAST($N AS jsonb)`: the validated fragment binds
+    // as one parameter.
+    let settings = Expr::col(projects::Column::Settings).binary(
+        PgBinOper::Concatenate,
+        Expr::val(merge.clone()).cast_as(Alias::new("jsonb")),
+    );
     projects::Entity::update_many()
         .col_expr(projects::Column::Settings, settings)
         .col_expr(projects::Column::UpdatedAt, Expr::value(now))
