@@ -27,6 +27,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -1138,3 +1139,92 @@ class ReleaseVersionScriptHeader(unittest.TestCase):
         header = "\n".join(line for line in text.splitlines() if line.startswith("//"))
         self.assertNotIn("platform-v", header)
         self.assertIn("build-branch.yml", header)
+
+
+def _mszip_cab(name, payload):
+    """A one-file cabinet whose data is MSZIP-compressed, as MSI payloads are."""
+    import struct
+    import zlib
+
+    assert len(payload) <= 32768
+    deflate = zlib.compressobj(9, zlib.DEFLATED, -15)
+    block = b"CK" + deflate.compress(payload) + deflate.flush()
+    fname = name.encode() + b"\0"
+    header_len, folder_len = 36, 8
+    file_len = 16 + len(fname)
+    data_start = header_len + folder_len + file_len
+    total = data_start + 8 + len(block)
+    header = b"MSCF" + struct.pack("<IIIIIBBHHHHH", 0, total, 0, header_len + folder_len, 0, 3, 1, 1, 1, 0, 0, 0)
+    folder = struct.pack("<IHH", data_start, 1, 1)  # one data block, MSZIP
+    cffile = struct.pack("<IIHHHH", len(payload), 0, 0, 0x5A21, 0, 0x20) + fname
+    cfdata = struct.pack("<IHH", 0, len(block), len(payload)) + block
+    return header + folder + cffile + cfdata
+
+
+def _with_archive_tool():
+    return gate._archive_tool() is not None
+
+
+class InstallerContainers(unittest.TestCase):
+    """An MSI (an OLE compound file holding a compressed cabinet) or a bare
+    cabinet hides its payload from a byte scan. It must be opened and its
+    files scanned, or reported as unreadable; never passed as clean."""
+
+    MARKER = "zq-private-marker-7"
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+
+    def _cab(self, payload):
+        cab = _mszip_cab("pidash.exe", payload)
+        self.assertNotIn(payload[:12], cab, "the payload must be compressed in the test cabinet")
+        path = self.tmp / "pidash.cab"
+        path.write_bytes(cab)
+        return path
+
+    def test_marker_in_a_compressed_cabinet_is_rejected(self):
+        path = self._cab(f"build={self.MARKER}\n".encode() * 50)
+        findings = gate.scan_paths([path], denylist=[self.MARKER], allowlist=[])
+        self.assertTrue(findings, "a cabinet with a marker inside was reported clean")
+        self.assertNotIn(self.MARKER, "\n".join(str(f) for f in findings))
+
+    def test_credential_in_a_compressed_cabinet_is_rejected(self):
+        path = self._cab(f"key={SYNTHETIC_AWS}\n".encode() * 50)
+        self.assertTrue(gate.scan_paths([path], denylist=[], allowlist=[]))
+
+    def test_without_7zip_a_cabinet_is_unreadable(self):
+        path = self._cab(b"harmless\n" * 50)
+        with unittest.mock.patch.object(gate, "_archive_tool", return_value=None):
+            findings = gate.scan_paths([path], denylist=[], allowlist=[])
+        self.assertEqual([f.rule for f in findings], ["unreadable"])
+
+    def test_without_7zip_an_msi_is_unreadable(self):
+        path = self.tmp / "pidash.msi"
+        path.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 4096)
+        with unittest.mock.patch.object(gate, "_archive_tool", return_value=None):
+            findings = gate.scan_paths([path], denylist=[], allowlist=[])
+        self.assertEqual([f.rule for f in findings], ["unreadable"])
+
+    def test_a_broken_msi_is_unreadable_not_clean(self):
+        path = self.tmp / "pidash.msi"
+        path.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 4096)
+        findings = gate.scan_paths([path], denylist=[], allowlist=[])
+        self.assertEqual([f.rule for f in findings], ["unreadable"])
+
+    @unittest.skipUnless(_with_archive_tool() if hasattr(gate, "_archive_tool") else False, "7-Zip is not installed")
+    def test_with_7zip_the_cabinet_files_are_scanned(self):
+        path = self._cab(f"build={self.MARKER}\nkey={SYNTHETIC_AWS}\n".encode() * 50)
+        findings = gate.scan_paths([path], denylist=[self.MARKER], allowlist=[])
+        self.assertEqual(sorted(f.rule for f in findings), ["aws-access-key", "denylist"])
+        self.assertTrue(all("pidash.cab!/" in f.location or f.withheld or f.rule == "denylist" for f in findings))
+        clean = self._cab(b"harmless\n" * 50)
+        self.assertEqual(gate.scan_paths([clean], denylist=[self.MARKER], allowlist=[]), [])
+
+    @unittest.skipUnless(_with_archive_tool() if hasattr(gate, "_archive_tool") else False, "7-Zip is not installed")
+    def test_a_marker_in_a_cabinet_file_name_is_rejected(self):
+        cab = _mszip_cab(f"{self.MARKER}.exe", b"harmless\n" * 50)
+        path = self.tmp / "pidash.cab"
+        path.write_bytes(cab)
+        findings = gate.scan_paths([path], denylist=[self.MARKER], allowlist=[])
+        self.assertIn("denylist", [f.rule for f in findings])
+        self.assertNotIn(self.MARKER, "\n".join(str(f) for f in findings))
