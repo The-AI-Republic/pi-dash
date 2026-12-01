@@ -256,10 +256,7 @@ mod tests {
         // The oracle matrix still pins the shapes the rule keeps
         // (teammate bounce, owner-issue tick, paused counting).
         assert_eq!(ph["engine_teammate_click"]["value"].as_bool(), Some(false));
-        assert_eq!(
-            ph["engine_tick_owner_issue"]["value"].as_bool(),
-            Some(true)
-        );
+        assert_eq!(ph["engine_tick_owner_issue"]["value"].as_bool(), Some(true));
         assert_eq!(ph["engine_paused_counts"]["value"].as_bool(), Some(true));
         // NEWPIDASH-436 supersedes the matrix where it pinned the old
         // rule: the owner's own click counts even off their issues,

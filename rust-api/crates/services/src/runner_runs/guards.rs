@@ -919,7 +919,10 @@ mod tests {
             assert!(ours.contains(trigger), "human trigger listed: {trigger}");
         }
         // Non-private runners match nothing (`qs.none()`).
-        assert_eq!(runs_usable_by_runner_predicate(99, owner, "agent_run"), None);
+        assert_eq!(
+            runs_usable_by_runner_predicate(99, owner, "agent_run"),
+            None
+        );
         assert!(sql["non_private_is_none_qs"].as_bool().expect("flag"));
         assert!(sql["non_private_executes_to"]
             .as_array()

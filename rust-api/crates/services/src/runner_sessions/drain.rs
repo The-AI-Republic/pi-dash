@@ -1070,8 +1070,14 @@ mod tests {
         // own-agent statement (created-by plus the gated automatic
         // arms, no owner arm).
         let manual = render(
-            &next_for_runner_stmt(VISIBILITY_PRIVATE, pod(), runner(), owner(), &manual_facts())
-                .expect("manual"),
+            &next_for_runner_stmt(
+                VISIBILITY_PRIVATE,
+                pod(),
+                runner(),
+                owner(),
+                &manual_facts(),
+            )
+            .expect("manual"),
         );
         let engine = render(
             &next_for_runner_stmt(

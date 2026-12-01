@@ -3849,7 +3849,10 @@ mod tests {
             .bind(pinned_issue).bind(alice).bind(project).bind(ws).bind(alice_r).execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO scheduler_bindings (created_at, updated_at, id, extra_context, enabled, last_error, actor_id, scheduler_id, dtstart, tzid, rrule, rdates, exdates, outcome_mode) VALUES (now(),now(),$1,'',true,'',$2,$3,now(),'UTC','','[]','[]','')")
             .bind(binding).bind(alice).bind(Uuid::new_v4()).execute(&pool).await.unwrap();
-        let wait_inputs = |created_by: Uuid, trigger: &str, work_item: Option<Uuid>, sched: Option<Uuid>| RunWaitInputs {
+        let wait_inputs = |created_by: Uuid,
+                           trigger: &str,
+                           work_item: Option<Uuid>,
+                           sched: Option<Uuid>| RunWaitInputs {
             id: Uuid::new_v4(),
             status: "queued".to_owned(),
             pinned_runner_id: None,
@@ -3869,45 +3872,167 @@ mod tests {
         };
         // 1. Bob's human run with no usable runner anywhere waits.
         let bob_run = wait_inputs(bob, "run_ai", Some(open_issue), None);
-        let wait = super::build_dispatch_wait(&db, &bob_run, Some(bob)).await.unwrap();
-        check("bob waits with no runners", wait["reason"] == super::NO_STARTER_RUNNER_AVAILABLE && wait["runner"].is_null() && wait["runner_name"] == "Bob" && wait["releasable"] == false);
+        let wait = super::build_dispatch_wait(&db, &bob_run, Some(bob))
+            .await
+            .unwrap();
+        check(
+            "bob waits with no runners",
+            wait["reason"] == super::NO_STARTER_RUNNER_AVAILABLE
+                && wait["runner"].is_null()
+                && wait["runner_name"] == "Bob"
+                && wait["releasable"] == false,
+        );
         // 2. Bob's own runner online serves it silently (no banner).
-        sqlx::query("UPDATE runner SET status='online', last_heartbeat_at=now() WHERE id=$1").bind(bob_r).execute(&pool).await.unwrap();
-        check("bob online dispatches silently", super::build_dispatch_wait(&db, &bob_run, Some(bob)).await.unwrap().is_null());
+        sqlx::query("UPDATE runner SET status='online', last_heartbeat_at=now() WHERE id=$1")
+            .bind(bob_r)
+            .execute(&pool)
+            .await
+            .unwrap();
+        check(
+            "bob online dispatches silently",
+            super::build_dispatch_wait(&db, &bob_run, Some(bob))
+                .await
+                .unwrap()
+                .is_null(),
+        );
         // 3. Offline / paused / busy all wait again.
-        sqlx::query("UPDATE runner SET status='offline', last_heartbeat_at=NULL WHERE id=$1").bind(bob_r).execute(&pool).await.unwrap();
-        check("bob offline waits", super::build_dispatch_wait(&db, &bob_run, Some(bob)).await.unwrap()["reason"] == super::NO_STARTER_RUNNER_AVAILABLE);
+        sqlx::query("UPDATE runner SET status='offline', last_heartbeat_at=NULL WHERE id=$1")
+            .bind(bob_r)
+            .execute(&pool)
+            .await
+            .unwrap();
+        check(
+            "bob offline waits",
+            super::build_dispatch_wait(&db, &bob_run, Some(bob))
+                .await
+                .unwrap()["reason"]
+                == super::NO_STARTER_RUNNER_AVAILABLE,
+        );
         sqlx::query("UPDATE runner SET status='online', last_heartbeat_at=now(), paused_at=now() WHERE id=$1").bind(bob_r).execute(&pool).await.unwrap();
-        check("bob paused waits", super::build_dispatch_wait(&db, &bob_run, Some(bob)).await.unwrap()["reason"] == super::NO_STARTER_RUNNER_AVAILABLE);
-        sqlx::query("UPDATE runner SET paused_at=NULL WHERE id=$1").bind(bob_r).execute(&pool).await.unwrap();
+        check(
+            "bob paused waits",
+            super::build_dispatch_wait(&db, &bob_run, Some(bob))
+                .await
+                .unwrap()["reason"]
+                == super::NO_STARTER_RUNNER_AVAILABLE,
+        );
+        sqlx::query("UPDATE runner SET paused_at=NULL WHERE id=$1")
+            .bind(bob_r)
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::query("INSERT INTO agent_run (id, status, prompt, run_config, required_capabilities, thread_id, created_at, workspace_id, pod_id, created_by_id, pin_kind, llm_model, trigger, executor_kind, dispatch_attempts, cancel_reason, tool_plan, phase_kind, work_type, agent_metadata, usage, error_details, failure_reason, assignment_protocol, runner_id, work_item_id) VALUES ($1,'running','','{}','[]','',now(),$2,$3,$4,'locality','','direct','local_runner',0,'','[]','','','{}','{}','{}','',0,$5,$6)")
             .bind(Uuid::new_v4()).bind(ws).bind(pod).bind(bob).bind(bob_r).bind(open_issue).execute(&pool).await.unwrap();
-        check("bob busy waits", super::build_dispatch_wait(&db, &bob_run, Some(bob)).await.unwrap()["reason"] == super::NO_STARTER_RUNNER_AVAILABLE);
-        sqlx::query("DELETE FROM agent_run WHERE runner_id=$1").bind(bob_r).execute(&pool).await.unwrap();
-        sqlx::query("UPDATE runner SET status='offline', last_heartbeat_at=NULL WHERE id=$1").bind(bob_r).execute(&pool).await.unwrap();
+        check(
+            "bob busy waits",
+            super::build_dispatch_wait(&db, &bob_run, Some(bob))
+                .await
+                .unwrap()["reason"]
+                == super::NO_STARTER_RUNNER_AVAILABLE,
+        );
+        sqlx::query("DELETE FROM agent_run WHERE runner_id=$1")
+            .bind(bob_r)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE runner SET status='offline', last_heartbeat_at=NULL WHERE id=$1")
+            .bind(bob_r)
+            .execute(&pool)
+            .await
+            .unwrap();
         // 4. Kernel agreement: Bob's runner takes Bob's run, never Alice's issue for Bob.
-        let bob_row = runner::Entity::find_by_id(bob_r).one(&db).await.unwrap().unwrap();
-        let alice_row = runner::Entity::find_by_id(alice_r).one(&db).await.unwrap().unwrap();
-        let open_row = issues::Entity::find_by_id(open_issue).one(&db).await.unwrap().unwrap();
-        check("bob runner takes bob run", super::runner_may_take_run(&db, &bob_row, Some(bob), true, Some(&open_row)).await.unwrap());
-        check("alice runner refuses bob run", !super::runner_may_take_run(&db, &alice_row, Some(bob), true, Some(&open_row)).await.unwrap());
+        let bob_row = runner::Entity::find_by_id(bob_r)
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
+        let alice_row = runner::Entity::find_by_id(alice_r)
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
+        let open_row = issues::Entity::find_by_id(open_issue)
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
+        check(
+            "bob runner takes bob run",
+            super::runner_may_take_run(&db, &bob_row, Some(bob), true, Some(&open_row))
+                .await
+                .unwrap(),
+        );
+        check(
+            "alice runner refuses bob run",
+            !super::runner_may_take_run(&db, &alice_row, Some(bob), true, Some(&open_row))
+                .await
+                .unwrap(),
+        );
         // 5. Ticks follow the issue's people; scheduler runs follow the binding author.
-        sqlx::query("UPDATE runner SET status='online', last_heartbeat_at=now() WHERE id=$1").bind(alice_r).execute(&pool).await.unwrap();
+        sqlx::query("UPDATE runner SET status='online', last_heartbeat_at=now() WHERE id=$1")
+            .bind(alice_r)
+            .execute(&pool)
+            .await
+            .unwrap();
         let tick = wait_inputs(agent_user, "tick", Some(open_issue), None);
-        check("tick dispatches on alice issue", super::build_dispatch_wait(&db, &tick, None).await.unwrap().is_null());
+        check(
+            "tick dispatches on alice issue",
+            super::build_dispatch_wait(&db, &tick, None)
+                .await
+                .unwrap()
+                .is_null(),
+        );
         let sched = wait_inputs(alice, "scheduler", None, Some(binding));
-        check("scheduler dispatches for binding author", super::build_dispatch_wait(&db, &sched, None).await.unwrap().is_null());
+        check(
+            "scheduler dispatches for binding author",
+            super::build_dispatch_wait(&db, &sched, None)
+                .await
+                .unwrap()
+                .is_null(),
+        );
         // 6. Pinned issue: Bob refused with the named message, Alice proceeds.
-        let pinned_row = issues::Entity::find_by_id(pinned_issue).one(&db).await.unwrap().unwrap();
-        check("bob refused on pinned issue", super::dedicated_run_refusal(&db, &pinned_row, true, Some(bob), false).await.unwrap() == Some("assigned_runner_not_owner"));
-        check("alice passes on pinned issue", super::dedicated_run_refusal(&db, &pinned_row, true, Some(alice), false).await.unwrap().is_none());
-        let body = super::dedicated_refusal_body(&db, &pinned_row, "assigned_runner_not_owner").await.unwrap();
-        check("refusal names alice", body["error"] == "This issue runs on Alice's runner; only Alice can start runs on it");
-        check("refusal options", body["options"] == serde_json::json!(["run_on_my_runner", "pod_once"]));
+        let pinned_row = issues::Entity::find_by_id(pinned_issue)
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
+        check(
+            "bob refused on pinned issue",
+            super::dedicated_run_refusal(&db, &pinned_row, true, Some(bob), false)
+                .await
+                .unwrap()
+                == Some("assigned_runner_not_owner"),
+        );
+        check(
+            "alice passes on pinned issue",
+            super::dedicated_run_refusal(&db, &pinned_row, true, Some(alice), false)
+                .await
+                .unwrap()
+                .is_none(),
+        );
+        let body = super::dedicated_refusal_body(&db, &pinned_row, "assigned_runner_not_owner")
+            .await
+            .unwrap();
+        check(
+            "refusal names alice",
+            body["error"] == "This issue runs on Alice's runner; only Alice can start runs on it",
+        );
+        check(
+            "refusal options",
+            body["options"] == serde_json::json!(["run_on_my_runner", "pod_once"]),
+        );
         // 7. Nothing usable anywhere: the tick waits too (nameless starter).
-        sqlx::query("UPDATE runner SET status='offline', last_heartbeat_at=NULL WHERE id=$1").bind(alice_r).execute(&pool).await.unwrap();
+        sqlx::query("UPDATE runner SET status='offline', last_heartbeat_at=NULL WHERE id=$1")
+            .bind(alice_r)
+            .execute(&pool)
+            .await
+            .unwrap();
         let tick_wait = super::build_dispatch_wait(&db, &tick, None).await.unwrap();
-        check("tick waits with all runners down", tick_wait["reason"] == super::NO_STARTER_RUNNER_AVAILABLE && tick_wait["runner_name"].is_null());
+        check(
+            "tick waits with all runners down",
+            tick_wait["reason"] == super::NO_STARTER_RUNNER_AVAILABLE
+                && tick_wait["runner_name"].is_null(),
+        );
         // 8. Fetch prefers the pinned run, then falls back to the unpinned one.
         let run_un = Uuid::new_v4();
         let run_pin = Uuid::new_v4();
@@ -3915,12 +4040,25 @@ mod tests {
             .bind(run_un).bind(ws).bind(pod).bind(bob).bind(open_issue).execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO agent_run (id, status, prompt, run_config, required_capabilities, thread_id, created_at, workspace_id, pod_id, created_by_id, pin_kind, llm_model, trigger, executor_kind, dispatch_attempts, cancel_reason, tool_plan, phase_kind, work_type, agent_metadata, usage, error_details, failure_reason, assignment_protocol, work_item_id, pinned_runner_id) VALUES ($1,'queued','','{}','[]','',now() - interval '1 minute',$2,$3,$4,'dedicated','','run_ai','local_runner',0,'','[]','','','{}','{}','{}','',0,$5,$6)")
             .bind(run_pin).bind(ws).bind(pod).bind(alice).bind(open_issue).bind(alice_r).execute(&pool).await.unwrap();
-        let fetched = super::fetch_active_dispatch_run(&db, open_issue).await.unwrap().expect("a wait");
+        let fetched = super::fetch_active_dispatch_run(&db, open_issue)
+            .await
+            .unwrap()
+            .expect("a wait");
         check("fetch prefers pinned", fetched.id == run_pin);
-        sqlx::query("DELETE FROM agent_run WHERE id=$1").bind(run_pin).execute(&pool).await.unwrap();
-        let fetched = super::fetch_active_dispatch_run(&db, open_issue).await.unwrap().expect("a wait");
+        sqlx::query("DELETE FROM agent_run WHERE id=$1")
+            .bind(run_pin)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let fetched = super::fetch_active_dispatch_run(&db, open_issue)
+            .await
+            .unwrap()
+            .expect("a wait");
         check("fetch falls back to unpinned", fetched.id == run_un);
-        sqlx::query(&format!("DROP SCHEMA {schema} CASCADE")).execute(&pool).await.unwrap();
+        sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+            .execute(&pool)
+            .await
+            .unwrap();
         assert!(mismatches.is_empty(), "wrong wait/refusal: {mismatches:?}");
     }
 }

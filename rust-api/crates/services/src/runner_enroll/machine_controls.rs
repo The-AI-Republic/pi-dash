@@ -159,8 +159,7 @@ pub async fn update_machine_controls(
         machine.engine_paused_by_owner,
         &machine.engine_auto_pause_reason,
     );
-    let changed =
-        label != machine.label || changed_paused != machine.engine_paused_by_owner;
+    let changed = label != machine.label || changed_paused != machine.engine_paused_by_owner;
     if changed {
         use sea_orm::sea_query::Expr;
         dev_machine::Entity::update_many()
