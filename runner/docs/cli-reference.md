@@ -170,7 +170,7 @@ cap}`: a refusal (`wait_cap_reached` once the one-pool allowance is
   `{total, done, open, by_state_group}`, where `done` counts completed
   **and** cancelled children (both are closed). Each child carries
   `{id, identifier, name, state, state_group, priority, parent, depth,
-assignees, active_run}` (`active_run` is `{id, status}` or `null`).
+  assignees, active_run}` (`active_run` is `{id, status}` or `null`).
   `--recursive` walks every descendant depth-first and rolls them all up;
   `--open` lists only the open children (the rollup still counts all).
   Backed by `GET .../work-items/<id>/tree/[?recursive=true]`.
