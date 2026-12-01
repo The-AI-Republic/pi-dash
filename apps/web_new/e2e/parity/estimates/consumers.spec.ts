@@ -8,7 +8,9 @@
 // Rows: EST-017–EST-023.
 import { test, expect } from "../fixtures";
 import {
+  getWorkspaceUserProperties,
   parityProjectIdentifier,
+  patchWorkspaceUserProperties,
   serverArchiveIssue,
   serverAttachCycleIssues,
   serverCleanupProject,
@@ -338,6 +340,12 @@ test(
     test.setTimeout(600_000);
     const tag = `NF325 spachip ${Date.now()}`;
     const session = await signInSession(seed.email, seed.password);
+    // The tab-strip quick actions below only render in tabbed navigation
+    // mode (the sidebar menu loads settings outside the client router,
+    // which would refetch and hide the SPA staleness this scenario pins).
+    const originalProps = await getWorkspaceUserProperties(seed.workspaceSlug, session);
+    const originalMode = originalProps["navigation_control_preference"] as string | undefined;
+    await patchWorkspaceUserProperties(seed.workspaceSlug, session, { navigation_control_preference: "TABBED" });
     const projectId = await createEstimateProject(seed, `${tag} project`, session);
     const system = await serverCreateEstimate(seed.workspaceSlug, projectId, "Points", ["1", "2"], session);
     await serverSetProjectEstimate(seed.workspaceSlug, projectId, system.id, session);
@@ -416,6 +424,9 @@ test(
         expect(await driver.propertyRowPresent("Estimate")).toBe(false);
       }
     } finally {
+      await patchWorkspaceUserProperties(seed.workspaceSlug, session, {
+        navigation_control_preference: originalMode ?? "ACCORDION",
+      });
       await serverCleanupProject(seed.workspaceSlug, projectId, session);
     }
   }
