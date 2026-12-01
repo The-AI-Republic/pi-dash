@@ -531,7 +531,7 @@ jobs:
           out="$("$bin" --version)"
           echo "$out"
           case "$out" in
-            *"${TAG#pidash-v}"*) ;;
+            "pidash ${TAG#pidash-v}") ;;
             *) echo "::error::binary reports '$out', expected version ${TAG#pidash-v}"; exit 1 ;;
           esac
           ( cd candidate/files && sha256sum -c --ignore-missing --quiet *.sha256 ) || {

@@ -138,7 +138,10 @@ A finding names the rule, the path and the line. A denylist finding gives
 only the marker's position in the private list (`marker #3`), never a hash
 of it. File and archive member paths are checked against the denylist too.
 A blob the scanner cannot open (zstd, lz4, 7z, rar, ...) or a corrupt one is
-reported as `unreadable`, never passed as clean.
+reported as `unreadable`, never passed as clean. An MSI installer or a
+cabinet keeps its files compressed, so the scanner has 7-Zip (`7zz` or `7z`,
+preinstalled on the GitHub Ubuntu runners) extract it and scans every file
+inside; without 7-Zip, or if 7-Zip cannot open it, the file is `unreadable`.
 
 ## Bootstrap
 

@@ -38,6 +38,8 @@ import lzma
 import os
 import pathlib
 import re
+import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -202,6 +204,12 @@ def secret_refs(node):
             yield match.group(1)
 
 
+def _outside_checkout(uses, repo_root):
+    """A local action path that leaves the checkout (`./../x`) is never read."""
+    root = pathlib.Path(repo_root).resolve()
+    return not (root / uses[2:]).resolve().is_relative_to(root)
+
+
 def _expand_steps(steps, repo_root, seen=()):
     """Steps of a job, with local composite actions inlined."""
     out = []
@@ -209,6 +217,8 @@ def _expand_steps(steps, repo_root, seen=()):
         out.append(step)
         uses = step.get("uses", "") if isinstance(step, dict) else ""
         if uses.startswith("./") and uses not in seen:
+            if _outside_checkout(uses, repo_root):
+                continue
             action_dir = pathlib.Path(repo_root) / uses[2:]
             for fname in ("action.yml", "action.yaml"):
                 if (action_dir / fname).exists():
@@ -353,6 +363,10 @@ def policy_problems(name, doc, repo_root=REPO_ROOT, publishing=True):
         if "uses" in job and not is_publisher and job.get("secrets"):
             problems.append(f"{where}: passes secrets to a reusable workflow")
         steps = _expand_steps(job.get("steps"), repo_root)
+        for step in steps:
+            uses = step.get("uses", "") if isinstance(step, dict) else ""
+            if isinstance(uses, str) and uses.startswith("./") and _outside_checkout(uses, repo_root):
+                problems.append(f"{where}: local action {uses} is outside the checkout")
         body = [{k: v for k, v in job.items() if k != "steps"}, steps]
         for secret in secret_refs(body):
             if secret is None:
@@ -479,7 +493,11 @@ def fetch_live_rulesets(repo, token):
 SECRET_RULES = [
     # A key header followed by key material, so PEM parsers that merely
     # name the header (common in compiled binaries) do not match.
-    ("private-key", re.compile(rb"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----\s*[A-Za-z0-9+/]{32}")),
+    ("private-key", re.compile(
+        rb"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----\s*"
+        # A legacy encrypted key carries Proc-Type/DEK-Info headers first.
+        rb"(?:Proc-Type:[^\r\n]*\r?\n(?:[A-Za-z-]+:[^\r\n]*\r?\n)*\s*)?[A-Za-z0-9+/]{32}"
+    )),
     ("aws-access-key", re.compile(rb"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("github-token", re.compile(rb"\bgh[pousr]_[A-Za-z0-9]{36,}\b")),
     ("github-pat", re.compile(rb"\bgithub_pat_[A-Za-z0-9_]{60,}\b")),
@@ -507,6 +525,16 @@ UNREADABLE_MAGIC = {
     b"\x1f\xa0": "compress",
     b"LZIP": "lzip",
 }
+# Installer containers whose payload is compressed (an MSI is an OLE compound
+# file holding an LZX- or MSZIP-compressed cabinet). Python cannot open them,
+# so 7-Zip extracts them and every extracted file is scanned. Without 7-Zip,
+# or if it cannot open one, the file is reported as unreadable.
+CONTAINER_MAGIC = {
+    b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1": ("compound", "OLE compound file (MSI)"),
+    b"MSCF\x00\x00\x00\x00": ("cab", "cabinet"),
+}
+ARCHIVE_TOOLS = ("7zz", "7z")
+EXTRACT_TIMEOUT = 900
 
 MAX_DEPTH = 8
 # Zip members need random access, so a zip is read into memory; cap it.
@@ -666,6 +694,11 @@ def _scan_stream(fh, location, ctx, depth=0):
             ctx["findings"].append(Finding("unreadable", location, f"{fmt} data the scanner cannot open"))
             return
 
+    for magic, (kind, label) in CONTAINER_MAGIC.items():
+        if head.startswith(magic):
+            _scan_container(stream, location, kind, label, ctx, depth)
+            return
+
     if head[:4] == b"PK\x03\x04":
         data = head + _read_full(stream, MAX_ZIP_BYTES)
         if len(data) > MAX_ZIP_BYTES:
@@ -695,6 +728,62 @@ def _scan_stream(fh, location, ctx, depth=0):
             return
 
     _scan_content(stream, location, ctx)
+
+
+def _archive_tool():
+    """The 7-Zip binary on PATH, or None."""
+    for name in ARCHIVE_TOOLS:
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _scan_container(stream, location, kind, label, ctx, depth):
+    """Extract an MSI or cabinet with 7-Zip and scan every file it holds."""
+    findings = ctx["findings"]
+    tool = _archive_tool()
+    if tool is None:
+        findings.append(Finding("unreadable", location, f"{label}; 7-Zip (7zz or 7z) is needed to open it"))
+        return
+    with tempfile.TemporaryDirectory(prefix="gate-") as tmp:
+        tmp = pathlib.Path(tmp)
+        packed, out = tmp / "packed", tmp / "out"
+        out.mkdir()
+        with open(packed, "wb") as fh:
+            written = 0
+            while chunk := stream.read(CHUNK):
+                written += len(chunk)
+                if written > MAX_ZIP_BYTES:
+                    findings.append(Finding("too-large", location, f"{label} over the size cap"))
+                    return
+                fh.write(chunk)
+        # The type is forced, so 7-Zip only ever parses the format the magic
+        # bytes named. Its own path handling keeps every file inside `out`.
+        try:
+            done = subprocess.run(
+                [tool, "x", f"-t{kind}", "-y", "-bd", f"-o{out}", "--", str(packed)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=EXTRACT_TIMEOUT,
+                check=False,
+            )
+            failed = done.returncode != 0
+        except (OSError, subprocess.TimeoutExpired):
+            failed = True
+        if failed:
+            findings.append(Finding("unreadable", location, f"{label} that 7-Zip could not open"))
+            return
+        files, others = _walk(out)
+        for rel in others:
+            findings.append(Finding("unreadable", f"{location}!/{rel}", "not a regular file after extraction"))
+        for rel in files:
+            member = f"{location}!/{rel}"
+            _scan_name(rel, member, ctx)
+            fd = os.open(out / rel, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            with os.fdopen(fd, "rb") as fh:
+                _scan_stream(fh, member, ctx, depth + 1)
 
 
 def _scan_content(stream, location, ctx):
