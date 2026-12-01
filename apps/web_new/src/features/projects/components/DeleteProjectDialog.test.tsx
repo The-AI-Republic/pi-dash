@@ -15,7 +15,12 @@ vi.mock("../../../shared/shell/index.js", async (importOriginal) => {
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { DELETED_TITLE } from "../api/mutations.js";
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";
-import { canDeleteProject, DELETE_CONFIRM_PHRASE, DeleteProjectDialog } from "./DeleteProjectDialog.js";
+import {
+  canDeleteProject,
+  DEFAULT_DELETE_NOTICE,
+  DELETE_CONFIRM_PHRASE,
+  DeleteProjectDialog,
+} from "./DeleteProjectDialog.js";
 
 const PROJECT_ID = "223e4567-e89b-12d3-a456-426614174001";
 
@@ -77,6 +82,31 @@ describe("canDeleteProject", () => {
 });
 
 describe("DeleteProjectDialog", () => {
+  it("refuses the workspace default project instead of confirming (NEWPIDASH-234)", () => {
+    const calls = stubClient(204);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <DeleteProjectDialog
+          workspaceSlug="acme"
+          projectId={PROJECT_ID}
+          projectName="Doomed Project"
+          isDefault
+          open
+          onOpenChange={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+    expect(screen.getAllByText(DEFAULT_DELETE_NOTICE).length).toBeGreaterThan(0);
+    expect(screen.queryByPlaceholderText("Project name")).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(`Enter '${DELETE_CONFIRM_PHRASE}'`)).not.toBeInTheDocument();
+    const submit = screen.getByRole("button", { name: "Delete project" });
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    // Force-enabling proves the handler's own gate refuses too: no write.
+    (submit as HTMLButtonElement).disabled = false;
+    fireEvent.click(submit);
+    expect(calls.filter((call) => call.startsWith("DELETE"))).toHaveLength(0);
+  });
+
   it("warns that deletion is permanent", () => {
     setup();
     expect(screen.getByRole("heading", { name: "Delete project" })).not.toBeNull();

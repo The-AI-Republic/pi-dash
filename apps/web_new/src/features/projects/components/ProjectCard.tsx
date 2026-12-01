@@ -18,6 +18,7 @@ import * as React from "react";
 
 import { platform } from "../../../core/platform/index.js";
 import { copyWorkItemLink } from "../../../shared/shell/shareLink.js";
+import { displayProjectName } from "../sidebar.js";
 import { isProjectAdmin, isProjectAuthorized } from "../tabs.js";
 import { projectIssuesPath, projectSettingsPath, selectCardMenuEntries } from "./cardMenu.js";
 import { JoinProjectDialog } from "./JoinProjectDialog.js";
@@ -157,13 +158,16 @@ export function ProjectCard({
   const restoreAction = onRestore === undefined ? null : () => onRestore(project);
   const deleteAction = onDelete === undefined ? null : () => onDelete(project);
   const footerRestore = archived && isAdmin ? restoreAction : null;
-  const footerDelete = archived && isAdmin ? deleteAction : null;
+  // The default project cannot be deleted (NEWPIDASH-234): the archived
+  // card's inline delete hides with the menu entry, for every role.
+  const footerDelete = archived && isAdmin && !project.is_default ? deleteAction : null;
   const entries = selectCardMenuEntries(
     {
       archived,
       isMember,
       isAuthorized,
       isAdmin,
+      isDefault: project.is_default,
     },
     {
       onSettings: () => globalThis.window.location.assign(settingsPath),
@@ -203,7 +207,7 @@ export function ProjectCard({
       <div className="flex items-center gap-(--space-3)">
         <ProjectLogo logoProps={project.logo_props} identifier={project.identifier} />
         <span className="flex min-w-0 flex-1 flex-col gap-(--space-1)">
-          <h2 className="text-emphasis truncate text-(--text)">{project.name}</h2>
+          <h2 className="text-emphasis truncate text-(--text)">{displayProjectName(project)}</h2>
           <span className="text-caption flex items-center gap-(--space-1) text-(--text-muted)">
             <span className="truncate font-[family-name:var(--font-mono)]">{project.identifier}</span>
             {project.network === PROJECT_NETWORK_PRIVATE ? (

@@ -28,6 +28,6 @@ export function useArchivesProject(workspaceSlug: string, projectId: string): Ar
   if (row.data === undefined) return null;
   const joined = (projects.data ?? [])
     .filter((entry) => entry.member_role !== null)
-    .map((entry) => ({ id: entry.id, name: entry.name }));
+    .map((entry) => ({ id: entry.id, name: entry.name, isDefault: entry.is_default }));
   return { project: row.data, joined };
 }

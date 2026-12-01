@@ -6,12 +6,16 @@ import { describe, expect, it } from "vitest";
 
 import {
   compareSidebarOrder,
+  displayProjectName,
   isAggregateRowActive,
   isProjectsGroupRoute,
   isSidebarProject,
   isSubnavEntryActive,
+  mergeSidebarDefaultPinned,
   moveProjectToIndex,
+  pinDefaultProject,
   projectOrderPatch,
+  readSidebarDefaultPinned,
   resolveDropTarget,
   resolveProjectRowHref,
   resolveReorder,
@@ -97,6 +101,62 @@ describe("selectSidebarProjects", () => {
     expect(compareSidebarOrder({ sort_order: null }, { sort_order: null })).toBe(0);
     expect(compareSidebarOrder({ sort_order: null }, { sort_order: 0 })).toBeLessThan(0);
     expect(compareSidebarOrder({ sort_order: 0 }, { sort_order: null })).toBeGreaterThan(0);
+  });
+});
+
+describe("displayProjectName", () => {
+  it("prefixes only the default project", () => {
+    expect(displayProjectName(project("a", { name: "Alpha", is_default: true }))).toBe("(default) Alpha");
+    expect(displayProjectName(project("b", { name: "Beta" }))).toBe("Beta");
+  });
+});
+
+describe("pinDefaultProject", () => {
+  it("lifts the default row to the front, keeping the rest in stored order", () => {
+    const rows = pinDefaultProject([
+      project("b", { sort_order: 55535 }),
+      project("a", { sort_order: 65535, is_default: true }),
+      project("c", { sort_order: 45535 }),
+    ]);
+    expect(rows.map((row) => row.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("passes through lists already leading with the default, or with none", () => {
+    expect(
+      pinDefaultProject([project("a", { is_default: true }), project("b")]).map((row) => row.id)
+    ).toEqual(["a", "b"]);
+    expect(pinDefaultProject([project("b"), project("a")]).map((row) => row.id)).toEqual(["b", "a"]);
+    expect(pinDefaultProject([])).toEqual([]);
+  });
+});
+
+describe("readSidebarDefaultPinned", () => {
+  it("reads pinned until a drag clears the marker", () => {
+    expect(readSidebarDefaultPinned(undefined)).toBe(true);
+    expect(readSidebarDefaultPinned({})).toBe(true);
+    expect(readSidebarDefaultPinned({ sidebar: { default_pinned: true } })).toBe(true);
+    expect(readSidebarDefaultPinned({ sidebar: { default_pinned: false } })).toBe(false);
+  });
+
+  it("ignores a malformed branch and sibling branches", () => {
+    expect(readSidebarDefaultPinned({ sidebar: "nope" })).toBe(true);
+    expect(readSidebarDefaultPinned({ navigation: {} })).toBe(true);
+    expect(readSidebarDefaultPinned({ sidebar: {}, navigation: {} })).toBe(true);
+  });
+});
+
+describe("mergeSidebarDefaultPinned", () => {
+  it("clears the marker and keeps sibling branches", () => {
+    expect(mergeSidebarDefaultPinned({})).toEqual({ sidebar: { default_pinned: false } });
+    expect(
+      mergeSidebarDefaultPinned({
+        navigation: { default_tab: "pages", hide_in_more_menu: ["modules"] },
+        sidebar: { other: 1 },
+      })
+    ).toEqual({
+      navigation: { default_tab: "pages", hide_in_more_menu: ["modules"] },
+      sidebar: { other: 1, default_pinned: false },
+    });
   });
 });
 

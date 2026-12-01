@@ -120,7 +120,7 @@ function renderShell(activeTab: ArchivesTabKey, seed: ShellSeed = {}, narrow = f
 
 const FULL_SEED: ShellSeed = {
   detail: detailRow(),
-  list: [listRow(), listRow({ id: OTHER_ID, name: "Mobile" })],
+  list: [listRow(), listRow({ id: OTHER_ID, name: "Mobile", is_default: false })],
   count: 2,
 };
 
@@ -178,7 +178,7 @@ describe("ArchivesShell", () => {
     const router = renderShell("cycles", FULL_SEED);
 
     fireEvent.click(await screen.findByTestId("project-switcher-trigger"));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Web" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "(default) Web" }));
 
     expect(router.state.location.pathname).toBe("/");
     expect(await screen.findByTestId("archives-shell")).not.toBeNull();

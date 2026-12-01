@@ -49,6 +49,7 @@ export function ArchivesShell({
         workspaceSlug={workspaceSlug}
         projectId={projectId}
         projectName={archives.project.name}
+        projectIsDefault={archives.project.is_default}
         joinedProjects={archives.joined}
         terminal={archivesTabDef(activeTab).label}
         count={count.data}

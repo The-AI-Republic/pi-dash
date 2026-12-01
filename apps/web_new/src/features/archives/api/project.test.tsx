@@ -102,7 +102,7 @@ describe("useArchivesProject", () => {
     queryClient.setQueryData(projectKeys.list("acme"), [
       listRow(),
       listRow({ id: OTHER_ID, name: "Docs", member_role: null }),
-      listRow({ id: OTHER_ID, name: "Mobile", member_role: 10 }),
+      listRow({ id: OTHER_ID, name: "Mobile", member_role: 10, is_default: false }),
     ]);
     const { result } = renderHook(() => useArchivesProject("acme", PROJECT_ID), {
       wrapper: wrapper(queryClient),
@@ -110,8 +110,8 @@ describe("useArchivesProject", () => {
 
     expect(result.current?.project.name).toBe("Web");
     expect(result.current?.joined).toEqual([
-      { id: PROJECT_ID, name: "Web" },
-      { id: OTHER_ID, name: "Mobile" },
+      { id: PROJECT_ID, name: "Web", isDefault: true },
+      { id: OTHER_ID, name: "Mobile", isDefault: false },
     ]);
   });
 

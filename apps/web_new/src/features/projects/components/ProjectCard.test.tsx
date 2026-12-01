@@ -600,6 +600,21 @@ describe("ProjectCard footer", () => {
     expect(screen.getByTestId("project-card").className).not.toContain("opacity-75");
   });
 
+  it("prefixes the workspace default project and withholds inline delete (NEWPIDASH-234)", () => {
+    const onRestore = vi.fn();
+    const onDelete = vi.fn();
+    renderCard(
+      { onRestore, onDelete },
+      project({ archived_at: "2024-05-06T07:08:09Z", member_role: 20, is_default: true, name: "Spark" })
+    );
+
+    expect(screen.getByRole("heading", { name: "(default) Spark" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    expect(onRestore).toHaveBeenCalledWith(expect.objectContaining({ id: PROJECT_ID }));
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
   it("offers admins inline restore and delete on archived cards", () => {
     const onRestore = vi.fn();
     const onDelete = vi.fn();

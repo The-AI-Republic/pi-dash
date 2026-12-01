@@ -8,8 +8,8 @@ import { describe, expect, it, vi } from "vitest";
 import { ProjectSwitcher } from "./ProjectSwitcher.js";
 
 const PROJECTS = [
-  { id: "p1", name: "Web" },
-  { id: "p2", name: "Mobile" },
+  { id: "p1", name: "Web", isDefault: false },
+  { id: "p2", name: "Mobile", isDefault: false },
 ];
 
 function setup(onSelectProject: (id: string) => void = vi.fn()) {
@@ -38,5 +38,22 @@ describe("ProjectSwitcher", () => {
     expect(screen.getByRole("menuitem", { name: "Mobile" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("menuitem", { name: "Mobile" }));
     expect(onSelectProject).toHaveBeenCalledWith("p2");
+  });
+
+  it("prefixes the workspace default project everywhere (NEWPIDASH-234)", () => {
+    render(
+      <ProjectSwitcher
+        current={{ id: "p0", name: "Default", isDefault: true }}
+        joined={[
+          { id: "p0", name: "Default", isDefault: true },
+          { id: "p1", name: "Web", isDefault: false },
+        ]}
+        onSelectProject={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId("project-switcher-name")).toHaveTextContent("(default) Default");
+    fireEvent.click(screen.getByTestId("project-switcher-trigger"));
+    expect(screen.getByRole("menuitem", { name: "(default) Default" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Web" })).toBeInTheDocument();
   });
 });

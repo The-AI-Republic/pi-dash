@@ -28,10 +28,10 @@ const TABS = selectProjectTabs({
   role: 20,
 });
 
-const PROJECT = { id: "p1", name: "Web" };
+const PROJECT = { id: "p1", name: "Web", isDefault: false };
 const JOINED = [
-  { id: "p1", name: "Web" },
-  { id: "p2", name: "Mobile" },
+  { id: "p1", name: "Web", isDefault: false },
+  { id: "p2", name: "Mobile", isDefault: false },
 ];
 
 function setup(overrides: Partial<React.ComponentProps<typeof ProjectTabChrome>> = {}) {

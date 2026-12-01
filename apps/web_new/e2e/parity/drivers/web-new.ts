@@ -7545,10 +7545,24 @@ export class WebNewDriver implements ParityDriver {
     return boxes.some(([x, width, height]) => (x ?? -1) >= 0 && (width ?? 0) > 50 && (height ?? 0) > 50);
   }
 
+  /**
+   * The "(default) " decoration (NEWPIDASH-234, DIFF-72) is a new-feature
+   * prefix on the workspace default's visible names; parity reads compare
+   * project identity, not the decoration, so sidebar and card reads strip
+   * it and heading matches accept either form. The decoration itself is
+   * pinned by shell/sidebar-nav/shell-default-project.spec.ts, which reads
+   * the raw text — parity never learns the prefix from these two helpers.
+   */
+  private static stripDefaultPrefix(text: string): string {
+    return text.startsWith("(default) ") ? text.slice("(default) ".length) : text;
+  }
+
   async sidebarLinkTexts(): Promise<string[]> {
     // The main sidebar's anchor texts, rendered and whitespace-folded.
     const texts = await this.page.locator("#main-sidebar").locator("a").allInnerTexts();
-    return texts.map((text) => text.trim().replace(/\s+/g, " ")).filter((text) => text.length > 0);
+    return texts
+      .map((text) => WebNewDriver.stripDefaultPrefix(text.trim().replace(/\s+/g, " ")))
+      .filter((text) => text.length > 0);
   }
 
   async sidebarRowTone(linkText: string): Promise<{ background: string; color: string }> {
@@ -9234,9 +9248,12 @@ export class WebNewDriver implements ParityDriver {
   // Implemented by the shell area gate (NEWFRONT-295) against the
   // ProjectsListScreen/View/Header/Card components.
   private projectCardByName(name: string): Locator {
+    // DIFF-72: the workspace default's card heading carries the "(default) "
+    // prefix on the new app, so the exact heading match accepts either form.
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return this.page
       .locator('[data-testid="project-card"]')
-      .filter({ has: this.page.getByRole("heading", { name, exact: true }) });
+      .filter({ has: this.page.getByRole("heading", { name: new RegExp(`^(${escaped}|\\(default\\) ${escaped})$`) }) });
   }
 
   private headerCreateButton(): Locator {
@@ -9260,7 +9277,9 @@ export class WebNewDriver implements ParityDriver {
   async visibleProjectCardNames(): Promise<string[]> {
     const headings = this.page.locator('[data-testid="project-card"]').getByRole("heading");
     const texts = await headings.allTextContents();
-    return texts.map((t) => t.trim()).filter((t) => t.length > 0);
+    return texts
+      .map((t) => WebNewDriver.stripDefaultPrefix(t.trim()))
+      .filter((t) => t.length > 0);
   }
 
   async awaitProjectCard(name: string): Promise<void> {

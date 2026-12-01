@@ -20,6 +20,8 @@ export interface ArchivesHeaderProps {
   workspaceSlug: string;
   projectId: string;
   projectName: string;
+  /** Whether the current project is the workspace default (NEWPIDASH-234). */
+  projectIsDefault: boolean;
   joinedProjects: SwitcherProject[];
   /** Terminal crumb, or null when the trail ends at Archives. */
   terminal: string | null;
@@ -34,6 +36,7 @@ export function ArchivesHeader({
   workspaceSlug,
   projectId,
   projectName,
+  projectIsDefault,
   joinedProjects,
   terminal,
   count,
@@ -59,7 +62,7 @@ export function ArchivesHeader({
         <ol className="flex min-w-0 items-center gap-(--space-1)">
           <li className="flex min-w-0 items-center">
             <ProjectSwitcher
-              current={{ id: projectId, name: projectName }}
+              current={{ id: projectId, name: projectName, isDefault: projectIsDefault }}
               joined={joinedProjects}
               onSelectProject={onSelectProject}
             />

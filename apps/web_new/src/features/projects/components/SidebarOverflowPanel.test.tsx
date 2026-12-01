@@ -137,6 +137,7 @@ function setup(props: Partial<SidebarOverflowPanelProps> = {}) {
       <SidebarOverflowPanel
         workspaceSlug="acme"
         projects={PROJECTS}
+        storedOrdered={PROJECTS}
         canCreateProject
         tabbed={false}
         currentPath="/acme/"
@@ -236,6 +237,13 @@ afterEach(() => {
 });
 
 describe("SidebarOverflowPanel", () => {
+  it("prefixes the workspace default project (NEWPIDASH-234)", () => {
+    const def = project(PROJECT_A, "Atlas", { is_default: true });
+    const other = project(PROJECT_B, "Beacon");
+    setup({ projects: [def, other], storedOrdered: [def, other] });
+    expect(panelNames()).toEqual(["PAR(default) Atlas", "PARBeacon"]);
+  });
+
   it("lists every joined project with tracking links", () => {
     setup();
     expect(panelNames()).toEqual(["ATLAtlas", "BCNBeacon"]);
@@ -481,6 +489,7 @@ describe("SidebarOverflowPanel expansion", () => {
         <SidebarOverflowPanel
           workspaceSlug="acme"
           projects={PROJECTS}
+          storedOrdered={PROJECTS}
           canCreateProject
           tabbed={false}
           currentPath="/acme/"

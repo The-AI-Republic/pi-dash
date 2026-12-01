@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Danger zone on the General tab (parity/specs/project-settings-general.md
-// §Danger zone; PSET-010–012). Archive and delete are admin-only. The
-// archive row opens the shared confirm dialog in archive mode and both
-// actions return to the project list; delete uses its own double-typed
-// confirmation. Restore stays card-wired, as the oracle pins.
+// §Danger zone; PSET-010–012, plus the default-project delete block from
+// NEWPIDASH-234). Archive and delete are admin-only. The archive row
+// opens the shared confirm dialog in archive mode and both actions
+// return to the project list; delete uses its own double-typed
+// confirmation. Restore stays card-wired, as the oracle pins. The
+// default project's delete stays visible but disabled with its reason,
+// so an admin sees why the server refuses (it answers 400).
 
 import { Button } from "@pidash/kit";
 import { useNavigate } from "@tanstack/react-router";
@@ -17,6 +20,11 @@ export interface GeneralDangerZoneProps {
   workspaceSlug: string;
   projectId: string;
   projectName: string;
+  /**
+   * The workspace default project: its delete stays disabled with this
+   * hint instead of opening the confirm dialog (NEWPIDASH-234).
+   */
+  isDefault: boolean;
   /** Route change after archive/delete; tests inject it. */
   onNavigate?: ((href: string) => void) | undefined;
 }
@@ -25,6 +33,7 @@ export function GeneralDangerZone({
   workspaceSlug,
   projectId,
   projectName,
+  isDefault,
   onNavigate,
 }: GeneralDangerZoneProps): React.ReactElement {
   const [archiveOpen, setArchiveOpen] = React.useState(false);
@@ -67,10 +76,12 @@ export function GeneralDangerZone({
         <div className="flex flex-col gap-(--space-1)">
           <span className="text-body font-medium text-(--text)">Delete project</span>
           <span className="text-meta text-(--text-muted)">
-            Permanently remove the project and everything inside it.
+            {isDefault
+              ? "The default project cannot be deleted."
+              : "Permanently remove the project and everything inside it."}
           </span>
         </div>
-        <Button variant="danger" onClick={() => setDeleteOpen(true)}>
+        <Button variant="danger" disabled={isDefault} onClick={() => setDeleteOpen(true)}>
           Delete
         </Button>
       </div>
@@ -88,6 +99,7 @@ export function GeneralDangerZone({
         workspaceSlug={workspaceSlug}
         projectId={projectId}
         projectName={projectName}
+        isDefault={isDefault}
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         onNavigate={navigate}

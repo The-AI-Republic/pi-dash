@@ -22105,6 +22105,24 @@ export async function serverDeleteProjectRaw(
   return { status: res.status, body: await res.text() };
 }
 
+/**
+ * Raw v1 project delete (NEWPIDASH-234, DIFF-72): the v1 preamble takes
+ * `X-Api-Key`, never the session cookie, so this helper takes a minted
+ * token where the app-path helper takes a session.
+ */
+export async function serverDeleteProjectV1Raw(
+  workspaceSlug: string,
+  projectId: string,
+  apiToken: string,
+  apiBase: string = apiBaseFromEnv()
+): Promise<{ status: number; body: string }> {
+  const res = await fetchTolerant(`${apiBase}/api/v1/workspaces/${workspaceSlug}/projects/${projectId}/`, {
+    method: "DELETE",
+    headers: { "X-Api-Key": apiToken },
+  });
+  return { status: res.status, body: await res.text() };
+}
+
 /** Whether `identifier` is taken in the workspace (the live precheck behind the General tab). */
 export async function serverIdentifierTaken(
   workspaceSlug: string,

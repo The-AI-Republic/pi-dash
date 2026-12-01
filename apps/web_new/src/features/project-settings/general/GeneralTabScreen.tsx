@@ -237,7 +237,12 @@ function GeneralTabBody({
       />
       <ExecutionSection values={values} errors={errors} disabled={!canEdit} onChange={update} />
       {canEdit ? (
-        <GeneralDangerZone workspaceSlug={workspaceSlug} projectId={projectId} projectName={stored.name} />
+        <GeneralDangerZone
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          projectName={stored.name}
+          isDefault={stored.is_default}
+        />
       ) : null}
       {canEdit ? (
         <div className="flex justify-end">

@@ -91,7 +91,10 @@ function renderFrame(detailCrumb: string | undefined, seedRows: boolean, narrow 
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (seedRows) {
     queryClient.setQueryData(authKeys.project("acme", PROJECT_ID), detailRow());
-    queryClient.setQueryData(projectKeys.list("acme"), [listRow(), listRow({ id: OTHER_ID, name: "Mobile" })]);
+    queryClient.setQueryData(projectKeys.list("acme"), [
+      listRow(),
+      listRow({ id: OTHER_ID, name: "Mobile", is_default: false }),
+    ]);
   }
   const rootRoute = createRootRoute({
     component: () => (
@@ -156,7 +159,7 @@ describe("ArchivesDetailFrame", () => {
     const router = renderFrame(undefined, true);
 
     fireEvent.click(await screen.findByTestId("project-switcher-trigger"));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Web" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "(default) Web" }));
 
     expect(router.state.location.pathname).toBe("/");
     expect(await screen.findByTestId("archives-detail-frame")).not.toBeNull();
