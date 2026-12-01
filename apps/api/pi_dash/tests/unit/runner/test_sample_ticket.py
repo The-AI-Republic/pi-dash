@@ -88,6 +88,7 @@ def runner(db, member, workspace, project):
         last_heartbeat_at=timezone.now(),
         refresh_token_generation=1,
         enrolled_at=timezone.now(),
+        dev_metadata={"sample_policy": 1},
     )
 
 
@@ -212,6 +213,33 @@ def test_start_is_refused_on_a_paused_runner(db, client, runner, states):
 
     assert resp.status_code == 409
     assert resp.data["code"] == "runner_paused"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("metadata", [{}, {"sample_policy": 0}, {"sample_policy": "1"}])
+def test_start_is_refused_on_a_runner_without_the_sample_policy(db, client, runner, states, metadata):
+    # A runner that predates the sample policy ignores the `sample` field and
+    # would run the prompt under the operator's own agent config.
+    runner.dev_metadata = metadata
+    runner.save(update_fields=["dev_metadata"])
+
+    resp = _start(client, runner)
+
+    assert resp.status_code == 409
+    assert resp.data["code"] == "runner_outdated"
+    assert not AgentRun.objects.exists()
+
+
+@pytest.mark.unit
+def test_a_repeated_start_still_returns_the_run_after_the_runner_loses_the_policy(db, client, runner, states):
+    first = _start(client, runner)
+    runner.dev_metadata = {}
+    runner.save(update_fields=["dev_metadata"])
+
+    again = _start(client, runner)
+
+    assert again.status_code == 200
+    assert again.data["run"]["id"] == first.data["run"]["id"]
 
 
 @pytest.mark.unit
@@ -365,6 +393,7 @@ def _second_runner(project, owner, name="sampleR2"):
         last_heartbeat_at=timezone.now(),
         refresh_token_generation=1,
         enrolled_at=timezone.now(),
+        dev_metadata={"sample_policy": 1},
     )
 
 

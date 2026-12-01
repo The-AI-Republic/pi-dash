@@ -98,6 +98,19 @@ def _is_project_member(user, project) -> bool:
     return ProjectMember.objects.filter(project=project, member=user, is_active=True, role__gte=15).exists()
 
 
+#: The sample launch policy version a runner must report (``sample_policy``
+#: in its Hello, kept in ``dev_metadata``). A runner without it ignores the
+#: ``sample`` field and would run the prompt under the operator's own agent
+#: config.
+SAMPLE_POLICY_VERSION = 1
+
+
+def runner_applies_sample_policy(runner) -> bool:
+    metadata = runner.dev_metadata if isinstance(runner.dev_metadata, dict) else {}
+    version = metadata.get("sample_policy")
+    return type(version) is int and version >= SAMPLE_POLICY_VERSION
+
+
 def _initial_state(project):
     """A state that does not tick: the sample run is a direct run, and an
     issue in a ticking state would also get the normal agent run.
@@ -201,6 +214,12 @@ def start_sample(user, runner_id) -> SampleStart:
             raise SampleStartError(409, "runner_paused", "the runner is paused; resume it to run the sample")
         if runner_is_offline(runner):
             raise SampleStartError(409, "runner_offline", "the runner is offline; start it to run the sample")
+        if not runner_applies_sample_policy(runner):
+            raise SampleStartError(
+                409,
+                "runner_outdated",
+                "the runner's Pi Dash CLI is too old to run the sample safely; update it and try again",
+            )
 
         if issue is None:
             state = _initial_state(project)
