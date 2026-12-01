@@ -12,6 +12,7 @@ import { deriveSampleView, sampleStartRefusalMessage, SAMPLE_START_FAILED_MESSAG
 import {
   SampleStartRefusedError,
   usePassedSample,
+  useRecordPassedSample,
   useSampleIssueState,
   useSampleRun,
   useSampleRunners,
@@ -43,6 +44,11 @@ export function SetupSampleStep({ scope, projectIdentifier, onVerified }: SetupS
   // anything, so it shows with no runner connected.
   const [lastStart, setLastStart] = React.useState<RunnerSampleStart | null>(null);
   const started = lastStart ?? passed.data ?? undefined;
+  const recordPassed = useRecordPassedSample(scope);
+  const onRunVerified = React.useCallback(() => {
+    if (started !== undefined) recordPassed(started);
+    onVerified();
+  }, [started, recordPassed, onVerified]);
 
   if (runners.isPending || passed.isPending) return <Spinner label="Looking for runners in this project" />;
   if (runners.isError) {
@@ -159,7 +165,7 @@ export function SetupSampleStep({ scope, projectIdentifier, onVerified }: SetupS
           onRetry={() => runOn(retryRunner)}
           rechecking={runners.isFetching}
           onRecheck={() => void runners.refetch()}
-          onVerified={onVerified}
+          onVerified={onRunVerified}
         />
       )}
     </div>

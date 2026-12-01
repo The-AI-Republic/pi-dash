@@ -27,6 +27,7 @@ import {
 } from "@pidash/api-client";
 import { mutationOptions, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
+import * as React from "react";
 
 import { getAppClient } from "../../core/api/client.js";
 import { pickSampleRunners, readSampleResult } from "./setupSample.js";
@@ -227,4 +228,17 @@ export function passedSampleQueryOptions(client: ApiClient, scope: SampleScope) 
 /** The project's already-passed sample, if any (see findPassedSample). */
 export function usePassedSample(scope: SampleScope) {
   return useQuery(passedSampleQueryOptions(getAppClient(), scope));
+}
+
+/**
+ * Records a sample the server just accepted as the project's passed
+ * sample, so the step keeps showing it after the admin switches runner
+ * instead of offering a new start the checklist no longer needs.
+ */
+export function useRecordPassedSample(scope: SampleScope): (passed: RunnerSampleStart) => void {
+  const queryClient = useQueryClient();
+  return React.useCallback(
+    (passed: RunnerSampleStart) => queryClient.setQueryData(setupSampleKeys.passed(scope.projectId), passed),
+    [queryClient, scope.projectId]
+  );
 }

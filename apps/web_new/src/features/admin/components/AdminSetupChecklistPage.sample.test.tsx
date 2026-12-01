@@ -456,6 +456,18 @@ describe("AdminSetupChecklistPage sample step", () => {
     expect(vi.mocked(startRunnerSample)).toHaveBeenLastCalledWith(expect.anything(), "runner-beta");
   });
 
+  it("keeps showing a passed sample after the admin switches runner", async () => {
+    state().runners = [fakeRunner("beta"), fakeRunner("alpha")];
+    load();
+    const select = await within(await findSampleStep()).findByLabelText("Runner");
+    fireEvent.click(await runButton());
+    await within(sampleStep()).findByTestId("setup-sample-verified");
+    fireEvent.change(select, { target: { value: "runner-beta" } });
+    expect(await within(sampleStep()).findByTestId("setup-sample-verified")).toBeInTheDocument();
+    expect(within(sampleStep()).queryByRole("button", { name: /run the sample/i })).toBeNull();
+    expect(state().starts).toBe(1);
+  });
+
   it("keeps the runner fixed while a start is in flight", async () => {
     state().runners = [fakeRunner("beta"), fakeRunner("alpha")];
     let release = (): void => {};
