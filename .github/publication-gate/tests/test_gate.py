@@ -36,6 +36,12 @@ import gate  # noqa: E402
 
 REPO = gate.REPO_ROOT
 
+_GUARD_STEP = '''      - run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::start this workflow from main"; exit 1
+          fi
+'''
+
 
 def _workflow(text):
     import yaml
@@ -75,6 +81,10 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
+      - run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::start this workflow from main"; exit 1
+          fi
       - run: make
   scan:
     needs: [build]
@@ -285,7 +295,7 @@ class Scanner(unittest.TestCase):
         report = "\n".join(str(f) for f in self.scan())
         self.assertNotIn(SYNTHETIC_GH, report)
 
-    def test_third_party_paths_skip_generic_rules_but_not_the_denylist(self):
+    def test_package_trees_get_the_generic_rules_and_the_denylist(self):
         def layer(text):
             buf = io.BytesIO()
             with tarfile.open(fileobj=buf, mode="w:gz") as tar:
@@ -295,14 +305,10 @@ class Scanner(unittest.TestCase):
                 tar.addfile(info, io.BytesIO(data))
             return buf.getvalue()
 
-        def scan(denylist=()):
-            image = [self.tmp / "layer.tar.gz"]
-            return gate.scan_paths([self.tmp], denylist=list(denylist), allowlist=[], image_paths=image)
-
         (self.tmp / "layer.tar.gz").write_bytes(layer(SYNTHETIC_KEY + "\n"))
-        self.assertEqual(scan(), [])
+        self.assertEqual([f.rule for f in self.scan()], ["private-key"])
         (self.tmp / "layer.tar.gz").write_bytes(layer(SYNTHETIC_MARKER + "\n"))
-        self.assertTrue(scan(denylist=[SYNTHETIC_MARKER]))
+        self.assertTrue(gate.scan_paths([self.tmp], denylist=[SYNTHETIC_MARKER], allowlist=[]))
 
     def test_allowlist_entry_suppresses_one_path(self):
         (self.tmp / "fixture.py").write_text(SYNTHETIC_KEY + "\n")
@@ -375,9 +381,11 @@ class ScannerCoversFirstPartyBundles(unittest.TestCase):
                 gate._scan_bytes(layer.getvalue(), "blobs/sha256/x", [], [], findings)
                 self.assertEqual([f.rule for f in findings], ["aws-access-key"])
 
-    def test_real_package_trees_are_still_skipped(self):
-        # Only inside a member of a named image archive, never by location text.
-        for rel in ("app/node_modules/pkg/test.pem", "usr/lib/python3/site-packages/pkg/key.pem"):
+    def test_package_trees_in_an_image_layer_are_scanned(self):
+        # No path is skipped: a credential baked into an installed package
+        # tree ships in the image like any other file.
+        for rel in ("app/node_modules/pkg/test.pem", "usr/lib/python3/site-packages/pkg/key.pem",
+                    "usr/lib/python3/dist-packages/pkg/key.pem"):
             with self.subTest(rel=rel):
                 layer = io.BytesIO()
                 with tarfile.open(fileobj=layer, mode="w:gz") as tar:
@@ -386,9 +394,7 @@ class ScannerCoversFirstPartyBundles(unittest.TestCase):
                     info.size = len(data)
                     tar.addfile(info, io.BytesIO(data))
                 findings = []
-                gate._scan_bytes(layer.getvalue(), "images/web.tar", [], [], findings, image=True)
-                self.assertEqual(findings, [])
-                gate._scan_bytes(SYNTHETIC_KEY.encode(), f"layer.tar!/{rel}", [], [], findings, image=True)
+                gate._scan_bytes(layer.getvalue(), "images/web.tar", [], [], findings)
                 self.assertEqual([f.rule for f in findings], ["private-key"])
 
     def test_cargo_and_source_tree_package_paths_are_scanned(self):
@@ -924,42 +930,70 @@ class PackageTreeSkipNeedsAnImage(unittest.TestCase):
         (images / "pi-dash-web.tar").write_bytes(_oci_archive(layer))
         return self.tmp / "candidate", images
 
-    def test_package_tree_inside_a_named_image_archive_is_skipped(self):
-        candidate, images = self._candidate()
-        self.assertEqual(gate.scan_paths([candidate], denylist=[], allowlist=[], image_paths=[images]), [])
-
-    def test_the_same_archive_not_named_as_an_image_gets_every_rule(self):
+    def test_package_tree_inside_an_image_archive_is_flagged(self):
         candidate, _ = self._candidate()
         findings = gate.scan_paths([candidate], denylist=[], allowlist=[])
         self.assertEqual([f.rule for f in findings], ["aws-access-key"])
 
-    def test_first_party_files_in_an_image_still_get_every_rule(self):
-        images = self.tmp / "images"
-        images.mkdir()
-        layer = _tar_gz({"usr/share/nginx/html/assets/index.js": self.KEY_LINE})
-        (images / "web.tar").write_bytes(_oci_archive(layer))
-        findings = gate.scan_paths([images], denylist=[], allowlist=[], image_paths=[images])
-        self.assertEqual([f.rule for f in findings], ["aws-access-key"])
-
-    def test_package_tree_in_an_image_still_gets_the_denylist(self):
-        images = self.tmp / "images"
-        images.mkdir()
-        layer = _tar_gz({"usr/lib/node_modules/pkg/notes.txt": (SYNTHETIC_MARKER + "\n").encode()})
-        (images / "web.tar").write_bytes(_oci_archive(layer))
-        findings = gate.scan_paths([images], denylist=[SYNTHETIC_MARKER], allowlist=[], image_paths=[images])
-        self.assertEqual([f.rule for f in findings], ["denylist"])
-
-    def test_scan_cli_takes_image_archive_directories(self):
+    def test_scan_cli_has_no_package_tree_skip(self):
         candidate, images = self._candidate()
         self.assertNotEqual(gate.main(["scan", str(candidate)]), 0)
-        self.assertEqual(gate.main(["scan", "--image-archives", str(images), str(candidate)]), 0)
+        with self.assertRaises(SystemExit):
+            gate.main(["scan", "--image-archives", str(images), str(candidate)])
 
-    def test_only_the_platform_scan_names_image_archives(self):
-        for name, expected in (("build-branch.yml", True), ("release.yml", False)):
-            with self.subTest(workflow=name):
-                text = (REPO / ".github/workflows" / name).read_text().replace("\\\n", " ")
-                scan = " ".join(next(line for line in text.splitlines() if "gate.py scan" in line).split())
-                self.assertEqual("--image-archives ../candidate/images" in scan, expected)
+    def test_no_workflow_asks_for_a_package_tree_skip(self):
+        for path in sorted((REPO / ".github/workflows").glob("*.y*ml")):
+            with self.subTest(workflow=path.name):
+                self.assertNotIn("--image-archives", path.read_text())
+
+
+class NarrowAllowlist(unittest.TestCase):
+    """Noise is handled by exact digests or exact paths, never a path pattern."""
+
+    KEY_LINE = f'AWS_ACCESS_KEY_ID = "{SYNTHETIC_AWS}"\n'.encode()
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+
+    def test_digest_entry_suppresses_only_that_content(self):
+        import hashlib
+
+        images = self.tmp / "images"
+        images.mkdir()
+        fixture = b"fixture: " + self.KEY_LINE
+        layer = _tar_gz({"usr/lib/node_modules/pkg/test.env": fixture, "usr/lib/node_modules/pkg/real.env": self.KEY_LINE})
+        (images / "web.tar").write_bytes(_oci_archive(layer))
+        allow = gate.parse_allowlist(f"aws-access-key sha256:{hashlib.sha256(fixture).hexdigest()}\n")
+        findings = gate.scan_paths([images], denylist=[], allowlist=allow)
+        self.assertEqual([f.rule for f in findings], ["aws-access-key"])
+        self.assertTrue(findings[0].location.endswith("real.env"))
+
+    def test_digest_entry_never_covers_the_denylist(self):
+        import hashlib
+
+        data = (SYNTHETIC_MARKER + "\n").encode()
+        (self.tmp / "a.txt").write_bytes(data)
+        allow = gate.parse_allowlist(f"denylist sha256:{hashlib.sha256(data).hexdigest()}\n")
+        self.assertEqual([f.rule for f in gate.scan_paths([self.tmp], denylist=[SYNTHETIC_MARKER], allowlist=allow)], ["denylist"])
+
+    def test_exact_path_entry_matches_only_that_path(self):
+        (self.tmp / "tests").mkdir()
+        (self.tmp / "tests" / "fixture.env").write_bytes(self.KEY_LINE)
+        (self.tmp / "other").mkdir()
+        (self.tmp / "other" / "fixture.env").write_bytes(self.KEY_LINE)
+        allow = gate.parse_allowlist("aws-access-key tests/fixture.env\n")
+        findings = gate.scan_paths([self.tmp], denylist=[], allowlist=allow)
+        self.assertEqual([f.location for f in findings], ["other/fixture.env"])
+
+    def test_path_patterns_and_wildcard_rules_are_refused(self):
+        for entry in ("aws-access-key */node_modules/*", "aws-access-key node_modules/?", "aws-access-key [a]",
+                      "* tests/fixture.env", "aws-access-key", "aws-access-key sha256:abc"):
+            with self.subTest(entry=entry):
+                with self.assertRaises(ValueError):
+                    gate.parse_allowlist(entry + "\n")
+
+    def test_checked_in_allowlist_parses(self):
+        gate.load_allowlist()
 
 
 class PolicyCheckFailsClosedWithoutABaseChecker(unittest.TestCase):
@@ -1015,3 +1049,89 @@ class PublishingWorkflowCleanup(unittest.TestCase):
         runs = [s.get("run", "") or "" for s in self._steps("build-branch.yml", "publish")]
         push = next(r for r in runs if "skopeo copy" in r)
         self.assertRegex(push, r"trap\b[^\n]*skopeo logout[^\n]*EXIT")
+
+
+class ReleasesStartOnlyFromMain(unittest.TestCase):
+    """A dispatch from another ref runs that ref's copy of the gate, so refuse it."""
+
+    def _guard(self, name):
+        wf = _workflow((REPO / ".github/workflows" / name).read_text())
+        for job in wf["jobs"].values():
+            steps = job.get("steps") or []
+            if steps and gate.MAIN_REF_GUARD.search(steps[0].get("run", "") or ""):
+                return steps[0]["run"]
+        self.fail(f"{name} has no main-ref guard")
+
+    def _run(self, script, ref):
+        import subprocess
+
+        return subprocess.run(["bash", "-c", script], env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                              "GITHUB_REF": ref}, capture_output=True, text=True).returncode
+
+    def test_guard_rejects_a_non_main_ref(self):
+        for name in gate.PUBLISHING_WORKFLOWS:
+            script = self._guard(name)
+            for ref in ("refs/heads/feature/x", "refs/heads/mainline", "refs/tags/v1.0.0", "refs/pull/1/merge", ""):
+                with self.subTest(workflow=name, ref=ref):
+                    self.assertNotEqual(self._run(script, ref), 0)
+            with self.subTest(workflow=name, ref="refs/heads/main"):
+                self.assertEqual(self._run(script, "refs/heads/main"), 0)
+
+    def test_publisher_must_depend_on_the_guard(self):
+        good = WorkflowPolicyCatchesViolations.GOOD
+        no_guard = good.replace(_GUARD_STEP, "")
+        self.assertTrue(any("main" in p for p in gate.policy_problems("wf.yml", _workflow(no_guard), REPO)))
+        # The guard must be the job's first step, unconditional.
+        late = good.replace(_GUARD_STEP + "      - run: make\n", "      - run: make\n" + _GUARD_STEP)
+        self.assertTrue(any("main" in p for p in gate.policy_problems("wf.yml", _workflow(late), REPO)))
+        skippable = good.replace(_GUARD_STEP, _GUARD_STEP.replace("      - run: |", "      - if: false\n        run: |"))
+        self.assertTrue(any("main" in p for p in gate.policy_problems("wf.yml", _workflow(skippable), REPO)))
+        # A guarded job the publisher does not wait for protects nothing.
+        detached = good.replace("    needs: [build]\n", "")
+        self.assertTrue(any("main" in p for p in gate.policy_problems("wf.yml", _workflow(detached), REPO)))
+
+    def test_readme_documents_the_environment_branch_rule(self):
+        text = (REPO / ".github/publication-gate/README.md").read_text()
+        self.assertIn("refs/heads/main", text)
+
+
+class VersionCheckUsesTheStagedCommit(unittest.TestCase):
+    """build-branch.yml runs check-release-version.mjs as of the staged SHA."""
+
+    def _step(self):
+        wf = _workflow((REPO / ".github/workflows/build-branch.yml").read_text())
+        return next(s for s in wf["jobs"]["branch_build_setup"]["steps"] if "check-release-version" in (s.get("run") or ""))
+
+    def test_script_comes_from_the_staged_sha(self):
+        import shutil
+        import subprocess
+
+        if not shutil.which("node") or not shutil.which("git"):
+            self.skipTest("needs node and git")
+        repo = pathlib.Path(tempfile.mkdtemp())
+        run = lambda *a: subprocess.run(a, cwd=repo, check=True, capture_output=True, text=True)  # noqa: E731
+        run("git", "init", "-q")
+        (repo / ".github" / "scripts").mkdir(parents=True)
+        script = repo / ".github" / "scripts" / "check-release-version.mjs"
+        script.write_text('console.log("staged " + process.argv.slice(2).length);\n')
+        (repo / "package.json").write_text('{"version": "1.2.3"}\n')
+        run("git", "add", ".")
+        run("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "staged")
+        sha = run("git", "rev-parse", "HEAD").stdout.strip()
+        script.write_text('console.log("dispatched ref");\n')
+        tmp = repo / "tmp"
+        tmp.mkdir()
+        out = subprocess.run(["bash", "-c", self._step()["run"]], cwd=repo, capture_output=True, text=True, env={
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SHA": sha, "BUILD_TYPE": "Release",
+            "RELEASE_VERSION": "v1.2.3", "RUNNER_TEMP": str(tmp)})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("staged 2", out.stdout)
+        self.assertNotIn("dispatched ref", out.stdout)
+
+
+class ReleaseVersionScriptHeader(unittest.TestCase):
+    def test_header_does_not_describe_platform_v_tags(self):
+        text = (REPO / ".github/scripts/check-release-version.mjs").read_text()
+        header = "\n".join(line for line in text.splitlines() if line.startswith("//"))
+        self.assertNotIn("platform-v", header)
+        self.assertIn("build-branch.yml", header)
