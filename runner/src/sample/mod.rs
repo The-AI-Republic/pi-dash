@@ -31,6 +31,13 @@ pub mod version;
 
 use serde::{Deserialize, Serialize};
 
+/// The sample launch policy version this runner applies, reported as
+/// `sample_policy` on every session open. The cloud refuses to send a
+/// sample to a runner that does not report it: an older runner ignores the
+/// `sample` field and would run the prompt under the operator's own agent
+/// configuration.
+pub const SAMPLE_POLICY_VERSION: u32 = 1;
+
 /// Longest file name a sample may ask for.
 const MAX_FILE_NAME_LEN: usize = 128;
 /// Longest expected content a sample may ask for.

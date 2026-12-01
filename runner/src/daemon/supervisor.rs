@@ -2236,6 +2236,7 @@ fn attach_body_for_instance(
             .configured_reasoning_effort()
             .unwrap_or_default()
             .to_string(),
+        sample_policy: crate::sample::SAMPLE_POLICY_VERSION,
     }
 }
 
