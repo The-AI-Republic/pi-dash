@@ -18,7 +18,6 @@
 use chrono::{DateTime, Utc};
 use pidash_db::entity as orm;
 use pidash_db::orm_tx::{into_sqlx, TxConn};
-use sea_orm::sea_query::Expr;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
 };
@@ -455,17 +454,15 @@ async fn set_state(
         None => None,
     };
     let now: DateTime<Utc> = Utc::now();
-    orm::issues::Entity::update_many()
-        .col_expr(orm::issues::Column::StateId, Expr::value(done_id))
-        .col_expr(
-            orm::issues::Column::CompletedAt,
-            Expr::value(completed.then_some(now)),
-        )
-        .col_expr(orm::issues::Column::UpdatedAt, Expr::value(now))
-        .filter(orm::issues::Column::Id.eq(issue.id))
-        .exec(&TxConn::new(tx))
-        .await
-        .map_err(into_sqlx)?;
+    crate::domain::sample_issue::set_state(
+        &TxConn::new(tx),
+        issue.id,
+        done_id,
+        completed.then_some(now),
+        now,
+    )
+    .await
+    .map_err(into_sqlx)?;
     orm::issue_activities::ActiveModel {
         created_at: Set(now.fixed_offset()),
         updated_at: Set(now.fixed_offset()),

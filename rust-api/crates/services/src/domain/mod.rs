@@ -68,6 +68,7 @@ pub mod pidash_agent_state;
 pub mod project_settings;
 pub mod projects;
 pub mod relations;
+pub mod sample_issue;
 pub mod tokens;
 pub mod transition;
 pub mod txn;

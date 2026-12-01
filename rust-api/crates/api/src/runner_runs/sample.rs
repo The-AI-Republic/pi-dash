@@ -23,7 +23,6 @@ use axum::extract::{Extension, Path, Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use chrono::{DateTime, Utc};
-use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde_json::{Map, Value};
 use sqlx::PgPool;
@@ -375,20 +374,15 @@ async fn start_locked(
                 // A later start from another runner of the project: the
                 // sample runs where the person asked, not where it ran
                 // before.
-                orm::issues::Entity::update_many()
-                    .col_expr(
-                        orm::issues::Column::AssignedRunnerId,
-                        Expr::value(runner.id),
-                    )
-                    .col_expr(
-                        orm::issues::Column::AssignedPodId,
-                        Expr::value(runner.pod_id),
-                    )
-                    .col_expr(orm::issues::Column::UpdatedAt, Expr::value(now))
-                    .filter(orm::issues::Column::Id.eq(issue.id))
-                    .exec(&TxConn::new(tx.inner()))
-                    .await
-                    .map_err(|_| server_error())?;
+                pidash_services::domain::sample_issue::pin_runner(
+                    &TxConn::new(tx.inner()),
+                    issue.id,
+                    runner.id,
+                    runner.pod_id,
+                    now,
+                )
+                .await
+                .map_err(|_| server_error())?;
             }
             // Back to the start state: after a failure the issue may
             // have been moved into a ticking state, and after a pass on
