@@ -26,7 +26,9 @@ installers, the self-host assets and the Docker images.
    self-test that plants a synthetic leak and fails unless the scanner
    rejects it, then scans the candidate (opening archives, compressed blobs
    and image layers) and the source tree of the SHA. It looks for credential
-   shapes and for every marker in the `PUBLICATION_DENYLIST` secret. The
+   shapes and for every marker in the `PUBLICATION_DENYLIST` secret, in
+   UTF-8 and as UTF-16 text (markers also as UTF-32), since Windows binaries
+   keep their strings as UTF-16. The self-test plants both forms. The
    runner workflow also runs the Linux binary and checks its version and
    checksums. The job's output is the digest of the approved manifest.
 5. **Publish.** The `publish` job runs in the `release-publisher`

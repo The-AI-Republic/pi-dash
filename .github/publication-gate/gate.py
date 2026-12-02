@@ -691,15 +691,53 @@ def _read_full(fh, n):
     return out
 
 
+# Every marker is matched in each of these forms: Windows artifacts keep
+# strings as UTF-16 (PE version and resource strings), and a text file may be
+# saved as UTF-16 or UTF-32.
+MARKER_ENCODINGS = ("utf-8", "utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be")
+
+
 def _needles(ctx):
-    return [m.encode("utf-8").lower() for m in ctx["denylist"] if m]
+    """(marker number, encoded needle) pairs, ASCII-lowercased like the haystack."""
+    return [
+        (i, m.encode(enc).lower())
+        for i, m in enumerate(ctx["denylist"])
+        if m
+        for enc in MARKER_ENCODINGS
+    ]
+
+
+# A zero high byte for every ASCII code unit, so narrowing keeps those bytes
+# and turns every other code unit into 0xFF, which no rule matches.
+_NONZERO = bytes([0] + [0xFF] * 255)
+
+
+def _wide_views(window):
+    """(offset, narrowed bytes) for UTF-16 text in either byte order and at
+    either alignment, one byte per code unit. A code unit outside ASCII
+    becomes 0xFF, so the generic rules see wide text as they see narrow text.
+    Byte i of a view sits at window position offset + 2 * i."""
+    views = []
+    for offset in (0, 1):
+        units = (len(window) - offset) // 2
+        if units <= 0:
+            continue
+        first = window[offset:offset + 2 * units:2]
+        second = window[offset + 1:offset + 2 * units:2]
+        for low, high in ((first, second), (second, first)):
+            mask = high.translate(_NONZERO)
+            narrowed = (int.from_bytes(low, "big") | int.from_bytes(mask, "big")).to_bytes(units, "big")
+            views.append((offset, narrowed))
+    return views
 
 
 def _scan_name(name, location, ctx):
     """A denylisted marker in a file or member path is a leak too."""
     lowered = name.encode("utf-8", "surrogateescape").lower()
-    for i, needle in enumerate(_needles(ctx)):
-        if needle in lowered:
+    seen = set()
+    for i, needle in _needles(ctx):
+        if i not in seen and needle in lowered:
+            seen.add(i)
             ctx["findings"].append(Finding("denylist", location, f"marker #{i + 1} in a path"))
 
 
@@ -872,21 +910,25 @@ def _scan_content(stream, location, ctx):
         def line(pos):
             return lines_before + window.count(b"\n", 0, pos) + 1
 
+        # The window as stored, then as UTF-16 text in each byte order.
+        views = [(0, 1, window)] + [(offset, 2, view) for offset, view in _wide_views(window)]
         for rule, pattern in SECRET_RULES:
-            if rule in hit:
-                continue
-            for match in pattern.finditer(window):
-                value = match.group(0)
-                if value in PUBLIC_EXAMPLES:
-                    continue
-                detail = f"fingerprint {_fingerprint(rule, value)}, line {line(match.start())}"
-                generic.append(Finding(rule, location, detail))
-                hit.add(rule)
-                break
+            for offset, width, view in views:
+                if rule in hit:
+                    break
+                for match in pattern.finditer(view):
+                    value = match.group(0)
+                    if value in PUBLIC_EXAMPLES:
+                        continue
+                    at = offset + width * match.start()
+                    detail = f"fingerprint {_fingerprint(rule, value)}, line {line(at)}"
+                    generic.append(Finding(rule, location, detail))
+                    hit.add(rule)
+                    break
         if needles:
             lowered = window.lower()
-            for i, needle in enumerate(needles):
-                key = b"denylist:" + needle
+            for i, needle in needles:
+                key = f"denylist:{i}"
                 at = lowered.find(needle) if key not in hit else -1
                 if at >= 0:
                     # Only the marker's position in the private list, never a
@@ -974,8 +1016,11 @@ def self_test(denylist):
     leaks += denylist
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
-        for i, leak in enumerate(leaks):
-            payload = f"value={leak}\n".encode()
+        # Each leak is planted as UTF-8 and as UTF-16, so a scanner that
+        # stopped matching wide text fails here too.
+        planted = [(leak, enc) for leak in leaks for enc in ("utf-8", "utf-16-le")]
+        for i, (leak, enc) in enumerate(planted):
+            payload = f"value={leak}\n".encode(enc)
             buf = io.BytesIO()
             with tarfile.open(fileobj=buf, mode="w:gz") as tar:
                 info = tarfile.TarInfo(f"etc/app/planted-{i}.env")
