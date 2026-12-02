@@ -77,11 +77,15 @@ pub enum RunFailureReason {
     AgentEmptyOutput,
     AgentProcessFailure,
     AgentUnknown,
+    /// The engine never came up: the startup handshake did not arrive
+    /// within the runner's startup budget, so the run produced nothing.
+    /// Reported by the runner as `agent_start_timeout` (NEWPIDASH-420).
+    AgentStartTimeout,
 }
 
 impl RunFailureReason {
     /// Every member in `TextChoices` declaration order.
-    pub const ALL: [RunFailureReason; 24] = [
+    pub const ALL: [RunFailureReason; 25] = [
         RunFailureReason::WorkspaceSetup,
         RunFailureReason::GitAuth,
         RunFailureReason::Network,
@@ -106,6 +110,7 @@ impl RunFailureReason {
         RunFailureReason::AgentEmptyOutput,
         RunFailureReason::AgentProcessFailure,
         RunFailureReason::AgentUnknown,
+        RunFailureReason::AgentStartTimeout,
     ];
 
     /// The stored wire value.
@@ -137,6 +142,7 @@ impl RunFailureReason {
             RunFailureReason::AgentEmptyOutput => "agent_error.empty_or_unparseable_output",
             RunFailureReason::AgentProcessFailure => "agent_error.process_failure",
             RunFailureReason::AgentUnknown => "agent_error.unknown",
+            RunFailureReason::AgentStartTimeout => "agent_start_timeout",
         }
     }
 
@@ -167,6 +173,7 @@ impl RunFailureReason {
             RunFailureReason::AgentEmptyOutput => "Empty or unparseable agent output",
             RunFailureReason::AgentProcessFailure => "Agent process failed",
             RunFailureReason::AgentUnknown => "Unclassified agent error",
+            RunFailureReason::AgentStartTimeout => "Engine start timed out",
         }
     }
 
@@ -226,7 +233,8 @@ pub fn policy_for(reason: &str) -> FailurePolicy {
             | RunFailureReason::RunnerOffline
             | RunFailureReason::DaemonRestart
             | RunFailureReason::AssignRejectedBusy
-            | RunFailureReason::AgentProviderNetwork,
+            | RunFailureReason::AgentProviderNetwork
+            | RunFailureReason::AgentStartTimeout,
         ) => FailurePolicy::RetryFree,
         Some(
             RunFailureReason::WorkspaceSetup
@@ -290,6 +298,7 @@ fn runner_reason_map(key: &str) -> Option<RunFailureReason> {
         "assign_rejected_busy" => RunFailureReason::AssignRejectedBusy,
         "sample_rejected" => RunFailureReason::SampleRejected,
         "sample_verification_failed" => RunFailureReason::SampleVerificationFailed,
+        "agent_start_timeout" => RunFailureReason::AgentStartTimeout,
         "resume_unavailable" => RunFailureReason::Internal,
         "cancelled" => RunFailureReason::Internal,
         _ => return None,
@@ -689,6 +698,35 @@ mod tests {
                 "",
             ),
             RunFailureReason::DaemonRestart
+        );
+    }
+
+    #[test]
+    fn engine_start_timeout_is_a_free_retry_with_backstop() {
+        // NEWPIDASH-420: a run that hits the startup deadline never reached
+        // the agent, so it retries free instead of spending a tick.
+        assert_eq!(
+            classify(
+                "timed out waiting for muse exec's run.lifecycle.started record: deadline has elapsed",
+                "agent_start_timeout",
+                "",
+            ),
+            RunFailureReason::AgentStartTimeout
+        );
+        // Case/whitespace-tolerant like every other runner reason.
+        assert_eq!(
+            classify("", "  AGENT_START_TIMEOUT  ", ""),
+            RunFailureReason::AgentStartTimeout
+        );
+        assert_eq!(
+            policy_for(RunFailureReason::AgentStartTimeout.value()),
+            FailurePolicy::RetryFree
+        );
+        // A runner that is really broken still falls back to the normal
+        // clock: free retries are capped, then the backstop takes over.
+        assert_eq!(
+            repeated_failure_limit_for(RunFailureReason::AgentStartTimeout.value()),
+            FREE_RETRY_MAX_ATTEMPTS + 1
         );
     }
 

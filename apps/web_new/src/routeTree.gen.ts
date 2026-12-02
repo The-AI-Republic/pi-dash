@@ -53,6 +53,7 @@ import { Route as GodModeDashboardEmailRouteImport } from './routes/god-mode/_da
 import { Route as GodModeDashboardGeneralRouteImport } from './routes/god-mode/_dashboard/general'
 import { Route as GodModeDashboardRunnerModelsRouteImport } from './routes/god-mode/_dashboard/runner-models'
 import { Route as GodModeDashboardRunnersRouteImport } from './routes/god-mode/_dashboard/runners'
+import { Route as GodModeDashboardSetupRouteImport } from './routes/god-mode/_dashboard/setup'
 import { Route as GodModeDashboardWorkspaceRouteRouteImport } from './routes/god-mode/_dashboard/workspace/route'
 import { Route as SettingsProfileSplatRouteImport } from './routes/settings/profile/$'
 import { Route as SpacesWorkspaceSlugProjectIdRouteImport } from './routes/spaces/$workspaceSlug/$projectId'
@@ -373,6 +374,11 @@ const GodModeDashboardRunnerModelsRoute =
 const GodModeDashboardRunnersRoute = GodModeDashboardRunnersRouteImport.update({
   id: '/runners',
   path: '/runners',
+  getParentRoute: () => GodModeDashboardRouteRoute,
+} as any)
+const GodModeDashboardSetupRoute = GodModeDashboardSetupRouteImport.update({
+  id: '/setup',
+  path: '/setup',
   getParentRoute: () => GodModeDashboardRouteRoute,
 } as any)
 const GodModeDashboardWorkspaceRouteRoute =
@@ -1008,6 +1014,7 @@ export interface FileRoutesByFullPath {
   '/god-mode/general': typeof GodModeDashboardGeneralRoute
   '/god-mode/runner-models': typeof GodModeDashboardRunnerModelsRoute
   '/god-mode/runners': typeof GodModeDashboardRunnersRoute
+  '/god-mode/setup': typeof GodModeDashboardSetupRoute
   '/settings/profile/$': typeof SettingsProfileSplatRoute
   '/spaces/$workspaceSlug/$projectId': typeof SpacesWorkspaceSlugProjectIdRoute
   '/spaces/issues/$anchor': typeof SpacesIssuesAnchorRoute
@@ -1145,6 +1152,7 @@ export interface FileRoutesByTo {
   '/god-mode/general': typeof GodModeDashboardGeneralRoute
   '/god-mode/runner-models': typeof GodModeDashboardRunnerModelsRoute
   '/god-mode/runners': typeof GodModeDashboardRunnersRoute
+  '/god-mode/setup': typeof GodModeDashboardSetupRoute
   '/settings/profile/$': typeof SettingsProfileSplatRoute
   '/spaces/$workspaceSlug/$projectId': typeof SpacesWorkspaceSlugProjectIdRoute
   '/spaces/issues/$anchor': typeof SpacesIssuesAnchorRoute
@@ -1286,6 +1294,7 @@ export interface FileRoutesById {
   '/god-mode/_dashboard/general': typeof GodModeDashboardGeneralRoute
   '/god-mode/_dashboard/runner-models': typeof GodModeDashboardRunnerModelsRoute
   '/god-mode/_dashboard/runners': typeof GodModeDashboardRunnersRoute
+  '/god-mode/_dashboard/setup': typeof GodModeDashboardSetupRoute
   '/settings/profile/$': typeof SettingsProfileSplatRoute
   '/spaces/$workspaceSlug/$projectId': typeof SpacesWorkspaceSlugProjectIdRoute
   '/spaces/issues/$anchor': typeof SpacesIssuesAnchorRoute
@@ -1432,6 +1441,7 @@ export interface FileRouteTypes {
     | '/god-mode/general'
     | '/god-mode/runner-models'
     | '/god-mode/runners'
+    | '/god-mode/setup'
     | '/settings/profile/$'
     | '/spaces/$workspaceSlug/$projectId'
     | '/spaces/issues/$anchor'
@@ -1569,6 +1579,7 @@ export interface FileRouteTypes {
     | '/god-mode/general'
     | '/god-mode/runner-models'
     | '/god-mode/runners'
+    | '/god-mode/setup'
     | '/settings/profile/$'
     | '/spaces/$workspaceSlug/$projectId'
     | '/spaces/issues/$anchor'
@@ -1709,6 +1720,7 @@ export interface FileRouteTypes {
     | '/god-mode/_dashboard/general'
     | '/god-mode/_dashboard/runner-models'
     | '/god-mode/_dashboard/runners'
+    | '/god-mode/_dashboard/setup'
     | '/settings/profile/$'
     | '/spaces/$workspaceSlug/$projectId'
     | '/spaces/issues/$anchor'
@@ -2147,6 +2159,13 @@ declare module '@tanstack/react-router' {
       path: '/runners'
       fullPath: '/god-mode/runners'
       preLoaderRoute: typeof GodModeDashboardRunnersRouteImport
+      parentRoute: typeof GodModeDashboardRouteRoute
+    }
+    '/god-mode/_dashboard/setup': {
+      id: '/god-mode/_dashboard/setup'
+      path: '/setup'
+      fullPath: '/god-mode/setup'
+      preLoaderRoute: typeof GodModeDashboardSetupRouteImport
       parentRoute: typeof GodModeDashboardRouteRoute
     }
     '/god-mode/_dashboard/workspace': {
@@ -3273,6 +3292,7 @@ interface GodModeDashboardRouteRouteChildren {
   GodModeDashboardGeneralRoute: typeof GodModeDashboardGeneralRoute
   GodModeDashboardRunnerModelsRoute: typeof GodModeDashboardRunnerModelsRoute
   GodModeDashboardRunnersRoute: typeof GodModeDashboardRunnersRoute
+  GodModeDashboardSetupRoute: typeof GodModeDashboardSetupRoute
   GodModeDashboardLoopJobIdRoute: typeof GodModeDashboardLoopJobIdRoute
   GodModeDashboardLoopIndexRoute: typeof GodModeDashboardLoopIndexRoute
 }
@@ -3287,6 +3307,7 @@ const GodModeDashboardRouteRouteChildren: GodModeDashboardRouteRouteChildren = {
   GodModeDashboardGeneralRoute: GodModeDashboardGeneralRoute,
   GodModeDashboardRunnerModelsRoute: GodModeDashboardRunnerModelsRoute,
   GodModeDashboardRunnersRoute: GodModeDashboardRunnersRoute,
+  GodModeDashboardSetupRoute: GodModeDashboardSetupRoute,
   GodModeDashboardLoopJobIdRoute: GodModeDashboardLoopJobIdRoute,
   GodModeDashboardLoopIndexRoute: GodModeDashboardLoopIndexRoute,
 }

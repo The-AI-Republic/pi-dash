@@ -97,6 +97,7 @@ describe("FirstWorkspacePopup", () => {
       "href",
       "/god-mode/workspace/create/"
     );
+    expect(screen.getByRole("link", { name: "Open the setup checklist" })).toHaveAttribute("href", "/god-mode/setup/");
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 
