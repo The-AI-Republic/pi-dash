@@ -56,14 +56,16 @@ class S3Storage(S3Boto3Storage):
                 minio_endpoint_url = f"{endpoint_protocol}://{request.get_host()}"
             else:
                 minio_endpoint_url = self.aws_s3_endpoint_url
-            # Create an S3 client for MinIO
+            # Create an S3 client for MinIO. Path-style (``/<bucket>/<key>``)
+            # always: the proxy serves the bucket under its root path on the
+            # same origin, so the bucket can never be a subdomain.
             self.s3_client = boto3.client(
                 "s3",
                 aws_access_key_id=self.aws_access_key_id,
                 aws_secret_access_key=self.aws_secret_access_key,
                 region_name=self.aws_region,
                 endpoint_url=minio_endpoint_url,
-                config=boto3.session.Config(signature_version="s3v4"),
+                config=boto3.session.Config(signature_version="s3v4", s3={"addressing_style": "path"}),
             )
         else:
             # Create an S3 client
