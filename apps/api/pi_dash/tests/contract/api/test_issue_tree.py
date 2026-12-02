@@ -296,7 +296,7 @@ class TestIssueTree:
         assert body["truncated"] is False
 
     def test_chain_one_past_the_limit_is_truncated(self, api_key_client, workspace, make_issue, monkeypatch):
-        # The depth cap lets the row at depth NODE_LIMIT + 1 through, so a
+        # The walk lets the row at depth NODE_LIMIT + 1 through, so a
         # chain one deeper than the limit still reports the cut.
         from pi_dash.orchestration import issue_tree
 
@@ -336,3 +336,70 @@ class TestIssueTree:
         body = resp.json()
         assert [c["name"] for c in body["children"]] == ["kept"]
         assert body["rollup"]["total"] == 1
+
+    def test_walk_stops_expanding_once_the_budget_is_full(self, api_key_client, workspace, make_issue, monkeypatch):
+        # PDASHOSS01-430: the traversal must not read rows below a level
+        # that already fills NODE_LIMIT + 1 (the lookahead row), and must
+        # take from the next level only what the budget still allows.
+        from pi_dash.orchestration import issue_tree
+
+        monkeypatch.setattr(issue_tree, "NODE_LIMIT", 3)
+        wide = make_issue("Wide")
+        for i in range(5):
+            child = make_issue(f"w{i}", parent=wide)
+            for j in range(4):
+                make_issue(f"w{i}.{j}", parent=child)
+        walked, body = _walk_rows(api_key_client, _url(workspace.slug, wide, "?recursive=true"))
+        assert [c["name"] for c in body["children"]] == ["w0", "w1", "w2"]
+        assert body["truncated"] is True
+        # The five direct children at most; none of the 20 grandchildren.
+        assert walked <= 5, walked
+
+        narrow = make_issue("Narrow")
+        top = make_issue("n", parent=narrow)
+        for j in range(5):
+            mid = make_issue(f"n.{j}", parent=top)
+            for k in range(4):
+                make_issue(f"n.{j}.{k}", parent=mid)
+        walked, body = _walk_rows(api_key_client, _url(workspace.slug, narrow, "?recursive=true"))
+        assert [c["name"] for c in body["children"]] == ["n", "n.0", "n.1"]
+        assert body["truncated"] is True
+        # n and its five children at most; none of the 20 below them.
+        assert walked <= 6, walked
+
+
+def _walk_rows(client, url):
+    """GET ``url`` and count the ``issues`` rows the tree traversal read.
+
+    Re-runs the traversal statement under ``EXPLAIN ANALYZE`` and sums the
+    rows produced by every scan over the walk's alias ``i``.
+    """
+    import json
+
+    from django.db import connection
+
+    captured = []
+
+    def capture(execute, sql, params, many, context):
+        if "WITH RECURSIVE" in sql:
+            captured.append((sql, params))
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(capture):
+        resp = client.get(url)
+    assert resp.status_code == http_status.HTTP_200_OK, resp.content
+    assert len(captured) == 1, captured
+    sql, params = captured[0]
+    with connection.cursor() as cursor:
+        cursor.execute(f"EXPLAIN (ANALYZE, FORMAT JSON) {sql}", params)
+        plan = cursor.fetchone()[0]
+    if isinstance(plan, str):
+        plan = json.loads(plan)
+
+    def rows(node):
+        own = 0
+        if node.get("Alias") == "i" and node.get("Relation Name"):
+            own = node.get("Actual Rows", 0) * node.get("Actual Loops", 1)
+        return own + sum(rows(child) for child in node.get("Plans", []))
+
+    return rows(plan[0]["Plan"]), resp.json()
