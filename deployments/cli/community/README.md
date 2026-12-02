@@ -6,7 +6,7 @@ We will cover two main options for setting up your self-hosted environment: usin
 
 > **Just want to try Pi Dash quickly?**
 > If you're evaluating Pi Dash or running it on a homelab / small VPS, the
-> [All-in-One Docker image](../aio/community/README.md) is a one-container
+> [All-in-One Docker image](../../aio/community/README.md) is a one-container
 > shortcut — single `docker run` command instead of docker-compose.
 > External Postgres / Redis / RabbitMQ / S3-compatible storage are still
 > required. Come back to this guide when you're ready for a full

@@ -34,27 +34,100 @@ Use a clear, concise title following this format:
 
 ## Local development
 
-If you haven't already set up Pi Dash locally, follow the [Installation](./README.md#-installation) steps in README.md first.
+This section sets up a development environment: the services run in Docker and the apps run from source, with hot reload. To run Pi Dash rather than work on it, use the [quickstart](./README.md#quickstart) instead.
 
-Once Pi Dash is running, here's what you need to know for development:
+### Requirements
+
+- Docker Engine with the Compose v2 plugin
+- Node.js 22.18 or newer, with pnpm through Corepack (`corepack enable`; the version is pinned in `package.json`)
+- Python 3.12 or newer, for the Django backend
+- A Rust toolchain from [rustup](https://rustup.rs/), for `rust-api/` and `runner/`
+- At least 12 GB of memory. With 8 GB, the container builds and the dependency install can fail or run out of memory; a cloud environment such as GitHub Codespaces is an alternative.
+
+### Set up and run
+
+```bash
+git clone https://github.com/The-AI-Republic/pi-dash.git
+cd pi-dash
+./setup.sh
+docker compose -f docker-compose-local.yml up
+```
+
+`./setup.sh` copies every `.env.example` to its `.env` (the repository root plus `apps/web`, `apps/api`, `apps/space`, `apps/admin` and `apps/live`), generates a Django `SECRET_KEY` into `apps/api/.env` and runs `pnpm install`. The defaults work for development on `localhost`; edit the `.env` files only to use other hosts, ports or external services.
+
+`docker-compose-local.yml` starts PostgreSQL, Valkey, RabbitMQ, MinIO and the Django API, worker and migrations. In a second terminal, start the web apps:
+
+```bash
+pnpm dev
+```
+
+Then open http://localhost:3001/god-mode/ to create the instance admin, and http://localhost:3000 to sign in with the same account.
 
 ### Project structure
 
-The project is a monorepo. The active system is the Rust API in `rust-api/` (binary `pidash-api`: `serve` + `worker`) with the new React frontend in `apps/web_new/` (built on `packages/kit/` and `packages/api-client/`), the realtime server in `apps/live/`, and the runner/CLI in `runner/`. The Django backend (`apps/api/`) and the legacy frontends (`apps/web/`, `apps/admin/`, `apps/space/`) are frozen and kept only as a fallback — never build an "old half": new features and fixes go into the active system only.
+The repository is a monorepo with two implementations of the product on `main`:
+
+- **New system:** the Rust API in `rust-api/` (binary `pidash-api`: `serve` and `worker`) and the new React frontend in `apps/web_new/`, built on `packages/kit/` and `packages/api-client/`.
+- **Old system:** the Django backend in `apps/api/` and the frontends in `apps/web/`, `apps/admin/` and `apps/space/`.
+
+The realtime server is in `apps/live/`, the runner and `pidash` CLI in `runner/`, and the desktop app in `desktop/`. Today a change to product behaviour is made in both systems, as two pull requests; [AGENTS.md](./AGENTS.md) describes the layout and the rules. If you are not sure which side a change needs, ask in the issue first.
+
+### Checks
+
+Run the checks for the parts you changed before you open a pull request.
+
+TypeScript (format, lint and types for every package):
+
+```bash
+pnpm check
+pnpm fix
+```
+
+`pnpm fix` applies the format and lint fixes that can be made automatically. To check one package, filter it, for example `pnpm --filter web_new typecheck`, `pnpm --filter web_new lint` and `pnpm --filter web_new test:changed`.
+
+Rust API, from `rust-api/`, for the crates you changed:
+
+```bash
+cd rust-api
+cargo fmt --all --check
+cargo clippy -p pidash-api --all-targets -- -D warnings
+cargo test -p pidash-api
+```
+
+Replace `pidash-api` with the crate you changed (the crates are in `rust-api/crates/`), and add a test name filter to `cargo test` when you can.
+
+Runner and CLI:
+
+```bash
+cd runner
+cargo fmt --all --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+Django backend (needs the services from `docker-compose-local.yml`):
+
+```bash
+cd apps/api
+python -m pytest pi_dash/tests/unit
+```
+
+Self-host files and these docs:
+
+```bash
+node --test deployments/checks/*.test.mjs
+python3 -m unittest discover -s deployments/quickstart/tests
+node --test docs/checks/*.test.mjs
+```
+
+The last command checks that the links and commands in the README, this file, SECURITY.md and the all-in-one guides still match the repository. [docs/wiki/14-testing.md](./docs/wiki/14-testing.md) covers the other test suites, including the contract tests and end-to-end tests.
 
 ### Development workflow
 
-1. Create a feature branch from `main`
-2. Make your changes
-3. Run linting and formatting before committing:
-
-```bash
-pnpm lint
-pnpm format
-```
-
-4. Ensure tests pass
-5. Submit a pull request
+1. Create a feature branch from `main`.
+2. Make your change, with tests.
+3. Run the checks above for the parts you changed.
+4. Open a pull request against `main`.
 
 ## Missing a feature?
 
