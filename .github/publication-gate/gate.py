@@ -665,6 +665,19 @@ def _scan_name(name, location, ctx):
             ctx["findings"].append(Finding("denylist", location, f"marker #{i + 1} in a path"))
 
 
+# Errors that reading one zip member can raise.
+ZIP_MEMBER_ERRORS = (
+    zipfile.BadZipFile,
+    zlib.error,
+    lzma.LZMAError,
+    EOFError,
+    OSError,
+    ValueError,
+    NotImplementedError,
+    RuntimeError,
+)
+
+
 def _scan_stream(fh, location, ctx, depth=0):
     """Scan a stream, recursing into compressed data and archives.
 
@@ -708,15 +721,27 @@ def _scan_stream(fh, location, ctx, depth=0):
             ctx["findings"].append(Finding("too-large", location, "zip over the size cap"))
             return
         try:
-            with zipfile.ZipFile(io.BytesIO(data)) as zf:
-                for info in zf.infolist():
-                    _scan_name(info.filename, f"{location}!/{info.filename}", ctx)
-                    if not info.is_dir():
-                        with zf.open(info) as member:
-                            _scan_stream(member, f"{location}!/{info.filename}", ctx, depth + 1)
-            return
+            zf = zipfile.ZipFile(io.BytesIO(data))
         except zipfile.BadZipFile:
+            # No central directory: not a zip after all, so scan the raw bytes.
+            zf = None
             stream = io.BufferedReader(_Chain(data, io.BytesIO(b"")))
+        if zf is not None:
+            with zf:
+                for info in zf.infolist():
+                    where = f"{location}!/{info.filename}"
+                    _scan_name(info.filename, where, ctx)
+                    if info.is_dir():
+                        continue
+                    try:
+                        with zf.open(info) as member:
+                            _scan_stream(member, where, ctx, depth + 1)
+                    except ZIP_MEMBER_ERRORS:
+                        # A bad CRC, corrupt deflate data, encryption or an
+                        # unknown method: its plaintext was not seen, so it
+                        # is not clean, and its compressed bytes prove nothing.
+                        ctx["findings"].append(Finding("unreadable", where, "corrupt or unsupported zip member"))
+            return
 
     elif len(head) > 262 and head[257:262] == b"ustar":
         try:
