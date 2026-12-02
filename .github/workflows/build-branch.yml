@@ -146,7 +146,7 @@ jobs:
 
           if [ "$BUILD_TYPE" == "Release" ]; then
             # Publish exactly the version the version check validated, as the
-            # git tag, Docker tag and Release name. Never rewrite it: a value
+            # repository tag, image tag and Release name. Never rewrite it: a value
             # that is not a valid tag fails here. Same pattern as
             # .github/scripts/check-release-version.mjs.
             semver_regex='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$'
