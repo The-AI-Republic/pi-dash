@@ -214,6 +214,11 @@ git config publication-gate.prePush true
 git config publication-gate.denylistFile ~/.config/pi-dash/denylist.txt
 ```
 
+The hook runs only through husky: `pnpm install` sets
+`core.hooksPath` to `.husky/_`, and `HUSKY=0` in the environment skips
+every hook. Without that the setting above does nothing; check that
+`git config core.hooksPath` prints `.husky/_`.
+
 The denylist can also come from `--denylist-file` or from
 `PUBLICATION_DENYLIST` (base64, the same form as the CI secret). Without one
 the scanner refuses the push rather than run with credential rules alone.
