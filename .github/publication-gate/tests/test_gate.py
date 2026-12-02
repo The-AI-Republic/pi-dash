@@ -1319,3 +1319,50 @@ class CargoDistHostIsNotInTheGatedPath(unittest.TestCase):
     def test_no_workflow_runs_dist_host(self):
         for path in sorted((REPO / ".github/workflows").glob("*.y*ml")):
             self.assertNotRegex(path.read_text(), r"\bdist\s+host\b", path.name)
+
+
+def _zip_with_corrupt_first_member(corrupt="crc"):
+    """A stored a.txt (corrupted) listed before a deflated b/.env holding a token."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(zipfile.ZipInfo("a.txt"), b"plain-text-payload-" * 20, compress_type=zipfile.ZIP_STORED)
+        zf.writestr("b/.env", (f"token={SYNTHETIC_GH}\n" + "pad\n" * 200).encode(), compress_type=zipfile.ZIP_DEFLATED)
+    data = bytearray(buf.getvalue())
+    if corrupt == "crc":
+        i = data.index(b"plain-text-payload-")
+        data[i] ^= 0x01
+    else:
+        # Damage the deflated stream of b/.env so reading it raises zlib.error.
+        with zipfile.ZipFile(io.BytesIO(bytes(data))) as zf:
+            info = zf.getinfo("b/.env")
+        start = info.header_offset + 30 + len(info.filename.encode()) + len(info.extra)
+        for k in range(start, start + 8):
+            data[k] = 0xFF
+    return bytes(data)
+
+
+class CorruptZipMembers(unittest.TestCase):
+    """A member that fails to read is unreadable, never passed as a raw-byte scan."""
+
+    def test_bad_crc_member_next_to_a_deflated_secret_is_not_clean(self):
+        findings = []
+        gate._scan_bytes(_zip_with_corrupt_first_member("crc"), "bundle.zip", [], [], findings)
+        self.assertTrue(findings)
+        self.assertIn("unreadable", [f.rule for f in findings])
+
+    def test_corrupt_deflate_member_is_unreadable(self):
+        findings = []
+        gate._scan_bytes(_zip_with_corrupt_first_member("deflate"), "bundle.zip", [], [], findings)
+        self.assertIn("unreadable", [f.rule for f in findings])
+
+    def test_corrupt_member_in_a_tree_fails_the_scan(self):
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        (tmp / "bundle.zip").write_bytes(_zip_with_corrupt_first_member("crc"))
+        findings = gate.scan_paths([tmp], denylist=[], allowlist=[])
+        self.assertIn("unreadable", [f.rule for f in findings])
+
+    def test_unparseable_zip_still_gets_a_raw_byte_scan(self):
+        findings = []
+        data = b"PK\x03\x04" + b"\0" * 40 + f" token={SYNTHETIC_GH}\n".encode()
+        gate._scan_bytes(data, "fake.zip", [], [], findings)
+        self.assertEqual([f.rule for f in findings], ["github-token"])
