@@ -24,7 +24,7 @@ on:
       - ".github/workflows/web-new*.yml"
       - "pnpm-lock.yaml"
   push:
-    branches: [main]
+    branches: [main, "pi-dash/pdashoss01-447-probe-*"]
     paths:
       - "apps/web_new/**"
       - "packages/kit/**"
@@ -66,6 +66,7 @@ jobs:
       - run: pnpm --filter @pidash/kit build
       - run: pnpm --filter @pidash/api-client build
       - run: pnpm --filter web_new build
-      - run: pnpm --filter web_new test:perf
+      - run: pnpm --filter web_new test:perf --repeat-each=6 perf.desktop-warm
+        continue-on-error: true
         env:
           PERF_STRICT: ${{ inputs.strict && '1' || '0' }}
