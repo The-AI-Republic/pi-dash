@@ -614,6 +614,15 @@ describe("docs content", () => {
     );
   });
 
+  it("SECURITY: the policy does not depend on today's release history", () => {
+    const supported = section(read("SECURITY.md"), /Supported versions/i);
+    assert.doesNotMatch(
+      supported,
+      /\b(yet|today|currently)\b/i,
+      "the Supported versions section makes a point-in-time claim that goes stale on the next release"
+    );
+  });
+
   it("README: says the quickstart serves Pi Dash on 127.0.0.1 only", () => {
     const install = section(read("README.md"), /Installation|Self-host/i);
     const quickstart = install.split(/^#### Quickstart\s*$/m)[1]?.split(/^#{2,4} /m)[0];
@@ -645,23 +654,37 @@ describe("docs content", () => {
     const dir = mkdtempSync(join(tmpdir(), "pidash-migrate-"));
     try {
       mkdirSync(join(dir, "deployments/aio/community"), { recursive: true });
-      const script = block.lines.map((line) => (line.startsWith("export OLD_SECRET_KEY=") ? "" : line)).join("\n");
-      const run = spawnSync("bash", ["-euc", script], {
-        cwd: dir,
-        env: { ...process.env, OLD_SECRET_KEY: key },
-        encoding: "utf8",
-      });
+      // The user edits the export lines; the test supplies those values itself.
+      const inputs = ["APP_RELEASE", "OLD_BUCKET", "OLD_SECRET_KEY"];
+      const script = block.lines
+        .map((line) => (inputs.some((name) => line.startsWith(`export ${name}=`)) ? "" : line))
+        .join("\n");
+      const envFile = join(dir, "deployments/aio/community/.env");
+      const good = { APP_RELEASE: "platform-v1.2.3", OLD_BUCKET: "old-bucket", OLD_SECRET_KEY: key };
+      const runStep = (values) =>
+        spawnSync("bash", ["-euc", script], { cwd: dir, env: { ...process.env, ...values }, encoding: "utf8" });
+      // Values left as the guide's placeholders are refused, and nothing is written.
+      for (const name of ["APP_RELEASE", "OLD_BUCKET"]) {
+        const placeholder = runStep({ ...good, [name]: "<placeholder>" });
+        assert.notEqual(placeholder.status, 0, `step 3 wrote .env with a placeholder ${name}`);
+        assert.equal(existsSync(envFile), false, `step 3 wrote .env with a placeholder ${name}`);
+      }
+      const run = runStep(good);
       assert.equal(run.status, 0, run.stderr);
-      const env = readFileSync(join(dir, "deployments/aio/community/.env"), "utf8");
+      const env = readFileSync(envFile, "utf8");
       const line = env.split("\n").find((l) => l.startsWith("SECRET_KEY="));
       assert.equal(composeDotenvValue(line), key, `Compose would read a different SECRET_KEY from: ${line}`);
+      assert.ok(env.split("\n").includes("APP_RELEASE=platform-v1.2.3"), "APP_RELEASE is not the value given");
+      assert.ok(env.split("\n").includes("AWS_S3_BUCKET_NAME=old-bucket"), "the bucket is not the old one");
+      // An existing .env (a bundle already started) is never overwritten.
+      const again = runStep({ ...good, OLD_SECRET_KEY: "other" });
+      assert.notEqual(again.status, 0, "step 3 overwrote an existing .env");
+      assert.equal(readFileSync(envFile, "utf8"), env, "step 3 changed an existing .env");
+      rmSync(envFile);
       // A key Compose cannot hold literally is refused, not written.
-      const bad = spawnSync("bash", ["-euc", script], {
-        cwd: dir,
-        env: { ...process.env, OLD_SECRET_KEY: "ab'cd" },
-        encoding: "utf8",
-      });
+      const bad = runStep({ ...good, OLD_SECRET_KEY: "ab'cd" });
       assert.notEqual(bad.status, 0, "a key with a single quote was written to .env");
+      assert.equal(existsSync(envFile), false, "a key with a single quote was written to .env");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -56,19 +56,29 @@ From the repository root, change into `deployments/aio/community/` and write the
 ```bash
 cd deployments/aio/community
 umask 077
+export APP_RELEASE='<release tag>'
+export OLD_BUCKET='<the old bucket name>'
 export OLD_SECRET_KEY='<the old SECRET_KEY>'
-case "$OLD_SECRET_KEY" in
+if [ -e .env ]; then
+  echo "A .env already exists here; it was not changed (see below)." >&2; false
+elif case "$APP_RELEASE$OLD_BUCKET" in *"<"*|*">"*) true ;; *) false ;; esac; then
+  echo "Set APP_RELEASE and OLD_BUCKET to real values first; .env was not written." >&2; false
+else case "$OLD_SECRET_KEY" in
   *"'"*) echo "The old SECRET_KEY contains a single quote; .env was not written (see below)." >&2; false ;;
   *) {
-    echo "APP_RELEASE=<release tag>"
+    echo "APP_RELEASE=$APP_RELEASE"
     printf "SECRET_KEY='%s'\n" "$OLD_SECRET_KEY"
-    echo "AWS_S3_BUCKET_NAME=<the old bucket name>"
+    echo "AWS_S3_BUCKET_NAME=$OLD_BUCKET"
     for key in LIVE_SERVER_SECRET_KEY POSTGRES_PASSWORD RABBITMQ_PASSWORD AWS_SECRET_ACCESS_KEY; do
       echo "$key=$(openssl rand -hex 32)"
     done
   } > .env ;;
-esac
+esac; fi
 ```
+
+Replace the three placeholders in the `export` lines first. `APP_RELEASE` is the bundle's release tag (see the [bundle notes](./README.md#compose-bundle-no-external-services)); the block stops without writing anything while it or the bucket name still reads `<...>`.
+
+The block never overwrites an existing `.env`. If you already started the bundle on this machine, its database and message-queue volumes were created with the passwords in that `.env`, and new random ones would no longer match them. Either keep that `.env` and change only its `SECRET_KEY` and `AWS_S3_BUCKET_NAME` lines by hand, or remove the bundle and its volumes (`docker compose down -v`, which deletes the bundle's data) and the `.env` before you run the block.
 
 The key is written in single quotes because Docker Compose reads anything else in `.env` differently: it expands `$name` and drops everything after ` #`, and Django keys often contain `$` and `#`. Inside single quotes Compose takes the value as written. A key that itself contains a single quote can't be written this way: the block writes no `.env` then, and you need to write that line by hand with Compose's escaping rules.
 

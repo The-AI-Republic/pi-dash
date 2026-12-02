@@ -6,10 +6,10 @@ This document outlines the security protocols and vulnerability reporting guidel
 
 Pi Dash ships two components, each released on its own (see [RELEASING.md](./RELEASING.md)). Security fixes go into `main` first and then into the next release of the component affected. Older releases don't get backported fixes, so upgrade to the latest release to get them.
 
-| Component                                                                                        | Release tags          | Gets security fixes                                                                                     |
-| ------------------------------------------------------------------------------------------------ | --------------------- | ------------------------------------------------------------------------------------------------------- |
-| Pi Dash platform (the server images, the all-in-one image, the quickstart and the compose files) | `platform-v<version>` | The latest release, and `main`. No platform release has been published yet, so today this means `main`. |
-| Runner and `pidash` CLI                                                                          | `pidash-v<version>`   | The latest release only. Prereleases (`-rc`, `-beta` and so on) and older releases don't.               |
+| Component                                                                                        | Release tags          | Gets security fixes                                                                       |
+| ------------------------------------------------------------------------------------------------ | --------------------- | ----------------------------------------------------------------------------------------- |
+| Pi Dash platform (the server images, the all-in-one image, the quickstart and the compose files) | `platform-v<version>` | The latest release, and `main`.                                                           |
+| Runner and `pidash` CLI                                                                          | `pidash-v<version>`   | The latest release only. Prereleases (`-rc`, `-beta` and so on) and older releases don't. |
 
 ## Reporting a vulnerability
 
