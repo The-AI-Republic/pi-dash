@@ -27,6 +27,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -35,6 +36,12 @@ sys.path.insert(0, str(HERE.parent))
 import gate  # noqa: E402
 
 REPO = gate.REPO_ROOT
+
+_GUARD_STEP = '''      - run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::start this workflow from main"; exit 1
+          fi
+'''
 
 
 def _workflow(text):
@@ -75,13 +82,21 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
+      - run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::start this workflow from main"; exit 1
+          fi
       - run: make
   scan:
     needs: [build]
     environment: publication-scan
     runs-on: ubuntu-22.04
     steps:
-      - run: python3 gate.py scan --denylist-env PUBLICATION_DENYLIST candidate
+      - uses: actions/checkout@v4
+        with:
+          path: gate
+          persist-credentials: false
+      - run: python3 -I gate/.github/publication-gate/gate.py scan --denylist-env PUBLICATION_DENYLIST candidate
         env:
           PUBLICATION_DENYLIST: ${{ secrets.PUBLICATION_DENYLIST }}
   publish:
@@ -92,7 +107,12 @@ jobs:
       contents: write
     runs-on: ubuntu-22.04
     steps:
-      - run: python3 gate.py verify-manifest candidate --expect-digest "$D"
+      - uses: actions/checkout@v4
+        with:
+          path: gate
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -I gate/.github/publication-gate/gate.py verify-manifest candidate --expect-digest "$D"
       - run: gh release create v1.0.0 candidate/*
         env:
           GH_TOKEN: ${{ secrets.PUBLISHER_TOKEN }}
@@ -153,7 +173,7 @@ jobs:
         self.assertTrue(any("scan" in p for p in self.problems(bad)))
 
     def test_publisher_without_manifest_check_is_rejected(self):
-        bad = self.GOOD.replace("      - run: python3 gate.py verify-manifest candidate --expect-digest \"$D\"\n", "")
+        bad = self.GOOD.replace("      - run: python3 -I gate/.github/publication-gate/gate.py verify-manifest candidate --expect-digest \"$D\"\n", "")
         self.assertTrue(any("verify-manifest" in p for p in self.problems(bad)))
 
     def test_publisher_without_protected_environment_is_rejected(self):
@@ -285,7 +305,7 @@ class Scanner(unittest.TestCase):
         report = "\n".join(str(f) for f in self.scan())
         self.assertNotIn(SYNTHETIC_GH, report)
 
-    def test_third_party_paths_skip_generic_rules_but_not_the_denylist(self):
+    def test_package_trees_get_the_generic_rules_and_the_denylist(self):
         def layer(text):
             buf = io.BytesIO()
             with tarfile.open(fileobj=buf, mode="w:gz") as tar:
@@ -295,14 +315,10 @@ class Scanner(unittest.TestCase):
                 tar.addfile(info, io.BytesIO(data))
             return buf.getvalue()
 
-        def scan(denylist=()):
-            image = [self.tmp / "layer.tar.gz"]
-            return gate.scan_paths([self.tmp], denylist=list(denylist), allowlist=[], image_paths=image)
-
         (self.tmp / "layer.tar.gz").write_bytes(layer(SYNTHETIC_KEY + "\n"))
-        self.assertEqual(scan(), [])
+        self.assertEqual([f.rule for f in self.scan()], ["private-key"])
         (self.tmp / "layer.tar.gz").write_bytes(layer(SYNTHETIC_MARKER + "\n"))
-        self.assertTrue(scan(denylist=[SYNTHETIC_MARKER]))
+        self.assertTrue(gate.scan_paths([self.tmp], denylist=[SYNTHETIC_MARKER], allowlist=[]))
 
     def test_allowlist_entry_suppresses_one_path(self):
         (self.tmp / "fixture.py").write_text(SYNTHETIC_KEY + "\n")
@@ -375,9 +391,11 @@ class ScannerCoversFirstPartyBundles(unittest.TestCase):
                 gate._scan_bytes(layer.getvalue(), "blobs/sha256/x", [], [], findings)
                 self.assertEqual([f.rule for f in findings], ["aws-access-key"])
 
-    def test_real_package_trees_are_still_skipped(self):
-        # Only inside a member of a named image archive, never by location text.
-        for rel in ("app/node_modules/pkg/test.pem", "usr/lib/python3/site-packages/pkg/key.pem"):
+    def test_package_trees_in_an_image_layer_are_scanned(self):
+        # No path is skipped: a credential baked into an installed package
+        # tree ships in the image like any other file.
+        for rel in ("app/node_modules/pkg/test.pem", "usr/lib/python3/site-packages/pkg/key.pem",
+                    "usr/lib/python3/dist-packages/pkg/key.pem"):
             with self.subTest(rel=rel):
                 layer = io.BytesIO()
                 with tarfile.open(fileobj=layer, mode="w:gz") as tar:
@@ -386,9 +404,7 @@ class ScannerCoversFirstPartyBundles(unittest.TestCase):
                     info.size = len(data)
                     tar.addfile(info, io.BytesIO(data))
                 findings = []
-                gate._scan_bytes(layer.getvalue(), "images/web.tar", [], [], findings, image=True)
-                self.assertEqual(findings, [])
-                gate._scan_bytes(SYNTHETIC_KEY.encode(), f"layer.tar!/{rel}", [], [], findings, image=True)
+                gate._scan_bytes(layer.getvalue(), "images/web.tar", [], [], findings)
                 self.assertEqual([f.rule for f in findings], ["private-key"])
 
     def test_cargo_and_source_tree_package_paths_are_scanned(self):
@@ -577,8 +593,8 @@ class PublisherOrdering(unittest.TestCase):
         for uses in ("docker/login-action@v3", "some/other-action@v1"):
             with self.subTest(uses=uses):
                 bad = self.GOOD.replace(
-                    "      - run: python3 gate.py verify-manifest",
-                    f"      - uses: {uses}\n      - run: python3 gate.py verify-manifest",
+                    "      - run: python3 -I gate/.github/publication-gate/gate.py verify-manifest",
+                    f"      - uses: {uses}\n      - run: python3 -I gate/.github/publication-gate/gate.py verify-manifest",
                 )
                 self.assertTrue(any("before verify-manifest" in p for p in self.problems(bad)))
 
@@ -595,7 +611,7 @@ class PublisherOrdering(unittest.TestCase):
         self.assertTrue(any("before verify-manifest" in p for p in self.problems(bad)))
 
     def test_verify_step_cannot_be_skipped_or_allowed_to_fail(self):
-        verify = "      - run: python3 gate.py verify-manifest candidate --expect-digest \"$D\"\n"
+        verify = "      - run: python3 -I gate/.github/publication-gate/gate.py verify-manifest candidate --expect-digest \"$D\"\n"
         for extra in ("        continue-on-error: true\n", "        if: ${{ false }}\n"):
             with self.subTest(extra=extra):
                 bad = self.GOOD.replace(verify, verify + extra)
@@ -924,42 +940,73 @@ class PackageTreeSkipNeedsAnImage(unittest.TestCase):
         (images / "pi-dash-web.tar").write_bytes(_oci_archive(layer))
         return self.tmp / "candidate", images
 
-    def test_package_tree_inside_a_named_image_archive_is_skipped(self):
-        candidate, images = self._candidate()
-        self.assertEqual(gate.scan_paths([candidate], denylist=[], allowlist=[], image_paths=[images]), [])
-
-    def test_the_same_archive_not_named_as_an_image_gets_every_rule(self):
+    def test_package_tree_inside_an_image_archive_is_flagged(self):
         candidate, _ = self._candidate()
         findings = gate.scan_paths([candidate], denylist=[], allowlist=[])
         self.assertEqual([f.rule for f in findings], ["aws-access-key"])
 
-    def test_first_party_files_in_an_image_still_get_every_rule(self):
-        images = self.tmp / "images"
-        images.mkdir()
-        layer = _tar_gz({"usr/share/nginx/html/assets/index.js": self.KEY_LINE})
-        (images / "web.tar").write_bytes(_oci_archive(layer))
-        findings = gate.scan_paths([images], denylist=[], allowlist=[], image_paths=[images])
-        self.assertEqual([f.rule for f in findings], ["aws-access-key"])
-
-    def test_package_tree_in_an_image_still_gets_the_denylist(self):
-        images = self.tmp / "images"
-        images.mkdir()
-        layer = _tar_gz({"usr/lib/node_modules/pkg/notes.txt": (SYNTHETIC_MARKER + "\n").encode()})
-        (images / "web.tar").write_bytes(_oci_archive(layer))
-        findings = gate.scan_paths([images], denylist=[SYNTHETIC_MARKER], allowlist=[], image_paths=[images])
-        self.assertEqual([f.rule for f in findings], ["denylist"])
-
-    def test_scan_cli_takes_image_archive_directories(self):
+    def test_scan_cli_has_no_package_tree_skip(self):
         candidate, images = self._candidate()
         self.assertNotEqual(gate.main(["scan", str(candidate)]), 0)
-        self.assertEqual(gate.main(["scan", "--image-archives", str(images), str(candidate)]), 0)
+        with self.assertRaises(SystemExit):
+            gate.main(["scan", "--image-archives", str(images), str(candidate)])
 
-    def test_only_the_platform_scan_names_image_archives(self):
-        for name, expected in (("build-branch.yml", True), ("release.yml", False)):
-            with self.subTest(workflow=name):
-                text = (REPO / ".github/workflows" / name).read_text().replace("\\\n", " ")
-                scan = " ".join(next(line for line in text.splitlines() if "gate.py scan" in line).split())
-                self.assertEqual("--image-archives ../candidate/images" in scan, expected)
+    def test_no_workflow_asks_for_a_package_tree_skip(self):
+        for path in sorted((REPO / ".github/workflows").glob("*.y*ml")):
+            with self.subTest(workflow=path.name):
+                self.assertNotIn("--image-archives", path.read_text())
+
+
+class NarrowAllowlist(unittest.TestCase):
+    """Noise is handled by exact digests or exact paths, never a path pattern."""
+
+    KEY_LINE = f'AWS_ACCESS_KEY_ID = "{SYNTHETIC_AWS}"\n'.encode()
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+
+    def test_digest_entry_suppresses_only_that_content(self):
+        import hashlib
+
+        images = self.tmp / "images"
+        images.mkdir()
+        fixture = b"fixture: " + self.KEY_LINE
+        layer = _tar_gz({"usr/lib/node_modules/pkg/test.env": fixture, "usr/lib/node_modules/pkg/real.env": self.KEY_LINE})
+        (images / "web.tar").write_bytes(_oci_archive(layer))
+        allow = gate.parse_allowlist(f"aws-access-key sha256:{hashlib.sha256(fixture).hexdigest()}\n")
+        findings = gate.scan_paths([images], denylist=[], allowlist=allow)
+        self.assertEqual([f.rule for f in findings], ["aws-access-key"])
+        self.assertTrue(findings[0].location.endswith("real.env"))
+
+    def test_digest_entry_never_covers_the_denylist(self):
+        import hashlib
+
+        data = (SYNTHETIC_MARKER + "\n").encode()
+        (self.tmp / "a.txt").write_bytes(data)
+        entry = f"denylist sha256:{hashlib.sha256(data).hexdigest()}"
+        with self.assertRaises(ValueError):
+            gate.parse_allowlist(entry + "\n")
+        allow = [tuple(entry.split(" "))]
+        self.assertEqual([f.rule for f in gate.scan_paths([self.tmp], denylist=[SYNTHETIC_MARKER], allowlist=allow)], ["denylist"])
+
+    def test_exact_path_entry_matches_only_that_path(self):
+        (self.tmp / "tests").mkdir()
+        (self.tmp / "tests" / "fixture.env").write_bytes(self.KEY_LINE)
+        (self.tmp / "other").mkdir()
+        (self.tmp / "other" / "fixture.env").write_bytes(self.KEY_LINE)
+        allow = gate.parse_allowlist("aws-access-key tests/fixture.env\n")
+        findings = gate.scan_paths([self.tmp], denylist=[], allowlist=allow)
+        self.assertEqual([f.location for f in findings], ["other/fixture.env"])
+
+    def test_path_patterns_and_wildcard_rules_are_refused(self):
+        for entry in ("aws-access-key */node_modules/*", "aws-access-key node_modules/?", "aws-access-key [a]",
+                      "* tests/fixture.env", "aws-access-key", "aws-access-key sha256:abc"):
+            with self.subTest(entry=entry):
+                with self.assertRaises(ValueError):
+                    gate.parse_allowlist(entry + "\n")
+
+    def test_checked_in_allowlist_parses(self):
+        gate.load_allowlist()
 
 
 class PolicyCheckFailsClosedWithoutABaseChecker(unittest.TestCase):
@@ -1015,3 +1062,552 @@ class PublishingWorkflowCleanup(unittest.TestCase):
         runs = [s.get("run", "") or "" for s in self._steps("build-branch.yml", "publish")]
         push = next(r for r in runs if "skopeo copy" in r)
         self.assertRegex(push, r"trap\b[^\n]*skopeo logout[^\n]*EXIT")
+
+
+class ReleasesStartOnlyFromMain(unittest.TestCase):
+    """A dispatch from another ref runs that ref's copy of the gate, so refuse it."""
+
+    def _guard(self, name):
+        wf = _workflow((REPO / ".github/workflows" / name).read_text())
+        for job in wf["jobs"].values():
+            steps = job.get("steps") or []
+            if steps and gate.MAIN_REF_GUARD.search(steps[0].get("run", "") or ""):
+                return steps[0]["run"]
+        self.fail(f"{name} has no main-ref guard")
+
+    def _run(self, script, ref):
+        import subprocess
+
+        return subprocess.run(["bash", "-c", script], env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                              "GITHUB_REF": ref}, capture_output=True, text=True).returncode
+
+    def test_guard_rejects_a_non_main_ref(self):
+        for name in gate.PUBLISHING_WORKFLOWS:
+            script = self._guard(name)
+            for ref in ("refs/heads/feature/x", "refs/heads/mainline", "refs/tags/v1.0.0", "refs/pull/1/merge", ""):
+                with self.subTest(workflow=name, ref=ref):
+                    self.assertNotEqual(self._run(script, ref), 0)
+            with self.subTest(workflow=name, ref="refs/heads/main"):
+                self.assertEqual(self._run(script, "refs/heads/main"), 0)
+
+    def test_publisher_must_depend_on_the_guard(self):
+        good = WorkflowPolicyCatchesViolations.GOOD
+        no_guard = good.replace(_GUARD_STEP, "")
+        self.assertTrue(any("main" in p for p in gate.policy_problems("wf.yml", _workflow(no_guard), REPO)))
+        # The guard must be the job's first step, unconditional.
+        late = good.replace(_GUARD_STEP + "      - run: make\n", "      - run: make\n" + _GUARD_STEP)
+        self.assertTrue(any("main" in p for p in gate.policy_problems("wf.yml", _workflow(late), REPO)))
+        skippable = good.replace(_GUARD_STEP, _GUARD_STEP.replace("      - run: |", "      - if: false\n        run: |"))
+        self.assertTrue(any("main" in p for p in gate.policy_problems("wf.yml", _workflow(skippable), REPO)))
+        # A guarded job the publisher does not wait for protects nothing.
+        detached = good.replace("    needs: [build]\n", "")
+        self.assertTrue(any("main" in p for p in gate.policy_problems("wf.yml", _workflow(detached), REPO)))
+
+    def test_readme_documents_the_environment_branch_rule(self):
+        text = (REPO / ".github/publication-gate/README.md").read_text()
+        self.assertIn("refs/heads/main", text)
+
+
+class VersionCheckUsesTheStagedCommit(unittest.TestCase):
+    """build-branch.yml runs check-release-version.mjs as of the staged SHA."""
+
+    def _step(self):
+        wf = _workflow((REPO / ".github/workflows/build-branch.yml").read_text())
+        return next(s for s in wf["jobs"]["branch_build_setup"]["steps"] if "check-release-version" in (s.get("run") or ""))
+
+    def test_script_comes_from_the_staged_sha(self):
+        import shutil
+        import subprocess
+
+        if not shutil.which("node") or not shutil.which("git"):
+            self.skipTest("needs node and git")
+        repo = pathlib.Path(tempfile.mkdtemp())
+        run = lambda *a: subprocess.run(a, cwd=repo, check=True, capture_output=True, text=True)  # noqa: E731
+        run("git", "init", "-q")
+        (repo / ".github" / "scripts").mkdir(parents=True)
+        script = repo / ".github" / "scripts" / "check-release-version.mjs"
+        script.write_text('console.log("staged " + process.argv.slice(2).length);\n')
+        (repo / "package.json").write_text('{"version": "1.2.3"}\n')
+        run("git", "add", ".")
+        run("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "staged")
+        sha = run("git", "rev-parse", "HEAD").stdout.strip()
+        script.write_text('console.log("dispatched ref");\n')
+        tmp = repo / "tmp"
+        tmp.mkdir()
+        out = subprocess.run(["bash", "-c", self._step()["run"]], cwd=repo, capture_output=True, text=True, env={
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SHA": sha, "BUILD_TYPE": "Release",
+            "RELEASE_VERSION": "v1.2.3", "RUNNER_TEMP": str(tmp)})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("staged 2", out.stdout)
+        self.assertNotIn("dispatched ref", out.stdout)
+
+
+class ReleaseVersionScriptHeader(unittest.TestCase):
+    def test_header_does_not_describe_platform_v_tags(self):
+        text = (REPO / ".github/scripts/check-release-version.mjs").read_text()
+        header = "\n".join(line for line in text.splitlines() if line.startswith("//"))
+        self.assertNotIn("platform-v", header)
+        self.assertIn("build-branch.yml", header)
+
+
+def _mszip_cab(name, payload):
+    """A one-file cabinet whose data is MSZIP-compressed, as MSI payloads are."""
+    import struct
+    import zlib
+
+    assert len(payload) <= 32768
+    deflate = zlib.compressobj(9, zlib.DEFLATED, -15)
+    block = b"CK" + deflate.compress(payload) + deflate.flush()
+    fname = name.encode() + b"\0"
+    header_len, folder_len = 36, 8
+    file_len = 16 + len(fname)
+    data_start = header_len + folder_len + file_len
+    total = data_start + 8 + len(block)
+    header = b"MSCF" + struct.pack("<IIIIIBBHHHHH", 0, total, 0, header_len + folder_len, 0, 3, 1, 1, 1, 0, 0, 0)
+    folder = struct.pack("<IHH", data_start, 1, 1)  # one data block, MSZIP
+    cffile = struct.pack("<IIHHHH", len(payload), 0, 0, 0x5A21, 0, 0x20) + fname
+    cfdata = struct.pack("<IHH", 0, len(block), len(payload)) + block
+    return header + folder + cffile + cfdata
+
+
+def _with_archive_tool():
+    return gate._archive_tool() is not None
+
+
+class InstallerContainers(unittest.TestCase):
+    """An MSI (an OLE compound file holding a compressed cabinet) or a bare
+    cabinet hides its payload from a byte scan. It must be opened and its
+    files scanned, or reported as unreadable; never passed as clean."""
+
+    MARKER = "zq-private-marker-7"
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+
+    def _cab(self, payload):
+        cab = _mszip_cab("pidash.exe", payload)
+        self.assertNotIn(payload[:12], cab, "the payload must be compressed in the test cabinet")
+        path = self.tmp / "pidash.cab"
+        path.write_bytes(cab)
+        return path
+
+    def test_marker_in_a_compressed_cabinet_is_rejected(self):
+        path = self._cab(f"build={self.MARKER}\n".encode() * 50)
+        findings = gate.scan_paths([path], denylist=[self.MARKER], allowlist=[])
+        self.assertTrue(findings, "a cabinet with a marker inside was reported clean")
+        self.assertNotIn(self.MARKER, "\n".join(str(f) for f in findings))
+
+    def test_credential_in_a_compressed_cabinet_is_rejected(self):
+        path = self._cab(f"key={SYNTHETIC_AWS}\n".encode() * 50)
+        self.assertTrue(gate.scan_paths([path], denylist=[], allowlist=[]))
+
+    def test_without_7zip_a_cabinet_is_unreadable(self):
+        path = self._cab(b"harmless\n" * 50)
+        with unittest.mock.patch.object(gate, "_archive_tool", return_value=None):
+            findings = gate.scan_paths([path], denylist=[], allowlist=[])
+        self.assertEqual([f.rule for f in findings], ["unreadable"])
+
+    def test_without_7zip_an_msi_is_unreadable(self):
+        path = self.tmp / "pidash.msi"
+        path.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 4096)
+        with unittest.mock.patch.object(gate, "_archive_tool", return_value=None):
+            findings = gate.scan_paths([path], denylist=[], allowlist=[])
+        self.assertEqual([f.rule for f in findings], ["unreadable"])
+
+    def test_a_broken_msi_is_unreadable_not_clean(self):
+        path = self.tmp / "pidash.msi"
+        path.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 4096)
+        findings = gate.scan_paths([path], denylist=[], allowlist=[])
+        self.assertEqual([f.rule for f in findings], ["unreadable"])
+
+    @unittest.skipUnless(_with_archive_tool() if hasattr(gate, "_archive_tool") else False, "7-Zip is not installed")
+    def test_with_7zip_the_cabinet_files_are_scanned(self):
+        path = self._cab(f"build={self.MARKER}\nkey={SYNTHETIC_AWS}\n".encode() * 50)
+        findings = gate.scan_paths([path], denylist=[self.MARKER], allowlist=[])
+        self.assertEqual(sorted(f.rule for f in findings), ["aws-access-key", "denylist"])
+        self.assertTrue(all("pidash.cab!/" in f.location or f.withheld or f.rule == "denylist" for f in findings))
+        clean = self._cab(b"harmless\n" * 50)
+        self.assertEqual(gate.scan_paths([clean], denylist=[self.MARKER], allowlist=[]), [])
+
+    @unittest.skipUnless(_with_archive_tool() if hasattr(gate, "_archive_tool") else False, "7-Zip is not installed")
+    def test_a_marker_in_a_cabinet_file_name_is_rejected(self):
+        cab = _mszip_cab(f"{self.MARKER}.exe", b"harmless\n" * 50)
+        path = self.tmp / "pidash.cab"
+        path.write_bytes(cab)
+        findings = gate.scan_paths([path], denylist=[self.MARKER], allowlist=[])
+        self.assertIn("denylist", [f.rule for f in findings])
+        self.assertNotIn(self.MARKER, "\n".join(str(f) for f in findings))
+
+
+class SmokeTestVersionIsExact(unittest.TestCase):
+    """The release smoke test compares the binary's version exactly."""
+
+    def _case_block(self):
+        wf = _workflow((REPO / ".github/workflows/release.yml").read_text())
+        run = next(s["run"] for s in wf["jobs"]["scan"]["steps"] if "--version" in (s.get("run") or ""))
+        start = run.index("case ")
+        return run[start : run.index("esac", start) + 4]
+
+    def _ok(self, out, tag):
+        import subprocess
+
+        script = 'out="$OUT"\n' + self._case_block()
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "OUT": out, "TAG": tag}
+        return subprocess.run(["bash", "-c", script], env=env, capture_output=True).returncode == 0
+
+    def test_only_the_exact_version_passes(self):
+        self.assertTrue(self._ok("pidash 0.1.10", "pidash-v0.1.10"))
+        self.assertFalse(self._ok("pidash 0.1.10", "pidash-v0.1.1"))
+        self.assertFalse(self._ok("pidash 10.1.1", "pidash-v0.1.1"))
+        self.assertFalse(self._ok("pidash 0.1.1-rc.1", "pidash-v0.1.1"))
+        self.assertFalse(self._ok("", "pidash-v0.1.1"))
+
+
+class LocalActionsStayInTheCheckout(unittest.TestCase):
+    def test_a_local_action_outside_the_checkout_is_refused_and_not_read(self):
+        root = pathlib.Path(tempfile.mkdtemp())
+        repo = root / "repo"
+        (repo / ".github/workflows").mkdir(parents=True)
+        outside = root / "outside"
+        outside.mkdir()
+        (outside / "action.yml").write_text("runs:\n  using: composite\n  steps: [\n")  # not YAML
+        wf = _workflow(
+            "on: workflow_dispatch\npermissions:\n  contents: read\njobs:\n  a:\n    runs-on: ubuntu-22.04\n"
+            "    steps:\n      - uses: ./../outside\n"
+        )
+        problems = gate.policy_problems("wf.yml", wf, repo)
+        self.assertTrue(any("outside the checkout" in p for p in problems), problems)
+
+
+class LegacyEncryptedPrivateKey(unittest.TestCase):
+    def test_proc_type_pem_key_is_found(self):
+        pem = (
+            "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,"
+            + "0F" * 16
+            + "\n\n"
+            + "Qk" * 40
+            + "\n-----END RSA PRIVATE KEY-----\n"
+        )
+        findings = []
+        gate._scan_bytes(pem.encode(), "keys/id_rsa", [], [], findings)
+        self.assertEqual([f.rule for f in findings], ["private-key"])
+
+
+class CargoDistHostIsNotInTheGatedPath(unittest.TestCase):
+    """`cargo dist host` is cargo-dist's own publish path. The publisher
+    creates the tag and the release, so no job may run `dist host`; the plan
+    job plans the staged tag with `cargo dist plan --tag=...` instead."""
+
+    def test_dist_host_outside_the_publisher_is_refused(self):
+        for cmd in (
+            "cargo dist host --steps=create --tag=pidash-v1.0.0 --output-format=json",
+            "dist host --steps=upload --steps=release",
+        ):
+            wf = _workflow(
+                "on: workflow_dispatch\npermissions:\n  contents: read\njobs:\n  plan:\n    runs-on: ubuntu-22.04\n"
+                f"    steps:\n      - run: {cmd}\n"
+            )
+            problems = gate.policy_problems("wf.yml", wf, REPO)
+            self.assertTrue(any("dist host" in p for p in problems), (cmd, problems))
+
+    def test_dist_plan_is_allowed(self):
+        wf = _workflow(
+            "on: workflow_dispatch\npermissions:\n  contents: read\njobs:\n  plan:\n    runs-on: ubuntu-22.04\n"
+            "    steps:\n      - run: cargo dist plan --tag=pidash-v1.0.0 --output-format=json\n"
+        )
+        self.assertFalse(any("dist host" in p for p in gate.policy_problems("wf.yml", wf, REPO)))
+
+    def test_release_plan_job_plans_the_staged_tag_without_hosting(self):
+        wf = _workflow((REPO / ".github/workflows/release.yml").read_text())
+        runs = "\n".join(s.get("run") or "" for s in wf["jobs"]["plan"]["steps"])
+        self.assertNotIn("dist host", runs)
+        step = next(s["run"] for s in wf["jobs"]["plan"]["steps"] if s.get("id") == "plan")
+        self.assertRegex(step, r"cargo dist plan\b")
+        self.assertIn("needs.stage.outputs.tag", step)
+
+    def test_no_workflow_runs_dist_host(self):
+        for path in sorted((REPO / ".github/workflows").glob("*.y*ml")):
+            self.assertNotRegex(path.read_text(), r"\bdist\s+host\b", path.name)
+
+
+def _zip_with_corrupt_first_member(corrupt="crc"):
+    """A stored a.txt (corrupted) listed before a deflated b/.env holding a token."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(zipfile.ZipInfo("a.txt"), b"plain-text-payload-" * 20, compress_type=zipfile.ZIP_STORED)
+        zf.writestr("b/.env", (f"token={SYNTHETIC_GH}\n" + "pad\n" * 200).encode(), compress_type=zipfile.ZIP_DEFLATED)
+    data = bytearray(buf.getvalue())
+    if corrupt == "crc":
+        i = data.index(b"plain-text-payload-")
+        data[i] ^= 0x01
+    else:
+        # Damage the deflated stream of b/.env so reading it raises zlib.error.
+        with zipfile.ZipFile(io.BytesIO(bytes(data))) as zf:
+            info = zf.getinfo("b/.env")
+        start = info.header_offset + 30 + len(info.filename.encode()) + len(info.extra)
+        for k in range(start, start + 8):
+            data[k] = 0xFF
+    return bytes(data)
+
+
+class CorruptZipMembers(unittest.TestCase):
+    """A member that fails to read is unreadable, never passed as a raw-byte scan."""
+
+    def test_bad_crc_member_next_to_a_deflated_secret_is_not_clean(self):
+        findings = []
+        gate._scan_bytes(_zip_with_corrupt_first_member("crc"), "bundle.zip", [], [], findings)
+        self.assertTrue(findings)
+        self.assertIn("unreadable", [f.rule for f in findings])
+
+    def test_corrupt_deflate_member_is_unreadable(self):
+        findings = []
+        gate._scan_bytes(_zip_with_corrupt_first_member("deflate"), "bundle.zip", [], [], findings)
+        self.assertIn("unreadable", [f.rule for f in findings])
+
+    def test_corrupt_member_in_a_tree_fails_the_scan(self):
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        (tmp / "bundle.zip").write_bytes(_zip_with_corrupt_first_member("crc"))
+        findings = gate.scan_paths([tmp], denylist=[], allowlist=[])
+        self.assertIn("unreadable", [f.rule for f in findings])
+
+    def test_unparseable_zip_is_unreadable_not_raw_scanned(self):
+        # A zip whose central directory cannot be read: its members were not
+        # seen, so it is not clean, whatever its raw bytes hold.
+        findings = []
+        data = b"PK\x03\x04" + b"\0" * 40 + f" token={SYNTHETIC_GH}\n".encode()
+        gate._scan_bytes(data, "fake.zip", [], [], findings)
+        self.assertEqual([f.rule for f in findings], ["unreadable"])
+
+    def test_truncated_zip_with_a_deflated_secret_is_unreadable(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("b/.env", (f"token={SYNTHETIC_GH}\n" + "pad\n" * 200).encode(),
+                        compress_type=zipfile.ZIP_DEFLATED)
+        data = buf.getvalue()
+        truncated = data[: data.rindex(b"PK\x01\x02")]  # drop the central directory
+        with self.assertRaises(zipfile.BadZipFile):
+            zipfile.ZipFile(io.BytesIO(truncated))
+        findings = []
+        gate._scan_bytes(truncated, "runner.zip", [], [], findings)
+        self.assertEqual([f.rule for f in findings], ["unreadable"])
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        (tmp / "runner.zip").write_bytes(truncated)
+        self.assertIn("unreadable", [f.rule for f in gate.scan_paths([tmp], denylist=[], allowlist=[])])
+
+
+class GateRunsFromTheGuardedMainCheckout(unittest.TestCase):
+    """The scanner, self-test, manifest checks, live-ruleset check and the
+    approval digest come from a checkout of the commit the guarded dispatch
+    ran on (main), never from the staged commit being released."""
+
+    GOOD = WorkflowPolicyCatchesViolations.GOOD
+
+    def problems(self, text):
+        return gate.policy_problems("wf.yml", _workflow(text), REPO)
+
+    def test_good_workflow_passes(self):
+        self.assertEqual(self.problems(self.GOOD), [])
+
+    def test_checker_from_the_staged_checkout_is_refused(self):
+        for path in ("source/.github/publication-gate/gate.py", ".github/publication-gate/gate.py", "gate.py",
+                     "../source/.github/publication-gate/gate.py"):
+            with self.subTest(path=path):
+                bad = self.GOOD.replace("gate/.github/publication-gate/gate.py verify-manifest", f"{path} verify-manifest")
+                self.assertTrue(any("guarded main checkout" in p for p in self.problems(bad)), self.problems(bad))
+
+    def test_approval_digest_from_the_staged_checkout_is_refused(self):
+        bad = self.GOOD.replace(
+            "      - run: python3 -I gate/.github/publication-gate/gate.py scan",
+            "      - run: python3 -c 'import sys; sys.path.insert(0,\"source/.github/publication-gate\"); import gate'\n"
+            "      - run: python3 -I gate/.github/publication-gate/gate.py scan",
+        )
+        self.assertTrue(any("guarded main checkout" in p for p in self.problems(bad)))
+
+    def test_gate_checkout_must_be_the_dispatched_commit(self):
+        for ref in ("${{ needs.plan.outputs.sha }}", "refs/heads/feature"):
+            with self.subTest(ref=ref):
+                bad = self.GOOD.replace("          ref: ${{ github.sha }}\n", f"          ref: {ref}\n")
+                self.assertTrue(any("gate checkout" in p for p in self.problems(bad)), self.problems(bad))
+        other_repo = self.GOOD.replace("          ref: ${{ github.sha }}\n", "          repository: someone/fork\n")
+        self.assertTrue(any("gate checkout" in p for p in self.problems(other_repo)))
+
+    def test_job_without_the_gate_checkout_is_refused(self):
+        bad = self.GOOD.replace(
+            "      - uses: actions/checkout@v4\n        with:\n          path: gate\n          persist-credentials: false\n", "", 1
+        )
+        self.assertTrue(any("gate checkout" in p for p in self.problems(bad)), self.problems(bad))
+
+    def test_release_workflows_run_every_gate_step_from_the_main_checkout(self):
+        for name in gate.PUBLISHING_WORKFLOWS:
+            wf = _workflow((REPO / ".github/workflows" / name).read_text())
+            seen = 0
+            for job_name, job in wf["jobs"].items():
+                for step in job.get("steps") or []:
+                    run = step.get("run") or ""
+                    if "publication-gate" in run or "gate.py" in run:
+                        seen += 1
+                        with self.subTest(workflow=name, job=job_name, step=step.get("name")):
+                            self.assertNotIn("source/.github/publication-gate", run)
+                            self.assertRegex(run, r"(\.\./)?gate/\.github/publication-gate")
+            self.assertGreaterEqual(seen, 6, name)
+
+
+class RulesetIsCheckedAgainstTheBaseBranch(unittest.TestCase):
+    """check-policy takes the tag ruleset from the base branch, and a pull
+    request may not loosen it: the ruleset is one of the rules the change is
+    checked against."""
+
+    def setUp(self):
+        self.good = json.loads((REPO / gate.RULESET_PATH).read_text())
+
+    def _root(self, ruleset):
+        root = pathlib.Path(tempfile.mkdtemp())
+        (root / ".github" / "workflows").mkdir(parents=True)
+        (root / ".github" / "publication-gate").mkdir(parents=True)
+        if ruleset is not None:
+            (root / gate.RULESET_PATH).write_text(json.dumps(ruleset))
+        return root
+
+    def _weakened(self):
+        drop_deletion = json.loads(json.dumps(self.good))
+        drop_deletion["rules"] = [r for r in drop_deletion["rules"] if r["type"] != "deletion"]
+        extra_actor = json.loads(json.dumps(self.good))
+        extra_actor["bypass_actors"].append({"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"})
+        other_app = json.loads(json.dumps(self.good))
+        other_app["bypass_actors"][0]["actor_id"] = "12345"
+        other_mode = json.loads(json.dumps(self.good))
+        other_mode["bypass_actors"][0]["bypass_mode"] = "pull_request"
+        return {
+            "drop deletion rule": drop_deletion,
+            "extra bypass actor": extra_actor,
+            "other bypass app": other_app,
+            "other bypass mode": other_mode,
+        }
+
+    def test_unchanged_ruleset_passes(self):
+        self.assertEqual(gate.check_policy(self._root(self.good), base_root=self._root(self.good)), [])
+
+    def test_weakened_change_ruleset_fails_against_the_base(self):
+        base = self._root(self.good)
+        for label, bad in self._weakened().items():
+            with self.subTest(label):
+                self.assertTrue(gate.check_policy(self._root(bad), base_root=base))
+
+    def test_tightened_change_ruleset_passes(self):
+        tighter = json.loads(json.dumps(self.good))
+        tighter["rules"].append({"type": "required_signatures"})
+        self.assertEqual(gate.check_policy(self._root(tighter), base_root=self._root(self.good)), [])
+
+    def test_missing_change_ruleset_fails(self):
+        self.assertTrue(gate.check_policy(self._root(None), base_root=self._root(self.good)))
+
+    def test_base_without_a_ruleset_fails_closed(self):
+        self.assertTrue(gate.check_policy(self._root(self.good), base_root=self._root(None)))
+
+    def test_cli_takes_a_base_root(self):
+        base, change = self._root(self.good), self._root(self._weakened()["other bypass app"])
+        with unittest.mock.patch("sys.stdout", new_callable=io.StringIO):
+            self.assertEqual(gate.main(["check-policy", "--repo-root", str(change), "--base-root", str(base)]), 1)
+            self.assertEqual(gate.main(["check-policy", "--repo-root", str(base), "--base-root", str(base)]), 0)
+
+    def test_policy_job_passes_the_base_checkout(self):
+        wf = gate.load_yaml(REPO / ".github" / "workflows" / "publication-gate.yml")
+        runs = [s.get("run", "") for s in wf["jobs"]["policy"]["steps"] if "check-policy" in s.get("run", "")]
+        self.assertEqual(len(runs), 1)
+        self.assertIn("--repo-root change --base-root base", runs[0])
+
+
+WIDE_ENCODINGS = ("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be")
+
+
+class WideTextIsScanned(unittest.TestCase):
+    """Windows artifacts store strings as UTF-16 (PE version and resource
+    strings), and a text file may be saved as UTF-16 or UTF-32. A marker or a
+    credential in that form is a leak like any other."""
+
+    MARKER = _fake("acme-", "internal-", "codename")
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+
+    def _scan(self, data, name="asset.bin", denylist=()):
+        (self.tmp / name).write_bytes(data)
+        return gate.scan_paths([self.tmp / name], denylist=list(denylist), allowlist=[])
+
+    def test_wide_marker_in_a_plain_file_is_found(self):
+        for enc in WIDE_ENCODINGS:
+            with self.subTest(enc):
+                findings = self._scan(b"\x00MZ" + f"ProductName {self.MARKER}\n".encode(enc), denylist=[self.MARKER])
+                self.assertIn("denylist", [f.rule for f in findings])
+                self.assertNotIn(self.MARKER, "\n".join(str(f) for f in findings))
+
+    def test_wide_marker_matches_regardless_of_case(self):
+        findings = self._scan(self.MARKER.upper().encode("utf-16-le"), denylist=[self.MARKER])
+        self.assertIn("denylist", [f.rule for f in findings])
+
+    def test_utf16_text_with_a_bom_is_matched(self):
+        findings = self._scan(f"note: {self.MARKER}\n".encode("utf-16"), name="notes.txt", denylist=[self.MARKER])
+        self.assertIn("denylist", [f.rule for f in findings])
+
+    def test_utf16_credentials_are_found(self):
+        for enc in ("utf-16-le", "utf-16-be"):
+            for leak, rule in ((SYNTHETIC_AWS, "aws-access-key"), (SYNTHETIC_GH, "github-token"), (SYNTHETIC_KEY, "private-key")):
+                with self.subTest(enc=enc, rule=rule):
+                    # An odd byte first, so the text starts at an odd offset.
+                    findings = self._scan(b"\x01" + f"key={leak}\n".encode(enc))
+                    self.assertIn(rule, [f.rule for f in findings])
+
+    def test_utf16_line_number_counts_wide_newlines(self):
+        findings = self._scan(f"a\nb\nkey={SYNTHETIC_AWS}\n".encode("utf-16-le"))
+        self.assertEqual([f.rule for f in findings], ["aws-access-key"])
+        self.assertIn("line 3", findings[0].detail)
+
+    def test_wide_public_example_is_still_ignored(self):
+        self.assertEqual(self._scan(f"key={_fake('AKIAIOSFOD', 'NN7EXAMPLE')}\n".encode("utf-16-le")), [])
+
+    def test_clean_utf16_text_passes(self):
+        self.assertEqual(self._scan("nothing to see here\n".encode("utf-16"), denylist=[self.MARKER]), [])
+
+    def test_wide_marker_inside_a_zip_is_found(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("pidash.exe", b"MZ\x90\x00" + f"FileDescription {self.MARKER}".encode("utf-16-le") * 20)
+        findings = self._scan(buf.getvalue(), name="pidash-windows.zip", denylist=[self.MARKER])
+        self.assertIn("denylist", [f.rule for f in findings])
+
+    def test_wide_credential_inside_a_zip_is_found(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("pidash.exe", b"MZ\x90\x00" + f"k={SYNTHETIC_AWS}".encode("utf-16-le"))
+        self.assertIn("aws-access-key", [f.rule for f in self._scan(buf.getvalue(), name="w.zip")])
+
+    @unittest.skipUnless(_with_archive_tool() if hasattr(gate, "_archive_tool") else False, "7-Zip is not installed")
+    def test_wide_marker_inside_a_compressed_cabinet_is_found(self):
+        payload = b"MZ\x90\x00" + f"ProductName {self.MARKER}\x00".encode("utf-16-le") * 40
+        cab = _mszip_cab("pidash.exe", payload)
+        self.assertNotIn(self.MARKER.encode("utf-16-le"), cab)
+        findings = self._scan(cab, name="pidash.cab", denylist=[self.MARKER])
+        self.assertIn("denylist", [f.rule for f in findings])
+        self.assertNotIn(self.MARKER, "\n".join(str(f) for f in findings))
+
+    def test_self_test_plants_wide_leaks(self):
+        planted = []
+        real = gate.scan_paths
+
+        def recording(paths, denylist, allowlist):
+            for p in paths:
+                p = pathlib.Path(p)
+                if p.name.endswith(".tar.gz"):
+                    with tarfile.open(p) as tar:
+                        for m in tar.getmembers():
+                            planted.append(tar.extractfile(m).read())
+            return real(paths, denylist, allowlist)
+
+        with unittest.mock.patch.object(gate, "scan_paths", side_effect=recording):
+            self.assertTrue(gate.self_test([self.MARKER]))
+        for leak in (SYNTHETIC_AWS[:4], self.MARKER):
+            with self.subTest(leak=leak[:4]):
+                self.assertTrue(
+                    any(leak.encode("utf-16-le") in p for p in planted),
+                    "self-test must plant a UTF-16 leak, so a scanner that stops matching wide text fails",
+                )

@@ -18,7 +18,7 @@ import { ROLE_MEMBER, useMe, useWorkspace } from "../../../core/session/index.js
 import { CopyWorkItemLinkButton } from "../../../shared/shell/CopyWorkItemLinkButton.js";
 import { projectMembershipQueryOptions } from "../../auth/index.js";
 import {
-  IssueAgentActionsEntry,
+  IssueReTickActionEntry,
   canRunIssue,
   IssueDetailRoot,
   IssuePropertiesSidebar,
@@ -89,6 +89,8 @@ function NotificationDetailPane({
   const project = Array.isArray(projectQuery.data)
     ? projectQuery.data.find((row) => row.id === selection.projectId)
     : undefined;
+  // The run row waits for the workspace id, like the agent actions it replaces.
+  const { workspace } = useWorkspace(workspaceSlug);
 
   if (access.isPending || issue.isPending) {
     return (
@@ -176,6 +178,7 @@ function NotificationDetailPane({
           sidebar={
             <IssuePropertiesSidebar
               workspaceSlug={workspaceSlug}
+              workspaceId={workspace?.id ?? null}
               projectId={selection.projectId}
               issue={issue.data}
               editable={editable}
@@ -215,7 +218,7 @@ function IssuePreviewDetail(props: {
       issue={props.issue}
       editable={props.editable}
       agentActions={
-        <IssueAgentActionsEntry
+        <IssueReTickActionEntry
           workspaceSlug={props.workspaceSlug}
           workspaceId={workspace?.id ?? null}
           projectId={props.projectId}
