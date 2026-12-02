@@ -78,8 +78,10 @@ pub const CACHE_FAILED: &str = "Failed to clear cache";
 /// `db/0182_ai_completed_default_state` (NEWPIDASH-305 backfill) both on top
 /// of `db/0181` (two 0182 heads), merged by
 /// `db/0183_merge_ai_completed_and_project_settings`, and
-/// `runner/0043_desktop_handoff` on top of `runner/0042`, so the leaves
-/// become `db/0183` and `runner/0043`:
+/// `runner/0043_desktop_handoff` on top of `runner/0042`, then
+/// `db/0184_paused_state_is_hidden` (NEWPIDASH-417) on top of `db/0183` and
+/// `runner/0044_agentrun_queue_columns` (NEWPIDASH-372) on top of
+/// `runner/0043`, so the leaves become `db/0184` and `runner/0044`:
 /// no `run_before`, `replaces`, `__first__` or `__latest__` markers exist in
 /// any `pi_dash` migration, so the five first-party leaves are also exactly
 /// what an `ast` parse of the `dependencies` lists in `apps/api` yields
@@ -88,11 +90,11 @@ pub const LEAF_MIGRATIONS: &[(&str, &str)] = &[
     ("assistant", "0004_usersttconfig"),
     ("auth", "0012_alter_user_first_name_max_length"),
     ("contenttypes", "0002_remove_content_type_name"),
-    ("db", "0183_merge_ai_completed_and_project_settings"),
+    ("db", "0184_paused_state_is_hidden"),
     ("django_celery_beat", "0018_improve_crontab_helptext"),
     ("license", "0006_instance_is_current_version_deprecated"),
     ("prompting", "0007_reseed_directional_relations"),
-    ("runner", "0043_desktop_handoff"),
+    ("runner", "0044_agentrun_queue_columns"),
     ("sessions", "0001_initial"),
 ];
 
@@ -415,11 +417,11 @@ mod tests {
                 ("assistant", "0004_usersttconfig"),
                 ("auth", "0012_alter_user_first_name_max_length"),
                 ("contenttypes", "0002_remove_content_type_name"),
-                ("db", "0183_merge_ai_completed_and_project_settings"),
+                ("db", "0184_paused_state_is_hidden"),
                 ("django_celery_beat", "0018_improve_crontab_helptext"),
                 ("license", "0006_instance_is_current_version_deprecated"),
                 ("prompting", "0007_reseed_directional_relations"),
-                ("runner", "0043_desktop_handoff"),
+                ("runner", "0044_agentrun_queue_columns"),
                 ("sessions", "0001_initial"),
             ]
         );
@@ -543,8 +545,8 @@ mod tests {
         assert_eq!(
             missing_migrations_from_applied(&applied_set(&stale)),
             vec![
-                ("db", "0183_merge_ai_completed_and_project_settings"),
-                ("runner", "0043_desktop_handoff"),
+                ("db", "0184_paused_state_is_hidden"),
+                ("runner", "0044_agentrun_queue_columns"),
             ]
         );
     }
