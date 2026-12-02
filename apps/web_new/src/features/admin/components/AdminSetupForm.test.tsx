@@ -278,6 +278,8 @@ describe("AdminSetupForm", () => {
     renderForm();
     const proof = screen.getByLabelText("Setup proof");
     expect(proof).toHaveAttribute("name", "setup_proof");
+    // A secret: masked like the password fields, never shown in clear.
+    expect(proof).toHaveAttribute("type", "password");
     expect(proof).toBeRequired();
     expect(proof).toHaveValue("");
     fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Parity" } });
