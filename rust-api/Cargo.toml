@@ -14,9 +14,6 @@ members = [
     "bin/pidash-api",
 ]
 
-[workspace.package]
-license = "AGPL-3.0-only"
-
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

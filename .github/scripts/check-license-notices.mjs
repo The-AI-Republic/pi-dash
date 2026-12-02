@@ -29,19 +29,16 @@ import { fileURLToPath } from "node:url";
 export const PROJECT_LICENSE = "AGPL-3.0-only";
 
 // Manifests that must declare the project license.
-export const ACTIVE_PACKAGE_JSON = [
-  "package.json",
-  "apps/web_new/package.json",
-  "apps/live/package.json",
-  "packages/kit/package.json",
-  "packages/api-client/package.json",
-  "rust-api/package.json",
-  ".github/scripts/package.json",
-];
+//
+// The new system's manifests (rust-api/ crates and package.json, apps/web_new,
+// packages/kit, packages/api-client) get their license fields in a separate
+// new-system PR, because the two systems never share a PR. They join these
+// lists in a follow-up once that PR has merged; until then they are not checked.
+export const ACTIVE_PACKAGE_JSON = ["package.json", "apps/live/package.json", ".github/scripts/package.json"];
 
 // Workspace roots and standalone crates whose packages must declare the
 // project license, directly or through `license.workspace = true`.
-export const CARGO_ROOTS = ["rust-api", "runner", "pidash-ipc", "desktop/src-tauri"];
+export const CARGO_ROOTS = ["runner", "pidash-ipc", "desktop/src-tauri"];
 
 // Text NOTICE must contain. Each entry is [what it proves, pattern].
 export const NOTICE_REQUIREMENTS = [
