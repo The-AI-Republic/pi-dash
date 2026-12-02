@@ -81,6 +81,16 @@ def _merge_dev_metadata(current: Any, body: Dict[str, Any]) -> Dict[str, Any]:
             else:
                 metadata.pop("codex_version", None)
 
+    # ``sample_policy`` is the version of the first-run sample launch policy
+    # the daemon applies to an assignment carrying ``sample``. Every Hello of
+    # such a daemon sends it, so an omitted or malformed value clears it: a
+    # downgraded daemon must not keep the flag.
+    sample_policy = body.get("sample_policy")
+    if type(sample_policy) is int and sample_policy > 0:
+        metadata["sample_policy"] = sample_policy
+    else:
+        metadata.pop("sample_policy", None)
+
     if "working_dir" not in body:
         return metadata
 

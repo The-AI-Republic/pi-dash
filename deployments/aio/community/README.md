@@ -35,6 +35,8 @@ docker compose up -d
 
 `POSTGRES_PASSWORD`, `RABBITMQ_PASSWORD`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` must be URL-safe (letters, digits, `-`, `_`; hex is): they go unencoded into `DATABASE_URL`, `AMQP_URL` and the bucket bootstrap's `mc` URL.
 
+Moving from the all-in-one image on its own (external PostgreSQL, Redis, RabbitMQ and S3) to this bundle? [MIGRATING.md](./MIGRATING.md) copies the database, the uploaded files and the `SECRET_KEY` across.
+
 On a remote VM, keep the proxy on loopback and forward the same port: `ssh -L 8080:127.0.0.1:8080 <vm>`, then open `http://localhost:8080`.
 
 Uploads go to the bundled MinIO (`USE_MINIO=1`). A one-shot `pi-dash-bucket` service creates the private bucket and is safe to re-run. The API signs browser upload and download URLs path-style for the canonical origin, the proxy forwards upload POSTs to `/<bucket>` and signed GETs under `/<bucket>/` there to MinIO unchanged (every other path, a workspace named like the bucket included, stays the web app's), and serves objects with a sandboxing `Content-Security-Policy`; server-side calls use MinIO's internal address (`http://pi-dash-minio:9000`). Django only accepts the canonical host (`ALLOWED_HOSTS`), so URLs are never signed for another host; the proxy redirects GET and HEAD on `http://127.0.0.1:<port>` to the canonical origin (`REDIRECT_LOOPBACK_IP=1`); other methods there get Django's 400. Checks: `tests/` (`test_bundle.py`, and `e2e.sh` with Docker).
