@@ -337,6 +337,14 @@ jobs:
              ./deployments/swarm/community/swarm.sh \
              candidate/assets/
           sed -i 's/${APP_RELEASE:-stable}/${APP_RELEASE:-'"${IMAGE_VERSION}"'}/g' candidate/assets/docker-compose.yml
+          # A release's setup.sh and swarm.sh install that release only: stamp
+          # its tag and the digest of the verifier they run. Branch builds
+          # publish no scripts, so their copies stay unstamped (and refuse
+          # to install).
+          if [ "$BUILD_RELEASE" = "true" ]; then
+            python3 -I deployments/cli/community/pin_release.py --tag "$RELEASE_VERSION" --root . \
+              candidate/assets/setup.sh candidate/assets/swarm.sh
+          fi
 
       - name: Write the image tags and release text
         run: |
