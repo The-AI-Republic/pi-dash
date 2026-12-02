@@ -231,7 +231,7 @@ export async function loadGateInputs(
 ): Promise<{ me: Me | null; profile: Profile | null }> {
   const options = meQueryOptions(apiClient);
   const remembered = queryClient.getQueryState(options.queryKey)?.data !== undefined;
-  if (remembered) await new Promise((r) => setTimeout(r, 400)); // PROBE ONLY
+  if (isRestoredPreview(queryClient.getQueryState(options.queryKey))) await new Promise((r) => setTimeout(r, 400)); // PROBE ONLY
   const me = await nullOnRejection(readGateQuery(queryClient, options));
   if (me === null) {
     if (remembered) endExpiredSession(queryClient);
