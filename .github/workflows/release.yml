@@ -432,23 +432,21 @@ jobs:
           # release assets.
           rm -f candidate/files/*-dist-manifest.json candidate/files/plan-dist-manifest.json candidate/files/dist-manifest.json
       # The install.sh / install.ps1 wrappers ship alongside the cargo-dist
-      # artifacts so the documented one-liners
-      # (…/releases/latest/download/install.sh and …/install.ps1) resolve.
-      # Each wrapper drops the binary via the matching cargo-dist installer
-      # (pidash-installer.sh / pidash-installer.ps1) and immediately launches
-      # `pidash auth login`.
-      #
-      # The wrappers carry `latest` in their download URLs, so pin them to
-      # this tag. pin_install_wrappers.sh rewrites every `latest` address in
-      # both wrappers (installers, install.ps1's MSI fallback, cross-platform
-      # hints) and fails if one is left, so a wrapper edit can't silently
-      # break pinning. runner/tests/install_sh_test.sh tests it.
+      # artifacts. Each one installs only bytes it verified: it is stamped
+      # here with this tag and the SHA-256 of every archive and cargo-dist
+      # installer it may download, refuses anything else, has the new pidash
+      # check the signed manifest and the Pi Dash Agent payload, and only then
+      # lets cargo-dist's installer install the verified local copy
+      # (runner/install.sh). The step fails if an asset is missing, a
+      # placeholder is left over, or a wrapper names `releases/latest`. It
+      # runs before the manifest is written, so the stamped wrappers are
+      # among the signed assets.
       - name: Pin install wrappers to this release
         shell: bash
         run: |
           set -euo pipefail
-          cp runner/install.sh runner/install.ps1 candidate/files/
-          sh runner/scripts/pin_install_wrappers.sh "$TAG" candidate/files/install.sh candidate/files/install.ps1
+          python3 -I runner/scripts/pin_install_wrappers.py --tag "$TAG" \
+            --assets candidate/files runner/install.sh runner/install.ps1
       - name: Write the release text
         env:
           PRERELEASE: ${{ fromJson(needs.plan.outputs.val).announcement_is_prerelease }}

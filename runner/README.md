@@ -18,7 +18,7 @@ idle. Ordinary task folders do not require Git.
 
 ## Install
 
-Prebuilt binaries for macOS (arm64, x86_64), Linux (arm64, x86_64 — glibc and musl), and Windows (x86_64) are published to GitHub Releases. The one-liners below download the installer, verify checksums, drop `pidash` into the standard install path, and immediately start the device-code login so the host is registered with your Pi Dash cloud before you leave the terminal.
+Prebuilt binaries for macOS (arm64, x86_64), Linux (arm64, x86_64 — glibc and musl), and Windows (x86_64) are published to GitHub Releases. The one-liners below download one release at its tag, verify it (the archive against the digests stamped into that release's `install.sh` / `install.ps1`, then the release's Sigstore-signed manifest and its Pi Dash Agent payload), drop `pidash` into the standard install path, and immediately start the device-code login so the host is registered with your Pi Dash cloud before you leave the terminal.
 
 **macOS and Linux:**
 
@@ -48,7 +48,7 @@ powershell -c "irm https://github.com/The-AI-Republic/pi-dash/releases/latest/do
 | Alpine / musl             | Served by the same musl builds.                                                                                                                                                                                |
 | Windows x86_64            | Native build.                                                                                                                                                                                                  |
 | Windows arm64             | No native build; the installer serves the x86_64 build, which runs under Windows-on-ARM emulation.                                                                                                             |
-| Git Bash / MSYS2 / Cygwin | Supported — the cargo-dist installer maps `MINGW*`/`MSYS*`/`CYGWIN*` to the Windows target and unpacks the Windows build; `install.sh` accepts the resulting `pidash.exe`.                                     |
+| Git Bash / MSYS2 / Cygwin | Supported — `install.sh` maps `MINGW*`/`MSYS*`/`CYGWIN*` to the Windows build (it needs `unzip`) and accepts the resulting `pidash.exe`.                                                                       |
 | WSL                       | Installs the **Linux** build, which can only drive agents inside the WSL distro. `install.sh` warns about this. If your coding agents are installed on the Windows side, use the PowerShell one-liner instead. |
 
 The installer walks you through device-code approval in the browser and offers to register this host as a runner — for the typical dev-laptop case, that's the entire setup. The browser opens the server's approval page without the code; type the code the terminal shows. A sign-in whose approval page is not on the server you are signing in to stops before anything opens.
@@ -72,24 +72,17 @@ The wrappers never choose a server themselves. With `PIDASH_URL` they run `pidas
 
 ### Installing a specific version (pinning / prereleases)
 
-Both the wrapper (`install.sh` / `install.ps1`) and the underlying cargo-dist installer (`pidash-installer.sh` / `pidash-installer.ps1`) select a release purely by URL path — swap `latest` for the tag you want:
+Each release's `install.sh` / `install.ps1` is pinned to that release: the release workflow stamps its tag and the SHA-256 of every archive into it, so the URL path picks the release and the wrapper installs nothing else. Swap `latest` for the tag you want:
 
 ```bash
 # macOS / Linux — wrapper (with auto-auth)
 curl --proto '=https' --tlsv1.2 -LsSf \
   https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.0/install.sh | sh
-
-# macOS / Linux — bare installer (no auto-auth)
-curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.0/pidash-installer.sh | sh
 ```
 
 ```powershell
 # Windows — wrapper
 irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.0/install.ps1 | iex
-
-# Windows — bare installer
-irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.0/pidash-installer.ps1 | iex
 ```
 
 **Prereleases** (tags with a SemVer suffix like `-rc.1`, `-alpha.1`, `-beta.1`) are deliberately excluded from `/releases/latest/`, so the public one-liners above keep serving the last stable release. To install a prerelease for testing, use the tag-pinned URL above with the rc tag, e.g.:
@@ -103,18 +96,9 @@ curl --proto '=https' --tlsv1.2 -LsSf \
 
 ### Alternative install paths
 
-If you'd rather install the binary without the auto-auth (e.g. for a base image, MSI-based deploy, or any CI context where auth happens later), use the underlying cargo-dist installers directly:
+If you'd rather install the binary without the auto-auth (e.g. for a base image or any CI context where auth happens later), run the same one-liner without a terminal: `install.sh` and `install.ps1` skip the login when there is no one to answer it, and print the headless enrollment steps instead.
 
-```bash
-# macOS / Linux
-curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-installer.sh | sh
-```
-
-```powershell
-# Windows PowerShell
-irm https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-installer.ps1 | iex
-```
+The bare cargo-dist installers (`pidash-installer.sh`, `pidash-installer.ps1`) are still published, because the wrappers run them on the verified local copy, but on their own they download the archive without checking it. Use the wrappers.
 
 Or on Windows, download and run the MSI installer:
 
@@ -333,13 +317,15 @@ on `PATH`**:
 | extracted archive                      | `engine/<version>/` beside `pidash`             |
 
 The cargo-dist installers only install executables, so `install.sh` and
-`install.ps1` run `pidash engine install` right after them; it downloads the
-same release's archive at its tag, verifies the release's Sigstore-signed
-manifest and the archive's signed digest, and only then places the engine
-directory. `pidash update` does the same for the new release and installs its
+`install.ps1` have the new `pidash` place the engine first, before they let
+cargo-dist's installer install `pidash` from the same verified archive:
+`pidash engine install --from <dir>` verifies the release's Sigstore-signed
+manifest, the archive's signed digest and its Pi Dash Agent payload, and only
+then places the engine directory. `pidash engine install` on its own
+downloads the release at its tag and checks it the same way. `pidash update` does the same for the new release and installs its
 `pidash` from that verified archive; any failed check leaves the active
 install as it was (see `release/verify/README.md`).
-After a bare `pidash-installer.sh` / `.ps1` install, run it yourself. The MSI
+After a bare `pidash-installer.sh` / `.ps1` install, run `pidash engine install` yourself. The MSI
 installs the engine itself. `pidash engine path` prints the engine the daemon
 would use.
 
