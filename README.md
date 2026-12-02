@@ -82,6 +82,8 @@ When the containers are up:
 1. Open http://localhost:8080/god-mode/ and create the instance admin.
 2. Open http://localhost:8080 and sign in with the same account.
 
+Pi Dash listens on `127.0.0.1` only, so other machines cannot reach it, including the god-mode page before the instance admin exists. To serve it on your network, create the instance admin first, then set `LISTEN_ADDRESS` (for example `0.0.0.0`) in the settings file and re-run the quickstart.
+
 Pass `--port <port>` (and `--https-port <port>`) to use other ports. Re-run `./setup.sh quickstart` whenever you like, including after Ctrl-C or a reboot: it resumes the same installation and keeps your settings, secrets and data. Run `./setup.sh quickstart --help` for the other options.
 
 #### Other ways to run it

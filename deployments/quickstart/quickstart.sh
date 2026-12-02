@@ -15,7 +15,8 @@
 # Environment overrides:
 #   PIDASH_QUICKSTART_HOME          install directory
 #                                   (default: $XDG_DATA_HOME/pidash/quickstart)
-#   PIDASH_QUICKSTART_COMPOSE       compose file to start
+#   PIDASH_QUICKSTART_COMPOSE       compose file to start (a custom file is
+#                                   started as is, without the loopback override)
 #   PIDASH_QUICKSTART_PROJECT       compose project name (default: pidash-quickstart)
 #   PIDASH_QUICKSTART_MIN_MEM_MB    minimum Docker memory (default: 4096)
 #   PIDASH_QUICKSTART_MIN_DISK_MB   minimum free disk (default: 10240)
@@ -28,7 +29,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
 
 INSTALL_DIR="${PIDASH_QUICKSTART_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/pidash/quickstart}"
-COMPOSE_FILE="${PIDASH_QUICKSTART_COMPOSE:-$REPO_DIR/deployments/cli/community/docker-compose.yml}"
+DEFAULT_COMPOSE_FILE="$REPO_DIR/deployments/cli/community/docker-compose.yml"
+COMPOSE_FILE="${PIDASH_QUICKSTART_COMPOSE:-$DEFAULT_COMPOSE_FILE}"
+# Publishes the default stack's proxy on LISTEN_ADDRESS instead of every interface.
+COMPOSE_ARGS=(-f "$COMPOSE_FILE")
+[ "$COMPOSE_FILE" = "$DEFAULT_COMPOSE_FILE" ] && COMPOSE_ARGS+=(-f "$SCRIPT_DIR/loopback.compose.yml")
 PROJECT="${PIDASH_QUICKSTART_PROJECT:-pidash-quickstart}"
 MIN_MEM_MB="${PIDASH_QUICKSTART_MIN_MEM_MB:-4096}"
 MIN_DISK_MB="${PIDASH_QUICKSTART_MIN_DISK_MB:-10240}"
@@ -43,7 +48,7 @@ SECRET_KEYS=(SECRET_KEY LIVE_SERVER_SECRET_KEY POSTGRES_PASSWORD RABBITMQ_PASSWO
 # kept; only the listen ports (and URLs still on their default) follow --port.
 SETTING_KEYS=(POSTGRES_USER POSTGRES_DB PGDATABASE DATABASE_URL RABBITMQ_USER
   RABBITMQ_VHOST AMQP_URL USE_MINIO APP_DOMAIN WEB_URL CORS_ALLOWED_ORIGINS
-  LISTEN_HTTP_PORT LISTEN_HTTPS_PORT DEBUG)
+  LISTEN_ADDRESS LISTEN_HTTP_PORT LISTEN_HTTPS_PORT DEBUG)
 
 HTTP_PORT=""
 HTTPS_PORT=""
@@ -95,7 +100,7 @@ env_get() {
   return 1
 }
 
-compose() { docker compose -p "$PROJECT" -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"; }
+compose() { docker compose -p "$PROJECT" "${COMPOSE_ARGS[@]}" --env-file "$ENV_FILE" "$@"; }
 
 # Replace secret values (read from the env file, never from argv) and signed
 # URL parameters with [redacted].
@@ -139,6 +144,17 @@ redact() {
   ' "$ENV_FILE" -
 }
 
+# The loopback override uses `!override`, which Compose understands from 2.24.4.
+compose_version_ok() {
+  local v major minor patch
+  v="$(docker compose version 2>/dev/null | head -n1)"
+  [[ "$v" =~ v?([0-9]+)\.([0-9]+)\.([0-9]+) ]] || return 1
+  major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}" patch="${BASH_REMATCH[3]}"
+  [ "$major" -gt 2 ] && return 0
+  [ "$major" -eq 2 ] || return 1
+  [ "$minor" -gt 24 ] || { [ "$minor" -eq 24 ] && [ "$patch" -ge 4 ]; }
+}
+
 # --- preflight: read-only checks, nothing is written before they pass ---------
 
 preflight() {
@@ -146,6 +162,7 @@ preflight() {
 
   command -v docker >/dev/null 2>&1 || die "Docker is not installed. Install Docker Engine or Docker Desktop first."
   docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is required (the 'docker compose' plugin was not found)."
+  compose_version_ok || die "Docker Compose 2.24.4 or newer is required (found: $(docker compose version 2>/dev/null | head -n1)). Update Docker or the Compose plugin."
   docker info >/dev/null 2>&1 || die "cannot reach the Docker daemon. Start Docker and check that your user may use it."
   [ -f "$COMPOSE_FILE" ] || die "compose file not found: $COMPOSE_FILE"
 
@@ -270,6 +287,7 @@ default_value() {
     USE_MINIO) echo 1 ;;
     APP_DOMAIN) echo localhost ;;
     WEB_URL|CORS_ALLOWED_ORIGINS) echo "http://localhost:$HTTP_PORT" ;;
+    LISTEN_ADDRESS) echo 127.0.0.1 ;;
     LISTEN_HTTP_PORT) echo "$HTTP_PORT" ;;
     LISTEN_HTTPS_PORT) echo "$HTTPS_PORT" ;;
     DEBUG) echo 0 ;;
@@ -356,4 +374,10 @@ set -e
 [ "$status" -eq 0 ] || die "docker compose failed (exit $status). Fix the problem above and re-run ./setup.sh quickstart; your data is kept."
 
 say "Containers started. Pi Dash will be served at http://localhost:$HTTP_PORT once its services are up."
+listen="$(env_get LISTEN_ADDRESS || true)"
+if [ "$listen" = 127.0.0.1 ]; then
+  say "It listens on 127.0.0.1 only, so other machines cannot reach it. To serve it on the network, create the instance admin first, then set LISTEN_ADDRESS in $ENV_FILE and re-run."
+else
+  say "warning: LISTEN_ADDRESS in $ENV_FILE is '${listen:-every interface}', so other machines can reach Pi Dash. Create the instance admin now."
+fi
 say "Re-run ./setup.sh quickstart at any time; it resumes this installation and keeps its data."

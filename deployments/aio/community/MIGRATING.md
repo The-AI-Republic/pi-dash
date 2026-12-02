@@ -8,7 +8,7 @@ What moves:
 | ------------------- | -------------------------------------------------------------------------- |
 | PostgreSQL database | `pg_dump` from the old server, `pg_restore` into the bundle's `pi-dash-db` |
 | Uploaded files      | `mc mirror` from the old bucket into the bundle's MinIO                    |
-| `SECRET_KEY`        | copied into the bundle's `.env` unchanged                                  |
+| `SECRET_KEY`        | copied into the bundle's `.env`, then checked inside the container         |
 
 Redis and RabbitMQ hold caches and queued background jobs, not records, so nothing is copied from them. Background jobs still queued when you stop the old container are dropped.
 
@@ -57,17 +57,32 @@ From the repository root, change into `deployments/aio/community/` and write the
 cd deployments/aio/community
 umask 077
 export OLD_SECRET_KEY='<the old SECRET_KEY>'
-{
-  echo "APP_RELEASE=<release tag>"
-  echo "SECRET_KEY=$OLD_SECRET_KEY"
-  echo "AWS_S3_BUCKET_NAME=<the old bucket name>"
-  for key in LIVE_SERVER_SECRET_KEY POSTGRES_PASSWORD RABBITMQ_PASSWORD AWS_SECRET_ACCESS_KEY; do
-    echo "$key=$(openssl rand -hex 32)"
-  done
-} > .env
+case "$OLD_SECRET_KEY" in
+  *"'"*) echo "The old SECRET_KEY contains a single quote; .env was not written (see below)." >&2; false ;;
+  *) {
+    echo "APP_RELEASE=<release tag>"
+    printf "SECRET_KEY='%s'\n" "$OLD_SECRET_KEY"
+    echo "AWS_S3_BUCKET_NAME=<the old bucket name>"
+    for key in LIVE_SERVER_SECRET_KEY POSTGRES_PASSWORD RABBITMQ_PASSWORD AWS_SECRET_ACCESS_KEY; do
+      echo "$key=$(openssl rand -hex 32)"
+    done
+  } > .env ;;
+esac
 ```
 
-`AWS_SECRET_ACCESS_KEY` here is the password of the bundle's own MinIO, not the old storage's. The bucket name must be URL-safe, like the passwords. If the old install served a domain other than `localhost`, also add `DOMAIN_NAME=<domain>` (see `docker-compose.yml`). If the old container set `FILE_SIZE_LIMIT`, add the same `FILE_SIZE_LIMIT=<bytes>`: the bundle's default is 5 MB, and larger uploads that worked before would be refused.
+The key is written in single quotes because Docker Compose reads anything else in `.env` differently: it expands `$name` and drops everything after ` #`, and Django keys often contain `$` and `#`. Inside single quotes Compose takes the value as written. A key that itself contains a single quote can't be written this way: the block writes no `.env` then, and you need to write that line by hand with Compose's escaping rules.
+
+`AWS_SECRET_ACCESS_KEY` here is the password of the bundle's own MinIO, not the old storage's. The bucket name must be URL-safe, like the passwords. If the old install served a domain other than `localhost`, also add `DOMAIN_NAME=<domain>` (see `docker-compose.yml`). If the old container set `FILE_SIZE_LIMIT`, add the same `FILE_SIZE_LIMIT=<bytes>`: the bundle's default is 5242880 bytes (5 MiB), and larger uploads that worked before would be refused.
+
+When `.env` is complete, check that the bundle sees exactly the old key. This runs the `aio` image without starting Pi Dash, and prints only whether the keys match:
+
+```bash
+cd deployments/aio/community
+docker compose run --rm --no-deps -e OLD_SECRET_KEY --entrypoint sh aio \
+  -c '[ "$SECRET_KEY" = "$OLD_SECRET_KEY" ] && echo "SECRET_KEY matches" || { echo "SECRET_KEY differs" >&2; exit 1; }'
+```
+
+If it says `SECRET_KEY differs`, fix the `SECRET_KEY` line in `.env` before you go on. Starting with a different key leaves the stored secrets unreadable and every runner signed out.
 
 ## 4. Start the data services only
 

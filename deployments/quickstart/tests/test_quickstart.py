@@ -181,6 +181,44 @@ class QuickstartTest(unittest.TestCase):
         self.assertIn(env["RABBITMQ_PASSWORD"], env["AMQP_URL"])
         self.assertEqual(env["WEB_URL"], f"http://localhost:{self.port}")
 
+    def test_publishes_on_loopback_only(self):
+        # The default stack publishes the proxy on every interface; the
+        # quickstart adds an override that replaces those ports with ones on
+        # LISTEN_ADDRESS, and sets that to 127.0.0.1. A fresh install's
+        # god-mode page is open until someone creates the admin.
+        override = REPO / "deployments/quickstart/loopback.compose.yml"
+        text = override.read_text()
+        self.assertIn("  proxy:\n    ports: !override\n", text)
+        entries = text.split("ports: !override\n", 1)[1].split("      - ")[1:]
+        self.assertEqual(sorted(re.search(r"target: (\d+)", e).group(1) for e in entries), ["443", "80"])
+        for entry in entries:
+            self.assertIn("host_ip: ${LISTEN_ADDRESS:-127.0.0.1}\n", entry)
+        r = self.run_qs()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(read_env(self.env_file())["LISTEN_ADDRESS"], "127.0.0.1")
+        self.assertIn("127.0.0.1", r.stdout)
+        up = [c for c in self.docker_calls() if c.startswith("compose") and " up " in c]
+        self.assertTrue(up)
+        for call in up:
+            self.assertIn(f"-f {REPO}/deployments/cli/community/docker-compose.yml -f {override}", call)
+
+    def test_preflight_requires_compose_with_override_support(self):
+        self.bin.joinpath("docker").write_text(FAKE_DOCKER.replace("v2.29.0", "v2.24.3"))
+        self.assert_preflight_fails("2.24.4", {})
+
+    def test_loopback_is_added_on_rerun_and_a_chosen_address_is_kept(self):
+        self.home.mkdir(mode=0o700)
+        self.env_file().write_text("APP_DOMAIN=localhost\n")
+        self.env_file().chmod(0o600)
+        self.assertEqual(self.run_qs().returncode, 0)
+        self.assertEqual(read_env(self.env_file())["LISTEN_ADDRESS"], "127.0.0.1")
+        text = self.env_file().read_text().replace("LISTEN_ADDRESS=127.0.0.1", "LISTEN_ADDRESS=0.0.0.0")
+        self.env_file().write_text(text)
+        r = self.run_qs()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(read_env(self.env_file())["LISTEN_ADDRESS"], "0.0.0.0")
+        self.assertIn("0.0.0.0", r.stdout)
+
     def test_secrets_never_in_argv_or_output(self):
         r = self.run_qs()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

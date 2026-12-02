@@ -18,7 +18,9 @@
 //
 // Run: node --test docs/checks/*.test.mjs
 import { strict as assert } from "node:assert";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -109,7 +111,20 @@ export function checkLinks(docRel, text = read(docRel)) {
   const docDir = posix.dirname(docRel);
   for (const { line, target } of linksOf(text)) {
     const [pathPart, anchor] = target.split("#", 2);
-    const targetRel = pathPart === "" ? docRel : posix.normalize(posix.join(docDir, decodeURI(pathPart)));
+    let decoded;
+    try {
+      decoded = decodeURI(pathPart);
+    } catch {
+      problems.push(`${docRel}:${line}: link target ${target} has a malformed %-escape`);
+      continue;
+    }
+    // GitHub resolves /x from the repository root, other targets from the doc's directory.
+    const targetRel =
+      pathPart === ""
+        ? docRel
+        : decoded.startsWith("/")
+          ? posix.normalize(decoded.slice(1))
+          : posix.normalize(posix.join(docDir, decoded));
     const abs = join(root, targetRel);
     if (targetRel.startsWith("..") || !existsSync(abs)) {
       problems.push(`${docRel}:${line}: link target ${target} does not exist`);
@@ -229,12 +244,32 @@ const REPO_DIRS = new Set(
     .map((entry) => entry.name)
 );
 
-/** A word that names a repository path: starts in a top-level directory, or is ./x / x.sh-like. */
-function looksLikeRepoPath(word) {
-  if (!isLiteral(word) || word.includes("=") || word.startsWith("-") || /^[a-z]+:\/\//.test(word)) return false;
-  if (word.startsWith("./") || word.startsWith("../")) return true;
-  const first = word.split("/")[0];
-  return word.includes("/") && REPO_DIRS.has(first);
+/**
+ * The checkable part of a word that names a repository path, or null: the word
+ * itself, or for a glob the directories before its first wildcard. A path
+ * names the repository when it starts with ./ or ../, in a top-level
+ * directory, or in a directory of the current `cd`.
+ */
+function repoPathOf(word, cwd) {
+  if (word.includes("=") || word.startsWith("-") || word.startsWith("/") || /^[a-z]+:\/\//.test(word)) return null;
+  let path = word;
+  if (/[*?[]/.test(word)) {
+    const parts = word.split("/");
+    path = parts
+      .slice(
+        0,
+        parts.findIndex((part) => /[*?[]/.test(part))
+      )
+      .join("/");
+    if (path === "") return null;
+  }
+  if (!isLiteral(path)) return null;
+  if (path.startsWith("./") || path.startsWith("../")) return path;
+  if (!word.includes("/")) return null;
+  const first = path.split("/")[0];
+  if (REPO_DIRS.has(first)) return path;
+  if (cwd !== "." && existsSync(join(root, cwd, first)) && statSync(join(root, cwd, first)).isDirectory()) return path;
+  return null;
 }
 
 function packageJsonByName() {
@@ -469,10 +504,11 @@ export function checkCommands(docRel, text = read(docRel)) {
       const previous = words[index - 1];
       if (index > 0 && (previous === ">" || previous === "-o" || previous === "--output")) return;
       if (word === "." || word === "..") return;
-      if (!looksLikeRepoPath(word)) return;
-      const rel = posix.normalize(posix.join(cwd, word));
+      const path = repoPathOf(word, cwd);
+      if (path === null) return;
+      const rel = posix.normalize(posix.join(cwd, path));
       if (rel.startsWith("..") || !existsSync(join(root, rel))) {
-        problems.push(`${where}: ${word} does not exist${cwd === "." ? "" : ` (from ${cwd})`}`);
+        problems.push(`${where}: ${path} does not exist${cwd === "." ? "" : ` (from ${cwd})`}`);
       }
     });
   }
@@ -547,18 +583,109 @@ describe("docs content", () => {
     }
   });
 
+  it("CONTRIBUTING: describes the old system the way AGENTS.md does", () => {
+    const agents = read("AGENTS.md");
+    const structure = section(read("CONTRIBUTING.md"), /Local development/i) ?? "";
+    const projectStructure = structure.split(/^### Project structure\s*$/m)[1]?.split(/^### /m)[0];
+    assert.ok(projectStructure !== undefined, "CONTRIBUTING.md has no Project structure section");
+    if (/Frozen fallback/i.test(agents)) {
+      assert.match(projectStructure, /frozen/i, "AGENTS.md marks the old system frozen; CONTRIBUTING does not say so");
+      assert.doesNotMatch(
+        projectStructure,
+        /two pull requests/i,
+        "CONTRIBUTING requires a change in both systems, which AGENTS.md does not state"
+      );
+    }
+  });
+
   it("SECURITY: says which versions get security fixes", () => {
     const supported = section(read("SECURITY.md"), /Supported versions/i);
     assert.notEqual(supported, null, "SECURITY.md has no Supported versions section");
-    assert.match(supported, /^\|.*\|\s*$/m, "the Supported versions section has no table");
-    for (const component of [/pidash-v/, /platform-v/]) assert.match(supported, component);
+    const rows = supported.split("\n").filter((line) => /^\|.*\|\s*$/.test(line));
+    assert.ok(rows.length >= 4, "the Supported versions section has no table with rows");
+    for (const tag of ["platform-v", "pidash-v"]) {
+      const row = rows.find((line) => line.includes(tag));
+      assert.ok(row !== undefined, `no table row names the ${tag} releases`);
+      assert.match(row, /latest/i, `the ${tag} row does not say which release is supported`);
+    }
+    assert.ok(
+      rows.some((line) => /older|earlier/i.test(line)),
+      "the table does not say what happens to older releases"
+    );
   });
 
-  it("AIO migration guide: covers the database, the uploads and the secret key", () => {
+  it("README: says the quickstart serves Pi Dash on 127.0.0.1 only", () => {
+    const install = section(read("README.md"), /Installation|Self-host/i);
+    const quickstart = install.split(/^#### Quickstart\s*$/m)[1]?.split(/^#{2,4} /m)[0];
+    assert.ok(quickstart !== undefined, "README has no Quickstart subsection");
+    assert.match(quickstart, /127\.0\.0\.1/, "the Quickstart subsection does not say where the quickstart listens");
+  });
+
+  it("AIO migration guide: steps in order, with the warnings that keep data usable", () => {
     const text = read("deployments/aio/community/MIGRATING.md");
-    for (const topic of [/pg_dump/, /pg_restore|psql/, /mc mirror/, /SECRET_KEY/]) assert.match(text, topic);
+    const order = [/^## 1\. Stop/m, /pg_dump/, /^## 3\./m, /pg_restore/, /mc mirror/, /^## 7\. Start/m];
+    let from = 0;
+    for (const step of order) {
+      const at = text.slice(from).search(step);
+      assert.ok(at !== -1, `step ${step} is missing or out of order`);
+      from += at;
+    }
+    assert.match(text, /\*\*Keep the old `SECRET_KEY`\.\*\*/, "the SECRET_KEY warning is missing");
+    assert.match(text, /FILE_SIZE_LIMIT=/, "the guide does not carry FILE_SIZE_LIMIT over");
+    assert.match(text, /--rm/, "the guide does not warn that a --rm container is deleted on stop");
+  });
+
+  it("AIO migration guide: the old SECRET_KEY reaches the bundle unchanged, and is checked", () => {
+    const text = read("deployments/aio/community/MIGRATING.md");
+    const step3 = section(text, /^## 3\./);
+    const block = splitMarkdown(step3).blocks.find((b) => b.lines.some((l) => l.includes("> .env")));
+    assert.ok(block !== undefined, "step 3 has no block that writes .env");
+    // A Django-generated key: $, #, &, parentheses and = all appear in real keys.
+    const key = "ab$cd #ef&(gh)=ij%kl*mn!op@qr^st_uv-wx+yz";
+    const dir = mkdtempSync(join(tmpdir(), "pidash-migrate-"));
+    try {
+      mkdirSync(join(dir, "deployments/aio/community"), { recursive: true });
+      const script = block.lines.map((line) => (line.startsWith("export OLD_SECRET_KEY=") ? "" : line)).join("\n");
+      const run = spawnSync("bash", ["-euc", script], {
+        cwd: dir,
+        env: { ...process.env, OLD_SECRET_KEY: key },
+        encoding: "utf8",
+      });
+      assert.equal(run.status, 0, run.stderr);
+      const env = readFileSync(join(dir, "deployments/aio/community/.env"), "utf8");
+      const line = env.split("\n").find((l) => l.startsWith("SECRET_KEY="));
+      assert.equal(composeDotenvValue(line), key, `Compose would read a different SECRET_KEY from: ${line}`);
+      // A key Compose cannot hold literally is refused, not written.
+      const bad = spawnSync("bash", ["-euc", script], {
+        cwd: dir,
+        env: { ...process.env, OLD_SECRET_KEY: "ab'cd" },
+        encoding: "utf8",
+      });
+      assert.notEqual(bad.status, 0, "a key with a single quote was written to .env");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    // Before Pi Dash starts, the guide compares the key the aio container sees with the old one.
+    const beforeStart = text.slice(0, text.search(/^## 7\./m));
+    const checks = splitMarkdown(beforeStart).blocks.filter((b) =>
+      b.lines.join("\n").match(/docker compose run[^\n]*\baio\b[\s\S]*SECRET_KEY[\s\S]*OLD_SECRET_KEY/)
+    );
+    assert.ok(checks.length > 0, "no step before step 7 checks the SECRET_KEY the aio container sees");
   });
 });
+
+/**
+ * The value Docker Compose reads from a .env line: single quotes are literal;
+ * unquoted and double-quoted values expand $VAR, and unquoted ones end at " #".
+ */
+export function composeDotenvValue(line) {
+  const raw = line.slice(line.indexOf("=") + 1);
+  const single = /^'([^']*)'\s*$/.exec(raw);
+  if (single !== null) return single[1];
+  const double = /^"((?:[^"\\]|\\.)*)"\s*$/.exec(raw);
+  const body = double !== null ? double[1] : raw.replace(/\s+#.*$/, "");
+  return body.replace(/\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*/g, "");
+}
 
 // ---------------------------------------------------------------- self-tests
 
@@ -618,6 +745,31 @@ describe("checker", () => {
         `not reported: ${needle}\n${problems.join("\n")}`
       );
     assert.equal(problems.length, expected.length, problems.join("\n"));
+  });
+
+  it("reports a missing root-relative link and a malformed %-escape instead of throwing", () => {
+    assert.deepEqual(checkLinks("deployments/aio/community/README.md", "[x](/SECURITY.md)\n"), []);
+    const problems = checkLinks("README.md", "[x](/no-such-file.md) [y](./bad%zz.md)\n");
+    assert.equal(problems.length, 2, problems.join("\n"));
+  });
+
+  it("reports globs in missing directories and paths relative to a cd", () => {
+    const doc = [
+      "```bash",
+      "node --test deployments/no-such-dir/*.test.mjs",
+      "node --test deployments/checks/*.test.mjs",
+      "cd apps/api",
+      "python -m pytest pi_dash/no-such-tests",
+      "python -m pytest pi_dash",
+      "```",
+    ].join("\n");
+    const problems = checkCommands("TEST.md", doc);
+    for (const needle of ["deployments/no-such-dir", "pi_dash/no-such-tests"])
+      assert.ok(
+        problems.some((p) => p.includes(needle)),
+        `not reported: ${needle}\n${problems.join("\n")}`
+      );
+    assert.equal(problems.length, 2, problems.join("\n"));
   });
 
   it("leaves placeholders and output paths alone", () => {

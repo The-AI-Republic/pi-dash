@@ -70,7 +70,7 @@ The repository is a monorepo with two implementations of the product on `main`:
 - **New system:** the Rust API in `rust-api/` (binary `pidash-api`: `serve` and `worker`) and the new React frontend in `apps/web_new/`, built on `packages/kit/` and `packages/api-client/`.
 - **Old system:** the Django backend in `apps/api/` and the frontends in `apps/web/`, `apps/admin/` and `apps/space/`.
 
-The realtime server is in `apps/live/`, the runner and `pidash` CLI in `runner/`, and the desktop app in `desktop/`. Today a change to product behaviour is made in both systems, as two pull requests; [AGENTS.md](./AGENTS.md) describes the layout and the rules. If you are not sure which side a change needs, ask in the issue first.
+The realtime server is in `apps/live/`, the runner and `pidash` CLI in `runner/`, and the desktop app in `desktop/`. [AGENTS.md](./AGENTS.md) describes the layout: the new system is the active one, and the old system is a frozen fallback, so new work goes into the new system. If you are not sure which side a change needs, ask in the issue first.
 
 ### Checks
 
