@@ -560,7 +560,7 @@
     # One `route`: a named route with several directives keeps only the first.
     route {
         request_body {
-            max_size {$OBJECT_UPLOAD_MAX_SIZE}
+            max_size {$OBJECT_UPLOAD_MAX_SIZE:6291456}
         }
         reverse_proxy {$MINIO_UPSTREAM:pi-dash-minio:9000} {
             header_down Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"

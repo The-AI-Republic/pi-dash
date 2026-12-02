@@ -277,7 +277,9 @@ class ProxyBucketRouteTest(unittest.TestCase):
         # request, so the upload route gets the larger envelope limit.
         snippet = self.text[self.text.index("(pi_dash_proxy)") :]
         self.assertRegex(snippet, r"request_body @not_object_upload \{\n\s*max_size \{\$FILE_SIZE_LIMIT\}")
-        self.assertIn("max_size {$OBJECT_UPLOAD_MAX_SIZE}", self.block("&(object_upload)"))
+        # A default keeps the shipped Caddyfile valid where start.sh has not
+        # set the key (self-host-checks validates it with FILE_SIZE_LIMIT only).
+        self.assertIn("max_size {$OBJECT_UPLOAD_MAX_SIZE:6291456}", self.block("&(object_upload)"))
         not_upload = self.block("@not_object_upload")
         for condition in ("method POST", "path /{$BUCKET_NAME}", 'expression `{env.USE_MINIO} == "1"`'):
             self.assertIn(condition, not_upload)
