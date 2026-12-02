@@ -1065,6 +1065,163 @@ mod tests {
         assert_eq!(fs::read(root.join("0.153.4/bwrap")).unwrap(), b"helper");
     }
 
+    /// Write a release's files into `dir` by asset name, the way install.sh
+    /// and install.ps1 leave them before `pidash engine install --from`.
+    #[cfg(unix)]
+    fn write_release_dir(dir: &Path, files: Vec<(String, Vec<u8>)>) {
+        fs::create_dir_all(dir).unwrap();
+        for (url_path, bytes) in files {
+            let name = url_path.rsplit('/').next().unwrap();
+            fs::write(dir.join(name), bytes).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_downloaded_release_is_verified_and_its_agent_installed() {
+        let target = "x86_64-unknown-linux-gnu";
+        let body = tarball_with_pidash(target, "0.153.4");
+        let tmp = tempfile::tempdir().unwrap();
+        let downloaded = tmp.path().join("download");
+        write_release_dir(&downloaded, release_files("0.1.40", target, body.clone(), &body));
+        // The engine root is on another path than the download (install.sh
+        // downloads into a temp dir and installs under ~/.local).
+        let root = tmp.path().join("home/.local/lib/pidash/engine");
+
+        let outcome = install_from_release_dir(
+            &downloaded,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome.installed, vec!["0.153.4".to_string()]);
+        assert!(root.join("0.153.4/pidash-agent-engine").is_file());
+        // The download is left for the caller, unchanged.
+        assert!(downloaded.join(archive_name(target)).is_file());
+        assert!(!downloaded.join("x").exists());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_downloaded_release_with_a_mixed_archive_installs_nothing() {
+        let target = "x86_64-unknown-linux-gnu";
+        let body = tarball_with_pidash(target, "0.153.4");
+        let tmp = tempfile::tempdir().unwrap();
+        let downloaded = tmp.path().join("download");
+        write_release_dir(&downloaded, release_files("0.1.40", target, body, b"other build"));
+        let root = tmp.path().join("engine");
+
+        let err = install_from_release_dir(
+            &downloaded,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("digest mismatch"), "{err:#}");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_unsigned_downloaded_release_installs_nothing() {
+        let target = "x86_64-unknown-linux-gnu";
+        let body = tarball_with_pidash(target, "0.153.4");
+        let tmp = tempfile::tempdir().unwrap();
+        let downloaded = tmp.path().join("download");
+        write_release_dir(&downloaded, release_files("0.1.40", target, body.clone(), &body));
+        let root = tmp.path().join("engine");
+
+        let err = install_from_release_dir(
+            &downloaded,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::RejectAll,
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("does not verify"), "{err:#}");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+
+        // And with no bundle at all.
+        fs::remove_file(downloaded.join(crate::release::BUNDLE_NAME)).unwrap();
+        let err = install_from_release_dir(
+            &downloaded,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            format!("{err:#}").contains(crate::release::BUNDLE_NAME),
+            "{err:#}"
+        );
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn runner_assets_pass_but_the_agent_payload_fails_and_the_active_engine_stays() {
+        let target = "x86_64-unknown-linux-gnu";
+        // A signed archive whose pidash is fine but whose engine directory
+        // lacks the sandbox helpers.
+        let src_tmp = tempfile::tempdir().unwrap();
+        let top = src_tmp.path().join("src").join(format!("pidash-{target}"));
+        let engine = top.join("engine/0.160.0");
+        fs::create_dir_all(&engine).unwrap();
+        fs::write(engine.join("pidash-agent-engine"), b"new engine").unwrap();
+        fs::write(top.join("pidash"), b"pidash").unwrap();
+        let archive = src_tmp.path().join("a.tar.gz");
+        assert!(
+            std::process::Command::new("tar")
+                .arg("-czf")
+                .arg(&archive)
+                .arg("-C")
+                .arg(src_tmp.path().join("src"))
+                .arg(format!("pidash-{target}"))
+                .status()
+                .unwrap()
+                .success()
+        );
+        let body = fs::read(&archive).unwrap();
+
+        let tmp = tempfile::tempdir().unwrap();
+        let downloaded = tmp.path().join("download");
+        write_release_dir(&downloaded, release_files("0.1.40", target, body.clone(), &body));
+        let root = tmp.path().join("engine");
+        let active = stage_archive_tree(&tmp.path().join("active"), "0.153.4", false, true);
+        fs::create_dir_all(&root).unwrap();
+        fs::rename(&active, root.join("0.153.4")).unwrap();
+
+        let err = install_from_release_dir(
+            &downloaded,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            format!("{err:#}").contains("Pi Dash Agent payload"),
+            "{err:#}"
+        );
+        let names: Vec<_> = fs::read_dir(&root)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(names, vec!["0.153.4".to_string()]);
+        assert!(version_dir_complete(&root.join("0.153.4"), false, true));
+    }
+
     #[test]
     fn verbatim_drive_paths_are_made_ordinary() {
         assert_eq!(
