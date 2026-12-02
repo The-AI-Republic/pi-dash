@@ -91,7 +91,11 @@ if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
 fi
 tmp="$(mktemp -d)"
 tar -xJf "$1" -C "$tmp"
-dest="${PIDASH_INSTALL_DIR:-$HOME/.local/bin}"
+echo "PIDASH_INSTALL_DIR=${PIDASH_INSTALL_DIR:-}" >>"$FAKE_INSTALLER_LOG"
+echo "CARGO_DIST_FORCE_INSTALL_DIR=${CARGO_DIST_FORCE_INSTALL_DIR:-}" >>"$FAKE_INSTALLER_LOG"
+# Only the generic override: the wrapper must pass the directory explicitly
+# rather than rely on cargo-dist reading PIDASH_INSTALL_DIR from the user.
+dest="${CARGO_DIST_FORCE_INSTALL_DIR:-$HOME/.local/bin}"
 mkdir -p "$dest"
 cp "$tmp"/*/pidash "$dest/.pidash.tmp"
 mv "$dest/.pidash.tmp" "$dest/pidash"
@@ -167,6 +171,32 @@ case_good_release() {
   fi
   if grep -q "releases/$TAG" "$WORK/installer.log"; then
     fail "$name: cargo-dist's installer was pointed at the release, not the verified copy"
+    return
+  fi
+  pass "$name"
+}
+
+case_custom_install_dir() {
+  make_release
+  make_home
+  dest="$WORK/custom/bin"
+  PIDASH_INSTALL_DIR="$dest"
+  export PIDASH_INSTALL_DIR
+  run_wrapper "$WORK/releases/$TAG/install.sh"
+  unset PIDASH_INSTALL_DIR
+  name="PIDASH_INSTALL_DIR is passed to cargo-dist's installer explicitly"
+  if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
+  if [ "$(FAKE_LOG=/dev/null "$dest/pidash" --version 2>/dev/null)" != "pidash NEW" ]; then
+    fail "$name: pidash not installed in $dest"
+    return
+  fi
+  grep -qx "PIDASH_INSTALL_DIR=$dest" "$WORK/installer.log" &&
+    grep -qx "CARGO_DIST_FORCE_INSTALL_DIR=$dest" "$WORK/installer.log" ||
+    { fail "$name: the installer was not told to install into $dest"; return; }
+  grep -q " engine install --from .* --install-dir $dest\$" "$WORK/log" ||
+    { fail "$name: the agent was not installed for $dest"; return; }
+  if [ "$(installed_version)" != "pidash OLD" ]; then
+    fail "$name: the pidash in the default directory was replaced"
     return
   fi
   pass "$name"
@@ -285,6 +315,7 @@ if [ -n "${CARGO_DIST_INSTALLER:-}" ]; then
 else
   echo "skip - the real cargo-dist installer cases (CARGO_DIST_INSTALLER not set)"
 fi
+case_custom_install_dir
 case_mixed_archive
 case_tampered_installer
 case_unsigned_release

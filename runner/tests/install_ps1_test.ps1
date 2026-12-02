@@ -96,16 +96,19 @@ $fakeArchive = Join-Path $work $archiveName
 Compress-Archive -Path (Join-Path $zipSource 'pidash.exe') -DestinationPath $fakeArchive
 
 # Mirrors cargo-dist's generated installer: it installs from the archive at
-# -ArtifactDownloadUrl, placing the binary in PIDASH_INSTALL_DIR when set,
-# else PowerShell's $HOME/.local/bin; on failure it prints the error and
-# calls `exit 1`.
+# -ArtifactDownloadUrl, placing the binary in CARGO_DIST_FORCE_INSTALL_DIR
+# when set, else PowerShell's $HOME/.local/bin; on failure it prints the
+# error and calls `exit 1`. It honours only the generic override, so the
+# wrapper must pass the install directory explicitly rather than rely on
+# cargo-dist reading the user's PIDASH_INSTALL_DIR.
 $installerOk = @'
 param([string] $ArtifactDownloadUrl, [switch] $NoModifyPath)
 if ($env:PIDASH_TEST_HOME) { Set-Variable -Name HOME -Value $env:PIDASH_TEST_HOME -Force }
 $src = Join-Path ([uri]$ArtifactDownloadUrl).LocalPath 'pidash-x86_64-pc-windows-msvc.zip'
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) "fake-installer-$([guid]::NewGuid())"
 Expand-Archive -LiteralPath $src -DestinationPath $tmp
-$dest = if ($env:PIDASH_INSTALL_DIR) { $env:PIDASH_INSTALL_DIR } else { Join-Path $HOME '.local\bin' }
+Write-Host "fake-installer: PIDASH_INSTALL_DIR=$env:PIDASH_INSTALL_DIR CARGO_DIST_FORCE_INSTALL_DIR=$env:CARGO_DIST_FORCE_INSTALL_DIR"
+$dest = if ($env:CARGO_DIST_FORCE_INSTALL_DIR) { $env:CARGO_DIST_FORCE_INSTALL_DIR } else { Join-Path $HOME '.local\bin' }
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 Copy-Item -LiteralPath (Join-Path $tmp 'pidash.exe') -Destination (Join-Path $dest 'pidash.exe') -Force
 Remove-Item -Recurse -Force -LiteralPath $tmp
@@ -197,6 +200,7 @@ function Set-CaseEnv([string] $releaseBase, [int] $pidashExit, [string] $install
     $env:PIDASH_INSTALLER_SCRIPT = $script:caseInstallerScript
     if ($DifferentUserProfile) { $env:PIDASH_TEST_HOME = $home_ } else { Remove-Item Env:\PIDASH_TEST_HOME -ErrorAction SilentlyContinue }
     if ($installDir) { $env:PIDASH_INSTALL_DIR = $installDir } else { Remove-Item Env:\PIDASH_INSTALL_DIR -ErrorAction SilentlyContinue }
+    Remove-Item Env:\CARGO_DIST_FORCE_INSTALL_DIR -ErrorAction SilentlyContinue
     $script:caseHome = $home_
 }
 
@@ -336,7 +340,7 @@ function Test-IexCase([string] $shell, [string] $name, [string] $installerBody, 
         # The wrapper must look where cargo-dist installed, not a fixed path,
         # and install the agent for that pidash.
         $customDir = Join-Path $work "custom-dir-$([guid]::NewGuid())"
-        Test-IexCase $shell 'PIDASH_INSTALL_DIR override' $installerOk 0 0 @("--install-dir $customDir", 'fake-pidash: auth login') -NeedsInteractive `
+        Test-IexCase $shell 'PIDASH_INSTALL_DIR override' $installerOk 0 0 @("--install-dir $customDir", "fake-installer: PIDASH_INSTALL_DIR=$customDir CARGO_DIST_FORCE_INSTALL_DIR=$customDir", 'fake-pidash: auth login') -NeedsInteractive `
             -InstallDir $customDir -ExpectOnPath
         # Windows PowerShell 5.1 can derive $HOME separately from USERPROFILE.
         # Keep them deliberately different so the fake installer and wrapper
