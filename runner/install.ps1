@@ -76,7 +76,7 @@
         return
     }
 
-    $installDir = if ($env:PIDASH_INSTALL_DIR) { $env:PIDASH_INSTALL_DIR } else { Join-Path $HOME '.local\bin' }
+    $installDir = if ($env:PIDASH_INSTALL_DIR) { $env:PIDASH_INSTALL_DIR } elseif ($env:CARGO_DIST_FORCE_INSTALL_DIR) { $env:CARGO_DIST_FORCE_INSTALL_DIR } else { Join-Path $HOME '.local\bin' }
     $work = Join-Path ([System.IO.Path]::GetTempPath()) "pidash-install-$([guid]::NewGuid())"
     # Only what the new pidash verifies goes in here; cargo-dist's installer
     # is pointed at this directory.
@@ -164,7 +164,10 @@
         Write-Host '==> Installing pidash...'
         $artifactUrl = ([uri]($releaseDir + [System.IO.Path]::DirectorySeparatorChar)).AbsoluteUri
         $quote = { param([string] $s) "'" + $s.Replace("'", "''") + "'" }
-        $childCommand = "& ([scriptblock]::Create((Get-Content -Raw -LiteralPath $(& $quote $installerPath)))) -ArtifactDownloadUrl $(& $quote $artifactUrl)"
+        # The child is told the install directory explicitly, under both
+        # variables cargo-dist's installer reads, so pidash.exe lands where
+        # the agent was just installed and where the check below looks.
+        $childCommand = "`$env:PIDASH_INSTALL_DIR = $(& $quote $installDir); `$env:CARGO_DIST_FORCE_INSTALL_DIR = $(& $quote $installDir); & ([scriptblock]::Create((Get-Content -Raw -LiteralPath $(& $quote $installerPath)))) -ArtifactDownloadUrl $(& $quote $artifactUrl)"
         $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($childCommand))
         $shellExe = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' }
         $shell = Join-Path $PSHOME $shellExe
@@ -181,8 +184,8 @@
     }
 
     # cargo-dist drops pidash.exe into PowerShell's home directory under .local\bin
-    # (install-path = "~/.local/bin" in dist-workspace.toml), or into
-    # PIDASH_INSTALL_DIR when the user overrides it. If a future release
+    # (install-path = "~/.local/bin" in dist-workspace.toml), or into the
+    # directory the wrapper named when the user overrides it. If a future release
     # moves it, surface a clear error instead of silently continuing.
     $pidashBin = Join-Path $installDir 'pidash.exe'
     if (-not (Test-Path -PathType Leaf -LiteralPath $pidashBin)) {

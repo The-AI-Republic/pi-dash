@@ -233,7 +233,11 @@ echo "==> Verifying the signed release and installing the Pi Dash Agent..."
 
 echo ""
 echo "==> Installing pidash..."
-INSTALLER_DOWNLOAD_URL="file://$RELEASE_DIR" sh "$WORK/pidash-installer.sh" ||
+# Name the install directory explicitly, under both variables cargo-dist's
+# installer reads, so pidash lands where the agent was just installed and
+# where the check below looks.
+PIDASH_INSTALL_DIR="$INSTALL_DIR" CARGO_DIST_FORCE_INSTALL_DIR="$INSTALL_DIR" \
+  INSTALLER_DOWNLOAD_URL="file://$RELEASE_DIR" sh "$WORK/pidash-installer.sh" ||
   fail "the pidash installer failed (see above)."
 
 # Under Git Bash / MSYS2 / Cygwin the installed file is `pidash.exe`. Those
