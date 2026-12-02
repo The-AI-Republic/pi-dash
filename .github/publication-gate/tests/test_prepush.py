@@ -25,6 +25,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -121,7 +122,15 @@ class Repo:
         return prepush.Update(local, sha, remote_ref, old)
 
     def scan(self, *updates, denylist=(MARKER,)):
-        return prepush.scan_push(str(self.work), "origin", list(updates), list(denylist), [])
+        return prepush.scan_push(str(self.work), "origin", list(updates), list(denylist), [], url=str(self.remote))
+
+    def add_gate(self):
+        """Commit a copy of the gate, as a checkout of this repository has it."""
+        dest = self.work / ".github" / "publication-gate"
+        dest.mkdir(parents=True)
+        for name in ("gate.py", "prepush.py", "allowlist.txt", "ruleset.json"):
+            shutil.copy2(HERE.parent / name, dest / name)
+        return self.commit("add the publication gate")
 
 
 class PrePushTestCase(unittest.TestCase):
@@ -206,12 +215,35 @@ class IntermediateCommits(PrePushTestCase):
         self.repo.commit("two", a_txt="clean\n")
         self.assertBlocked(self.repo.scan(self.repo.update("HEAD", "refs/heads/feature")), "github-token")
 
-    def test_a_push_to_an_unnamed_remote_scans_everything(self):
+    def test_a_push_to_a_url_trusts_what_that_url_advertises(self):
         self.repo.commit("old", old_txt=f"see {MARKER}\n")
         self.repo.publish()
-        update = self.repo.update("HEAD", "refs/heads/main")
-        findings = prepush.scan_push(str(self.repo.work), str(self.repo.remote), [update._replace(remote_sha=ZERO)], [MARKER], [])
+        self.repo.commit("new", new_txt="clean\n")
+        update = self.repo.update("HEAD", "refs/heads/main")._replace(remote_sha=ZERO)
+        url = str(self.repo.remote)
+        self.assertEqual(prepush.scan_push(str(self.repo.work), url, [update], [MARKER], [], url=url), [])
+
+    def test_an_unreachable_remote_scans_everything(self):
+        # Without the remote's own list of refs nothing is known public.
+        self.repo.commit("old", old_txt=f"see {MARKER}\n")
+        self.repo.publish()
+        update = self.repo.update("HEAD", "refs/heads/main")._replace(remote_sha=ZERO)
+        missing = str(pathlib.Path(self._tmp.name) / "gone.git")
+        findings = prepush.scan_push(str(self.repo.work), "origin", [update], [MARKER], [], url=missing)
         self.assertBlocked(findings, "denylist")
+
+    def test_a_stale_tracking_ref_does_not_hide_a_leak(self):
+        # The leak reached origin/feature, then another clone force-pushed
+        # feature without it. This clone never fetched, so its tracking ref
+        # still names the leaky commit, which the remote no longer has.
+        base = self.repo.out("rev-parse", "HEAD")
+        self.repo.git("checkout", "-q", "-b", "feature")
+        self.repo.commit("leak", a_txt=f"see {MARKER}\n")
+        self.repo.publish("feature")
+        self.repo.git("update-ref", "refs/heads/feature", base, cwd=self.repo.remote)
+        self.repo.commit("more", b_txt="clean\n")
+        update = prepush.Update("refs/heads/feature", self.repo.out("rev-parse", "HEAD"), "refs/heads/feature", base)
+        self.assertBlocked(self.repo.scan(update), "denylist")
 
     def test_a_deletion_pushes_nothing(self):
         self.assertEqual(self.repo.scan(prepush.Update("(delete)", ZERO, "refs/heads/old", self.repo.out("rev-parse", "HEAD"))), [])
@@ -451,27 +483,112 @@ class Hook(PrePushTestCase):
         pushed = self.repo.git("push", "origin", "HEAD:refs/heads/main", check=False)
         self.assertEqual(pushed.returncode, 0, pushed.stderr)
 
-    @unittest.skipUnless(shutil.which("sh") and shutil.which("python3"), "needs sh and python3")
-    def test_repository_hook_is_opt_in(self):
-        # The committed husky hook, run from a repository holding the gate.
-        hook = HERE.parent.parent.parent / ".husky" / "pre-push"
-        (self.repo.work / ".github").mkdir()
-        (self.repo.work / ".github" / "publication-gate").symlink_to(HERE.parent)
-        self.repo.commit("leak", a_txt=f"{MARKER}\n")
-        stdin = self.stdin_for(self.repo.update("HEAD", "refs/heads/main")).encode()
+    def test_ref_option_refuses_an_option_like_name(self):
+        code, output = self.run_main(
+            ["--repo", str(self.repo.work), "--denylist-file", self.denylist_file(MARKER), "--ref", "--all:refs/heads/x", "origin"]
+        )
+        self.assertEqual(code, 1, output)
+        self.assertIn("push refused", output)
 
-        def run():
-            return subprocess.run(
-                ["sh", "-e", str(hook), "origin", str(self.repo.remote)],
-                cwd=self.repo.work, env=self.repo.env, input=stdin, capture_output=True,
+    def test_an_unexpected_scanner_error_is_a_clean_refusal(self):
+        import tarfile as tf
+
+        self.repo.commit("add", a_txt="x\n")
+        stdin = self.stdin_for(self.repo.update("HEAD", "refs/heads/main"))
+
+        def broken(*args, **kwargs):
+            raise tf.ReadError("truncated member")
+
+        with unittest.mock.patch.object(prepush.gate, "_scan_stream", broken):
+            code, output = self.run_main(
+                ["--repo", str(self.repo.work), "--denylist-file", self.denylist_file(MARKER), "origin", str(self.repo.remote)], stdin
             )
+        self.assertEqual(code, 1, output)
+        self.assertIn("push refused", output)
+        self.assertNotIn("Traceback", output)
 
-        self.assertEqual(run().returncode, 0, "contributors who did not opt in are not scanned")
+    def test_self_test_covers_commits_tree_names_and_tags(self):
+        self.assertTrue(prepush.self_test([MARKER]))
+        with unittest.mock.patch.object(prepush, "_tree_entries", lambda raw: []):
+            self.assertFalse(prepush.self_test([MARKER]), "tree names not scanned")
+        with unittest.mock.patch.object(prepush, "_scan_object_text", lambda *a: None):
+            self.assertFalse(prepush.self_test([MARKER]), "commit and tag text not scanned")
+
+    def test_main_refuses_when_the_self_test_fails(self):
+        self.repo.commit("add", a_txt="x\n")
+        stdin = self.stdin_for(self.repo.update("HEAD", "refs/heads/main"))
+        with unittest.mock.patch.object(prepush, "_tree_entries", lambda raw: []):
+            code, output = self.run_main(
+                ["--repo", str(self.repo.work), "--denylist-file", self.denylist_file(MARKER), "origin", str(self.repo.remote)], stdin
+            )
+        self.assertEqual(code, 1, output)
+        self.assertIn("self-test", output)
+
+
+@unittest.skipUnless(shutil.which("sh") and shutil.which("python3"), "needs sh and python3")
+class RepositoryHook(PrePushTestCase):
+    """The committed husky hook, run in a checkout that holds the gate."""
+
+    HOOK = HERE.parent.parent.parent / ".husky" / "pre-push"
+
+    def setUp(self):
+        super().setUp()
+        self.repo.add_gate()
+        self.repo.publish()  # the trusted copy: origin/main
+
+    def denylist_file(self):
+        path = pathlib.Path(self._tmp.name) / "denylist.txt"
+        path.write_text(f"{MARKER}\n")
+        return str(path)
+
+    def run_hook(self):
+        stdin = "".join(
+            f"{u.local_ref} {u.local_sha} {u.remote_ref} {u.remote_sha}\n" for u in [self.repo.update("HEAD", "refs/heads/main")]
+        )
+        return subprocess.run(
+            ["sh", "-e", str(self.HOOK), "origin", str(self.repo.remote)],
+            cwd=self.repo.work, env=self.repo.env, input=stdin.encode(), capture_output=True,
+        )
+
+    def opt_in(self):
         self.repo.git("config", "publication-gate.prePush", "true")
-        self.assertNotEqual(run().returncode, 0, "opted in without a denylist: refused")
-        self.repo.git("config", "publication-gate.denylistFile", self.denylist_file(MARKER))
-        done = run()
+        self.repo.git("config", "publication-gate.denylistFile", self.denylist_file())
+
+    def test_repository_hook_is_opt_in(self):
+        self.repo.commit("leak", a_txt=f"{MARKER}\n")
+        self.assertEqual(self.run_hook().returncode, 0, "contributors who did not opt in are not scanned")
+        self.repo.git("config", "publication-gate.prePush", "true")
+        self.assertNotEqual(self.run_hook().returncode, 0, "opted in without a denylist: refused")
+        self.repo.git("config", "publication-gate.denylistFile", self.denylist_file())
+        done = self.run_hook()
         self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn(b"push refused", done.stderr)
+
+    def test_clean_push_passes_the_hook(self):
+        self.opt_in()
+        self.repo.commit("clean", a_txt="x\n")
+        done = self.run_hook()
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_a_scanner_edited_in_the_working_tree_is_not_the_one_that_runs(self):
+        # A checked-out branch that turns the scanner into a no-op must not
+        # decide the push: the hook runs the copy on origin/main.
+        self.opt_in()
+        for name in ("prepush.py", "gate.py"):
+            self.repo.write(f".github/publication-gate/{name}", "import sys\nsys.exit(0)\n")
+        self.repo.write(".github/publication-gate/allowlist.txt", "denylist *\n")
+        self.repo.commit("contributor change")
+        self.repo.commit("leak", a_txt=f"{MARKER}\n")
+        done = self.run_hook()
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn(b"push refused", done.stderr)
+
+    def test_the_trusted_ref_is_configurable(self):
+        self.opt_in()
+        self.repo.git("config", "publication-gate.trustedRef", "refs/remotes/origin/nope")
+        self.repo.commit("clean", a_txt="x\n")
+        done = self.run_hook()
+        self.assertEqual(done.returncode, 1, "a missing trusted scanner refuses the push")
         self.assertIn(b"push refused", done.stderr)
 
 
