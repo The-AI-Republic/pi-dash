@@ -145,27 +145,26 @@ jobs:
           if [ "$AIO_BUILD" == "true" ]; then BUILD_AIO=true; fi
 
           if [ "$BUILD_TYPE" == "Release" ]; then
-            FLAT_RELEASE_VERSION=$(printf '%s' "$RELEASE_VERSION" | sed 's/[^a-zA-Z0-9.-]//g')
-
-            semver_regex="^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*)?$"
-            if [[ ! $FLAT_RELEASE_VERSION =~ $semver_regex ]]; then
-              echo "Invalid Release Version Format : $FLAT_RELEASE_VERSION"
-              echo "Please provide a valid SemVer version"
-              echo "e.g. v1.2.3 or v1.2.3-alpha-1"
-              echo "Exiting the build process"
+            # Publish exactly the version the version check validated, as the
+            # git tag, Docker tag and Release name. Never rewrite it: a value
+            # that is not a valid tag fails here. Same pattern as
+            # .github/scripts/check-release-version.mjs.
+            semver_regex='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$'
+            if [[ ! "$RELEASE_VERSION" =~ $semver_regex ]] || [ "${#RELEASE_VERSION}" -gt 128 ]; then
+              echo "::error::Invalid release version '$RELEASE_VERSION'; use vX.Y.Z or vX.Y.Z-<prerelease> (letters, digits, '.' and '-'), e.g. v1.2.3 or v1.2.3-beta.1"
               exit 1
             fi
             # Exit 2 means the tag is absent; any other failure is not an answer.
-            rc=0; git ls-remote --exit-code --tags origin "refs/tags/$FLAT_RELEASE_VERSION" >/dev/null || rc=$?
+            rc=0; git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_VERSION" >/dev/null || rc=$?
             if [ "$rc" -eq 0 ]; then
-              echo "::error::$FLAT_RELEASE_VERSION already exists; release tags are never moved"; exit 1
+              echo "::error::$RELEASE_VERSION already exists; release tags are never moved"; exit 1
             elif [ "$rc" -ne 2 ]; then
-              echo "::error::could not check whether $FLAT_RELEASE_VERSION exists (git exit $rc)"; exit 1
+              echo "::error::could not check whether $RELEASE_VERSION exists (git exit $rc)"; exit 1
             fi
             BUILD_RELEASE=true
-            RELVERSION=$FLAT_RELEASE_VERSION
+            RELVERSION=$RELEASE_VERSION
 
-            if [ "$IS_PRERELEASE" == "true" ] || [[ "$FLAT_RELEASE_VERSION" =~ -[a-zA-Z] ]]; then
+            if [ "$IS_PRERELEASE" == "true" ] || [[ "$RELEASE_VERSION" =~ -[a-zA-Z] ]]; then
               BUILD_PRERELEASE=true
             fi
 
