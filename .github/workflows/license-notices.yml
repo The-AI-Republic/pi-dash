@@ -5,8 +5,9 @@
 name: License notices
 
 # Fails when a required notice is missing: NOTICE at the root, the license
-# field in active package manifests, or the OCI license label on images.
-# It checks presence only; notice wording changes only with counsel's sign-off.
+# and authors fields in package manifests, AGPL-3.0-only SPDX ids, the OCI
+# license and vendor labels on images, or a leftover counsel to-do marker. The notice
+# wording follows the owner-approved license decisions of 2026-12-02.
 on:
   workflow_dispatch:
   pull_request:
