@@ -72,6 +72,11 @@ jobs:
       - name: Test release engine staging
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
 
+      # install.sh against a fake release: it installs only the pinned,
+      # verified bytes and replaces nothing when any check fails.
+      - name: Test install.sh
+        run: sh tests/install_sh_test.sh
+
       # The engine ships renamed to pidash-agent-engine; Codex re-execs helper
       # copies of itself (arg0 / current_exe) to build its sandbox. If the
       # rename broke that self-location the sandbox would silently not engage.

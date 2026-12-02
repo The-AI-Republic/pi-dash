@@ -174,6 +174,74 @@ async fn install_release_from(
     result
 }
 
+/// Verify a release the caller already downloaded into `dir` (its signed
+/// manifest, the manifest's Sigstore bundle and this target's archive, by
+/// their asset names) exactly as [`install_release`] verifies a download, and
+/// install its Pi Dash Agent under `root`. `install.sh` and `install.ps1` run
+/// this from the new `pidash` before they install it, so a release that fails
+/// any check changes nothing. `dir` is only read.
+pub async fn install_release_dir(
+    dir: &Path,
+    cli_version: &str,
+    root: &Path,
+) -> Result<InstallOutcome> {
+    install_from_release_dir(
+        dir,
+        cli_version,
+        BUILD_TARGET,
+        root,
+        &crate::release::Signatures::Sigstore,
+    )
+    .await
+}
+
+async fn install_from_release_dir(
+    dir: &Path,
+    cli_version: &str,
+    target: &str,
+    root: &Path,
+    signatures: &crate::release::Signatures,
+) -> Result<InstallOutcome> {
+    let windows = target.contains("windows");
+    let linux = target.contains("linux");
+    let staging = create_staging(root).await?;
+    let result = async {
+        // Copy into the staging directory inside `root`: the engine is moved
+        // into place with a rename, and `dir` (a temp directory) may be on
+        // another filesystem. A file missing here is reported by the
+        // verification below, which names it.
+        let names = [
+            crate::release::MANIFEST_NAME.to_string(),
+            crate::release::BUNDLE_NAME.to_string(),
+            archive_name(target),
+        ];
+        {
+            let (dir, staging) = (dir.to_path_buf(), staging.path().to_path_buf());
+            blocking(move || {
+                for name in names {
+                    let src = dir.join(&name);
+                    if src.is_file() {
+                        std::fs::copy(&src, staging.join(&name))
+                            .with_context(|| format!("copying {}", src.display()))?;
+                    }
+                }
+                Ok(())
+            })
+            .await?;
+        }
+        let staged =
+            crate::release::stage_from_dir(staging.path(), cli_version, target, signatures).await?;
+        let root = root.to_path_buf();
+        let tag = staged.tag.clone();
+        blocking(move || install_from_extracted(&staged.extracted, &root, windows, linux))
+            .await
+            .with_context(|| format!("installing the Pi Dash Agent from {tag}"))
+    }
+    .await;
+    let _ = tokio::task::spawn_blocking(move || drop(staging)).await;
+    result
+}
+
 /// A staging directory inside `root` (created if needed), removed on drop.
 /// The filesystem work runs off the async runtime: the daemon calls this
 /// from a tokio worker, and removing a ~95 MB staging tree or moving the
@@ -1083,7 +1151,10 @@ mod tests {
         let body = tarball_with_pidash(target, "0.153.4");
         let tmp = tempfile::tempdir().unwrap();
         let downloaded = tmp.path().join("download");
-        write_release_dir(&downloaded, release_files("0.1.40", target, body.clone(), &body));
+        write_release_dir(
+            &downloaded,
+            release_files("0.1.40", target, body.clone(), &body),
+        );
         // The engine root is on another path than the download (install.sh
         // downloads into a temp dir and installs under ~/.local).
         let root = tmp.path().join("home/.local/lib/pidash/engine");
@@ -1111,7 +1182,10 @@ mod tests {
         let body = tarball_with_pidash(target, "0.153.4");
         let tmp = tempfile::tempdir().unwrap();
         let downloaded = tmp.path().join("download");
-        write_release_dir(&downloaded, release_files("0.1.40", target, body, b"other build"));
+        write_release_dir(
+            &downloaded,
+            release_files("0.1.40", target, body, b"other build"),
+        );
         let root = tmp.path().join("engine");
 
         let err = install_from_release_dir(
@@ -1134,7 +1208,10 @@ mod tests {
         let body = tarball_with_pidash(target, "0.153.4");
         let tmp = tempfile::tempdir().unwrap();
         let downloaded = tmp.path().join("download");
-        write_release_dir(&downloaded, release_files("0.1.40", target, body.clone(), &body));
+        write_release_dir(
+            &downloaded,
+            release_files("0.1.40", target, body.clone(), &body),
+        );
         let root = tmp.path().join("engine");
 
         let err = install_from_release_dir(
@@ -1195,7 +1272,10 @@ mod tests {
 
         let tmp = tempfile::tempdir().unwrap();
         let downloaded = tmp.path().join("download");
-        write_release_dir(&downloaded, release_files("0.1.40", target, body.clone(), &body));
+        write_release_dir(
+            &downloaded,
+            release_files("0.1.40", target, body.clone(), &body),
+        );
         let root = tmp.path().join("engine");
         let active = stage_archive_tree(&tmp.path().join("active"), "0.153.4", false, true);
         fs::create_dir_all(&root).unwrap();
