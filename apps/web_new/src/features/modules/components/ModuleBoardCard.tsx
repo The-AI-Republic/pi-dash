@@ -114,7 +114,7 @@ export function ModuleBoardCard({
       data-module-name={module.name}
       data-module-status={module.status}
       onClick={openDetail}
-      className="relative flex cursor-pointer flex-col gap-(--space-3) rounded-(--radius-control) border border-(--border) p-(--space-4) hover:border-(--text-muted)"
+      className="group relative flex cursor-pointer flex-col gap-(--space-3) rounded-(--radius-control) border border-(--border) p-(--space-4) hover:border-(--text-muted)"
     >
       <div className="flex items-start justify-between gap-(--space-3)">
         <Tooltip content={module.name}>

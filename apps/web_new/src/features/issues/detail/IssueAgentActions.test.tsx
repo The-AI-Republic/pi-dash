@@ -2,9 +2,10 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// The issue-surface agent controls (RUN-046/RUN-048): the row uses the
-// runners public dispatch interface, obeys the server re-tick flag, and
-// invalidates the issue detail without touching executor selection.
+// The issue-surface agent controls (RUN-046/RUN-048, NEWPIDASH-306):
+// the state-aware run row dispatches an extra run or moves the issue to
+// its In Progress state depending on the state group, the re-tick
+// control obeys the server flag, and both invalidate the issue detail.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -15,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const harness = vi.hoisted(() => ({
   triggerRun: vi.fn(),
   reTick: vi.fn(),
+  moveToProgress: vi.fn(),
   refreshCallbacks: [] as Array<(() => Promise<unknown>) | undefined>,
 }));
 
@@ -29,13 +31,17 @@ vi.mock("../../runners/index.js", () => ({
   },
 }));
 
-const { IssueAgentActions, IssueReTickAction, IssueRunAIAction, reTickOffered } =
-  await import("./IssueAgentActions.js");
+vi.mock("../api/mutations.js", () => ({
+  useUpdateIssue: () => ({ mutate: harness.moveToProgress, isPending: false }),
+}));
+
+const { IssueReTickAction, IssueRunRow, reTickOffered } = await import("./IssueAgentActions.js");
 const { issueKeys } = await import("../api/keys.js");
 
 const SLUG = "acme";
 const PROJECT = "223e4567-e89b-12d3-a456-426614174001";
 const ISSUE = "123e4567-e89b-12d3-a456-426614174000";
+const IN_PROGRESS = "723e4567-e89b-12d3-a456-426614174006";
 const run = { id: "run-1", status: "queued" } as AgentRun;
 const queued = { queued: true, reason: "active", detail: "one already runs" } as AgentRunQueued;
 const granted: ReTickResponse = { granted: true, reason: "exhausted", run_id: "run-2" };
@@ -97,18 +103,27 @@ function ticker(canReTick: boolean) {
   };
 }
 
-function renderActions(issue: Issue = issueFixture(), disabled = false) {
+function rowProps(
+  overrides: Partial<React.ComponentProps<typeof IssueRunRow>> = {}
+): React.ComponentProps<typeof IssueRunRow> {
+  return {
+    workspaceSlug: SLUG,
+    workspaceId: "ws-id",
+    projectId: PROJECT,
+    issueId: ISSUE,
+    mode: "extra",
+    inProgressStateId: IN_PROGRESS,
+    disabled: false,
+    ...overrides,
+  };
+}
+
+function renderRow(props: React.ComponentProps<typeof IssueRunRow> = rowProps()) {
   const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
   render(
     <QueryClientProvider client={queryClient}>
-      <IssueAgentActions
-        workspaceSlug={SLUG}
-        workspaceId="ws-id"
-        projectId={PROJECT}
-        issue={issue}
-        disabled={disabled}
-      />
+      <IssueRunRow {...props} />
     </QueryClientProvider>
   );
   return { invalidate };
@@ -124,6 +139,7 @@ afterEach(() => {
   cleanup();
   harness.triggerRun.mockReset();
   harness.reTick.mockReset();
+  harness.moveToProgress.mockReset();
 });
 
 describe("reTickOffered", () => {
@@ -145,11 +161,14 @@ describe("reTickOffered", () => {
   });
 });
 
-describe("IssueAgentActions", () => {
-  it("starts a run with the issue's server ids", async () => {
+describe("IssueRunRow", () => {
+  it("dispatches an extra run without touching the state while an agent runs", async () => {
     const user = userEvent.setup();
-    renderActions();
-    await user.click(screen.getByTestId("issue-run-ai"));
+    renderRow(rowProps({ mode: "extra" }));
+    const extra = screen.getByTestId("issue-run-ai");
+    expect(extra).toHaveTextContent("Start Extra Run");
+    expect(extra.className).toContain("bg-(--accent)");
+    await user.click(extra);
     expect(harness.triggerRun).toHaveBeenCalledWith({
       workspaceId: "ws-id",
       workspaceSlug: SLUG,
@@ -157,33 +176,135 @@ describe("IssueAgentActions", () => {
       issueId: ISSUE,
       mode: "run_ai",
     });
+    expect(harness.moveToProgress).not.toHaveBeenCalled();
   });
 
-  it("hands the detail refresh to both dispatch hooks", async () => {
-    const { invalidate } = renderActions();
-    expect(harness.refreshCallbacks).toHaveLength(2);
+  it("moves the issue to In Progress to start a run", async () => {
+    const user = userEvent.setup();
+    renderRow(rowProps({ mode: "start" }));
+    expect(screen.getByTestId("issue-run-ai")).toHaveTextContent("Start Run");
+    await user.click(screen.getByTestId("issue-run-ai"));
+    expect(harness.moveToProgress).toHaveBeenCalledWith({ state_id: IN_PROGRESS });
+    expect(harness.triggerRun).not.toHaveBeenCalled();
+  });
+
+  it("moves the issue back to In Progress for rework", async () => {
+    const user = userEvent.setup();
+    renderRow(rowProps({ mode: "rework" }));
+    expect(screen.getByTestId("issue-run-ai")).toHaveTextContent("Rework");
+    await user.click(screen.getByTestId("issue-run-ai"));
+    expect(harness.moveToProgress).toHaveBeenCalledWith({ state_id: IN_PROGRESS });
+    expect(harness.triggerRun).not.toHaveBeenCalled();
+  });
+
+  it("stays inert on a read-only surface", async () => {
+    const user = userEvent.setup();
+    renderRow(rowProps({ mode: "start", disabled: true }));
+    expect(screen.getByTestId("issue-run-ai")).toBeDisabled();
+    await user.click(screen.getByTestId("issue-run-ai"));
+    expect(harness.triggerRun).not.toHaveBeenCalled();
+    expect(harness.moveToProgress).not.toHaveBeenCalled();
+  });
+
+  it("stays inert until the workspace id resolves", async () => {
+    const user = userEvent.setup();
+    renderRow(rowProps({ mode: "extra", workspaceId: null }));
+    expect(screen.getByTestId("issue-run-ai")).toBeDisabled();
+    await user.click(screen.getByTestId("issue-run-ai"));
+    expect(harness.triggerRun).not.toHaveBeenCalled();
+  });
+
+  it("stays inert when the project offers no In Progress state", async () => {
+    const user = userEvent.setup();
+    renderRow(rowProps({ mode: "rework", inProgressStateId: null }));
+    expect(screen.getByTestId("issue-run-ai")).toBeDisabled();
+    await user.click(screen.getByTestId("issue-run-ai"));
+    expect(harness.moveToProgress).not.toHaveBeenCalled();
+  });
+
+  it("offers the extra run with no state target", async () => {
+    const user = userEvent.setup();
+    renderRow(rowProps({ mode: "extra", inProgressStateId: null }));
+    await user.click(screen.getByTestId("issue-run-ai"));
+    expect(harness.triggerRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands the detail refresh to the dispatch hook", async () => {
+    const { invalidate } = renderRow();
+    expect(harness.refreshCallbacks).toHaveLength(1);
     await harness.refreshCallbacks[0]?.();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: issueKeys.detail(SLUG, ISSUE) });
   });
 
-  it("keeps the action row inert before the workspace id resolves", async () => {
+  it("stays available after a queued dispatch", async () => {
+    harness.triggerRun.mockResolvedValue(queued);
     const user = userEvent.setup();
+    renderRow();
+    await user.click(screen.getByTestId("issue-run-ai"));
+    await waitFor(() => expect(harness.triggerRun).toHaveBeenCalled());
+    expect(screen.getByTestId("issue-run-ai")).toBeEnabled();
+  });
+
+  it("stays available after a rejected dispatch", async () => {
+    let rejectDispatch!: (reason: unknown) => void;
+    const pending = new Promise<never>((_resolve, reject) => {
+      rejectDispatch = reject;
+    });
+    // Handled from creation: the mount fires and forgets, so the test owns
+    // the rejection and no unhandled rejection escapes the run.
+    void pending.catch(() => {});
+    harness.triggerRun.mockReturnValue(pending);
+    const user = userEvent.setup();
+    renderRow();
+    await user.click(screen.getByTestId("issue-run-ai"));
+    rejectDispatch(new Error("dispatch failed"));
+    await expect(pending).rejects.toThrow("dispatch failed");
+    expect(harness.triggerRun).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("issue-run-ai")).toBeEnabled();
+  });
+});
+
+describe("IssueReTickAction", () => {
+  function renderReTick(issue: Issue = issueFixture(), disabled = false) {
     const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     render(
       <QueryClientProvider client={queryClient}>
-        <IssueAgentActions
+        <IssueReTickAction
           workspaceSlug={SLUG}
-          workspaceId={null}
+          workspaceId="ws-id"
           projectId={PROJECT}
-          issue={issueFixture()}
-          disabled={false}
+          issue={issue}
+          disabled={disabled}
         />
       </QueryClientProvider>
     );
-    const button = screen.getByTestId("issue-run-ai");
-    expect(button).toBeDisabled();
-    await user.click(button);
-    expect(harness.triggerRun).not.toHaveBeenCalled();
+    return { invalidate };
+  }
+
+  it("asks for a refill for this issue", async () => {
+    const user = userEvent.setup();
+    const { invalidate } = renderReTick(issueFixture({ agent_ticker: ticker(true) }));
+    await user.click(screen.getByTestId("issue-re-tick"));
+    expect(harness.reTick).toHaveBeenCalledWith(ISSUE);
+    expect(harness.refreshCallbacks[0]).toBeTypeOf("function");
+    await harness.refreshCallbacks[0]?.();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: issueKeys.detail(SLUG, ISSUE) });
+  });
+
+  it("renders only when the server flag says a refill is owed", () => {
+    renderReTick(issueFixture({ agent_ticker: ticker(false) }));
+    expect(screen.queryByTestId("issue-re-tick")).not.toBeInTheDocument();
+    cleanup();
+    renderReTick(issueFixture({ agent_ticker: ticker(true) }));
+    expect(screen.getByTestId("issue-re-tick")).toBeInTheDocument();
+  });
+
+  it("does not let a re-tick run while the surface is read-only", async () => {
+    const user = userEvent.setup();
+    renderReTick(issueFixture({ agent_ticker: ticker(true) }), true);
+    await user.click(screen.getByTestId("issue-re-tick"));
+    expect(harness.reTick).not.toHaveBeenCalled();
   });
 
   it("keeps re-tick inert before the workspace id resolves", async () => {
@@ -191,7 +312,7 @@ describe("IssueAgentActions", () => {
     const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
     render(
       <QueryClientProvider client={queryClient}>
-        <IssueAgentActions
+        <IssueReTickAction
           workspaceSlug={SLUG}
           workspaceId={null}
           projectId={PROJECT}
@@ -204,94 +325,5 @@ describe("IssueAgentActions", () => {
     expect(refill).toBeDisabled();
     await user.click(refill);
     expect(harness.reTick).not.toHaveBeenCalled();
-  });
-
-  it("renders each mount on its own with the workspace id ready", async () => {
-    const user = userEvent.setup();
-    const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-    const props = {
-      workspaceSlug: SLUG,
-      workspaceId: "ws-id",
-      projectId: PROJECT,
-      issue: issueFixture({ agent_ticker: ticker(true) }),
-      disabled: false,
-    };
-    render(
-      <QueryClientProvider client={queryClient}>
-        <IssueRunAIAction {...props} label="Manually Run AI" size="medium" />
-        <IssueReTickAction {...props} />
-      </QueryClientProvider>
-    );
-    const start = screen.getByTestId("issue-run-ai");
-    expect(start).toHaveTextContent("Manually Run AI");
-    await user.click(start);
-    await user.click(screen.getByTestId("issue-re-tick"));
-    expect(harness.triggerRun).toHaveBeenCalledTimes(1);
-    expect(harness.reTick).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not dispatch from a read-only issue surface", async () => {
-    const user = userEvent.setup();
-    renderActions(issueFixture({ agent_ticker: ticker(true) }), true);
-    expect(screen.getByTestId("issue-run-ai")).toBeDisabled();
-    expect(screen.getByTestId("issue-re-tick")).toBeDisabled();
-    await user.click(screen.getByTestId("issue-run-ai"));
-    await user.click(screen.getByTestId("issue-re-tick"));
-    expect(harness.triggerRun).not.toHaveBeenCalled();
-    expect(harness.reTick).not.toHaveBeenCalled();
-  });
-
-  it("renders re-tick only when the server flag says a refill is owed", () => {
-    renderActions(issueFixture({ agent_ticker: ticker(false) }));
-    expect(screen.queryByTestId("issue-re-tick")).not.toBeInTheDocument();
-    cleanup();
-    renderActions(issueFixture({ agent_ticker: ticker(true) }));
-    expect(screen.getByTestId("issue-re-tick")).toBeInTheDocument();
-  });
-
-  it("asks for a refill for this issue", async () => {
-    const user = userEvent.setup();
-    const { invalidate } = renderActions(issueFixture({ agent_ticker: ticker(true) }));
-    await user.click(screen.getByTestId("issue-re-tick"));
-    expect(harness.reTick).toHaveBeenCalledWith(ISSUE);
-    expect(harness.refreshCallbacks[1]).toBeTypeOf("function");
-    await harness.refreshCallbacks[1]?.();
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: issueKeys.detail(SLUG, ISSUE) });
-  });
-
-  it("does not let a re-tick run while the surface is read-only", async () => {
-    const user = userEvent.setup();
-    renderActions(issueFixture({ agent_ticker: ticker(true) }), true);
-    await user.click(screen.getByTestId("issue-re-tick"));
-    expect(harness.reTick).not.toHaveBeenCalled();
-  });
-
-  it("keeps both controls available after a queued or failed dispatch", async () => {
-    harness.triggerRun.mockResolvedValue(queued);
-    const user = userEvent.setup();
-    renderActions(issueFixture({ agent_ticker: ticker(true) }));
-    await user.click(screen.getByTestId("issue-run-ai"));
-    await waitFor(() => expect(harness.triggerRun).toHaveBeenCalled());
-    expect(screen.getByTestId("issue-run-ai")).toBeEnabled();
-    expect(screen.getByTestId("issue-re-tick")).toBeEnabled();
-  });
-
-  it("keeps both controls available after a rejected dispatch", async () => {
-    let rejectDispatch!: (reason: unknown) => void;
-    const pending = new Promise<never>((_resolve, reject) => {
-      rejectDispatch = reject;
-    });
-    // Handled from creation: the mount fires and forgets, so the test owns
-    // the rejection and no unhandled rejection escapes the run.
-    void pending.catch(() => {});
-    harness.triggerRun.mockReturnValue(pending);
-    const user = userEvent.setup();
-    renderActions(issueFixture({ agent_ticker: ticker(true) }));
-    await user.click(screen.getByTestId("issue-run-ai"));
-    rejectDispatch(new Error("dispatch failed"));
-    await expect(pending).rejects.toThrow("dispatch failed");
-    expect(harness.triggerRun).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId("issue-run-ai")).toBeEnabled();
-    expect(screen.getByTestId("issue-re-tick")).toBeEnabled();
   });
 });
