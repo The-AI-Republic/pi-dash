@@ -205,6 +205,37 @@ async fn install_engine_for(new_version: &str) -> Result<()> {
     Ok(())
 }
 
+/// Install a staged, verified release: its Pi Dash Agent first, beside the
+/// one in use, then the `pidash` binary at `exe`, from the same verified
+/// bytes. The engine install only adds a version directory, so if replacing
+/// `exe` fails the old `pidash` still finds its own engine.
+pub(crate) fn apply_update(
+    staged: &crate::release::StagedRelease,
+    root: &std::path::Path,
+    exe: &std::path::Path,
+    windows: bool,
+    linux: bool,
+) -> Result<crate::pidash_agent::install::InstallOutcome> {
+    let _ = (staged, root, exe, windows, linux);
+    anyhow::bail!("not implemented")
+}
+
+/// Verify the release staged in `staging` (see
+/// [`crate::release::stage_from_dir`]) and, only if every check passes,
+/// apply it. A release that fails any check changes nothing under `root`
+/// and leaves `exe` as it was.
+pub(crate) async fn update_from_dir(
+    staging: &std::path::Path,
+    version: &str,
+    target: &str,
+    root: &std::path::Path,
+    exe: &std::path::Path,
+    signatures: &crate::release::Signatures,
+) -> Result<crate::pidash_agent::install::InstallOutcome> {
+    let _ = (staging, version, target, root, exe, signatures);
+    anyhow::bail!("not implemented")
+}
+
 struct UpdateLock {
     file: File,
 }
@@ -230,5 +261,135 @@ impl UpdateLock {
 impl Drop for UpdateLock {
     fn drop(&mut self) {
         let _ = self.file.unlock();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::release::Signatures;
+    use crate::release::tests::{
+        AGENT, NEW_PIDASH, Payload, TARGET, VERSION, good_release, write_archive, write_manifest,
+    };
+    use std::path::Path;
+
+    const OLD_PIDASH: &[u8] = b"old pidash binary";
+    const OLD_AGENT: &str = "0.150.0";
+
+    /// An active install: `bin/pidash` and a complete engine `OLD_AGENT`.
+    fn active_install(top: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+        let exe = top.join("bin/pidash");
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::write(&exe, OLD_PIDASH).unwrap();
+        let root = top.join("lib/pidash/engine");
+        let old = root.join(OLD_AGENT);
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("pidash-agent-engine"), b"old engine").unwrap();
+        fs::write(old.join("bwrap"), b"old helper").unwrap();
+        (exe, root)
+    }
+
+    fn staging_in(root: &Path) -> std::path::PathBuf {
+        let staging = root.join(".staging-test");
+        fs::create_dir_all(&staging).unwrap();
+        staging
+    }
+
+    /// Everything under `root` except the test's staging directory.
+    fn engine_versions(root: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(root)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| !n.starts_with(".staging"))
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn assert_untouched(exe: &Path, root: &Path) {
+        assert_eq!(fs::read(exe).unwrap(), OLD_PIDASH, "pidash was replaced");
+        assert_eq!(engine_versions(root), vec![OLD_AGENT.to_string()]);
+        assert!(crate::pidash_agent::install::is_installed(root, OLD_AGENT, false, true));
+    }
+
+    #[tokio::test]
+    async fn a_good_release_installs_the_agent_then_swaps_pidash_from_the_verified_bytes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (exe, root) = active_install(tmp.path());
+        let staging = staging_in(&root);
+        good_release(&staging);
+
+        let outcome = update_from_dir(&staging, VERSION, TARGET, &root, &exe, &Signatures::AcceptAll)
+            .await
+            .unwrap();
+        assert_eq!(outcome.installed, vec![AGENT.to_string()]);
+        assert_eq!(fs::read(&exe).unwrap(), NEW_PIDASH);
+        assert!(crate::pidash_agent::install::is_installed(&root, AGENT, false, true));
+        // The old agent stays for a daemon still running it.
+        assert!(crate::pidash_agent::install::is_installed(&root, OLD_AGENT, false, true));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&exe).unwrap().permissions().mode() & 0o111, 0o111);
+        }
+    }
+
+    #[tokio::test]
+    async fn runner_assets_pass_but_the_agent_payload_fails_and_nothing_is_replaced() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (exe, root) = active_install(tmp.path());
+        let staging = staging_in(&root);
+        // The archive is signed and matches its digest; its agent payload
+        // lacks the sandbox helper.
+        write_archive(
+            &staging,
+            Payload {
+                agent_helpers: false,
+                ..Payload::GOOD
+            },
+        );
+        write_manifest(
+            &staging,
+            crate::release::FAMILY,
+            crate::release::repository(),
+            &crate::release::tag_for(VERSION),
+        );
+
+        let err = update_from_dir(&staging, VERSION, TARGET, &root, &exe, &Signatures::AcceptAll)
+            .await
+            .expect_err("the update must fail");
+        assert!(format!("{err:#}").contains("Pi Dash Agent"), "{err:#}");
+        assert_untouched(&exe, &root);
+    }
+
+    #[tokio::test]
+    async fn an_unsigned_release_replaces_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (exe, root) = active_install(tmp.path());
+        let staging = staging_in(&root);
+        good_release(&staging);
+        update_from_dir(&staging, VERSION, TARGET, &root, &exe, &Signatures::RejectAll)
+            .await
+            .expect_err("the update must fail");
+        assert_untouched(&exe, &root);
+    }
+
+    #[tokio::test]
+    async fn a_mixed_release_replaces_nothing() {
+        // A genuine older manifest beside a newer archive.
+        let tmp = tempfile::tempdir().unwrap();
+        let (exe, root) = active_install(tmp.path());
+        let staging = staging_in(&root);
+        write_archive(&staging, Payload::GOOD);
+        write_manifest(
+            &staging,
+            crate::release::FAMILY,
+            crate::release::repository(),
+            &crate::release::tag_for("0.1.30"),
+        );
+        update_from_dir(&staging, VERSION, TARGET, &root, &exe, &Signatures::AcceptAll)
+            .await
+            .expect_err("the update must fail");
+        assert_untouched(&exe, &root);
     }
 }

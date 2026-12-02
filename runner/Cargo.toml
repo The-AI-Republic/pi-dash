@@ -72,6 +72,15 @@ rusqlite = { version = "0.31", features = ["bundled"] }
 # Built-in engine install (`src/engine/install.rs`): verify the release
 # archive against its `.sha256`, and order engine version directories.
 sha2 = "0.10"
+# Verifies the Sigstore bundle of a release's signed manifest in-process
+# (`src/release.rs`) before `pidash update` or `pidash engine install` uses
+# any downloaded byte. Verification only: no signing, no registry client, no
+# OpenSSL (rustls with aws-lc-rs, which the graph already builds).
+sigstore = { version = "0.15", default-features = false, features = [
+    "verify",
+    "sigstore-trust-root",
+    "rustls-tls",
+] }
 semver = "1"
 
 # OS credential store for the daemon and engine credentials

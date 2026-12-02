@@ -20,6 +20,7 @@ pub mod config;
 pub mod cursor_agent;
 pub mod daemon;
 pub mod pidash_agent;
+pub mod release;
 pub mod grok;
 pub mod history;
 pub mod ipc;
