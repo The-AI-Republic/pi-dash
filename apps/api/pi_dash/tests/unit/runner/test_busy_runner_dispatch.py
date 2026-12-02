@@ -509,3 +509,36 @@ def test_drain_pod_rechecks_idle_runner_after_a_claim_makes_a_pin_borrowable(
     assert {run.runner_id for run in runs} == {pinned.pk, other.pk}
     # The pinned runner served the older pin, as on a single-runner pod.
     assert runs[0].runner_id == pinned.pk
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("pod_dispatch", "expected_ahead"),
+    [(RunnerPodDispatch.POD_MEMBER, 1), (RunnerPodDispatch.PINNED_ONLY, 0)],
+)
+def test_dedicated_wait_counts_unpinned_pod_work_only_for_a_pod_member(
+    db, workspace, project, create_user, pod, state, pod_dispatch, expected_ahead
+):
+    """PDASHOSS01-425 (design §14.3, "a shared run it takes first"): the
+    unpinned half of the shared run is gated like the borrowed pin. A
+    ``pod_member`` takes the unpinned run before its next dedicated one; a
+    ``pinned_only`` runner never takes it, so it is not ahead."""
+    runner, next_dedicated = _dedicated_runner_after_dedicated_run(create_user, workspace, project, state, pod)
+    Runner.objects.filter(pk=runner.pk).update(pod_dispatch=pod_dispatch)
+    unpinned = AgentRun.objects.create(
+        workspace=workspace,
+        created_by=create_user,
+        pod=pod,
+        work_item=_make_issue(workspace, project, state, create_user, name="pod work"),
+        status=AgentRunStatus.QUEUED,
+        prompt="unpinned",
+    )
+
+    next_dedicated.refresh_from_db()
+    assert build_dispatch_wait(next_dedicated, viewer=create_user)["runs_ahead"] == expected_ahead
+
+    # The matcher agrees on what the runner takes next.
+    assert drain_for_runner_by_id(runner.pk) is True
+    taken = unpinned if expected_ahead else next_dedicated
+    taken.refresh_from_db()
+    assert taken.runner_id == runner.pk
