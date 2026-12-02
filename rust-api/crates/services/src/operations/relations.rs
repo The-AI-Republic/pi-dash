@@ -139,12 +139,15 @@ fn parse_python_uuid(text: &str) -> Option<Uuid> {
 }
 
 /// One resolved reference: the visible-pool row plus its identifier facts.
+///
+/// `pub` so pre-resolved callers (the chat tools, which scope through
+/// their own store) can build the target list without re-resolving.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct ResolvedIssue {
-    id: Uuid,
-    workspace_id: Uuid,
-    project_identifier: String,
-    sequence_id: i32,
+pub struct ResolvedIssue {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub project_identifier: String,
+    pub sequence_id: i32,
 }
 
 impl ResolvedIssue {
@@ -1302,6 +1305,108 @@ async fn unrelate_op(
         ),
     );
     Ok(out)
+}
+
+/// Verdicts of a pre-resolved relate write, without the trailing grouped
+/// read: the caller renders its own surface on top.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelateVerdicts {
+    pub created: Vec<String>,
+    pub unchanged: Vec<String>,
+    pub conflicts: Vec<(String, String)>,
+}
+
+/// Verdicts of a pre-resolved unrelate write, without the trailing
+/// grouped read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnrelateVerdicts {
+    pub removed: Vec<String>,
+    pub not_related: Vec<String>,
+}
+
+fn string_list(map: &Map<String, Value>, key: &str) -> Vec<String> {
+    map.get(key)
+        .and_then(|value| value.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Pre-resolved [`relate`] for callers that already scoped and resolved
+/// source and targets (the chat tools): the v1 agent semantics
+/// (`pair_exact: false`, `raw_targets: false`) with the activity leg
+/// suppressed — the caller enqueues its own shaped activity. Sweeps
+/// (relate has none) and the unique-violation re-read stay inside.
+pub async fn relate_pre_resolved(
+    deps: &Deps,
+    source: &SourceIssue,
+    relation_type: &str,
+    targets: Vec<ResolvedIssue>,
+    actor_id: &Uuid,
+) -> Result<RelateVerdicts, Error> {
+    let out = relate_op(
+        deps,
+        source,
+        relation_type,
+        targets,
+        actor_id,
+        false,
+        false,
+        false,
+    )
+    .await?;
+    let conflicts = out
+        .get("conflicts")
+        .and_then(|value| value.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let identifier = item.get("identifier")?.as_str()?.to_owned();
+                    let existing = item.get("existing_relation")?.as_str()?.to_owned();
+                    Some((identifier, existing))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(RelateVerdicts {
+        created: string_list(&out, "created"),
+        unchanged: string_list(&out, "unchanged"),
+        conflicts,
+    })
+}
+
+/// Pre-resolved [`unrelate`]: the v1 agent semantics
+/// (`newest_only: false`, `raw_targets: false`) with the activity legs
+/// suppressed — the caller enqueues its own per-target activity. The
+/// related-objects sweep enqueues always run (they are work, not
+/// activity).
+pub async fn unrelate_pre_resolved(
+    deps: &Deps,
+    source: &SourceIssue,
+    relation_type: &str,
+    targets: Vec<ResolvedIssue>,
+    actor_id: &Uuid,
+) -> Result<UnrelateVerdicts, Error> {
+    let out = unrelate_op(
+        deps,
+        source,
+        relation_type,
+        targets,
+        actor_id,
+        false,
+        false,
+        false,
+    )
+    .await?;
+    Ok(UnrelateVerdicts {
+        removed: string_list(&out, "removed"),
+        not_related: string_list(&out, "not_related"),
+    })
 }
 
 /// `_write` (`views/issue.py:3163-3194`) over `relate` / `unrelate`:

@@ -27,7 +27,6 @@ use uuid::Uuid;
 
 use pidash_services::assistant::agent::AssistantDeps;
 use pidash_services::domain::issues as issue_domain;
-use pidash_services::domain::relations as relation_domain;
 
 // ---------------------------------------------------------------------------
 // Environment (injected settings + clock)
@@ -219,6 +218,21 @@ pub struct RelationActivity {
     pub project_id: Uuid,
     pub current_instance: Option<String>,
     pub epoch: i64,
+}
+
+/// Outcome of a relate batch: identifier displays, in target order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelateBatchOutcome {
+    pub created: Vec<String>,
+    pub unchanged: Vec<String>,
+    pub conflicts: Vec<(String, String)>,
+}
+
+/// Outcome of an unrelate batch: identifier displays, in target order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnrelateBatchOutcome {
+    pub removed: Vec<String>,
+    pub not_related: Vec<String>,
 }
 
 /// What `handle_issue_state_transition` decided (`service.py:69-73`).
@@ -530,31 +544,35 @@ pub trait ToolStore {
         sequence_id: i64,
     ) -> Result<Option<IssueRow>, StoreError>;
 
-    /// Live relation rows between two issues (`relations._pair_rows`).
-    async fn pair_rows(&self, a_id: &Uuid, b_id: &Uuid) -> Result<Vec<PairRow>, StoreError>;
-
-    /// Insert one relation row (`relations.relate :196-207`); `Ok(false)`
-    /// is the unique-violation race (re-read, don't fail).
-    #[allow(clippy::too_many_arguments)]
-    async fn insert_relation(
+    /// Relate batch through the shared operations core
+    /// (`operations::relations::relate_pre_resolved`): the INSERTs, the
+    /// unique-violation re-read and the verdicts live in one place. The
+    /// store also enqueues the one batch activity (when `created` is
+    /// non-empty) with the caller's `now` stamp; the executor keeps
+    /// scope checks, validation, `record_write` and result rendering.
+    /// Returns `(created, unchanged, conflicts)` displays.
+    async fn relate_batch(
         &self,
-        issue_id: &Uuid,
-        related_id: &Uuid,
-        stored_type: &str,
-        project_id: &Uuid,
-        workspace_id: &Uuid,
+        source: &IssueRow,
+        targets: &[IssueRow],
+        relation_type: &str,
         actor_id: &Uuid,
         now: &DateTime<Utc>,
-    ) -> Result<bool, StoreError>;
+    ) -> Result<RelateBatchOutcome, StoreError>;
 
-    /// Soft-delete one relation row + its sweep enqueue
-    /// (`relations.unrelate` + `SoftDeleteModel.delete` fan-out).
-    async fn delete_relation(
+    /// Unrelate batch through the shared operations core
+    /// (`operations::relations::unrelate_pre_resolved`): matching-row
+    /// soft-deletes plus sweeps and the verdicts live in one place. The
+    /// store also enqueues the per-target activity with the caller's
+    /// `now` stamp. Returns `(removed, not_related)` displays.
+    async fn unrelate_batch(
         &self,
-        row_id: &Uuid,
+        source: &IssueRow,
+        targets: &[IssueRow],
+        relation_type: &str,
         actor_id: &Uuid,
         now: &DateTime<Utc>,
-    ) -> Result<(), StoreError>;
+    ) -> Result<UnrelateBatchOutcome, StoreError>;
 
     /// Best-effort `issue_activity` fan-out (`relations._log_activity`).
     async fn enqueue_relation_activity(
@@ -713,8 +731,8 @@ pub type RedisClient = Arc<redis::Client>;
 use pidash_db::entity::{
     agent_run, assistant_event, assistant_message, assistant_thread, assistant_turn,
     assistant_user_llm_config, git_provider_accounts, git_repositories, git_repository_bindings,
-    issue_comments, issue_relations, issue_sequences, issues, labels, pod, project_members,
-    projects, runner, states, users, workspaces,
+    issue_comments, issue_sequences, issues, labels, pod, project_members, projects, runner,
+    states, users, workspaces,
 };
 use pidash_services::assistant::tools_issues::ListFilterPredicates;
 use sea_orm::sea_query::{Alias, Expr, Func};
@@ -2032,120 +2050,212 @@ impl ToolStore for PgToolStore {
         Ok(row.map(issue_row_from_joined))
     }
 
-    async fn pair_rows(&self, a_id: &Uuid, b_id: &Uuid) -> Result<Vec<PairRow>, StoreError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
-        let rows: Vec<(Uuid, Uuid, Uuid, String)> = issue_relations::Entity::find()
-            .select_only()
-            .columns([
-                issue_relations::Column::Id,
-                issue_relations::Column::IssueId,
-                issue_relations::Column::RelatedIssueId,
-                issue_relations::Column::RelationType,
-            ])
-            .filter(
-                Condition::any()
-                    .add(
-                        Condition::all()
-                            .add(issue_relations::Column::IssueId.eq(*a_id))
-                            .add(issue_relations::Column::RelatedIssueId.eq(*b_id)),
-                    )
-                    .add(
-                        Condition::all()
-                            .add(issue_relations::Column::IssueId.eq(*b_id))
-                            .add(issue_relations::Column::RelatedIssueId.eq(*a_id)),
-                    ),
-            )
-            .filter(issue_relations::Column::DeletedAt.is_null())
-            .into_tuple()
-            .all(&db)
-            .await
-            .map_err(orm_err)?;
-        Ok(rows
-            .into_iter()
-            .map(|(id, issue_id, related_issue_id, relation_type)| PairRow {
-                id,
-                issue_id,
-                related_issue_id,
-                relation_type,
-            })
-            .collect())
-    }
-
-    async fn insert_relation(
+    async fn relate_batch(
         &self,
-        issue_id: &Uuid,
-        related_id: &Uuid,
-        stored_type: &str,
-        project_id: &Uuid,
-        workspace_id: &Uuid,
+        source: &IssueRow,
+        targets: &[IssueRow],
+        relation_type: &str,
         actor_id: &Uuid,
         now: &DateTime<Utc>,
-    ) -> Result<bool, StoreError> {
-        // `relations.relate :196-207`: the INSERT, with the
-        // unique-violation arm (`IntegrityError` → re-read) as `Ok(false)`.
-        let row = relation_domain::RelationRow {
-            id: Uuid::new_v4(),
-            created_at: *now,
-            updated_at: *now,
-            created_by: Some(*actor_id),
-            updated_by: None,
-            project_id: *project_id,
-            workspace_id: *workspace_id,
-            issue_id: *issue_id,
-            related_issue_id: *related_id,
-            relation_type: stored_type,
+    ) -> Result<RelateBatchOutcome, StoreError> {
+        use pidash_services::operations::relations as relation_ops;
+        // Pre-resolved write through the shared operations core: the
+        // executor already scoped, resolved, write-gated, validated and
+        // deduped, so this seam only converts rows, delegates, and
+        // fans out the one batch activity with the caller's stamp.
+        let source_issue = relation_ops::SourceIssue {
+            id: source.id,
+            project_id: source.project_id,
+            workspace_id: source.workspace_id,
+            project_identifier: source.project_identifier.clone(),
+            sequence_id: i32::try_from(source.sequence_id)
+                .map_err(|error| StoreError::Db(error.to_string()))?,
         };
-        let outcome =
-            relation_domain::relate_row(&pidash_db::pool::sea_orm_connection(&self.pool), &row)
-                .await;
-        match outcome {
-            Ok(_) => Ok(true),
-            Err(error)
-                if error
-                    .as_database_error()
-                    .and_then(|db| db.code())
-                    .as_deref()
-                    == Some("23505") =>
-            {
-                Ok(false)
-            }
-            Err(error) => Err(StoreError::from(error)),
+        let resolved: Vec<relation_ops::ResolvedIssue> = targets
+            .iter()
+            .map(|target| {
+                i32::try_from(target.sequence_id)
+                    .map(|sequence_id| relation_ops::ResolvedIssue {
+                        id: target.id,
+                        workspace_id: target.workspace_id,
+                        project_identifier: target.project_identifier.clone(),
+                        sequence_id,
+                    })
+                    .map_err(|error| StoreError::Db(error.to_string()))
+            })
+            .collect::<Result<_, _>>()?;
+        let deps = pidash_services::operations::Deps::live(
+            self.pool.clone(),
+            pidash_db::pool::sea_orm_connection(&self.pool),
+            std::sync::Arc::new(SuppressedTransitionHook),
+            std::sync::Arc::new(crate::domain_hooks::AppTaskEnqueueHook::new(&self.pool)),
+        );
+        let verdicts = relation_ops::relate_pre_resolved(
+            &deps,
+            &source_issue,
+            relation_type,
+            resolved,
+            actor_id,
+        )
+        .await
+        .map_err(|error| {
+            let (status, body) = error.status_and_body();
+            StoreError::Db(format!("relation operation failed: {status} {body}"))
+        })?;
+        // One activity for the whole batch (`relations.relate :220-226`),
+        // carrying every created target id.
+        if !verdicts.created.is_empty() {
+            let created_ids = verdicts
+                .created
+                .iter()
+                .map(|display| {
+                    targets
+                        .iter()
+                        .find(|target| {
+                            pidash_services::assistant::tools_issues::relation_identifier(
+                                &target.project_identifier,
+                                target.sequence_id,
+                            ) == *display
+                        })
+                        .map(|target| target.id.to_string())
+                        .ok_or_else(|| {
+                            StoreError::Db(format!("relate verdict without target: {display}"))
+                        })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut requested = serde_json::Map::with_capacity(2);
+            requested.insert(
+                "relation_type".to_owned(),
+                Value::String(relation_type.to_owned()),
+            );
+            requested.insert(
+                "issues".to_owned(),
+                Value::Array(created_ids.into_iter().map(Value::String).collect()),
+            );
+            self.enqueue_relation_activity(&RelationActivity {
+                activity_type: pidash_services::assistant::tools_issues::RELATION_CREATED_ACTIVITY
+                    .to_owned(),
+                requested_data: Some(
+                    pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(
+                        requested,
+                    )),
+                ),
+                actor_id: *actor_id,
+                issue_id: source.id,
+                project_id: source.project_id,
+                current_instance: None,
+                epoch: now.timestamp(),
+            })
+            .await?;
         }
+        Ok(RelateBatchOutcome {
+            created: verdicts.created,
+            unchanged: verdicts.unchanged,
+            conflicts: verdicts.conflicts,
+        })
     }
 
-    async fn delete_relation(
+    async fn unrelate_batch(
         &self,
-        row_id: &Uuid,
+        source: &IssueRow,
+        targets: &[IssueRow],
+        relation_type: &str,
         actor_id: &Uuid,
         now: &DateTime<Utc>,
-    ) -> Result<(), StoreError> {
-        // `row.delete()` (`relations.unrelate :258-260`): soft-delete
-        // plus the related-objects sweep enqueue. Best-effort by repo
-        // precedent (unlike `.delay()`, which propagates a broker
-        // failure): a queue failure must not fail the op.
-        relation_domain::soft_delete_relation_row(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
-            *row_id,
-            *actor_id,
-            *now,
-            *now,
+    ) -> Result<UnrelateBatchOutcome, StoreError> {
+        use pidash_services::operations::relations as relation_ops;
+        let source_issue = relation_ops::SourceIssue {
+            id: source.id,
+            project_id: source.project_id,
+            workspace_id: source.workspace_id,
+            project_identifier: source.project_identifier.clone(),
+            sequence_id: i32::try_from(source.sequence_id)
+                .map_err(|error| StoreError::Db(error.to_string()))?,
+        };
+        let resolved: Vec<relation_ops::ResolvedIssue> = targets
+            .iter()
+            .map(|target| {
+                i32::try_from(target.sequence_id)
+                    .map(|sequence_id| relation_ops::ResolvedIssue {
+                        id: target.id,
+                        workspace_id: target.workspace_id,
+                        project_identifier: target.project_identifier.clone(),
+                        sequence_id,
+                    })
+                    .map_err(|error| StoreError::Db(error.to_string()))
+            })
+            .collect::<Result<_, _>>()?;
+        let deps = pidash_services::operations::Deps::live(
+            self.pool.clone(),
+            pidash_db::pool::sea_orm_connection(&self.pool),
+            std::sync::Arc::new(SuppressedTransitionHook),
+            std::sync::Arc::new(crate::domain_hooks::AppTaskEnqueueHook::new(&self.pool)),
+        );
+        let verdicts = relation_ops::unrelate_pre_resolved(
+            &deps,
+            &source_issue,
+            relation_type,
+            resolved,
+            actor_id,
         )
-        .await?;
-        let mut kwargs = serde_json::Map::with_capacity(1);
-        kwargs.insert("using".to_owned(), Value::Null);
-        enqueue_best_effort(
-            &self.pool,
-            pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
-            vec![
-                Value::String("db".to_owned()),
-                // `self._meta.model_name` (`mixins.py:78`): lowercase.
-                Value::String("issuerelation".to_owned()),
-                Value::String(row_id.to_string()),
-            ],
-            kwargs,
-        )
-        .await;
-        Ok(())
+        .await
+        .map_err(|error| {
+            let (status, body) = error.status_and_body();
+            StoreError::Db(format!("relation operation failed: {status} {body}"))
+        })?;
+        // Per removed target, both the `requested` payload and the
+        // `current_instance` twin (`relations.unrelate :258-265`).
+        for display in &verdicts.removed {
+            let target_id = targets
+                .iter()
+                .find(|target| {
+                    pidash_services::assistant::tools_issues::relation_identifier(
+                        &target.project_identifier,
+                        target.sequence_id,
+                    ) == *display
+                })
+                .map(|target| target.id)
+                .ok_or_else(|| {
+                    StoreError::Db(format!("unrelate verdict without target: {display}"))
+                })?;
+            let mut requested = serde_json::Map::with_capacity(2);
+            requested.insert(
+                "relation_type".to_owned(),
+                Value::String(relation_type.to_owned()),
+            );
+            requested.insert(
+                "related_issue".to_owned(),
+                Value::String(target_id.to_string()),
+            );
+            let mut current = serde_json::Map::with_capacity(1);
+            current.insert(
+                "relation_type".to_owned(),
+                Value::String(relation_type.to_owned()),
+            );
+            self.enqueue_relation_activity(&RelationActivity {
+                activity_type: pidash_services::assistant::tools_issues::RELATION_DELETED_ACTIVITY
+                    .to_owned(),
+                requested_data: Some(
+                    pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(
+                        requested,
+                    )),
+                ),
+                actor_id: *actor_id,
+                issue_id: source.id,
+                project_id: source.project_id,
+                current_instance: Some(
+                    pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(
+                        current,
+                    )),
+                ),
+                epoch: now.timestamp(),
+            })
+            .await?;
+        }
+        Ok(UnrelateBatchOutcome {
+            removed: verdicts.removed,
+            not_related: verdicts.not_related,
+        })
     }
 
     async fn enqueue_relation_activity(
