@@ -53,8 +53,14 @@ case "$ACTION" in
     for vol in $volumes; do
       short="$(docker volume inspect -f '{{index .Labels "com.docker.compose.volume"}}' "$vol")"
       printf 'volumes: backing up %s\n' "$vol"
-      docker run --rm -v "$vol:/data:ro" -v "$DIR:/backup" "$IMAGE" \
-        tar -C /data -czf "/backup/$vol.tgz" .
+      # The archive streams out of the container and this shell writes it,
+      # so it belongs to the operator (umask 077: mode 600), not to the
+      # container's root as a file written into a bind mount would.
+      rm -f "$DIR/$vol.tgz.partial"
+      docker run --rm -v "$vol:/data:ro" "$IMAGE" tar -C /data -czf - . > "$DIR/$vol.tgz.partial" \
+        || { rm -f "$DIR/$vol.tgz.partial"; die "backing up $vol failed; the backup in $DIR is incomplete"; }
+      chmod 600 "$DIR/$vol.tgz.partial" || die "cannot make $DIR/$vol.tgz.partial owner-only"
+      mv -f "$DIR/$vol.tgz.partial" "$DIR/$vol.tgz"
       printf '%s %s\n' "$vol" "$short" >> "$DIR/volumes.list.tmp"
     done
     mv -f "$DIR/volumes.list.tmp" "$DIR/volumes.list"
@@ -64,7 +70,6 @@ case "$ACTION" in
     else
       printf 'volumes: warning: %s not found; keep your settings file with this backup yourself.\n' "$QS_HOME/pidash.env" >&2
     fi
-    chmod 600 "$DIR"/*.tgz
     printf 'volumes: backup written to %s (keep it private: it holds your secrets)\n' "$DIR"
     ;;
   restore)
@@ -84,8 +89,17 @@ case "$ACTION" in
         docker volume create --label "$LABEL" --label "com.docker.compose.volume=$short" "$vol" > /dev/null
       fi
       printf 'volumes: restoring %s\n' "$vol"
-      docker run --rm -v "$vol:/data" -v "$DIR:/backup:ro" "$IMAGE" \
-        sh -c 'find /data -mindepth 1 -delete && tar -C /data -xzf "$1"' _ "/backup/$vol.tgz"
+      # Extract beside the current data first; only a complete extraction
+      # replaces it, so a failure (a full disk, say) leaves the volume as it was.
+      docker run --rm -v "$vol:/data" -v "$DIR:/backup:ro" "$IMAGE" sh -c '
+        set -e
+        t=/data/.pidash-restore
+        rm -rf "$t"; mkdir "$t"
+        tar -C "$t" -xzf "$1" || { rm -rf "$t"; exit 1; }
+        find /data -mindepth 1 -maxdepth 1 ! -name .pidash-restore -exec rm -rf {} \;
+        find "$t" -mindepth 1 -maxdepth 1 -exec mv {} /data/ \;
+        rmdir "$t"' _ "/backup/$vol.tgz" \
+        || die "restoring $vol failed; volumes listed before it in volumes.list were already restored. Fix the cause and run restore again"
     done < "$DIR/volumes.list"
     if [ -f "$DIR/pidash.env" ]; then
       mkdir -p "$QS_HOME"

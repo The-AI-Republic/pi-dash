@@ -24,7 +24,7 @@ SECRET = "f00dfeedcafe0123456789abcdef0123456789abcdef0123456789abcdef0123"
 
 # Every call is logged, one argv per line. Behaviour is chosen with FAKE_*.
 FAKE_DOCKER = r"""#!/bin/bash
-printf '%s\n' "$*" >> "$FAKE_LOG"
+all="$*"; printf '%s\n' "${all//$'\n'/ }" >> "$FAKE_LOG"
 case "$1" in
   info) [ -n "$FAKE_NO_DAEMON" ] && exit 1; echo 8589934592; exit 0 ;;
   version) echo "27.3.1"; exit 0 ;;
@@ -41,15 +41,36 @@ case "$1" in
     esac
     exit 0 ;;
   run)
-    # Emulate the tar container: find the /backup mount and the archive.
-    dir=""; for a in "$@"; do case "$a" in *:/backup|*:/backup:ro) dir="${a%%:/backup*}" ;; esac; done
+    # Emulate the tar container: find the /backup and /data mounts.
+    dir=""; vol=""
+    for a in "$@"; do
+      case "$a" in
+        *:/backup|*:/backup:ro) dir="${a%%:/backup*}" ;;
+        *:/data|*:/data:ro) vol="${a%%:/data*}" ;;
+      esac
+    done
     case "$*" in
       *" tar -tzf "*)
         for v in ${FAKE_BAD_ARCHIVES:-}; do case "$*" in *"/backup/$v.tgz"*) exit 2 ;; esac; done
         exit 0 ;;
-      *"-xzf"*) touch "$FAKE_LOG.restored"; exit 0 ;;
+      *"-xzf"*)
+        if [ -n "${FAKE_DATA_ROOT:-}" ]; then
+          # Run the restore script for real, with $FAKE_DATA_ROOT as /data.
+          while [ $# -gt 0 ] && [ "$1" != "-c" ]; do shift; done
+          script="$2"; archive="$4"
+          sh -c "${script//\/data/$FAKE_DATA_ROOT}" _ "$dir${archive#/backup}" || exit $?
+        fi
+        touch "$FAKE_LOG.restored"; exit 0 ;;
+      *" -czf - "*)
+        # The archive goes to stdout; the host shell writes the file.
+        [ -n "${FAKE_BACKUP_FAIL:-}" ] && { printf 'partial'; exit 1; }
+        printf 'FAKE-TGZ %s\n' "$vol"; exit 0 ;;
     esac
-    for a in "$@"; do case "$a" in /backup/*.tgz) touch "$dir/${a#/backup/}" ;; esac; done
+    # A container writing into a bind mount runs as its root: on a native
+    # Linux host the file is root-owned and the invoking user cannot chmod it.
+    for a in "$@"; do
+      case "$a" in /backup/*) echo "fake docker: $a would be owned by root on the host" >&2; exit 1 ;; esac
+    done
     exit 0 ;;
 esac
 if [ "$1" = "compose" ]; then
@@ -117,6 +138,7 @@ PREREQ_FILES = (
     "deployments/aio/community/healthcheck.sh",
     "setup.sh",
     "deployments/quickstart/quickstart.sh",
+    "apps/api/pi_dash/db/management/commands/check_readiness.py",
 )
 
 ALL_STEPS = [
@@ -176,6 +198,9 @@ class PilotTestBase(unittest.TestCase):
             'services:\n  aio:\n    ports:\n      - "127.0.0.1:${PI_DASH_HTTP_PORT:-8080}:80"\n'
             '      - "127.0.0.1:8090:8090"\n')
         write_exe(co / "deployments/quickstart/quickstart.sh", "#!/bin/bash\n")
+        cmd = co / "apps/api/pi_dash/db/management/commands/check_readiness.py"
+        cmd.parent.mkdir(parents=True)
+        cmd.write_text("# stub of the readiness command (OSS PR 5)\n")
         (aio / "variables.env").write_text("APP_RELEASE=stable\nAPI_BASE_URL=http://x\nSITE_ADDRESS=:80\n")
         (co / "apps/proxy").mkdir(parents=True)
         (co / "apps/proxy/Caddyfile.aio.ce").write_text(":80\n")
@@ -472,6 +497,30 @@ class SmokeTest(PilotTestBase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("does not publish the setup listener", r.stdout)
 
+    def test_checkout_fails_without_check_readiness_command(self):
+        # The guide runs `manage.sh check_readiness` (OSS PR 5).
+        self.remove_and_commit("apps/api/pi_dash/db/management/commands/check_readiness.py")
+        r = self.smoke("--only", "checkout")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("check_readiness.py", r.stdout)
+
+    def test_prereq_text_in_comments_does_not_count(self):
+        # Commented-out lines must not satisfy the gate.
+        (self.checkout / "setup.sh").write_text(
+            '#!/bin/bash\n# TODO: if [ "${1:-}" = "quickstart" ]; then ...\necho usage\n')
+        df = self.checkout / "deployments/aio/community/Dockerfile"
+        df.write_text('FROM scratch\n# HEALTHCHECK CMD ["/app/healthcheck.sh"]\n')
+        compose = self.checkout / "deployments/aio/community/docker-compose.yml"
+        compose.write_text(compose.read_text().replace(
+            '      - "127.0.0.1:8090:8090"\n', '      # - "127.0.0.1:8090:8090"\n'))
+        git(self.checkout, "commit", "-q", "-am", "commented out")
+        self.sha = git(self.checkout, "rev-parse", "HEAD")
+        r = self.smoke("--only", "checkout")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("setup.sh has no quickstart subcommand", r.stdout)
+        self.assertIn("Dockerfile has no HEALTHCHECK", r.stdout)
+        self.assertIn("does not publish the setup listener", r.stdout)
+
     def test_check_prereqs_mode(self):
         r = self.run_script("smoke.sh", "--check-prereqs")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -647,6 +696,63 @@ class VolumesTest(PilotTestBase):
         self.assertIn("pidash-quickstart_uploads.tgz", r.stderr)
         self.assertFalse(any(c.startswith("run ") and "-xzf" in c for c in self.calls()),
                          "no volume may be emptied when any archive is unreadable")
+
+    def test_backup_archives_belong_to_the_invoking_user(self):
+        # The archive is streamed out of the container and written by this
+        # shell, so it is the operator's file (mode 600) on any Docker host,
+        # never one root owns in the bind mount.
+        b = self.tmp / "b"
+        r = self.run_script("volumes.sh", "backup", str(b), extra={"FAKE_VOLUMES": self.VOLS})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for v in self.VOLS.split():
+            a = b / f"{v}.tgz"
+            self.assertEqual(a.read_text(), f"FAKE-TGZ {v}\n")
+            self.assertEqual(a.stat().st_uid, os.getuid())
+            self.assertEqual(stat.S_IMODE(a.stat().st_mode), 0o600)
+        backups = [c for c in self.calls() if c.startswith("run ") and "-czf" in c]
+        self.assertEqual(len(backups), 2)
+        self.assertFalse(any(":/backup" in c for c in backups), backups)
+
+    def test_failed_backup_leaves_no_archive_or_list(self):
+        b = self.tmp / "b"
+        r = self.run_script("volumes.sh", "backup", str(b), extra={"FAKE_BACKUP_FAIL": "1"})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("backing up pidash-quickstart_pgdata failed", r.stderr)
+        self.assertEqual(sorted(p.name for p in b.iterdir() if p.suffix in (".tgz", ".partial")), [])
+        self.assertFalse((b / "volumes.list").exists())
+
+    def _real_backup(self, content):
+        """A backup dir with one real archive of a file named 'new'."""
+        b = self.tmp / "b"
+        src = self.tmp / "src"
+        b.mkdir(mode=0o700)
+        src.mkdir()
+        (src / "new").write_text(content)
+        subprocess.run(["tar", "-C", str(src), "-czf", str(b / "pidash-quickstart_pgdata.tgz"), "."],
+                       check=True)
+        (b / "volumes.list").write_text("pidash-quickstart_pgdata pgdata\n")
+        data = self.tmp / "data"
+        data.mkdir()
+        (data / "old").write_text("old")
+        (data / ".hidden").write_text("old")
+        return b, data
+
+    def test_restore_replaces_volume_contents(self):
+        b, data = self._real_backup("new")
+        r = self.run_script("volumes.sh", "restore", str(b), extra={"FAKE_DATA_ROOT": str(data)})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(sorted(p.name for p in data.iterdir()), ["new"])
+
+    def test_failed_extract_keeps_current_volume_data(self):
+        # tar -tzf passed, but extraction fails (here: a truncated archive;
+        # on a host, a full disk). The volume keeps what it had.
+        b, data = self._real_backup("x" * 200000)
+        a = b / "pidash-quickstart_pgdata.tgz"
+        a.write_bytes(a.read_bytes()[:-40])
+        r = self.run_script("volumes.sh", "restore", str(b), extra={"FAKE_DATA_ROOT": str(data)})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("restoring pidash-quickstart_pgdata failed", r.stderr)
+        self.assertEqual(sorted(p.name for p in data.iterdir()), [".hidden", "old"])
 
     def test_backup_without_volumes_fails(self):
         r = self.run_script("volumes.sh", "backup", str(self.tmp / "b"), extra={"FAKE_VOLUMES": ""})

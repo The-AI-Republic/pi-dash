@@ -76,7 +76,8 @@ FOUNDATION_STEPS="preflight checkout build quickstart readiness"
 #   healthcheck.sh       the readiness step runs /app/healthcheck.sh
 #   setup.sh             quickstart.sh runs `./setup.sh quickstart` ...
 #   quickstart.sh        ... which runs deployments/quickstart/quickstart.sh
-PREREQS="deployments/aio/community/docker-compose.yml deployments/aio/community/Dockerfile deployments/aio/community/healthcheck.sh setup.sh deployments/quickstart/quickstart.sh"
+#   check_readiness.py   the guide's `manage.sh check_readiness` (readiness PR)
+PREREQS="deployments/aio/community/docker-compose.yml deployments/aio/community/Dockerfile deployments/aio/community/healthcheck.sh setup.sh deployments/quickstart/quickstart.sh apps/api/pi_dash/db/management/commands/check_readiness.py"
 
 COMMIT=""
 REPO="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
@@ -122,20 +123,23 @@ done
 
 [[ "$SETUP_PORT" =~ ^[0-9]+$ ]] || die "not a number: $SETUP_PORT"
 
+# A file without its comment lines (shell, Dockerfile and YAML all use #).
+uncommented() { grep -v '^[[:space:]]*#' "$1"; }
+
 # Prints one line per missing prerequisite in the checkout; silent when none.
 missing_prereqs() {
   local f compose="$REPO/deployments/aio/community/docker-compose.yml"
   for f in $PREREQS; do
     [ -f "$REPO/$f" ] || printf 'missing %s\n' "$f"
   done
-  if [ -f "$REPO/setup.sh" ] && ! grep -Eq '"\$\{?1(:-)?\}?" *!?= *"?quickstart"?|^[[:space:]]*"?quickstart"?\)' "$REPO/setup.sh"; then
+  if [ -f "$REPO/setup.sh" ] && ! uncommented "$REPO/setup.sh" | grep -Eq '"\$\{?1(:-)?\}?" *!?= *"?quickstart"?|^[[:space:]]*"?quickstart"?\)'; then
     printf 'setup.sh has no quickstart subcommand\n'
   fi
   if [ -f "$REPO/deployments/aio/community/Dockerfile" ] \
-    && ! grep -Eq '^[[:space:]]*HEALTHCHECK[[:space:]]' "$REPO/deployments/aio/community/Dockerfile"; then
+    && ! uncommented "$REPO/deployments/aio/community/Dockerfile" | grep -Eq '^[[:space:]]*HEALTHCHECK[[:space:]]'; then
     printf 'the AIO Dockerfile has no HEALTHCHECK (readiness needs it)\n'
   fi
-  if [ -f "$compose" ] && ! grep -Eq "127\.0\.0\.1:[^\"' ]*:$SETUP_PORT([\"' /]|\$)" "$compose"; then
+  if [ -f "$compose" ] && ! uncommented "$compose" | grep -Eq "127\.0\.0\.1:[^\"' ]*:$SETUP_PORT([\"' /]|\$)"; then
     printf 'the compose bundle does not publish the setup listener (container port %s) on 127.0.0.1\n' "$SETUP_PORT"
   fi
 }
