@@ -396,7 +396,14 @@ function djangoLiveStateNullPins(source: string): string[] {
       "def _serialize_agent_live_state(self, state): if state is None: return None",
     ],
   ];
-  return pins.filter(([, pin]) => !code.includes(pin)).map(([name]) => name);
+  const missing = pins.filter(([, pin]) => !code.includes(pin)).map(([name]) => name);
+  // With line breaks gone, a conditional expression reads like the
+  // statement followed by an `if` block; the block has a `:` before any
+  // `else`, the expression does not.
+  if (/live_state = None if include_live_state and [^:]* else /.test(code)) {
+    missing.push("_serialize_agent_run starts live_state at None");
+  }
+  return missing;
 }
 
 /**
@@ -559,6 +566,11 @@ describe("run payloads as the serializers produce them", () => {
     // Each pin still fails on a change Python would run differently.
     const changes: [string, string, string][] = [
       ["live_state = None\n", "live_state = run.runner\n", "_serialize_agent_run starts live_state at None"],
+      [
+        "live_state = None\n        if include_live_state and run.runner_id is not None:",
+        "live_state = None if include_live_state and run.runner_id is not None else run.runner\n        if False:",
+        "_serialize_agent_run starts live_state at None",
+      ],
       [
         "self._serialize_agent_live_state(live_state)",
         "self._serialize_agent_live_state(run.runner.live_state)",
