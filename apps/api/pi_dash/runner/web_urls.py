@@ -39,6 +39,7 @@ from pi_dash.runner.views import (
     RunnerResumeEndpoint,
     RunnerReviveEndpoint,
     RunnerRevokeEndpoint,
+    RunnerSampleEndpoint,
     chat_event_stream,
 )
 
@@ -106,6 +107,11 @@ urlpatterns = [
         "<uuid:runner_id>/revoke/",
         RunnerRevokeEndpoint.as_view(),
         name="runner-revoke",
+    ),
+    path(
+        "<uuid:runner_id>/sample/",
+        RunnerSampleEndpoint.as_view(),
+        name="runner-sample",
     ),
     path(
         "<uuid:runner_id>/revive/",
