@@ -156,7 +156,7 @@ export function AdminSetupForm({ search }: { search: AdminEntrySearch }): React.
             label="Setup proof"
             id="setup_proof"
             name="setup_proof"
-            type="text"
+            type="password"
             autoComplete="off"
             spellCheck={false}
             required
