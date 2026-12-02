@@ -3,11 +3,13 @@
 // See the LICENSE file for details.
 // First-run setup checklist page (/god-mode/setup/). It shows the steps
 // a fresh self-hosted instance needs before work can run: a workspace,
-// a project in it, and that project's default pod. Progress lives on the
+// a project in it, that project's default pod, and a sample run that
+// proves a runner can take work. Progress lives on the
 // server, not in the browser: on every load the page reads what exists
 // and resumes at the first missing step, and its forms reuse anything a
 // previous submit already made. setupChecklist.ts and
-// setupChecklistApi.ts hold the rules.
+// setupChecklistApi.ts hold the rules; the sample step lives in
+// SetupSampleStep.tsx.
 import { Badge, Button, Input, Spinner } from "@pidash/kit";
 import { Check } from "lucide-react";
 import * as React from "react";
@@ -37,6 +39,7 @@ import {
   WORKSPACE_CREATE_TAKEN_MESSAGE,
   WorkspaceSlugTakenError,
 } from "../workspaceCreate.js";
+import { SetupSampleStep } from "./SetupSampleStep.js";
 
 export const SETUP_CHECKLIST_PAGE_TITLE = "Setup checklist - God Mode";
 
@@ -114,9 +117,18 @@ interface SetupStepsProps {
   onRecheck: () => void;
 }
 
+const SAMPLE_STEP_TITLE = "Run the sample";
+
 function SetupSteps({ snapshot, rechecking, onRecheck }: SetupStepsProps): React.ReactElement {
   const steps = deriveSetupSteps(snapshot);
-  const complete = steps.every((step) => step.status === "done");
+  const setupDone = steps.every((step) => step.status === "done");
+  // The sample's verdict is not part of the snapshot: the server keeps it
+  // on the sample issue, and a repeated start hands back a run that
+  // already passed, so after a reload one click shows it again.
+  const [sampleVerified, setSampleVerified] = React.useState(false);
+  const markSampleVerified = React.useCallback(() => setSampleVerified(true), []);
+  const sampleStatus: SetupStepStatus = !setupDone ? "pending" : sampleVerified ? "done" : "current";
+  const complete = setupDone && sampleVerified;
   return (
     <div className="flex flex-col gap-(--space-4)">
       <ol className="flex flex-col gap-(--space-3)">
@@ -146,6 +158,35 @@ function SetupSteps({ snapshot, rechecking, onRecheck }: SetupStepsProps): React
             />
           </li>
         ))}
+        <li
+          data-setup-step="sample"
+          data-status={sampleStatus}
+          aria-current={sampleStatus === "current" ? "step" : undefined}
+          className="flex flex-col gap-(--space-3) rounded-(--radius-card) border border-(--border) bg-(--surface) p-(--space-4)"
+        >
+          <div className="flex items-center justify-between gap-(--space-3)">
+            <h2 className="text-emphasis text-(--text)">
+              {steps.length + 1}. {SAMPLE_STEP_TITLE}
+            </h2>
+            <Badge tone={sampleStatus === "done" ? "success" : sampleStatus === "current" ? "accent" : "neutral"}>
+              {sampleStatus === "done" ? <Check size={12} aria-hidden="true" /> : null}
+              {STATUS_LABELS[sampleStatus]}
+            </Badge>
+          </div>
+          {setupDone && snapshot.workspace !== null && snapshot.project !== null ? (
+            <SetupSampleStep
+              scope={{
+                workspaceId: snapshot.workspace.id,
+                workspaceSlug: snapshot.workspace.slug,
+                projectId: snapshot.project.id,
+              }}
+              projectIdentifier={snapshot.project.identifier}
+              onVerified={markSampleVerified}
+            />
+          ) : (
+            <p className="text-body text-(--text-muted)">Comes after the default pod.</p>
+          )}
+        </li>
       </ol>
       {complete && snapshot.workspace !== null ? (
         <div role="status" className="flex flex-col items-start gap-(--space-2)">
