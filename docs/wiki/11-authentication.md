@@ -2,11 +2,11 @@
 
 Three distinct identity flows live in Pi Dash. They all terminate at the Rust auth backend (`crates/auth/` + the `auth_*` domains in `crates/api/` / `crates/services/`), but they have very different user experiences and security models.
 
-| Flow                                               | Who uses it                                            | Where it lives                                       |
-| -------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------- |
-| **Instance admin** ("god mode")                    | The person who first stood up the self-hosted instance | `apps/web_new` `/god-mode/` + Rust auth backend      |
-| **User login** (password, magic link, OIDC)        | Day-to-day product users                               | `apps/web_new` + Rust auth backend                   |
-| **Runner enrollment** (device-code + legacy token) | The Rust `pidash` daemon                               | `runner/src/cli/auth` + `services/src/runner_enroll` |
+| Flow                                               | Who uses it                                            | Where it lives                                                          |
+| -------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------- |
+| **Instance admin** ("god mode")                    | The person who first stood up the self-hosted instance | `apps/web_new` `/god-mode/` + Rust auth backend                         |
+| **User login** (password, magic link, OIDC)        | Day-to-day product users                               | `apps/web_new` + Rust auth backend                                      |
+| **Runner enrollment** (device-code + legacy token) | The Rust `pidash` daemon                               | `runner/src/cli/auth` + `services/src/runner_enroll`                    |
 
 ## 1. Instance admin (one-time bootstrap)
 

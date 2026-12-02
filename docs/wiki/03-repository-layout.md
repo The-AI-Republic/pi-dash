@@ -56,11 +56,11 @@ pi-dash/
 
 ## The three toolchains
 
-| Stack                                         | Manifest                                                      | Manager          | Lockfile              |
-| --------------------------------------------- | ------------------------------------------------------------- | ---------------- | --------------------- |
-| TS workspace (web_new, live, kit, api-client) | `package.json`, `pnpm-workspace.yaml`, `turbo.json`           | pnpm + Turborepo | `pnpm-lock.yaml`      |
-| Rust backend (`rust-api/`, own workspace)     | `rust-api/Cargo.toml`                                         | cargo            | `rust-api/Cargo.lock` |
-| Rust runner + ipc (root workspace)            | `runner/`, `pidash-ipc/`, `Cargo.toml`, `rust-toolchain.toml` | cargo            | `Cargo.lock`          |
+| Stack                                 | Manifest                                                             | Manager          | Lockfile                        |
+| ------------------------------------- | -------------------------------------------------------------------- | ---------------- | ------------------------------- |
+| TS workspace (web_new, live, kit, api-client) | `package.json`, `pnpm-workspace.yaml`, `turbo.json` | pnpm + Turborepo | `pnpm-lock.yaml`  |
+| Rust backend (`rust-api/`, own workspace)        | `rust-api/Cargo.toml`                               | cargo            | `rust-api/Cargo.lock` |
+| Rust runner + ipc (root workspace)               | `runner/`, `pidash-ipc/`, `Cargo.toml`, `rust-toolchain.toml` | cargo | `Cargo.lock` |
 
 **Important:** `pnpm-workspace.yaml` explicitly excludes `apps/api` (frozen Django) and `apps/proxy` (Caddy). They live inside `apps/` for proximity, but they are **not** in the pnpm workspace — root `pnpm` commands skip them. Never add the frozen paths back.
 
