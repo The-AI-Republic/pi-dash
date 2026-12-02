@@ -14,8 +14,8 @@ use clap::{Args, Subcommand, ValueEnum};
 use serde_json::{Map, Value};
 
 use crate::api_client::{
-    ApiClient, CliEnv, CliError, EXIT_INVALID, EXIT_NOT_FOUND, EXIT_SERVER, EXIT_UNKNOWN,
-    report_error,
+    ApiClient, CliEnv, CliError, EXIT_COMMITTED_INCOMPLETE, EXIT_INVALID, EXIT_NOT_FOUND,
+    EXIT_SERVER, EXIT_UNKNOWN, report_error,
 };
 use crate::cli::runner_ops;
 
@@ -318,7 +318,9 @@ pub struct CreateArgs {
 
     /// What to print: `json` (default) — the created work item, including
     /// `identifier`, `sequence_id` and `url`; `id` — only the identifier
-    /// (`PROJ-123`) and a newline, for scripts.
+    /// (`PROJ-123`) and a newline, for scripts. If the item was created but
+    /// its identifier cannot be determined, `id` exits 7 (the write is
+    /// committed; do not retry), never 5 (server error).
     #[arg(long, value_enum, default_value_t = CreateOutput::Json)]
     pub output: CreateOutput,
 }
@@ -713,8 +715,11 @@ pub async fn cmd_create(
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
                     let id = created.get("id").and_then(Value::as_str).unwrap_or("?");
+                    // The POST succeeded, so the write is committed: exit with
+                    // the committed-write code, not EXIT_SERVER (which a 5xx
+                    // also maps to), so retry logic can stop safely.
                     CliError::new(
-                        EXIT_SERVER,
+                        EXIT_COMMITTED_INCOMPLETE,
                         format!(
                             "work item {id} was created, but its identifier could not be \
                              determined from the response; do not retry the create"
