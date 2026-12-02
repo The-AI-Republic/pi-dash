@@ -41,6 +41,30 @@ On a remote VM, keep the proxy on loopback and forward the same port: `ssh -L 80
 
 Uploads go to the bundled MinIO (`USE_MINIO=1`). A one-shot `pi-dash-bucket` service creates the private bucket and is safe to re-run. The API signs browser upload and download URLs path-style for the canonical origin, the proxy forwards upload POSTs to `/<bucket>` and signed GETs under `/<bucket>/` there to MinIO unchanged (every other path, a workspace named like the bucket included, stays the web app's), and serves objects with a sandboxing `Content-Security-Policy`; server-side calls use MinIO's internal address (`http://pi-dash-minio:9000`). The proxy redirects GET and HEAD on `http://127.0.0.1:<port>` to the canonical origin (`REDIRECT_LOOPBACK_IP=1`), so browsers use that origin and the API signs URLs for it. Checks: `tests/` (`test_bundle.py`, and `e2e.sh` with Docker).
 
+### Moving to HTTPS
+
+Once the bundle should be reached on a public domain, switch it with one command. DNS for the domain must point at this host, and ports 80 and 443 must be reachable from the internet so the proxy can obtain a certificate.
+
+```bash
+cd deployments/aio/community
+./https-cutover.sh pidash.example.com --email ops@example.com
+```
+
+The script writes `DOMAIN_NAME` (and `CERT_EMAIL`) to `.env` and recreates the stack with `docker-compose.https.yml`, so `https://<domain>` becomes the canonical origin. Session cookies become `Secure` and upload URLs are signed for `https://`. It then runs `python manage.py https_cutover --yes` in the AIO container. Anything issued over plain HTTP may have been read on the network, so that command ends all of it:
+
+- every browser session (everyone signs in again);
+- pending approvals (runs waiting on one are cancelled);
+- machine tokens, engine credentials, unredeemed desktop hand-off codes and legacy runner tokens;
+- open runner and machine connections. Runners go offline and get no work until their computer signs in again.
+
+On each computer running the Pi Dash daemon, sign in to the new origin and answer yes when asked to replace the computer's previous entry, so its runners carry over:
+
+```bash
+pidash auth login --url https://pidash.example.com --force
+```
+
+The command refuses to run while `WEB_URL` is still `http://`, and running it again is harmless.
+
 ## Prerequisites
 
 The rest of this page covers running the AIO image on its own, against external services.
