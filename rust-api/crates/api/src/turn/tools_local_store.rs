@@ -26,7 +26,6 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use pidash_services::assistant::agent::AssistantDeps;
-use pidash_services::domain::comments as comment_domain;
 use pidash_services::domain::issues as issue_domain;
 use pidash_services::domain::relations as relation_domain;
 
@@ -285,12 +284,15 @@ pub struct IssuePatch {
 }
 
 /// Inputs to the comment create (`comments.create_comment :53-65` plus
-/// the `IssueComment.save` `Description` sync).
+/// the `IssueComment.save` `Description` sync). The store delegates the
+/// write to the shared [`operations::comments::create`](pidash_services::operations::comments::create),
+/// so the slug rides along for the operation's workspace scope.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewCommentInput {
     pub issue_id: Uuid,
     pub project_id: Uuid,
     pub workspace_id: Uuid,
+    pub workspace_slug: String,
     pub actor_id: Uuid,
     pub html: String,
     pub fold: bool,
@@ -660,7 +662,10 @@ pub trait ToolStore {
     ) -> Result<Option<TransitionOutcome>, StoreError>;
 
     /// Comment INSERT + `Description` INSERT + `description_id` link, one
-    /// transaction (`IssueComment.save`).
+    /// transaction (`IssueComment.save`) — via the shared
+    /// `operations::comments::create`, so the save, render and dedupe
+    /// live in one place. Returns the SAVED id parsed from the
+    /// operation's rendered body, never a wrapper-minted one.
     async fn create_comment_row(
         &self,
         input: &NewCommentInput,
@@ -1184,6 +1189,64 @@ fn issue_row_projection(query: sea_orm::Select<issues::Entity>) -> sea_orm::Sele
 /// arms read: database failures surface as `Db(message)`.
 fn orm_err(error: DbErr) -> StoreError {
     StoreError::from(pidash_db::orm_tx::into_sqlx(error))
+}
+
+/// Transition hook for the suppressed-emit operation calls
+/// (`operations::comments::create` with `emit_activity: false`): the
+/// operation touches only `deps.pool` and `deps.enqueue` on that path
+/// (no `deps.transition` use — grep-verified), so this hook is never
+/// called. The loud log turns any future caller into a bug alarm
+/// instead of a silently dropped fire.
+struct SuppressedTransitionHook;
+
+impl pidash_services::domain::transition::IssueTransitionHook for SuppressedTransitionHook {
+    fn enqueue_completion_comment(
+        &self,
+        issue_id: Uuid,
+        _prev_state_id: Option<Uuid>,
+        _current_state_id: Option<Uuid>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+        tracing::error!(%issue_id, "suppressed operation path called the transition hook");
+        Box::pin(async move {})
+    }
+
+    fn fire(
+        &self,
+        actor_id: Uuid,
+        _request: pidash_services::orchestration::entries::FireRequest,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<
+                    Output = Result<pidash_services::orchestration::entries::FireOutcome, ()>,
+                > + Send
+                + '_,
+        >,
+    > {
+        tracing::error!(%actor_id, "suppressed operation path called the transition fire");
+        Box::pin(
+            async move { Ok(pidash_services::orchestration::entries::FireOutcome::NoTransition) },
+        )
+    }
+}
+
+/// The chat comment `created_at` override resolver: the chat body never
+/// carries the key, so `Some` is a wiring bug (500, like the MCP
+/// resolver's unreachable arm); `None` stamps the turn clock truncated
+/// to microseconds (`timestamptz` stores micros) and renders it UTC for
+/// the response text (discarded — the executor keeps only the saved id).
+fn chat_comment_created_at(
+    now: &DateTime<Utc>,
+    raw: Option<&Value>,
+) -> Result<(DateTime<Utc>, String), pidash_services::operations::Error> {
+    if raw.is_some() {
+        return Err(pidash_services::operations::Error::ServerError);
+    }
+    let truncated =
+        *now - chrono::Duration::nanoseconds(i64::from(now.timestamp_subsec_nanos() % 1000));
+    Ok((
+        truncated,
+        pidash_compat::datetime::render_datetime_in(&truncated, &chrono::Utc),
+    ))
 }
 
 impl ToolStore for PgToolStore {
@@ -3109,76 +3172,88 @@ impl ToolStore for PgToolStore {
         input: &NewCommentInput,
         now: &DateTime<Utc>,
     ) -> Result<Uuid, StoreError> {
-        // `comments.create_comment :53-65` + `IssueComment.save`: the
-        // comment INSERT (MLStripper `comment_stripped`, Django
-        // `strip_tags` `Description` row — NULL for empty HTML), the
-        // `Description` INSERT, the `description_id` link. One
-        // transaction; FKs are deferred, so a TOCTOU violation fires at
-        // commit → internal, as the propagated `IntegrityError` does.
-        let comment_id = Uuid::new_v4();
-        let stripped = if input.html.is_empty() {
-            String::new()
-        } else {
-            pidash_db::app_pages::strip::ml_strip_tags(&input.html)
-        };
-        let desc_stripped: Option<String> = if input.html.is_empty() {
-            None
-        } else {
-            Some(crate::space::sanitize::strip_tags(&input.html))
-        };
-        let labels: Vec<String> = if input.fold {
-            vec!["fold".to_owned()]
-        } else {
-            Vec::new()
-        };
-        // Domain twins, in Django order; one `now()` feeds all four
-        // stamps. The twin binds `attachments` as a typed empty array
-        // (`'{}'`): the retired statement bound `Value::Array([])`,
-        // which sqlx sends as jsonb, so the INSERT failed on every
-        // call (PIDASHCONV-1582) — this migration is error-to-success.
-        let empty_json = Value::Object(serde_json::Map::new());
-        let empty_list: Vec<String> = Vec::new();
-        let rows = comment_domain::CommentRows {
-            id: comment_id,
-            description_id: Uuid::new_v4(),
-            created_at: *now,
-            updated_at: *now,
-            desc_created_at: *now,
-            desc_updated_at: *now,
-            workspace_id: input.workspace_id,
+        // `comments.create_comment :53-65` + `IssueComment.save`, via the
+        // shared `operations::comments::create` (comment + `Description`
+        // INSERTs and the `description_id` link in one transaction, the
+        // serializer validation, render and dedupe). The wrapper keeps
+        // only the chat-surface shape: the agent speaker + "Pi Dash AI"
+        // label, the fold label, the suppressed activity/webhook legs
+        // (the MCP `comment_issue` precedent: `emit_activity: false`,
+        // `emit_model_activity: false`, `origin: None`), and the saved
+        // id parsed from the rendered body — never a wrapper-minted one
+        // (NEWPIDASH-190 part 2.2 lesson). A bogus issue id trips the
+        // deferred FK at commit inside the operation, answering the
+        // invalid-payload 400 there, exactly like the old TOCTOU path.
+        use pidash_services::domain::{WriteActor, WriteCtx, WriteScope};
+        use pidash_services::operations::comments as comment_ops;
+
+        let mut payload = serde_json::Map::with_capacity(5);
+        payload.insert("comment_html".to_owned(), Value::String(input.html.clone()));
+        payload.insert("access".to_owned(), Value::String("INTERNAL".to_owned()));
+        payload.insert("speaker_type".to_owned(), Value::String("agent".to_owned()));
+        payload.insert(
+            "speaker_label".to_owned(),
+            Value::String("Pi Dash AI".to_owned()),
+        );
+        let mut labels = Vec::with_capacity(1);
+        if input.fold {
+            labels.push(Value::String("fold".to_owned()));
+        }
+        payload.insert("labels".to_owned(), Value::Array(labels));
+        let body = Value::Object(payload);
+        let write = comment_ops::CommentWrite {
+            slug: &input.workspace_slug,
             project_id: input.project_id,
             issue_id: input.issue_id,
-            actor_id: Some(input.actor_id),
-            created_by: Some(input.actor_id),
-            updated_by: None,
-            deleted_at: None,
-            html: &input.html,
-            json: &empty_json,
-            stripped: &stripped,
-            desc_stripped: desc_stripped.as_deref(),
-            access: "INTERNAL",
-            speaker_type: "agent",
-            speaker_label: "Pi Dash AI",
-            speaker_agent_run_id: None,
-            external_id: None,
-            external_source: None,
-            parent_id: None,
-            attachments: &empty_list,
-            labels: &labels,
-            edited_at: None,
+            body: &body,
+            from_form: false,
+            origin: None,
+            web_base: None,
         };
-        let mut tx = self.pool.begin().await?;
-        comment_domain::insert_comment_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &rows).await?;
-        comment_domain::insert_description_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &rows)
-            .await?;
-        comment_domain::link_comment_description(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
-            rows.id,
-            rows.description_id,
+        let ctx = WriteCtx::new(WriteActor {
+            user_id: input.actor_id,
+            timezone: None,
+        })
+        .with_scope(WriteScope {
+            workspace_id: Some(input.workspace_id),
+            project_id: Some(input.project_id),
+        });
+        let deps = pidash_services::operations::Deps::live(
+            self.pool.clone(),
+            pidash_db::pool::sea_orm_connection(&self.pool),
+            std::sync::Arc::new(SuppressedTransitionHook),
+            std::sync::Arc::new(crate::domain_hooks::AppTaskEnqueueHook::new(&self.pool)),
+        );
+        let at = *now;
+        let resolve_created_at = move |raw: Option<&Value>| chat_comment_created_at(&at, raw);
+        let outcome = comment_ops::create(
+            &deps,
+            &ctx,
+            &write,
+            &resolve_created_at,
+            comment_ops::CommentCreateOptions {
+                emit_activity: false,
+                emit_model_activity: false,
+            },
         )
-        .await?;
-        tx.commit().await?;
-        Ok(comment_id)
+        .await
+        .map_err(|error| {
+            let (status, body) = error.status_and_body();
+            StoreError::Db(format!("comment operation failed: {status} {body}"))
+        })?;
+        if outcome.status != 201 {
+            return Err(StoreError::Db(format!(
+                "unexpected comment status {}",
+                outcome.status
+            )));
+        }
+        let rendered: Value = serde_json::from_str(&outcome.body)
+            .map_err(|error| StoreError::Db(format!("comment render parse: {error}")))?;
+        rendered
+            .get("id")
+            .and_then(|value| value.as_str())
+            .and_then(|text| text.parse().ok())
+            .ok_or_else(|| StoreError::Db("comment render lacks id".to_owned()))
     }
 
     async fn record_write(
@@ -3741,6 +3816,7 @@ mod tests {
     struct LiveGraph {
         user: Uuid,
         ws: Uuid,
+        ws_slug: String,
         project: Uuid,
         pod: Uuid,
         runner: Uuid,
@@ -3785,6 +3861,7 @@ mod tests {
         .execute(pool)
         .await
         .expect("seed user");
+        let ws_slug = format!("t1124-ws-{uniq}");
         sqlx::query(
             "INSERT INTO workspaces (id, created_at, updated_at, name, background_color, \
              owner_id, slug, timezone) \
@@ -3794,7 +3871,7 @@ mod tests {
         .bind(seed_at)
         .bind("T1124 ws")
         .bind(user)
-        .bind(format!("t1124-ws-{uniq}"))
+        .bind(ws_slug.clone())
         .execute(pool)
         .await
         .expect("seed workspace");
@@ -3896,6 +3973,7 @@ mod tests {
         LiveGraph {
             user,
             ws,
+            ws_slug,
             project,
             pod,
             runner,
@@ -4006,6 +4084,7 @@ mod tests {
             issue_id: graph.issue,
             project_id: graph.project,
             workspace_id: graph.ws,
+            workspace_slug: graph.ws_slug.clone(),
             actor_id: graph.user,
             html: "<p>hello</p>".to_owned(),
             fold: false,

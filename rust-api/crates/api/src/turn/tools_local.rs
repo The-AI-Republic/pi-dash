@@ -1976,6 +1976,7 @@ pub async fn execute_create_comment<S: ToolStore>(
                 issue_id: issue.id,
                 project_id: issue.project_id,
                 workspace_id: issue.workspace_id,
+                workspace_slug: deps.workspace_slug.clone(),
                 actor_id: actor,
                 html: pidash_services::assistant::markdown::to_safe_html(Some(body)),
                 fold: args.fold,
