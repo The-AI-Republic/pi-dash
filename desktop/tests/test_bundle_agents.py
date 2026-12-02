@@ -208,10 +208,11 @@ class SignedRunnerReleaseTests(fixtures.Base):
             self.downloads.append(command)
             target = Path(command[command.index("--dir") + 1])
             patterns = [command[i + 1] for i, a in enumerate(command) if a == "--pattern"]
+            # Like gh: a pattern that matches no asset fails the whole call.
+            if any(not (rel.dir / name).exists() for name in patterns):
+                raise bundle.subprocess.CalledProcessError(1, command)
             for name in patterns:
-                source = rel.dir / name
-                if source.exists():
-                    (target / name).write_bytes(source.read_bytes())
+                (target / name).write_bytes((rel.dir / name).read_bytes())
 
         return run
 
@@ -244,7 +245,9 @@ class SignedRunnerReleaseTests(fixtures.Base):
     def test_an_unsigned_release_is_refused(self):
         rel = self.release()
         rel.bundle.unlink()
-        self.assertIn("sigstore", self.assert_refused(rel))
+        message = self.assert_refused(rel)
+        self.assertIn("could not download", message)
+        self.assertIn("release-manifest.json.sigstore.json", message)
 
     def test_a_bad_signature_is_refused(self):
         rel = self.release()
