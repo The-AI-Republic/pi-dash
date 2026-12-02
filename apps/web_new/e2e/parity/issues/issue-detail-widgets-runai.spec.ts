@@ -37,11 +37,30 @@ test(
       await driver.openIssueDetail(seed.workspaceSlug, issue.seq);
       await expect.poll(() => driver.issueDetailTitle(), { timeout: 120_000 }).toBe(issue.name);
       await expect.poll(() => driver.sidebarProperty("State"), { timeout: 30_000 }).not.toBeNull();
-      await test.step("the action row offers Manually Run AI", async () => {
-        expect(await driver.page.getByRole("button", { name: "Manually Run AI" }).count()).toBeGreaterThan(0);
+      await test.step("the run control is offered", async () => {
+        if (driver.target === "web_new") {
+          // NEWPIDASH-306: the run control lives on its own Properties
+          // row; a fresh issue offers Start Run.
+          await expect
+            .poll(() => driver.page.getByRole("button", { name: "Start Run" }).count(), { timeout: 30_000 })
+            .toBeGreaterThan(0);
+        } else {
+          expect(await driver.page.getByRole("button", { name: "Manually Run AI" }).count()).toBeGreaterThan(0);
+        }
       });
       await test.step("dispatch fails gracefully and creates no run", async () => {
-        await driver.clickWidgetAction("Manually Run AI");
+        if (driver.target === "web_new") {
+          // Start Run moves the issue to In Progress (the empty pod
+          // cannot serve it), then the extra run reports the failure.
+          await driver.clickWidgetAction("Start Run");
+          await expect.poll(() => driver.sidebarProperty("State"), { timeout: 30_000 }).toBe("In Progress");
+          await expect
+            .poll(() => driver.page.getByRole("button", { name: "Start Extra Run" }).count(), { timeout: 30_000 })
+            .toBeGreaterThan(0);
+          await driver.clickWidgetAction("Start Extra Run");
+        } else {
+          await driver.clickWidgetAction("Manually Run AI");
+        }
         const failed = driver.target === "web_new" ? /couldn't start the run/i : /failed to start agent run/i;
         await expect.poll(() => driver.lastToast(), { timeout: 30_000 }).toMatch(failed);
         const runs = await recentRuns(session);

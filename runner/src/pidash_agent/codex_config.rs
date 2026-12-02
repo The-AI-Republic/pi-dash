@@ -21,6 +21,15 @@ pub fn engine_dir(paths: &Paths) -> PathBuf {
     paths.data_dir.join("engine")
 }
 
+/// `<daemon data>/engine/chat`: the folder every cloud engine-chat thread
+/// runs in (NEWPIDASH-336, design §4.6). Next to `engine/workdirs`, outside
+/// every task folder, so cloud chat neither blocks nor is blocked by runs.
+/// The daemon creates it owner-only at startup; the supervisor validates it
+/// with `resolve_engine_chat_folder` before handing it to the shared server.
+pub fn engine_chat_dir(paths: &Paths) -> PathBuf {
+    engine_dir(paths).join("chat")
+}
+
 /// `<daemon data>/engine/<account>/codex-home`. `account` is the signed-in
 /// user (id, else e-mail); an install that never recorded one uses
 /// `default`.

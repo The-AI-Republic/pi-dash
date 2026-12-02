@@ -10,10 +10,13 @@
 // images uploaded while typing attach to the new comment. On published
 // projects the toolbar carries the internal/external switch, internal
 // by default. Typing @ opens the mention picker; Enter picks its first
-// row and Escape dismisses it.
+// row and Escape dismisses it. Where the run wiring is present the
+// primary Comment posts the comment and starts an agent run, with a
+// toggle opening the Comment / Comment only choice; without the wiring
+// (or while runs are off) Comment posts the comment alone.
 
-import { Button, IconButton, Tooltip } from "@pidash/kit";
-import { Globe, ImagePlus, Lock, MessageSquarePlus } from "lucide-react";
+import { Button, IconButton, Menu, Tooltip } from "@pidash/kit";
+import { ChevronDown, Globe, ImagePlus, Lock } from "lucide-react";
 import * as React from "react";
 import type { CommentAccess } from "@pidash/api-client";
 
@@ -26,7 +29,10 @@ import { CommentMentionSuggestions, useCommentMentionPicker } from "./MentionSug
 export const COMPOSER_LABEL = "Add comment";
 export const COMPOSER_PLACEHOLDER = "Add comment";
 export const COMPOSER_SUBMIT_LABEL = "Comment";
-export const COMPOSER_COMMENT_AND_RUN_LABEL = "Comment & Run";
+export const COMPOSER_COMMENT_ONLY_LABEL = "Comment only";
+export const COMPOSER_COMMENT_OPTIONS_LABEL = "Comment options";
+export const COMPOSER_COMMENT_WITH_RUN_DESCRIPTION = "Post the comment and start an agent run";
+export const COMPOSER_COMMENT_ONLY_DESCRIPTION = "Post the comment without starting a run";
 export const COMPOSER_IMAGE_LABEL = "Add an image to the comment";
 export const COMPOSER_INTERNAL_LABEL = "Private comment";
 export const COMPOSER_EXTERNAL_LABEL = "Public comment";
@@ -76,13 +82,19 @@ export function CommentComposer({
   const empty = isCommentBodyEmpty(html);
   const busy = sending || uploads > 0;
 
+  // The primary action: post and run where a run can start, otherwise
+  // post the comment alone. Every submit shortcut (Enter, the form
+  // submit, the mention picker's post) follows it.
+  const canRun = commentAndRun !== undefined && !commentAndRun.disabled;
+  const primarySubmit = canRun ? commentAndRun.submit : onCreate;
+
   const mentions = useCommentMentionPicker({
     workspaceSlug,
     projectId,
     getHandle: () => handleRef.current,
     busy,
     empty,
-    submit: (liveHtml) => void post(onCreate, liveHtml),
+    submit: (liveHtml) => void post(primarySubmit, liveHtml),
   });
 
   function clearDraft(): void {
@@ -139,7 +151,7 @@ export function CommentComposer({
       className="flex flex-col gap-(--space-2) rounded-(--radius-control) border border-(--border) p-(--space-2)"
       onSubmit={(event) => {
         event.preventDefault();
-        void post(onCreate);
+        void post(primarySubmit);
       }}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
@@ -158,7 +170,7 @@ export function CommentComposer({
         // IME composition commits with Enter: leave that Enter to the input.
         if (event.nativeEvent.isComposing) return;
         event.preventDefault();
-        void post(onCreate, handleRef.current?.getHtml());
+        void post(primarySubmit, handleRef.current?.getHtml());
       }}
     >
       <React.Suspense fallback={<div className="min-h-16" />}>
@@ -224,25 +236,65 @@ export function CommentComposer({
           />
           <ImagePlus size={16} strokeWidth={1.5} aria-hidden="true" />
         </label>
-        {commentAndRun === undefined ? null : (
-          <Button
-            type="button"
-            size="small"
-            variant="primary"
-            loading={sending}
-            disabled={commentAndRun.disabled || empty || busy}
-            onClick={() => void post(commentAndRun.submit)}
-            {...(commentAndRun.disabledReason === undefined ? {} : { title: commentAndRun.disabledReason })}
-          >
-            <span className="flex items-center gap-(--space-1)">
-              <MessageSquarePlus size={14} strokeWidth={1.5} aria-hidden="true" />
-              <span>{COMPOSER_COMMENT_AND_RUN_LABEL}</span>
-            </span>
+        {commentAndRun === undefined ? (
+          <Button type="submit" size="small" variant="primary" loading={sending} disabled={empty || busy}>
+            {COMPOSER_SUBMIT_LABEL}
           </Button>
+        ) : (
+          // One split control: the primary Comment follows the run when
+          // one can start and falls back to a plain post while runs are
+          // off, so posting is never blocked; the toggle opens the
+          // Comment / Comment only choice. The seam radii are inline so
+          // the two halves read as one control however the kit orders
+          // its radius utilities.
+          <div className="flex items-center">
+            <Button
+              type="submit"
+              size="small"
+              variant="primary"
+              loading={sending}
+              disabled={empty || busy}
+              style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
+            >
+              {COMPOSER_SUBMIT_LABEL}
+            </Button>
+            <Menu
+              trigger={
+                <Button
+                  type="button"
+                  size="small"
+                  variant="primary"
+                  aria-label={COMPOSER_COMMENT_OPTIONS_LABEL}
+                  disabled={busy}
+                  style={{
+                    borderTopLeftRadius: 0,
+                    borderBottomLeftRadius: 0,
+                    borderLeft: "1px solid rgb(255 255 255 / 0.35)",
+                  }}
+                >
+                  <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+                </Button>
+              }
+              items={[
+                {
+                  label: COMPOSER_SUBMIT_LABEL,
+                  description:
+                    commentAndRun.disabled && commentAndRun.disabledReason !== undefined
+                      ? commentAndRun.disabledReason
+                      : COMPOSER_COMMENT_WITH_RUN_DESCRIPTION,
+                  disabled: commentAndRun.disabled || empty || busy,
+                  onSelect: () => void post(commentAndRun.submit),
+                },
+                {
+                  label: COMPOSER_COMMENT_ONLY_LABEL,
+                  description: COMPOSER_COMMENT_ONLY_DESCRIPTION,
+                  disabled: empty || busy,
+                  onSelect: () => void post(onCreate),
+                },
+              ]}
+            />
+          </div>
         )}
-        <Button type="submit" size="small" variant="primary" loading={sending} disabled={empty || busy}>
-          {COMPOSER_SUBMIT_LABEL}
-        </Button>
       </div>
     </form>
   );

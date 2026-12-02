@@ -14,11 +14,12 @@ use crate::cloud::http::{
     RunnerCloudClient, RunnerCredentials, SharedHttpTransport, TransportError,
 };
 use crate::cloud::protocol::{
-    ClientMsg, FailureReason, RunnerStatus, ServerMsg, TokenUsage as WireTokenUsage, WIRE_VERSION,
-    WorkspaceState,
+    ApprovalMode, ClientMsg, FailureReason, RunnerStatus, ServerMsg, TokenUsage as WireTokenUsage,
+    WIRE_VERSION, WorkspaceState,
 };
 use crate::config::schema::{
-    AgentKind, Config, Credentials, DaemonConfig, RunnerConfig, canonical_for_compare,
+    AgentKind, ApprovalPolicySection, Config, Credentials, DaemonConfig, RunnerConfig,
+    canonical_for_compare,
 };
 use crate::daemon::activity_watchdog::{ActivityWatchdog, WatchdogAction, describe_threshold};
 use crate::daemon::drain_journal;
@@ -29,11 +30,16 @@ use crate::daemon::state::{AgentHealthReport, DaemonShutdownTrigger, StateHandle
 use crate::daemon::workspace_tokens::WorkspaceTokens;
 use crate::history::index::{RunSummary, RunsIndex};
 use crate::history::jsonl::{HistoryEntry, HistoryWriter};
+use crate::ipc::pidash_agent_chat::PidashAgentChatProfile;
 use crate::ipc::protocol::{
     AuthEventAccountInfo, AuthEventInfo, AuthState, CurrentRunSummary, HelloAccount, HelloInfo,
     HelloWorkspace, IPC_VERSION, Response, RunnerChanges, version_lt,
 };
 use crate::ipc::server::IpcServer;
+use crate::pidash_agent::chat_server::{
+    ApprovalOutcome, ApprovalRequest as SharedApprovalRequest, SendSpec, TurnSink, TurnTerminal,
+    WarmSpec,
+};
 use crate::util::containment::{self, RunGroup};
 
 /// Empty a run's containment unit and execute its run-end hook, if the
@@ -232,6 +238,18 @@ impl Supervisor {
                     tracing::warn!("run receipts storage unavailable: {e}");
                 })
                 .ok();
+        // Cloud engine chat runs here (NEWPIDASH-336, design §4.6):
+        // `<data_dir>/engine/chat`, next to `engine/workdirs` and outside
+        // every task folder. Owner-only; a pre-existing dir keeps its mode
+        // (as with the other daemon-owned dirs in `Paths::ensure`).
+        if let Err(e) =
+            create_dir_all_private(&crate::pidash_agent::codex_config::engine_chat_dir(&paths))
+        {
+            tracing::warn!(
+                error = %e,
+                "could not create the engine chat folder; cloud engine chat will fail closed until it exists"
+            );
+        }
         // The engine profile's chats run on the shared app-server
         // (NEWPIDASH-333): readiness follows the engine manager through a
         // weak handle, so the profile never keeps the manager alive.
@@ -1441,6 +1459,7 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
     let attach_working_dir = resolve_working_dir(inst);
     let inst_chat_active = inst.chat_active.clone();
     let inst_engine = ctx.engine.clone();
+    let inst_local_chat = ctx.local_chat.clone();
     let inst_coordinator = ctx.run_coordinator.clone();
     let inst_queue_blocked = ctx.run_queue_blocked;
     let h = tokio::spawn(async move {
@@ -1459,6 +1478,8 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
             live_instances,
             current_run: None,
             current_chat: None,
+            local_chat: inst_local_chat,
+            engine_chats: Arc::new(std::sync::Mutex::new(HashMap::new())),
             local_chat_active: inst_chat_active,
             engine: inst_engine,
             coordinator: inst_coordinator,
@@ -2353,6 +2374,17 @@ struct RunnerLoop {
     /// next inbound frame.
     current_run: Option<CurrentRun>,
     current_chat: Option<CurrentChat>,
+    /// The daemon's shared engine app-server (NEWPIDASH-336, design §4.6).
+    /// Cloud chat on engine runners runs as threads on this server, in
+    /// `<data_dir>/engine/chat`, and never touches `current_chat` or the
+    /// per-session bridge runtime — those stay the own-agent lane.
+    local_chat: Arc<PidashAgentChatProfile>,
+    /// In-flight cloud-chat state per session, for engine runners only.
+    /// Shared with the spawned warm/send tasks so a second message on a
+    /// busy session is answered `chat_turn_active` (the cloud's per-session
+    /// rule) while other sessions run concurrently, each on its own
+    /// server thread.
+    engine_chats: Arc<std::sync::Mutex<HashMap<uuid::Uuid, EngineChatSession>>>,
     /// Shared with this runner's `RunnerInstance` (and therefore the IPC
     /// server): `true` while a *local* chat turn (PDASHOSS01-159, driven over
     /// the daemon IPC socket, not this cloud loop) holds the working copy. The
@@ -2444,6 +2476,18 @@ struct CurrentChat {
     tx: mpsc::Sender<ChatCommand>,
     active_rx: watch::Receiver<bool>,
     done_rx: oneshot::Receiver<()>,
+}
+
+/// Cloud-chat bookkeeping for one engine-runner session (NEWPIDASH-336).
+/// The thread itself lives on the shared app-server; this only tracks what
+/// the loop's message arms need: whether a warm or turn is in flight (a
+/// concurrent send/warm on the same session is refused `chat_turn_active`)
+/// and whether a warm already reported its thread (the `already_warm`
+/// payload of the `chat_warmed` frame).
+#[derive(Debug, Default)]
+struct EngineChatSession {
+    in_flight: bool,
+    warmed: bool,
 }
 
 async fn acknowledge_cancel_without_active_process(out: &RunnerOut, run_id: uuid::Uuid) {
@@ -2630,6 +2674,247 @@ impl RunnerLoop {
             let _ = done_tx.send(());
         });
         tx
+    }
+
+    /// True on runners backed by the Pi Dash Agent engine: their cloud chat
+    /// runs as threads on the shared app-server in `<data_dir>/engine/chat`
+    /// (NEWPIDASH-336, design §4.6), never in the task folder, so it shares
+    /// nothing with runs.
+    fn is_engine(&self) -> bool {
+        self.runner_config.agent.kind == AgentKind::PidashAgent
+    }
+
+    /// The folder an engine runner's cloud chat threads run in:
+    /// `<data_dir>/engine/chat`, validated the way desktop engine-chat
+    /// folders are (absolute, existing, outside every runner's working
+    /// dir). The cloud session carries no folder — selection is deferred —
+    /// so the incoming `cwd` is ignored.
+    async fn resolve_engine_chat_workspace(&self) -> Result<std::path::PathBuf> {
+        let dir = crate::pidash_agent::codex_config::engine_chat_dir(&self.paths);
+        create_dir_all_private(&dir)?;
+        let Some(dir_str) = dir.to_str() else {
+            anyhow::bail!("engine chat folder is not valid UTF-8: {}", dir.display());
+        };
+        let runner_dirs: Vec<(String, PathBuf)> = self
+            .live_instances
+            .read()
+            .expect("runner registry poisoned")
+            .values()
+            .map(|inst| (inst.name.clone(), inst.config.workspace.working_dir.clone()))
+            .collect();
+        crate::ipc::pidash_agent_chat::resolve_engine_chat_folder(Some(dir_str), &runner_dirs)
+    }
+
+    /// Handle one `ChatUserMessage` for an engine runner: warm-if-needed,
+    /// then run the turn on the session's shared-server thread, streaming
+    /// to the outbox. Several sessions may run at once (each its own
+    /// thread); a second message on a session with a turn in flight is
+    /// refused `chat_turn_active`, the cloud's per-session rule. Runs never
+    /// block this path and it never blocks them.
+    async fn engine_chat_message(
+        &self,
+        chat_session_id: uuid::Uuid,
+        message_id: uuid::Uuid,
+        content: String,
+        local_thread_id: Option<String>,
+        local_session_id: Option<String>,
+        model: Option<String>,
+    ) {
+        let workspace = match self.resolve_engine_chat_workspace().await {
+            Ok(workspace) => workspace,
+            Err(e) => {
+                let _ = self
+                    .out
+                    .send(ClientMsg::ChatFailed {
+                        chat_session_id,
+                        code: "internal".into(),
+                        detail: Some(format!("{e:#}")),
+                        failed_at: Utc::now(),
+                    })
+                    .await;
+                return;
+            }
+        };
+        let already_warm = {
+            let mut chats = self.engine_chats.lock().expect("engine chat map poisoned");
+            let entry = chats.entry(chat_session_id).or_default();
+            if entry.in_flight {
+                None
+            } else {
+                entry.in_flight = true;
+                Some(entry.warmed)
+            }
+        };
+        let Some(already_warm) = already_warm else {
+            let _ = self
+                .out
+                .send(ClientMsg::ChatFailed {
+                    chat_session_id,
+                    code: "chat_turn_active".into(),
+                    detail: Some("runner has an active chat turn".into()),
+                    failed_at: Utc::now(),
+                })
+                .await;
+            return;
+        };
+        let server = self.local_chat.server().clone();
+        let sink = CloudChatSink::for_send(
+            &self.runner_config,
+            self.out.clone(),
+            self.approvals.clone(),
+            chat_session_id,
+            message_id,
+            workspace.clone(),
+            already_warm,
+        );
+        let out = self.out.clone();
+        let chats = self.engine_chats.clone();
+        tokio::spawn(async move {
+            let cancel = server.session_cancel(chat_session_id).await;
+            let mut sink = sink.with_cancel(cancel);
+            let spec = SendSpec {
+                workspace,
+                mode: ApprovalMode::default(),
+                resume_id: chat_resume_id(local_session_id.as_deref(), local_thread_id.as_deref()),
+                message_id,
+                content,
+                model,
+            };
+            let terminal = server.send(chat_session_id, spec, &mut sink).await;
+            let frame = {
+                let mut chats = chats.lock().expect("engine chat map poisoned");
+                let Some(entry) = chats.get_mut(&chat_session_id) else {
+                    // Closed meanwhile (`ChatClose`/`RemoveRunner` already
+                    // told the cloud); the terminal stays unsent.
+                    return;
+                };
+                entry.in_flight = false;
+                match terminal {
+                    TurnTerminal::Completed {
+                        turn_id,
+                        assistant_message,
+                        status,
+                    } => ClientMsg::ChatMessageCompleted {
+                        chat_session_id,
+                        message_id,
+                        turn_id,
+                        assistant_message,
+                        status,
+                        completed_at: Utc::now(),
+                    },
+                    TurnTerminal::Failed { code, detail } => ClientMsg::ChatFailed {
+                        chat_session_id,
+                        code,
+                        detail,
+                        failed_at: Utc::now(),
+                    },
+                }
+            };
+            let _ = out.send(frame).await;
+        });
+    }
+
+    /// Handle one `ChatWarm` for an engine runner: warm the session's
+    /// shared-server thread without submitting a turn. The per-session
+    /// `chat_turn_active` rule applies as for messages.
+    async fn engine_chat_warm(
+        &self,
+        chat_session_id: uuid::Uuid,
+        local_thread_id: Option<String>,
+        local_session_id: Option<String>,
+    ) {
+        let workspace = match self.resolve_engine_chat_workspace().await {
+            Ok(workspace) => workspace,
+            Err(e) => {
+                let _ = self
+                    .out
+                    .send(ClientMsg::ChatEvent {
+                        chat_session_id,
+                        bridge_seq: 0,
+                        kind: "chat_warm_failed".into(),
+                        payload: serde_json::json!({
+                            "detail": format!("{e:#}"),
+                        }),
+                    })
+                    .await;
+                return;
+            }
+        };
+        let already_warm = {
+            let mut chats = self.engine_chats.lock().expect("engine chat map poisoned");
+            let entry = chats.entry(chat_session_id).or_default();
+            if entry.in_flight {
+                None
+            } else {
+                entry.in_flight = true;
+                Some(entry.warmed)
+            }
+        };
+        let Some(already_warm) = already_warm else {
+            let _ = self
+                .out
+                .send(ClientMsg::ChatEvent {
+                    chat_session_id,
+                    bridge_seq: 0,
+                    kind: "chat_warm_skipped".into(),
+                    payload: serde_json::json!({
+                        "reason": "chat_turn_active",
+                    }),
+                })
+                .await;
+            return;
+        };
+        let server = self.local_chat.server().clone();
+        let sink = CloudChatSink::for_warm(
+            &self.runner_config,
+            self.out.clone(),
+            self.approvals.clone(),
+            chat_session_id,
+            workspace.clone(),
+            already_warm,
+        );
+        let chats = self.engine_chats.clone();
+        tokio::spawn(async move {
+            let cancel = server.session_cancel(chat_session_id).await;
+            let mut sink = sink.with_cancel(cancel);
+            let spec = WarmSpec {
+                workspace,
+                mode: ApprovalMode::default(),
+                resume_id: chat_resume_id(local_session_id.as_deref(), local_thread_id.as_deref()),
+            };
+            let ok = server.warm(chat_session_id, spec, &mut sink).await.is_ok();
+            let mut chats = chats.lock().expect("engine chat map poisoned");
+            if let Some(entry) = chats.get_mut(&chat_session_id) {
+                entry.in_flight = false;
+                entry.warmed = ok;
+            }
+            // A warm streams its own `chat_warmed` / `chat_warm_failed`
+            // through the sink; nothing more to send here.
+        });
+    }
+
+    /// Tear down every engine-runner chat session on the shared server
+    /// (RemoveRunner / loop teardown): interrupt the turns, unload the
+    /// threads and tell the cloud each session closed.
+    async fn close_engine_chat_sessions(&self) {
+        let ids: Vec<uuid::Uuid> = {
+            self.engine_chats
+                .lock()
+                .expect("engine chat map poisoned")
+                .drain()
+                .map(|(id, _)| id)
+                .collect()
+        };
+        for id in ids {
+            self.local_chat.server().close(id).await;
+            let _ = self
+                .out
+                .send(ClientMsg::ChatClosed {
+                    chat_session_id: id,
+                    closed_at: Utc::now(),
+                })
+                .await;
+        }
     }
 
     /// Reserve this runner for a run and spawn its worker. Shared by the
@@ -2874,16 +3159,25 @@ impl RunnerLoop {
                     workpad_sha256,
                     ..
                 } => {
-                    // Cross-lane exclusion: a runner has one working dir shared
-                    // between chat and issue execution, so the two cannot run
-                    // concurrently. A concurrent chat means a second runner, not
-                    // a parallel lane inside this one (PDASHOSS01-133). Reject an
-                    // assign while a chat turn is active; tear an idle chat
-                    // runtime down to free the dir.
-                    let cloud_chat_active = self
-                        .current_chat
-                        .as_ref()
-                        .is_some_and(|chat| *chat.active_rx.borrow());
+                    // Cross-lane exclusion: an own-agent runner has one working
+                    // dir shared between chat and issue execution, so the two
+                    // cannot run concurrently. A concurrent chat means a second
+                    // runner, not a parallel lane inside this one
+                    // (PDASHOSS01-133). Reject an assign while a chat turn is
+                    // active; tear an idle chat runtime down to free the dir.
+                    //
+                    // Engine runners are exempt (NEWPIDASH-336, design §4.6):
+                    // their cloud chat runs in `<data_dir>/engine/chat` on the
+                    // shared app-server, outside every task folder, so a chat
+                    // turn never touches the run's working copy and an assign
+                    // is never rejected because of chat.
+                    let cloud_chat_active = if self.is_engine() {
+                        false
+                    } else {
+                        self.current_chat
+                            .as_ref()
+                            .is_some_and(|chat| *chat.active_rx.borrow())
+                    };
                     // A *local* chat turn (driven over the daemon IPC socket,
                     // PDASHOSS01-159) holds the same working copy but lives in
                     // a different actor, so it is invisible to `current_chat` —
@@ -3071,8 +3365,24 @@ impl RunnerLoop {
                     cwd,
                     model,
                 } => {
-                    // One working dir per runner: chat cannot run during an issue
-                    // run. A concurrent chat means a second runner.
+                    // Engine runners run cloud chat on the shared app-server
+                    // in `<data_dir>/engine/chat` (NEWPIDASH-336): accepted
+                    // during runs, several sessions at once.
+                    if self.is_engine() {
+                        self.engine_chat_message(
+                            chat_session_id,
+                            message_id,
+                            content,
+                            local_thread_id,
+                            local_session_id,
+                            model,
+                        )
+                        .await;
+                        continue;
+                    }
+                    // One working dir per own-agent runner: chat cannot run
+                    // during an issue run. A concurrent chat means a second
+                    // runner.
                     if self.current_run.is_some() {
                         let _ = self
                             .out
@@ -3145,7 +3455,15 @@ impl RunnerLoop {
                     cwd,
                     model,
                 } => {
-                    // One working dir per runner: skip warm during an issue run.
+                    // Engine runners warm on the shared app-server
+                    // (NEWPIDASH-336): accepted during runs.
+                    if self.is_engine() {
+                        self.engine_chat_warm(chat_session_id, local_thread_id, local_session_id)
+                            .await;
+                        continue;
+                    }
+                    // One working dir per own-agent runner: skip warm during
+                    // an issue run.
                     if self.current_run.is_some() {
                         let _ = self
                             .out
@@ -3222,6 +3540,12 @@ impl RunnerLoop {
                     reason,
                 } => {
                     tracing::info!(%chat_session_id, ?reason, "chat_cancel received");
+                    if self.is_engine() {
+                        // The shared server owns the interrupt; the parked
+                        // turn observes it through the session's cancel.
+                        self.local_chat.server().cancel(chat_session_id);
+                        continue;
+                    }
                     match &self.current_chat {
                         Some(chat) if chat.chat_session_id == chat_session_id => {
                             let _ = chat.tx.send(ChatCommand::Cancel { reason }).await;
@@ -3234,6 +3558,24 @@ impl RunnerLoop {
                     reason,
                 } => {
                     tracing::info!(%chat_session_id, ?reason, "chat_close received");
+                    if self.is_engine() {
+                        // Interrupt the turn, unload the thread on the
+                        // shared server and drop the session; a turn that
+                        // finishes after this skips its terminal frame.
+                        self.engine_chats
+                            .lock()
+                            .expect("engine chat map poisoned")
+                            .remove(&chat_session_id);
+                        self.local_chat.server().close(chat_session_id).await;
+                        let _ = self
+                            .out
+                            .send(ClientMsg::ChatClosed {
+                                chat_session_id,
+                                closed_at: Utc::now(),
+                            })
+                            .await;
+                        continue;
+                    }
                     if let Some(chat) = &self.current_chat {
                         if chat.chat_session_id == chat_session_id {
                             let _ = chat.tx.send(ChatCommand::Close { reason }).await;
@@ -3323,6 +3665,10 @@ impl RunnerLoop {
                     if let Some(chat) = &self.current_chat {
                         let _ = chat.tx.send(ChatCommand::Shutdown).await;
                     }
+                    // Engine runners keep no `current_chat`: their sessions
+                    // live on the shared server (NEWPIDASH-336). Interrupt
+                    // the turns, unload the threads and close each session.
+                    self.close_engine_chat_sessions().await;
                     // Tell the heartbeat task to exit before we drop
                     // out of the loop. Without this it would keep
                     // emitting frames carrying this runner's id and
@@ -3528,6 +3874,249 @@ fn timing_payload(stage: &str, mut payload: serde_json::Value) -> serde_json::Va
         obj.insert("runner_recorded_at".into(), serde_json::json!(Utc::now()));
     }
     payload
+}
+
+/// [`TurnSink`] that streams one engine-runner session's shared-server
+/// turn to the cloud outbox as `ClientMsg::Chat*` frames (NEWPIDASH-336).
+/// Mirrors the IPC engine lane's `SharedSink` frame-for-frame; approval
+/// requests park on the loop's own router so `ServerMsg::ChatDecide`
+/// resolves them. The thread posture is the historical cloud sandbox
+/// (`FullAccess`: danger-full-access, engine on `on-request` so the
+/// denylist floor holds), while the runner-side default for a request the
+/// policy leaves undecided stays `Ask` — as the per-session lane passed —
+/// so approvals surface through `ChatApprovalRequest` / `ChatDecide`.
+struct CloudChatSink {
+    approval_policy: ApprovalPolicySection,
+    runner_id: uuid::Uuid,
+    out: RunnerOut,
+    approvals: ApprovalRouter,
+    chat_session_id: uuid::Uuid,
+    message_id: Option<uuid::Uuid>,
+    mode: ApprovalMode,
+    workspace: PathBuf,
+    already_warm: bool,
+    cancel: Option<Arc<tokio::sync::Notify>>,
+}
+
+impl CloudChatSink {
+    fn for_warm(
+        config: &RunnerConfig,
+        out: RunnerOut,
+        approvals: ApprovalRouter,
+        chat_session_id: uuid::Uuid,
+        workspace: PathBuf,
+        already_warm: bool,
+    ) -> Self {
+        Self::new(
+            config,
+            out,
+            approvals,
+            chat_session_id,
+            None,
+            workspace,
+            already_warm,
+        )
+    }
+
+    fn for_send(
+        config: &RunnerConfig,
+        out: RunnerOut,
+        approvals: ApprovalRouter,
+        chat_session_id: uuid::Uuid,
+        message_id: uuid::Uuid,
+        workspace: PathBuf,
+        already_warm: bool,
+    ) -> Self {
+        Self::new(
+            config,
+            out,
+            approvals,
+            chat_session_id,
+            Some(message_id),
+            workspace,
+            already_warm,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        config: &RunnerConfig,
+        out: RunnerOut,
+        approvals: ApprovalRouter,
+        chat_session_id: uuid::Uuid,
+        message_id: Option<uuid::Uuid>,
+        workspace: PathBuf,
+        already_warm: bool,
+    ) -> Self {
+        Self {
+            approval_policy: config.approval_policy.clone(),
+            runner_id: config.runner_id,
+            out,
+            approvals,
+            chat_session_id,
+            message_id,
+            // The thread runs full-access; the runner still asks the user
+            // for anything the policy leaves undecided (see above).
+            mode: ApprovalMode::Ask,
+            workspace,
+            already_warm,
+            cancel: None,
+        }
+    }
+
+    fn with_cancel(mut self, cancel: Arc<tokio::sync::Notify>) -> Self {
+        self.cancel = Some(cancel);
+        self
+    }
+}
+
+impl TurnSink for CloudChatSink {
+    async fn warmed(&mut self, thread_id: &str, seq: u64) -> Result<()> {
+        self.out
+            .send(ClientMsg::ChatEvent {
+                chat_session_id: self.chat_session_id,
+                bridge_seq: seq,
+                kind: "chat_warmed".into(),
+                payload: serde_json::json!({
+                    "already_warm": self.already_warm,
+                    "local_session_id": thread_id,
+                }),
+            })
+            .await
+    }
+
+    async fn warm_failed(&mut self, detail: String, seq: u64) -> Result<()> {
+        self.out
+            .send(ClientMsg::ChatEvent {
+                chat_session_id: self.chat_session_id,
+                bridge_seq: seq,
+                kind: "chat_warm_failed".into(),
+                payload: serde_json::json!({ "detail": detail }),
+            })
+            .await
+    }
+
+    async fn thread_started(&mut self, thread_id: &str) -> Result<()> {
+        self.out
+            .send(ClientMsg::ChatStarted {
+                chat_session_id: self.chat_session_id,
+                local_thread_id: thread_id.to_string(),
+                local_session_id: Some(thread_id.to_string()),
+                started_at: Utc::now(),
+            })
+            .await
+    }
+
+    async fn message_started(&mut self, turn_id: &str) -> Result<()> {
+        self.out
+            .send(ClientMsg::ChatMessageStarted {
+                chat_session_id: self.chat_session_id,
+                message_id: self.message_id.unwrap_or_else(uuid::Uuid::nil),
+                turn_id: Some(turn_id.to_string()),
+                started_at: Utc::now(),
+            })
+            .await
+    }
+
+    async fn event(&mut self, seq: u64, kind: &str, payload: serde_json::Value) -> Result<()> {
+        self.out
+            .send(ClientMsg::ChatEvent {
+                chat_session_id: self.chat_session_id,
+                bridge_seq: seq,
+                kind: kind.to_string(),
+                payload,
+            })
+            .await
+    }
+
+    async fn decide_approval(&mut self, req: SharedApprovalRequest) -> ApprovalOutcome {
+        // Same policy, TTL and cancel semantics as the per-session lane's
+        // `resolve_approval`; only the transport back to the engine differs,
+        // and the shared driver owns that.
+        let policy = Policy::new(&self.approval_policy, &self.workspace, self.mode);
+        if let Some(auto) = policy.evaluate(req.kind, &req.payload).into_cloud() {
+            return ApprovalOutcome::Decided(auto);
+        }
+        let message_id = self.message_id.unwrap_or_else(uuid::Uuid::nil);
+        let expires_at =
+            Some(Utc::now() + chrono::Duration::minutes(crate::ipc::chat::APPROVAL_TTL_MINUTES));
+        let rec = ApprovalRecord {
+            approval_id: req.approval_id.clone(),
+            runner_id: self.runner_id,
+            run_id: message_id,
+            kind: req.kind,
+            payload: req.payload.clone(),
+            reason: req.reason.clone(),
+            requested_at: Utc::now(),
+            expires_at,
+            status: ApprovalStatus::Pending,
+        };
+        let mut rx = self.approvals.subscribe();
+        self.approvals.open(rec).await;
+        if self
+            .out
+            .send(ClientMsg::ChatApprovalRequest {
+                chat_session_id: self.chat_session_id,
+                local_approval_id: req.approval_id.clone(),
+                kind: req.kind,
+                payload: req.payload,
+                reason: req.reason,
+                expires_at,
+            })
+            .await
+            .is_err()
+        {
+            self.approvals.expire(&req.approval_id).await;
+            return ApprovalOutcome::TurnFailed {
+                code: "internal".into(),
+                detail: Some("chat sink closed".into()),
+            };
+        }
+        let cancel = self.cancel.clone().expect("sink cancel set before use");
+        let deadline = tokio::time::Instant::now()
+            + Duration::from_secs(crate::ipc::chat::APPROVAL_TTL_MINUTES.max(0) as u64 * 60);
+        loop {
+            tokio::select! {
+                biased;
+                _ = cancel.notified() => {
+                    self.approvals.expire(&req.approval_id).await;
+                    return ApprovalOutcome::TurnCancelled;
+                }
+                _ = tokio::time::sleep_until(deadline) => {
+                    self.approvals.expire(&req.approval_id).await;
+                    return ApprovalOutcome::TurnFailed {
+                        code: "approval_timeout".into(),
+                        detail: Some(format!(
+                            "no approval decision within {} minutes",
+                            crate::ipc::chat::APPROVAL_TTL_MINUTES
+                        )),
+                    };
+                }
+                recv = rx.recv() => {
+                    match recv {
+                        Ok(ApprovalRecord {
+                            approval_id: aid,
+                            status: ApprovalStatus::Resolved { decision, .. },
+                            ..
+                        }) if aid == req.approval_id => {
+                            return ApprovalOutcome::Decided(decision);
+                        }
+                        Ok(_) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(_) => {
+                            self.approvals.expire(&req.approval_id).await;
+                            return ApprovalOutcome::TurnFailed {
+                                code: "approval_channel_closed".into(),
+                                detail: Some(
+                                    "approval router stopped before a decision arrived".into(),
+                                ),
+                            };
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 struct ChatWorker {
@@ -4509,15 +5098,23 @@ fn json_error_message(value: &serde_json::Value) -> Option<String> {
     None
 }
 
+/// Placeholder for a failure whose agent reported no text at all, so the
+/// `Core error:` line is never blank (PDASHOSS01-435).
+const EMPTY_CORE_ERROR: &str = "(the agent reported no error message)";
+
 fn core_error_summary(base: &str, diagnostic_signal: Option<&str>) -> String {
-    let Some(signal) = diagnostic_signal else {
-        return base.to_string();
+    let core = match diagnostic_signal {
+        Some(signal) => signal
+            .strip_prefix("stderr JSON error: ")
+            .or_else(|| signal.strip_prefix("stderr: "))
+            .unwrap_or(signal),
+        None => base,
     };
-    signal
-        .strip_prefix("stderr JSON error: ")
-        .or_else(|| signal.strip_prefix("stderr: "))
-        .unwrap_or(signal)
-        .to_string()
+    if core.trim().is_empty() {
+        EMPTY_CORE_ERROR.to_string()
+    } else {
+        core.to_string()
+    }
 }
 
 fn assemble_failure_detail(
@@ -4679,6 +5276,21 @@ impl AssignWorker {
             | AgentKind::Grok
             | AgentKind::Antigravity
             | AgentKind::MuseCode => FailureReason::AgentCrash,
+        }
+    }
+
+    /// Pick the `FailureReason` for a failed engine startup, before any
+    /// cursor exists. A missing sign-in stays `agent_auth_missing`; a
+    /// startup-deadline expiry — the engine never came up, so the run
+    /// produced nothing — reports `agent_start_timeout` (a free retry on
+    /// the cloud side) instead of spending a tick as a crash.
+    fn startup_failure_reason(&self, err: &anyhow::Error) -> FailureReason {
+        if crate::acp::bridge::HandshakeAuthError::find(err).is_some() {
+            FailureReason::AgentAuthMissing
+        } else if crate::agent::is_engine_start_timeout(err) {
+            FailureReason::AgentStartTimeout
+        } else {
+            self.crash_reason()
         }
     }
 
@@ -5013,16 +5625,12 @@ impl AssignWorker {
                     // expired or was revoked) is a missing sign-in, not a
                     // crash: report `agent_auth_missing` with the agent's fix
                     // hint, mirroring the turn-time mapping in
-                    // `BridgeCursor::translate`.
+                    // `BridgeCursor::translate`. A startup-deadline expiry
+                    // is `agent_start_timeout` (a free retry); anything else
+                    // is a crash.
                     let auth = crate::acp::bridge::HandshakeAuthError::find(&e);
-                    let reason = if auth.is_some() {
-                        FailureReason::AgentAuthMissing
-                    } else {
-                        self.crash_reason()
-                    };
-                    let base = auth
-                        .map(|a| a.detail())
-                        .unwrap_or_else(|| format!("{e:#}"));
+                    let reason = self.startup_failure_reason(&e);
+                    let base = auth.map(|a| a.detail()).unwrap_or_else(|| format!("{e:#}"));
                     let detail = self.build_failure_detail(&base, &bridge).await;
                     hist.append(&HistoryEntry::Footer {
                         ts: Utc::now(),
@@ -5776,6 +6384,7 @@ impl AssignWorker {
                 // the bridge's classifier text.
                 let raw_base = detail
                     .clone()
+                    .filter(|d| !d.trim().is_empty())
                     .unwrap_or_else(|| "agent reported failure".to_string());
                 // OpenHub free-quota codes in the terminal detail get the
                 // same treatment as on the willRetry notices: clear stop
@@ -7297,6 +7906,549 @@ mod tests {
         assert_eq!(run_dir, chat_dir);
     }
 
+    // ---- Cloud engine chat on the shared app-server (NEWPIDASH-336) ----
+
+    /// A fake `pidash-agent-engine app-server` for the cloud engine lane:
+    /// records every thread's `cwd` under `$CODEX_HOME/threads`, counts
+    /// process spawns under `$CODEX_HOME/spawned`, and completes every turn.
+    /// The thread `cwd` is what the "runs in the chat folder" assertion
+    /// checks; the spawn count is what the "starts no engine process"
+    /// assertion checks (one child for every session).
+    const ENGINE_CHAT_FAKE: &str = r#"#!/bin/sh
+printf 'spawn\n' >> "$CODEX_HOME/spawned"
+rid() { printf '%s' "$1" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p'; }
+tidp() { printf '%s' "$1" | sed -n 's/.*"threadId":"\([^"]*\)".*/\1/p'; }
+cwdp() { printf '%s' "$1" | sed -n 's/.*"cwd":"\([^"]*\)".*/\1/p'; }
+read -r line
+id=$(rid "$line")
+printf '{"jsonrpc":"2.0","id":%s,"result":{"capabilities":{}}}\n' "$id"
+read -r line
+n=0
+while read -r line; do
+  case "$line" in
+    *'"method":"thread/start"'*)
+      n=$((n+1)); id=$(rid "$line")
+      printf 'th-engine-%s %s\n' "$n" "$(cwdp "$line")" >> "$CODEX_HOME/threads"
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"threadId":"th-engine-%s"}}\n' "$id" "$n";;
+    *'"method":"thread/resume"'*)
+      id=$(rid "$line"); t=$(tidp "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"threadId":"%s"}}\n' "$id" "$t";;
+    *'"method":"turn/start"'*)
+      id=$(rid "$line"); t=$(tidp "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"turn":{"id":"turn-%s"}}}\n' "$id" "$t"
+      printf '{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"threadId":"%s","text":"hi from the engine"}}\n' "$t"
+      printf '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"%s","turn":{"id":"turn-%s","status":"completed"},"done":{"text":"done"}}}\n' "$t" "$t";;
+    *'"method":"turn/interrupt"'*)
+      id=$(rid "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id";;
+    *'"method":"thread/unsubscribe"'*)
+      id=$(rid "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"status":"unsubscribed"}}\n' "$id";;
+  esac
+done
+"#;
+
+    /// A fake engine that parks one turn on a user approval: it emits an
+    /// approval request, waits for the answer, then completes the turn.
+    const ENGINE_CHAT_APPROVAL_FAKE: &str = r#"#!/bin/sh
+printf 'spawn\n' >> "$CODEX_HOME/spawned"
+rid() { printf '%s' "$1" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p'; }
+tidp() { printf '%s' "$1" | sed -n 's/.*"threadId":"\([^"]*\)".*/\1/p'; }
+read -r line
+id=$(rid "$line")
+printf '{"jsonrpc":"2.0","id":%s,"result":{"capabilities":{}}}\n' "$id"
+read -r line
+while read -r line; do
+  case "$line" in
+    *'"method":"thread/start"'*)
+      id=$(rid "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"threadId":"th-appr-1"}}\n' "$id";;
+    *'"method":"turn/start"'*)
+      id=$(rid "$line"); t=$(tidp "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"turn":{"id":"turn-appr-1"}}}\n' "$id" "$t"
+      printf '{"jsonrpc":"2.0","method":"item/commandExecution/requestApproval","params":{"threadId":"%s","approval_id":"appr-1","command":"touch /tmp/engine-chat-b2-probe","reason":"test"}}\n' "$t"
+      read -r ans; echo "$ans" >> "$CODEX_HOME/approval-answers"
+      printf '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"%s","turn":{"id":"turn-appr-1","status":"completed"},"done":{"text":"approved and done"}}}\n' "$t";;
+    *'"method":"turn/interrupt"'*)
+      id=$(rid "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id";;
+    *'"method":"thread/unsubscribe"'*)
+      id=$(rid "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"status":"unsubscribed"}}\n' "$id";;
+  esac
+done
+"#;
+
+    struct EngineChatHarness {
+        // Held for cleanup on drop (tempdir) and loop lifetime (join,
+        // done_guard); never read directly.
+        #[allow(dead_code)]
+        tmp: tempfile::TempDir,
+        inbound: mpsc::Sender<InboundEnvelope>,
+        out: mpsc::Receiver<Envelope<ClientMsg>>,
+        #[allow(dead_code)]
+        state: StateHandle,
+        codex_home: PathBuf,
+        data_dir: PathBuf,
+        #[allow(dead_code)]
+        runner_id: uuid::Uuid,
+        task_dir: PathBuf,
+        #[allow(dead_code)]
+        done_guard: Option<oneshot::Sender<()>>,
+        #[allow(dead_code)]
+        join: tokio::task::JoinHandle<()>,
+    }
+
+    /// A live engine-runner `RunnerLoop` on the shared server (the fake
+    /// engine), with `with_run` faking an in-flight issue run. The data dir
+    /// holds a task folder the chat must never run in.
+    async fn engine_chat_harness(
+        engine_script: &str,
+        with_run: bool,
+        extra_runners: Vec<RunnerConfig>,
+    ) -> EngineChatHarness {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        paths.ensure().unwrap();
+        let task_dir = tmp.path().join("tasks/acme/WEB");
+        std::fs::create_dir_all(&task_dir).unwrap();
+        let mut config = runner_config("eng", "WEB", task_dir.clone());
+        config.agent.kind = AgentKind::PidashAgent;
+        let runner_id = config.runner_id;
+        let engine_bin = tmp.path().join("pidash-agent-engine");
+        std::fs::write(&engine_bin, engine_script).unwrap();
+        std::fs::set_permissions(&engine_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let codex_home = tmp.path().join("engine-home");
+        std::fs::create_dir_all(&codex_home).unwrap();
+        let profile = Arc::new(PidashAgentChatProfile::for_tests(
+            engine_bin,
+            codex_home.clone(),
+        ));
+        let (out_tx, out_rx) = mpsc::channel::<Envelope<ClientMsg>>(128);
+        let (in_tx, in_rx) = mpsc::channel::<InboundEnvelope>(64);
+        let (ack_tx, _ack_rx) = mpsc::unbounded_channel();
+        let (remove_tx, _remove_rx) = watch::channel(false);
+        let state = StateHandle::new(Config {
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+            version: 2,
+            daemon: Default::default(),
+            runners: vec![config.clone()],
+            cli: None,
+        });
+        let mut instances = HashMap::new();
+        for extra in extra_runners {
+            let inst = RunnerInstance::new_offline(extra, &paths, DaemonConfig::default());
+            instances.insert(inst.runner_id, inst);
+        }
+        let (current_run, done_guard) = if with_run {
+            let (done_tx, done_rx) = oneshot::channel::<()>();
+            (
+                Some(CurrentRun {
+                    run_id: uuid::Uuid::new_v4(),
+                    cancel: tokio_util::sync::CancellationToken::new(),
+                    done_rx,
+                }),
+                Some(done_tx),
+            )
+        } else {
+            (None, None)
+        };
+        let engine = crate::pidash_agent::manager::PidashAgentManager::new(
+            None,
+            paths.clone(),
+            crate::daemon::workspace_tokens::WorkspaceTokens::default(),
+            None,
+        );
+        let data_dir = paths.data_dir.clone();
+        let run = RunnerLoop {
+            runner_paths: paths.for_runner(runner_id),
+            paths,
+            runner_config: config,
+            out: RunnerOut::new(runner_id, out_tx),
+            state: state.clone(),
+            approvals: ApprovalRouter::new(),
+            inbound: in_rx,
+            ack_tx,
+            remove_tx,
+            live_mailboxes: Arc::new(RwLock::new(HashMap::new())),
+            live_hello_runners: Arc::new(RwLock::new(HashMap::new())),
+            live_instances: Arc::new(std::sync::RwLock::new(instances)),
+            current_run,
+            current_chat: None,
+            local_chat: profile,
+            engine_chats: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            local_chat_active: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            engine,
+            coordinator: None,
+            queue_blocked: false,
+        };
+        let join = tokio::spawn(async move {
+            let _ = run.run().await;
+        });
+        EngineChatHarness {
+            tmp,
+            inbound: in_tx,
+            out: out_rx,
+            state,
+            codex_home,
+            data_dir,
+            runner_id,
+            task_dir,
+            done_guard,
+            join,
+        }
+    }
+
+    async fn next_out(h: &mut EngineChatHarness) -> Envelope<ClientMsg> {
+        tokio::time::timeout(Duration::from_secs(20), h.out.recv())
+            .await
+            .expect("outbox frame timed out")
+            .expect("outbox closed")
+    }
+
+    async fn send_cloud(h: &EngineChatHarness, body: ServerMsg) {
+        h.inbound
+            .send(InboundEnvelope {
+                stream_id: None,
+                env: Envelope::new(body),
+            })
+            .await
+            .expect("loop mailbox closed");
+    }
+
+    fn out_is_runner_busy(env: &Envelope<ClientMsg>) -> bool {
+        matches!(
+            &env.body,
+            ClientMsg::ChatFailed { code, .. } if code == "runner_busy"
+        ) || matches!(
+            &env.body,
+            ClientMsg::ChatEvent { kind, payload, .. }
+            if kind == "chat_warm_skipped"
+                && payload.get("reason").and_then(|r| r.as_str()) == Some("runner_busy")
+        )
+    }
+
+    #[tokio::test]
+    async fn engine_chat_runs_in_engine_chat_folder_during_a_run() {
+        // NEWPIDASH-336: a cloud chat with an engine runner runs in
+        // `<data_dir>/engine/chat` — even with a run in flight, even when
+        // the cloud names the task folder — and two sessions share one
+        // engine child.
+        let other = runner_config("other", "API", PathBuf::from("/tmp/b2-other-wd"));
+        let mut h = engine_chat_harness(ENGINE_CHAT_FAKE, true, vec![other]).await;
+        assert!(
+            !h.data_dir.join("engine/chat").exists(),
+            "the chat folder starts absent; the first chat resolves it"
+        );
+
+        // Session A: the warm names the task folder; it must be ignored.
+        let session_a = uuid::Uuid::new_v4();
+        let warm_start = std::time::Instant::now();
+        send_cloud(
+            &h,
+            ServerMsg::ChatWarm {
+                chat_session_id: session_a,
+                local_thread_id: None,
+                local_session_id: None,
+                cwd: Some(h.task_dir.to_string_lossy().to_string()),
+                model: None,
+            },
+        )
+        .await;
+        let warmed = next_out(&mut h).await;
+        assert!(
+            !out_is_runner_busy(&warmed),
+            "warm is accepted during a run: {warmed:?}"
+        );
+        let thread_a = match &warmed.body {
+            ClientMsg::ChatEvent { kind, payload, .. } => {
+                assert_eq!(kind, "chat_warmed");
+                assert_eq!(
+                    payload.get("already_warm").and_then(|v| v.as_bool()),
+                    Some(false),
+                    "first warm reports already_warm=false: {payload}"
+                );
+                payload
+                    .get("local_session_id")
+                    .and_then(|v| v.as_str())
+                    .expect("warmed carries the thread id")
+                    .to_string()
+            }
+            other => panic!("expected chat_warmed, got {other:?}"),
+        };
+        eprintln!(
+            "engine shared-server warm latency: {:?} (B1 S4 baseline: 0.135s per-session, 0.020s shared)",
+            warm_start.elapsed()
+        );
+        let chat_dir = std::fs::canonicalize(h.data_dir.join("engine/chat")).unwrap();
+
+        // A turn on the warmed session completes.
+        let message_a = uuid::Uuid::new_v4();
+        send_cloud(
+            &h,
+            ServerMsg::ChatUserMessage {
+                chat_session_id: session_a,
+                message_id: message_a,
+                content: "hello".into(),
+                content_parts: vec![],
+                local_thread_id: None,
+                local_session_id: None,
+                cwd: None,
+                model: None,
+            },
+        )
+        .await;
+        let mut saw_started = false;
+        let mut saw_delta = false;
+        loop {
+            let frame = next_out(&mut h).await;
+            assert!(
+                !out_is_runner_busy(&frame),
+                "send is accepted during a run: {frame:?}"
+            );
+            match &frame.body {
+                ClientMsg::ChatStarted { .. } => saw_started = true,
+                ClientMsg::ChatEvent { kind, .. } if kind == "assistant_delta" => saw_delta = true,
+                ClientMsg::ChatMessageCompleted {
+                    message_id, status, ..
+                } => {
+                    assert_eq!(*message_id, message_a);
+                    assert_eq!(status, "completed");
+                    break;
+                }
+                ClientMsg::ChatMessageStarted { .. } => {}
+                other => panic!("unexpected frame: {other:?}"),
+            }
+        }
+        assert!(saw_started && saw_delta, "the turn streamed");
+
+        // Session B needs no warm and runs on its own thread, on the same
+        // child: the spawn count stays one.
+        let session_b = uuid::Uuid::new_v4();
+        let message_b = uuid::Uuid::new_v4();
+        send_cloud(
+            &h,
+            ServerMsg::ChatUserMessage {
+                chat_session_id: session_b,
+                message_id: message_b,
+                content: "second session".into(),
+                content_parts: vec![],
+                local_thread_id: None,
+                local_session_id: None,
+                cwd: None,
+                model: None,
+            },
+        )
+        .await;
+        let mut thread_b = String::new();
+        loop {
+            let frame = next_out(&mut h).await;
+            assert!(
+                !out_is_runner_busy(&frame),
+                "second session is accepted: {frame:?}"
+            );
+            match &frame.body {
+                ClientMsg::ChatStarted {
+                    local_thread_id, ..
+                } => thread_b = local_thread_id.clone(),
+                ClientMsg::ChatMessageCompleted { status, .. } => {
+                    assert_eq!(status, "completed");
+                    break;
+                }
+                ClientMsg::ChatMessageStarted { .. } | ClientMsg::ChatEvent { .. } => {}
+                other => panic!("unexpected frame: {other:?}"),
+            }
+        }
+        assert_ne!(thread_a, thread_b, "each session is its own thread");
+
+        let spawns = std::fs::read_to_string(h.codex_home.join("spawned")).unwrap();
+        assert_eq!(
+            spawns.lines().count(),
+            1,
+            "one engine child serves every session"
+        );
+        let threads = std::fs::read_to_string(h.codex_home.join("threads")).unwrap();
+        let lines: Vec<&str> = threads.lines().collect();
+        assert_eq!(lines.len(), 2, "two threads started: {threads}");
+        for line in &lines {
+            let cwd = line.split_once(' ').expect("thread log line").1;
+            assert_eq!(
+                std::fs::canonicalize(cwd).unwrap(),
+                chat_dir,
+                "thread runs in <data_dir>/engine/chat, not the task folder"
+            );
+        }
+        assert!(
+            chat_dir != std::fs::canonicalize(&h.task_dir).unwrap_or(h.task_dir.clone()),
+            "the chat folder is outside the task folder"
+        );
+    }
+
+    #[tokio::test]
+    async fn engine_chat_approval_decide_and_assign_during_turn() {
+        // NEWPIDASH-336: approvals park on the loop router and resolve
+        // through `ChatDecide`; the cloud's per-session `chat_turn_active`
+        // rule holds; and an assign lands while the turn is still running.
+        use crate::cloud::protocol::ApprovalDecision;
+        let mut h = engine_chat_harness(ENGINE_CHAT_APPROVAL_FAKE, false, vec![]).await;
+        let session = uuid::Uuid::new_v4();
+        let message_id = uuid::Uuid::new_v4();
+        send_cloud(
+            &h,
+            ServerMsg::ChatUserMessage {
+                chat_session_id: session,
+                message_id,
+                content: "run the command".into(),
+                content_parts: vec![],
+                local_thread_id: None,
+                local_session_id: None,
+                cwd: None,
+                model: None,
+            },
+        )
+        .await;
+        // The turn parks on the approval; the request reaches the cloud.
+        loop {
+            let frame = next_out(&mut h).await;
+            match &frame.body {
+                ClientMsg::ChatApprovalRequest {
+                    local_approval_id, ..
+                } => {
+                    assert_eq!(local_approval_id, "appr-1");
+                    break;
+                }
+                ClientMsg::ChatStarted { .. }
+                | ClientMsg::ChatMessageStarted { .. }
+                | ClientMsg::ChatEvent { .. } => {}
+                other => panic!("unexpected frame before approval: {other:?}"),
+            }
+        }
+        // A second message on the parked session is refused per-session.
+        send_cloud(
+            &h,
+            ServerMsg::ChatUserMessage {
+                chat_session_id: session,
+                message_id: uuid::Uuid::new_v4(),
+                content: "while parked".into(),
+                content_parts: vec![],
+                local_thread_id: None,
+                local_session_id: None,
+                cwd: None,
+                model: None,
+            },
+        )
+        .await;
+        let refused = next_out(&mut h).await;
+        match &refused.body {
+            ClientMsg::ChatFailed { code, .. } => assert_eq!(code, "chat_turn_active"),
+            other => panic!("expected chat_turn_active, got {other:?}"),
+        }
+        // An assign lands while the turn is still running: the run is
+        // reserved, never NACKed for chat.
+        let run_id = uuid::Uuid::new_v4();
+        send_cloud(
+            &h,
+            ServerMsg::Assign {
+                run_id,
+                work_item_id: None,
+                issue_identifier: None,
+                project_identifier: None,
+                workpad_body: None,
+                workpad_sha256: None,
+                prompt: "do nothing".into(),
+                repo_url: None,
+                repo_ref: None,
+                git_work_branch: None,
+                expected_codex_model: None,
+                approval_policy_overrides: None,
+                deadline: None,
+                assignment_token: None,
+                assignment_protocol: None,
+            },
+        )
+        .await;
+        // The assign is accepted while the turn is still parked: the loop
+        // answers `Accept`, never a chat-busy NACK. (The worker then fails
+        // fast here — no engine binary in the test env — which is fine; the
+        // acceptance already happened.)
+        loop {
+            let frame = tokio::time::timeout(Duration::from_secs(20), h.out.recv())
+                .await
+                .expect("accept timed out")
+                .expect("outbox closed");
+            match &frame.body {
+                ClientMsg::Accept {
+                    run_id: accepted, ..
+                } => {
+                    assert_eq!(*accepted, run_id);
+                    break;
+                }
+                ClientMsg::RunFailed { reason, .. } => {
+                    assert_ne!(
+                        *reason,
+                        FailureReason::AssignRejectedBusy,
+                        "the assign was not rejected for chat"
+                    );
+                }
+                _ => {}
+            }
+        }
+        // Deciding the approval completes the parked turn.
+        send_cloud(
+            &h,
+            ServerMsg::ChatDecide {
+                chat_session_id: session,
+                approval_id: uuid::Uuid::new_v4(),
+                local_approval_id: "appr-1".into(),
+                decision: ApprovalDecision::Accept,
+                decided_by: None,
+            },
+        )
+        .await;
+        loop {
+            let frame = next_out(&mut h).await;
+            match &frame.body {
+                ClientMsg::ChatMessageCompleted { status, .. } => {
+                    assert_eq!(status, "completed");
+                    break;
+                }
+                ClientMsg::RunFailed { reason, .. } => {
+                    assert_ne!(
+                        *reason,
+                        FailureReason::AssignRejectedBusy,
+                        "the assign was not rejected for chat"
+                    );
+                }
+                ClientMsg::ChatStarted { .. }
+                | ClientMsg::ChatMessageStarted { .. }
+                | ClientMsg::ChatEvent { .. } => {}
+                other => panic!("unexpected frame after decide: {other:?}"),
+            }
+        }
+        // Closing the session reports it closed.
+        send_cloud(
+            &h,
+            ServerMsg::ChatClose {
+                chat_session_id: session,
+                reason: None,
+            },
+        )
+        .await;
+        loop {
+            let frame = next_out(&mut h).await;
+            match &frame.body {
+                ClientMsg::ChatClosed { .. } => break,
+                ClientMsg::RunFailed { .. }
+                | ClientMsg::RunCancelled { .. }
+                | ClientMsg::ChatMessageCompleted { .. } => {}
+                other => panic!("unexpected frame after close: {other:?}"),
+            }
+        }
+    }
+
     #[tokio::test]
     async fn cancel_without_active_process_is_acknowledged_immediately() {
         let runner_id = uuid::Uuid::new_v4();
@@ -7483,6 +8635,19 @@ mod tests {
         assert!(detail.contains(
             "- stderr context (3 line(s) (plus 42 low-signal line(s) filtered from agent stderr))"
         ));
+    }
+
+    #[test]
+    fn failure_detail_never_has_a_blank_core_error() {
+        let stderr = crate::agent::StderrSnapshot {
+            lines: Vec::new(),
+            dropped: 0,
+        };
+        let detail = assemble_failure_detail("  ", None, &stderr, Utc::now());
+        assert!(
+            detail.starts_with("Core error: (the agent reported no error message)\n"),
+            "got: {detail}"
+        );
     }
 
     #[test]
@@ -7901,6 +9066,69 @@ mod tests {
         );
         assert_eq!(journal[0].ended_at, ended_at);
         assert!(journal[0].trigger.is_none());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn engine_start_timeout_reports_agent_start_timeout() {
+        // NEWPIDASH-420: a run that hits the startup deadline never reached
+        // the agent, so it must report `agent_start_timeout` (a free retry)
+        // rather than spend a tick as a crash.
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        paths.ensure().unwrap();
+        let config = runner_config("timeouttest", "WEB", tmp.path().join("wd"));
+        let runner_paths = paths.for_runner(config.runner_id);
+        runner_paths.ensure().unwrap();
+        let (out_tx, _out_rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+        let worker = AssignWorker {
+            runner_paths,
+            daemon_paths: paths.clone(),
+            runner_config: config.clone(),
+            state: StateHandle::new(Config {
+                engine: Default::default(),
+                auth: Default::default(),
+                version: 2,
+                daemon: Default::default(),
+                runners: vec![config.clone()],
+                cli: None,
+                auth_event: None,
+            }),
+            approvals: ApprovalRouter::new(),
+            out: RunnerOut::new(config.runner_id, out_tx),
+            cancel: tokio_util::sync::CancellationToken::new(),
+            engine: crate::pidash_agent::manager::PidashAgentManager::new(
+                None,
+                paths.clone(),
+                WorkspaceTokens::default(),
+                None,
+            ),
+            coordinator: None,
+            queue_blocked: false,
+        };
+        // A bridge-style startup wait expiry: the `Elapsed` survives the
+        // bridge's `.context(..)?`, exactly as the muse/claude/cursor waits do.
+        let elapsed = tokio::time::timeout(
+            std::time::Duration::from_millis(1),
+            std::future::pending::<()>(),
+        )
+        .await
+        .expect_err("pending never resolves");
+        let err = anyhow::Error::new(elapsed)
+            .context("timed out waiting for muse exec's run.lifecycle.started record");
+        assert!(matches!(
+            worker.startup_failure_reason(&err),
+            FailureReason::AgentStartTimeout
+        ));
+        // The outer startup wrapper's typed expiry reads the same.
+        let err: anyhow::Error = crate::agent::EngineStartTimeout::new().into();
+        assert!(matches!(
+            worker.startup_failure_reason(&err),
+            FailureReason::AgentStartTimeout
+        ));
+        // A genuine startup failure (no timeout in the chain) still spends
+        // a tick as a crash.
+        let err = anyhow::anyhow!("muse exec stdout closed before emitting run.lifecycle.started");
+        assert_eq!(worker.startup_failure_reason(&err), worker.crash_reason());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
