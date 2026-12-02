@@ -95,7 +95,7 @@ New design docs default to the private repository. `test_inventory.py`
 fails for any file under `.ai_design/` without a row below, so a doc is
 public only once it is reviewed and marked `keep` here.
 
-**Disposition:** 20 docs redacted, 157 kept, none removed.
+**Disposition:** 21 docs redacted, 156 kept, none removed.
 
 | Path                                                                                       | Disposition | Reason                           |
 | ------------------------------------------------------------------------------------------ | ----------- | -------------------------------- |
@@ -159,7 +159,7 @@ public only once it is reviewed and marked `keep` here.
 | `.ai_design/n_runners_in_same_machine/tasks.md`                                            | keep        | No private detail                |
 | `.ai_design/new_frontend_implementation/design.md`                                         | keep        | Names the cloud edition only (N) |
 | `.ai_design/new_frontend_implementation/parity/api-client-contracts.md`                    | keep        | Names the cloud edition only (N) |
-| `.ai_design/new_frontend_implementation/parity/cloud-oracle.md`                            | keep        | Names the cloud edition only (N) |
+| `.ai_design/new_frontend_implementation/parity/cloud-oracle.md`                            | redacted    | Private internals removed (R)    |
 | `.ai_design/new_frontend_implementation/parity/coverage-audit.md`                          | keep        | Names the cloud edition only (N) |
 | `.ai_design/new_frontend_implementation/parity/inventory/admin.md`                         | keep        | Names the cloud edition only (N) |
 | `.ai_design/new_frontend_implementation/parity/inventory/agents.md`                        | keep        | Names the cloud edition only (N) |
