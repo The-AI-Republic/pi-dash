@@ -256,11 +256,14 @@ pub struct ExecutionDetail {
 /// `assigned_runner_id` carry the dedicated target (PDASHOSS01-350);
 /// the executor validates them through the shared service first and
 /// applies the runner after the create, as the API serializers do.
+/// `workspace_slug` rides along for the operation's workspace scope
+/// (the comment-input precedent).
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewIssueInput {
     pub project_id: Uuid,
     pub project_identifier: String,
     pub workspace_id: Uuid,
+    pub workspace_slug: String,
     pub name: String,
     pub description_html: String,
     pub priority: String,
@@ -731,14 +734,14 @@ pub type RedisClient = Arc<redis::Client>;
 use pidash_db::entity::{
     agent_run, assistant_event, assistant_message, assistant_thread, assistant_turn,
     assistant_user_llm_config, git_provider_accounts, git_repositories, git_repository_bindings,
-    issue_comments, issue_sequences, issues, labels, pod, project_members, projects, runner,
-    states, users, workspaces,
+    issue_comments, issues, labels, pod, project_members, projects, runner, states, users,
+    workspaces,
 };
 use pidash_services::assistant::tools_issues::ListFilterPredicates;
 use sea_orm::sea_query::{Alias, Expr, Func};
 use sea_orm::{
-    ColumnTrait, Condition, ConnectionTrait, DbErr, EntityTrait, FromQueryResult, IntoSimpleExpr,
-    JoinType, QueryFilter, QueryOrder, QuerySelect, QueryTrait, RelationTrait,
+    ColumnTrait, Condition, DbErr, EntityTrait, FromQueryResult, IntoSimpleExpr, JoinType,
+    QueryFilter, QueryOrder, QuerySelect, QueryTrait, RelationTrait,
 };
 
 /// The live [`ToolStore`]: sqlx over the worker pool, reqwest for the PR
@@ -2344,226 +2347,124 @@ impl ToolStore for PgToolStore {
     async fn create_issue_row(
         &self,
         input: &NewIssueInput,
-        now: &DateTime<Utc>,
+        _now: &DateTime<Utc>,
     ) -> Result<IssueRow, StoreError> {
-        let mut tx = self.pool.begin().await?;
-        // The tool's `Project.objects.select_for_update().get(...)`
-        // (`issues.py:259`); missing is `DoesNotExist` → internal.
-        let locked: Option<Uuid> = projects::Entity::find_by_id(input.project_id)
-            .filter(projects::Column::DeletedAt.is_null())
-            .lock_exclusive()
-            .select_only()
-            .column(projects::Column::Id)
-            .into_tuple()
-            .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+        // `issues.create_issue` via the shared
+        // `operations::issues::create` (serializer validation, the
+        // `Issue.save` sequence allocation and default/state/completed/
+        // pod/sort/stripped housekeeping, the m2m + default-assignee
+        // legs, the render). The wrapper keeps only the chat-surface
+        // shape: pre-validated fields mapped into the op body (the
+        // dedicated pod rides along so a pod-only target survives;
+        // the runner still applies post-commit through the executor's
+        // own call, as before), the suppressed activity/model-activity
+        // legs, the inert transition hook (the executor drives its own
+        // post-save fire), and the saved id parsed from the rendered
+        // body — never a wrapper-minted one (NEWPIDASH-190 part 2.2
+        // lesson).
+        use pidash_services::domain::{WriteActor, WriteCtx, WriteScope};
+        use pidash_services::operations::issues as issue_ops;
+        let mut body = serde_json::Map::new();
+        body.insert("name".to_owned(), Value::String(input.name.clone()));
+        body.insert("priority".to_owned(), Value::String(input.priority.clone()));
+        body.insert(
+            "description_html".to_owned(),
+            Value::String(input.description_html.clone()),
+        );
+        if let Some(state_id) = input.state_id {
+            body.insert("state".to_owned(), Value::String(state_id.to_string()));
+        }
+        if let Some(parent_id) = input.parent_id {
+            body.insert("parent".to_owned(), Value::String(parent_id.to_string()));
+        }
+        if !input.created_via.is_empty() {
+            body.insert(
+                "created_via".to_owned(),
+                Value::String(input.created_via.clone()),
+            );
+        }
+        // The dedicated pod (explicit `assigned_pod` or the runner's
+        // pod, resolved by the executor): without this key the op
+        // falls back to the project default pod and a pod-only target
+        // is silently dropped. The runner itself stays out of the
+        // body — the executor stamps it post-commit as before.
+        if let Some(pod_id) = input.assigned_pod_id {
+            body.insert("assigned_pod".to_owned(), Value::String(pod_id.to_string()));
+        }
+        let body = Value::Object(body);
+        // The project row arrives via the shared read helper (the v1
+        // handler fetches it before parsing so a missing project 404s
+        // first — here the executor already verified membership, so a
+        // miss is a TOCTOU race, internal like the old `DoesNotExist`).
+        let project = pidash_services::read::fetch_project_for_write(&self.pool, &input.project_id)
             .await
-            .map_err(orm_err)?;
-        if locked.is_none() {
-            return Err(StoreError::Missing { model: "Project" });
-        }
-        // The tool's `MAX(sequence_id)+1` read (`issues.py:260-264`) is
-        // intentionally not repeated: `Issue.save` overwrites the
-        // passed `sequence_id` from `issue_sequences` (`issue.py:313`),
-        // so the read is unobservable (a lock-free SELECT).
-        // raw-sql: `pg_advisory_xact_lock` is the D-37 advisory-lock
-        // statement the repair precedent ports for `Issue.save`'s
-        // sequence allocation; it is not an entity query.
-        {
-            let key = pidash_db::ops::repair::convert_uuid_to_integer(&input.project_id);
-            let stmt = sea_orm::sea_query::Query::select()
-                .expr(
-                    sea_orm::sea_query::Func::cust(sea_orm::sea_query::Alias::new(
-                        "pg_advisory_xact_lock",
-                    ))
-                    .arg(key),
-                )
-                .to_owned();
-            pidash_db::orm_tx::TxConn::new(&mut tx)
-                .execute_unprepared(&stmt.to_string(sea_orm::sea_query::PostgresQueryBuilder)) // raw-sql: pg_advisory_xact_lock is the D-37 repair-precedent advisory lock; not an entity query.
-                .await
-                .map_err(orm_err)?;
-        }
-        // `IssueSequence.objects` is the soft-delete manager, and
-        // `sequence` is a `PositiveBigIntegerField` (int8).
-        let last: Option<Option<i64>> = issue_sequences::Entity::find()
-            .select_only()
-            .column_as(issue_sequences::Column::Sequence.max(), "m")
-            .filter(issue_sequences::Column::ProjectId.eq(input.project_id))
-            .filter(issue_sequences::Column::DeletedAt.is_null())
-            .into_tuple()
-            .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
-            .await
-            .map_err(orm_err)?;
-        let sequence: i64 = last
-            .flatten()
-            .map(|value| value.saturating_add(1))
-            .unwrap_or(1);
-        // `Issue.save` None-state resolution (`issue.py:286-301`):
-        // default non-triage state, else the first non-triage row
-        // (`.first()` under `State.Meta.ordering`, so lowest
-        // `sequence`), else None. Both the `is_triage` filter from the
-        // query expression and the `StateManager` group exclusion apply:
-        // seeded Triage rows carry `is_triage = FALSE` (the project seed
-        // never sets it), so the column alone would admit them.
-        let state_id = match input.state_id {
-            Some(id) => Some(id),
-            None => {
-                let default: Option<Uuid> = states::Entity::find()
-                    .select_only()
-                    .column(states::Column::Id)
-                    .filter(states::Column::ProjectId.eq(input.project_id))
-                    .filter(states::Column::IsTriage.eq(false))
-                    .filter(states::Column::DeletedAt.is_null())
-                    .filter(states::Column::Group.ne("triage"))
-                    .filter(states::Column::Default.eq(true))
-                    .order_by_asc(states::Column::Sequence)
-                    .into_tuple()
-                    .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
-                    .await
-                    .map_err(orm_err)?;
-                match default {
-                    Some(id) => Some(id),
-                    None => states::Entity::find()
-                        .select_only()
-                        .column(states::Column::Id)
-                        .filter(states::Column::ProjectId.eq(input.project_id))
-                        .filter(states::Column::IsTriage.eq(false))
-                        .filter(states::Column::DeletedAt.is_null())
-                        .filter(states::Column::Group.ne("triage"))
-                        .order_by_asc(states::Column::Sequence)
-                        .into_tuple()
-                        .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
-                        .await
-                        .map_err(orm_err)?,
-                }
-            }
-        };
-        // `completed_at` (`issue.py:302-309`): only when the caller
-        // passed a state — a None resolved above skips the stamp (the
-        // `else` quirk).
-        let mut completed_at: Option<DateTime<Utc>> = None;
-        let mut state_name: Option<String> = None;
-        let mut state_group: Option<String> = None;
-        if let Some(id) = state_id {
-            let row: Option<(String, String)> = states::Entity::find()
-                .select_only()
-                .columns([states::Column::Name, states::Column::Group])
-                .filter(states::Column::Id.eq(id))
-                .into_tuple()
-                .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
-                .await
-                .map_err(orm_err)?;
-            if let Some((name, group)) = row {
-                if input.state_id.is_some() && group == "completed" {
-                    completed_at = Some(*now);
-                }
-                state_name = Some(name);
-                state_group = Some(group);
-            }
-        }
-        // `assigned_pod` (`issue.py:276-284`): the project's default pod —
-        // unless the tool asked for a dedicated target, which the
-        // executor already resolved (the pod follows the runner, §7.2).
-        let assigned_pod: Option<Uuid> = match input.assigned_pod_id {
-            Some(pod_id) => Some(pod_id),
-            None => pod::Entity::find()
-                .select_only()
-                .column(pod::Column::Id)
-                .filter(pod::Column::ProjectId.eq(input.project_id))
-                .filter(pod::Column::IsDefault.eq(true))
-                .filter(pod::Column::DeletedAt.is_null())
-                .into_tuple()
-                .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
-                .await
-                .map_err(orm_err)?,
-        };
-        // `sort_order` (`issue.py:333-340`): max in (project, state) +
-        // 10000, else the 65535 default. `Issue.objects` (soft-delete
-        // only) — including triage/archived/draft rows.
-        let largest: Option<Option<f64>> = {
-            let query = issues::Entity::find()
-                .select_only()
-                .column_as(issues::Column::SortOrder.max(), "m")
-                .filter(issues::Column::ProjectId.eq(input.project_id))
-                .filter(issues::Column::DeletedAt.is_null());
-            let query = match state_id {
-                Some(id) => query.filter(issues::Column::StateId.eq(id)),
-                None => query.filter(issues::Column::StateId.is_null()),
-            };
-            query
-                .into_tuple()
-                .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
-                .await
-                .map_err(orm_err)?
-        };
-        let sort_order = largest
-            .flatten()
-            .map(|value| value + 10000.0)
-            .unwrap_or(65535.0);
-        // `description_stripped` (`issue.py:341-350`): the MLStripper
-        // recompute, None for empty HTML.
-        let stripped: Option<String> = if input.description_html.is_empty() {
-            None
-        } else {
-            Some(pidash_db::app_pages::strip::ml_strip_tags(
-                &input.description_html,
-            ))
-        };
-        let issue_id = Uuid::new_v4();
-        issue_domain::insert_tool_issue(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
-            &issue_domain::ToolIssueInsert {
-                issue_id,
-                now: *now,
-                name: &input.name,
-                description_html: &input.description_html,
-                description_stripped: stripped.as_deref(),
-                priority: &input.priority,
-                sequence_id: sequence,
-                sort_order,
-                completed_at,
-                created_via: &input.created_via,
-                created_by: input.created_by,
-                project_id: input.project_id,
-                workspace_id: input.workspace_id,
-                parent_id: input.parent_id,
-                state_id,
-                pod_id: assigned_pod,
-                runner_id: input.assigned_runner_id,
-            },
-        )
-        .await?;
-        issue_domain::insert_tool_issue_sequence(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
-            &issue_domain::ToolIssueSequence {
-                project_id: input.project_id,
-                workspace_id: input.workspace_id,
-                issue_id,
-                sequence,
-                created_by: input.created_by,
-                now: *now,
-            },
-        )
-        .await?;
-        tx.commit().await?;
-        Ok(IssueRow {
-            id: issue_id,
+            .map_err(|error| match error {
+                pidash_services::read::Error::NotFound => StoreError::Missing { model: "Project" },
+                error => StoreError::Db(error.to_string()),
+            })?;
+        let write = issue_ops::IssueWrite {
+            slug: &input.workspace_slug,
             project_id: input.project_id,
-            project_identifier: input.project_identifier.clone(),
             workspace_id: input.workspace_id,
-            sequence_id: sequence,
-            name: input.name.clone(),
-            parent_id: input.parent_id,
-            state_id,
-            state_name,
-            state_group,
-            priority: input.priority.clone(),
-            description_stripped: stripped,
-            created_by_id: Some(input.created_by),
-            assigned_pod_id: assigned_pod,
-            assigned_runner_id: input.assigned_runner_id,
-            updated_at: *now,
+            project,
+            body: &body,
+            from_form: false,
+            origin: None,
+            web_base: None,
+        };
+        let ctx = WriteCtx::new(WriteActor {
+            user_id: input.created_by,
+            timezone: None,
         })
+        .with_scope(WriteScope {
+            workspace_id: Some(input.workspace_id),
+            project_id: Some(input.project_id),
+        });
+        let deps = pidash_services::operations::Deps::live(
+            self.pool.clone(),
+            pidash_db::pool::sea_orm_connection(&self.pool),
+            std::sync::Arc::new(SuppressedTransitionHook),
+            std::sync::Arc::new(crate::domain_hooks::AppTaskEnqueueHook::new(&self.pool)),
+        );
+        let outcome = issue_ops::create(
+            &deps,
+            &ctx,
+            &write,
+            issue_ops::CreateOptions {
+                emit_activity: false,
+                emit_model_activity: false,
+                pod_once: false,
+            },
+        )
+        .await
+        .map_err(|error| {
+            let (status, body) = error.status_and_body();
+            StoreError::Db(format!("issue operation failed: {status} {body}"))
+        })?;
+        if outcome.status != 201 {
+            return Err(StoreError::Db(format!(
+                "unexpected create status {}",
+                outcome.status
+            )));
+        }
+        let rendered: Value = serde_json::from_str(&outcome.body)
+            .map_err(|error| StoreError::Db(format!("create render parse: {error}")))?;
+        let id: Uuid = rendered
+            .get("id")
+            .and_then(|value| value.as_str())
+            .and_then(|text| text.parse().ok())
+            .ok_or_else(|| StoreError::Db("create render lacks id".to_owned()))?;
+        // The brief needs the chat row (the post-apply image comes from
+        // the executor's own apply + re-read): re-read the saved row
+        // unscoped, like the old post-save read.
+        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let row = issue_row_projection(unscoped_issue_select(id))
+            .into_model::<IssueJoinedRow>()
+            .one(&db)
+            .await
+            .map_err(orm_err)?;
+        row.map(issue_row_from_joined)
+            .ok_or(StoreError::Missing { model: "Issue" })
     }
 
     async fn update_issue_row(

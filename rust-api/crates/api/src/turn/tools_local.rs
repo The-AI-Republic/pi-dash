@@ -1260,6 +1260,7 @@ pub async fn execute_create_issue<S: ToolStore>(
                 project_id: project.id,
                 project_identifier: project.identifier.clone(),
                 workspace_id: project.workspace_id,
+                workspace_slug: deps.workspace_slug.clone(),
                 name,
                 description_html: create_description_html(args.description_md.as_deref()),
                 priority,
