@@ -214,10 +214,7 @@ describe("AdminSetupChecklistPage", () => {
     fillProject("Demo");
     submit("project");
     await waitFor(() => expect(step("pod").dataset.status).toBe("done"));
-    // The sample is the last step; the checklist is complete only once it
-    // passes (AdminSetupChecklistPage.sample.test.tsx).
-    expect(step("sample").dataset.status).toBe("current");
-    expect(screen.queryByText(/setup checklist is complete/i)).toBeNull();
+    expect(screen.getByText(/setup checklist is complete/i)).toBeInTheDocument();
     expect(state().creates).toEqual({ workspace: 1, project: 1, pod: 1 });
   });
 

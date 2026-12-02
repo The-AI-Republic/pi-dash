@@ -256,14 +256,13 @@ describe("run payloads as the serializers produce them", () => {
   });
 
   it("models every key the backends send except the known ones it ignores", () => {
-    // failure_reason drives the server's error_diagnostic; the issue-run
-    // summary reads the diagnostic, while the run detail models the reason
-    // too (the setup sample explains its own failure reasons). A new key
-    // in this list must be modelled or listed here on purpose.
+    // failure_reason drives the server's error_diagnostic; the client
+    // reads the diagnostic. A new key in this list must be modelled or
+    // listed here on purpose.
     const ignored = ["failure_reason"];
     expect(unmodelledKeys(AgentRunSummary, djangoIssueRun)).toEqual(ignored);
     expect(unmodelledKeys(AgentRunSummary, rustIssueRun)).toEqual(ignored);
-    for (const row of [...djangoListRows, rustListRow]) expect(unmodelledKeys(AgentRun, row)).toEqual([]);
+    for (const row of [...djangoListRows, rustListRow]) expect(unmodelledKeys(AgentRun, row)).toEqual(ignored);
   });
 
   // The files this guard imports from outside the package, repo-relative.
