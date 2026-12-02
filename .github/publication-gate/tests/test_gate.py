@@ -1450,3 +1450,68 @@ class GateRunsFromTheGuardedMainCheckout(unittest.TestCase):
                             self.assertNotIn("source/.github/publication-gate", run)
                             self.assertRegex(run, r"(\.\./)?gate/\.github/publication-gate")
             self.assertGreaterEqual(seen, 6, name)
+
+
+class RulesetIsCheckedAgainstTheBaseBranch(unittest.TestCase):
+    """check-policy takes the tag ruleset from the base branch, and a pull
+    request may not loosen it: the ruleset is one of the rules the change is
+    checked against."""
+
+    def setUp(self):
+        self.good = json.loads((REPO / gate.RULESET_PATH).read_text())
+
+    def _root(self, ruleset):
+        root = pathlib.Path(tempfile.mkdtemp())
+        (root / ".github" / "workflows").mkdir(parents=True)
+        (root / ".github" / "publication-gate").mkdir(parents=True)
+        if ruleset is not None:
+            (root / gate.RULESET_PATH).write_text(json.dumps(ruleset))
+        return root
+
+    def _weakened(self):
+        drop_deletion = json.loads(json.dumps(self.good))
+        drop_deletion["rules"] = [r for r in drop_deletion["rules"] if r["type"] != "deletion"]
+        extra_actor = json.loads(json.dumps(self.good))
+        extra_actor["bypass_actors"].append({"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"})
+        other_app = json.loads(json.dumps(self.good))
+        other_app["bypass_actors"][0]["actor_id"] = "12345"
+        other_mode = json.loads(json.dumps(self.good))
+        other_mode["bypass_actors"][0]["bypass_mode"] = "pull_request"
+        return {
+            "drop deletion rule": drop_deletion,
+            "extra bypass actor": extra_actor,
+            "other bypass app": other_app,
+            "other bypass mode": other_mode,
+        }
+
+    def test_unchanged_ruleset_passes(self):
+        self.assertEqual(gate.check_policy(self._root(self.good), base_root=self._root(self.good)), [])
+
+    def test_weakened_change_ruleset_fails_against_the_base(self):
+        base = self._root(self.good)
+        for label, bad in self._weakened().items():
+            with self.subTest(label):
+                self.assertTrue(gate.check_policy(self._root(bad), base_root=base))
+
+    def test_tightened_change_ruleset_passes(self):
+        tighter = json.loads(json.dumps(self.good))
+        tighter["rules"].append({"type": "required_signatures"})
+        self.assertEqual(gate.check_policy(self._root(tighter), base_root=self._root(self.good)), [])
+
+    def test_missing_change_ruleset_fails(self):
+        self.assertTrue(gate.check_policy(self._root(None), base_root=self._root(self.good)))
+
+    def test_base_without_a_ruleset_fails_closed(self):
+        self.assertTrue(gate.check_policy(self._root(self.good), base_root=self._root(None)))
+
+    def test_cli_takes_a_base_root(self):
+        base, change = self._root(self.good), self._root(self._weakened()["other bypass app"])
+        with unittest.mock.patch("sys.stdout", new_callable=io.StringIO):
+            self.assertEqual(gate.main(["check-policy", "--repo-root", str(change), "--base-root", str(base)]), 1)
+            self.assertEqual(gate.main(["check-policy", "--repo-root", str(base), "--base-root", str(base)]), 0)
+
+    def test_policy_job_passes_the_base_checkout(self):
+        wf = gate.load_yaml(REPO / ".github" / "workflows" / "publication-gate.yml")
+        runs = [s.get("run", "") for s in wf["jobs"]["policy"]["steps"] if "check-policy" in s.get("run", "")]
+        self.assertEqual(len(runs), 1)
+        self.assertIn("--repo-root change --base-root base", runs[0])
