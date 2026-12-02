@@ -63,9 +63,13 @@ Installing pi dash is a very easy and minimal step process.
 - User context used must have access to docker services. In most cases, use sudo su to switch as root user
 - Use the terminal (or gitbash) window to run all the future steps
 
-### Downloading Latest Release
+### Downloading a Release
+
+Pick the platform release you want from the [Releases page](https://github.com/The-AI-Republic/pi-dash/releases). Platform releases are tagged `vX.Y.Z`; the `pidash-vX.Y.Z` releases are the `pidash` CLI and are not what you want here. Download that release's script, its signed release manifest and the manifest's Sigstore bundle:
 
 ```
+TAG=vX.Y.Z   # the platform release you picked
+
 mkdir pi-dash-selfhost
 
 cd pi-dash-selfhost
@@ -74,18 +78,39 @@ cd pi-dash-selfhost
 #### For _Docker Compose_ based setup
 
 ```
-curl -fsSL -o setup.sh https://github.com/The-AI-Republic/pi-dash/releases/latest/download/setup.sh
-
-chmod +x setup.sh
+SCRIPT=setup.sh
+for f in "$SCRIPT" release-manifest.json release-manifest.json.sigstore.json; do
+  curl -fsSLO "https://github.com/The-AI-Republic/pi-dash/releases/download/$TAG/$f"
+done
 ```
 
 #### For _Docker Swarm_ based setup
 
 ```
-curl -fsSL -o setup.sh https://github.com/The-AI-Republic/pi-dash/releases/latest/download/swarm.sh
+SCRIPT=swarm.sh
+for f in "$SCRIPT" release-manifest.json release-manifest.json.sigstore.json; do
+  curl -fsSLO "https://github.com/The-AI-Republic/pi-dash/releases/download/$TAG/$f"
+done
+```
 
+#### Verify the script before you run it
+
+Check that the script is the one the release signed. This needs only Docker; [release/verify/README.md](../../../release/verify/README.md) also shows how to do it without a container.
+
+```
+docker build -t pidash-release-verify "https://github.com/The-AI-Republic/pi-dash.git#$TAG:release/verify"
+docker run --rm -v "$PWD:/release:ro" pidash-release-verify \
+  --family platform --tag "$TAG" --asset "$SCRIPT" /release
+```
+
+Continue only if this prints `OK setup.sh` (or `OK swarm.sh`):
+
+```
+[ "$SCRIPT" = setup.sh ] || mv swarm.sh setup.sh
 chmod +x setup.sh
 ```
+
+The script installs exactly release `$TAG`. Before it changes anything it downloads that release's signed manifest, checks the signature and the digest of every file it installs, and pins each Pi Dash image to its signed digest. If any check fails it stops and leaves your install as it was.
 
 ---
 
@@ -296,6 +321,8 @@ If all goes well, you will see the confirmation from docker cli
 
 It is always advised to keep Pi Dash up to date with the latest release.
 
+Each `setup.sh` (and `swarm.sh`) installs and upgrades to the one release it was published with. To upgrade, first download and verify the newer release's script as described in [Downloading a Release](#downloading-a-release), replacing your old `setup.sh` in the same folder.
+
 Lets again run the `./setup.sh` command. You will again be prompted with the below options. This time select `5` to upgrade the release.
 
 #### Docker Compose
@@ -314,7 +341,7 @@ Select a Action you want to perform:
 Action [2]: 5
 ```
 
-By choosing this, it will stop the services and then will download the latest `docker-compose.yaml` and `pi_dash.env`.
+By choosing this, it will download and verify the script's release (`docker-compose.yaml`, `pi_dash.env` and the image digests), then stop the services and install it. A release that does not verify is not installed, and the services are not stopped.
 
 You must expect the below message
 
@@ -342,7 +369,7 @@ Lets again run the `./setup.sh` command. You will again be prompted with the bel
 Action [3]: 5
 ```
 
-By choosing this, it will stop the services and then will download the latest `docker-compose.yaml` and `pi_dash.env`.
+By choosing this, it will download and verify the script's release (`docker-compose.yaml`, `pi_dash.env` and the image digests), then stop the services and install it. A release that does not verify is not installed, and the services are not stopped.
 
 Once done, choose `7` to exit from prompt.
 
@@ -554,7 +581,12 @@ When you want to restore the previously backed-up data, follow the instructions 
 1. Download the restore script using the command below. We suggest downloading it in the same folder as `setup.sh`.
 
    ```bash
-   curl -fsSL -o restore.sh https://github.com/The-AI-Republic/pi-dash/releases/latest/download/restore.sh
+   curl -fsSL -O "https://github.com/The-AI-Republic/pi-dash/releases/download/$TAG/restore.sh"
+   ```
+
+   `$TAG` is the platform release you run (`APP_RELEASE` in `pi-dash-app/pi_dash.env`). Download its `release-manifest.json` and `release-manifest.json.sigstore.json` too and check the script as in [Verify the script before you run it](#verify-the-script-before-you-run-it), with `--asset restore.sh`. Then:
+
+   ```bash
    chmod +x restore.sh
    ```
 
@@ -604,7 +636,12 @@ When you want to restore the previously backed-up data on Pi Dash Commercial Air
 1. Download the restore script using the command below
 
    ```bash
-   curl -fsSL -o restore-airgapped.sh https://github.com/The-AI-Republic/pi-dash/releases/latest/download/restore-airgapped.sh
+   curl -fsSL -O "https://github.com/The-AI-Republic/pi-dash/releases/download/$TAG/restore-airgapped.sh"
+   ```
+
+   `$TAG` is a platform release (`vX.Y.Z`). Download its `release-manifest.json` and `release-manifest.json.sigstore.json` too and check the script as in [Verify the script before you run it](#verify-the-script-before-you-run-it), with `--asset restore-airgapped.sh`. Then:
+
+   ```bash
    chmod +x restore-airgapped.sh
    ```
 
