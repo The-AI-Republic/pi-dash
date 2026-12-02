@@ -132,6 +132,7 @@ export const ADMIN_SEGMENT_LABELS: Readonly<Record<string, string>> = {
   gitea: "Gitea",
   workspace: "Workspace",
   create: "Create",
+  setup: "Setup checklist",
 };
 
 /** Label for one segment: the mapped name, else uppercased. */

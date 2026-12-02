@@ -23,7 +23,7 @@ shift
 
 # Only the runner's own release tags (release.yml: `pidash-v*.*.*`), so the
 # tag can never be `latest` or carry characters that change the sed below.
-if ! printf '%s\n' "$tag" | grep -Eq '^pidash-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+if ! printf '%s\n' "$tag" | grep -Eq '^pidash-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
   echo "error: '$tag' is not a pidash release tag (pidash-vX.Y.Z)" >&2
   exit 2
 fi
