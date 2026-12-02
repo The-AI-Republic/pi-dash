@@ -21,11 +21,16 @@
 //! Order: DRF `initial()` runs the throttle after authentication and the
 //! permission gate, before the timezone and the view body.
 //!
-//! Cache: the shared Redis, with the compact-JSON float history the other
-//! Rust throttles write (`assistant::redis`). A missing client fails open
-//! with no headers; a failed read or re-cache fails open (the merged
-//! assistant/prompting precedent). The key holds the raw token, as in
-//! Django, so it is never logged.
+//! Cache: Django's own entry, so a token has one quota whichever server
+//! answers. `django_redis` stores DRF's `"<scope>:<key>"` under
+//! `":1:<scope>:<key>"` (default `KEY_PREFIX` "" and `VERSION` 1) as a
+//! pickled `list` of `float` timestamps, newest first; this module reads
+//! and writes exactly that ([`decode_pickled_history`] /
+//! [`encode_pickled_history`], protocol 4 like Python's
+//! `pickle.DEFAULT_PROTOCOL`). A missing client fails open with no headers;
+//! a failed read, an unreadable value, or a failed re-cache fails open (the
+//! merged assistant/prompting precedent). The key holds the raw token, as
+//! in Django, so it is never logged.
 
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -36,7 +41,6 @@ use pidash_db::entity::api_tokens;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use sqlx::PgPool;
 
-use crate::assistant::redis::{decode_throttle_history, encode_throttle_history};
 use crate::state::AppState;
 use pidash_services::auth_session::guards::{allow_request, parse_rate, throttle_wait};
 
@@ -79,9 +83,113 @@ pub fn quota(class: ThrottleClass, api_key_rate: Option<&str>) -> (&'static str,
     }
 }
 
-/// `get_cache_key` (`rate_limit.py:24-31,65-72`).
+/// `get_cache_key` (`rate_limit.py:24-31,65-72`) as `django_redis` stores
+/// it: `make_key` prefixes `"<KEY_PREFIX>:<VERSION>:"`, i.e. `":1:"`.
 pub fn cache_key(scope: &str, api_key: &str) -> String {
-    format!("{scope}:{api_key}")
+    format!(":1:{scope}:{api_key}")
+}
+
+const PICKLE_PROTO: u8 = 0x80;
+const PICKLE_FRAME: u8 = 0x95;
+const PICKLE_EMPTY_LIST: u8 = b']';
+const PICKLE_MEMOIZE: u8 = 0x94;
+const PICKLE_BINPUT: u8 = b'q';
+const PICKLE_LONG_BINPUT: u8 = b'r';
+const PICKLE_MARK: u8 = b'(';
+const PICKLE_BINFLOAT: u8 = b'G';
+const PICKLE_BININT: u8 = b'J';
+const PICKLE_BININT1: u8 = b'K';
+const PICKLE_BININT2: u8 = b'M';
+const PICKLE_APPEND: u8 = b'a';
+const PICKLE_APPENDS: u8 = b'e';
+const PICKLE_STOP: u8 = b'.';
+/// `pickle._Pickler._BATCHSIZE`: items per `MARK ... APPENDS` run.
+const PICKLE_BATCH: usize = 1000;
+/// `pickle._FRAME_SIZE_MIN`: smaller payloads are written unframed.
+const PICKLE_FRAME_MIN: usize = 4;
+
+/// `pickle.dumps(history, protocol=4)` for a list of floats: the bytes
+/// `django_redis`' `PickleSerializer` writes (one frame, which is what
+/// Python emits for any history under 64 KiB, about 7,000 entries).
+pub fn encode_pickled_history(history: &[f64]) -> Vec<u8> {
+    let mut body = vec![PICKLE_EMPTY_LIST, PICKLE_MEMOIZE];
+    for batch in history.chunks(PICKLE_BATCH) {
+        if batch.len() > 1 {
+            body.push(PICKLE_MARK);
+        }
+        for value in batch {
+            body.push(PICKLE_BINFLOAT);
+            body.extend_from_slice(&value.to_be_bytes());
+        }
+        body.push(if batch.len() > 1 {
+            PICKLE_APPENDS
+        } else {
+            PICKLE_APPEND
+        });
+    }
+    body.push(PICKLE_STOP);
+    let mut out = vec![PICKLE_PROTO, 4];
+    if body.len() >= PICKLE_FRAME_MIN {
+        out.push(PICKLE_FRAME);
+        out.extend_from_slice(&(body.len() as u64).to_le_bytes());
+    }
+    out.extend_from_slice(&body);
+    out
+}
+
+/// `pickle.loads` for the one shape a DRF throttle history takes: a flat
+/// list of numbers (any protocol 2-5 framing and memo opcodes). Anything
+/// else is unreadable (`None`), which the caller treats as an empty history.
+pub fn decode_pickled_history(raw: &[u8]) -> Option<Vec<f64>> {
+    fn take<'a>(raw: &'a [u8], at: &mut usize, n: usize) -> Option<&'a [u8]> {
+        let bytes = raw.get(*at..at.checked_add(n)?)?;
+        *at += n;
+        Some(bytes)
+    }
+    let mut at = 0;
+    let mut list: Option<Vec<f64>> = None;
+    // Values pushed since the last MARK (or since the list, for APPEND).
+    let mut pending: Vec<f64> = Vec::new();
+    loop {
+        let op = *take(raw, &mut at, 1)?.first()?;
+        match op {
+            PICKLE_PROTO => {
+                take(raw, &mut at, 1)?;
+            }
+            PICKLE_FRAME => {
+                take(raw, &mut at, 8)?;
+            }
+            PICKLE_MEMOIZE => {}
+            PICKLE_BINPUT => {
+                take(raw, &mut at, 1)?;
+            }
+            PICKLE_LONG_BINPUT => {
+                take(raw, &mut at, 4)?;
+            }
+            PICKLE_EMPTY_LIST if list.is_none() => list = Some(Vec::new()),
+            PICKLE_MARK if list.is_some() && pending.is_empty() => {}
+            PICKLE_BINFLOAT if list.is_some() => {
+                let bytes: [u8; 8] = take(raw, &mut at, 8)?.try_into().ok()?;
+                pending.push(f64::from_be_bytes(bytes));
+            }
+            PICKLE_BININT if list.is_some() => {
+                let bytes: [u8; 4] = take(raw, &mut at, 4)?.try_into().ok()?;
+                pending.push(f64::from(i32::from_le_bytes(bytes)));
+            }
+            PICKLE_BININT1 if list.is_some() => {
+                pending.push(f64::from(*take(raw, &mut at, 1)?.first()?));
+            }
+            PICKLE_BININT2 if list.is_some() => {
+                let bytes: [u8; 2] = take(raw, &mut at, 2)?.try_into().ok()?;
+                pending.push(f64::from(u16::from_le_bytes(bytes)));
+            }
+            PICKLE_APPEND | PICKLE_APPENDS => {
+                list.as_mut()?.append(&mut pending);
+            }
+            PICKLE_STOP if pending.is_empty() && at == raw.len() => return list,
+            _ => return None,
+        }
+    }
 }
 
 /// Outcome of one throttle pass over a cached history.
@@ -192,8 +300,8 @@ pub async fn check(
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs_f64())
         .unwrap_or(0.0);
-    let history = match redis.get_string(&key).await {
-        Ok(Some(raw)) => decode_throttle_history(&raw),
+    let history = match redis.get_bytes(&key).await {
+        Ok(Some(raw)) => decode_pickled_history(&raw).unwrap_or_default(),
         _ => Vec::new(),
     };
     match decide(&history, requests, window_secs, now) {
@@ -204,7 +312,7 @@ pub async fn check(
             reset,
         } => {
             if let Err(error) = redis
-                .set_ex(&key, &encode_throttle_history(&history), window_secs)
+                .set_ex_bytes(&key, &encode_pickled_history(&history), window_secs)
                 .await
             {
                 tracing::debug!(%error, scope, "v1 throttle: re-cache failed; allowance stands");
@@ -239,8 +347,53 @@ mod tests {
 
     #[test]
     fn cache_key_is_scope_colon_token() {
-        assert_eq!(cache_key("api_key", "tok"), "api_key:tok");
-        assert_eq!(cache_key("service_token", "tok"), "service_token:tok");
+        assert_eq!(cache_key("api_key", "tok"), ":1:api_key:tok");
+        assert_eq!(cache_key("service_token", "tok"), ":1:service_token:tok");
+    }
+
+    // Bytes from CPython `pickle.dumps(v, protocol=pickle.DEFAULT_PROTOCOL)`.
+    const PY_EMPTY: &[u8] = b"\x80\x04]\x94.";
+    const PY_ONE: &[u8] =
+        b"\x80\x04\x95\r\x00\x00\x00\x00\x00\x00\x00]\x94G?\xf8\x00\x00\x00\x00\x00\x00a.";
+    const PY_TWO: &[u8] = b"\x80\x04\x95\x17\x00\x00\x00\x00\x00\x00\x00]\x94(G?\xf8\x00\x00\x00\x00\x00\x00G@\x04\x00\x00\x00\x00\x00\x00e.";
+    // `pickle.dumps([1.5, 2.5], protocol=2)`.
+    const PY_TWO_P2: &[u8] =
+        b"\x80\x02]q\x00(G?\xf8\x00\x00\x00\x00\x00\x00G@\x04\x00\x00\x00\x00\x00\x00e.";
+
+    #[test]
+    fn pickled_history_matches_cpython_bytes() {
+        assert_eq!(encode_pickled_history(&[]), PY_EMPTY);
+        assert_eq!(encode_pickled_history(&[1.5]), PY_ONE);
+        assert_eq!(encode_pickled_history(&[1.5, 2.5]), PY_TWO);
+    }
+
+    #[test]
+    fn pickled_history_decodes_python_output() {
+        assert_eq!(decode_pickled_history(PY_EMPTY), Some(vec![]));
+        assert_eq!(decode_pickled_history(PY_ONE), Some(vec![1.5]));
+        assert_eq!(decode_pickled_history(PY_TWO), Some(vec![1.5, 2.5]));
+        assert_eq!(decode_pickled_history(PY_TWO_P2), Some(vec![1.5, 2.5]));
+    }
+
+    #[test]
+    fn pickled_history_roundtrips_across_batches() {
+        // 2001 entries: two MARK..APPENDS runs plus a lone APPEND.
+        let history: Vec<f64> = (0..2001)
+            .map(|i| 1_700_000_000.0 + f64::from(i) / 8.0)
+            .collect();
+        assert_eq!(
+            decode_pickled_history(&encode_pickled_history(&history)),
+            Some(history)
+        );
+    }
+
+    #[test]
+    fn unreadable_values_are_not_histories() {
+        assert_eq!(decode_pickled_history(b""), None);
+        assert_eq!(decode_pickled_history(b"[1700000000.0]"), None);
+        assert_eq!(decode_pickled_history(&PY_TWO[..PY_TWO.len() - 1]), None);
+        // A pickled dict (`pickle.dumps({})`) is not a list.
+        assert_eq!(decode_pickled_history(b"\x80\x04}\x94."), None);
     }
 
     #[test]

@@ -142,6 +142,89 @@ def test_tree_service_token_uses_the_service_quota(api, world, db):
     assert _rate_headers(response)[0] == 299
 
 
+def _django_cache():
+    """Raw (bytes) client on the Redis both servers use as Django's cache."""
+    import redis
+
+    from _harness.redis import redis_url
+
+    return redis.Redis.from_url(redis_url(), db=0)
+
+
+def _django_throttle_key(scope, token):
+    """``django_redis`` key for DRF's ``<scope>:<token>`` throttle cache key:
+    default ``KEY_PREFIX`` "" and ``VERSION`` 1."""
+    return f":1:{scope}:{token}"
+
+
+def test_tree_throttle_shares_djangos_cache_entry(api, world, db):
+    """One quota per token across both servers: the tree route reads and
+    re-writes Django's own throttle entry (the ``:1:`` versioned key holding
+    a pickled list of timestamps). 299 requests spent through Django leave
+    the 300/minute service quota with one slot; the next tree request uses
+    it, and the one after is throttled."""
+    import pickle
+
+    db.execute("UPDATE api_tokens SET is_service = true WHERE id = %s", (world["token"]["id"],))
+    cache = _django_cache()
+    key = _django_throttle_key("service_token", world["token"]["token"])
+    spent = time.time() - 1.0
+    cache.set(key, pickle.dumps([spent] * 299, protocol=pickle.DEFAULT_PROTOCOL), ex=60)
+    try:
+        url = tree_url(world, world["issue"]["id"])
+        last = api.get(url)
+        assert last.status_code == 200, last.text
+        assert _rate_headers(last)[0] == 0
+        history = pickle.loads(cache.get(key))
+        assert isinstance(history, list) and len(history) == 300
+        assert all(isinstance(entry, float) for entry in history)
+        assert history[0] > spent and history[1:] == [spent] * 299
+        assert 0 < cache.ttl(key) <= 60
+        over = api.get(url)
+        assert over.status_code == 429, over.text
+        assert int(over.headers["Retry-After"]) >= 1
+    finally:
+        cache.delete(key)
+
+
+def _live(base_url):
+    import httpx
+
+    try:
+        httpx.get(base_url, timeout=2)
+    except httpx.HTTPError:
+        return False
+    return True
+
+
+def test_tree_quota_spent_on_one_backend_counts_on_the_other(world, db):
+    """With both servers up on one Redis (``DJANGO_BASE_URL`` and
+    ``RUST_BASE_URL``), tree requests alternate between them and each one
+    spends the next slot of the same service-token quota."""
+    import os
+
+    import httpx
+
+    django_url = os.environ.get("DJANGO_BASE_URL", "")
+    rust_url = os.environ.get("RUST_BASE_URL", "")
+    if not (django_url and rust_url and django_url != rust_url):
+        pytest.skip("needs DJANGO_BASE_URL and RUST_BASE_URL")
+    if not (_live(django_url) and _live(rust_url)):
+        pytest.skip("needs both servers running")
+    db.execute("UPDATE api_tokens SET is_service = true WHERE id = %s", (world["token"]["id"],))
+    key = _django_throttle_key("service_token", world["token"]["token"])
+    path = tree_url(world, world["issue"]["id"])
+    remaining = []
+    try:
+        for base in (django_url, rust_url, django_url, rust_url):
+            response = httpx.get(base + path, headers=world["headers"], timeout=30)
+            assert response.status_code == 200, (base, response.text)
+            remaining.append(_rate_headers(response)[0])
+    finally:
+        _django_cache().delete(key)
+    assert remaining == [299, 298, 297, 296]
+
+
 def test_tree_child_assignee_and_newest_active_run(api, world, seeder, db, states):
     epic_id = world["issue"]["id"]
     owner = world["owner"]
