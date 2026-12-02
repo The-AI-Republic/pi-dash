@@ -102,11 +102,11 @@ EXPECTED_LEAVES = [
     ("assistant", "0004_usersttconfig"),
     ("auth", "0012_alter_user_first_name_max_length"),
     ("contenttypes", "0002_remove_content_type_name"),
-    ("db", "0183_merge_ai_completed_and_project_settings"),
+    ("db", "0184_paused_state_is_hidden"),
     ("django_celery_beat", "0018_improve_crontab_helptext"),
     ("license", "0006_instance_is_current_version_deprecated"),
     ("prompting", "0007_reseed_directional_relations"),
-    ("runner", "0043_desktop_handoff"),
+    ("runner", "0044_agentrun_queue_columns"),
     ("sessions", "0001_initial"),
 ]
 REPO_LEAVES = [leaf for leaf in EXPECTED_LEAVES if leaf[0] in {"assistant", "db", "license", "prompting", "runner"}]
@@ -712,8 +712,8 @@ def test_check_migrations_stale_db_names_missing_leaves():
     assert proc.returncode == 1
     assert proc.stdout == ""
     assert proc.stderr == (
-        "Pending migrations: db.0183_merge_ai_completed_and_project_settings, "
-        "runner.0043_desktop_handoff\n"
+        "Pending migrations: db.0184_paused_state_is_hidden, "
+        "runner.0044_agentrun_queue_columns\n"
     )
 
 

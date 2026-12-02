@@ -76,7 +76,7 @@ total_count, next_cursor, prev_cursor, next_page_results, results:
     paging the whole project and calling `pidash issue get <identifier>` on each item.
     `--parent` is also how a later run finds the children an earlier run
     already created, so a split never files duplicates.
-- `pidash issue create --project <PROJ-or-UUID> --title <title> [--description <md>] [--description-file <path>] [--priority <priority>] [--state <state-name-or-UUID>] [--parent <PROJ-123-or-UUID>] [--label <name-or-UUID>] [--output <json|id>]` —
+- `pidash issue create --project <PROJ-or-UUID> --title <title> [--description <md>] [--description-file <path>] [--priority <priority>] [--state <state-name-or-UUID>] [--parent <PROJ-123-or-UUID>] [--label <name-or-UUID>] [--assignee <user>] [--output <json|id>]` —
   file a new work item under the named project. Use this for capturing
   **discovered scope that does not belong on the current issue** (a
   follow-up bug, a separated task, a missing prerequisite), or — with
@@ -85,7 +85,8 @@ total_count, next_cursor, prev_cursor, next_page_results, results:
   of the current run. `--parent` attaches the
   new item as a sub-issue of the given issue (project-scoped identifier
   like `PROJ-123`, or a raw UUID); the server validates the parent.
-  `--label` attaches labels that **already exist** in the project. Mention
+  `--label` attaches labels that **already exist** in the project.
+  `--assignee` assigns a person (see "Assignees" below). Mention
   the new issue's identifier in your comment so a person can find it.
   The description is markdown and keeps its structure (headings, nested
   and task lists, code blocks, tables). For a long or multi-line body,
@@ -107,7 +108,7 @@ total_count, next_cursor, prev_cursor, next_page_results, results:
   A run moves its own issue with the `run finish` command, not this: the
   server refuses a run moving its own issue to Done, Cancelled or a stage
   the project switched off.
-- `pidash issue patch <identifier> [--title <s>] [--description <md>] [--description-file <path>] [--priority <priority>] [--parent <PROJ-123-or-UUID>] [--clear-parent] [--add-label <name-or-UUID>] [--remove-label <name-or-UUID>] [--label <name-or-UUID>] [--clear-labels] [--work-type <key> --clear-work-type] [--git-work-branch <branch>]` —
+- `pidash issue patch <identifier> [--title <s>] [--description <md>] [--description-file <path>] [--priority <priority>] [--parent <PROJ-123-or-UUID>] [--clear-parent] [--add-label <name-or-UUID>] [--remove-label <name-or-UUID>] [--label <name-or-UUID>] [--clear-labels] [--work-type <key> --clear-work-type] [--assignee <user>] [--clear-assignees] [--git-work-branch <branch>]` —
   update other fields. At least one flag is required. `--parent`
   re-parents the issue under the given issue (identifier or UUID), e.g. to
   attach an existing issue to a tracking parent; `--clear-parent`
@@ -124,6 +125,26 @@ total_count, next_cursor, prev_cursor, next_page_results, results:
   description for planning or progress tracking.
   The one case where `--description` is correct is recording the child
   list on a **tracking parent** after a split.
+
+Assignees. `--assignee <user>` takes a user UUID, display name, email or
+full name (case-insensitive) and is repeatable for several people. On
+`issue patch` it **replaces** the issue's assignees with exactly the ones
+given; `--clear-assignees` unassigns everyone, and the two are mutually
+exclusive. Every value — a UUID included — must be a member of the issue's
+project: an unknown or ambiguous one exits non-zero, writes nothing, and
+the error's `detail` lists the members, so correct from that list (or
+`pidash member list`) rather than guessing. Assigning a person changes
+only who owns the work: it never starts an agent run. If the server still
+leaves someone off (an inactive member or a guest), the printed JSON
+carries `assignees_not_applied` with their UUIDs.
+
+```sh
+pidash member list --project ENG
+pidash issue patch ENG-42 --assignee owner@example.com
+pidash issue create --project ENG --title <title> --assignee dev2 --assignee 11111111-1111-1111-1111-111111111111
+pidash issue patch ENG-42 --clear-assignees
+```
+
 - `pidash issue move <identifier> --project <PROJ-or-UUID>` — move a work
   item into another project in the same workspace.
 - `pidash issue attach-review <identifier> --url <url>` — attach a GitHub
@@ -164,6 +185,16 @@ cap}`: a refusal (`wait_cap_reached` once the one-pool allowance is
   grouped by type from its side (`blocked_by`, `blocking`,
   `relates_to`, …), each `{id, identifier, name, state, state_group}`.
   `pidash issue get <identifier>` carries the same block as `relations`.
+- `pidash issue tree <identifier> [--recursive] [--open]` — an epic's
+  progress in one call: the parent, its children and a rollup. Prints
+  `{issue, recursive, rollup, children, truncated}`; `rollup` is
+  `{total, done, open, by_state_group}`, where `done` counts completed
+  **and** cancelled children (both are closed). Each child carries
+  `{id, identifier, name, state, state_group, priority, parent, depth,
+assignees, active_run}` (`active_run` is `{id, status}` or `null`).
+  `--recursive` walks every descendant depth-first and rolls them all up;
+  `--open` lists only the open children (the rollup still counts all).
+  Backed by `GET .../work-items/<id>/tree/[?recursive=true]`.
 - `pidash issue search <query> [--project <PROJ-or-UUID>] [--status <status>] [--state-group <group>] [--since <iso8601>] [--limit <N>] [--sort <order>]` —
   full-text search across work item titles, descriptions, **and** comments.
   Use this to recover historical context: check whether a similar issue has
@@ -351,6 +382,13 @@ when you genuinely mean "these and nothing else". A label named in both
 label must already exist in the issue's project: an unknown name exits
 non-zero and the error's `detail` lists the labels that do exist, so
 correct from that list rather than guessing.
+
+## Member
+
+- `pidash member list [--project <PROJ-or-UUID>]` — list the project's
+  members as a JSON array of users (`id`, `display_name`, `first_name`,
+  `last_name`, `email`, …). Read it to turn a person's name into the
+  UUID `--assignee` also accepts, or to check who can be assigned at all.
 
 ## State
 

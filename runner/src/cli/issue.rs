@@ -19,6 +19,7 @@ use crate::api_client::{
 };
 use crate::cli::runner_ops;
 
+use super::member::{annotate_assignees, resolve_assignees};
 use super::project;
 use super::resolve::{
     ResolvedIssue, looks_like_uuid, resolve_issue, resolve_label_ref_groups, resolve_label_refs,
@@ -128,6 +129,18 @@ pub enum IssueCommand {
     /// `not_related` (not an error). Prints `{issue, relation_type, removed,
     /// not_related, relations}`.
     Unrelate(RelateArgs),
+    /// Show a work item's children with a progress rollup — the answer to
+    /// "how far along is this epic?" in one call. Prints `{issue, recursive,
+    /// rollup, children, truncated}`: `rollup` is `{total, done, open,
+    /// by_state_group}` where `done` counts completed AND cancelled children
+    /// (both are closed); each child is `{id, identifier, name, state,
+    /// state_group, priority, parent, depth, assignees: [{id,
+    /// display_name}], active_run: {id, status} | null}`. `--recursive`
+    /// walks every descendant (depth-first, `depth` 1 = direct child) and
+    /// rolls them all up; `--open` lists only the children not yet closed
+    /// while the rollup still counts them all. At most 1000 children are
+    /// returned; `truncated` is true past that.
+    Tree(TreeArgs),
     /// List a work item's relations grouped by type from its side
     /// (`blocked_by`, `blocking`, `relates_to`, …), each item `{id, identifier,
     /// name, state, state_group}`. Prints `{issue, relations}`.
@@ -135,6 +148,21 @@ pub enum IssueCommand {
         /// Project-scoped identifier, e.g. `ENG-42`.
         identifier: String,
     },
+}
+
+#[derive(Debug, Args)]
+pub struct TreeArgs {
+    /// Project-scoped identifier of the parent, e.g. `ENG-42`.
+    pub identifier: String,
+
+    /// Include every descendant, not just the direct children.
+    #[arg(long)]
+    pub recursive: bool,
+
+    /// List only children whose state group is not `completed` or
+    /// `cancelled`. The rollup still counts every child.
+    #[arg(long)]
+    pub open: bool,
 }
 
 /// Relation flags for `relate` / `unrelate`. Each names the relation from the
@@ -279,6 +307,14 @@ pub struct CreateArgs {
     /// `<name>`); without `--runner` this clears any dedicated runner.
     #[arg(long)]
     pub pod: Option<String>,
+
+    /// Assign a person — a UUID, display name, email or full name
+    /// (case-insensitive). Repeatable for several assignees. Every value
+    /// must be a member of the project (`pidash member list`); an unknown
+    /// one is an error and nothing is created. Assigning a person never
+    /// starts an agent run.
+    #[arg(long = "assignee", value_name = "USER")]
+    pub assignee: Vec<String>,
 
     /// What to print: `json` (default) — the created work item, including
     /// `identifier`, `sequence_id` and `url`; `id` — only the identifier
@@ -459,6 +495,24 @@ pub struct PatchArgs {
     /// `work_type: null`). Mutually exclusive with `--work-type`.
     #[arg(long = "clear-work-type")]
     pub clear_work_type: bool,
+
+    /// Replace the issue's assignees with exactly these people — each a
+    /// UUID, display name, email or full name (case-insensitive).
+    /// Repeatable. Every value must be a member of the project (`pidash
+    /// member list`); an unknown one is an error and nothing is written.
+    /// Assigning a person never starts an agent run. Mutually exclusive
+    /// with `--clear-assignees`.
+    #[arg(
+        long = "assignee",
+        value_name = "USER",
+        conflicts_with = "clear_assignees"
+    )]
+    pub assignee: Vec<String>,
+
+    /// Unassign everyone (sends `assignees: []`). Mutually exclusive with
+    /// `--assignee`.
+    #[arg(long = "clear-assignees")]
+    pub clear_assignees: bool,
 }
 
 #[derive(Debug, Args)]
@@ -557,6 +611,7 @@ pub async fn run(args: IssueArgs, paths: &crate::util::paths::Paths) -> i32 {
         IssueCommand::Relate(a) => cmd_relate(&client, a, RelationOp::Relate).await,
         IssueCommand::Unrelate(a) => cmd_relate(&client, a, RelationOp::Unrelate).await,
         IssueCommand::Relations { identifier } => cmd_relations(&client, &identifier).await,
+        IssueCommand::Tree(a) => cmd_tree(&client, a).await,
     };
     match result {
         Ok(()) => 0,
@@ -583,7 +638,7 @@ pub async fn get_issue(client: &ApiClient, identifier: &str) -> Result<Value, Cl
     Ok(resolve_issue(client, identifier).await?.raw)
 }
 
-async fn cmd_create(
+pub async fn cmd_create(
     client: &ApiClient,
     paths: &crate::util::paths::Paths,
     args: CreateArgs,
@@ -620,6 +675,11 @@ async fn cmd_create(
         Some(pod) => Some(resolve_pod_ref(client, &project_ref, pod).await?),
         None => None,
     };
+    let assignee_ids = if args.assignee.is_empty() {
+        None
+    } else {
+        Some(resolve_assignees(client, &project_ref, &args.assignee).await?)
+    };
 
     let body = build_create_body(
         args.title,
@@ -630,6 +690,7 @@ async fn cmd_create(
         label_uuids,
         assigned_pod,
         assigned_runner,
+        assignee_ids.clone(),
     );
 
     let path = format!(
@@ -640,6 +701,7 @@ async fn cmd_create(
     // create needs no permission beyond the one the server checks for it.
     let resp = client.post(&path, &Value::Object(body)).await?;
     let created = add_identifier(client, resp).await;
+    let created = annotate_assignees(created, assignee_ids.as_deref());
     match args.output {
         CreateOutput::Json => println!(
             "{}",
@@ -743,6 +805,7 @@ fn build_create_body(
     label_uuids: Option<Vec<String>>,
     assigned_pod: Option<String>,
     assigned_runner: Option<String>,
+    assignee_ids: Option<Vec<String>>,
 ) -> Map<String, Value> {
     let mut body: Map<String, Value> = Map::new();
     body.insert("name".into(), Value::String(title));
@@ -775,6 +838,9 @@ fn build_create_body(
         // v1 field name for the dedicated runner.
         body.insert("assigned_runner".into(), Value::String(runner));
     }
+    if let Some(ids) = assignee_ids {
+        body.insert("assignees".into(), string_array(ids));
+    }
     body
 }
 
@@ -782,7 +848,13 @@ fn build_create_body(
 /// server replaces the issue's whole label set with it, so an empty array
 /// detaches every label.
 fn label_array(uuids: Vec<String>) -> Value {
-    Value::Array(uuids.into_iter().map(Value::String).collect())
+    string_array(uuids)
+}
+
+/// A JSON array of strings. `assignees` uses it like `labels`: the server
+/// replaces the issue's whole assignee set, so `[]` unassigns everyone.
+fn string_array(values: Vec<String>) -> Value {
+    Value::Array(values.into_iter().map(Value::String).collect())
 }
 
 /// Resolve a `--parent` value to an issue UUID. A raw UUID is accepted as-is
@@ -1475,6 +1547,14 @@ pub async fn cmd_patch(client: &ApiClient, args: PatchArgs) -> Result<(), CliErr
         WorkTypePatch::Unchanged
     };
 
+    let assignee_ids = if args.clear_assignees {
+        Some(Vec::new())
+    } else if !args.assignee.is_empty() {
+        Some(resolve_assignees(client, &issue.project_id, &args.assignee).await?)
+    } else {
+        None
+    };
+
     let state_uuid_req = state_uuid.clone();
     let body = build_patch_body(
         args.title.as_deref(),
@@ -1486,6 +1566,7 @@ pub async fn cmd_patch(client: &ApiClient, args: PatchArgs) -> Result<(), CliErr
         args.git_work_branch.as_deref(),
         execution_target,
         work_type,
+        assignee_ids.clone(),
     )?;
 
     let path = format!(
@@ -1499,6 +1580,7 @@ pub async fn cmd_patch(client: &ApiClient, args: PatchArgs) -> Result<(), CliErr
         state_uuid_req.as_deref(),
         &args.identifier,
     );
+    let resp = annotate_assignees(resp, assignee_ids.as_deref());
     println!(
         "{}",
         serde_json::to_string(&resp).expect("serialize JSON value")
@@ -1695,6 +1777,7 @@ fn build_patch_body(
     git_work_branch: Option<&str>,
     execution_target: ExecutionTargetPatch,
     work_type: WorkTypePatch,
+    assignee_ids: Option<Vec<String>>,
 ) -> Result<Map<String, Value>, CliError> {
     let mut body: Map<String, Value> = Map::new();
 
@@ -1762,11 +1845,15 @@ fn build_patch_body(
         }
         WorkTypePatch::Unchanged => {}
     }
+    // Like labels, an empty array is a real mutation (`--clear-assignees`).
+    if let Some(ids) = assignee_ids {
+        body.insert("assignees".into(), string_array(ids));
+    }
 
     if body.is_empty() {
         return Err(CliError::new(
             EXIT_INVALID,
-            "at least one of --state/--title/--description/--description-file/--priority/--parent/--clear-parent/--label/--add-label/--remove-label/--clear-labels/--git-work-branch/--runner/--clear-runner/--pod/--work-type/--clear-work-type is required",
+            "at least one of --state/--title/--description/--description-file/--priority/--parent/--clear-parent/--label/--add-label/--remove-label/--clear-labels/--git-work-branch/--runner/--clear-runner/--pod/--work-type/--clear-work-type/--assignee/--clear-assignees is required",
         ));
     }
 
@@ -2018,6 +2105,55 @@ pub async fn issue_relations(client: &ApiClient, identifier: &str) -> Result<Val
     client.get(&path).await
 }
 
+async fn cmd_tree(client: &ApiClient, args: TreeArgs) -> Result<(), CliError> {
+    let resp = issue_tree(client, &args.identifier, args.recursive, args.open).await?;
+    println!(
+        "{}",
+        serde_json::to_string(&resp).expect("serialize JSON value")
+    );
+    Ok(())
+}
+
+/// `GET .../work-items/<id>/tree/[?recursive=true]` — the parent, its
+/// children and the state-group rollup. With `open_only` the `children`
+/// list keeps only items outside the closed groups; `rollup` is untouched.
+pub async fn issue_tree(
+    client: &ApiClient,
+    identifier: &str,
+    recursive: bool,
+    open_only: bool,
+) -> Result<Value, CliError> {
+    let issue = resolve_issue(client, identifier).await?;
+    let path = tree_path(
+        &client.env.workspace_slug,
+        &issue.project_id,
+        &issue.id,
+        recursive,
+    );
+    let mut resp = client.get(&path).await?;
+    if open_only {
+        keep_open_children(&mut resp);
+    }
+    Ok(resp)
+}
+
+fn tree_path(workspace_slug: &str, project_id: &str, issue_id: &str, recursive: bool) -> String {
+    let query = if recursive { "?recursive=true" } else { "" };
+    format!("workspaces/{workspace_slug}/projects/{project_id}/work-items/{issue_id}/tree/{query}")
+}
+
+/// Drop closed children (`completed` / `cancelled`) from a tree payload.
+fn keep_open_children(resp: &mut Value) {
+    if let Some(children) = resp.get_mut("children").and_then(Value::as_array_mut) {
+        children.retain(|child| {
+            !matches!(
+                child.get("state_group").and_then(Value::as_str),
+                Some("completed" | "cancelled")
+            )
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     // ---- PDASHOSS01-406: a same-state patch dispatches nothing -----------
@@ -2229,6 +2365,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         );
         assert_eq!(
             body.get("description_markdown").and_then(Value::as_str),
@@ -2253,6 +2390,7 @@ mod tests {
                 runner: RunnerPatch::Unchanged,
             },
             WorkTypePatch::Unchanged,
+            None,
         )
         .expect("description alone is a valid mutation");
         assert_eq!(
@@ -2277,6 +2415,7 @@ mod tests {
                 runner: RunnerPatch::Unchanged,
             },
             WorkTypePatch::Unchanged,
+            None,
         )
         .expect("a work branch alone is a valid mutation");
         assert_eq!(
@@ -2299,6 +2438,7 @@ mod tests {
                 runner: RunnerPatch::Unchanged,
             },
             WorkTypePatch::Unchanged,
+            None,
         )
         .expect("clearing is a valid mutation");
         assert_eq!(
@@ -2838,6 +2978,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         );
         assert_eq!(
             body.get("parent").and_then(Value::as_str),
@@ -2850,6 +2991,7 @@ mod tests {
     fn build_create_body_omits_parent_when_absent() {
         let body = build_create_body(
             "Top-level".to_string(),
+            None,
             None,
             None,
             None,
@@ -2876,6 +3018,7 @@ mod tests {
                 runner: RunnerPatch::Unchanged,
             },
             WorkTypePatch::Unchanged,
+            None,
         )
         .expect("parent is a valid mutation");
         assert_eq!(
@@ -2899,6 +3042,7 @@ mod tests {
                 runner: RunnerPatch::Unchanged,
             },
             WorkTypePatch::Unchanged,
+            None,
         )
         .expect("clear-parent is a valid mutation");
         // `--clear-parent` must emit an explicit JSON null (detach), not omit
@@ -2924,6 +3068,7 @@ mod tests {
                     runner: RunnerPatch::Unchanged
                 },
                 WorkTypePatch::Unchanged,
+                None,
             )
             .is_ok()
         );
@@ -2941,6 +3086,7 @@ mod tests {
                     runner: RunnerPatch::Unchanged
                 },
                 WorkTypePatch::Unchanged,
+                None,
             )
             .is_ok()
         );
@@ -2961,6 +3107,7 @@ mod tests {
                 runner: RunnerPatch::Unchanged,
             },
             WorkTypePatch::Unchanged,
+            None,
         )
         .expect_err("no mutations must be rejected");
         assert_eq!(err.exit_code, EXIT_INVALID);
@@ -3049,6 +3196,7 @@ mod tests {
                 runner: RunnerPatch::Unchanged,
             },
             WorkTypePatch::Set("general".to_string()),
+            None,
         )
         .expect("work type alone is a valid mutation");
         assert_eq!(
@@ -3075,6 +3223,7 @@ mod tests {
                 runner: RunnerPatch::Unchanged,
             },
             WorkTypePatch::Clear,
+            None,
         )
         .expect("clear-work-type is a valid mutation");
         assert_eq!(body.get("work_type"), Some(&Value::Null));
@@ -3095,6 +3244,7 @@ mod tests {
                 runner: RunnerPatch::Unchanged,
             },
             WorkTypePatch::Unchanged,
+            None,
         )
         .expect_err("no mutations must be rejected");
         assert!(err.message.contains("--work-type"));
@@ -3105,6 +3255,58 @@ mod tests {
     struct TestCli {
         #[command(flatten)]
         issue: IssueArgs,
+    }
+
+    #[test]
+    fn tree_parses_identifier_and_flags() {
+        let parsed = TestCli::try_parse_from(["pidash", "tree", "ENG-42"]).expect("parse tree");
+        match parsed.issue.command {
+            IssueCommand::Tree(a) => {
+                assert_eq!(a.identifier, "ENG-42");
+                assert!(!a.recursive && !a.open);
+            }
+            other => panic!("expected tree, got {other:?}"),
+        }
+        let parsed = TestCli::try_parse_from(["pidash", "tree", "ENG-42", "--recursive", "--open"])
+            .expect("parse tree --recursive --open");
+        match parsed.issue.command {
+            IssueCommand::Tree(a) => assert!(a.recursive && a.open),
+            other => panic!("expected tree, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn tree_path_adds_recursive_only_when_asked() {
+        assert_eq!(
+            tree_path("acme", "p1", "i1", false),
+            "workspaces/acme/projects/p1/work-items/i1/tree/"
+        );
+        assert_eq!(
+            tree_path("acme", "p1", "i1", true),
+            "workspaces/acme/projects/p1/work-items/i1/tree/?recursive=true"
+        );
+    }
+
+    #[test]
+    fn keep_open_children_drops_completed_and_cancelled_only() {
+        let mut resp = json!({
+            "rollup": {"total": 4, "done": 2, "open": 2},
+            "children": [
+                {"identifier": "ENG-1", "state_group": "completed"},
+                {"identifier": "ENG-2", "state_group": "started"},
+                {"identifier": "ENG-3", "state_group": "cancelled"},
+                {"identifier": "ENG-4", "state_group": null},
+            ],
+        });
+        keep_open_children(&mut resp);
+        let left: Vec<&str> = resp["children"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["identifier"].as_str().unwrap())
+            .collect();
+        assert_eq!(left, ["ENG-2", "ENG-4"]);
+        assert_eq!(resp["rollup"]["total"], 4);
     }
 
     #[test]
@@ -3245,13 +3447,24 @@ mod tests {
             Some(vec!["l-bug".to_string(), "l-fe".to_string()]),
             None,
             None,
+            None,
         );
         assert_eq!(body.get("labels"), Some(&json!(["l-bug", "l-fe"])));
     }
 
     #[test]
     fn build_create_body_omits_labels_when_absent() {
-        let body = build_create_body("T".to_string(), None, None, None, None, None, None, None);
+        let body = build_create_body(
+            "T".to_string(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
         assert!(!body.contains_key("labels"));
     }
 
@@ -3270,6 +3483,7 @@ mod tests {
                 runner: RunnerPatch::Unchanged,
             },
             WorkTypePatch::Unchanged,
+            None,
         )
         .expect("labels alone is a valid mutation");
         assert_eq!(body.get("labels"), Some(&json!(["l-bug"])));
@@ -3292,6 +3506,7 @@ mod tests {
                 runner: RunnerPatch::Unchanged,
             },
             WorkTypePatch::Unchanged,
+            None,
         )
         .expect("clear-labels is a valid mutation");
         assert_eq!(body.get("labels"), Some(&json!([])));
@@ -3310,6 +3525,7 @@ mod tests {
             None,
             Some("pod-uuid".to_string()),
             Some("runner-uuid".to_string()),
+            None,
         );
         assert_eq!(
             body.get("assigned_pod").and_then(Value::as_str),
@@ -3323,7 +3539,17 @@ mod tests {
 
     #[test]
     fn build_create_body_omits_assignment_when_absent() {
-        let body = build_create_body("T".to_string(), None, None, None, None, None, None, None);
+        let body = build_create_body(
+            "T".to_string(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
         assert!(!body.contains_key("assigned_pod"));
         assert!(!body.contains_key("assigned_runner"));
     }
@@ -3343,6 +3569,7 @@ mod tests {
                 runner: RunnerPatch::Set("runner-uuid".to_string()),
             },
             WorkTypePatch::Unchanged,
+            None,
         )
         .expect("runner alone is a valid mutation");
         assert_eq!(
@@ -3367,6 +3594,7 @@ mod tests {
                 runner: RunnerPatch::Clear,
             },
             WorkTypePatch::Unchanged,
+            None,
         )
         .expect("clear-runner alone is a valid mutation");
         assert_eq!(body.get("assigned_runner"), Some(&Value::Null));
@@ -3389,6 +3617,7 @@ mod tests {
                 runner: RunnerPatch::Unchanged,
             },
             WorkTypePatch::Unchanged,
+            None,
         )
         .expect("pod alone is a valid mutation");
         assert_eq!(
@@ -3413,6 +3642,7 @@ mod tests {
                 runner: RunnerPatch::Set("runner-uuid".to_string()),
             },
             WorkTypePatch::Unchanged,
+            None,
         )
         .expect("pod+runner is a valid mutation");
         assert_eq!(
@@ -3440,6 +3670,7 @@ mod tests {
                 runner: RunnerPatch::Unchanged,
             },
             WorkTypePatch::Unchanged,
+            None,
         )
         .expect("title alone is a valid mutation");
         assert!(!body.contains_key("assigned_pod"));
@@ -3568,6 +3799,7 @@ mod tests {
                 runner: RunnerPatch::Unchanged,
             },
             WorkTypePatch::Unchanged,
+            None,
         )
         .expect_err("no mutations must be rejected");
         for flag in ["--label", "--add-label", "--remove-label", "--clear-labels"] {

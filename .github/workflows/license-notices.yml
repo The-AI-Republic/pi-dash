@@ -1,0 +1,40 @@
+# Copyright (c) Pi Dash contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+
+name: License notices
+
+# Fails when a required notice is missing: NOTICE at the root, the license
+# and authors fields in package manifests, AGPL-3.0-only SPDX ids, the OCI
+# license and vendor labels on images, or a leftover counsel to-do marker. The notice
+# wording follows the owner-approved license decisions of 2026-12-02.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "NOTICE"
+      - "LICENSE.txt"
+      - "**/package.json"
+      - "**/Cargo.toml"
+      - ".github/actions/build-image/**"
+      - ".github/scripts/check-license-notices*.mjs"
+      - ".github/workflows/license-notices.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  notices:
+    name: License notices
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Unit tests and repository check
+        run: node --test .github/scripts/check-license-notices.test.mjs
+      - name: Report missing notices
+        run: node .github/scripts/check-license-notices.mjs

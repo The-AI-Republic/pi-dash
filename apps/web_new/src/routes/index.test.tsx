@@ -235,6 +235,31 @@ describe("entry guard", () => {
     await expect(landingOf(stubContext({ me, profile: { is_onboarded: false } }))).resolves.toBe("/onboarding");
   });
 
+  it("returns an unfinished member to the God Mode page they came from", async () => {
+    // A new instance admin signs in to the app from the setup checklist;
+    // God Mode sits behind its own session, so onboarding must not eat it.
+    await expect(
+      landingOf(stubContext({ me, profile: { is_onboarded: false } }, { next_path: "/god-mode/setup/" }))
+    ).resolves.toBe("/god-mode/setup/");
+    await expect(landingOf(stubContext({ me, profile: { is_onboarded: false } }, { next: "/god-mode" }))).resolves.toBe(
+      "/god-mode"
+    );
+  });
+
+  it("still funnels unfinished members to onboarding for app return paths", async () => {
+    for (const next_path of [
+      "/acme/issues",
+      "/god-modern",
+      "https://evil.test/god-mode/",
+      "/\\evil.test/god-mode/",
+      "/god-mode/../acme/",
+    ]) {
+      await expect(landingOf(stubContext({ me, profile: { is_onboarded: false } }, { next_path }))).resolves.toBe(
+        "/onboarding"
+      );
+    }
+  });
+
   it("lands members whose flags are all set even without the marker", async () => {
     const settings = { workspace: { last_workspace_slug: "acme", fallback_workspace_slug: null } };
     const profile = {

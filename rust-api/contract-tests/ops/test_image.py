@@ -38,6 +38,9 @@ BIN_DIR = RUST_API / "bin"
 GOLDEN_PATH = RUST_API / "fixtures" / "ops" / "image" / "entrypoints.golden.json"
 DOCKERFILE = RUST_API / "Dockerfile.api"
 README = RUST_API / "README.md"
+IMAGE_WORKFLOW = (
+    REPO_ROOT / ".github" / "workflows" / "rust-api-contract-tests-ops-image.yml"
+)
 PY_BIN = REPO_ROOT / "apps" / "api" / "bin"
 
 SCRIPTS = [
@@ -558,8 +561,11 @@ def test_dockerfile_env_keys_preserved():
 def test_dockerfile_copies():
     text = dockerfile_text()
     assert "COPY --from=builder /tmp/pidash-api /usr/local/bin/pidash-api" in text
-    assert "COPY apps/api/package.json ./package.json" in text
-    assert "COPY apps/api/pi_dash/seeds/data/ ./seeds/" in text
+    # NEWPIDASH-377: the runtime image ships no apps/api files — the
+    # instance version is embedded from rust-api/package.json and the
+    # worker seeds from its embedded catalog when SEED_DIR is unset.
+    assert "COPY apps/api/package.json ./package.json" not in text
+    assert "COPY apps/api/pi_dash/seeds/data/ ./seeds/" not in text
     assert "COPY rust-api/bin/docker-entrypoint-*.sh ./bin/" in text
     for line in text.splitlines():
         if line.startswith("COPY"):
@@ -568,12 +574,27 @@ def test_dockerfile_copies():
             ), f"Rust sources leak into the image: {line}"
 
 
+def test_image_smoke_matches_dockerfile():
+    # PDASHOSS01-438: the CI smoke step runs `ls` on paths inside the built
+    # image. After NEWPIDASH-377 the image no longer ships /code/seeds or
+    # /code/package.json, so the smoke must not list them (it failed main),
+    # and must instead prove they are absent.
+    text = IMAGE_WORKFLOW.read_text()
+    listed = [line for line in text.splitlines() if "pidash-api:test ls " in line]
+    assert listed, "image smoke step no longer lists shipped files"
+    for line in listed:
+        assert "/code/seeds" not in line, line
+        assert "/code/package.json" not in line, line
+    assert "test ! -e /code/seeds" in text
+    assert "test ! -e /code/package.json" in text
+
+
 def test_dockerfile_builder_needs_no_apps_api():
     # NEWPIDASH-376: templates are vendored under rust-api/templates, so the
     # builder stage compiles with only the Rust tree in context. (The
-    # runtime stage still copies seeds + package.json fallbacks from
-    # apps/api until NEWPIDASH-377 lands — those are asserted above, and
-    # this case pins exactly the builder COPY that went away.)
+    # runtime stage copied seeds + package.json fallbacks from apps/api
+    # until NEWPIDASH-377 landed — those are asserted above, and this case
+    # pins exactly the builder COPY that went away.)
     text = dockerfile_text()
     assert "COPY rust-api ./rust-api" in text
     assert "COPY apps/api ./apps/api" not in text

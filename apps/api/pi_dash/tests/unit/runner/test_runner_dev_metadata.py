@@ -30,3 +30,17 @@ def test_merge_dev_metadata_recovers_from_non_object_json_and_limits_path_length
     result = _merge_dev_metadata(["unexpected"], {"working_dir": "x" * 2048})
 
     assert result == {"working_dir": "x" * 1024}
+
+
+@pytest.mark.unit
+def test_merge_dev_metadata_records_the_sample_policy_and_clears_it_when_omitted():
+    # A runner that applies the sample launch policy says so in every Hello;
+    # one that omits it (older, or downgraded) must lose the flag.
+    current = {"working_dir": "/w"}
+
+    recorded = _merge_dev_metadata(current, {"sample_policy": 1})
+    assert recorded == {"working_dir": "/w", "sample_policy": 1}
+    assert _merge_dev_metadata(recorded, {}) == {"working_dir": "/w"}
+    assert _merge_dev_metadata(recorded, {"sample_policy": "1"}) == {"working_dir": "/w"}
+    assert _merge_dev_metadata(recorded, {"sample_policy": True}) == {"working_dir": "/w"}
+    assert _merge_dev_metadata(recorded, {"sample_policy": 0}) == {"working_dir": "/w"}
