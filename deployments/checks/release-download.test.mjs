@@ -241,7 +241,9 @@ function seedInstall(fx) {
   const app = appDir(fx);
   mkdirSync(join(app, "archive"), { recursive: true });
   writeFileSync(join(app, "docker-compose.yaml"), "services: {} # v1.0.0\n");
-  writeFileSync(join(app, "pi_dash.env"), "APP_RELEASE=v1.0.0\nSECRET_KEY=keep-me\n");
+  // With the keys setup.sh fills in whenever it loads, so the file is stable.
+  writeFileSync(join(app, "pi_dash.env"),
+    "APP_RELEASE=v1.0.0\nSECRET_KEY=keep-me\nDOCKERHUB_USER=airepublic\nPULL_POLICY=if_not_present\nCUSTOM_BUILD=false\n");
 }
 
 function snapshot(fx) {
@@ -266,7 +268,7 @@ describe("setup.sh installs only a verified, explicitly tagged platform release"
     assert.equal(s.compose, signed, "the installed compose file is not the signed file");
     assert.match(s.env, new RegExp(`^APP_RELEASE=${TAG.replaceAll(".", "\\.")}$`, "m"));
     for (const [svc, name] of [["web", "pi-dash-frontend"], ["api", "pi-dash-backend"], ["worker", "pi-dash-backend"],
-      ["proxy", "pi-dash-proxy"], ["web-new", "pi-dash-web-new"], ["live", "pi-dash-live"]]) {
+      ["proxy", "pi-dash-proxy"], ["web_new", "pi-dash-web-new"], ["live", "pi-dash-live"]]) {
       assert.match(s.images, new RegExp(`\\n  ${svc}:\\n    image: docker\\.io/airepublic/${name}@sha256:${sha256(name)}\\n`), s.images);
     }
     assert.doesNotMatch(s.images, /pi-dash-db|postgres/, "third-party images are left to the compose file");
@@ -444,11 +446,11 @@ describe("swarm.sh", () => {
       const app = appDir(fx);
       mkdirSync(join(app, "archive"), { recursive: true });
       writeFileSync(join(app, "docker-compose.yml"), "services: {} # v1.0.0\n");
-      writeFileSync(join(app, "pi_dash.env"), "APP_RELEASE=v1.0.0\n");
+      writeFileSync(join(app, "pi_dash.env"), "APP_RELEASE=v1.0.0\nDOCKERHUB_USER=airepublic\n");
       const r = sh(fx, fx.swarm, "download");
       assert.notEqual(r.status, 0, r.out);
       assert.equal(readFileSync(join(app, "docker-compose.yml"), "utf8"), "services: {} # v1.0.0\n");
-      assert.equal(readFileSync(join(app, "pi_dash.env"), "utf8"), "APP_RELEASE=v1.0.0\n");
+      assert.equal(readFileSync(join(app, "pi_dash.env"), "utf8"), "APP_RELEASE=v1.0.0\nDOCKERHUB_USER=airepublic\n");
       assert.ok(!existsSync(join(app, "docker-compose.images.yaml")));
     });
   }
