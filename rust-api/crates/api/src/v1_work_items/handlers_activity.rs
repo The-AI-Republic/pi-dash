@@ -6444,6 +6444,7 @@ mod tests {
         let mut urls = pidash_db::config::UrlSettings {
             admin_base_url: None,
             admin_base_path: String::new(),
+            setup_base_url: None,
             space_base_url: None,
             space_base_path: String::new(),
             app_base_url: Some("https://app.example".to_owned()),

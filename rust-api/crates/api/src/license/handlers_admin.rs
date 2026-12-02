@@ -109,7 +109,8 @@ use pidash_compat::response::{
 };
 use pidash_db::entity::{file_assets, instance_admins, instances, sessions, users, workspaces};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder,
+    QuerySelect, Set, TransactionTrait,
 };
 
 /// Register the seven owned endpoints. Cutover granularity is the
@@ -362,6 +363,22 @@ async fn instance_first(pool: &PgPool) -> Result<Option<Uuid>, Denial> {
         .await
         .map_err(|_| Denial::ServerError)?;
     Ok(row.map(|row| row.id))
+}
+
+/// `Instance.objects.select_for_update().first()` inside the claim
+/// transaction: the same row as [`instance_first`], locked `FOR UPDATE`
+/// until commit, with its stored setup-proof digest.
+async fn instance_first_locked(
+    db: &impl ConnectionTrait,
+) -> Result<Option<(Uuid, Option<String>)>, Denial> {
+    let row = instances::Entity::find()
+        .filter(instances::Column::DeletedAt.is_null())
+        .order_by_desc(instances::Column::CreatedAt)
+        .lock_exclusive()
+        .one(db)
+        .await
+        .map_err(|_| Denial::ServerError)?;
+    Ok(row.map(|row| (row.id, row.setup_proof_hash)))
 }
 
 /// `InstanceAdminPermission.has_permission` (`permissions/instance.py`):
@@ -1526,6 +1543,21 @@ fn admin_base(state: &AppState) -> Result<String, Denial> {
     ))
 }
 
+/// `base_host(request, is_admin=True, is_setup=True)`: the first-admin
+/// claim's redirect base. `SETUP_BASE_URL` (trailing `/` stripped) plus the
+/// admin path when configured, so the claim stays on the setup listener;
+/// otherwise [`admin_base`].
+fn setup_base(state: &AppState) -> Result<String, Denial> {
+    let urls = &state.settings().urls;
+    match urls.setup_base_url.as_deref().filter(|s| !s.is_empty()) {
+        Some(setup) => Ok(forms::setup_base_url(
+            setup,
+            Some(urls.admin_base_path.as_str()),
+        )),
+        None => admin_base(state),
+    }
+}
+
 /// `get_random_string(22)` over the Django alphabet
 /// (`BasePasswordHasher.salt()`), drawn from UUID4 bytes with rejection
 /// (`auth_session/magic.rs` `django_random_string`).
@@ -1774,24 +1806,22 @@ async fn issue_admin_session(
 }
 
 /// `InstanceAdmin.objects.first()` existence (`admin.py:108`): any live row.
-async fn any_admin_exists(pool: &PgPool) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+async fn any_admin_exists(db: &impl ConnectionTrait) -> Result<bool, Denial> {
     let row = instance_admins::Entity::find()
         .filter(instance_admins::Column::DeletedAt.is_null())
         .limit(1)
-        .one(&db)
+        .one(db)
         .await
         .map_err(|_| Denial::ServerError)?;
     Ok(row.is_some())
 }
 
 /// `User.objects.filter(email).exists()` (`admin.py:173`).
-async fn user_exists_by_email(pool: &PgPool, email: &str) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+async fn user_exists_by_email(db: &impl ConnectionTrait, email: &str) -> Result<bool, Denial> {
     let row = users::Entity::find()
         .filter(users::Column::Email.eq(email))
         .limit(1)
-        .one(&db)
+        .one(db)
         .await
         .map_err(|_| Denial::ServerError)?;
     Ok(row.is_some())
@@ -1843,7 +1873,7 @@ async fn is_instance_admin(
 /// `token`). `None` ip/user-agent renders NULL: both columns are NOT NULL,
 /// so such a request raises — the 500 Python answers uncaught.
 async fn apply_login_stamps(
-    pool: &PgPool,
+    db: &impl ConnectionTrait,
     user_id: &Uuid,
     now: DateTime<Utc>,
     ip: Option<&str>,
@@ -1851,7 +1881,7 @@ async fn apply_login_stamps(
 ) -> Result<(), Denial> {
     let rotated = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     identity::save_user_data(
-        &pidash_db::pool::sea_orm_connection(pool),
+        db,
         *user_id,
         &identity::LoginStamps {
             // The license stamps never assign the medium (it keeps the
@@ -1895,8 +1925,12 @@ fn client_ip_ua(headers: &HeaderMap, peer: Option<&str>) -> (Option<String>, Opt
 /// NULL (`login()` never runs). This lives in [`finish_login`] (the
 /// `user_login` replay) so both success paths and that failure path
 /// match.
-async fn stamp_last_login(pool: &PgPool, user_id: &Uuid, now: DateTime<Utc>) -> Result<(), Denial> {
-    identity::stamp_last_login(&pidash_db::pool::sea_orm_connection(pool), *user_id, now)
+async fn stamp_last_login(
+    db: &impl ConnectionTrait,
+    user_id: &Uuid,
+    now: DateTime<Utc>,
+) -> Result<(), Denial> {
+    identity::stamp_last_login(db, *user_id, now)
         .await
         .map_err(|_| Denial::ServerError)?;
     Ok(())
@@ -1905,12 +1939,11 @@ async fn stamp_last_login(pool: &PgPool, user_id: &Uuid, now: DateTime<Utc>) -> 
 /// `InstanceAdmin.objects.create(user, instance)` (`admin.py:229`): role 20
 /// + unverified (column defaults), NULL audit (anonymous save).
 async fn insert_signup_admin(
-    pool: &PgPool,
+    db: &impl ConnectionTrait,
     now: DateTime<Utc>,
     user_id: &Uuid,
     instance_id: &Uuid,
 ) -> Result<(), Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
     instance_admins::ActiveModel {
         id: Set(Uuid::new_v4()),
         created_at: Set(now.fixed_offset()),
@@ -1923,25 +1956,24 @@ async fn insert_signup_admin(
         user_id: Set(Some(*user_id)),
         instance_id: Set(*instance_id),
     }
-    .insert(&db)
+    .insert(db)
     .await
     .map_err(|_| Denial::ServerError)?;
     Ok(())
 }
 
-/// `instance.save()` (`admin.py:231-234`): setup done, the company name
-/// verbatim, telemetry as coerced, both audit columns NULLed (the save
-/// runs anonymous, before `user_login`). `Invalid` raises on save in
-/// Python (500 *after* the earlier rows committed), so the caller returns
-/// before this UPDATE runs.
+/// `instance.save()` (`admin.py`): setup done, the company name verbatim,
+/// telemetry as coerced, the setup proof consumed, both audit columns
+/// NULLed (the save runs anonymous, before `user_login`). `Invalid` raises
+/// on save in Python (500, and the claim transaction rolls back), so the
+/// caller returns before this UPDATE runs.
 async fn apply_instance_setup(
-    pool: &PgPool,
+    db: &impl ConnectionTrait,
     instance_id: &Uuid,
     now: DateTime<Utc>,
     company_name: &str,
     telemetry: bool,
 ) -> Result<(), Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
     instances::Entity::update_many()
         .col_expr(
             instances::Column::IsSetupDone,
@@ -1967,15 +1999,25 @@ async fn apply_instance_setup(
             instances::Column::UpdatedById,
             sea_orm::sea_query::Expr::value(None::<Uuid>),
         )
+        .col_expr(
+            instances::Column::SetupProofHash,
+            sea_orm::sea_query::Expr::value(None::<String>),
+        )
+        .col_expr(
+            instances::Column::SetupProofIssuedAt,
+            sea_orm::sea_query::Expr::value(None::<sea_orm::prelude::DateTimeWithTimeZone>),
+        )
         .filter(instances::Column::Id.eq(*instance_id))
-        .exec(&db)
+        .exec(db)
         .await
         .map_err(|_| Denial::ServerError)?;
     Ok(())
 }
 
-/// Shared success tail: the `user_login` replay (`login()` → the session
-/// row) plus the 302. The `user.save()` stamps are NOT applied here: each
+/// Shared success tail: the session row `user_login` leads to, plus the
+/// 302. The `user_logged_in` stamp ([`stamp_last_login`]) is the caller's,
+/// so sign-up can run it inside the claim transaction before commit. The
+/// `user.save()` stamps are NOT applied here either: each
 /// caller runs [`apply_login_stamps`] at its Python position (sign-up
 /// stamps before the admin insert, `admin.py:220-229`; sign-in stamps
 /// before `user_login()`, `admin.py:347-356`). `ip`/`user_agent` arrive
@@ -1994,7 +2036,6 @@ async fn finish_login(
     location: &str,
 ) -> Result<Response, Denial> {
     let now = Utc::now();
-    stamp_last_login(pool, &user_id, now).await?;
     let settings = state.settings();
     let info = forms::device_info(user_agent.as_deref().unwrap_or(""), ip.as_deref(), base);
     let cookie_header = headers
@@ -2019,11 +2060,15 @@ async fn finish_login(
     redirect_response(location, cookies)
 }
 
-/// `POST /api/instances/admins/sign-up/` (`admin.py:89-239`): the CSRF
-/// gate, then the kernel branch evaluation over live snapshots, then — on
-/// success only — the writes in Python order (each its own autocommit
-/// statement; no `transaction.atomic` in `admin.py`), session issuance,
-/// and the 302. `invalidate_cache` is freshness-only (see module docs).
+/// `POST /api/instances/admins/sign-up/` (`admin.py`): the CSRF gate, then
+/// one transaction (`transaction.atomic`) that locks the instance row
+/// (`select_for_update().first()`), evaluates the kernel branches over
+/// snapshots read under that lock and — on success only — runs the writes
+/// in Python order and the `user_logged_in` stamp. A concurrent claim waits
+/// on the lock and then sees this claim's admin; any failure rolls every
+/// write back and leaves the setup proof usable. The session row is written
+/// after commit (Django's session middleware saves it after the view), then
+/// the 302. `invalidate_cache` is freshness-only (see module docs).
 async fn sign_up(State(state): State<AppState>, req: Request) -> Result<Response, Denial> {
     let (parts, body) = req.into_parts();
     let headers = &parts.headers;
@@ -2049,7 +2094,7 @@ async fn sign_up(State(state): State<AppState>, req: Request) -> Result<Response
         )));
     }
     let pool = pools(&state)?;
-    let base = admin_base(&state)?;
+    let base = setup_base(&state)?;
     let form = forms::SignupForm {
         email: form_last(&pairs, "email"),
         password: form_last(&pairs, "password"),
@@ -2061,36 +2106,45 @@ async fn sign_up(State(state): State<AppState>, req: Request) -> Result<Response
             None => forms::TelemetryRaw::Missing,
         },
     };
-    // Snapshots in Python-evaluation order: instance, any-admin, then
-    // (presence is form-only) the normalized email's validity, user
-    // existence, and the raw password's zxcvbn score.
-    let instance_id = instance_first(pool).await?;
-    let admin_exists = any_admin_exists(pool).await?;
+    // Snapshots in Python-evaluation order, all under the instance lock:
+    // instance, any-admin, the setup proof, then (presence is form-only)
+    // the normalized email's validity, user existence, and the raw
+    // password's zxcvbn score.
+    let orm = state.orm().ok_or(Denial::ServerError)?;
+    let txn = orm.begin().await.map_err(|_| Denial::ServerError)?;
+    let instance = instance_first_locked(&txn).await?;
+    let admin_exists = any_admin_exists(&txn).await?;
+    let setup_proof = form_last(&pairs, "setup_proof");
+    let setup_proof_ok = forms::setup_proof_matches(
+        setup_proof.as_deref(),
+        instance.as_ref().and_then(|(_, digest)| digest.as_deref()),
+    );
     let email = form
         .email
         .as_deref()
         .map(forms::normalize_email)
         .unwrap_or_default();
     let email_valid = forms::email_is_valid(&email);
-    let user_exists = user_exists_by_email(pool, &email).await?;
+    let user_exists = user_exists_by_email(&txn, &email).await?;
     let score = form.password.as_deref().map(password_score).unwrap_or(0);
     let outcome = forms::decide_signup(
         &base,
         &form,
         &forms::SignupSnapshot {
-            instance_exists: instance_id.is_some(),
+            instance_exists: instance.is_some(),
             admin_exists,
             user_exists,
             email_valid,
             password_score: score,
+            setup_proof_ok,
         },
     );
     if outcome.code.is_some() {
         return redirect_response(&outcome.location, Vec::new());
     }
     // Success: users → (post_save) prefs → profile → stamps → admin →
-    // instance → session. `code: None` proves presence, so the first-name
-    // and password unwraps hold.
+    // instance → last-login stamp, commit, then the session. `code: None`
+    // proves presence, so the first-name and password unwraps hold.
     let password = form.password.clone().ok_or(Denial::ServerError)?;
     let first_name = form.first_name.clone().ok_or(Denial::ServerError)?;
     let password_hash = encode_password(&password);
@@ -2099,9 +2153,8 @@ async fn sign_up(State(state): State<AppState>, req: Request) -> Result<Response
     // `post_save` preferences row (`user.py:307`) and the
     // `Profile.objects.create(user, company_name)` row (`admin.py:218`),
     // all inside `domain::identity::create_user`.
-    let orm = state.orm().ok_or(Denial::ServerError)?;
     let user_id = identity::create_user(
-        orm,
+        &txn,
         &identity::NewUser {
             id: None,
             email: &email,
@@ -2126,18 +2179,19 @@ async fn sign_up(State(state): State<AppState>, req: Request) -> Result<Response
     )
     .await
     .map_err(|_| Denial::ServerError)?;
-    // `user.save()` (`admin.py:220-227`) lands BEFORE the admin insert
-    // (`admin.py:229`): a NULL User-Agent 500s with NO admin row (a retry
-    // then 5180s, not 5150s), and a bad-telemetry 500 leaves a stamped
-    // user — both exactly as in Python.
+    // `user.save()` lands BEFORE the admin insert, as in Python. A NULL
+    // User-Agent or a bad telemetry value 500s; returning drops `txn`,
+    // which rolls back every row written so far.
     let (ip, user_agent) = client_ip_ua(headers, peer.as_deref());
-    apply_login_stamps(pool, &user_id, now, ip.as_deref(), user_agent.as_deref()).await?;
-    let instance_id = instance_id.ok_or(Denial::ServerError)?;
-    insert_signup_admin(pool, now, &user_id, &instance_id).await?;
+    apply_login_stamps(&txn, &user_id, now, ip.as_deref(), user_agent.as_deref()).await?;
+    let (instance_id, _) = instance.ok_or(Denial::ServerError)?;
+    insert_signup_admin(&txn, now, &user_id, &instance_id).await?;
     let forms::TelemetryStored::Bool(telemetry) = forms::coerce_telemetry(&form.telemetry) else {
         return Err(Denial::ServerError);
     };
-    apply_instance_setup(pool, &instance_id, now, &form.company_name, telemetry).await?;
+    apply_instance_setup(&txn, &instance_id, now, &form.company_name, telemetry).await?;
+    stamp_last_login(&txn, &user_id, Utc::now()).await?;
+    txn.commit().await.map_err(|_| Denial::ServerError)?;
     finish_login(
         &state,
         pool,
@@ -2263,7 +2317,9 @@ async fn sign_in(State(state): State<AppState>, req: Request) -> Result<Response
     // `finish_login`.
     let now = Utc::now();
     let (ip, user_agent) = client_ip_ua(headers, peer.as_deref());
-    apply_login_stamps(pool, &user_id, now, ip.as_deref(), user_agent.as_deref()).await?;
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    apply_login_stamps(&db, &user_id, now, ip.as_deref(), user_agent.as_deref()).await?;
+    stamp_last_login(&db, &user_id, Utc::now()).await?;
     finish_login(
         &state,
         pool,

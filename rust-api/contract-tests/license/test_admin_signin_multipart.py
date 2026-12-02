@@ -17,18 +17,26 @@ filename). Every case asserts the exact status + location on whichever
 backend ``BASE_URL`` points at.
 """
 
+import hashlib
+import secrets
+
 import httpx
 import pytest
 
 from _harness import admin_client
 from _harness.redirects import assert_success_redirect
-from _harness.settings import base_url
+from _harness.settings import base_url, setup_base_url
 
 STRONG_PASSWORD = "Fresh-Strong-Pass-9!x"  # zxcvbn >= 3 on both estimators
 
 
 def _admin_base():
     return base_url() + "/god-mode/"
+
+
+def _setup_base():
+    """Where the first-admin claim redirects (``SETUP_BASE_URL``)."""
+    return setup_base_url() + "/god-mode/"
 
 
 def _primed_client(cookies=None):
@@ -63,8 +71,19 @@ def _cookie_from(res, name):
 
 @pytest.fixture
 def bare_world(db):
-    """Instance with no admin yet: sign-up's happy path."""
-    return {"db": db, "instance": db.make_instance()}
+    """Instance with no admin yet and an issued setup proof (only its
+    SHA-256 digest stored, as `rotate_setup_proof` does): sign-up's happy
+    path."""
+    instance = db.make_instance()
+    proof = secrets.token_urlsafe(32)
+    with db.connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "update instances set setup_proof_hash = %s, setup_proof_issued_at = now() where id = %s;",
+                (hashlib.sha256(proof.encode()).hexdigest(), instance["id"]),
+            )
+        conn.commit()
+    return {"db": db, "instance": instance, "proof": proof}
 
 
 def test_signin_multipart_success(world):
@@ -109,6 +128,7 @@ def test_signup_multipart_success_creates_admin_and_logs_in(bare_world):
         client,
         "/api/instances/admins/sign-up/",
         {
+            "setup_proof": bare_world["proof"],
             "email": "Fresh@Example.COM",
             "password": STRONG_PASSWORD,
             "first_name": "Fresh",
@@ -117,8 +137,8 @@ def test_signup_multipart_success_creates_admin_and_logs_in(bare_world):
             "is_telemetry_enabled": "False",
         },
     )
-    location = assert_success_redirect(res, base=_admin_base())
-    assert location == _admin_base() + "general/"
+    location = assert_success_redirect(res, base=_setup_base())
+    assert location == _setup_base() + "general/"
     session_key = _cookie_from(res, "admin-session-id")
     with db.connect() as conn:
         with conn.cursor() as cur:
@@ -141,14 +161,15 @@ def test_signup_multipart_csrf_field_token(bare_world):
         client,
         "/api/instances/admins/sign-up/",
         {
+            "setup_proof": bare_world["proof"],
             "email": "fieldtoken@example.com",
             "password": STRONG_PASSWORD,
             "first_name": "Field",
             "csrfmiddlewaretoken": token,
         },
     )
-    location = assert_success_redirect(res, base=_admin_base())
-    assert location == _admin_base() + "general/"
+    location = assert_success_redirect(res, base=_setup_base())
+    assert location == _setup_base() + "general/"
     _cookie_from(res, "admin-session-id")
 
 

@@ -16,17 +16,20 @@ function verbatim(message: string | undefined): string | null {
 
 // --- Setup form (ADM-006) ---------------------------------------------------
 
-export type SetupErrorPlacement = "inline-email" | "inline-password" | "banner" | "silent";
+export type SetupErrorPlacement = "inline-email" | "inline-password" | "inline-proof" | "banner" | "silent";
 
 export type SetupError =
   | { placement: "silent"; text: null }
-  | { placement: "inline-email" | "inline-password" | "banner"; text: string };
+  | { placement: "inline-email" | "inline-password" | "inline-proof" | "banner"; text: string };
 
 /** Codes that render under the email field: the named case plus the numeric the server sends. */
 const SETUP_INLINE_EMAIL_CODES = new Set(["INVALID_EMAIL", "5160"]);
 
 /** Codes that render under the password field: named, weak-secret numeric, and the unused password numeric. */
 const SETUP_INLINE_PASSWORD_CODES = new Set(["INVALID_PASSWORD", "5021", "5165"]);
+
+/** A missing, wrong, rotated or used setup proof renders under the proof field (PDASHOSS01-390). */
+const SETUP_INLINE_PROOF_CODES = new Set(["INVALID_SETUP_PROOF", "5195"]);
 
 /**
  * Codes that render as the top banner, each with the fallback shown when
@@ -57,6 +60,12 @@ export function resolveSetupError(code: string | undefined, message: string | un
   }
   if (SETUP_INLINE_PASSWORD_CODES.has(code)) {
     return { placement: "inline-password", text: verbatim(message) ?? "That password does not meet the requirements." };
+  }
+  if (SETUP_INLINE_PROOF_CODES.has(code)) {
+    return {
+      placement: "inline-proof",
+      text: verbatim(message) ?? "That setup proof was not accepted. Issue a new one and try again.",
+    };
   }
   const fallback = SETUP_BANNER_DEFAULTS.get(code);
   if (fallback === undefined) return { placement: "silent", text: null };
