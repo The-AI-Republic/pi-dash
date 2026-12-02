@@ -359,6 +359,47 @@ const pausedLocalityWait: Payload = {
 const queuedLocalityPin: Payload = { ...queuedPin, pin_kind: "locality" };
 
 /**
+ * Python source with the layout a formatter or a person may change taken
+ * out: comments dropped, single quotes made double, whitespace runs
+ * collapsed to one space, no space inside brackets or before `,` and `:`,
+ * and no trailing comma before a closing bracket. Code that reads the same
+ * to Python reads the same here, so a pin on this text survives a reformat.
+ */
+function pythonLayoutFree(source: string): string {
+  return source
+    .replaceAll(/(^|\s)#[^\n]*/g, "$1")
+    .replaceAll("'", '"')
+    .replaceAll(/\s+/g, " ")
+    .replaceAll(/([([{]) /g, "$1")
+    .replaceAll(/ ([)\]},:])/g, "$1")
+    .replaceAll(/,([)\]}])/g, "$1");
+}
+
+/**
+ * How Django nulls the issue run's live state when it is disabled: the
+ * latest run is serialized with `include_live_state=active_run is None`,
+ * `_serialize_agent_run` leaves `live_state = None` unless the flag is on,
+ * and `_serialize_agent_live_state` turns `None` into a `null` entry.
+ * Returns the pins the source no longer carries; layout is not part of a pin.
+ */
+function djangoLiveStateNullPins(source: string): string[] {
+  const code = pythonLayoutFree(source);
+  const pins: [string, string][] = [
+    [
+      "latest_run is serialized with include_live_state=active_run is None",
+      '"latest_run": self._serialize_agent_run(latest_run, include_live_state=active_run is None)',
+    ],
+    ["_serialize_agent_run starts live_state at None", "live_state = None if include_live_state and "],
+    ["the live_state entry is built from live_state", '"live_state": self._serialize_agent_live_state(live_state)'],
+    [
+      "_serialize_agent_live_state returns None for None",
+      "def _serialize_agent_live_state(self, state): if state is None: return None",
+    ],
+  ];
+  return pins.filter(([, pin]) => !code.includes(pin)).map(([name]) => name);
+}
+
+/**
  * Django's run serializers serve build_dispatch_wait's object as
  * dispatch_wait: `AgentRunSerializer.dispatch_wait` is a method field whose
  * every return is `build_dispatch_wait(run, ...)`, and the issue run's
@@ -500,9 +541,7 @@ describe("run payloads as the serializers produce them", () => {
   });
 
   it("pins how Django nulls live state when it is disabled", () => {
-    const latestRunPin =
-      /"latest_run": self\._serialize_agent_run\(latest_run, include_live_state=active_run is None\),/;
-    expect(djangoIssueSerializer).toMatch(latestRunPin);
+    expect(djangoLiveStateNullPins(djangoIssueSerializer)).toEqual([]);
     // These pins read source text, so they cannot see every widened
     // condition. What Django and Rust actually send is checked by the
     // contract test app_issues/test_issue_agent_health.py
@@ -514,12 +553,57 @@ describe("run payloads as the serializers produce them", () => {
       "include_live_state=active_run is None or latest_run is not None)"
     );
     expect(widened).not.toBe(djangoIssueSerializer);
-    expect(widened).not.toMatch(latestRunPin);
-    expect(djangoIssueSerializer).toMatch(/live_state = None\n\s+if include_live_state and /);
-    expect(djangoIssueSerializer).toMatch(/"live_state": self\._serialize_agent_live_state\(live_state\),/);
-    expect(djangoIssueSerializer).toMatch(
-      /def _serialize_agent_live_state\(self, state\):\n\s+if state is None:\n\s+return None/
-    );
+    expect(djangoLiveStateNullPins(widened)).toEqual([
+      "latest_run is serialized with include_live_state=active_run is None",
+    ]);
+    // Each pin still fails on a change Python would run differently.
+    const changes: [string, string, string][] = [
+      ["live_state = None\n", "live_state = run.runner\n", "_serialize_agent_run starts live_state at None"],
+      [
+        "self._serialize_agent_live_state(live_state)",
+        "self._serialize_agent_live_state(run.runner.live_state)",
+        "the live_state entry is built from live_state",
+      ],
+      [
+        "if state is None:\n            return None",
+        "if state is None:\n            return {}",
+        "_serialize_agent_live_state returns None for None",
+      ],
+    ];
+    for (const [before, after, pin] of changes) {
+      const changed = djangoIssueSerializer.replace(before, after);
+      expect(changed, before).not.toBe(djangoIssueSerializer);
+      expect(djangoLiveStateNullPins(changed)).toEqual([pin]);
+    }
+  });
+
+  it("keeps the live-state null pins through a reformat of issue.py", () => {
+    // What black emits for the same code at a narrower line length, with
+    // magic trailing commas, single quotes and comments: the behaviour is
+    // unchanged, so every pin must still hold.
+    const reformats: [string, string][] = [
+      [
+        '"latest_run": self._serialize_agent_run(latest_run, include_live_state=active_run is None),',
+        "'latest_run': self._serialize_agent_run(\n                latest_run,\n                include_live_state=active_run  is  None,  # disabled while a run is active\n            ),",
+      ],
+      [
+        "live_state = None\n        if include_live_state and ",
+        "live_state = None  # off unless asked\n\n        if include_live_state and ",
+      ],
+      [
+        '"live_state": self._serialize_agent_live_state(live_state),',
+        '"live_state": self._serialize_agent_live_state(\n                live_state,\n            ),',
+      ],
+      [
+        "def _serialize_agent_live_state(self, state):\n        if state is None:\n            return None",
+        "def _serialize_agent_live_state(\n        self,\n        state,\n    ):\n        if state is None:\n            return None  # nothing observed",
+      ],
+    ];
+    for (const [before, after] of reformats) {
+      const reformatted = djangoIssueSerializer.replace(before, after);
+      expect(reformatted, before).not.toBe(djangoIssueSerializer);
+      expect(djangoLiveStateNullPins(reformatted), before).toEqual([]);
+    }
   });
 
   it("sends live_state as an explicit null from both backends when it is disabled", () => {
