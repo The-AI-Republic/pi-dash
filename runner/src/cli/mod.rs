@@ -16,6 +16,8 @@ pub mod managed;
 pub mod pidash_agent_cmd;
 // `pub` so the CLI contract tests can drive the label subcommands directly.
 pub mod label;
+// `pub` so the CLI contract tests can drive `member list` directly.
+pub mod member;
 // `pub` so the CLI contract tests can drive the page subcommands directly.
 pub mod page;
 mod project;
@@ -86,6 +88,7 @@ const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("ai", Operator),
     ("issue", Agent),
     ("label", Agent),
+    ("member", Agent),
     ("comment", Agent),
     ("page", Agent),
     ("state", Agent),
@@ -128,6 +131,7 @@ fn command_name(cmd: &Command) -> &'static str {
         Command::Issue(_) => "issue",
         Command::Docs(_) => "docs",
         Command::Label(_) => "label",
+        Command::Member(_) => "member",
         Command::Comment(_) => "comment",
         Command::Page(_) => "page",
         Command::State(_) => "state",
@@ -383,6 +387,10 @@ pub enum Command {
     /// `delete`). Attaching a label to a work item lives on `pidash issue`.
     Label(label::LabelArgs),
 
+    /// List a project's members (`member list`), to resolve a person's name
+    /// to the UUID `pidash issue --assignee` also accepts.
+    Member(member::MemberArgs),
+
     /// List, post, or edit work-item comments.
     Comment(comment::CommentArgs),
 
@@ -479,6 +487,7 @@ pub async fn run(cli: Cli) -> Result<()> {
         Command::Issue(args) => run_crud(issue::run(args, &paths).await),
         Command::Docs(args) => run_crud(docs::run(args)),
         Command::Label(args) => run_crud(label::run(args, &paths).await),
+        Command::Member(args) => run_crud(member::run(args, &paths).await),
         Command::Comment(args) => run_crud(comment::run(args, &paths).await),
         Command::Page(args) => run_crud(page::run(args, &paths).await),
         Command::State(args) => run_crud(state::run(args, &paths).await),
@@ -641,6 +650,7 @@ mod tests {
             "context",
             "issue",
             "label",
+            "member",
             "comment",
             "page",
             "state",

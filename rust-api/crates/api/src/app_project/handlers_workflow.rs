@@ -28,18 +28,27 @@
 //!   + the `Bad` row in `bulk_list`). Fixed by NEWPIDASH-274, DIFF-23:
 //!     Rust validates points first and inserts estimate + points in one
 //!     transaction, so a refusal stores nothing.
-//! * Bulk `partial_update` looks the estimate up unscoped
+//! * Bulk `partial_update` looked the estimate up unscoped
 //!   (`Estimate.objects.get(pk=estimate_id)`, `:116`) — a UUID from any
-//!   project renames it — while the points filter stays scoped.
+//!   project renamed it — while the points filter stayed scoped. Fixed
+//!   by NEWPIDASH-370, DIFF-73: the lookup is scoped to the URL's
+//!   workspace slug + project id, or the 404.
 //! * `EstimatePointEndpoint.create` requires *truthy* key and value
 //!   (`:157`): `key=0` is rejected with 400 even though the model
-//!   default is 0 (fixture `point_create_zero_key_400`).
+//!   default is 0 (fixture `point_create_zero_key_400`). Fixed by
+//!   NEWPIDASH-370, DIFF-73: the estimate must also exist live in the
+//!   URL's project and workspace, or the 404 — Django's unchecked
+//!   `estimate_id` injected a point into any estimate.
 //! * Point destroy runs `issues.update(estimate_point_id=new)` *inside*
 //!   the per-issue loop (`:198-210`), re-evaluated each iteration, and
 //!   enqueues the first `issue_activity` before the update that would
 //!   reject a garbage id.
-//! * Point destroy on a missing point raises `AttributeError`
-//!   (`old_estimate_point.key` on `None`, `:236`) → 500, not 404.
+//! * Point destroy looked the old point up by id alone (`:231-242`),
+//!   so any point could be deleted through any estimate path. Fixed by
+//!   NEWPIDASH-370, DIFF-73: the old point must belong to the URL's
+//!   estimate, project and workspace, or the 404 — which also answers a
+//!   missing point, where Django raises `AttributeError`
+//!   (`old_estimate_point.key` on `None`, `:236`) into a 500 (PB-0587).
 //! * `mark_as_default` checks nothing: a missing `pk` still clears the
 //!   old default and answers 204.
 //! * State create with a valid `order` key raises `TypeError` (the
@@ -1025,7 +1034,8 @@ async fn state_row_by_id(pool: &sqlx::PgPool, id: uuid::Uuid) -> Result<StateRow
         .ok_or(Denial::ServerError)
 }
 
-/// The live, non-triage state row for `(pk)` in `(slug, project_id)`.
+/// The live, non-triage, non-hidden state row for `(pk)` in
+/// `(slug, project_id)`.
 async fn scoped_state_row(
     pool: &sqlx::PgPool,
     pk: uuid::Uuid,
@@ -1036,6 +1046,7 @@ async fn scoped_state_row(
         .join(JoinType::InnerJoin, st_entity::Relation::Workspaces.def())
         .filter(st_entity::Column::DeletedAt.is_null())
         .filter(st_entity::Column::Group.ne("triage"))
+        .filter(st_entity::Column::IsHidden.eq(false))
         .filter(st_entity::Column::Id.eq(pk))
         .filter(st_entity::Column::ProjectId.eq(project_id))
         .filter(ws_entity::Column::Slug.eq(slug))
@@ -1095,6 +1106,7 @@ async fn state_list(
         )
         .filter(st_entity::Column::DeletedAt.is_null())
         .filter(st_entity::Column::Group.ne("triage"))
+        .filter(st_entity::Column::IsHidden.eq(false))
         .filter(ws_entity::Column::Slug.eq(slug))
         .filter(st_entity::Column::ProjectId.eq(project_id))
         .filter(pm_entity::Column::MemberId.eq(actor.id))
@@ -1206,6 +1218,7 @@ async fn state_retrieve(
         )
         .filter(st_entity::Column::DeletedAt.is_null())
         .filter(st_entity::Column::Group.ne("triage"))
+        .filter(st_entity::Column::IsHidden.eq(false))
         .filter(ws_entity::Column::Slug.eq(slug))
         .filter(st_entity::Column::ProjectId.eq(project_id))
         .filter(st_entity::Column::Id.eq(pk))
@@ -1381,8 +1394,8 @@ async fn state_create(
         .map_err(orm_denial)?;
     let workspace_id = workspace.ok_or(Denial::ObjectNotFound)?;
     // `State.save`: `sequence = max(sibling) + 15000` over the default
-    // (triage-excluding) manager; an explicit sequence is overwritten
-    // when siblings exist.
+    // (triage- and hidden-excluding) manager; an explicit sequence is
+    // overwritten when siblings exist.
     let max_sibling = st_entity::Entity::find()
         .select_only()
         .column_as(
@@ -1392,6 +1405,7 @@ async fn state_create(
         .filter(st_entity::Column::ProjectId.eq(project_id))
         .filter(st_entity::Column::DeletedAt.is_null())
         .filter(st_entity::Column::Group.ne("triage"))
+        .filter(st_entity::Column::IsHidden.eq(false))
         .into_model::<StateMaxSequence>()
         .one(&db)
         .await
@@ -1418,6 +1432,7 @@ async fn state_create(
             sequence,
             group: &group,
             is_triage: false,
+            is_hidden: false,
             default,
             external_source: None,
             external_id: None,
@@ -1616,6 +1631,7 @@ async fn state_destroy(
         .join(JoinType::InnerJoin, st_entity::Relation::Workspaces.def())
         .filter(st_entity::Column::DeletedAt.is_null())
         .filter(st_entity::Column::Group.ne("triage"))
+        .filter(st_entity::Column::IsHidden.eq(false))
         .filter(st_entity::Column::IsTriage.eq(false))
         .filter(st_entity::Column::Id.eq(pk))
         .filter(st_entity::Column::ProjectId.eq(project_id))
@@ -2585,7 +2601,9 @@ fn bulk_patch_points_gate(points: Option<&Value>) -> PatchPoints<'_> {
 
 /// `BulkEstimatePointEndpoint.partial_update`
 /// (`estimate/base.py:108-144`): empty/missing points → the required
-/// 400; the estimate lookup is *unscoped* (live-only); a truthy
+/// 400; the estimate lookup is scoped to the URL's workspace slug +
+/// project id (NEWPIDASH-370, DIFF-73: Django's unscoped pk lookup let
+/// any project member rename/retype any estimate) or the 404; a truthy
 /// `estimate` dict renames/ retypes (no choices validation, `None`
 /// violates `NOT NULL` → the `IntegrityError` 400); matched points get
 /// `key`/`value` from the raw payload; answers the read shape.
@@ -2619,11 +2637,16 @@ async fn bulk_partial_update(
         PatchPoints::IteratesNonDicts => None,
     };
     let estimate_id = parse_uuid_or_invalid(&estimate_raw)?;
-    // Unscoped lookup (pinned bug): live-only, any project.
+    // Scoped live lookup (NEWPIDASH-370, DIFF-73): the estimate must
+    // belong to the URL's project in the URL's workspace, like
+    // `bulk_destroy` — a foreign (or missing) id is the 404.
     let row = est_entity::Entity::find_by_id(estimate_id)
         .select_only()
         .column(est_entity::Column::Id)
+        .join(JoinType::InnerJoin, est_entity::Relation::Workspaces.def())
         .filter(est_entity::Column::DeletedAt.is_null())
+        .filter(ws_entity::Column::Slug.eq(slug.clone()))
+        .filter(est_entity::Column::ProjectId.eq(project_id))
         .into_tuple::<uuid::Uuid>()
         .one(&sea_conn(&pool))
         .await
@@ -2886,8 +2909,10 @@ async fn bulk_destroy(
 /// (NEWPIDASH-275, DIFF-32: Django never runs the serializer here, so an
 /// overlong value is stored with 200 while bulk-create and point-update
 /// answer 400; Rust enforces the same cap and answers the identical
-/// `non_field_errors` 400, storing nothing). No estimate-existence
-/// check (the FK decides → the `IntegrityError` 400).
+/// `non_field_errors` 400, storing nothing). The estimate must exist
+/// live in the URL's project and workspace (NEWPIDASH-370, DIFF-73:
+/// Django's unchecked `estimate_id` injected a point into any estimate)
+/// or the 404 — the FK never decides.
 async fn point_create(
     State(state): State<AppState>,
     Path((slug, project_raw, estimate_raw)): Path<(String, String, String)>,
@@ -2916,6 +2941,22 @@ async fn point_create(
             KEY_VALUE_REQUIRED_BODY.to_owned(),
         ));
     }
+    // Scoped live-estimate check (NEWPIDASH-370, DIFF-73): the estimate
+    // must belong to the URL's project in the URL's workspace, like
+    // `bulk_destroy` — a foreign (or missing) id is the 404, so no
+    // point is injected into another project's estimate.
+    let estimate_row = est_entity::Entity::find_by_id(estimate_id)
+        .select_only()
+        .column(est_entity::Column::Id)
+        .join(JoinType::InnerJoin, est_entity::Relation::Workspaces.def())
+        .filter(est_entity::Column::DeletedAt.is_null())
+        .filter(ws_entity::Column::Slug.eq(slug))
+        .filter(est_entity::Column::ProjectId.eq(project_id))
+        .into_tuple::<uuid::Uuid>()
+        .one(&sea_conn(&pool))
+        .await
+        .map_err(orm_denial)?;
+    estimate_row.ok_or(Denial::ObjectNotFound)?;
     // Raw ORM coercions (no serializer): `key` via `int()`, `value` via
     // `str()`. Both are truthy here, so `None`/empty are excluded.
     let key = orm_int(data.get("key").unwrap_or(&Value::Null)).map_err(|_| Denial::ServerError)?;
@@ -3177,8 +3218,11 @@ async fn point_partial_update(
 /// per-issue activity loop (each issue emits, then — on the
 /// `new_estimate_id` branch only — the whole queryset updates, inside
 /// the loop), then the key-decrement over higher keys, the soft delete,
-/// and the 200 decremented-points array. A missing point is the 500
-/// (`AttributeError` on `None.key`), not a 404.
+/// and the 200 decremented-points array. The old point must belong to
+/// the URL's estimate, project and workspace (NEWPIDASH-370, DIFF-73:
+/// Django's id-only lookup deleted any point) or the 404 — which also
+/// answers a missing point, where Django raises `AttributeError`
+/// (`None.key`) into a 500 (PB-0587).
 async fn point_destroy(
     State(state): State<AppState>,
     Path((slug, project_raw, estimate_raw, point_raw)): Path<(String, String, String, String)>,
@@ -3276,16 +3320,22 @@ async fn point_destroy(
             .map_err(db_denial)?;
         }
     }
-    // `old_estimate_point` (live-only, unscoped): missing → the 500.
+    // `old_estimate_point` scoped (NEWPIDASH-370, DIFF-73): live-only
+    // and bound to the URL's estimate, project and workspace — a
+    // foreign (or missing) id is the 404, not Django's 500.
     let old = ep_entity::Entity::find_by_id(point_id)
         .select_only()
         .column(ep_entity::Column::Key)
+        .join(JoinType::InnerJoin, ep_entity::Relation::Workspaces.def())
         .filter(ep_entity::Column::DeletedAt.is_null())
+        .filter(ep_entity::Column::EstimateId.eq(estimate_id))
+        .filter(ep_entity::Column::ProjectId.eq(project_id))
+        .filter(ws_entity::Column::Slug.eq(slug.clone()))
         .into_tuple::<i32>()
         .one(&sea_conn(&pool))
         .await
         .map_err(orm_denial)?;
-    let old_key = old.ok_or(Denial::ServerError)?;
+    let old_key = old.ok_or(Denial::ObjectNotFound)?;
     // The decremented set (`:234-240`, `bulk_update(["key"])` — no
     // `updated_at` touch): exactly the rows with `key > old_key`,
     // captured by id BEFORE the decrement — a non-deleted row sharing

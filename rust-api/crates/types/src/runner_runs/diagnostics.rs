@@ -405,6 +405,21 @@ pub struct RunErrorDiagnostic {
     pub action: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_reason: Option<String>,
+    /// `diagnostic["quota"]` (PDASHOSS01-435): present only for an
+    /// `agent_error.provider_quota_limit` reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota: Option<QuotaContext>,
+}
+
+/// `quota_context` (`diagnostics.py`, PDASHOSS01-435): which provider
+/// account ran out, on which runner, when the limit resets and what the
+/// provider said. Every key is always emitted (`null` when unknown).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct QuotaContext {
+    pub provider: Option<String>,
+    pub runner_name: Option<String>,
+    pub resets_at: Option<String>,
+    pub provider_message: Option<String>,
 }
 
 /// Compact diagnostic for a stored run error, or `None` when empty
@@ -439,6 +454,7 @@ pub fn classify_run_error(error: Option<&str>) -> Option<RunErrorDiagnostic> {
             summary,
             action: format!("Re-authenticate {action_agent} on the runner machine, then restart the Pi Dash runner."),
             failure_reason: None,
+            quota: None,
         });
     }
     if lowered.contains("selected model")
@@ -451,6 +467,7 @@ pub fn classify_run_error(error: Option<&str>) -> Option<RunErrorDiagnostic> {
             summary,
             action: "Choose a model the agent account can access, then retry the run.".to_string(),
             failure_reason: None,
+            quota: None,
         });
     }
     if lowered.contains("runner_not_found")
@@ -464,6 +481,7 @@ pub fn classify_run_error(error: Option<&str>) -> Option<RunErrorDiagnostic> {
             summary,
             action: "Remove or re-add the stale local runner registration.".to_string(),
             failure_reason: None,
+            quota: None,
         });
     }
     if lowered.contains("daemon shutdown requested")
@@ -479,6 +497,7 @@ pub fn classify_run_error(error: Option<&str>) -> Option<RunErrorDiagnostic> {
                 "Check runner service status and restart the runner if it should still accept work."
                     .to_string(),
             failure_reason: None,
+            quota: None,
         });
     }
     if lowered.contains("agent stalled") || lowered.contains("without new agent events") {
@@ -491,6 +510,7 @@ pub fn classify_run_error(error: Option<&str>) -> Option<RunErrorDiagnostic> {
                 "Inspect the runner machine for a stuck agent process or long-running tool call."
                     .to_string(),
             failure_reason: None,
+            quota: None,
         });
     }
     Some(RunErrorDiagnostic {
@@ -500,6 +520,7 @@ pub fn classify_run_error(error: Option<&str>) -> Option<RunErrorDiagnostic> {
         summary,
         action: String::new(),
         failure_reason: None,
+        quota: None,
     })
 }
 
@@ -547,6 +568,12 @@ fn reason_display(
             S::PidashRunner,
             "Pi Dash runner",
             "Retried automatically — the runner was still finishing its previous run.",
+        ),
+        "agent_start_timeout" => (
+            K::RunnerLifecycle,
+            S::PidashRunner,
+            "Pi Dash runner",
+            "Retried automatically — the engine did not start in time; check the runner machine if it persists.",
         ),
         "timeout" => (
             K::AgentStalled,
@@ -635,6 +662,236 @@ fn reason_display(
     })
 }
 
+// -- Provider-quota context (PDASHOSS01-435) --------------------------------
+//
+// Port of the quota block in `diagnostics.py`. The reset-time patterns
+// spell each keyword `i` as `[iİı]` because Python `re.IGNORECASE` folds
+// U+0130/U+0131 onto `i` and the `regex` crate does not (see the module
+// notes in `failure.rs`); the captured text is left untouched on both
+// sides.
+
+const QUOTA_REASON: &str = "agent_error.provider_quota_limit";
+const QUOTA_HEADER_PREFIX: &str = "Provider quota limit:";
+const QUOTA_FIELD_PROVIDER: &str = "Provider: ";
+const QUOTA_FIELD_RUNNER: &str = "Runner: ";
+const QUOTA_FIELD_RESETS: &str = "Resets at: ";
+const QUOTA_FIELD_MESSAGE: &str = "Provider message: ";
+const QUOTA_UNKNOWN: &str = "unknown";
+const QUOTA_NOT_REPORTED: &str = "not reported";
+const QUOTA_MESSAGE_MAX_CHARS: usize = 500;
+/// `_QUOTA_LINE_PREFIXES`, stripped in order.
+const QUOTA_LINE_PREFIXES: [&str; 5] = [
+    "Core error:",
+    "watchdog:",
+    "diagnostic signal:",
+    "stderr JSON error:",
+    "stderr:",
+];
+
+fn quota_regex(cell: &'static OnceLock<regex::Regex>, pattern: &str) -> &'static regex::Regex {
+    cell.get_or_init(|| regex::Regex::new(pattern).expect("quota reset pattern compiles"))
+}
+
+fn reset_epoch_re() -> &'static regex::Regex {
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    quota_regex(&RE, r"(?i)usage l[iİı]m[iİı]t reached\|([0-9]{9,11})")
+}
+
+fn reset_json_num_re() -> &'static regex::Regex {
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    quota_regex(&RE, r#"(?i)"resets_?at"\s*:\s*([0-9]{9,11})"#)
+}
+
+fn reset_json_str_re() -> &'static regex::Regex {
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    quota_regex(&RE, r#"(?i)"resets_?at"\s*:\s*"([^"\n]{1,64})""#)
+}
+
+fn reset_try_again_re() -> &'static regex::Regex {
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    quota_regex(&RE, r"(?i)\btry aga[iİı]n (at|[iİı]n)\s+([^\n;|]{1,120})")
+}
+
+fn reset_resets_re() -> &'static regex::Regex {
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    quota_regex(
+        &RE,
+        r"(?i)\bresets?\s+(?:(at|on|[iİı]n)\s+)?([^\n;|]{1,120})",
+    )
+}
+
+/// `_epoch_iso`: `datetime.fromtimestamp(n, tz=utc).isoformat()`.
+fn epoch_iso(raw: &str) -> Option<String> {
+    let secs: i64 = raw.parse().ok()?;
+    let at = chrono::DateTime::<chrono::Utc>::from_timestamp(secs, 0)?;
+    Some(at.format("%Y-%m-%dT%H:%M:%S+00:00").to_string())
+}
+
+/// `_clean_reset_text`.
+fn clean_reset_text(value: &str) -> String {
+    let value = match value.find(". ") {
+        Some(cut) => &value[..cut],
+        None => value,
+    };
+    py_strip(py_strip(value).trim_end_matches('.')).to_string()
+}
+
+/// `extract_quota_reset` (`diagnostics.py`): the reset time as the
+/// provider reported it; epochs become ISO-8601 UTC, wording is kept.
+pub fn extract_quota_reset(detail: &str) -> Option<String> {
+    for re in [reset_epoch_re(), reset_json_num_re()] {
+        if let Some(caps) = re.captures(detail) {
+            return epoch_iso(&caps[1]);
+        }
+    }
+    if let Some(caps) = reset_json_str_re().captures(detail) {
+        let value = py_strip(&caps[1]);
+        if !value.is_empty() {
+            return Some(value.to_string());
+        }
+    }
+    for re in [reset_try_again_re(), reset_resets_re()] {
+        let Some(caps) = re.captures(detail) else {
+            continue;
+        };
+        let value = clean_reset_text(caps.get(2).map_or("", |m| m.as_str()));
+        if value.is_empty() {
+            continue;
+        }
+        let lead = caps.get(1).map_or("", |m| m.as_str()).to_lowercase();
+        if lead == "in" {
+            return Some(format!("in {value}"));
+        }
+        return Some(value);
+    }
+    None
+}
+
+/// `extract_quota_message` (`diagnostics.py`): the first line the quota
+/// classifier rule matches, with the runner's assembly prefixes removed.
+pub fn extract_quota_message(detail: &str) -> Option<String> {
+    for line in split_lines(detail) {
+        let mut cleaned = py_strip(line);
+        if let Some(rest) = cleaned.strip_prefix("- ") {
+            cleaned = py_strip(rest);
+        }
+        for prefix in QUOTA_LINE_PREFIXES {
+            if let Some(rest) = cleaned.strip_prefix(prefix) {
+                cleaned = py_strip(rest);
+            }
+        }
+        if !cleaned.is_empty() && crate::runner_runs::failure::matches_quota_text(cleaned) {
+            return Some(cleaned.chars().take(QUOTA_MESSAGE_MAX_CHARS).collect());
+        }
+    }
+    None
+}
+
+/// `_single_line`: `" ".join(value.split())`.
+fn single_line(value: &str) -> String {
+    value
+        .split(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// `_enrich_quota_error` (`diagnostics.py`).
+fn enrich_quota_error(detail: &str, runner: Option<&RunnerInfo>, model: Option<&str>) -> String {
+    let provider = infer_agent_label(runner, Some(detail), model);
+    let runner_name = single_line(runner.and_then(|r| r.name).unwrap_or(""));
+    let resets_at = extract_quota_reset(detail);
+    let message = extract_quota_message(detail);
+
+    let mut subject = if provider.is_empty() {
+        "the AI agent".to_string()
+    } else {
+        provider.to_string()
+    };
+    if !runner_name.is_empty() {
+        subject = format!("{subject} on runner \"{runner_name}\"");
+    }
+    let reset_clause = match &resets_at {
+        Some(at) => format!("resets at {at}"),
+        None => "reset time not reported".to_string(),
+    };
+    let or = |value: &str, missing: &'static str| -> String {
+        if value.is_empty() {
+            missing.to_string()
+        } else {
+            value.to_string()
+        }
+    };
+    format!(
+        "{QUOTA_HEADER_PREFIX} {subject}; {reset_clause}.\n{QUOTA_FIELD_PROVIDER}{}\n{QUOTA_FIELD_RUNNER}{}\n{QUOTA_FIELD_RESETS}{}\n{QUOTA_FIELD_MESSAGE}{}\n\n{ENRICHED_RAW_ERROR_MARKER}\n{detail}",
+        or(provider, QUOTA_UNKNOWN),
+        or(&runner_name, QUOTA_UNKNOWN),
+        or(resets_at.as_deref().unwrap_or(""), QUOTA_NOT_REPORTED),
+        or(message.as_deref().unwrap_or(""), QUOTA_NOT_REPORTED),
+    )
+}
+
+/// `quota_context` (`diagnostics.py`): parsed from the enriched header
+/// when present, otherwise extracted from the raw text.
+pub fn quota_context(detail: &str) -> QuotaContext {
+    if detail.starts_with(QUOTA_HEADER_PREFIX) && detail.contains(ENRICHED_RAW_ERROR_MARKER) {
+        let header = detail.split(ENRICHED_RAW_ERROR_MARKER).next().unwrap_or("");
+        let prefixes = [
+            QUOTA_FIELD_PROVIDER,
+            QUOTA_FIELD_RUNNER,
+            QUOTA_FIELD_RESETS,
+            QUOTA_FIELD_MESSAGE,
+        ];
+        let mut fields: [Option<String>; 4] = Default::default();
+        for line in split_lines(header) {
+            for (slot, prefix) in fields.iter_mut().zip(prefixes) {
+                if slot.is_none() {
+                    if let Some(rest) = line.strip_prefix(prefix) {
+                        *slot = Some(py_strip(rest).to_string());
+                    }
+                }
+            }
+        }
+        let value = |slot: &Option<String>, missing: &str| -> Option<String> {
+            match slot.as_deref() {
+                None | Some("") => None,
+                Some(v) if v == missing => None,
+                Some(v) => Some(v.to_string()),
+            }
+        };
+        return QuotaContext {
+            provider: value(&fields[0], QUOTA_UNKNOWN),
+            runner_name: value(&fields[1], QUOTA_UNKNOWN),
+            resets_at: value(&fields[2], QUOTA_NOT_REPORTED),
+            provider_message: value(&fields[3], QUOTA_NOT_REPORTED),
+        };
+    }
+    QuotaContext {
+        provider: None,
+        runner_name: None,
+        resets_at: extract_quota_reset(detail),
+        provider_message: extract_quota_message(detail),
+    }
+}
+
+/// `_quota_action` (`diagnostics.py`).
+fn quota_action(quota: &QuotaContext) -> String {
+    let mut subject = match &quota.provider {
+        Some(provider) => format!("The {provider} account"),
+        None => "The provider account".to_string(),
+    };
+    if let Some(runner_name) = &quota.runner_name {
+        subject = format!("{subject} on runner \"{runner_name}\"");
+    }
+    let reset_clause = match &quota.resets_at {
+        Some(at) => format!(" (resets {at})"),
+        None => String::new(),
+    };
+    format!(
+        "{subject} is out of quota or credits{reset_clause}. Add credits or raise the limit, then re-run."
+    )
+}
+
 /// `_diagnostic_from_reason` (`diagnostics.py`, PDASHOSS01-183).
 fn diagnostic_from_reason(reason: &str, detail: &str) -> Option<RunErrorDiagnostic> {
     let (kind, source, source_label, action) = reason_display(reason)?;
@@ -655,6 +912,13 @@ fn diagnostic_from_reason(reason: &str, detail: &str) -> Option<RunErrorDiagnost
     } else {
         source_label.to_string()
     };
+    let (action, source_label, quota) = if reason == QUOTA_REASON {
+        let quota = quota_context(detail);
+        let source_label = quota.provider.clone().unwrap_or(source_label);
+        (quota_action(&quota), source_label, Some(quota))
+    } else {
+        (action, source_label, None)
+    };
     Some(RunErrorDiagnostic {
         source,
         source_label,
@@ -662,6 +926,7 @@ fn diagnostic_from_reason(reason: &str, detail: &str) -> Option<RunErrorDiagnost
         summary,
         action,
         failure_reason: Some(reason.to_string()),
+        quota,
     })
 }
 
@@ -707,9 +972,25 @@ pub fn enrich_run_error(
     runner: Option<&RunnerInfo>,
     model: Option<&str>,
 ) -> String {
+    enrich_run_error_for_reason(error, runner, model, None)
+}
+
+/// `enrich_run_error(error, runner=…, model=…, failure_reason=…)`
+/// (`diagnostics.py`, PDASHOSS01-435): the write path passes the reason it
+/// just classified; a provider-quota failure gets the quota header naming
+/// the provider, runner, reset time and provider message.
+pub fn enrich_run_error_for_reason(
+    error: Option<&str>,
+    runner: Option<&RunnerInfo>,
+    model: Option<&str>,
+    failure_reason: Option<&str>,
+) -> String {
     let detail = py_strip(error.unwrap_or(""));
     if detail.is_empty() || detail.contains(ENRICHED_RAW_ERROR_MARKER) {
         return detail.to_string();
+    }
+    if py_strip(failure_reason.unwrap_or("")) == QUOTA_REASON {
+        return enrich_quota_error(detail, runner, model);
     }
     let diagnostic = classify_run_error(Some(detail));
     match diagnostic {
@@ -981,6 +1262,100 @@ mod tests {
                 assert_eq!(keys, expected, "key order");
             }
         }
+    }
+
+    fn fx_run_10() -> Value {
+        serde_json::from_str(include_str!(
+            "../../../../fixtures/runner_runs/fx-run-10-failure.golden.json"
+        ))
+        .expect("FX-RUN-10 parses")
+    }
+
+    #[test]
+    fn quota_reset_replays_fx_run_10() {
+        // PDASHOSS01-435: `extract_quota_reset` vectors.
+        let fx = fx_run_10();
+        let rows = fx["quota_reset"].as_array().expect("quota_reset rows");
+        assert!(!rows.is_empty());
+        for row in rows {
+            let raw = row["raw"].as_str().expect("raw");
+            let expected = row["out"].as_str().map(str::to_string);
+            assert_eq!(
+                extract_quota_reset(raw),
+                expected,
+                "extract_quota_reset({raw:?})"
+            );
+        }
+    }
+
+    #[test]
+    fn quota_enrich_replays_fx_run_10() {
+        // PDASHOSS01-435: `enrich_run_error(failure_reason=...)` and the
+        // `quota` diagnostic read back from the enriched error.
+        let fx = fx_run_10();
+        let rows = fx["quota_enrich"].as_array().expect("quota_enrich rows");
+        assert!(!rows.is_empty());
+        for row in rows {
+            let case = row["case"].as_str().expect("case");
+            let raw = row["raw"].as_str().expect("raw");
+            let reason = row["reason"]
+                .as_str()
+                .unwrap_or("agent_error.provider_quota_limit");
+            let caps = row["runner"]["capabilities"].clone();
+            let runner_name = row["runner"]["name"].as_str();
+            let info = runner_name.map(|name| RunnerInfo {
+                name: Some(name),
+                host_label: Some(""),
+                capabilities: Some(&caps),
+                dev_machine: None,
+            });
+            let enriched = enrich_run_error_for_reason(
+                Some(raw),
+                info.as_ref(),
+                row["model"].as_str(),
+                Some(reason),
+            );
+            assert_eq!(
+                enriched,
+                row["out"].as_str().expect("out"),
+                "enrich({case})"
+            );
+            if row["diagnostic"].is_null() {
+                continue;
+            }
+            let diagnostic = classify_run_error_for_reason(Some(&enriched), Some(reason))
+                .map(|d| serde_json::to_value(&d).expect("serializes"))
+                .unwrap_or(Value::Null);
+            assert_eq!(diagnostic, row["diagnostic"], "diagnostic({case})");
+        }
+    }
+
+    #[test]
+    fn quota_key_is_absent_for_other_reasons() {
+        let d =
+            classify_run_error_for_reason(Some("boom"), Some("agent_error.provider_server_error"))
+                .expect("classifies");
+        let value = serde_json::to_value(&d).expect("serializes");
+        assert!(value.get("quota").is_none());
+    }
+
+    #[test]
+    fn engine_start_timeout_diagnostic_names_the_runner() {
+        // NEWPIDASH-420: the stored start-timeout reason renders as a
+        // runner-side lifecycle diagnostic (not "Unknown"), so the failure
+        // comment says what happened and that the retry was free.
+        let detail = classify_run_error_for_reason(
+            Some("timed out waiting for muse exec's run.lifecycle.started record: deadline has elapsed"),
+            Some("agent_start_timeout"),
+        )
+        .expect("classifies");
+        assert_eq!(detail.source, RunErrorSource::PidashRunner);
+        assert_eq!(detail.kind, RunErrorKind::RunnerLifecycle);
+        assert_eq!(
+            detail.failure_reason.as_deref(),
+            Some("agent_start_timeout")
+        );
+        assert!(detail.action.contains("Retried automatically"));
     }
 
     #[test]

@@ -40,7 +40,15 @@ jobs:
             exit 0
           fi
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE=$(git merge-base "${{ github.event.pull_request.base.sha }}" "$SHA")
+            # github.sha is the test merge of the PR head into main's current
+            # tip, and that tip is its first parent. The payload's base.sha is
+            # not refreshed when main moves, so diffing from it would blame the
+            # PR for every main commit merged since (PDASHOSS01-423).
+            if [ "$#" -eq 3 ]; then
+              BASE="$2"
+            else
+              BASE=$(git merge-base "${{ github.event.pull_request.base.sha }}" "$SHA")
+            fi
           else
             BASE="${{ github.event.before }}"
           fi

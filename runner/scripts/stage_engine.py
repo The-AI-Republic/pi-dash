@@ -12,6 +12,8 @@ build-local-artifacts runner before `cargo dist build`. It writes
     runner/dist-engine/engine/<version>/NOTICE    (Codex, verbatim)
     runner/dist-engine/engine/<version>/README.txt (what the file is)
     runner/dist-engine/engine/<version>/bwrap      (Linux only)
+    runner/dist-engine/engine/<version>/bwrap.COPYING    (Linux only; LGPL text)
+    runner/dist-engine/engine/<version>/bwrap.SOURCE.txt (Linux only; source offer)
     runner/dist-engine/engine/<version>/codex-command-runner.exe        (Windows only)
     runner/dist-engine/engine/<version>/codex-windows-sandbox-setup.exe (Windows only)
 
@@ -37,6 +39,7 @@ Needs `gh` with a token (GH_TOKEN), as the desktop scripts do.
 """
 
 import argparse
+import re
 import hashlib
 import io
 import json
@@ -53,6 +56,9 @@ VERSION_FILE = RUNNER_DIR / "ENGINE_VERSION"
 PINS_FILE = RUNNER_DIR / "ENGINE_SHA256"
 DEFAULT_OUT = RUNNER_DIR / "dist-engine"
 UPSTREAM = "openai/codex"
+# Codex builds its bwrap helper from the Bubblewrap source it vendors here.
+BWRAP_VENDOR_DIR = "codex-rs/vendor/bubblewrap"
+BWRAP_UPSTREAM = "containers/bubblewrap"
 
 # CLI release targets (dist-workspace.toml) this script can stage for.
 SUPPORTED_TARGETS = {
@@ -203,6 +209,60 @@ def download(tag, asset, directory):
     return (Path(directory) / asset).read_bytes()
 
 
+def bubblewrap_version(meson_build):
+    """The `version` of the vendored Bubblewrap's meson `project()`, e.g. `0.11.2`."""
+    project = meson_build.split("project(", 1)[1].split(")", 1)[0] if "project(" in meson_build else ""
+    match = re.search(r"\bversion\s*:\s*'([0-9]+\.[0-9]+\.[0-9]+)'", project)
+    if not match:
+        raise ValueError("Could not read the Bubblewrap version from the vendored meson.build")
+    return match.group(1)
+
+
+def fetch_bwrap_source(tag):
+    """(COPYING, version) of the Bubblewrap source Codex builds bwrap from at `tag`."""
+    copying = gh_raw(f"repos/{UPSTREAM}/contents/{BWRAP_VENDOR_DIR}/COPYING?ref={tag}")
+    meson = gh_raw(f"repos/{UPSTREAM}/contents/{BWRAP_VENDOR_DIR}/meson.build?ref={tag}").decode()
+    return copying, bubblewrap_version(meson)
+
+
+# bwrap is LGPL-2.0-or-later: it ships with its license text (bwrap.COPYING)
+# and this written offer naming the exact source it is built from.
+BWRAP_SOURCE_OFFER = """bwrap in this directory is Bubblewrap {version}
+(https://github.com/{bwrap_upstream}), licensed under the GNU Library General
+Public License, version 2 or (at your option) any later version
+(SPDX-License-Identifier: LGPL-2.0-or-later). The full license text is in
+bwrap.COPYING in this directory.
+
+The binary is the unmodified bwrap release asset of OpenAI Codex {tag}. Its
+complete corresponding source is the Bubblewrap source Codex vendors at that
+tag, built by the Codex bwrap crate:
+
+    https://github.com/{upstream}/tree/{tag}/{vendor_dir}
+    https://github.com/{upstream}/tree/{tag}/codex-rs/bwrap
+
+That vendored source is upstream Bubblewrap release v{version}:
+
+    https://github.com/{bwrap_upstream}/tree/v{version}
+
+Written offer: for at least three years after you receive this release, and
+for as long as AI Republic, Inc. distributes this release, AI Republic, Inc.
+will give anyone who asks a complete machine-readable copy of the
+corresponding source code of this bwrap binary, for a charge no more than the
+cost of physically performing the distribution. Ask at
+https://github.com/The-AI-Republic/pi-dash/issues.
+"""
+
+
+def bwrap_source_offer(tag, version):
+    return BWRAP_SOURCE_OFFER.format(
+        version=version,
+        tag=tag,
+        upstream=UPSTREAM,
+        vendor_dir=BWRAP_VENDOR_DIR,
+        bwrap_upstream=BWRAP_UPSTREAM,
+    )
+
+
 README = """pidash-agent-engine is OpenAI Codex {tag} (https://github.com/openai/codex),
 unmodified and renamed, licensed under the Apache License 2.0 (see LICENSE and
 NOTICE in this directory). Pi Dash runs it as its built-in agent engine. It is
@@ -221,6 +281,12 @@ def readme_text(target, tag):
             "executable, so they sail along with the renamed engine when no system "
             "helper is installed."
         )
+        if "bwrap" in helpers:
+            note += (
+                "\n\nbwrap is Bubblewrap, licensed LGPL-2.0-or-later: its license text is in "
+                "bwrap.COPYING and its source, with a written source offer, is named in "
+                "bwrap.SOURCE.txt."
+            )
     else:
         note = "macOS sandboxes through the system seatbelt, so this directory holds no extra helper program."
     return README.format(tag=tag, note=note)
@@ -233,13 +299,16 @@ WXI = """<?xml version="1.0" encoding="utf-8"?>
 """
 
 
-def stage(target, out, tag, pins, fetch=None):
+def stage(target, out, tag, pins, fetch=None, fetch_bwrap=None):
     """Write the engine directory for `target` under `out`; return its path.
 
     `pins` is `read_pins(tag)`. `fetch(tag, asset) -> (payload, digest,
     license, notice)` is injectable for tests; the default talks to GitHub
     through `gh`. The payload must match both the pinned digest and the one
-    the upstream release metadata reports.
+    the upstream release metadata reports. `fetch_bwrap(tag) -> (COPYING,
+    version)` is the same seam for the Bubblewrap license and version that
+    ship with bwrap on Linux; a test that injects `fetch` for a Linux target
+    must inject it too.
     """
     asset, member, shipped = upstream_asset(target)
     version = version_from_tag(tag)
@@ -270,6 +339,20 @@ def stage(target, out, tag, pins, fetch=None):
         verify(helper_payload, helper_expected, helper_asset)
         helpers.append((helper_shipped, executable_bytes(helper_payload, helper_asset, helper_member)))
 
+    # bwrap (LGPL-2.0-or-later) ships with its license text and a written
+    # source offer pointing at the exact source it is built from.
+    bwrap_files = []
+    if any(shipped == "bwrap" for shipped, _ in helpers):
+        if fetch_bwrap is None:
+            if fetch is not None:
+                raise ValueError("An injected fetch needs fetch_bwrap for a target that ships bwrap")
+            fetch_bwrap = fetch_bwrap_source
+        copying, bwrap_version = fetch_bwrap(tag)
+        bwrap_files = [
+            ("bwrap.COPYING", copying),
+            ("bwrap.SOURCE.txt", bwrap_source_offer(tag, bwrap_version).encode()),
+        ]
+
     out = Path(out)
     engine_root = out / "engine"
     if engine_root.exists():
@@ -285,6 +368,8 @@ def stage(target, out, tag, pins, fetch=None):
         helper_path = directory / helper_shipped
         helper_path.write_bytes(helper_bytes)
         helper_path.chmod(0o755)
+    for name, data in bwrap_files:
+        (directory / name).write_bytes(data)
     (directory / "LICENSE").write_bytes(license_text)
     (directory / "NOTICE").write_bytes(notice_text)
     (directory / "README.txt").write_text(readme_text(target, tag))

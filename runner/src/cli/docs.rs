@@ -24,6 +24,7 @@ pub const TOPICS: &[&str] = &[
     "workpad",
     "page",
     "label",
+    "member",
     "state",
     "scheduler",
     "pods",
@@ -36,7 +37,7 @@ pub const TOPICS: &[&str] = &[
 #[derive(Debug, Args)]
 pub struct DocsArgs {
     /// Reference topic to print: issue, comment, workpad, page, label,
-    /// state, scheduler, pods, run, context, recipes, workspace. With no
+    /// member, state, scheduler, pods, run, context, recipes, workspace. With no
     /// topic, lists the topics.
     pub topic: Option<String>,
 }
@@ -65,7 +66,7 @@ pub fn run(args: DocsArgs) -> i32 {
     }
 }
 
-const REFERENCE_TOPICS_LIST: &str = "pidash docs [<topic>] — print the CLI reference for one topic.\n\nTopics: issue, comment, workpad, page, label, state, scheduler, pods, run, context, recipes, workspace.\n\nThe prompt section `Pi Dash CLI` is the core; this reference is the rest.\n";
+const REFERENCE_TOPICS_LIST: &str = "pidash docs [<topic>] — print the CLI reference for one topic.\n\nTopics: issue, comment, workpad, page, label, member, state, scheduler, pods, run, context, recipes, workspace.\n\nThe prompt section `Pi Dash CLI` is the core; this reference is the rest.\n";
 
 /// The markdown section for `topic` (its `## <Name>` header through the
 /// next `## ` header), or `None` for an unknown topic. Case-insensitive.
@@ -231,6 +232,7 @@ mod tests {
             ("--remove-label", "--clear-labels", false),
             ("--enable", "--disable", false),
             ("--work-type", "--clear-work-type", false),
+            ("--assignee", "--clear-assignees", false),
             ("--pod", "--clear-pod", false),
             ("--rdate", "--clear-rdates", false),
             ("--exdate", "--clear-exdates", false),

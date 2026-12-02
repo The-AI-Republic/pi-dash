@@ -56,6 +56,14 @@ COPY start.sh /app/start.sh
 COPY dist/pi_dash.env /app/pi_dash.env
 COPY supervisor.conf /etc/supervisor/conf.d/supervisor.conf
 
+# Contract with docker-compose.yml in this directory (its pi-dash-aio-check
+# service): this image serves the bundle's MinIO routes and canonical origin.
+# Images without the file predate the bundle and are refused there. The
+# contract is taken from the copied backend's capability file (it sends
+# server-side storage calls to the internal endpoint), so a wrapper rebuilt on
+# an older PI_DASH_VERSION is refused too.
+RUN if [ "$(cat /app/backend/pi_dash/aio_compose_bundle 2>/dev/null)" = "1" ]; then echo 1 > /app/compose-bundle; else echo "backend predates the AIO compose bundle: /app/compose-bundle not written" >&2; fi
+
 RUN mkdir -p /app/logs/access && \
     mkdir -p /app/logs/error && \
     mkdir -p /app/data && \
