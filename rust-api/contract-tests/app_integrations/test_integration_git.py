@@ -245,12 +245,12 @@ def test_unbind_with_issue_syncs(admin, world, seeder, db):
 
     for table in ("git_repository_bindings", "git_issue_syncs", "git_comment_syncs"):
         assert db.fetchval(f"SELECT count(*) FROM {table} WHERE project_id = %s", (proj_id,)) == 0, table
-    # DIFF-72: Rust's unbind no longer touches the legacy github_* family
+    # DIFF-77: Rust's unbind no longer touches the legacy github_* family
     # (PDASHOSS01-358): every row survives with its deletion state as seeded
     # (one live, one soft-deleted per child table). Django still hard-deletes
     # the family until PDASHOSS01-359.
     for table in legacy_tables:
-        assert legacy_rows(table) == expect("DIFF-72", django=[], rust=before[table]), table
+        assert legacy_rows(table) == expect("DIFF-77", django=[], rust=before[table]), table
 
 
 def test_project_repository_toggle_member_denied(member_client, world):
