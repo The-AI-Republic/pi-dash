@@ -2847,6 +2847,8 @@ async fn issue_patch_add_label_merges_with_the_issues_current_labels() {
             pod: None,
             work_type: None,
             clear_work_type: false,
+            assignee: vec![],
+            clear_assignees: false,
         },
     )
     .await
@@ -2889,6 +2891,8 @@ async fn issue_patch_clear_labels_sends_an_empty_array() {
             pod: None,
             work_type: None,
             clear_work_type: false,
+            assignee: vec![],
+            clear_assignees: false,
         },
     )
     .await
@@ -2940,6 +2944,8 @@ async fn issue_patch_add_and_remove_share_one_label_lookup() {
             pod: None,
             work_type: None,
             clear_work_type: false,
+            assignee: vec![],
+            clear_assignees: false,
         },
     )
     .await
@@ -3177,4 +3183,250 @@ async fn state_list_denied_project_slug_does_not_probe_project_detail() {
     let (resp, paths) = state_list_forbidden(Some("ENG"), None).await;
     assert_eq!(resp.expect_err("denied slug fails").exit_code, EXIT_AUTH);
     assert_eq!(paths, vec!["/api/v1/workspaces/acme/projects/ENG/states/"]);
+}
+
+// ---- assignees and `member list` (PDASHOSS01-443) ----
+
+const MEMBERS_PATH: &str =
+    "/api/v1/workspaces/acme/projects/00000000-0000-0000-0000-0000000000aa/members/";
+const OWNER_ID: &str = "00000000-0000-0000-0000-00000000a001";
+const DEV_ID: &str = "00000000-0000-0000-0000-00000000a002";
+
+/// The v1 project members endpoint: a bare array of users.
+fn members_body() -> String {
+    format!(
+        r#"[{{"id":"{OWNER_ID}","display_name":"owner","first_name":"Alex","last_name":"Kim","email":"owner@example.com"}},
+            {{"id":"{DEV_ID}","display_name":"dev2","first_name":"Sam","last_name":"Lee","email":"sam@example.com"}}]"#
+    )
+}
+
+const ENG7_ISSUE: &str = r#"{"id":"00000000-0000-0000-0000-000000000007",
+    "project":"00000000-0000-0000-0000-0000000000aa",
+    "state":"00000000-0000-0000-0000-0000000005a1",
+    "labels":[], "assignees":[]}"#;
+
+fn patch_args(assignee: Vec<String>, clear_assignees: bool) -> pidash::cli::issue::PatchArgs {
+    pidash::cli::issue::PatchArgs {
+        identifier: "ENG-7".into(),
+        state: None,
+        title: None,
+        description: Default::default(),
+        priority: None,
+        parent: None,
+        clear_parent: false,
+        label: None,
+        add_label: vec![],
+        remove_label: vec![],
+        clear_labels: false,
+        git_work_branch: None,
+        runner: None,
+        clear_runner: false,
+        pod: None,
+        work_type: None,
+        clear_work_type: false,
+        assignee,
+        clear_assignees,
+    }
+}
+
+/// A fake that serves the issue GET and the member list, and answers the
+/// PATCH by echoing the sent `assignees` back, like the v1 serializer.
+fn assignee_patch_fake() -> Handler {
+    Box::new(|req| {
+        if req.method == "GET" && req.path.ends_with("/work-items/ENG-7/") {
+            return CannedResponse::ok(ENG7_ISSUE);
+        }
+        if req.method == "GET" && req.path == MEMBERS_PATH {
+            return CannedResponse::ok(members_body());
+        }
+        assert_eq!(req.method, "PATCH", "unexpected request {}", req.path);
+        let body: serde_json::Value = serde_json::from_str(&req.body).expect("json body");
+        CannedResponse::ok(
+            serde_json::json!({"id": "00000000-0000-0000-0000-000000000007",
+                               "assignees": body["assignees"]})
+            .to_string(),
+        )
+    })
+}
+
+fn sent_patch(fake: &Fake) -> serde_json::Value {
+    let recorded = fake.recorded.lock().unwrap();
+    let patch = recorded
+        .iter()
+        .find(|r| r.method == "PATCH")
+        .expect("a PATCH was sent");
+    serde_json::from_str(&patch.body).expect("json body")
+}
+
+#[tokio::test]
+async fn issue_patch_assignee_by_name_and_uuid_sends_member_ids() {
+    let fake = start_fake(assignee_patch_fake()).await;
+    let client = client(&fake);
+    pidash::cli::issue::cmd_patch(
+        &client,
+        patch_args(vec!["Owner".into(), DEV_ID.into()], false),
+    )
+    .await
+    .expect("patch");
+    // Assigning a person writes only `assignees`: no `state`, so the
+    // state-transition hook that dispatches agent runs never fires.
+    assert_eq!(
+        sent_patch(&fake),
+        serde_json::json!({"assignees": [OWNER_ID, DEV_ID]})
+    );
+    let recorded = fake.recorded.lock().unwrap();
+    let member_gets = recorded.iter().filter(|r| r.path == MEMBERS_PATH).count();
+    assert_eq!(
+        member_gets, 1,
+        "all assignees resolve against one member fetch"
+    );
+    assert!(
+        !recorded.iter().any(|r| r.path.contains("/run-ai/")),
+        "assigning must not dispatch a run"
+    );
+}
+
+#[tokio::test]
+async fn issue_patch_clear_assignees_sends_an_empty_array_without_a_member_fetch() {
+    let fake = start_fake(assignee_patch_fake()).await;
+    let client = client(&fake);
+    pidash::cli::issue::cmd_patch(&client, patch_args(vec![], true))
+        .await
+        .expect("patch");
+    assert_eq!(sent_patch(&fake), serde_json::json!({"assignees": []}));
+    assert!(
+        !fake
+            .recorded
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.path == MEMBERS_PATH)
+    );
+}
+
+#[tokio::test]
+async fn issue_patch_unknown_assignee_is_not_found_and_writes_nothing() {
+    let fake = start_fake(assignee_patch_fake()).await;
+    let client = client(&fake);
+    let err = pidash::cli::issue::cmd_patch(&client, patch_args(vec!["nobody".into()], false))
+        .await
+        .expect_err("unknown user");
+    assert_eq!(err.exit_code, EXIT_NOT_FOUND);
+    assert_eq!(
+        err.message,
+        "--assignee 'nobody' is not a member of this project"
+    );
+    assert!(err.detail.unwrap().contains("owner ("));
+    assert!(
+        !fake
+            .recorded
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.method == "PATCH")
+    );
+}
+
+#[tokio::test]
+async fn issue_patch_uuid_outside_the_project_is_not_found() {
+    // The server silently drops a non-member, so a UUID is checked too.
+    let fake = start_fake(assignee_patch_fake()).await;
+    let client = client(&fake);
+    let err = pidash::cli::issue::cmd_patch(
+        &client,
+        patch_args(vec!["00000000-0000-0000-0000-00000000ffff".into()], false),
+    )
+    .await
+    .expect_err("non-member uuid");
+    assert_eq!(err.exit_code, EXIT_NOT_FOUND);
+}
+
+/// `cmd_create` only reads `Paths` when `--project` is absent; these tests
+/// always pass it, so the directories are never touched.
+fn unused_paths() -> pidash::util::paths::Paths {
+    let dir = std::env::temp_dir().join("pidash-unused-paths");
+    pidash::util::paths::Paths {
+        config_dir: dir.clone(),
+        data_dir: dir.clone(),
+        runtime_dir: dir.clone(),
+        machine_context_dir: dir,
+    }
+}
+
+fn create_args(assignee: Vec<String>) -> pidash::cli::issue::CreateArgs {
+    pidash::cli::issue::CreateArgs {
+        project: Some(PROJECT.into()),
+        title: "Hand-off".into(),
+        description: Default::default(),
+        priority: None,
+        state: None,
+        parent: None,
+        label: None,
+        runner: None,
+        pod: None,
+        assignee,
+        output: pidash::cli::issue::CreateOutput::Json,
+    }
+}
+
+#[tokio::test]
+async fn issue_create_assignee_by_email_and_uuid_sends_member_ids() {
+    let fake = start_fake(Box::new(|req| {
+        if req.method == "GET" && req.path == MEMBERS_PATH {
+            return CannedResponse::ok(members_body());
+        }
+        assert_eq!(req.method, "POST", "unexpected request {}", req.path);
+        let body: serde_json::Value = serde_json::from_str(&req.body).expect("json body");
+        CannedResponse::ok(
+            serde_json::json!({"id": "00000000-0000-0000-0000-000000000009",
+                               "identifier": "ENG-9", "sequence_id": 9,
+                               "assignees": body["assignees"]})
+            .to_string(),
+        )
+    }))
+    .await;
+    let client = client(&fake);
+    let paths = unused_paths();
+    pidash::cli::issue::cmd_create(
+        &client,
+        &paths,
+        create_args(vec!["sam@example.com".into(), OWNER_ID.into()]),
+    )
+    .await
+    .expect("create");
+    let recorded = fake.recorded.lock().unwrap();
+    let post = recorded.iter().find(|r| r.method == "POST").expect("POST");
+    let body: serde_json::Value = serde_json::from_str(&post.body).unwrap();
+    assert_eq!(body["assignees"], serde_json::json!([DEV_ID, OWNER_ID]));
+    assert!(body.get("state").is_none());
+}
+
+#[tokio::test]
+async fn issue_create_unknown_assignee_creates_nothing() {
+    let fake = start_fake(Box::new(|req| {
+        assert_eq!(req.method, "GET", "nothing may be written");
+        CannedResponse::ok(members_body())
+    }))
+    .await;
+    let client = client(&fake);
+    let paths = unused_paths();
+    let err = pidash::cli::issue::cmd_create(&client, &paths, create_args(vec!["ghost".into()]))
+        .await
+        .expect_err("unknown user");
+    assert_eq!(err.exit_code, EXIT_NOT_FOUND);
+}
+
+#[tokio::test]
+async fn member_list_hits_the_project_members_endpoint() {
+    let fake = start_fake(Box::new(|req| {
+        assert_eq!(req.method, "GET");
+        assert_eq!(req.path, MEMBERS_PATH);
+        CannedResponse::ok(members_body())
+    }))
+    .await;
+    let client = client(&fake);
+    pidash::cli::member::cmd_list(&client, PROJECT)
+        .await
+        .expect("member list");
+    assert_eq!(fake.recorded.lock().unwrap().len(), 1);
 }

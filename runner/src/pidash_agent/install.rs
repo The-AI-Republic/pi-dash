@@ -386,9 +386,25 @@ pub fn install_from_extracted(
     Ok(outcome)
 }
 
-/// Copy any sandbox helpers missing from `dest` out of the archive's `src`.
-/// The engine binary itself is left alone: the daemon may be running it.
+/// Copy any sandbox helpers missing from `dest` out of the archive's `src`,
+/// with the license files that ship beside them (Codex `LICENSE`/`NOTICE`,
+/// and bwrap's `bwrap.COPYING` and written source offer `bwrap.SOURCE.txt`,
+/// since bwrap is LGPL-2.0-or-later). Files already in `dest` are left
+/// alone, the engine binary above all: the daemon may be running it.
 fn top_up_helpers(src: &Path, dest: &Path, windows: bool, linux: bool) -> Result<()> {
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let is_helper = name
+            .to_str()
+            .is_some_and(|n| helper_names(windows, linux).contains(&n));
+        if is_helper || !entry.file_type()?.is_file() || dest.join(&name).exists() {
+            continue;
+        }
+        std::fs::copy(entry.path(), dest.join(&name)).with_context(|| {
+            format!("copying {} into {}", name.to_string_lossy(), dest.display())
+        })?;
+    }
     for helper in helper_names(windows, linux) {
         let helper_path = dest.join(helper);
         if helper_path.is_file() {
@@ -646,6 +662,35 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o111, 0o111);
         }
+    }
+
+    #[test]
+    fn a_top_up_brings_the_license_files_that_ship_with_the_helpers() {
+        // bwrap is LGPL-2.0-or-later: wherever it lands, its license text and
+        // written source offer land beside it. Files already present stay.
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("engine");
+        let current = root.join("0.153.4");
+        fs::create_dir_all(&current).unwrap();
+        fs::write(current.join("pidash-agent-engine"), b"running engine").unwrap();
+        fs::write(current.join("NOTICE"), b"kept notice").unwrap();
+        let extracted = tmp.path().join("x");
+        let src = stage_archive_tree(&extracted, "0.153.4", false, true);
+        fs::write(src.join("bwrap.COPYING"), b"LGPL").unwrap();
+        fs::write(src.join("bwrap.SOURCE.txt"), b"source offer").unwrap();
+
+        install_from_extracted(&extracted, &root, false, true).unwrap();
+        assert_eq!(fs::read(current.join("bwrap.COPYING")).unwrap(), b"LGPL");
+        assert_eq!(
+            fs::read(current.join("bwrap.SOURCE.txt")).unwrap(),
+            b"source offer"
+        );
+        assert_eq!(fs::read(current.join("LICENSE")).unwrap(), b"Apache-2.0");
+        assert_eq!(fs::read(current.join("NOTICE")).unwrap(), b"kept notice");
+        assert_eq!(
+            fs::read(current.join("pidash-agent-engine")).unwrap(),
+            b"running engine"
+        );
     }
 
     #[test]

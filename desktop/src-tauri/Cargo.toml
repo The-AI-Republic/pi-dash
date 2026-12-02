@@ -7,6 +7,7 @@ rust-version = "1.93"
 publish = false
 repository = "https://github.com/The-AI-Republic/pi-dash"
 license = "AGPL-3.0-only"
+authors = ["AI Republic, Inc. and contributors"]
 
 [[bin]]
 name = "pi-dash-desktop"
