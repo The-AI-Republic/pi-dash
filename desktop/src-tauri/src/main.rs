@@ -294,6 +294,36 @@ fn is_msix_install(exe: &std::path::Path) -> bool {
         .any(|c| c.as_os_str().eq_ignore_ascii_case("WindowsApps"))
 }
 
+/// What a main-window close request should do.
+///
+/// The matrix behind three merged reports: PIDESKAPP-16 (macOS Dock click),
+/// PIDESKAPP-88 (Linux with no tray host), PIDESKAPP-173 (macOS full-screen
+/// close). Kept as a pure function so the decision table is pinned by a test
+/// that runs on every platform; the Tauri calls themselves need a real
+/// window and event loop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CloseAction {
+    /// macOS full-screen: leave full-screen first and keep the window
+    /// visible. Hiding while full-screen would strand the user on the
+    /// window's now-empty Space; the next close hides it from the desktop.
+    ExitFullscreen,
+    /// No tray icon is drawn, so hiding would strand the app with no way
+    /// back: quit instead.
+    Quit,
+    /// Hide to the tray; the tray's Show/Quit is the way back.
+    Hide,
+}
+
+fn decide_close_action(fullscreen_macos: bool, tray_visible: bool) -> CloseAction {
+    if fullscreen_macos {
+        CloseAction::ExitFullscreen
+    } else if !tray_visible {
+        CloseAction::Quit
+    } else {
+        CloseAction::Hide
+    }
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         eprintln!("window: main window not found");
@@ -598,16 +628,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                // Hiding is only recoverable through the tray icon. Where no
-                // tray is drawn (Linux without a tray host, such as stock
-                // GNOME), a hidden window would leave nothing on screen to
-                // reopen or quit the app from, so close quits instead.
-                if !tray_host::tray_icon_visible() {
-                    window.app_handle().exit(0);
-                    return;
-                }
-                if let Err(e) = window.hide() {
-                    eprintln!("window: hide-to-tray failed: {e}");
+                // Full-screen is a macOS-only concern: only there does
+                // hiding park the window on its own Space (PIDESKAPP-173).
+                #[cfg(target_os = "macos")]
+                let fullscreen = window.is_fullscreen().unwrap_or(false);
+                #[cfg(not(target_os = "macos"))]
+                let fullscreen = false;
+                match decide_close_action(fullscreen, tray_host::tray_icon_visible()) {
+                    CloseAction::ExitFullscreen => {
+                        // The set_fullscreen call below is macOS-only by
+                        // construction: `fullscreen` is always false
+                        // elsewhere, so this arm is unreachable there.
+                        #[cfg(target_os = "macos")]
+                        if let Err(e) = window.set_fullscreen(false) {
+                            eprintln!("window: exit-fullscreen failed: {e}");
+                        }
+                    }
+                    // Hiding is only recoverable through the tray icon. Where
+                    // no tray is drawn (Linux without a tray host, such as
+                    // stock GNOME), a hidden window would leave nothing on
+                    // screen to reopen or quit the app from, so close quits
+                    // instead (PIDESKAPP-88).
+                    CloseAction::Quit => {
+                        window.app_handle().exit(0);
+                    }
+                    CloseAction::Hide => {
+                        if let Err(e) = window.hide() {
+                            eprintln!("window: hide-to-tray failed: {e}");
+                        }
+                    }
                 }
             }
         })
@@ -971,7 +1020,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // The daemon is the computer's, not the app's: closing the app
         // leaves it and its runners running (design §4.1).
         .build(context)?
-        .run(|_app, _event| {});
+        .run(|app, event| {
+            // macOS (PIDESKAPP-16): with the window hidden to the tray no
+            // window is visible, so AppKit performs no default reopen and
+            // forwards the Dock click as `Reopen`. Without this arm the
+            // Dock icon does nothing. A relaunch from Finder/Spotlight
+            // reaches the running instance the same way on macOS (no second
+            // process, so the single-instance callback above never fires);
+            // on Linux/Windows that callback already shows the window.
+            #[cfg(target_os = "macos")]
+            if matches!(event, tauri::RunEvent::Reopen { .. }) {
+                show_main_window(app);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 
     Ok(())
 }
@@ -1033,6 +1096,49 @@ mod tests {
             source.contains(needle),
             "main window builder must call {needle}: the shared web UI drags \
              board cards and drops files through HTML5 drag and drop"
+        );
+    }
+
+    #[test]
+    fn close_action_matrix() {
+        // PIDESKAPP-16/88/173: the close-request decision table. Full-screen
+        // (macOS only; `fullscreen` is always false elsewhere) wins so the
+        // window leaves its Space before any hide; otherwise a missing tray
+        // quits instead of stranding the app, and the normal case hides.
+        assert_eq!(decide_close_action(true, true), CloseAction::ExitFullscreen);
+        assert_eq!(
+            decide_close_action(true, false),
+            CloseAction::ExitFullscreen
+        );
+        assert_eq!(decide_close_action(false, false), CloseAction::Quit);
+        assert_eq!(decide_close_action(false, true), CloseAction::Hide);
+    }
+
+    #[test]
+    fn dock_click_reopen_is_handled() {
+        // PIDESKAPP-16: the run callback must show the main window on the
+        // macOS Dock-click event. The event itself is macOS-only and needs
+        // a real NSApplication to fire, so this pins the wiring instead,
+        // following the PIDESKAPP-87 needle test below. The needle is
+        // concatenated so this test's own source does not satisfy it.
+        let needle = concat!("RunEvent::", "Reopen");
+        let source = include_str!("main.rs");
+        assert!(
+            source.contains(needle),
+            "run callback must handle {needle}: otherwise the Dock icon cannot restore the hidden window"
+        );
+    }
+
+    #[test]
+    fn fullscreen_close_leaves_fullscreen_first() {
+        // PIDESKAPP-173: the close handler must check full-screen before
+        // hiding, or macOS is left on an empty black Space. Same needle
+        // style as above; concatenated for the same reason.
+        let needle = concat!("is_fullscreen()", ".unwrap_or(false)");
+        let source = include_str!("main.rs");
+        assert!(
+            source.contains(needle),
+            "close handler must check full-screen before hiding (PIDESKAPP-173)"
         );
     }
 
