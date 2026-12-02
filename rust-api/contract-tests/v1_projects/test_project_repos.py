@@ -38,6 +38,17 @@ def _entry(url, provider="github", branch="main"):
     }
 
 
+def _set_legacy_only(conn, project_id, repo_url):
+    """Leave the repo in the legacy column only: the state of a project
+    from before NEWPIDASH-409 that no read has copied yet."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE projects SET repo_url = %s, "
+            "settings = COALESCE(settings, '{}'::jsonb) - 'repos' WHERE id = %s",
+            (repo_url, project_id),
+        )
+
+
 def _owned_project(seed, conn, suffix):
     pid = db.create_project(conn, seed["ws_a"]["id"], seed["tag"] + suffix)["id"]
     db.add_project_member(conn, seed["ws_a"]["id"], pid, seed["owner"]["id"], db.ADMIN)
@@ -182,5 +193,30 @@ def test_create_with_repos_defaults_software(seed):
     )
     if is_rust():
         assert body["repos"] == [entry]
+    else:
+        assert "repos" not in body
+
+
+def test_legacy_patch_on_uncopied_project_replaces_repo(seed, conn):
+    # No read before the PATCH: the PATCH's own before-render copies the
+    # legacy repo, and the sync must plan against that copy (else the old
+    # repo stays in the list next to the new one).
+    pid = _owned_project(seed, conn, "u")
+    url = base(seed) + f"/{pid}/"
+    _set_legacy_only(conn, pid, REPO_A)
+    http.patch(seed["keys"][KEY], url, json={"repo_url": REPO_B}, expect=200)
+    body = http.get(seed["keys"][KEY], url).json()
+    assert body["repo_url"] == REPO_B
+    if is_rust():
+        assert [row["url"] for row in body["repos"]] == [REPO_B]
+        assert body["settings"]["repos"] == body["repos"]
+    else:
+        assert "repos" not in body
+    _set_legacy_only(conn, pid, REPO_A)
+    http.patch(seed["keys"][KEY], url, json={"repo_url": ""}, expect=200)
+    body = http.get(seed["keys"][KEY], url).json()
+    assert body["repo_url"] == ""
+    if is_rust():
+        assert body["repos"] == []
     else:
         assert "repos" not in body

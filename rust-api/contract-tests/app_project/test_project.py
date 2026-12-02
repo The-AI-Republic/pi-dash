@@ -35,9 +35,6 @@ DETAIL_KEYS = [
     "project_lead", "repo_url", "settings", "sort_order", "timezone", "updated_at",
     "updated_by", "workspace",
 ]
-# `default_work_type` (PDASHOSS01-234) renders on both backends but was
-# never added to the pinned set.
-DETAIL_KEYS = DETAIL_KEYS + ["default_work_type"]
 if is_rust():
     # DIFF-75 (NEWPIDASH-409): the merged `settings.repos` + legacy
     # columns list. Django renders no `repos` key.

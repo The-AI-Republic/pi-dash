@@ -3707,13 +3707,26 @@ pub async fn patch_project_inner(
     // membership while a legacy `repo_url`/`base_branch` change updates
     // the matching entry; the columns follow a rename or clear on
     // remove (double delete).
-    let instance_settings: Value = plain
+    // Re-read: the `snapshot` render above may have copied a legacy-only
+    // repo into `settings.repos`, so `plain` is stale for planning (else
+    // a `repo_url` change keeps the old repo too).
+    let current: Row = ConnectionTrait::query_one(
+        &orm(&pre.pool),
+        projects::Entity::find()
+            .filter(projects::Column::Id.eq(project_id))
+            .filter(projects::Column::DeletedAt.is_null())
+            .build(DbBackend::Postgres),
+    )
+    .await
+    .map_err(|_| Denial::ServerError)?
+    .ok_or_else(|| Denial::NotFoundError("Project does not exist".to_owned()))?;
+    let instance_settings: Value = current
         .try_get("", "settings")
         .map_err(|_| Denial::ServerError)?;
-    let instance_repo_url: String = plain
+    let instance_repo_url: String = current
         .try_get("", "repo_url")
         .map_err(|_| Denial::ServerError)?;
-    let instance_base_branch: String = plain
+    let instance_base_branch: String = current
         .try_get("", "base_branch")
         .map_err(|_| Denial::ServerError)?;
     let repo_plan = plan_repo_sync_v1(

@@ -41,6 +41,17 @@ def _post_project(client, ws, repo_url="", base_branch="main", settings=None):
     return resp.json()
 
 
+def _set_legacy_only(conn, project_id, repo_url):
+    """Leave the repo in the legacy column only: the state of a project
+    from before NEWPIDASH-409 that no read has copied yet."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE projects SET repo_url = %s, "
+            "settings = COALESCE(settings, '{}'::jsonb) - 'repos' WHERE id = %s",
+            (repo_url, project_id),
+        )
+
+
 def _full_settings(policy="creator_and_assignees", repos=None):
     return {
         "issue_run_policy": policy,
@@ -280,3 +291,30 @@ def test_compact_list_has_no_repos_key(world):
     resp = client.get(f"/api/workspaces/{ws['slug']}/projects/")
     assert resp.status_code == 200, resp.text[:500]
     assert "repos" not in resp.json()[0]
+
+
+def test_legacy_patch_on_uncopied_project_replaces_repo(world):
+    # No read before the PATCH: the PATCH's own before-render copies the
+    # legacy repo, and the sync must plan against that copy (else the old
+    # repo stays in the list next to the new one).
+    client, user, ws, project = world.full_stack()
+    url = f"/api/workspaces/{ws['slug']}/projects/{project['id']}/"
+    _set_legacy_only(world.conn, project["id"], REPO_A)
+    resp = client.patch(url, json={"repo_url": REPO_B})
+    assert resp.status_code == 200, resp.text[:500]
+    body = client.get(url).json()
+    assert body["repo_url"] == REPO_B
+    if is_rust():
+        assert [row["url"] for row in body["repos"]] == [REPO_B]
+        assert body["settings"]["repos"] == body["repos"]
+    else:
+        assert "repos" not in body
+    _set_legacy_only(world.conn, project["id"], REPO_A)
+    resp = client.patch(url, json={"repo_url": ""})
+    assert resp.status_code == 200, resp.text[:500]
+    body = client.get(url).json()
+    assert body["repo_url"] == ""
+    if is_rust():
+        assert body["repos"] == []
+    else:
+        assert "repos" not in body

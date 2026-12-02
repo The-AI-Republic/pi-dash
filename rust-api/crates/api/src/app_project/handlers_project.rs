@@ -6461,8 +6461,9 @@ async fn project_patch(
     }
     let (workspace_id, _) = workspace_or_404(&pool, &slug).await?;
     // Bare `.get(pk)` — no workspace, no archived filter (a miss is the
-    // `ObjectDoesNotExist` branch, not the view 404).
-    let instance = fetch_project_row(&pool, &project_id, &actor.id, &slug)
+    // `ObjectDoesNotExist` branch, not the view 404). The row itself is
+    // re-read after the before-render below.
+    fetch_project_row(&pool, &project_id, &actor.id, &slug)
         .await?
         .ok_or(Denial::ObjectNotFound)?;
     // `request.data` is touched (`:341`) before the archived check
@@ -6471,6 +6472,12 @@ async fn project_patch(
     let data = parse_get_body(&body)?;
     let current_instance =
         render_current_instance(&pool, &state, &project_id, &actor, &slug).await?;
+    // NEWPIDASH-409: that render may copy a legacy-only repo into
+    // `settings.repos`; re-read so the repo sync below plans against the
+    // stored list (else a `repo_url` change keeps the old repo too).
+    let instance = fetch_project_row(&pool, &project_id, &actor.id, &slug)
+        .await?
+        .ok_or(Denial::ObjectNotFound)?;
     if instance.archived_at.is_some() {
         return Err(Denial::Raw(
             StatusCode::BAD_REQUEST,
