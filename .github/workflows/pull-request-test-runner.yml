@@ -58,7 +58,7 @@ jobs:
         run: cargo test --locked -p pidash --lib -- util::procinfo util::group_ownership util::group_recovery util::containment util::chat_unit util::shell
       - name: Daemon and chat filters
         if: always()
-        run: cargo test --locked -p pidash --lib -- daemon:: ipc::chat
+        run: "cargo test --locked -p pidash --lib -- daemon:: ipc::chat"
       - name: Containment integration test
         if: always()
         run: cargo test --locked -p pidash --test containment
