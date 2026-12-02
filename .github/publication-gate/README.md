@@ -202,8 +202,8 @@ marker from the private denylist:
 
 Objects the remote already has (its remote-tracking refs and the old value
 of each pushed ref) are not scanned again. A push to a URL instead of a
-named remote scans the whole history. A blob the scanner cannot open is
-refused, as in the release scan.
+named remote scans the whole history (a few minutes for this repository).
+A blob the scanner cannot open is refused, as in the release scan.
 
 Turn it on in your clone (contributors who do not are unaffected; the
 husky hook in `.husky/pre-push` exits at once for them):
