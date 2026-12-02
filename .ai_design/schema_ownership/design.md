@@ -26,8 +26,7 @@ a native `pidash-api migrate` under `rust-api/`, still writing
 
 - Not (B) as the authoring model (Rust migrations are the truth and Django only
   follows with state-only migrations): the migrator keeps writing truthful
-  `django_migrations` rows for the baseline, as the cloud migrator does today
-  (`rust-cloud/crates/cloud-migration/lib.rs:539-544`). After the baseline,
+  `django_migrations` rows for the baseline, as the cloud migrator does today. After the baseline,
   though, Django follows passively (section 3, maintainer decision of
   2026-11-23): Rust migrations are written first and alone, and a Django
   catch-up, if the maintainer wants one, is state-only. So (B) applies to
@@ -50,7 +49,7 @@ dependency order under one advisory lock, one transaction per migration
 (except documented concurrent-index phases), records each Django-equivalent
 migration in `django_migrations`, imports migrations Django already applied
 without rerunning them, and exits nonzero naming the failing migration on any
-failure. This reuses what works in `rust-cloud/crates/cloud-migration`
+failure. This reuses what works in the cloud migrator
 (SeaORM, advisory lock, owner/app URL split).
 
 ## 2. Fresh installs: baseline snapshot plus forward ports
@@ -181,7 +180,7 @@ serve or worker path.
 
 One graph, one `migrate up`, one history — the same combination model as
 Django, where the cloud image runs the OSS Django code with the cloud apps
-added to `INSTALLED_APPS` (`private-pi-dash/pi_dash_cloud/settings/cloud.py:58-65`)
+added to `INSTALLED_APPS`
 and one `manage.py migrate` sees OSS apps plus `cloud_assistant` (7
 migrations) and `platform_federation` (1, depending on OSS `db/0148`),
 recorded in one `django_migrations` table:
@@ -197,12 +196,11 @@ recorded in one `django_migrations` table:
   change reaches cloud with the pin bump, as with Django.
 
 Retired when the cloud rebuild lands (private PR after the OSS PR and pin
-bump, per the epic's merge order): the 23 hand-ported OSS migrations in
-`rust-cloud/crates/cloud-migration/sql/`, `verify-source` and `sources.json`,
+bump, per the epic's merge order): the cloud migrator's 23 hand-ported OSS migrations and their source checks,
 the pin-bump fingerprint gate in `release.yml`, OSS
 `.github/workflows/cloud-migration-port-check.yml` (and the
-`cloud-port-tracked` label it enforces), and the "no Rust migrations, ever"
-statements (`rust-cloud/README.md:6`, `cloud-db/src/lib.rs:11`), plus the
+`cloud-port-tracked` label it enforces), and the cloud-side "no Rust migrations, ever"
+statements, plus the
 `rust-api/README.md:411,516`, `.ai_design/rust_orm/design.md:65-71,158-159`
 and ~25 module-doc statements that say Django owns the schema.
 
@@ -216,8 +214,7 @@ the cloud migrator wrote itself) is imported, and the old
 confirms parity (380 proves: on a copy of the current test database the
 combined migrator applies nothing and rewrites no history).
 
-**Dependency path.** The overlay reaches OSS only through `pidash-sdk`
-(`rust-cloud/Cargo.toml:26-35`, PIDASHCONV-1551). The migration set and the
+**Dependency path.** The overlay reaches OSS only through `pidash-sdk`. The migration set and the
 migrator builder are exposed through `pidash-sdk`; if that proves unworkable,
 the 380 run records a reviewed exception for the migration crate instead of
 quietly depending around the boundary. Either way the exception-or-path is
@@ -299,16 +296,10 @@ has no migrations, only boot-time `ensure_schema` DDL
 `rust-api/README.md:411,516`, `.ai_design/rust_orm/design.md:65-71,158-159`,
 ~25 module docs, and the current NEWPIDASH "Schema" rule.
 
-Cloud migrator today: `rust-cloud/crates/cloud-migration` (SeaORM) hand-ports
-23 Django migrations (`db/0172–0183`, `runner/0034–0043`) plus cloud-only
-`native_runner_0040.sql`; writes `django_migrations` rows
-(`lib.rs:539-544`); advisory lock plus `pidash_cloud_schema_migrations`
-history; rejects empty databases (needs Django-applied baseline `db/0170`,
-`runner/0033`, `cloud_assistant/0007`, `platform_federation/0001`, contrib
-apps — `lib.rs:25-40,85-94`); CI comparison
-(`rust-cloud-migrations.yml`, `oracle.py compare`); 270-file fingerprints in
-`verify-source`; "no Rust migrations, ever"
-(`rust-cloud/README.md:6`, `cloud-db/src/lib.rs:11`); OSS port-check workflow
+Cloud migrator today: the cloud edition's SeaORM migrator hand-ports 23
+Django migrations plus one cloud-only migration, writes `django_migrations`
+rows, needs a Django-applied baseline, and states that Rust never authors
+migrations; OSS port-check workflow
 `.github/workflows/cloud-migration-port-check.yml` with the
 `cloud-port-tracked` label.
 
