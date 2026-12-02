@@ -6,7 +6,7 @@ rust-version = "1.93"
 description = "Pi Dash local runner: connects a dev machine to the Pi Dash cloud and runs assigned agent tasks."
 license = "AGPL-3.0-only"
 repository = "https://github.com/The-AI-Republic/pi-dash"
-authors = ["AI Republic <privacy_security@airepublic.com>"]
+authors = ["AI Republic, Inc. and contributors"]
 default-run = "pidash"
 
 [[bin]]
