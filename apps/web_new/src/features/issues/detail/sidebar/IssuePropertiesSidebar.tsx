@@ -37,6 +37,8 @@ export type SidebarProject = Pick<
 
 export interface IssuePropertiesSidebarProps {
   workspaceSlug: string;
+  /** Null until the workspace read resolves; the run row stays inert without it. */
+  workspaceId?: string | null | undefined;
   projectId: string;
   issue: Issue;
   /** Project member/admin on a live project. */
@@ -49,6 +51,7 @@ export interface IssuePropertiesSidebarProps {
 
 export function IssuePropertiesSidebar({
   workspaceSlug,
+  workspaceId = null,
   projectId,
   issue,
   editable,
@@ -72,6 +75,7 @@ export function IssuePropertiesSidebar({
   return (
     <SidebarProperties
       workspaceSlug={workspaceSlug}
+      workspaceId={workspaceId}
       projectId={projectId}
       issue={issue}
       project={project.data}

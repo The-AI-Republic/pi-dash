@@ -39160,6 +39160,21 @@ export class WebDriver implements ParityDriver {
     return false;
   }
 
+  async modulesListCardQuickMenuOpacityOnHover(name: string): Promise<string> {
+    // The old card always shows its trigger; hovering first keeps the read
+    // symmetric with the hover-revealed new card.
+    await this.modulesListBoardCardLink(name).first().hover({ timeout: WebDriver.WAIT_MS });
+    const overlay = this.modulesListCardOverlay(name);
+    const buttons = overlay.locator("button");
+    const total = await buttons.count();
+    for (let i = 0; i < total; i++) {
+      if ((await buttons.nth(i).locator("svg.lucide-star").count()) === 0) {
+        return ((await buttons.nth(i).evaluate((node) => getComputedStyle(node as Element).opacity)) ?? "").trim();
+      }
+    }
+    throw new Error(`[parity] card quick menu trigger never rendered for ${JSON.stringify(name)}.`);
+  }
+
   async modulesListCardClickBody(name: string): Promise<void> {
     const link = this.modulesListBoardCardLink(name).first();
     // The count line sits inside the card link with no handler of its own.

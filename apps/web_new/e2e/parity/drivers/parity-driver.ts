@@ -926,7 +926,7 @@ export interface ParityDriver {
   linkRowTarget(rowName: string): Promise<{ href: string; target: string | null } | null>;
   /** Upload a file through the Attachments widget; ends with the row rendered. */
   uploadAttachment(file: { name: string; mime: string; bytes: Buffer }): Promise<void>;
-  /** Click the widget action-row button (e.g. `Manually Run AI`); ends settled. */
+  /** Click the widget action-row button (e.g. `Attach`, or a run label like `Start Run`); ends settled. */
   clickWidgetAction(name: string): Promise<void>;
   /** True when the named widget action-row control is present and disabled (NEWPIDASH-141). */
   widgetActionDisabled(name: string): Promise<boolean>;
@@ -934,9 +934,9 @@ export interface ParityDriver {
   postComment(text: string): Promise<void>;
   /** Type into the composer without submitting; the draft stays editable. */
   typeComment(text: string): Promise<void>;
-  /** Click the `Comment & Run` composer control; ends settled. */
+  /** Click the primary `Comment` composer control (posts, then dispatches a run); ends settled. */
   clickCommentAndRun(): Promise<void>;
-  /** True while Comment & Run is disabled (the empty-composer short-circuit). */
+  /** True while the primary `Comment` control is disabled (the empty-composer short-circuit). */
   commentAndRunDisabled(): Promise<boolean>;
   // --- Sidebar + workspace navigation (NEWFRONT-125, SHELL-046..062). Appended;
   // --- existing entries above are untouched per the shared driver contract.
@@ -7049,6 +7049,11 @@ export interface ParityDriver {
   modulesListCardFavoriteVisible(name: string): Promise<boolean>;
   /** Whether a board card's quick menu trigger renders. */
   modulesListCardQuickMenuVisible(name: string): Promise<boolean>;
+  /**
+   * Computed opacity of a board card's quick menu trigger after hovering
+   * the card ("1" when a mouse user can see it).
+   */
+  modulesListCardQuickMenuOpacityOnHover(name: string): Promise<string>;
   /** Click a card's body; ends on the module detail page. */
   modulesListCardClickBody(name: string): Promise<void>;
   /**

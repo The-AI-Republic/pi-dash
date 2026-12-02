@@ -2,17 +2,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Detail widgets root (parity/specs/issues.md §15, ISS-173). The action
-// row always offers the five entries — add sub-work item, add relation,
-// add link, attach, manually run AI — and the collapsibles follow in a
-// fixed order: sub-work items, relations, links, attachments. A section
-// renders only when it has content: the sub-issues section reads the
-// parent's children and hides itself when there are none, and the later
-// widgets arrive through their own slices' slots. Guests read the same
-// action row with every write entry disabled.
+// row always offers the four entries — add sub-work item, add relation,
+// add link, attach — and the collapsibles follow in a fixed order:
+// sub-work items, relations, links, attachments. The manual agent start
+// lives on its own row at the top of the Properties section
+// (NEWPIDASH-306), not in this strip. A section renders only when it has
+// content: the sub-issues section reads the parent's children and hides
+// itself when there are none, and the later widgets arrive through their
+// own slices' slots. Guests read the same action row with every write
+// entry disabled.
 
 import { Button, Menu, type MenuEntry } from "@pidash/kit";
 import type { Issue, ProjectDetails, SubIssueItem } from "@pidash/api-client";
-import { Link2, Paperclip, Plus, Split, Sparkles, Workflow } from "lucide-react";
+import { Link2, Paperclip, Plus, Split, Workflow } from "lucide-react";
 import * as React from "react";
 
 import type { WorkItemCreateProject } from "../components/WorkItemCreateDialog.js";
@@ -26,14 +28,8 @@ const ACTION_SLOT: Record<WidgetSectionSlot["label"], WidgetActionLabel> = {
   Attachments: "Attach",
 };
 
-/** The five action-row entries, in render order. */
-export const WIDGET_ACTION_LABELS = [
-  "Add sub-work item",
-  "Add relation",
-  "Add link",
-  "Attach",
-  "Manually Run AI",
-] as const;
+/** The four action-row entries, in render order. */
+export const WIDGET_ACTION_LABELS = ["Add sub-work item", "Add relation", "Add link", "Attach"] as const;
 
 export type WidgetActionLabel = (typeof WIDGET_ACTION_LABELS)[number];
 
@@ -51,8 +47,6 @@ function actionIcon(label: WidgetActionLabel): React.ReactElement {
       return <Link2 {...props} />;
     case "Attach":
       return <Paperclip {...props} />;
-    case "Manually Run AI":
-      return <Sparkles {...props} />;
   }
 }
 
@@ -82,8 +76,6 @@ export interface SubIssuesWidgetProps {
   extraSections?: readonly WidgetSectionSlot[] | undefined;
   /** Opens the attachment picker; the Attach entry stays disabled without it. */
   onAttach?: (() => void) | undefined;
-  /** The Run-AI mount; without it the entry keeps the default disabled control. */
-  runAIAction?: React.ReactNode;
 }
 
 export function SubIssuesWidget({
@@ -97,7 +89,6 @@ export function SubIssuesWidget({
   createProjects,
   extraSections = [],
   onAttach,
-  runAIAction,
 }: SubIssuesWidgetProps): React.ReactElement {
   const section = React.useRef<SubIssueSectionHandle>(null);
   const [addMenuOpen, setAddMenuOpen] = React.useState(false);
@@ -128,9 +119,6 @@ export function SubIssuesWidget({
           const slot = extraSections.find((section) => ACTION_SLOT[section.label] === label);
           if (slot?.action !== undefined) {
             return <React.Fragment key={label}>{slot.action}</React.Fragment>;
-          }
-          if (label === "Manually Run AI" && runAIAction !== undefined) {
-            return <React.Fragment key={label}>{runAIAction}</React.Fragment>;
           }
           const implemented =
             SUB_ISSUES_WIDGET_ACTIONS.includes(label) || (label === "Attach" && onAttach !== undefined);

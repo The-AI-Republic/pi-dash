@@ -5139,9 +5139,13 @@ export class WebNewDriver implements ParityDriver {
     await input.setInputFiles([{ name: file.name, mimeType: file.mime, buffer: file.bytes }]);
   }
   async clickWidgetAction(name: string): Promise<void> {
-    // The Run AI slot renders its own dispatch button instead of the
-    // generic action-row button, so fall back to it by testid.
-    if (name === "Manually Run AI" && (await this.page.getByTestId("issue-run-ai").count()) > 0) {
+    // The run control lives on its own Properties row (NEWPIDASH-306),
+    // not in the action strip, so the run labels fall back to it by
+    // testid; anything else stays a strip lookup.
+    if (
+      (name === "Start Run" || name === "Start Extra Run" || name === "Rework" || name === "Manually Run AI") &&
+      (await this.page.getByTestId("issue-run-ai").count()) > 0
+    ) {
       await this.page.getByTestId("issue-run-ai").first().click({ timeout: WebNewDriver.WAIT_MS });
       return;
     }
@@ -5163,10 +5167,13 @@ export class WebNewDriver implements ParityDriver {
     await editor.pressSequentially(text, { timeout: WebNewDriver.WAIT_MS });
   }
   async clickCommentAndRun(): Promise<void> {
-    await this.page.getByRole("button", { name: "Comment & Run" }).first().click({ timeout: WebNewDriver.WAIT_MS });
+    await this.composerBox()
+      .getByRole("button", { name: "Comment", exact: true })
+      .first()
+      .click({ timeout: WebNewDriver.WAIT_MS });
   }
   async commentAndRunDisabled(): Promise<boolean> {
-    const button = this.page.getByRole("button", { name: "Comment & Run" }).first();
+    const button = this.composerBox().getByRole("button", { name: "Comment", exact: true }).first();
     await button.waitFor({ timeout: WebNewDriver.WAIT_MS });
     return button.isDisabled().catch(() => true);
   }
@@ -32971,6 +32978,25 @@ export class WebNewDriver implements ParityDriver {
 
   async modulesListCardQuickMenuVisible(name: string): Promise<boolean> {
     return this.isShown(this.modulesCardSlot(name, "menu"));
+  }
+
+  async modulesListCardQuickMenuOpacityOnHover(name: string): Promise<string> {
+    await this.modulesBoardCard(name).hover({ timeout: WebNewDriver.WAIT_MS });
+    const trigger = this.modulesCardSlot(name, "menu").getByTestId("module-row-menu-trigger").first();
+    // The trigger fades in over `transition-opacity` after hover starts, so
+    // a single immediate read can sample the transition mid-flight ("0").
+    // Poll until the settled value instead of asserting one frame.
+    let opacity = "";
+    await expect
+      .poll(
+        async () => {
+          opacity = ((await trigger.evaluate((node) => getComputedStyle(node).opacity)) ?? "").trim();
+          return opacity;
+        },
+        { timeout: WebNewDriver.WAIT_MS }
+      )
+      .toBe("1");
+    return opacity;
   }
 
   async modulesListCardClickBody(name: string): Promise<void> {
