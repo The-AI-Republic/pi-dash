@@ -132,9 +132,12 @@ describe("warmStartBudget", () => {
     expect(warmStartBudget({ PERF_STRICT: "0" }).mode).toBe("shared");
   });
 
-  it("keeps the calibrated budget low enough that a 400 ms slowdown of a fast run fails it", () => {
-    // Locally the warm start measures ~420 ms; CI medians sit near that.
-    expect(CI_WARM_START_BUDGET_MS).toBeLessThan(420 + 400);
-    expect(MAX_WARM_TO_COLD_RATIO).toBeLessThanOrEqual(1);
+  it("lets the ratio gate fail a healthy hosted run slowed by 400 ms on the cached path", () => {
+    // Hosted-runner medians (Dec 2026): warm ~600 ms, cold 690-880 ms.
+    const healthy = { warm: 600, cold: 690 };
+    expect(healthy.warm / healthy.cold).toBeLessThanOrEqual(MAX_WARM_TO_COLD_RATIO);
+    expect((healthy.warm + 400) / healthy.cold).toBeGreaterThan(MAX_WARM_TO_COLD_RATIO);
+    expect((healthy.warm + 400) / 880).toBeGreaterThan(MAX_WARM_TO_COLD_RATIO);
+    expect(STRICT_WARM_START_BUDGET_MS).toBeLessThan(CI_WARM_START_BUDGET_MS);
   });
 });
