@@ -116,7 +116,11 @@ fn names_and_identity() {
         "https://github.com/The-AI-Republic/pi-dash/.github/workflows/release.yml@refs/heads/main"
     );
     assert_eq!(
-        asset_url("https://example.test/releases/download/", "pidash-v1.2.3", MANIFEST_NAME),
+        asset_url(
+            "https://example.test/releases/download/",
+            "pidash-v1.2.3",
+            MANIFEST_NAME
+        ),
         "https://example.test/releases/download/pidash-v1.2.3/release-manifest.json"
     );
 }
@@ -135,7 +139,10 @@ async fn a_good_release_stages() {
 async fn an_unsigned_release_is_refused() {
     let tmp = tempfile::tempdir().unwrap();
     good_release(tmp.path());
-    assert_refused(stage(tmp.path(), Signatures::RejectAll).await, "does not verify");
+    assert_refused(
+        stage(tmp.path(), Signatures::RejectAll).await,
+        "does not verify",
+    );
 }
 
 #[tokio::test]
@@ -151,7 +158,10 @@ async fn a_release_without_its_manifest_is_refused() {
     let tmp = tempfile::tempdir().unwrap();
     good_release(tmp.path());
     fs::remove_file(tmp.path().join(MANIFEST_NAME)).unwrap();
-    assert_refused(stage(tmp.path(), Signatures::AcceptAll).await, MANIFEST_NAME);
+    assert_refused(
+        stage(tmp.path(), Signatures::AcceptAll).await,
+        MANIFEST_NAME,
+    );
 }
 
 #[tokio::test]
@@ -159,7 +169,10 @@ async fn a_platform_manifest_never_passes_for_the_runner() {
     let tmp = tempfile::tempdir().unwrap();
     write_archive(tmp.path(), Payload::GOOD);
     write_manifest(tmp.path(), "platform", repository(), &tag_for(VERSION));
-    assert_refused(stage(tmp.path(), Signatures::AcceptAll).await, "wrong family");
+    assert_refused(
+        stage(tmp.path(), Signatures::AcceptAll).await,
+        "wrong family",
+    );
 }
 
 #[tokio::test]
@@ -176,7 +189,10 @@ async fn another_repositorys_manifest_is_refused() {
     let tmp = tempfile::tempdir().unwrap();
     write_archive(tmp.path(), Payload::GOOD);
     write_manifest(tmp.path(), FAMILY, "someone/fork", &tag_for(VERSION));
-    assert_refused(stage(tmp.path(), Signatures::AcceptAll).await, "wrong repository");
+    assert_refused(
+        stage(tmp.path(), Signatures::AcceptAll).await,
+        "wrong repository",
+    );
 }
 
 #[tokio::test]
@@ -184,7 +200,8 @@ async fn an_unknown_schema_is_refused() {
     let tmp = tempfile::tempdir().unwrap();
     good_release(tmp.path());
     let path = tmp.path().join(MANIFEST_NAME);
-    let mut manifest: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     manifest["schema"] = serde_json::json!(2);
     fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
     assert_refused(stage(tmp.path(), Signatures::AcceptAll).await, "schema");
@@ -195,11 +212,16 @@ async fn an_archive_that_does_not_match_its_signed_digest_is_refused() {
     // Mixed: the signed manifest is for one archive, the bytes are another.
     let tmp = tempfile::tempdir().unwrap();
     good_release(tmp.path());
-    let archive = tmp.path().join(crate::pidash_agent::install::archive_name(TARGET));
+    let archive = tmp
+        .path()
+        .join(crate::pidash_agent::install::archive_name(TARGET));
     let mut bytes = fs::read(&archive).unwrap();
     bytes.push(0);
     fs::write(&archive, bytes).unwrap();
-    assert_refused(stage(tmp.path(), Signatures::AcceptAll).await, "digest mismatch");
+    assert_refused(
+        stage(tmp.path(), Signatures::AcceptAll).await,
+        "digest mismatch",
+    );
 }
 
 #[tokio::test]
@@ -216,11 +238,16 @@ async fn a_symlinked_archive_is_refused() {
     good_release(tmp.path());
     #[cfg(unix)]
     {
-        let archive = tmp.path().join(crate::pidash_agent::install::archive_name(TARGET));
+        let archive = tmp
+            .path()
+            .join(crate::pidash_agent::install::archive_name(TARGET));
         let real = tmp.path().join("real.tar.xz");
         fs::rename(&archive, &real).unwrap();
         std::os::unix::fs::symlink(&real, &archive).unwrap();
-        assert_refused(stage(tmp.path(), Signatures::AcceptAll).await, "not a regular file");
+        assert_refused(
+            stage(tmp.path(), Signatures::AcceptAll).await,
+            "not a regular file",
+        );
     }
 }
 
@@ -237,7 +264,10 @@ async fn a_signed_archive_with_an_incomplete_agent_payload_is_refused() {
         },
     );
     write_manifest(tmp.path(), FAMILY, repository(), &tag_for(VERSION));
-    assert_refused(stage(tmp.path(), Signatures::AcceptAll).await, "Pi Dash Agent");
+    assert_refused(
+        stage(tmp.path(), Signatures::AcceptAll).await,
+        "Pi Dash Agent",
+    );
 }
 
 #[tokio::test]
@@ -251,7 +281,10 @@ async fn a_signed_archive_without_an_agent_payload_is_refused() {
         },
     );
     write_manifest(tmp.path(), FAMILY, repository(), &tag_for(VERSION));
-    assert_refused(stage(tmp.path(), Signatures::AcceptAll).await, "Pi Dash Agent");
+    assert_refused(
+        stage(tmp.path(), Signatures::AcceptAll).await,
+        "Pi Dash Agent",
+    );
 }
 
 #[tokio::test]
@@ -276,11 +309,19 @@ fn check_file_wants_the_signed_digest_and_size() {
     let manifest = parse_manifest(&blob, &tag_for(VERSION), repository()).unwrap();
     let name = crate::pidash_agent::install::archive_name(TARGET);
     manifest.check_file(&name, &tmp.path().join(&name)).unwrap();
-    assert!(manifest.check_file("nope.tar.xz", &tmp.path().join(&name)).is_err());
+    assert!(
+        manifest
+            .check_file("nope.tar.xz", &tmp.path().join(&name))
+            .is_err()
+    );
 
     let mut wrong_size = manifest.clone();
     wrong_size.assets.get_mut(&name).unwrap().size = Some(1);
-    assert!(wrong_size.check_file(&name, &tmp.path().join(&name)).is_err());
+    assert!(
+        wrong_size
+            .check_file(&name, &tmp.path().join(&name))
+            .is_err()
+    );
 }
 
 #[test]
@@ -295,7 +336,14 @@ fn parse_manifest_refuses_unsafe_or_malformed_entries() {
         .unwrap()
     };
     let good_sha = "a".repeat(64);
-    assert!(parse_manifest(&base(serde_json::json!({"x.tar.xz": {"sha256": good_sha}})), &tag, repository()).is_ok());
+    assert!(
+        parse_manifest(
+            &base(serde_json::json!({"x.tar.xz": {"sha256": good_sha}})),
+            &tag,
+            repository()
+        )
+        .is_ok()
+    );
     for bad in [
         serde_json::json!({}),
         serde_json::json!({"../x": {"sha256": good_sha}}),
@@ -303,7 +351,10 @@ fn parse_manifest_refuses_unsafe_or_malformed_entries() {
         serde_json::json!({"x.tar.xz": {"sha256": "nothex"}}),
         serde_json::json!({"x.tar.xz": {}}),
     ] {
-        assert!(parse_manifest(&base(bad.clone()), &tag, repository()).is_err(), "{bad}");
+        assert!(
+            parse_manifest(&base(bad.clone()), &tag, repository()).is_err(),
+            "{bad}"
+        );
     }
     assert!(parse_manifest(b"not json", &tag, repository()).is_err());
 }

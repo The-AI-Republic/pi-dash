@@ -69,9 +69,7 @@ pub fn tag_for(version: &str) -> String {
 /// The certificate identity a genuine runner release of `repository` is
 /// signed with.
 pub fn signer_identity(repository: &str) -> String {
-    format!(
-        "https://github.com/{repository}/.github/workflows/{SIGNING_WORKFLOW}@{SIGNING_REF}"
-    )
+    format!("https://github.com/{repository}/.github/workflows/{SIGNING_WORKFLOW}@{SIGNING_REF}")
 }
 
 /// How the manifest's signature is checked.
@@ -91,9 +89,37 @@ impl Signatures {
     /// `Ok(())` only when `bundle` is a valid signature over exactly `blob`
     /// by `identity`.
     pub async fn check(&self, blob: &[u8], bundle: &[u8], identity: &str) -> Result<()> {
-        let _ = (blob, bundle, identity);
-        bail!("not implemented")
+        match self {
+            Signatures::Sigstore => sigstore_check(blob, bundle, identity).await,
+            #[cfg(test)]
+            Signatures::AcceptAll => Ok(()),
+            #[cfg(test)]
+            Signatures::RejectAll => bail!("signature does not verify for {identity} (test)"),
+        }
     }
+}
+
+async fn sigstore_check(blob: &[u8], bundle: &[u8], identity: &str) -> Result<()> {
+    use sigstore::bundle::Bundle;
+    use sigstore::bundle::verify::{Verifier, policy::Identity};
+
+    let bundle: Bundle = serde_json::from_slice(bundle)
+        .map_err(|e| anyhow::anyhow!("signature bundle is not a Sigstore bundle: {e}"))?;
+    // An empty or partial bundle carries no signature to check; refuse it
+    // here rather than hand it to the verifier.
+    if bundle.verification_material.is_none() || bundle.content.is_none() {
+        bail!("signature bundle holds no signature");
+    }
+    let verifier = Verifier::production().await.map_err(|e| {
+        anyhow::anyhow!("loading Sigstore's trust root to check the signature: {e}")
+    })?;
+    let policy = Identity::new(identity, OIDC_ISSUER);
+    // `offline`: the bundle carries its own transparency-log entry and proof,
+    // checked against the trust root; no Rekor lookup.
+    verifier
+        .verify(blob, bundle, &policy, true)
+        .await
+        .map_err(|e| anyhow::anyhow!("signature does not verify for {identity}: {e}"))
 }
 
 /// One asset's signed digest.
@@ -121,22 +147,115 @@ pub async fn verify_manifest(
     repository: &str,
     signatures: &Signatures,
 ) -> Result<Manifest> {
-    let _ = (blob, bundle, tag, repository, signatures);
-    bail!("not implemented")
+    signatures
+        .check(blob, bundle, &signer_identity(repository))
+        .await?;
+    parse_manifest(blob, tag, repository)
 }
 
 /// The manifest's own fields, after its signature passed.
 pub fn parse_manifest(blob: &[u8], tag: &str, repository: &str) -> Result<Manifest> {
-    let _ = (blob, tag, repository);
-    bail!("not implemented")
+    #[derive(Deserialize)]
+    struct Raw {
+        schema: Option<u64>,
+        family: Option<String>,
+        repository: Option<String>,
+        tag: Option<String>,
+        commit: Option<String>,
+        assets: Option<BTreeMap<String, serde_json::Value>>,
+        images: Option<serde_json::Value>,
+    }
+    let raw: Raw =
+        serde_json::from_slice(blob).context("the signed manifest is not a JSON object")?;
+    if raw.schema != Some(SCHEMA) {
+        bail!(
+            "unsupported manifest schema {:?} (expected {SCHEMA})",
+            raw.schema
+        );
+    }
+    if raw.family.as_deref() != Some(FAMILY) {
+        bail!(
+            "wrong family: the manifest is for {:?}, expected {FAMILY:?}",
+            raw.family
+        );
+    }
+    if raw.repository.as_deref() != Some(repository) {
+        bail!(
+            "wrong repository: the manifest is for {:?}, expected {repository:?}",
+            raw.repository
+        );
+    }
+    if raw.tag.as_deref() != Some(tag) {
+        bail!(
+            "wrong tag: the manifest is for {:?}, expected {tag:?}",
+            raw.tag
+        );
+    }
+    if raw.images.is_some() {
+        bail!("a runner manifest lists no images");
+    }
+    let commit = raw.commit.unwrap_or_default();
+    if commit.len() != 40
+        || !commit
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        bail!("the manifest's commit is not a full SHA");
+    }
+    let raw_assets = raw.assets.unwrap_or_default();
+    if raw_assets.is_empty() {
+        bail!("the manifest lists no assets");
+    }
+    let mut assets = BTreeMap::new();
+    for (name, entry) in raw_assets {
+        if !safe_name(&name) || name == MANIFEST_NAME || name == BUNDLE_NAME {
+            bail!("unsafe asset name in the manifest: {name:?}");
+        }
+        let asset: Asset = serde_json::from_value(entry)
+            .map_err(|_| anyhow::anyhow!("no valid sha256 for {name}"))?;
+        if asset.sha256.len() != 64
+            || !asset
+                .sha256
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            bail!("no valid sha256 for {name}");
+        }
+        assets.insert(name, asset);
+    }
+    Ok(Manifest {
+        tag: tag.to_string(),
+        commit,
+        assets,
+    })
+}
+
+/// A plain file name: no directory part, no leading dot (the rule
+/// `release/verify/release_manifest.py` builds with).
+fn safe_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    let ok = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'@' | b'-');
+    match bytes.next() {
+        Some(first) if ok(first) => bytes.all(|b| ok(b) || b == b'.'),
+        _ => false,
+    }
 }
 
 impl Manifest {
     /// `Ok(())` when `path` is a regular file with `name`'s signed digest
     /// and size.
     pub fn check_file(&self, name: &str, path: &Path) -> Result<()> {
-        let _ = (name, path);
-        bail!("not implemented")
+        let Some(asset) = self.assets.get(name) else {
+            bail!("{} lists no {name}", self.tag);
+        };
+        let (sha256, size) = digest_file(path)?;
+        if sha256 != asset.sha256 || asset.size.is_some_and(|s| s != size) {
+            bail!(
+                "digest mismatch: {name} is not the file {} signed",
+                self.tag
+            );
+        }
+        Ok(())
     }
 }
 
@@ -176,7 +295,12 @@ pub async fn fetch_and_stage(
     if !manifest.assets.contains_key(&archive) {
         bail!("{tag}'s signed manifest lists no {archive}; refusing to install");
     }
-    download(&client, &asset_url(base, &tag, &archive), &staging.join(&archive)).await?;
+    download(
+        &client,
+        &asset_url(base, &tag, &archive),
+        &staging.join(&archive),
+    )
+    .await?;
     stage_from_dir(staging, version, target, signatures).await
 }
 
@@ -188,8 +312,73 @@ pub async fn stage_from_dir(
     target: &str,
     signatures: &Signatures,
 ) -> Result<StagedRelease> {
-    let _ = (dir, version, target, signatures);
-    bail!("not implemented")
+    let tag = tag_for(version);
+    let manifest = read_verified_manifest(dir, &tag, signatures).await?;
+    let archive_name = crate::pidash_agent::install::archive_name(target);
+    if !manifest.assets.contains_key(&archive_name) {
+        bail!("{tag}'s signed manifest lists no {archive_name}; refusing to install");
+    }
+    let archive = dir.join(&archive_name);
+    {
+        let manifest = manifest.clone();
+        let archive = archive.clone();
+        let name = archive_name.clone();
+        tokio::task::spawn_blocking(move || manifest.check_file(&name, &archive))
+            .await
+            .context("checking the archive panicked")??;
+    }
+
+    let extracted = dir.join("x");
+    if extracted.exists() {
+        tokio::fs::remove_dir_all(&extracted).await?;
+    }
+    tokio::fs::create_dir_all(&extracted).await?;
+    crate::pidash_agent::install::extract(&archive, &extracted).await?;
+
+    let windows = target.contains("windows");
+    let linux = target.contains("linux");
+    let agent_versions = crate::pidash_agent::install::payload_versions(&extracted, windows, linux)
+        .with_context(|| {
+            format!("{tag}'s Pi Dash Agent payload is not usable; nothing was installed")
+        })?
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    let binary =
+        find_binary(&extracted, windows).with_context(|| format!("{archive_name} from {tag}"))?;
+    Ok(StagedRelease {
+        version: version.to_string(),
+        tag,
+        extracted,
+        binary,
+        agent_versions,
+    })
+}
+
+/// The archive's `pidash` executable: at the top (the Windows zip) or in its
+/// one top-level directory (the tarballs). Must be a regular file.
+fn find_binary(extracted: &Path, windows: bool) -> Result<PathBuf> {
+    let name = if windows { "pidash.exe" } else { "pidash" };
+    let mut candidates = vec![extracted.join(name)];
+    for entry in std::fs::read_dir(extracted)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            candidates.push(entry.path().join(name));
+        }
+    }
+    let found: Vec<PathBuf> = candidates
+        .into_iter()
+        .filter(|p| {
+            std::fs::symlink_metadata(p)
+                .map(|m| m.file_type().is_file())
+                .unwrap_or(false)
+        })
+        .collect();
+    match found.len() {
+        1 => Ok(found.into_iter().next().unwrap_or_default()),
+        0 => bail!("the archive holds no pidash executable; refusing to install it"),
+        _ => bail!("the archive holds more than one pidash executable; refusing to install it"),
+    }
 }
 
 async fn read_verified_manifest(
@@ -249,8 +438,8 @@ async fn download(client: &reqwest::Client, url: &str, dest: &Path) -> Result<()
 /// SHA-256 and size of a regular file, refusing anything else (a symlink
 /// included).
 fn digest_file(path: &Path) -> Result<(String, u64)> {
-    let meta = std::fs::symlink_metadata(path)
-        .with_context(|| format!("missing {}", path.display()))?;
+    let meta =
+        std::fs::symlink_metadata(path).with_context(|| format!("missing {}", path.display()))?;
     if !meta.file_type().is_file() {
         bail!("{} is not a regular file", path.display());
     }

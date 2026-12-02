@@ -17,9 +17,12 @@
 //!
 //! The MSI installs the engine directory itself (`runner/wix/main.wxs`).
 //!
-//! The archive is fetched from the same GitHub release as `pidash` and
-//! checked against the release's `<archive>.sha256`, the same check the
-//! cargo-dist installers make. Only the archive's `engine/` tree is used.
+//! The archive is fetched from the same GitHub release as `pidash`, at its
+//! immutable tag, and only after the release's signed manifest verified; the
+//! archive must match its signed digest and its Pi Dash Agent payload must be
+//! complete before anything is installed (`crate::release`). Only the
+//! archive's `engine/` tree is used here; `pidash update` also installs the
+//! archive's `pidash` from the same verified bytes.
 //! A version directory that already holds a complete engine is never
 //! touched, so a daemon running it is never given a swapped binary; a
 //! binary-only directory (staged before the sandbox helpers shipped,
@@ -28,28 +31,17 @@
 //! engine root.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use sha2::{Digest, Sha256};
-use tokio::io::AsyncWriteExt;
 
 /// Base of the release download URLs: `<base>/pidash-v<version>/<asset>`.
 pub const DEFAULT_RELEASE_DOWNLOAD_URL: &str =
     concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/download");
 
-/// Overrides [`DEFAULT_RELEASE_DOWNLOAD_URL`] (a mirror, or a local server in
-/// tests).
+/// Overrides [`DEFAULT_RELEASE_DOWNLOAD_URL`] (a mirror). A mirror changes
+/// only where the bytes come from: the signed manifest must still verify
+/// against this repository's release workflow.
 pub const RELEASE_DOWNLOAD_URL_ENV: &str = "PIDASH_RELEASE_DOWNLOAD_URL";
-
-/// Base of the raw-file URLs used to read a release's pinned engine version
-/// before downloading anything: `<base>/pidash-v<version>/runner/ENGINE_VERSION`.
-pub const DEFAULT_RELEASE_SOURCE_URL: &str =
-    "https://raw.githubusercontent.com/The-AI-Republic/pi-dash";
-
-/// Overrides [`DEFAULT_RELEASE_SOURCE_URL`] (a mirror, or a local server in
-/// tests).
-pub const RELEASE_SOURCE_URL_ENV: &str = "PIDASH_RELEASE_SOURCE_URL";
 
 /// Target triple this binary was built for (`build.rs`).
 pub const BUILD_TARGET: &str = env!("PIDASH_BUILD_TARGET");
@@ -61,25 +53,6 @@ pub fn archive_name(target: &str) -> String {
     } else {
         format!("pidash-{target}.tar.xz")
     }
-}
-
-/// URL of a CLI release's archive for a target.
-pub fn release_archive_url(base: &str, cli_version: &str, target: &str) -> String {
-    format!(
-        "{}/pidash-v{}/{}",
-        base.trim_end_matches('/'),
-        cli_version.trim_start_matches('v'),
-        archive_name(target)
-    )
-}
-
-/// URL of the `runner/ENGINE_VERSION` file at a CLI release's tag.
-pub fn release_engine_version_url(base: &str, cli_version: &str) -> String {
-    format!(
-        "{}/pidash-v{}/runner/ENGINE_VERSION",
-        base.trim_end_matches('/'),
-        cli_version.trim_start_matches('v')
-    )
 }
 
 /// `std::fs::canonicalize` returns `\\?\C:\...` verbatim paths on Windows,
@@ -160,98 +133,59 @@ pub fn is_installed(root: &Path, version: &str, windows: bool, linux: bool) -> b
     version_dir_complete(&root.join(version), windows, linux)
 }
 
-/// Download the release archive of `cli_version` for this build's target and
-/// install its engine version directories under `root`.
-///
-/// The archive (~95 MB) is skipped when the release's pinned engine version,
-/// read from its tag's `runner/ENGINE_VERSION` (a few bytes), is already
-/// installed: most CLI releases keep the engine they had, and `pidash update`
-/// would otherwise download the whole archive twice for nothing. If that
-/// small file cannot be read (offline mirror, older tag), the archive is
-/// downloaded as before.
+/// Download the signed release `cli_version` for this build's target, verify
+/// it (`crate::release`), and install its Pi Dash Agent version directories
+/// under `root`. A release that fails verification installs nothing.
 pub async fn install_release(cli_version: &str, root: &Path) -> Result<InstallOutcome> {
     let downloads = env_or(RELEASE_DOWNLOAD_URL_ENV, DEFAULT_RELEASE_DOWNLOAD_URL);
-    let sources = env_or(RELEASE_SOURCE_URL_ENV, DEFAULT_RELEASE_SOURCE_URL);
     install_release_from(
         &downloads,
-        &sources,
         cli_version,
         BUILD_TARGET,
         root,
-        cfg!(windows),
+        &crate::release::Signatures::Sigstore,
     )
     .await
 }
 
-/// The engine version a CLI release pins, from its tag's
-/// `runner/ENGINE_VERSION`. `None` when it can't be read or parsed.
-async fn release_engine_version(source_base: &str, cli_version: &str) -> Option<String> {
-    let url = release_engine_version_url(source_base, cli_version);
-    let client = http_client().ok()?;
-    let body = client
-        .get(&url)
-        .timeout(Duration::from_secs(30))
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .ok()?
-        .text()
-        .await
-        .ok()?;
-    let version = super::version_from_tag(body.trim()).to_string();
-    super::parse_version(&version).map(|_| version)
-}
-
 async fn install_release_from(
     base: &str,
-    source_base: &str,
     cli_version: &str,
     target: &str,
     root: &Path,
-    windows: bool,
+    signatures: &crate::release::Signatures,
 ) -> Result<InstallOutcome> {
+    let windows = target.contains("windows");
     let linux = target.contains("linux");
-    if let Some(version) = release_engine_version(source_base, cli_version).await
-        && is_installed(root, &version, windows, linux)
-    {
-        return Ok(InstallOutcome {
-            installed: Vec::new(),
-            already_present: vec![version],
-        });
-    }
-
-    let url = release_archive_url(base, cli_version, target);
-
-    // The filesystem work runs off the async runtime: the daemon calls this
-    // from a tokio worker, and removing a ~95 MB staging tree or moving the
-    // engine into place can block for a while on a slow disk.
-    let staging = {
-        let root = root.to_path_buf();
-        blocking(move || {
-            std::fs::create_dir_all(&root)
-                .with_context(|| format!("creating engine directory {}", root.display()))?;
-            Staging::create(&root)
-        })
-        .await?
-    };
-
+    let staging = create_staging(root).await?;
     let result = async {
-        let archive = staging.path().join(archive_name(target));
-        download_verified(&url, &archive).await?;
-
-        let extracted = staging.path().join("x");
-        tokio::fs::create_dir_all(&extracted).await?;
-        extract(&archive, &extracted).await?;
-
+        let staged =
+            crate::release::fetch_and_stage(base, cli_version, target, staging.path(), signatures)
+                .await?;
         let root = root.to_path_buf();
-        blocking(move || install_from_extracted(&extracted, &root, windows, linux))
+        let tag = staged.tag.clone();
+        blocking(move || install_from_extracted(&staged.extracted, &root, windows, linux))
             .await
-            .with_context(|| format!("installing the engine from {url}"))
+            .with_context(|| format!("installing the Pi Dash Agent from {tag}"))
     }
     .await;
     // Dropping the staging directory removes it; do that off the runtime too.
     let _ = tokio::task::spawn_blocking(move || drop(staging)).await;
     result
+}
+
+/// A staging directory inside `root` (created if needed), removed on drop.
+/// The filesystem work runs off the async runtime: the daemon calls this
+/// from a tokio worker, and removing a ~95 MB staging tree or moving the
+/// engine into place can block for a while on a slow disk.
+pub(crate) async fn create_staging(root: &Path) -> Result<Staging> {
+    let root = root.to_path_buf();
+    blocking(move || {
+        std::fs::create_dir_all(&root)
+            .with_context(|| format!("creating engine directory {}", root.display()))?;
+        Staging::create(&root)
+    })
+    .await
 }
 
 async fn blocking<T, F>(f: F) -> Result<T>
@@ -264,19 +198,19 @@ where
         .context("engine install task panicked")?
 }
 
-/// Move every `engine/<version>/` found in an extracted release archive into
-/// `root/<version>/`. `extracted` may hold `engine/` directly (the Windows
-/// zip) or inside one top-level directory (the `pidash-<target>/` of the
-/// tarballs). `extracted` must be on the same filesystem as `root`.
-pub fn install_from_extracted(
+/// Every `engine/<version>/` in an extracted release archive, each checked
+/// to hold a regular engine binary and every sandbox helper for the
+/// platform. An archive with no engine version, or with an incomplete one,
+/// is refused: this is the Pi Dash Agent payload check that runs before
+/// anything is installed.
+pub(crate) fn payload_versions(
     extracted: &Path,
-    root: &Path,
     windows: bool,
     linux: bool,
-) -> Result<InstallOutcome> {
-    let engine_dir = find_engine_dir(extracted)?;
+) -> Result<Vec<(String, PathBuf)>> {
+    let engine_dir = find_engine_dir(extracted)
+        .context("the Pi Dash Agent payload is missing from the release archive")?;
     let binary_name = super::binary_name(windows);
-    let mut outcome = InstallOutcome::default();
 
     let mut versions: Vec<(String, PathBuf)> = Vec::new();
     for entry in std::fs::read_dir(&engine_dir)? {
@@ -316,6 +250,22 @@ pub fn install_from_extracted(
         bail!("release archive's engine/ directory holds no engine version");
     }
     versions.sort();
+    Ok(versions)
+}
+
+/// Move every `engine/<version>/` found in an extracted release archive into
+/// `root/<version>/`. `extracted` may hold `engine/` directly (the Windows
+/// zip) or inside one top-level directory (the `pidash-<target>/` of the
+/// tarballs). `extracted` must be on the same filesystem as `root`.
+pub fn install_from_extracted(
+    extracted: &Path,
+    root: &Path,
+    windows: bool,
+    linux: bool,
+) -> Result<InstallOutcome> {
+    let versions = payload_versions(extracted, windows, linux)?;
+    let binary_name = super::binary_name(windows);
+    let mut outcome = InstallOutcome::default();
 
     std::fs::create_dir_all(root)?;
     // Serialize the check-remove-rename below across installers. Without it,
@@ -451,7 +401,7 @@ fn find_engine_dir(extracted: &Path) -> Result<PathBuf> {
 /// A `.staging-<uuid>` directory inside the engine root, removed on drop.
 /// Inside the root so the final move is a same-filesystem rename; the
 /// leading dot and non-version name keep the locator and cleanup off it.
-struct Staging(PathBuf);
+pub(crate) struct Staging(PathBuf);
 
 impl Staging {
     fn create(root: &Path) -> Result<Self> {
@@ -461,7 +411,7 @@ impl Staging {
         Ok(Self(path))
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -470,67 +420,6 @@ impl Drop for Staging {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
-}
-
-fn http_client() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .user_agent(concat!("pidash/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(30))
-        // The archive is ~95 MB; bound a stalled transfer, not a slow one.
-        .read_timeout(Duration::from_secs(120))
-        .build()
-        .context("building HTTP client")
-}
-
-/// Expected digest from a cargo-dist `.sha256` file (`<hex> *<name>`).
-pub fn parse_sha256_file(body: &str) -> Result<String> {
-    let digest = body.split_whitespace().next().unwrap_or_default();
-    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
-        bail!("malformed checksum file: {body:?}");
-    }
-    Ok(digest.to_ascii_lowercase())
-}
-
-async fn download_verified(url: &str, dest: &Path) -> Result<()> {
-    let client = http_client()?;
-    let sha_url = format!("{url}.sha256");
-    let expected = client
-        .get(&sha_url)
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .with_context(|| format!("downloading {sha_url}"))?
-        .text()
-        .await
-        .with_context(|| format!("reading {sha_url}"))?;
-    let expected = parse_sha256_file(&expected)?;
-
-    let mut response = client
-        .get(url)
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .with_context(|| format!("downloading {url}"))?;
-    let mut file = tokio::fs::File::create(dest)
-        .await
-        .with_context(|| format!("creating {}", dest.display()))?;
-    let mut hasher = Sha256::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .with_context(|| format!("downloading {url}"))?
-    {
-        hasher.update(&chunk);
-        file.write_all(&chunk).await?;
-    }
-    file.flush().await?;
-    drop(file);
-
-    let actual = format!("{:x}", hasher.finalize());
-    if actual != expected {
-        bail!("checksum mismatch for {url}: expected {expected}, got {actual}");
-    }
-    Ok(())
 }
 
 /// `tar` reads both the `.tar.xz` archives and the Windows `.zip` (bsdtar).
@@ -547,7 +436,7 @@ fn tar_program() -> PathBuf {
     PathBuf::from("tar")
 }
 
-async fn extract(archive: &Path, into: &Path) -> Result<()> {
+pub(crate) async fn extract(archive: &Path, into: &Path) -> Result<()> {
     let output = tokio::process::Command::new(tar_program())
         .arg("-xf")
         .arg(archive)
@@ -569,12 +458,17 @@ async fn extract(archive: &Path, into: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::{Digest, Sha256};
     use std::fs;
 
     fn stage_archive_tree(top: &Path, version: &str, windows: bool, linux: bool) -> PathBuf {
         let dir = top.join("engine").join(version);
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join(crate::pidash_agent::binary_name(windows)), b"new engine").unwrap();
+        fs::write(
+            dir.join(crate::pidash_agent::binary_name(windows)),
+            b"new engine",
+        )
+        .unwrap();
         for helper in super::helper_names(windows, linux) {
             fs::write(dir.join(helper), b"helper").unwrap();
         }
@@ -593,27 +487,7 @@ mod tests {
             archive_name("x86_64-pc-windows-msvc"),
             "pidash-x86_64-pc-windows-msvc.zip"
         );
-        assert_eq!(
-            release_archive_url(
-                "https://github.com/The-AI-Republic/pi-dash/releases/download/",
-                "0.1.30",
-                "aarch64-apple-darwin"
-            ),
-            "https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.30/pidash-aarch64-apple-darwin.tar.xz"
-        );
         assert!(DEFAULT_RELEASE_DOWNLOAD_URL.ends_with("/pi-dash/releases/download"));
-    }
-
-    #[test]
-    fn sha256_file_parsing() {
-        let hex = "ab".repeat(32);
-        assert_eq!(
-            parse_sha256_file(&format!("{hex} *pidash-x.tar.xz\n")).unwrap(),
-            hex
-        );
-        assert_eq!(parse_sha256_file(&hex.to_uppercase()).unwrap(), hex);
-        assert!(parse_sha256_file("nope").is_err());
-        assert!(parse_sha256_file("").is_err());
     }
 
     #[test]
@@ -894,7 +768,7 @@ mod tests {
             false,
         )
         .unwrap_err();
-        assert!(err.to_string().contains("no engine/"), "{err}");
+        assert!(format!("{err:#}").contains("no engine/"), "{err:#}");
     }
 
     #[test]
@@ -954,7 +828,7 @@ mod tests {
     /// the base URL. Enough of a server for reqwest's GETs.
     #[cfg(unix)]
     async fn serve(files: Vec<(String, Vec<u8>)>) -> String {
-        use tokio::io::AsyncReadExt;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
@@ -985,11 +859,51 @@ mod tests {
         format!("http://{addr}")
     }
 
+    /// The files of a runner release `pidash-v<cli_version>` carrying
+    /// `body` as this target's archive, served at `/<tag>/<name>`, with a
+    /// manifest over `signed` (the archive's bytes as the release signed
+    /// them).
     #[cfg(unix)]
-    fn tarball(target: &str, version: &str) -> Vec<u8> {
+    fn release_files(
+        cli_version: &str,
+        target: &str,
+        body: Vec<u8>,
+        signed: &[u8],
+    ) -> Vec<(String, Vec<u8>)> {
+        let tag = crate::release::tag_for(cli_version);
+        let manifest = serde_json::json!({
+            "schema": 1,
+            "family": "runner",
+            "repository": crate::release::repository(),
+            "tag": tag,
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "assets": {
+                archive_name(target): {
+                    "sha256": format!("{:x}", Sha256::digest(signed)),
+                    "size": signed.len(),
+                }
+            },
+        });
+        vec![
+            (
+                format!("/{tag}/{}", crate::release::MANIFEST_NAME),
+                serde_json::to_vec(&manifest).unwrap(),
+            ),
+            (
+                format!("/{tag}/{}", crate::release::BUNDLE_NAME),
+                b"{}".to_vec(),
+            ),
+            (format!("/{tag}/{}", archive_name(target)), body),
+        ]
+    }
+
+    #[cfg(unix)]
+    fn tarball_with_pidash(target: &str, version: &str) -> Vec<u8> {
         let tmp = tempfile::tempdir().unwrap();
         let src = tmp.path().join("src");
-        stage_archive_tree(&src.join(format!("pidash-{target}")), version, false, true);
+        let top = src.join(format!("pidash-{target}"));
+        stage_archive_tree(&top, version, false, true);
+        fs::write(top.join("pidash"), b"pidash").unwrap();
         let archive = tmp.path().join("a.tar.gz");
         let status = std::process::Command::new("tar")
             .arg("-czf")
@@ -1005,25 +919,22 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn install_release_downloads_verifies_and_installs() {
+    async fn install_release_verifies_the_signed_release_and_installs() {
         let target = "x86_64-unknown-linux-gnu";
-        let body = tarball(target, "0.153.4");
-        let digest = format!("{:x}", Sha256::digest(&body));
-        let asset = format!("/pidash-v0.1.30/{}", archive_name(target));
-        let base = serve(vec![
-            (asset.clone(), body),
-            (
-                format!("{asset}.sha256"),
-                format!("{digest} *x\n").into_bytes(),
-            ),
-        ])
-        .await;
+        let body = tarball_with_pidash(target, "0.153.4");
+        let base = serve(release_files("0.1.30", target, body.clone(), &body)).await;
 
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("lib/pidash/engine");
-        let outcome = install_release_from(&base, &base, "0.1.30", target, &root, false)
-            .await
-            .unwrap();
+        let outcome = install_release_from(
+            &base,
+            "0.1.30",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+        )
+        .await
+        .unwrap();
         assert_eq!(outcome.installed, vec!["0.153.4".to_string()]);
         assert!(root.join("0.153.4/pidash-agent-engine").is_file());
         assert!(root.join("0.153.4/bwrap").is_file());
@@ -1042,63 +953,61 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn install_release_rejects_a_checksum_mismatch() {
+    async fn install_release_refuses_an_archive_that_is_not_the_signed_one() {
         let target = "x86_64-unknown-linux-gnu";
-        let body = tarball(target, "0.153.4");
-        let asset = format!("/pidash-v0.1.30/{}", archive_name(target));
-        let base = serve(vec![
-            (asset.clone(), body),
-            (format!("{asset}.sha256"), "0".repeat(64).into_bytes()),
-        ])
-        .await;
+        let body = tarball_with_pidash(target, "0.153.4");
+        let base = serve(release_files("0.1.30", target, body, b"other bytes")).await;
 
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("engine");
-        let err = install_release_from(&base, &base, "0.1.30", target, &root, false)
-            .await
-            .unwrap_err();
-        assert!(err.to_string().contains("checksum mismatch"), "{err:#}");
+        let err = install_release_from(
+            &base,
+            "0.1.30",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("digest mismatch"), "{err:#}");
         assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
     }
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn install_release_skips_the_archive_when_its_engine_is_installed() {
+    async fn install_release_refuses_an_unsigned_release_before_downloading_the_archive() {
         let target = "x86_64-unknown-linux-gnu";
-        // Only ENGINE_VERSION is served: a download attempt would 404 and fail.
-        let base = serve(vec![(
-            "/pidash-v0.1.31/runner/ENGINE_VERSION".to_string(),
-            b"rust-v0.153.4\n".to_vec(),
-        )])
-        .await;
+        // Only the manifest and bundle are served: an archive download
+        // would 404, so the error proves the signature check came first.
+        let mut files = release_files("0.1.30", target, Vec::new(), b"x");
+        files.pop();
+        let base = serve(files).await;
+
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("engine");
-        fs::create_dir_all(root.join("0.153.4")).unwrap();
-        fs::write(root.join("0.153.4/pidash-agent-engine"), b"running").unwrap();
-        fs::write(root.join("0.153.4/bwrap"), b"helper").unwrap();
-
-        let outcome = install_release_from(&base, &base, "0.1.31", target, &root, false)
-            .await
-            .unwrap();
-        assert_eq!(outcome.already_present, vec!["0.153.4".to_string()]);
-        assert!(outcome.installed.is_empty());
+        let err = install_release_from(
+            &base,
+            "0.1.30",
+            target,
+            &root,
+            &crate::release::Signatures::RejectAll,
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("does not verify"), "{err:#}");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
     }
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn install_release_redownloads_for_a_binary_only_install() {
-        // A binary without its helpers (staged before PIDESKAPP-148/109) is
-        // not a complete install: the archive is fetched and the helpers
-        // are copied in, without replacing the binary.
+    async fn install_release_has_no_unsigned_fallback() {
+        // A release with only the old `.sha256` sidecar and no signed
+        // manifest is refused.
         let target = "x86_64-unknown-linux-gnu";
-        let body = tarball(target, "0.153.4");
+        let body = tarball_with_pidash(target, "0.153.4");
         let digest = format!("{:x}", Sha256::digest(&body));
-        let asset = format!("/pidash-v0.1.31/{}", archive_name(target));
+        let asset = format!("/pidash-v0.1.30/{}", archive_name(target));
         let base = serve(vec![
-            (
-                "/pidash-v0.1.31/runner/ENGINE_VERSION".to_string(),
-                b"rust-v0.153.4\n".to_vec(),
-            ),
             (asset.clone(), body),
             (
                 format!("{asset}.sha256"),
@@ -1106,58 +1015,54 @@ mod tests {
             ),
         ])
         .await;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("engine");
+        let err = install_release_from(
+            &base,
+            "0.1.30",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            format!("{err:#}").contains(crate::release::MANIFEST_NAME),
+            "{err:#}"
+        );
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn install_release_tops_up_a_binary_only_install() {
+        // A binary without its helpers (staged before PIDESKAPP-148/109) is
+        // not a complete install: the helpers are copied in from the
+        // verified archive, without replacing the binary.
+        let target = "x86_64-unknown-linux-gnu";
+        let body = tarball_with_pidash(target, "0.153.4");
+        let base = serve(release_files("0.1.31", target, body.clone(), &body)).await;
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("engine");
         fs::create_dir_all(root.join("0.153.4")).unwrap();
         fs::write(root.join("0.153.4/pidash-agent-engine"), b"running engine").unwrap();
 
-        let outcome = install_release_from(&base, &base, "0.1.31", target, &root, false)
-            .await
-            .unwrap();
+        let outcome = install_release_from(
+            &base,
+            "0.1.31",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+        )
+        .await
+        .unwrap();
         assert_eq!(outcome.installed, vec!["0.153.4".to_string()]);
         assert_eq!(
             fs::read(root.join("0.153.4/pidash-agent-engine")).unwrap(),
             b"running engine"
         );
         assert_eq!(fs::read(root.join("0.153.4/bwrap")).unwrap(), b"helper");
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn install_release_downloads_when_the_release_pins_a_new_engine() {
-        let target = "x86_64-unknown-linux-gnu";
-        let body = tarball(target, "0.154.0");
-        let digest = format!("{:x}", Sha256::digest(&body));
-        let asset = format!("/pidash-v0.1.31/{}", archive_name(target));
-        let base = serve(vec![
-            (
-                "/pidash-v0.1.31/runner/ENGINE_VERSION".to_string(),
-                b"rust-v0.154.0\n".to_vec(),
-            ),
-            (asset.clone(), body),
-            (
-                format!("{asset}.sha256"),
-                format!("{digest} *x\n").into_bytes(),
-            ),
-        ])
-        .await;
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().join("engine");
-        fs::create_dir_all(root.join("0.153.4")).unwrap();
-        fs::write(root.join("0.153.4/pidash-agent-engine"), b"old").unwrap();
-
-        let outcome = install_release_from(&base, &base, "0.1.31", target, &root, false)
-            .await
-            .unwrap();
-        assert_eq!(outcome.installed, vec!["0.154.0".to_string()]);
-    }
-
-    #[test]
-    fn engine_version_url_is_the_release_tag() {
-        assert_eq!(
-            release_engine_version_url(DEFAULT_RELEASE_SOURCE_URL, "v0.1.30"),
-            "https://raw.githubusercontent.com/The-AI-Republic/pi-dash/pidash-v0.1.30/runner/ENGINE_VERSION"
-        );
     }
 
     #[test]
