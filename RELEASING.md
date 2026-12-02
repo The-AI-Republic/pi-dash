@@ -104,6 +104,22 @@ provides.
    - Creates the `v1.4.0` tag and a GitHub Release with the platform `setup.sh` and current
      `docker-compose.yml` so self-hosters can `curl … | bash` install
 
+## Signed release manifests
+
+Both pipelines sign what they publish. While assembling the candidate, each
+writes `release-manifest.json` (family, tag, commit, and the SHA-256 and size
+of every asset; for the platform also every image digest), so the manifest is
+scanned with the rest. The publisher signs it with Sigstore (keyless, with
+its GitHub workflow identity; the job holds `id-token: write`), verifies the
+signature the way a user would, and publishes the manifest and its
+`release-manifest.json.sigstore.json` bundle with the release. A runner
+manifest is signed by `release.yml` and a platform one by `build-branch.yml`,
+both on `main`, so neither can pass for the other.
+
+Users check a download with `release/verify/` (a container is provided);
+see `release/verify/README.md`. No signed release goes out until the
+publication gate's one-time setup below is in place.
+
 ## Prereleases
 
 Suffix the version with anything starting with `-` followed by a letter,

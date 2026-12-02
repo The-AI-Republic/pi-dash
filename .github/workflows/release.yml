@@ -475,6 +475,16 @@ jobs:
           ref: ${{ github.sha }}
           path: gate
           persist-credentials: false
+      # The signed release manifest: every asset's digest, for users to verify
+      # a download against (release/verify/README.md). It is written before
+      # the scan, so it is part of the scanned candidate; the publisher signs
+      # these exact bytes.
+      - name: Write the release manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I release/verify/release_manifest.py build candidate/files \
+            --family runner --tag "$TAG" --commit "$SHA" --repository "$GITHUB_REPOSITORY"
       - id: record
         name: Record the candidate
         shell: bash
@@ -580,6 +590,9 @@ jobs:
     runs-on: "ubuntu-22.04"
     permissions:
       contents: read
+      # Keyless Sigstore signing of the release manifest with this
+      # workflow's GitHub identity. Only the publisher holds it.
+      id-token: write
     env:
       TAG: ${{ needs.plan.outputs.tag }}
       SHA: ${{ needs.plan.outputs.sha }}
@@ -606,6 +619,22 @@ jobs:
           path: candidate
       - name: Publish only what was scanned
         run: python3 -I gate/.github/publication-gate/gate.py verify-manifest candidate --expect-digest "$APPROVED_DIGEST"
+      # Sign the scanned manifest, then check the signature the way a user
+      # will, before anything is public. The bundle is the only file added
+      # after the scan, and it holds nothing but the signature, certificate
+      # and transparency-log proof for the scanned manifest.
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Sign the release manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p signed
+          cosign sign-blob --yes --bundle signed/release-manifest.json.sigstore.json candidate/files/release-manifest.json
+          python3 -I source/release/verify/release_manifest.py verify candidate/files \
+            --family runner --tag "$TAG" --repository "$GITHUB_REPOSITORY" \
+            --bundle signed/release-manifest.json.sigstore.json
       - id: app-token
         uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
         with:
@@ -629,7 +658,7 @@ jobs:
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" \
             --title "$(cat candidate/release/title.txt)" \
             --notes-file candidate/release/notes.md \
-            candidate/files/*
+            candidate/files/* signed/release-manifest.json.sigstore.json
       # Publish the Cloud advisory source of truth only. Do not restart EC2,
       # redeploy the API, or mutate MIN_RUNNER_VERSION from a normal release.
       - name: Configure AWS credentials

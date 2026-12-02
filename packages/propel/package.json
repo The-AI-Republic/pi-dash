@@ -2,7 +2,7 @@
   "name": "@pi-dash/propel",
   "version": "1.3.0",
   "private": true,
-  "license": "AGPL-3.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     "./accordion": "./dist/accordion/index.js",
