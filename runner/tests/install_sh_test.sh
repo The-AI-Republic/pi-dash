@@ -372,9 +372,10 @@ run_wrapper_tty() {
   HOME="$WORK/home" \
     PIDASH_RELEASE_DOWNLOAD_URL="file://$WORK/releases" \
     FAKE_LOG="$WORK/log" FAKE_INSTALLER_LOG="$WORK/installer.log" \
-    script -qec "sh '$1'" /dev/null </dev/null 2>&1 | tr -d '\r' >"$WORK/out"
+    script -qec "sh '$1'" /dev/null </dev/null >"$WORK/out.raw" 2>&1
   status=$?
   set -e
+  tr -d '\r' <"$WORK/out.raw" >"$WORK/out"
   return 0
 }
 
@@ -383,7 +384,8 @@ login_call() { grep ' auth login' "$WORK/log" | sed 's|^[^ ]* ||' || true; }
 
 case_self_host_url_reaches_login() {
   name="PIDASH_URL reaches \`pidash auth login --url\` unchanged"
-  if ! command -v script >/dev/null 2>&1; then
+  # BSD/macOS `script` takes different options; only util-linux's fits.
+  if ! script -V 2>/dev/null | grep -q util-linux; then
     echo "skip - $name (util-linux script not installed)"
     return
   fi
