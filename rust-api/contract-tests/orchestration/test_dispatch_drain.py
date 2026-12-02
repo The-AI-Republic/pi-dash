@@ -123,6 +123,62 @@ def test_run_ai_assigns_to_idle_runner(api_client):
     _assert_assigned(body["id"], runner)
 
 
+def _queued_locality_pin(w, pod, issue, pinned_runner, *, age_secs):
+    """A queued ``local_runner`` run on ``issue`` locality-pinned to a runner."""
+    run_id = world.uid()
+    _exec(
+        """INSERT INTO agent_run
+           (id, workspace_id, owner_id, created_by_id, pod_id, runner_id,
+            work_item_id, pinned_runner_id, status, prompt, trigger,
+            executor_kind, run_config, required_capabilities, thread_id,
+            agent_metadata, tool_plan, usage, dispatch_attempts,
+            error_details, failure_reason, llm_model, cancel_reason,
+            phase_kind, pin_kind, work_type, created_at)
+           VALUES (%s,%s,NULL,%s,%s,NULL,%s,%s,'queued','','direct',
+                   'local_runner','{}','[]','','{}','{}','{}',0,'{}','','','',
+                   '','locality','',now() - make_interval(secs => %s))""",
+        (run_id, w.workspace_id, w.user_id, pod, issue, pinned_runner, age_secs),
+    )
+    return run_id
+
+
+def test_run_ai_drain_revisits_runner_once_a_pin_becomes_borrowable(api_client):
+    """PDASHOSS01-425: the pod drain revisits an idle runner left without a
+    run once a claim makes another runner's locality pin borrowable.
+
+    Three idle runners visited newest heartbeat first: ``first`` takes the
+    new unpinned run-ai run, ``late`` finds nothing (``pinned`` is idle, so
+    its pins are not borrowable yet), then ``pinned`` takes its older pin.
+    That makes its second pin borrowable, and ``late`` takes it in the same
+    drain instead of waiting for another dispatch event.
+    """
+    w, client = api_client
+    pod = world.make_pod(w.workspace_id, w.project_id, is_default=True)
+    first = _fresh_runner(w.user_id, w.workspace_id, pod)
+    late = _fresh_runner(w.user_id, w.workspace_id, pod)
+    pinned = _fresh_runner(w.user_id, w.workspace_id, pod)
+    for runner, age in ((first, 0), (late, 2), (pinned, 4)):
+        _exec(
+            "UPDATE runner SET last_heartbeat_at = now() - make_interval(secs => %s) WHERE id=%s",
+            (age, runner),
+        )
+    older = _queued_locality_pin(
+        w, pod, world.make_issue(w, "pin-old", "In Progress"), pinned, age_secs=120
+    )
+    newer = _queued_locality_pin(
+        w, pod, world.make_issue(w, "pin-new", "In Progress"), pinned, age_secs=60
+    )
+    issue = world.make_issue(w, "runai-drain", "In Progress")
+
+    r = client.post_run_ai(w.workspace_slug, w.project_id, issue)
+    assert r.status_code == 201, r.text
+    _assert_assigned(r.json()["id"], first)
+    _assert_assigned(older, pinned)
+    _assert_assigned(newer, late)
+    pin = _fetchone("SELECT pinned_runner_id FROM agent_run WHERE id=%s", (newer,))
+    assert pin["pinned_runner_id"] is None
+
+
 def _fresh_engine(w, pod, *, pod_dispatch="pod_member"):
     """Online engine runner (``desktop_bundled``) with a live session row."""
     machine = world.uid()

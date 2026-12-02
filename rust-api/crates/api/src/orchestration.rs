@@ -236,122 +236,136 @@ pub(crate) async fn drain_pod_by_id(
         .await
         .map_err(map)?;
     let mut effects = Vec::new();
-    for runner_row in &runners {
-        let runner_id: Uuid = runner_row.try_get("", "id").map_err(map)?;
-        let owner_id: Uuid = runner_row.try_get("", "owner_id").map_err(map)?;
-        let provisioning: String = runner_row.try_get("", "provisioning").map_err(map)?;
-        let pod_dispatch: String = runner_row.try_get("", "pod_dispatch").map_err(map)?;
-        let machine_id: Option<Uuid> = runner_row.try_get("", "dev_machine_id").map_err(map)?;
-        let visibility: i32 = runner_row.try_get("", "visibility").map_err(map)?;
-        // §10.2 alternation input: the runner's most recent
-        // assigned run (by `assigned_at`) had a dedicated pin.
-        let last = agent_run::Entity::find()
-            .filter(agent_run::Column::RunnerId.eq(runner_id))
-            .filter(agent_run::Column::AssignedAt.is_not_null())
-            .order_by_desc(agent_run::Column::AssignedAt)
-            .one(&txn)
-            .await
-            .map_err(map)?;
-        let last_dedicated = matches!(last, Some(run) if run.pinned_runner_id.is_some() && run.pin_kind == "dedicated");
-        let facts = {
-            let is_pidash_agent = provisioning == "desktop_bundled";
-            let pod_member = pod_dispatch == "pod_member";
-            if !is_pidash_agent {
-                DispatchFacts {
-                    is_pidash_agent: false,
-                    pod_member,
-                    paused: false,
-                    team_runs: true,
-                    last_dedicated,
-                }
-            } else {
-                let (paused, team_runs) = match machine_id {
-                    Some(id) => {
-                        let machine = dev_machine::Entity::find_by_id(id)
-                            .one(&txn)
-                            .await
-                            .map_err(map)?;
-                        match machine {
-                            Some(machine) => (
-                                machine.engine_paused_by_owner
-                                    || !machine.engine_auto_pause_reason.is_empty(),
-                                machine.engine_team_runs,
-                            ),
-                            None => (false, false),
-                        }
+    // A claim can make work available to a runner already visited: once a
+    // pinned runner takes one of its locality pins, its other pins become
+    // borrowable (PDASHOSS01-425, `matcher.drain_pod`). Revisit the
+    // runners left without a run until a pass assigns nothing.
+    let mut waiting: Vec<&sea_orm::QueryResult> = runners.iter().collect();
+    while !waiting.is_empty() {
+        let mut unassigned: Vec<&sea_orm::QueryResult> = Vec::new();
+        for runner_row in waiting.iter().copied() {
+            let runner_id: Uuid = runner_row.try_get("", "id").map_err(map)?;
+            let owner_id: Uuid = runner_row.try_get("", "owner_id").map_err(map)?;
+            let provisioning: String = runner_row.try_get("", "provisioning").map_err(map)?;
+            let pod_dispatch: String = runner_row.try_get("", "pod_dispatch").map_err(map)?;
+            let machine_id: Option<Uuid> = runner_row.try_get("", "dev_machine_id").map_err(map)?;
+            let visibility: i32 = runner_row.try_get("", "visibility").map_err(map)?;
+            // §10.2 alternation input: the runner's most recent
+            // assigned run (by `assigned_at`) had a dedicated pin.
+            let last = agent_run::Entity::find()
+                .filter(agent_run::Column::RunnerId.eq(runner_id))
+                .filter(agent_run::Column::AssignedAt.is_not_null())
+                .order_by_desc(agent_run::Column::AssignedAt)
+                .one(&txn)
+                .await
+                .map_err(map)?;
+            let last_dedicated = matches!(last, Some(run) if run.pinned_runner_id.is_some() && run.pin_kind == "dedicated");
+            let facts = {
+                let is_pidash_agent = provisioning == "desktop_bundled";
+                let pod_member = pod_dispatch == "pod_member";
+                if !is_pidash_agent {
+                    DispatchFacts {
+                        is_pidash_agent: false,
+                        pod_member,
+                        paused: false,
+                        team_runs: true,
+                        last_dedicated,
                     }
-                    None => (false, false),
-                };
-                DispatchFacts {
-                    is_pidash_agent: true,
-                    pod_member,
-                    paused,
-                    team_runs,
-                    last_dedicated,
+                } else {
+                    let (paused, team_runs) = match machine_id {
+                        Some(id) => {
+                            let machine = dev_machine::Entity::find_by_id(id)
+                                .one(&txn)
+                                .await
+                                .map_err(map)?;
+                            match machine {
+                                Some(machine) => (
+                                    machine.engine_paused_by_owner
+                                        || !machine.engine_auto_pause_reason.is_empty(),
+                                    machine.engine_team_runs,
+                                ),
+                                None => (false, false),
+                            }
+                        }
+                        None => (false, false),
+                    };
+                    DispatchFacts {
+                        is_pidash_agent: true,
+                        pod_member,
+                        paused,
+                        team_runs,
+                        last_dedicated,
+                    }
                 }
-            }
-        };
-        let Some(next_stmt) =
-            next_for_runner_stmt(visibility, pod_id, runner_id, owner_id, threshold, &facts)
-        else {
-            continue;
-        };
-        let run = txn
-            .query_one(DbBackend::Postgres.build(&next_stmt))
+            };
+            let Some(next_stmt) =
+                next_for_runner_stmt(visibility, pod_id, runner_id, owner_id, threshold, &facts)
+            else {
+                unassigned.push(runner_row);
+                continue;
+            };
+            let run = txn
+                .query_one(DbBackend::Postgres.build(&next_stmt))
+                .await
+                .map_err(map)?;
+            let Some(run) = run else {
+                unassigned.push(runner_row);
+                continue;
+            };
+            let run_id: Uuid = run.try_get("", "id").map_err(map)?;
+            let work_item_id: Option<Uuid> = run.try_get("", "work_item_id").map_err(map)?;
+            let prompt: String = run.try_get("", "prompt").map_err(map)?;
+            let run_config: Option<Value> = run.try_get("", "run_config").map_err(map)?;
+            let run_config = run_config
+                .and_then(|config| config.as_object().cloned())
+                .ok_or_else(|| {
+                    MoveDrainError("move pod drain: run_config is not an object".to_owned())
+                })?;
+            let assignment_token = Uuid::new_v4();
+            let assignment_protocol = 0; // Legacy for move-path; capacity drain mints protocol-1 via active session
+            let plan = plan_assignment(&AssignmentFacts {
+                run_id,
+                runner_id,
+                owner_id,
+                work_item_id,
+                prompt,
+                run_config,
+                assignment_token,
+                assignment_protocol,
+            });
+            use sea_orm::sea_query::Expr;
+            agent_run::Entity::update_many()
+                .col_expr(agent_run::Column::OwnerId, Expr::value(owner_id))
+                .col_expr(agent_run::Column::RunnerId, Expr::value(runner_id))
+                .col_expr(agent_run::Column::Status, Expr::value("assigned"))
+                .col_expr(agent_run::Column::AssignedAt, Expr::value(Utc::now()))
+                .col_expr(
+                    agent_run::Column::AssignmentToken,
+                    Expr::value(Some(assignment_token)),
+                )
+                .col_expr(
+                    agent_run::Column::AssignmentProtocol,
+                    Expr::value(assignment_protocol),
+                )
+                .col_expr(
+                    agent_run::Column::CapacityWait,
+                    Expr::val(None::<serde_json::Value>).into(),
+                )
+                .filter(agent_run::Column::Id.eq(run_id))
+                .exec(&txn)
+                .await
+                .map_err(map)?;
+            pidash_services::runner_sessions::live_drains::release_borrowed_pin(
+                &txn, &run, run_id, runner_id,
+            )
             .await
             .map_err(map)?;
-        let Some(run) = run else {
-            continue;
-        };
-        let run_id: Uuid = run.try_get("", "id").map_err(map)?;
-        let work_item_id: Option<Uuid> = run.try_get("", "work_item_id").map_err(map)?;
-        let prompt: String = run.try_get("", "prompt").map_err(map)?;
-        let run_config: Option<Value> = run.try_get("", "run_config").map_err(map)?;
-        let run_config = run_config
-            .and_then(|config| config.as_object().cloned())
-            .ok_or_else(|| {
-                MoveDrainError("move pod drain: run_config is not an object".to_owned())
-            })?;
-        let assignment_token = Uuid::new_v4();
-        let assignment_protocol = 0; // Legacy for move-path; capacity drain mints protocol-1 via active session
-        let plan = plan_assignment(&AssignmentFacts {
-            run_id,
-            runner_id,
-            owner_id,
-            work_item_id,
-            prompt,
-            run_config,
-            assignment_token,
-            assignment_protocol,
-        });
-        use sea_orm::sea_query::Expr;
-        agent_run::Entity::update_many()
-            .col_expr(agent_run::Column::OwnerId, Expr::value(owner_id))
-            .col_expr(agent_run::Column::RunnerId, Expr::value(runner_id))
-            .col_expr(agent_run::Column::Status, Expr::value("assigned"))
-            .col_expr(agent_run::Column::AssignedAt, Expr::value(Utc::now()))
-            .col_expr(
-                agent_run::Column::AssignmentToken,
-                Expr::value(Some(assignment_token)),
-            )
-            .col_expr(
-                agent_run::Column::AssignmentProtocol,
-                Expr::value(assignment_protocol),
-            )
-            .col_expr(
-                agent_run::Column::CapacityWait,
-                Expr::val(None::<serde_json::Value>).into(),
-            )
-            .filter(agent_run::Column::Id.eq(run_id))
-            .exec(&txn)
-            .await
-            .map_err(map)?;
-        pidash_services::runner_sessions::live_drains::release_borrowed_pin(
-            &txn, &run, run_id, runner_id,
-        )
-        .await
-        .map_err(map)?;
-        effects.push(plan.after_commit);
+            effects.push(plan.after_commit);
+        }
+        if unassigned.len() == waiting.len() {
+            break;
+        }
+        waiting = unassigned;
     }
     txn.commit().await.map_err(map)?;
     for effect in &effects {
