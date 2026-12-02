@@ -12,6 +12,7 @@ import {
   pickDefaultPod,
   pickSetupProject,
   pickSetupWorkspace,
+  setupWorkspaceHref,
   validateSetupProjectIdentifier,
   validateSetupProjectName,
 } from "./setupChecklist.js";
@@ -152,5 +153,16 @@ describe("project fields", () => {
     expect(validateSetupProjectIdentifier("AB-C")).not.toBeNull();
     expect(validateSetupProjectIdentifier("ABCDEFGHIJKLM")).not.toBeNull();
     expect(validateSetupProjectIdentifier("DEMO1")).toBeNull();
+  });
+});
+
+describe("setupWorkspaceHref", () => {
+  it("links to the workspace root", () => {
+    expect(setupWorkspaceHref("acme-works")).toBe("/acme-works/");
+  });
+
+  it("keeps a slug with slashes or backslashes on this site", () => {
+    expect(setupWorkspaceHref("/evil.test")).toBe("/%2Fevil.test/");
+    expect(setupWorkspaceHref("\\evil.test")).toBe("/%5Cevil.test/");
   });
 });

@@ -121,6 +121,19 @@ async function readProject(client: ApiClient, slug: string): Promise<Project | n
   return pickSetupProject(await listProjects(client, slug));
 }
 
+/**
+ * The read after a failed create. When that read fails too, the create's
+ * own error is the one worth reporting, so a failed re-read counts as
+ * "nothing landed".
+ */
+async function rereadAfterFailedCreate<T>(read: () => Promise<T | null>): Promise<T | null> {
+  try {
+    return await read();
+  } catch {
+    return null;
+  }
+}
+
 /** Reuse the account's workspace when it has one; create it otherwise. */
 export function ensureSetupWorkspace(
   client: ApiClient,
@@ -139,8 +152,10 @@ export function ensureSetupWorkspace(
     try {
       await createInstanceWorkspace(client, input);
     } catch (error) {
-      const landed = await readWorkspace(client);
+      const landed = await rereadAfterFailedCreate(() => readWorkspace(client));
       if (landed !== null) return { row: landed, created: false };
+      // Another account took the slug between the probe and the create.
+      if (isApiError(error) && error.status === 409) throw new WorkspaceSlugTakenError(input.slug);
       throw error;
     }
     const created = await readWorkspace(client);
@@ -166,7 +181,7 @@ export function ensureSetupProject(
     try {
       await createProject(client, slug, { name: input.name, identifier: input.identifier });
     } catch (error) {
-      const landed = await readProject(client, slug);
+      const landed = await rereadAfterFailedCreate(() => readProject(client, slug));
       if (landed !== null) return { row: landed, created: false };
       throw error;
     }

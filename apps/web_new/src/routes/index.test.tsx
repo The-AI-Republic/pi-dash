@@ -247,7 +247,13 @@ describe("entry guard", () => {
   });
 
   it("still funnels unfinished members to onboarding for app return paths", async () => {
-    for (const next_path of ["/acme/issues", "/god-modern", "https://evil.test/god-mode/"]) {
+    for (const next_path of [
+      "/acme/issues",
+      "/god-modern",
+      "https://evil.test/god-mode/",
+      "/\\evil.test/god-mode/",
+      "/god-mode/../acme/",
+    ]) {
       await expect(landingOf(stubContext({ me, profile: { is_onboarded: false } }, { next_path }))).resolves.toBe(
         "/onboarding"
       );

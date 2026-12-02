@@ -115,3 +115,8 @@ export function validateSetupProjectIdentifier(identifier: string): string | nul
   if (!PROJECT_IDENTIFIER_PATTERN.test(identifier)) return "Use capital letters and digits only for the code.";
   return null;
 }
+
+/** The finished checklist's link to the workspace; the slug is encoded so it stays one same-site path segment. */
+export function setupWorkspaceHref(slug: string): string {
+  return `/${encodeURIComponent(slug)}/`;
+}

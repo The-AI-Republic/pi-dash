@@ -21,6 +21,7 @@ import {
   type SetupSnapshot,
   type SetupStepId,
   type SetupStepStatus,
+  setupWorkspaceHref,
 } from "../setupChecklist.js";
 import {
   SETUP_APP_SIGN_IN_HREF,
@@ -150,7 +151,10 @@ function SetupSteps({ snapshot, rechecking, onRecheck }: SetupStepsProps): React
       {complete && snapshot.workspace !== null ? (
         <div role="status" className="flex flex-col items-start gap-(--space-2)">
           <p className="text-body text-(--text)">The setup checklist is complete.</p>
-          <a href={`/${snapshot.workspace.slug}/`} className="text-body font-medium text-(--accent) hover:underline">
+          <a
+            href={setupWorkspaceHref(snapshot.workspace.slug)}
+            className="text-body font-medium text-(--accent) hover:underline"
+          >
             Open {snapshot.workspace.name}
           </a>
         </div>

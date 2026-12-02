@@ -64,6 +64,16 @@ describe("isAdminConsolePath", () => {
     expect(isAdminConsolePath("https://evil.test/god-mode/")).toBe(false);
     expect(isAdminConsolePath(undefined)).toBe(false);
   });
+
+  it("rejects backslashes and dot segments that would leave the console", () => {
+    expect(isAdminConsolePath("/\\evil.test/god-mode/")).toBe(false);
+    expect(isAdminConsolePath("/god-mode\\..\\acme")).toBe(false);
+    expect(isAdminConsolePath("/god-mode/../acme")).toBe(false);
+    expect(isAdminConsolePath("/god-mode/./setup/")).toBe(false);
+    expect(isAdminConsolePath("/god-mode/%2e%2e/acme")).toBe(false);
+    expect(isAdminConsolePath("/god-mode/..")).toBe(false);
+    expect(isAdminConsolePath("/god-mode/setup/?step=..")).toBe(true);
+  });
 });
 
 describe("parseReturnPath", () => {
