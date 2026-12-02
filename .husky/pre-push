@@ -1,0 +1,8 @@
+# Maintainer pre-push scanner (opt-in). It refuses a push whose new commits,
+# paths, tags or files hold a credential or a private denylist marker. It
+# runs only for maintainers who turned it on:
+#   git config publication-gate.prePush true
+#   git config publication-gate.denylistFile /path/outside/the/repo/denylist.txt
+# See .github/publication-gate/README.md ("Maintainer pre-push scanner").
+[ "$(git config --bool publication-gate.prePush)" = "true" ] || exit 0
+exec python3 -I .github/publication-gate/prepush.py "$@"

@@ -97,8 +97,14 @@ class Repo:
         p.write_bytes(data if isinstance(data, bytes) else data.encode())
 
     def commit(self, message="change", **files):
-        for path, data in files.items():
-            self.write(path.replace("__", "/"), data)
+        # Keyword names stand for paths: `__` is a slash and the last `_`
+        # starts the extension (src__tool_py is src/tool.py).
+        for name, data in files.items():
+            path = name.replace("__", "/")
+            head, sep, ext = path.rpartition("_")
+            if sep and "/" not in ext:
+                path = f"{head}.{ext}"
+            self.write(path, data)
         self.git("add", "-A")
         self.git("commit", "-q", "--allow-empty", "-m", message)
         return self.out("rev-parse", "HEAD")
@@ -444,6 +450,29 @@ class Hook(PrePushTestCase):
         self.repo.commit("clean", a_txt="x\n")
         pushed = self.repo.git("push", "origin", "HEAD:refs/heads/main", check=False)
         self.assertEqual(pushed.returncode, 0, pushed.stderr)
+
+    @unittest.skipUnless(shutil.which("sh") and shutil.which("python3"), "needs sh and python3")
+    def test_repository_hook_is_opt_in(self):
+        # The committed husky hook, run from a repository holding the gate.
+        hook = HERE.parent.parent.parent / ".husky" / "pre-push"
+        (self.repo.work / ".github").mkdir()
+        (self.repo.work / ".github" / "publication-gate").symlink_to(HERE.parent)
+        self.repo.commit("leak", a_txt=f"{MARKER}\n")
+        stdin = self.stdin_for(self.repo.update("HEAD", "refs/heads/main")).encode()
+
+        def run():
+            return subprocess.run(
+                ["sh", "-e", str(hook), "origin", str(self.repo.remote)],
+                cwd=self.repo.work, env=self.repo.env, input=stdin, capture_output=True,
+            )
+
+        self.assertEqual(run().returncode, 0, "contributors who did not opt in are not scanned")
+        self.repo.git("config", "publication-gate.prePush", "true")
+        self.assertNotEqual(run().returncode, 0, "opted in without a denylist: refused")
+        self.repo.git("config", "publication-gate.denylistFile", self.denylist_file(MARKER))
+        done = run()
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn(b"push refused", done.stderr)
 
 
 if __name__ == "__main__":

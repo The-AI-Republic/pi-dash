@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+
+"""Maintainer pre-push scanner.
+
+Refuses a push when anything it would make public holds a credential or a
+denylisted marker. It scans every object the remote does not have yet, not
+only the new tip:
+
+  - every new commit, including the ones between the old and the new tip:
+    its message and its author and committer identities;
+  - every new tree: the name of each entry, so a rename to a leaky path is
+    caught even when the file's content is already public;
+  - every new blob, with the publication gate's content scanner, which opens
+    archives, compressed data and image layers and matches UTF-16 text;
+  - every new annotated tag: its name, its message and its tagger;
+  - the name of every ref being pushed.
+
+What the remote already has (its remote-tracking refs and the old value of
+each pushed ref) is not scanned again: refusing the push could not unpublish
+it. A push to a URL rather than a named remote has no such refs, so all of
+its history is scanned.
+
+As a git pre-push hook it reads `<local ref> <local sha> <remote ref>
+<remote sha>` lines on stdin. To check before pushing, name the refs:
+
+  prepush.py --ref HEAD:refs/heads/my-branch origin
+
+The denylist is the private list of markers the publication gate uses. It
+never lives in this repository. It comes from --denylist-file, the git
+config `publication-gate.denylistFile`, or the base64 `PUBLICATION_DENYLIST`
+environment variable, and the scanner refuses to run without one. See
+README.md next to this file.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import importlib.util
+import io
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import typing
+
+HERE = pathlib.Path(__file__).resolve().parent
+
+
+def _load_gate():
+    # Loaded by path: the hook runs this file with `python -I`, which keeps
+    # the script's directory off sys.path. Registered before it runs, as
+    # its dataclasses look their module up in sys.modules.
+    name = "_publication_gate"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, HERE / "gate.py")
+        sys.modules[name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sys.modules[name])
+    return sys.modules[name]
+
+
+gate = _load_gate()
+
+DENYLIST_ENV = "PUBLICATION_DENYLIST"
+DENYLIST_CONFIG = "publication-gate.denylistFile"
+_SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+
+
+class Update(typing.NamedTuple):
+    local_ref: str
+    local_sha: str
+    remote_ref: str
+    remote_sha: str
+
+
+def _is_zero(sha):
+    return set(sha) == {"0"}
+
+
+def parse_updates(text):
+    """The ref updates git hands a pre-push hook on stdin."""
+    updates = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        parts = line.split()
+        if len(parts) != 4 or not (_SHA.fullmatch(parts[1]) and _SHA.fullmatch(parts[3])):
+            raise ValueError(f"pre-push input line {number} is not '<local ref> <sha> <remote ref> <sha>'")
+        updates.append(Update(*parts))
+    return updates
+
+
+def _git(repo, *args, input=None):
+    done = subprocess.run(["git", "-C", repo, *args], input=input, capture_output=True, check=False)
+    if done.returncode != 0:
+        raise RuntimeError(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()}")
+    return done.stdout
+
+
+def _named_remotes(repo):
+    return set(_git(repo, "remote").decode().split())
+
+
+def _exists(repo, sha):
+    return subprocess.run(["git", "-C", repo, "cat-file", "-e", f"{sha}^{{object}}"], capture_output=True).returncode == 0
+
+
+def objects_to_push(repo, remote, updates):
+    """(sha, type, path) of every object the push would give the remote.
+
+    The same walk `git push` makes: everything reachable from the new tips
+    and not from what the remote is known to have.
+    """
+    tips = [u.local_sha for u in updates if not _is_zero(u.local_sha)]
+    if not tips:
+        return []
+    have = [u.remote_sha for u in updates if not _is_zero(u.remote_sha) and _exists(repo, u.remote_sha)]
+    if remote in _named_remotes(repo):
+        tracking = _git(repo, "for-each-ref", "--format=%(objectname)", f"refs/remotes/{remote}/")
+        have += tracking.decode().split()
+    lines = tips + [f"^{sha}" for sha in have]
+    listing = _git(repo, "rev-list", "--objects", "--stdin", input=("\n".join(lines) + "\n").encode())
+    shas, paths = [], {}
+    for line in listing.decode("utf-8", "surrogateescape").splitlines():
+        sha, _, path = line.partition(" ")
+        shas.append(sha)
+        paths[sha] = path
+    if not shas:
+        return []
+    types = _git(repo, "cat-file", "--batch-check=%(objectname) %(objecttype)", input=("\n".join(shas) + "\n").encode())
+    objects = []
+    for line in types.decode().splitlines():
+        sha, _, kind = line.partition(" ")
+        if kind not in ("commit", "tree", "blob", "tag") or sha not in paths:
+            # Fail closed: an object this walk cannot name is not known clean.
+            raise RuntimeError(f"cannot classify object {sha[:12]} in the push ({kind or 'no type'})")
+        objects.append((sha, kind, paths[sha]))
+    return objects
+
+
+class _Limited(io.RawIOBase):
+    """Exactly `size` bytes of a stream, then end of file."""
+
+    def __init__(self, fh, size):
+        self._fh, self._left = fh, size
+
+    def readable(self):
+        return True
+
+    def readinto(self, buf):
+        if self._left <= 0:
+            return 0
+        data = self._fh.read(min(len(buf), self._left))
+        if not data:
+            raise EOFError("git cat-file ended early")
+        buf[: len(data)] = data
+        self._left -= len(data)
+        return len(data)
+
+    def drain(self):
+        while self._left > 0 and self.readinto(bytearray(min(self._left, 1 << 20))):
+            pass
+
+
+class _Objects:
+    """Object contents streamed from one `git cat-file --batch` process."""
+
+    def __init__(self, repo):
+        self._proc = subprocess.Popen(
+            ["git", "-C", repo, "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        )
+
+    def scan(self, sha, read):
+        """Call read(stream) on the object's content, then skip what it left."""
+        self._proc.stdin.write(sha.encode() + b"\n")
+        self._proc.stdin.flush()
+        header = self._proc.stdout.readline().split()
+        if len(header) != 3:
+            raise RuntimeError(f"git cat-file cannot read object {sha}")
+        body = _Limited(self._proc.stdout, int(header[2]))
+        try:
+            read(body)
+        finally:
+            body.drain()
+            self._proc.stdout.read(1)
+
+    def close(self):
+        self._proc.stdin.close()
+        self._proc.stdout.close()
+        self._proc.wait()
+
+
+def _tree_names(repo, sha):
+    out = _git(repo, "ls-tree", "-z", "--name-only", sha)
+    return [name.decode("utf-8", "surrogateescape") for name in out.split(b"\0") if name]
+
+
+def _note(findings, start, where):
+    # The object id says where to look (`git log --all --find-object=<id>`)
+    # without repeating the path, which a denylist finding withholds.
+    for f in findings[start:]:
+        f.detail = f"{f.detail}; {where}"
+
+
+def scan_push(repo, remote, updates, denylist, allowlist):
+    """Findings for everything the push would publish; empty when it is clean."""
+    findings = []
+    ctx = {"denylist": denylist, "allowlist": allowlist, "findings": findings}
+    for u in updates:
+        if not _is_zero(u.local_sha):
+            start = len(findings)
+            gate._scan_name(u.remote_ref, u.remote_ref, ctx)
+            _note(findings, start, "in the name of the pushed ref")
+    objects = objects_to_push(repo, remote, updates)
+    reader = _Objects(repo)
+    try:
+        for sha, kind, path in objects:
+            start = len(findings)
+            short = sha[:12]
+            if kind == "blob":
+                reader.scan(sha, lambda body: gate._scan_stream(body, path or short, ctx))
+                _note(findings, start, f"blob {short}")
+            elif kind == "tree":
+                for name in _tree_names(repo, sha):
+                    where = f"{path}/{name}" if path else name
+                    gate._scan_name(name, where, ctx)
+                _note(findings, start, f"a name in tree {short}")
+            elif kind in ("commit", "tag"):
+                # The raw object: message, identities and, for a tag, its name.
+                reader.scan(sha, lambda body: gate._scan_content(io.BufferedReader(body), f"{kind} {short}", ctx))
+                _note(findings, start, f"{kind} {short}")
+    finally:
+        reader.close()
+    return gate._withhold_marked_locations(findings, denylist)
+
+
+def _denylist_from_file(path):
+    text = pathlib.Path(path).expanduser().read_text(encoding="utf-8")
+    return [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
+
+
+def load_denylist(repo, path, env):
+    if not path:
+        done = subprocess.run(
+            ["git", "-C", repo, "config", "--path", DENYLIST_CONFIG], capture_output=True, check=False
+        )
+        path = done.stdout.decode().strip()
+    if path:
+        return _denylist_from_file(path)
+    # The same form as the gate's CI secret: base64 of one marker per line.
+    raw = env.get(DENYLIST_ENV, "")
+    if not raw.strip():
+        return []
+    text = base64.b64decode(raw, validate=False).decode("utf-8")
+    return [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
+
+
+def _updates_from_refs(repo, specs):
+    updates = []
+    for spec in specs:
+        local, _, remote_ref = spec.partition(":")
+        sha = _git(repo, "rev-parse", "--verify", f"{local}^{{object}}").decode().strip()
+        if not remote_ref:
+            remote_ref = _git(repo, "rev-parse", "--symbolic-full-name", local).decode().strip() or local
+        updates.append(Update(local, sha, remote_ref, "0" * len(sha)))
+    return updates
+
+
+def main(argv=None, stdin=None, env=None):
+    env = os.environ if env is None else env
+    parser = argparse.ArgumentParser(prog="prepush.py", description=__doc__.split("\n\n")[0])
+    parser.add_argument("remote", help="remote name or URL (git passes both to a pre-push hook)")
+    parser.add_argument("url", nargs="?")
+    parser.add_argument("--repo", default=".", help="repository to scan (default: the current one)")
+    parser.add_argument("--denylist-file", help=f"one marker per line (default: git config {DENYLIST_CONFIG})")
+    parser.add_argument(
+        "--ref", action="append", default=[], metavar="LOCAL[:REMOTE]", help="check this ref instead of reading stdin"
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        denylist = load_denylist(args.repo, args.denylist_file, env)
+    except (OSError, ValueError) as err:
+        print(f"pre-push scan: cannot read the denylist ({type(err).__name__}); push refused", file=sys.stderr)
+        return 1
+    if not denylist:
+        print(
+            f"pre-push scan: no denylist (--denylist-file, git config {DENYLIST_CONFIG} or {DENYLIST_ENV}); "
+            "refusing to scan without it, push refused",
+            file=sys.stderr,
+        )
+        return 1
+    if not gate.self_test(denylist):
+        print("pre-push scan: scanner self-test failed: a planted leak was not rejected; push refused", file=sys.stderr)
+        return 1
+
+    try:
+        if args.ref:
+            updates = _updates_from_refs(args.repo, args.ref)
+        else:
+            updates = parse_updates((stdin or sys.stdin).read())
+        findings = scan_push(args.repo, args.remote, updates, denylist, gate.load_allowlist())
+    except (RuntimeError, ValueError, EOFError) as err:
+        print(f"pre-push scan: {err}; push refused", file=sys.stderr)
+        return 1
+
+    for f in findings:
+        print(f"pre-push scan: {f}", file=sys.stderr)
+    if findings:
+        print(
+            f"pre-push scan: {len(findings)} finding(s); push refused. Rewrite the history that holds them "
+            "(a later commit that deletes a leak still publishes it).",
+            file=sys.stderr,
+        )
+        return 1
+    print("pre-push scan clean", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
