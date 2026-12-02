@@ -22,8 +22,12 @@ import type { RepoRow, ReposServerErrors } from "../../project-settings/index.js
  * feature (members/api -> projects barrel -> dialog -> settings
  * barrel -> members): the section chunk resolves when the dialog
  * opens, long after the module graph settled.
+ *
+ * `@__PURE__` keeps this module out of the startup bundle: the eager
+ * route tree imports the dialog, and without the annotation the
+ * bundler must keep the top-level `React.lazy` call (size-limit gate).
  */
-const RepositoriesSection = React.lazy(() =>
+const RepositoriesSection = /* @__PURE__ */ React.lazy(() =>
   import("../../project-settings/index.js").then((module) => ({ default: module.RepositoriesSection }))
 );
 import { notifyError } from "../../../shared/shell/index.js";
