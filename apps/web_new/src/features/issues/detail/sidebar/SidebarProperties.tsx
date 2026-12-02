@@ -31,6 +31,8 @@ import {
 } from "../../../../shared/pickers/index.js";
 import { useUpdateExecutionTarget } from "../../api/executionTarget.js";
 import { useUpdateIssue } from "../../api/mutations.js";
+import { IssueRunRowEntry } from "../lazyAgentActions.js";
+import { selectInProgressStateId, selectIssueRunAction } from "../runAction.js";
 import { stateOptionGate } from "../../edition/workflow.js";
 import { selectWaitingBadge } from "../waiting/waiting.js";
 import { CreatedByRow } from "./CreatedByRow.js";
@@ -67,6 +69,8 @@ export function selectExecutionSelection(
 
 export interface SidebarPropertiesProps {
   workspaceSlug: string;
+  /** Null until the workspace read resolves; the run row stays inert without it. */
+  workspaceId?: string | null | undefined;
   projectId: string;
   issue: Issue;
   /** Project row carrying the agent options and the feature switches. */
@@ -79,6 +83,7 @@ export interface SidebarPropertiesProps {
 
 export function SidebarProperties({
   workspaceSlug,
+  workspaceId = null,
   projectId,
   issue,
   project,
@@ -104,12 +109,32 @@ export function SidebarProperties({
   const selection = selectExecutionSelection(issue);
 
   // The overdue highlight reads the state's group, so the project states
-  // load with the panel rather than waiting for the state picker.
+  // load with the panel rather than waiting for the state picker. The
+  // run row reads the same list for its label/action mapping.
   const states = usePickerStates(workspaceSlug, projectId, true);
   const stateGroup = states.data?.find((state) => state.id === issue.state_id)?.group ?? null;
+  const runMode = states.data === undefined ? undefined : selectIssueRunAction(stateGroup);
+  const inProgressStateId = states.data === undefined ? undefined : selectInProgressStateId(states.data);
 
   return (
     <div className="flex flex-col gap-(--space-1)">
+      <SidebarRow label="Agent run">
+        {runMode === undefined || inProgressStateId === undefined ? (
+          <Skeleton height="var(--control-height)" />
+        ) : (
+          <span {...(canRun ? {} : { title: RUN_POLICY_BLOCKED_REASON })}>
+            <IssueRunRowEntry
+              workspaceSlug={workspaceSlug}
+              workspaceId={workspaceId}
+              projectId={projectId}
+              issueId={issue.id}
+              mode={runMode}
+              inProgressStateId={inProgressStateId}
+              disabled={disabled || !canRun}
+            />
+          </span>
+        )}
+      </SidebarRow>
       <SidebarRow label="State">
         <span {...(canRun ? {} : { title: RUN_POLICY_BLOCKED_REASON })}>
           <StatePicker
