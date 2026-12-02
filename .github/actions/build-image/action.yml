@@ -68,6 +68,13 @@ runs:
         push: false
         build-args: ${{ inputs.build-args }}
         build-contexts: ${{ inputs.build-contexts }}
+        # License metadata on every image. TODO(counsel): whether to add
+        # org.opencontainers.image.vendor, and with which legal entity name.
+        labels: |
+          org.opencontainers.image.title=${{ inputs.image-name }}
+          org.opencontainers.image.licenses=AGPL-3.0-only
+          org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          org.opencontainers.image.revision=${{ github.sha }}
 
     - id: digest
       name: Record the image digest
