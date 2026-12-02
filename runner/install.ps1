@@ -23,7 +23,9 @@
 # 3. The new pidash.exe, unpacked from that archive into a temp directory,
 #    checks the manifest's Sigstore signature, the archive against its signed
 #    digest and the archive's Pi Dash Agent payload, and installs the agent
-#    (`pidash engine install --from`). Until here nothing installed changes.
+#    (`pidash engine install --from`). That writes only the new agent
+#    version, beside any version already installed; the installed pidash
+#    and the agent it uses are left as they were.
 # 4. cargo-dist's installer installs pidash.exe from the verified local copy
 #    (-ArtifactDownloadUrl), writing its install receipt and PATH entry as
 #    before, so `pidash update` keeps working.

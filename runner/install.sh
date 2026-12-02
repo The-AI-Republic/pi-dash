@@ -25,7 +25,9 @@
 # 3. The new pidash, unpacked from that archive into a temp directory, checks
 #    the manifest's Sigstore signature, the archive against its signed
 #    digest and the archive's Pi Dash Agent payload, and installs the agent
-#    (`pidash engine install --from`). Until here nothing installed changes.
+#    (`pidash engine install --from`). That writes only the new agent
+#    version, beside any version already installed; the installed pidash
+#    and the agent it uses are left as they were.
 # 4. cargo-dist's installer installs pidash from the verified local copy
 #    (INSTALLER_DOWNLOAD_URL), writing its install receipt and PATH setup as
 #    before, so `pidash update` keeps working.
@@ -34,8 +36,9 @@
 # installed pidash as it was.
 #
 # Test seam: PIDASH_RELEASE_DOWNLOAD_URL overrides where releases are
-# downloaded from (a mirror; `<base>/<tag>/<asset>`). The stamped digests and
-# the signature check still apply. See runner/tests/install_sh_test.sh.
+# downloaded from (a mirror; `<base>/<tag>/<asset>`), over https or from a
+# local directory (file://); plain http is still refused. The stamped digests
+# and the signature check still apply. See runner/tests/install_sh_test.sh.
 set -eu
 
 # Stamped at release time. The copy in the source tree is not a release.
@@ -44,7 +47,7 @@ RELEASES="https://github.com/The-AI-Republic/pi-dash/releases/download"
 CURL_PROTO='=https'
 if [ -n "${PIDASH_RELEASE_DOWNLOAD_URL:-}" ]; then
   RELEASES="$PIDASH_RELEASE_DOWNLOAD_URL"
-  CURL_PROTO='=https,http,file'
+  CURL_PROTO='=https,file'
 fi
 RELEASE_URL="${RELEASES%/}/$RELEASE_TAG"
 
