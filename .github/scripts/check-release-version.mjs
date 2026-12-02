@@ -1,8 +1,9 @@
-// Platform release version check. A platform release (a `platform-v<semver>`
-// tag, or a manual "Release" run of build-branch.yml with a `v<semver>`
-// version) must match the root package.json version, which RELEASING.md bumps
-// in the release commit. Ordinary PRs to main do not bump the version, so this
-// runs at release time only. Dependency-free.
+// Platform release version check. A platform release is a manual "Release"
+// run of build-branch.yml with a `v<semver>` version; its publisher creates
+// the tag, and no workflow starts on a tag push. The version must match the
+// root package.json of the staged commit, which RELEASING.md bumps in the
+// release commit. Ordinary PRs to main do not bump the version, so this runs
+// at release time only. Dependency-free.
 // Usage: node .github/scripts/check-release-version.mjs <tag-or-version> [package.json]
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";

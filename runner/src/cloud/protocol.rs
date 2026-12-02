@@ -611,6 +611,12 @@ pub enum FailureReason {
     /// failed: the file is missing, not a regular file inside the working
     /// directory, or holds the wrong content.
     SampleVerificationFailed,
+    /// The engine never came up: the startup handshake (e.g. Muse's
+    /// `run.lifecycle.started`, Claude's `system/init`) did not arrive
+    /// within `ENGINE_STARTUP_TIMEOUT`. The run produced nothing, so the
+    /// cloud stores it under a free-retry policy instead of spending a tick
+    /// (see `RunFailureReason::AgentStartTimeout` on the API side).
+    AgentStartTimeout,
 }
 
 #[cfg(test)]
@@ -639,6 +645,19 @@ mod tests {
         let back: FailureReason =
             serde_json::from_value(serde_json::json!("agent_auth_missing")).unwrap();
         assert_eq!(back, FailureReason::AgentAuthMissing);
+    }
+
+    /// The cloud's `classify` branches on the literal string
+    /// `"agent_start_timeout"` to store the free-retry reason instead of
+    /// the generic crash bucket — the wire name is a cross-language
+    /// contract, not an implementation detail.
+    #[test]
+    fn agent_start_timeout_wire_name_is_stable() {
+        let json = serde_json::to_value(FailureReason::AgentStartTimeout).unwrap();
+        assert_eq!(json, serde_json::json!("agent_start_timeout"));
+        let back: FailureReason =
+            serde_json::from_value(serde_json::json!("agent_start_timeout")).unwrap();
+        assert_eq!(back, FailureReason::AgentStartTimeout);
     }
 
     /// The cloud's RunFailed endpoint branches on the literal string
