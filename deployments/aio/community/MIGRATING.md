@@ -61,8 +61,9 @@ export OLD_BUCKET='<the old bucket name>'
 export OLD_SECRET_KEY='<the old SECRET_KEY>'
 if [ -e .env ]; then
   echo "A .env already exists here; it was not changed (see below)." >&2; false
-elif case "$APP_RELEASE$OLD_BUCKET" in *"<"*|*">"*) true ;; *) false ;; esac; then
-  echo "Set APP_RELEASE and OLD_BUCKET to real values first; .env was not written." >&2; false
+elif case "$APP_RELEASE$OLD_BUCKET" in *"<"*|*">"*) true ;; *) false ;; esac \
+  || [ "$OLD_SECRET_KEY" = '<the old SECRET_KEY>' ]; then
+  echo "Set APP_RELEASE, OLD_BUCKET and OLD_SECRET_KEY to real values first; .env was not written." >&2; false
 else case "$OLD_SECRET_KEY" in
   *"'"*) echo "The old SECRET_KEY contains a single quote; .env was not written (see below)." >&2; false ;;
   *) {
@@ -76,7 +77,7 @@ else case "$OLD_SECRET_KEY" in
 esac; fi
 ```
 
-Replace the three placeholders in the `export` lines first. `APP_RELEASE` is the bundle's release tag (see the [bundle notes](./README.md#compose-bundle-no-external-services)); the block stops without writing anything while it or the bucket name still reads `<...>`.
+Replace the three placeholders in the `export` lines first. `APP_RELEASE` is the bundle's release tag (see the [bundle notes](./README.md#compose-bundle-no-external-services)); the block stops without writing anything while it or the bucket name still reads `<...>`, or the key is still the placeholder.
 
 The block never overwrites an existing `.env`. If you already started the bundle on this machine, its database and message-queue volumes were created with the passwords in that `.env`, and new random ones would no longer match them. Either keep that `.env` and change only its `SECRET_KEY` and `AWS_S3_BUCKET_NAME` lines by hand, or remove the bundle and its volumes (`docker compose down -v`, which deletes the bundle's data) and the `.env` before you run the block.
 

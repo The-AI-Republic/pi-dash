@@ -669,6 +669,12 @@ describe("docs content", () => {
         assert.notEqual(placeholder.status, 0, `step 3 wrote .env with a placeholder ${name}`);
         assert.equal(existsSync(envFile), false, `step 3 wrote .env with a placeholder ${name}`);
       }
+      // The key left as the guide's own placeholder would pass the in-container check too, so it is refused.
+      const keyLine = block.lines.find((l) => l.startsWith("export OLD_SECRET_KEY="));
+      const keyPlaceholder = keyLine.slice("export OLD_SECRET_KEY=".length).replace(/^'|'$/g, "");
+      const unedited = runStep({ ...good, OLD_SECRET_KEY: keyPlaceholder });
+      assert.notEqual(unedited.status, 0, "step 3 wrote .env with the placeholder SECRET_KEY");
+      assert.equal(existsSync(envFile), false, "step 3 wrote .env with the placeholder SECRET_KEY");
       const run = runStep(good);
       assert.equal(run.status, 0, run.stderr);
       const env = readFileSync(envFile, "utf8");
