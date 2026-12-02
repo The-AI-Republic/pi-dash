@@ -91,6 +91,20 @@ impl std::fmt::Display for InstanceFailure {
     }
 }
 
+/// The stderr bytes for an instance-group failure. Django writes a
+/// `CommandError` through `stderr.style_func = style.ERROR`, which is
+/// red bold (`termcolors` `ERROR`) only when `supports_color()` (stdout
+/// is a tty) and stderr is a tty; the style wraps the message *with* its
+/// newline. Everything else prints plain. (`DJANGO_COLORS` palettes are
+/// not honored.) This matters for `rotate-setup-proof`, which only runs
+/// on a terminal.
+pub fn instance_failure_text(error: &InstanceFailure, styled: bool) -> String {
+    match error {
+        InstanceFailure::Command(_) if styled => format!("\x1b[31;1m{error}\n\x1b[0m"),
+        _ => format!("{error}\n"),
+    }
+}
+
 impl From<pidash_jobs::license::commands::CommandError> for InstanceFailure {
     fn from(error: pidash_jobs::license::commands::CommandError) -> Self {
         Self::Command(error.to_string())
@@ -318,7 +332,9 @@ pub async fn run(command: OpsCommand) -> Result<(), Box<dyn std::error::Error>> 
         // --- instance (PIDASHCONV-809) ---
         OpsCommand::Instance(cmd) => {
             instance::run(cmd).await.unwrap_or_else(|error| {
-                eprintln!("{error}");
+                use std::io::IsTerminal as _;
+                let styled = std::io::stdout().is_terminal() && std::io::stderr().is_terminal();
+                eprint!("{}", instance_failure_text(&error, styled));
                 std::process::exit(1);
             });
             Ok(())
@@ -410,6 +426,23 @@ async fn run_users(command: OpsCommand) -> Result<(), Box<dyn std::error::Error>
 mod tests {
     use super::*;
     use clap::{Args, Parser, Subcommand};
+
+    #[test]
+    fn instance_failure_text_matches_django_styling() {
+        let command = InstanceFailure::Command("Setup is already complete.".to_owned());
+        // `style.ERROR` (red bold) wraps the message and its newline.
+        assert_eq!(
+            instance_failure_text(&command, true),
+            "\x1b[31;1mCommandError: Setup is already complete.\n\x1b[0m"
+        );
+        assert_eq!(
+            instance_failure_text(&command, false),
+            "CommandError: Setup is already complete.\n"
+        );
+        // Non-CommandError failures are never styled.
+        let fatal = InstanceFailure::Fatal("boom".to_owned());
+        assert_eq!(instance_failure_text(&fatal, true), "Error: boom\n");
+    }
 
     /// Stand-in for a cloud command (`cloud_grant_admin` arrives with
     /// C-01): proves the embedding enum carries its own variants

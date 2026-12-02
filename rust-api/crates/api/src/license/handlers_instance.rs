@@ -1492,6 +1492,9 @@ async fn insert_instance(
         is_verified: Set(is_verified),
         is_test: Set(is_test),
         is_current_version_deprecated: Set(is_current_version_deprecated),
+        // Not serializer fields: the instance API never writes the proof.
+        setup_proof_hash: Set(None),
+        setup_proof_issued_at: Set(None),
     };
     // last_checked_at was always provided via now in original insert, so keep Set(now)
     model.last_checked_at = Set(now_tz);

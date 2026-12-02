@@ -29,6 +29,7 @@ import {
   CONTRACT_ADMIN_EMAIL,
   CONTRACT_PASSWORD,
   CONTRACT_SECONDARY_EMAIL,
+  CONTRACT_SETUP_PROOF,
   contractClient,
   contractEnabled,
   sharedAdminSignedIn,
@@ -287,6 +288,19 @@ describe.skipIf(!contractEnabled)("instance admin sign-up contract", () => {
         const deleted = await admin.delete(`/api/instances/admins/${link.id}/`);
         expect(deleted.status).toBe(204);
       }
+      // The empty seat is gated by the one-time setup proof: a claim
+      // without it is refused and claims nothing.
+      const refused = await adminSignUp(contractClient(), {
+        firstName: "No",
+        email: throwawayAdminEmail(),
+        password: "Contract-Admin-9f3k!Signup",
+      });
+      expect(refused).toEqual({
+        ok: false,
+        location: expect.any(String),
+        code: "5195",
+        message: "INVALID_SETUP_PROOF",
+      });
       const created = await adminSignUp(fresh, {
         firstName: "First",
         lastName: "Admin",
@@ -294,6 +308,7 @@ describe.skipIf(!contractEnabled)("instance admin sign-up contract", () => {
         companyName: "Dance Co",
         password: "Contract-Admin-9f3k!Signup",
         telemetryEnabled: false,
+        setupProof: CONTRACT_SETUP_PROOF,
       });
       expect(created.ok).toBe(true);
       if (created.ok) expect(created.location).toContain("general");
