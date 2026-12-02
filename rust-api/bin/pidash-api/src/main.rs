@@ -272,6 +272,20 @@ mod tests {
     }
 
     #[test]
+    fn cli_parses_ops_instance_rotate_setup_proof() {
+        let ops = Cli::try_parse_from(["pidash-api", "ops", "instance", "rotate-setup-proof"])
+            .expect("ops instance rotate-setup-proof");
+        assert!(matches!(
+            ops.mode,
+            Mode::Ops {
+                command: pidash_ops::OpsCommand::Instance(
+                    pidash_ops::instance::InstanceCommand::RotateSetupProof
+                ),
+            }
+        ));
+    }
+
+    #[test]
     fn cli_parses_ops_instance_commands() {
         let ops = Cli::try_parse_from(["pidash-api", "ops", "instance", "configure-instance"])
             .expect("ops instance");

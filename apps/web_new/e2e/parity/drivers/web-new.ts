@@ -45482,6 +45482,7 @@ export class WebNewDriver implements ParityDriver {
       const field = form.locator(`#${id}`);
       await field.fill(value);
     };
+    await fill("setup_proof", fields.setupProof);
     await fill("first_name", fields.firstName);
     await fill("last_name", fields.lastName);
     await fill("email", fields.email);

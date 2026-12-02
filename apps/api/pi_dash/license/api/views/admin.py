@@ -15,6 +15,8 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth import logout
+from django.db import transaction
+from django.utils.decorators import method_decorator
 
 # Third party imports
 from rest_framework.response import Response
@@ -29,6 +31,7 @@ from pi_dash.license.api.serializers import (
     InstanceAdminSerializer,
 )
 from pi_dash.license.models import Instance, InstanceAdmin
+from pi_dash.license.utils.setup_proof import setup_proof_matches
 from pi_dash.db.models import User, Profile
 from pi_dash.utils.cache import cache_response, invalidate_cache
 from pi_dash.authentication.utils.login import user_login
@@ -89,17 +92,22 @@ class InstanceAdminEndpoint(BaseAPIView):
 class InstanceAdminSignUpEndpoint(View):
     permission_classes = [AllowAny]
 
+    # One transaction for the whole claim, with the instance row locked: a
+    # concurrent claim waits on the lock and then sees the admin this one
+    # created, and user, profile, admin membership, setup state and proof
+    # consumption commit together or not at all.
     @invalidate_cache(path="/api/instances/", user=False)
+    @method_decorator(transaction.atomic)
     def post(self, request):
         # Check instance first
-        instance = Instance.objects.first()
+        instance = Instance.objects.select_for_update().first()
         if instance is None:
             exc = AuthenticationException(
                 error_code=AUTHENTICATION_ERROR_CODES["INSTANCE_NOT_CONFIGURED"],
                 error_message="INSTANCE_NOT_CONFIGURED",
             )
             url = urljoin(
-                base_host(request=request, is_admin=True),
+                base_host(request=request, is_admin=True, is_setup=True),
                 "?" + urlencode(exc.get_error_dict()),
             )
             return HttpResponseRedirect(url)
@@ -111,7 +119,23 @@ class InstanceAdminSignUpEndpoint(View):
                 error_message="ADMIN_ALREADY_EXIST",
             )
             url = urljoin(
-                base_host(request=request, is_admin=True),
+                base_host(request=request, is_admin=True, is_setup=True),
+                "?" + urlencode(exc.get_error_dict()),
+            )
+            return HttpResponseRedirect(url)
+
+        # The one-time setup proof gates everything after this point, so
+        # without it no user record is looked up. The two checks above run
+        # first and do say whether the instance is registered and already
+        # has an admin; that is public anyway (GET /api/instances/ returns
+        # is_setup_done).
+        if not setup_proof_matches(request.POST.get("setup_proof"), instance.setup_proof_hash):
+            exc = AuthenticationException(
+                error_code=AUTHENTICATION_ERROR_CODES["INVALID_SETUP_PROOF"],
+                error_message="INVALID_SETUP_PROOF",
+            )
+            url = urljoin(
+                base_host(request=request, is_admin=True, is_setup=True),
                 "?" + urlencode(exc.get_error_dict()),
             )
             return HttpResponseRedirect(url)
@@ -138,10 +162,7 @@ class InstanceAdminSignUpEndpoint(View):
                 },
             )
             url = urljoin(
-                base_host(
-                    request=request,
-                    is_admin=True,
-                ),
+                base_host(request=request, is_admin=True, is_setup=True),
                 "?" + urlencode(exc.get_error_dict()),
             )
             return HttpResponseRedirect(url)
@@ -163,7 +184,7 @@ class InstanceAdminSignUpEndpoint(View):
                 },
             )
             url = urljoin(
-                base_host(request=request, is_admin=True),
+                base_host(request=request, is_admin=True, is_setup=True),
                 "?" + urlencode(exc.get_error_dict()),
             )
             return HttpResponseRedirect(url)
@@ -183,7 +204,7 @@ class InstanceAdminSignUpEndpoint(View):
                 },
             )
             url = urljoin(
-                base_host(request=request, is_admin=True),
+                base_host(request=request, is_admin=True, is_setup=True),
                 "?" + urlencode(exc.get_error_dict()),
             )
             return HttpResponseRedirect(url)
@@ -202,7 +223,7 @@ class InstanceAdminSignUpEndpoint(View):
                     },
                 )
                 url = urljoin(
-                    base_host(request=request, is_admin=True),
+                    base_host(request=request, is_admin=True, is_setup=True),
                     "?" + urlencode(exc.get_error_dict()),
                 )
                 return HttpResponseRedirect(url)
@@ -231,11 +252,14 @@ class InstanceAdminSignUpEndpoint(View):
             instance.is_setup_done = True
             instance.instance_name = company_name
             instance.is_telemetry_enabled = is_telemetry_enabled
+            # Consume the proof: it can never be used again.
+            instance.setup_proof_hash = None
+            instance.setup_proof_issued_at = None
             instance.save()
 
             # get tokens for user
             user_login(request=request, user=user, is_admin=True)
-            url = urljoin(base_host(request=request, is_admin=True), "general/")
+            url = urljoin(base_host(request=request, is_admin=True, is_setup=True), "general/")
             return HttpResponseRedirect(url)
 
 

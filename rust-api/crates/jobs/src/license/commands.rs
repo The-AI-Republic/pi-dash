@@ -1116,6 +1116,8 @@ impl InstanceStore for PgInstanceStore {
             is_verified: Set(false),
             is_test: Set(input.is_test),
             is_current_version_deprecated: Set(false),
+            setup_proof_hash: Set(None),
+            setup_proof_issued_at: Set(None),
         };
         am.insert(&db)
             .await

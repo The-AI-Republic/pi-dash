@@ -12898,6 +12898,8 @@ export interface AdminFailureFacts {
 
 /** Setup-form field values for filling (NEWFRONT-441, ADM-004/005). */
 export interface AdminSetupFields {
+  /** One-time setup proof (PDASHOSS01-390); the claim needs it. */
+  setupProof?: string;
   firstName?: string;
   lastName?: string;
   email?: string;

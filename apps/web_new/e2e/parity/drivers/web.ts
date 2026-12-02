@@ -52273,6 +52273,7 @@ export class WebDriver implements ParityDriver {
   async adminSetupFill(fields: AdminSetupFields): Promise<void> {
     const form = this.adminSetupForm();
     const entries: [keyof AdminSetupFields, string][] = [
+      ["setupProof", "setup_proof"],
       ["firstName", "first_name"],
       ["lastName", "last_name"],
       ["email", "email"],

@@ -36,6 +36,8 @@ SEED_WORKSPACE_SLUG = "contract-acme"
 SEED_DEV_WORKSPACE_SLUG = "contract-dev"
 SEED_PROJECT_IDENTIFIER = "CT"
 SEED_BOARD_ANCHOR = "contract-board-anchor"
+# Fixed one-time setup proof for the sign-up dance (contract DB only).
+SEED_SETUP_PROOF = os.environ.get("PIDASH_CONTRACT_SETUP_PROOF", "contract-setup-proof-0001")
 SEED_DESKTOP_SESSION_KEY = os.environ.get("PIDASH_CONTRACT_DESKTOP_SESSION_KEY", "contractdesktopsession000001")
 
 
@@ -1017,6 +1019,20 @@ def seed():
         instance.is_telemetry_enabled = True
         instance.save(update_fields=["instance_name", "is_telemetry_enabled"])
         note("instance-restored", instance.pk, False)
+
+    # Setup proof: the sign-up dance claims the empty admin seat, which
+    # needs the one-time setup proof. The rotate command refuses once
+    # setup is done, so the seed stores the digest of a fixed contract
+    # proof instead; a successful dance consumes it and re-seeding
+    # restores it.
+    from pi_dash.license.utils.setup_proof import digest_setup_proof  # noqa: E402
+
+    setup_digest = digest_setup_proof(SEED_SETUP_PROOF)
+    if instance.setup_proof_hash != setup_digest:
+        instance.setup_proof_hash = setup_digest
+        instance.setup_proof_issued_at = timezone.now()
+        instance.save(update_fields=["setup_proof_hash", "setup_proof_issued_at"])
+        note("instance-setup-proof", instance.pk, True)
 
     admin, admin_created = User.objects.get_or_create(
         email="contract.admin@example.com",

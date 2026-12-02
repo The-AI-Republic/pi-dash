@@ -152,6 +152,11 @@ jobs:
       WEB_URL: http://127.0.0.1:8000
       APP_BASE_URL: http://127.0.0.1:8000
       SPACE_BASE_URL: http://127.0.0.1:8000
+      # The first-admin claim redirects to SETUP_BASE_URL (the setup
+      # listener); a distinct origin proves sign-up uses it and the other
+      # admin flows do not. Both backends run with the same value.
+      SETUP_BASE_URL: http://127.0.0.1:18090
+      CONTRACT_SETUP_BASE_URL: http://127.0.0.1:18090
       DJANGO_BASE_URL: http://127.0.0.1:8000
       RUST_BASE_URL: http://127.0.0.1:8080
       EMAIL_HOST: localhost
