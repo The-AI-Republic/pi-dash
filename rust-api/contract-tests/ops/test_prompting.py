@@ -86,7 +86,15 @@ DJANGO_API_DIR = os.environ.get("DJANGO_API_DIR", str(REPO_ROOT / "apps/api"))
 KNOWN_KEY = "implementation"  # overridable section both backends carry
 LOCKED_KEY = "pidash-cli"  # locked section: deterministic validation error
 UNKNOWN_KEY = "no-such-section-810"  # absent from the registry, deterministically
-CLEAN_BODY = "Custom workspace guidance for the ops suite."
+# Clean on both engines. `implementation` is one of the sections the lean
+# agent workflow rewrote (DIFF-54, `.ai_design/lean_agent_workflow/design.md`
+# §9.5): Rust flags an override of it that drops the workpad step ("Keep in
+# mind"), Django has no such check. Keeping the step in the body leaves this
+# body clean for both, so the parity cases below compare like with like;
+# `test_revalidate_rewritten_section_flags_on_rust_only` pins the divergence.
+CLEAN_BODY = "Custom workspace guidance for the ops suite. Keep in mind the house style."
+LEAN_STALE_BODY = "Custom workspace guidance for the ops suite."
+LEAN_REWRITTEN_DETAIL = "section rewritten by the lean workflow change; review this override"
 BROKEN_RENDER_BODY = "{{ missing.nope }}"
 MAX_BODY_LENGTH = 100_000  # prompting/registry.py: MAX_SECTION_BODY_LENGTH
 OLD_TS = "2020-01-01T00:00:00+00:00"  # backdated stamp: any write clearly moves it
@@ -344,6 +352,29 @@ def test_revalidate_clean_row_is_kept_silently(pair, owner):
     assert_db_parity(pair)
     assert updated_at_of(rust, "prompt_section_override", row_id) == before[0]
     assert updated_at_of(oracle, "prompt_section_override", row_id) == before[1]
+
+
+def test_revalidate_rewritten_section_flags_on_rust_only(pair, owner):
+    # DIFF-54 (lean agent workflow, design §9.5): an `implementation`
+    # override without the workpad step was written against the retired
+    # procedure. Rust flags it for an admin's review; Django's command has
+    # no rewritten-section check and keeps it silently. Each side is pinned
+    # to its own bytes and DB write.
+    wid = make_workspace(pair, owner)
+    add_override(pair, wid, KNOWN_KEY, LEAN_STALE_BODY)
+    rust_proc, oracle_proc = run_rust(REVALIDATE), run_oracle(REVALIDATE)
+    assert rust_proc.returncode == oracle_proc.returncode == 0
+    assert rust_proc.stderr == oracle_proc.stderr == b""
+    assert rust_proc.stdout == (
+        f"flagged {wid}/{KNOWN_KEY} (user=None): {LEAN_REWRITTEN_DETAIL}\n"
+        "checked 1 active override(s): 1 newly flagged, 0 cleared.\n"
+    ).encode()
+    assert oracle_proc.stdout == (
+        b"checked 1 active override(s): 0 newly flagged, 0 cleared.\n"
+    )
+    rust, oracle = pair
+    assert [r[7] for r in override_snapshot(rust)] == [True]
+    assert [r[7] for r in override_snapshot(oracle)] == [False]
 
 
 def test_revalidate_non_neutral_core_override_flags(pair, owner):

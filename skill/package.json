@@ -14,7 +14,7 @@
   "bugs": {
     "url": "https://github.com/The-AI-Republic/pi-dash/issues"
   },
-  "license": "AGPL-3.0-or-later",
+  "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/The-AI-Republic/pi-dash.git",

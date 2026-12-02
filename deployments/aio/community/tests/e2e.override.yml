@@ -1,0 +1,39 @@
+# Copyright (c) Pi Dash contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+#
+# Test-only additions to the AIO bundle, used by e2e.sh; never part of an
+# install. The bundle itself publishes nothing but the AIO proxy.
+services:
+  # The shipped AIO Caddyfile on the bundle's network, for runs without an
+  # AIO image: the same bucket routes the image's proxy serves.
+  proxy-under-test:
+    image: caddy:2.10.0-alpine
+    profiles: ["standin"]
+    command: ["caddy", "run", "--config", "/srv/Caddyfile", "--adapter", "caddyfile"]
+    ports:
+      - "127.0.0.1:${PI_DASH_HTTP_PORT:-8080}:80"
+    environment:
+      SITE_ADDRESS: ":80"
+      # As in the bundle's aio service, so the 127.0.0.1 redirect is served.
+      DOMAIN_NAME: localhost
+      WEB_URL: http://localhost:${PI_DASH_HTTP_PORT:-8080}
+      REDIRECT_LOOPBACK_IP: "1"
+      FILE_SIZE_LIMIT: "5242880"
+      # What start.sh derives in the image: FILE_SIZE_LIMIT + 1 MiB.
+      OBJECT_UPLOAD_MAX_SIZE: "6291456"
+      BUCKET_NAME: ${AWS_S3_BUCKET_NAME:-uploads}
+      USE_MINIO: "1"
+      MINIO_UPSTREAM: pi-dash-minio:9000
+    # Compose resolves relative paths from the first file's directory
+    # (deployments/aio/community), not from this override's.
+    volumes:
+      - ../../../apps/proxy/Caddyfile.aio.ce:/srv/Caddyfile:ro
+    depends_on:
+      pi-dash-bucket:
+        condition: service_completed_successfully
+
+  # The test signs on the host, so it reaches MinIO's internal API there.
+  pi-dash-minio:
+    ports:
+      - "127.0.0.1:${E2E_MINIO_PORT:-19000}:9000"
