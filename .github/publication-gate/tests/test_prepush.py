@@ -485,7 +485,7 @@ class Hook(PrePushTestCase):
 
     def test_ref_option_refuses_an_option_like_name(self):
         code, output = self.run_main(
-            ["--repo", str(self.repo.work), "--denylist-file", self.denylist_file(MARKER), "--ref", "--all:refs/heads/x", "origin"]
+            ["--repo", str(self.repo.work), "--denylist-file", self.denylist_file(MARKER), "--ref=--all:refs/heads/x", "origin"]
         )
         self.assertEqual(code, 1, output)
         self.assertIn("push refused", output)
@@ -509,7 +509,7 @@ class Hook(PrePushTestCase):
 
     def test_self_test_covers_commits_tree_names_and_tags(self):
         self.assertTrue(prepush.self_test([MARKER]))
-        with unittest.mock.patch.object(prepush, "_tree_entries", lambda raw: []):
+        with unittest.mock.patch.object(prepush, "_tree_entries", lambda *a: []):
             self.assertFalse(prepush.self_test([MARKER]), "tree names not scanned")
         with unittest.mock.patch.object(prepush, "_scan_object_text", lambda *a: None):
             self.assertFalse(prepush.self_test([MARKER]), "commit and tag text not scanned")
@@ -517,7 +517,7 @@ class Hook(PrePushTestCase):
     def test_main_refuses_when_the_self_test_fails(self):
         self.repo.commit("add", a_txt="x\n")
         stdin = self.stdin_for(self.repo.update("HEAD", "refs/heads/main"))
-        with unittest.mock.patch.object(prepush, "_tree_entries", lambda raw: []):
+        with unittest.mock.patch.object(prepush, "_tree_entries", lambda *a: []):
             code, output = self.run_main(
                 ["--repo", str(self.repo.work), "--denylist-file", self.denylist_file(MARKER), "origin", str(self.repo.remote)], stdin
             )

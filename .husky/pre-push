@@ -5,4 +5,17 @@
 #   git config publication-gate.denylistFile /path/outside/the/repo/denylist.txt
 # See .github/publication-gate/README.md ("Maintainer pre-push scanner").
 [ "$(git config --bool publication-gate.prePush)" = "true" ] || exit 0
-exec python3 -I .github/publication-gate/prepush.py "$@"
+
+# The scanner that runs is the one committed on a trusted ref (default
+# origin/main), never the working tree: a checked-out branch could have
+# edited prepush.py, gate.py or the allowlist into a no-op.
+trusted=$(git config publication-gate.trustedRef || echo refs/remotes/origin/main)
+dir=$(mktemp -d) || exit 1
+trap 'rm -rf "$dir"' EXIT
+if ! git archive -o "$dir/gate.tar" "$trusted" .github/publication-gate </dev/null 2>/dev/null \
+  || ! tar -xf "$dir/gate.tar" -C "$dir" </dev/null \
+  || [ ! -f "$dir/.github/publication-gate/prepush.py" ]; then
+  echo "pre-push scan: no scanner on $trusted (git config publication-gate.trustedRef); push refused" >&2
+  exit 1
+fi
+python3 -I "$dir/.github/publication-gate/prepush.py" "$@"

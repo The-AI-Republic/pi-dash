@@ -18,10 +18,12 @@ only the new tip:
   - every new annotated tag: its name, its message and its tagger;
   - the name of every ref being pushed.
 
-What the remote already has (its remote-tracking refs and the old value of
-each pushed ref) is not scanned again: refusing the push could not unpublish
-it. A push to a URL rather than a named remote has no such refs, so all of
-its history is scanned.
+What the remote already has is not scanned again: refusing the push could
+not unpublish it. That is read from the remote itself (`git ls-remote`, the
+same list of refs `git push` negotiates with), never from local
+remote-tracking refs, which go stale when someone else rewrites a branch. If
+the remote cannot be listed, only the old value of each pushed ref counts as
+public, and everything else is scanned.
 
 As a git pre-push hook it reads `<local ref> <local sha> <remote ref>
 <remote sha>` lines on stdin. To check before pushing, name the refs:
@@ -101,28 +103,41 @@ def _git(repo, *args, input=None):
     return done.stdout
 
 
-def _named_remotes(repo):
-    return set(_git(repo, "remote").decode().split())
+def _present(repo, shas):
+    """The shas, in order and without repeats, that this repository holds."""
+    shas = list(dict.fromkeys(shas))
+    if not shas:
+        return []
+    out = _git(repo, "cat-file", "--batch-check=%(objectname)", input=("\n".join(shas) + "\n").encode())
+    held = {line.split()[0] for line in out.decode().splitlines() if not line.endswith(" missing")}
+    return [sha for sha in shas if sha in held]
 
 
-def _exists(repo, sha):
-    return subprocess.run(["git", "-C", repo, "cat-file", "-e", f"{sha}^{{object}}"], capture_output=True).returncode == 0
+def advertised(repo, remote):
+    """The tips the remote holds now, or None when it cannot be listed.
+
+    Asked of the remote, not read from refs/remotes/: a tracking ref still
+    names a commit after another clone force-pushed it away, and trusting it
+    would skip that commit while git uploads it again.
+    """
+    done = subprocess.run(["git", "-C", repo, "ls-remote", "--", remote], capture_output=True, check=False)
+    if done.returncode != 0:
+        return None
+    return [line.split()[0] for line in done.stdout.decode(errors="replace").splitlines() if _SHA.match(line)]
 
 
-def objects_to_push(repo, remote, updates):
+def objects_to_push(repo, remote, updates, url=None):
     """(sha, type, path) of every object the push would give the remote.
 
     The same walk `git push` makes: everything reachable from the new tips
-    and not from what the remote is known to have.
+    and not from what the remote advertises.
     """
     tips = [u.local_sha for u in updates if not _is_zero(u.local_sha)]
     if not tips:
         return []
-    have = [u.remote_sha for u in updates if not _is_zero(u.remote_sha) and _exists(repo, u.remote_sha)]
-    if remote in _named_remotes(repo):
-        tracking = _git(repo, "for-each-ref", "--format=%(objectname)", f"refs/remotes/{remote}/")
-        have += tracking.decode().split()
-    lines = tips + [f"^{sha}" for sha in have]
+    have = [u.remote_sha for u in updates if not _is_zero(u.remote_sha)]
+    have += advertised(repo, url or remote) or []
+    lines = tips + [f"^{sha}" for sha in _present(repo, have)]
     listing = _git(repo, "rev-list", "--objects", "--stdin", input=("\n".join(lines) + "\n").encode())
     shas, paths = [], {}
     for line in listing.decode("utf-8", "surrogateescape").splitlines():
@@ -175,7 +190,7 @@ class _Objects:
         )
 
     def scan(self, sha, read):
-        """Call read(stream) on the object's content, then skip what it left."""
+        """Return read(stream) on the object's content, then skip what it left."""
         self._proc.stdin.write(sha.encode() + b"\n")
         self._proc.stdin.flush()
         header = self._proc.stdout.readline().split()
@@ -183,7 +198,7 @@ class _Objects:
             raise RuntimeError(f"git cat-file cannot read object {sha}")
         body = _Limited(self._proc.stdout, int(header[2]))
         try:
-            read(body)
+            return read(body)
         finally:
             body.drain()
             self._proc.stdout.read(1)
@@ -194,9 +209,22 @@ class _Objects:
         self._proc.wait()
 
 
-def _tree_names(repo, sha):
-    out = _git(repo, "ls-tree", "-z", "--name-only", sha)
-    return [name.decode("utf-8", "surrogateescape") for name in out.split(b"\0") if name]
+def _tree_entries(raw, hash_len=20):
+    """Entry names of a raw tree object: `<mode> <name>\\0<binary id>` each."""
+    names, pos = [], 0
+    while pos < len(raw):
+        space = raw.index(b" ", pos)
+        nul = raw.index(b"\0", space)
+        names.append(raw[space + 1 : nul].decode("utf-8", "surrogateescape"))
+        pos = nul + 1 + hash_len
+    if pos != len(raw):
+        raise RuntimeError("malformed tree object")
+    return names
+
+
+def _scan_object_text(stream, location, ctx):
+    # The raw object: message, identities and, for a tag, its name.
+    gate._scan_content(stream, location, ctx)
 
 
 def _note(findings, start, where):
@@ -206,8 +234,12 @@ def _note(findings, start, where):
         f.detail = f"{f.detail}; {where}"
 
 
-def scan_push(repo, remote, updates, denylist, allowlist):
-    """Findings for everything the push would publish; empty when it is clean."""
+def scan_push(repo, remote, updates, denylist, allowlist, url=None):
+    """Findings for everything the push would publish; empty when it is clean.
+
+    `url` is where the push goes (git hands it to the hook); the remote's
+    current refs are listed from there, or from `remote` when it is None.
+    """
     findings = []
     ctx = {"denylist": denylist, "allowlist": allowlist, "findings": findings}
     for u in updates:
@@ -215,7 +247,7 @@ def scan_push(repo, remote, updates, denylist, allowlist):
             start = len(findings)
             gate._scan_name(u.remote_ref, u.remote_ref, ctx)
             _note(findings, start, "in the name of the pushed ref")
-    objects = objects_to_push(repo, remote, updates)
+    objects = objects_to_push(repo, remote, updates, url)
     reader = _Objects(repo)
     try:
         for sha, kind, path in objects:
@@ -225,17 +257,54 @@ def scan_push(repo, remote, updates, denylist, allowlist):
                 reader.scan(sha, lambda body: gate._scan_stream(body, path or short, ctx))
                 _note(findings, start, f"blob {short}")
             elif kind == "tree":
-                for name in _tree_names(repo, sha):
+                for name in _tree_entries(reader.scan(sha, lambda body: body.readall()), len(sha) // 2):
                     where = f"{path}/{name}" if path else name
                     gate._scan_name(name, where, ctx)
                 _note(findings, start, f"a name in tree {short}")
             elif kind in ("commit", "tag"):
-                # The raw object: message, identities and, for a tag, its name.
-                reader.scan(sha, lambda body: gate._scan_content(io.BufferedReader(body), f"{kind} {short}", ctx))
+                reader.scan(sha, lambda body: _scan_object_text(io.BufferedReader(body), f"{kind} {short}", ctx))
                 _note(findings, start, f"{kind} {short}")
     finally:
         reader.close()
     return gate._withhold_marked_locations(findings, denylist)
+
+
+def self_test(denylist):
+    """The gate's self-test, plus the paths this scanner adds.
+
+    Plants each marker (and a synthetic credential) in a commit, a tag and a
+    tree entry name, and proves each one is caught, so a scanner that stopped
+    reading object text or tree names refuses the push instead of passing it.
+    """
+    if not gate.self_test(denylist):
+        return False
+
+    def found(scan, leak):
+        ctx = {"denylist": [leak] if leak in denylist else [], "allowlist": [], "findings": []}
+        scan(ctx)
+        return bool(ctx["findings"])
+
+    ident = b"Planted <planted@example.invalid> 0 +0000"
+    zero = b"0" * 40
+    # Joined at runtime so neither this file nor its bytecode holds a match.
+    credential = "".join(["gh", "p_", "Zz9" * 12])
+    for leak in [credential, *denylist]:
+        text = leak.encode()
+        commit = b"tree " + zero + b"\nauthor " + ident + b"\ncommitter " + ident + b"\n\nplanted " + text + b"\n"
+        tag = b"object " + zero + b"\ntype commit\ntag planted\ntagger " + ident + b"\n\nplanted " + text + b"\n"
+        for kind, body in (("commit", commit), ("tag", tag)):
+            if not found(lambda ctx: _scan_object_text(io.BytesIO(body), f"self-test {kind}", ctx), leak):
+                return False
+        if leak in denylist:
+            tree = b"100644 readme.txt\0" + b"\0" * 20 + b"40000 x-" + text + b"\0" + b"\0" * 20
+
+            def names(ctx):
+                for name in _tree_entries(tree):
+                    gate._scan_name(name, "self-test tree", ctx)
+
+            if not found(names, leak):
+                return False
+    return True
 
 
 def _denylist_from_file(path):
@@ -263,6 +332,8 @@ def _updates_from_refs(repo, specs):
     updates = []
     for spec in specs:
         local, _, remote_ref = spec.partition(":")
+        if not local or local.startswith("-"):
+            raise ValueError(f"--ref {spec!r}: the local name must be a ref or commit, not an option")
         sha = _git(repo, "rev-parse", "--verify", f"{local}^{{object}}").decode().strip()
         if not remote_ref:
             remote_ref = _git(repo, "rev-parse", "--symbolic-full-name", local).decode().strip() or local
@@ -294,18 +365,22 @@ def main(argv=None, stdin=None, env=None):
             file=sys.stderr,
         )
         return 1
-    if not gate.self_test(denylist):
-        print("pre-push scan: scanner self-test failed: a planted leak was not rejected; push refused", file=sys.stderr)
-        return 1
-
     try:
+        if not self_test(denylist):
+            print("pre-push scan: scanner self-test failed: a planted leak was not rejected; push refused", file=sys.stderr)
+            return 1
         if args.ref:
             updates = _updates_from_refs(args.repo, args.ref)
         else:
             updates = parse_updates((stdin or sys.stdin).read())
-        findings = scan_push(args.repo, args.remote, updates, denylist, gate.load_allowlist())
+        findings = scan_push(args.repo, args.remote, updates, denylist, gate.load_allowlist(), url=args.url)
     except (RuntimeError, ValueError, EOFError) as err:
         print(f"pre-push scan: {err}; push refused", file=sys.stderr)
+        return 1
+    except Exception as err:  # noqa: BLE001 - any failure refuses the push
+        # Only the type: the message of an archive reader's error can quote
+        # a member name, which may hold a marker.
+        print(f"pre-push scan: the scanner failed ({type(err).__name__}); push refused", file=sys.stderr)
         return 1
 
     for f in findings:
