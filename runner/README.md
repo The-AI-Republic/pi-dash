@@ -317,7 +317,11 @@ on `PATH`**:
 
 The cargo-dist installers only install executables, so `install.sh` and
 `install.ps1` run `pidash engine install` right after them; it downloads the
-same release's archive, checks its `.sha256`, and places the engine directory.
+same release's archive at its tag, verifies the release's Sigstore-signed
+manifest and the archive's signed digest, and only then places the engine
+directory. `pidash update` does the same for the new release and installs its
+`pidash` from that verified archive; any failed check leaves the active
+install as it was (see `release/verify/README.md`).
 After a bare `pidash-installer.sh` / `.ps1` install, run it yourself. The MSI
 installs the engine itself. `pidash engine path` prints the engine the daemon
 would use.
