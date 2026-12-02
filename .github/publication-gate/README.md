@@ -38,6 +38,13 @@ installers, the self-host assets and the Docker images.
    `:stable` / `:latest` last. Its `if:` requires the scan job's success and
    never uses `always()`.
 
+The gate itself (`gate.py` and `allowlist.txt`) always comes from the
+commit the run was dispatched on, which the first step requires to be on
+`main`: every job that runs it checks out `${{ github.sha }}` into `gate/`
+and runs it from there with `python3 -I`. The staged SHA is used only for
+the build and the source tree that is scanned, so releasing an older `main`
+commit still runs the current scanner, allowlist and ruleset check.
+
 No workflow starts on a tag push, a ref creation or a release event, so
 creating a release tag, by the publisher or anyone else, publishes nothing.
 
@@ -63,7 +70,8 @@ requires third-party actions pinned to a commit SHA, keeps `inputs`, `env`
 and event expressions out of `run` scripts, and checks that the publisher
 runs nothing but checkout and download before `verify-manifest
 --expect-digest`, that this step has no `if:` or `continue-on-error`, and
-that no secret sits in the publisher's job-level `env`. Other workflows may keep their own test secrets and write
+that no secret sits in the publisher's job-level `env`. Every gate step in those
+workflows must run the checker from the `gate/` checkout of `${{ github.sha }}`. Other workflows may keep their own test secrets and write
 non-publishing scopes (checks, pull request comments, code scanning).
 
 ## One-time setup (repository admin)

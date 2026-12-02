@@ -467,12 +467,20 @@ jobs:
           printf '%s\n' "$ANNOUNCEMENT_TITLE" > candidate/release/title.txt
           printf '%s\n' "$ANNOUNCEMENT_BODY" > candidate/release/notes.md
           printf '%s\n' "$PRERELEASE" > candidate/release/prerelease.txt
+      # The gate comes from the commit this guarded dispatch runs on (main),
+      # not from the staged commit, which may carry an older checker.
+      - name: Checkout the gate from main
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: gate
+          persist-credentials: false
       - id: record
         name: Record the candidate
         shell: bash
         run: |
           set -euo pipefail
-          digest="$(python3 .github/publication-gate/gate.py build-manifest candidate --tag "$TAG" --sha "$SHA")"
+          digest="$(python3 -I gate/.github/publication-gate/gate.py build-manifest candidate --tag "$TAG" --sha "$SHA")"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
@@ -501,17 +509,25 @@ jobs:
           ref: ${{ needs.plan.outputs.sha }}
           path: source
           persist-credentials: false
+      # The gate comes from the commit this guarded dispatch runs on (main),
+      # not from the staged commit, which may carry an older checker.
+      - name: Checkout the gate from main
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: gate
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: release-candidate
           path: candidate
       - name: Candidate is intact
-        run: python3 source/.github/publication-gate/gate.py verify-manifest candidate --expect-digest "$CANDIDATE_DIGEST"
+        run: python3 -I gate/.github/publication-gate/gate.py verify-manifest candidate --expect-digest "$CANDIDATE_DIGEST"
       # The denylist is visible only to the two steps that need it.
       - name: Scanner rejects a planted leak
         env:
           PUBLICATION_DENYLIST: ${{ secrets.PUBLICATION_DENYLIST }}
-        run: python3 source/.github/publication-gate/gate.py self-test --denylist-env PUBLICATION_DENYLIST --require-denylist
+        run: python3 -I gate/.github/publication-gate/gate.py self-test --denylist-env PUBLICATION_DENYLIST --require-denylist
       - name: Scan the candidate and its source tree
         env:
           PUBLICATION_DENYLIST: ${{ secrets.PUBLICATION_DENYLIST }}
@@ -521,7 +537,7 @@ jobs:
           mkdir tree
           git -C source archive "$SHA" | tar -x -C tree
           cd source
-          python3 .github/publication-gate/gate.py scan --denylist-env PUBLICATION_DENYLIST --require-denylist ../candidate ../tree
+          python3 -I ../gate/.github/publication-gate/gate.py scan --denylist-env PUBLICATION_DENYLIST --require-denylist ../candidate ../tree
       - name: Smoke-test the Linux archive
         shell: bash
         run: |
@@ -543,7 +559,7 @@ jobs:
       - id: approve
         name: Approve this exact candidate
         run: |
-          digest="$(python3 -c 'import json,sys; sys.path.insert(0,"source/.github/publication-gate"); import gate; print(gate.manifest_digest(json.load(open("candidate/publication-manifest.json"))))')"
+          digest="$(python3 -I -c 'import json,sys; sys.path.insert(0,"gate/.github/publication-gate"); import gate; print(gate.manifest_digest(json.load(open("candidate/publication-manifest.json"))))')"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "Approved candidate manifest $digest"
 
@@ -576,12 +592,20 @@ jobs:
           ref: ${{ needs.plan.outputs.sha }}
           path: source
           persist-credentials: false
+      # The gate comes from the commit this guarded dispatch runs on (main),
+      # not from the staged commit, which may carry an older checker.
+      - name: Checkout the gate from main
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: gate
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: release-candidate
           path: candidate
       - name: Publish only what was scanned
-        run: python3 source/.github/publication-gate/gate.py verify-manifest candidate --expect-digest "$APPROVED_DIGEST"
+        run: python3 -I gate/.github/publication-gate/gate.py verify-manifest candidate --expect-digest "$APPROVED_DIGEST"
       - id: app-token
         uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
         with:
@@ -590,7 +614,7 @@ jobs:
       - name: Tag ruleset is live
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: python3 source/.github/publication-gate/gate.py check-live-ruleset --repo "$GITHUB_REPOSITORY" --app-id "$PUBLISHER_APP_ID"
+        run: python3 -I gate/.github/publication-gate/gate.py check-live-ruleset --repo "$GITHUB_REPOSITORY" --app-id "$PUBLISHER_APP_ID"
       - name: Create the release tag and publish the candidate
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}

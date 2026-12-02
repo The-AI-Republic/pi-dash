@@ -110,6 +110,14 @@ MAIN_REF_GUARD = re.compile(r'"\$GITHUB_REF"\s*!=\s*"refs/heads/main"')
 PRE_VERIFY_ACTIONS = ("actions/checkout@", "actions/download-artifact@")
 # Expression contexts an outside party can influence. In a publishing
 # workflow they reach a script through env, never pasted into `run`.
+# In a publishing workflow every gate step runs the checker from this
+# checkout of the commit the guarded dispatch ran on (main), never from the
+# staged commit being released: an older staged commit carries an older
+# scanner and allowlist.
+GATE_CHECKOUT = "gate"
+GATE_CHECKOUT_REFS = (None, "", "${{ github.sha }}")
+_GATE_PATH = re.compile(r"^(?:\.\./|\$GITHUB_WORKSPACE/|\$\{GITHUB_WORKSPACE\}/)?gate/\.github/publication-gate(?:/|$)")
+_RUN_TOKEN = re.compile(r"[\s\"'(),;=]+")
 UNTRUSTED_IN_RUN = re.compile(r"\b(github\.event|inputs\.|github\.ref_name|github\.head_ref|env\.)")
 
 # Tag ruleset: every tag, and the rules that stop anyone but the publisher
@@ -336,6 +344,34 @@ def _publisher_problems(where, job, steps, scanners, jobs=None, name=None):
     return problems
 
 
+def _gate_checkout_problems(where, steps):
+    """Gate steps must run the checker from the guarded main checkout."""
+    problems = []
+    uses_gate = False
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        for token in _RUN_TOKEN.split(step.get("run", "") or ""):
+            if "gate.py" in token or "publication-gate" in token:
+                uses_gate = True
+                if not _GATE_PATH.match(token):
+                    problems.append(
+                        f"{where}: runs the gate from '{token}', not from the guarded main checkout ({GATE_CHECKOUT}/)"
+                    )
+    checkouts = [
+        s for s in steps
+        if isinstance(s, dict) and str(s.get("uses", "") or "").startswith("actions/checkout@")
+        and str((s.get("with") or {}).get("path", "") or "").strip("./") == GATE_CHECKOUT
+    ]
+    for s in checkouts:
+        w = s.get("with") or {}
+        if w.get("ref") not in GATE_CHECKOUT_REFS or w.get("repository") or "if" in s:
+            problems.append(f"{where}: the gate checkout must be this repo at ${{{{ github.sha }}}}, unconditionally")
+    if uses_gate and not checkouts:
+        problems.append(f"{where}: runs the gate without a gate checkout of the dispatched main commit")
+    return problems
+
+
 def policy_problems(name, doc, repo_root=REPO_ROOT, publishing=True):
     """Check one workflow against the gate.
 
@@ -388,6 +424,8 @@ def policy_problems(name, doc, repo_root=REPO_ROOT, publishing=True):
                 problems.append(f"{where}: third-party action {uses} is not pinned to a commit SHA")
             if publishing and any(UNTRUSTED_IN_RUN.search(e) for e in _EXPRESSION.findall(step.get("run", "") or "")):
                 problems.append(f"{where}: puts an inputs/env/event expression straight into a run script; pass it through env")
+        if publishing:
+            problems += _gate_checkout_problems(where, steps)
         if is_publisher:
             problems += _publisher_problems(where, job, steps, scanners, jobs, job_name)
             continue
@@ -722,26 +760,26 @@ def _scan_stream(fh, location, ctx, depth=0):
             return
         try:
             zf = zipfile.ZipFile(io.BytesIO(data))
-        except zipfile.BadZipFile:
-            # No central directory: not a zip after all, so scan the raw bytes.
-            zf = None
-            stream = io.BufferedReader(_Chain(data, io.BytesIO(b"")))
-        if zf is not None:
-            with zf:
-                for info in zf.infolist():
-                    where = f"{location}!/{info.filename}"
-                    _scan_name(info.filename, where, ctx)
-                    if info.is_dir():
-                        continue
-                    try:
-                        with zf.open(info) as member:
-                            _scan_stream(member, where, ctx, depth + 1)
-                    except ZIP_MEMBER_ERRORS:
-                        # A bad CRC, corrupt deflate data, encryption or an
-                        # unknown method: its plaintext was not seen, so it
-                        # is not clean, and its compressed bytes prove nothing.
-                        ctx["findings"].append(Finding("unreadable", where, "corrupt or unsupported zip member"))
+        except ZIP_MEMBER_ERRORS:
+            # No readable central directory (truncated or damaged): the
+            # members were not seen, and their compressed bytes prove nothing.
+            ctx["findings"].append(Finding("unreadable", location, "zip without a readable central directory"))
             return
+        with zf:
+            for info in zf.infolist():
+                where = f"{location}!/{info.filename}"
+                _scan_name(info.filename, where, ctx)
+                if info.is_dir():
+                    continue
+                try:
+                    with zf.open(info) as member:
+                        _scan_stream(member, where, ctx, depth + 1)
+                except ZIP_MEMBER_ERRORS:
+                    # A bad CRC, corrupt deflate data, encryption or an
+                    # unknown method: its plaintext was not seen, so it
+                    # is not clean, and its compressed bytes prove nothing.
+                    ctx["findings"].append(Finding("unreadable", where, "corrupt or unsupported zip member"))
+        return
 
     elif len(head) > 262 and head[257:262] == b"ustar":
         try:
