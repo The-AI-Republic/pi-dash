@@ -402,3 +402,110 @@ def test_drain_pod_takes_borrowed_pin_and_drops_it(db, workspace, project, creat
     assert queued.runner_id == second.pk
     assert queued.status == AgentRunStatus.ASSIGNED
     assert queued.pinned_runner_id is None
+
+
+def _dedicated_runner_after_dedicated_run(create_user, workspace, project, state, pod, name="dedicated-runner"):
+    """A runner whose last run was dedicated, with its next dedicated run queued."""
+    runner = _make_runner(create_user, workspace, pod, name)
+    dedicated_issue = _make_issue(workspace, project, state, create_user, runner=runner, name="dedicated")
+    AgentRun.objects.create(
+        workspace=workspace,
+        created_by=create_user,
+        pod=pod,
+        work_item=dedicated_issue,
+        runner=runner,
+        owner=create_user,
+        pinned_runner=runner,
+        pin_kind=PinKind.DEDICATED,
+        status=AgentRunStatus.COMPLETED,
+        assigned_at=timezone.now(),
+        prompt="served dedicated",
+    )
+    next_dedicated = AgentRun.objects.create(
+        workspace=workspace,
+        created_by=create_user,
+        pod=pod,
+        work_item=dedicated_issue,
+        pinned_runner=runner,
+        pin_kind=PinKind.DEDICATED,
+        status=AgentRunStatus.QUEUED,
+        prompt="next dedicated",
+    )
+    return runner, next_dedicated
+
+
+@pytest.mark.unit
+def test_pinned_only_dedicated_wait_does_not_count_borrowable_pin(db, workspace, project, create_user, pod, state):
+    """PDASHOSS01-425: a ``pinned_only`` runner never borrows, so another
+    runner's locality pin is not ahead of its next dedicated run."""
+    first = _make_runner(create_user, workspace, pod, "first")
+    second, next_dedicated = _dedicated_runner_after_dedicated_run(create_user, workspace, project, state, pod)
+    Runner.objects.filter(pk=second.pk).update(pod_dispatch=RunnerPodDispatch.PINNED_ONLY)
+    _occupy(first, _make_issue(workspace, project, state, create_user, name="busy"), create_user, pod)
+    _queue_locality(_make_issue(workspace, project, state, create_user), create_user, pod, first)
+
+    next_dedicated.refresh_from_db()
+    wait = build_dispatch_wait(next_dedicated, viewer=create_user)
+    assert wait["runs_ahead"] == 0
+    assert wait["reason"] == "dispatching"
+
+    # The matcher agrees: the dedicated run is what the runner takes next.
+    assert drain_for_runner_by_id(second.pk) is True
+    next_dedicated.refresh_from_db()
+    assert next_dedicated.runner_id == second.pk
+
+
+@pytest.mark.unit
+def test_dedicated_wait_does_not_count_pin_the_runner_may_not_use(db, workspace, project, create_user, pod, state):
+    """PDASHOSS01-425: a borrowable pin that fails the dedicated runner's
+    usage rule is not ahead of its next dedicated run."""
+    from pi_dash.db.models.user import User
+
+    stranger = User.objects.create(email="stranger@example.com", username="stranger", first_name="S", last_name="T")
+    first = _make_runner(stranger, workspace, pod, "first")
+    second, next_dedicated = _dedicated_runner_after_dedicated_run(create_user, workspace, project, state, pod)
+    _occupy(first, _make_issue(workspace, project, state, stranger, name="busy"), stranger, pod)
+    # The stranger's own issue and run: ``second`` (private, another owner)
+    # may not take it.
+    _queue_locality(_make_issue(workspace, project, state, stranger), stranger, pod, first)
+
+    next_dedicated.refresh_from_db()
+    wait = build_dispatch_wait(next_dedicated, viewer=create_user)
+    assert wait["runs_ahead"] == 0
+    assert wait["reason"] == "dispatching"
+
+    assert drain_for_runner_by_id(second.pk) is True
+    next_dedicated.refresh_from_db()
+    assert next_dedicated.runner_id == second.pk
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("pinned_first", [True, False])
+def test_drain_pod_rechecks_idle_runner_after_a_claim_makes_a_pin_borrowable(
+    db, workspace, project, create_user, pod, state, pinned_first
+):
+    """PDASHOSS01-425: two idle runners, two runs locality-pinned to one of
+    them. Whatever the heartbeat order, one drain assigns both: once the
+    pinned runner claims one run, the other becomes borrowable."""
+    from pi_dash.runner.services.matcher import drain_pod
+
+    now = timezone.now()
+    pinned = _make_runner(create_user, workspace, pod, "pinned")
+    other = _make_runner(create_user, workspace, pod, "other")
+    # drain_pod visits idle runners by most recent heartbeat first.
+    Runner.objects.filter(pk=pinned.pk).update(last_heartbeat_at=now if pinned_first else now - timedelta(seconds=5))
+    Runner.objects.filter(pk=other.pk).update(last_heartbeat_at=now - timedelta(seconds=5) if pinned_first else now)
+    runs = [
+        _queue_locality(
+            _make_issue(workspace, project, state, create_user, name=f"pinned-{i}"), create_user, pod, pinned
+        )
+        for i in range(2)
+    ]
+
+    assert drain_pod(pod) == 2
+    for run in runs:
+        run.refresh_from_db()
+        assert run.status == AgentRunStatus.ASSIGNED
+    assert {run.runner_id for run in runs} == {pinned.pk, other.pk}
+    # The pinned runner served the older pin, as on a single-runner pod.
+    assert runs[0].runner_id == pinned.pk
