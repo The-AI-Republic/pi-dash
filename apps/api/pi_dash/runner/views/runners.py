@@ -726,3 +726,43 @@ class RunnerResumeEndpoint(APIView):
                 runner.save(update_fields=["paused_at", "paused_by", "updated_at"])
                 transaction.on_commit(lambda rid=runner.pk: drain_for_runner_by_id(rid))
         return _serialize_toggled_runner(runner.pk)
+
+
+class RunnerSampleEndpoint(APIView):
+    """``POST /api/runners/<runner_id>/sample/`` — run the first-run sample
+    ticket on this runner (PDASHOSS01-395).
+
+    Gives the runner's project its one sample issue, pinned to this runner,
+    and one run on it. A repeated start on this runner returns its run in
+    flight, or its run that already passed, with ``created: false`` and 200;
+    a new run answers 201. A run in flight on another runner answers 409
+    ``sample_running_elsewhere``. The runner checks the output itself; a verified result is posted on
+    the issue and the issue moves to Done.
+    """
+
+    authentication_classes = [BaseSessionAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, runner_id):
+        from pi_dash.runner.serializers import AgentRunSerializer
+        from pi_dash.runner.services.sample import SampleStartError, start_sample
+
+        try:
+            started = start_sample(request.user, runner_id)
+        except SampleStartError as exc:
+            return Response({"error": exc.message, "code": exc.code}, status=exc.status)
+        issue = started.issue
+        run = AgentRun.objects.get(pk=started.run.pk)
+        return Response(
+            {
+                "created": started.created,
+                "issue": {
+                    "id": str(issue.pk),
+                    "project_id": str(issue.project_id),
+                    "sequence_id": issue.sequence_id,
+                    "name": issue.name,
+                },
+                "run": AgentRunSerializer(run).data,
+            },
+            status=status.HTTP_201_CREATED if started.created else status.HTTP_200_OK,
+        )

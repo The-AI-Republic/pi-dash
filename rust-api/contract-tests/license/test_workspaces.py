@@ -6,6 +6,8 @@
 
 import hashlib
 
+from _harness.diffs import expect, is_rust
+
 
 def test_slug_check_requires_slug(admin_api):
     res = admin_api.get("/api/instances/workspace-slug-check/")
@@ -136,3 +138,23 @@ def test_create_workspace_slug_held_by_soft_deleted_row_returns_409(admin_api, w
     res = admin_api.post("/api/instances/workspaces/", json={"name": "x", "slug": "acme"})
     assert res.status_code == 409
     assert res.json() == {"slug": "The workspace with the slug already exists"}
+
+
+def test_list_workspaces_extreme_cursor_returns_empty_page(admin_api, world):
+    # NEWPIDASH-374 (DIFF-74): cursor=10:9223372036854775807:0 overflowed
+    # a signed multiply in the Rust DB layer (panic in debug, 500 in
+    # release). Django computes the unbounded offset in Python but
+    # Postgres rejects the out-of-range bigint OFFSET, so Django also
+    # answers 500; the frozen old system keeps that. Rust saturates to
+    # the empty page past the end (NEWPIDASH-345 kernel semantics).
+    world["db"].make_workspace("Acme", "acme", world["admin"]["id"])
+    res = admin_api.get(
+        "/api/instances/workspaces/",
+        params={"per_page": 10, "cursor": "10:9223372036854775807:0"},
+    )
+    assert res.status_code == expect("DIFF-74", django=500, rust=200), res.text[:500]
+    if is_rust():
+        body = res.json()
+        assert body["results"] == []
+        assert body["count"] == 0
+        assert body["next_page_results"] is False

@@ -18,12 +18,16 @@ import { useFirstWorkspaceStore } from "../stores.js";
 /** Popup shortcut target: the create-workspace page (NEWFRONT-513). */
 export const FIRST_WORKSPACE_CREATE_PATH = "/god-mode/workspace/create/";
 
+/** Secondary target: the first-run setup checklist, which also covers the project and pod. */
+export const FIRST_WORKSPACE_SETUP_PATH = "/god-mode/setup/";
+
 type RouterLinkProps = Parameters<typeof Link>[0];
 
 // The create page is not in the route tree yet, so the typed `to`
 // cannot name it; the cast carries the literal through the same way
 // CrossAppLink reaches out-of-tree paths.
 const createLinkProps = { to: FIRST_WORKSPACE_CREATE_PATH } as RouterLinkProps;
+const setupLinkProps = { to: FIRST_WORKSPACE_SETUP_PATH } as RouterLinkProps;
 
 export function FirstWorkspacePopup(): React.ReactElement | null {
   const bootstrap = useInstanceBootstrap();
@@ -54,6 +58,9 @@ export function FirstWorkspacePopup(): React.ReactElement | null {
         className="text-body rounded-(--radius-control) bg-(--accent) px-(--space-4) py-(--space-2) text-center text-(--on-accent)"
       >
         Create workspace
+      </Link>
+      <Link {...setupLinkProps} className="text-body text-center font-medium text-(--accent) hover:underline">
+        Open the setup checklist
       </Link>
     </aside>
   );

@@ -50,7 +50,7 @@ jobs:
             echo "::error::the base branch has no publication gate checker; refusing to run the change's own"
             exit 1
           fi
-          python -I base/.github/publication-gate/gate.py check-policy --repo-root change
+          python -I base/.github/publication-gate/gate.py check-policy --repo-root change --base-root base
 
   tests:
     name: publication gate tests
