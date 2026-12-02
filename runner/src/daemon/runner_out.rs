@@ -46,8 +46,24 @@ impl RunnerOut {
         self.runner_id
     }
 
+    /// A signed-out runner's sender: it accepts every message without
+    /// contacting the cloud, so a send through it is never a delivery.
+    pub fn is_offline(&self) -> bool {
+        matches!(self.inner, RunnerOutInner::Offline)
+    }
+
     pub async fn send(&self, body: ClientMsg) -> Result<()> {
-        let env = Envelope::for_runner(self.runner_id, body);
+        self.send_as(body, None).await
+    }
+
+    /// [`Self::send`] under `message_id` when given: a terminal outbox
+    /// record's stable id, so every send of that report carries the same
+    /// idempotency key.
+    pub async fn send_as(&self, body: ClientMsg, message_id: Option<Uuid>) -> Result<()> {
+        let mut env = Envelope::for_runner(self.runner_id, body);
+        if let Some(id) = message_id {
+            env.message_id = id;
+        }
         match &self.inner {
             RunnerOutInner::Ws(tx) => tx
                 .send(env)

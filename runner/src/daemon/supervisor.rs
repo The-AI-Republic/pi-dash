@@ -26,7 +26,7 @@ use crate::daemon::drain_journal;
 use crate::daemon::run_event_mirror::RunEventMirror;
 use crate::daemon::runner_instance::RunnerInstance;
 use crate::daemon::runner_out::RunnerOut;
-use crate::daemon::state::{AgentHealthReport, DaemonShutdownTrigger, StateHandle};
+use crate::daemon::state::{AgentHealthReport, ChatTeardown, DaemonShutdownTrigger, StateHandle};
 use crate::daemon::workspace_tokens::WorkspaceTokens;
 use crate::history::index::{RunSummary, RunsIndex};
 use crate::history::jsonl::{HistoryEntry, HistoryWriter};
@@ -40,19 +40,28 @@ use crate::pidash_agent::chat_server::{
     ApprovalOutcome, ApprovalRequest as SharedApprovalRequest, SendSpec, TurnSink, TurnTerminal,
     WarmSpec,
 };
-use crate::util::containment::{self, RunGroup};
+use crate::util::chat_unit::ChatUnit;
+use crate::util::containment::{self, CleanupOutcome, RunGroup};
 
 /// Empty a run's containment unit and execute its run-end hook, if the
 /// run wrote one (parity-stack teardown). Runs on the normal terminal
-/// path, after the cloud has been told; the abort path relies on the
-/// guard's [`Drop`] (processes only — hooks are left for the sweep).
-async fn run_cleanup(mut guard: RunGroup) {
-    guard.cleanup().await;
-    guard.mark_cleaned();
+/// path, before the cloud is told the run ended; the abort path relies on
+/// the guard's [`Drop`] (processes only — hooks are left for the sweep).
+/// The hook runs once even when processes are left over: it tears down
+/// what lives outside the unit and must not wait on what is inside it.
+async fn run_cleanup(guard: &mut RunGroup) -> CleanupOutcome {
+    let outcome = guard.cleanup().await;
+    if outcome == CleanupOutcome::Clean {
+        guard.mark_cleaned();
+    }
     if let Some(ws) = guard.workspace().map(|p| p.to_path_buf()) {
         containment::run_end_hook(&ws).await;
     }
+    outcome
 }
+
+/// How often a runner held by unresolved run-end cleanup re-checks it.
+const UNRESOLVED_CLEANUP_RECHECK: Duration = Duration::from_secs(5);
 use crate::util::fs::create_dir_all_private;
 use crate::util::paths::{Paths, RunnerPaths};
 
@@ -128,6 +137,16 @@ impl Supervisor {
         // execute run-end hooks such a daemon never got to (parity-stack
         // teardown survives a daemon crash through the hook file).
         containment::sweep_orphaned_run_groups().await;
+        // PDASHOSS01-417 part 3: process groups a dead daemon left (macOS)
+        // are recovered from their records, then this daemon records its own.
+        #[cfg(unix)]
+        let recovery_hold = crate::util::group_recovery::recover_orphaned_groups(
+            &paths.data_dir,
+            containment::enabled(),
+        )
+        .await;
+        #[cfg(unix)]
+        crate::util::group_recovery::install(&paths.data_dir);
         for runner_cfg in &config.runners {
             containment::run_end_hook(&runner_cfg.workspace.working_dir).await;
         }
@@ -158,6 +177,22 @@ impl Supervisor {
             .await?;
             instances.push(inst);
         }
+        // A group whose recovery is unresolved may still have the old run's
+        // processes in a runner's working copy: keep that runner reserved
+        // until a re-check resolves it (review of #3501 at 1524d8e).
+        #[cfg(unix)]
+        let recovery = RecoveryReservations::new(recovery_hold);
+        #[cfg(not(unix))]
+        let recovery = RecoveryReservations::default();
+        #[cfg(unix)]
+        hold_runners_for_recovery(
+            recovery.clone(),
+            instances
+                .iter()
+                .map(|i| (i.runner_id, i.state.clone()))
+                .collect(),
+        )
+        .await;
 
         let mailboxes = Arc::new(RwLock::new(
             instances
@@ -282,6 +317,7 @@ impl Supervisor {
             hello_runners: hello_runners.clone(),
             daemon_state: state.clone(),
             instances: ipc_instances.clone(),
+            recovery: recovery.clone(),
             tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
             activation_lock: Arc::new(tokio::sync::Mutex::new(())),
             engine_ops_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -332,7 +368,11 @@ impl Supervisor {
             // Legacy journal dispositions first, then SQLite outbox retry:
             // managed terminal signals redeliver their exact payload.
             if let Some(coord) = run_coordinator.as_ref() {
-                replay_terminal_outbox_once(coord, &hello_runners).await;
+                replay_terminal_outbox_once(coord, &hello_runners, false).await;
+                // What that pass could not deliver stays reported in flight
+                // when the runner's session opens, until the retry loop
+                // below delivers it.
+                restore_pending_reports(coord, &hello_runners).await;
             }
             // Always-on retry loop (NEWPIDASH-251): normal RunFailed
             // sends journaled mid-run (not only shutdown drains) must
@@ -343,11 +383,13 @@ impl Supervisor {
                 let replay_paths = paths.clone();
                 let replay_runners = hello_runners.clone();
                 let replay_previous = previous_exit.clone();
+                let replay_outbox = run_coordinator.clone();
                 replay_retry_handle = Some(tokio::spawn(async move {
                     replay_drain_journal_retry_loop(
                         replay_paths,
                         replay_runners,
                         replay_previous,
+                        replay_outbox,
                         DRAIN_JOURNAL_RETRY_INTERVAL,
                     )
                     .await;
@@ -580,6 +622,9 @@ pub(crate) struct RunnerSpawnCtx {
     /// (reconfigure, credential change) while the others keep running,
     /// and every runner is aborted on daemon shutdown.
     tasks: Arc<std::sync::Mutex<HashMap<uuid::Uuid, SpawnedInstanceTasks>>>,
+    /// Crash-recovery reservations: a runner added while a crashed
+    /// daemon's group that may be its own is unresolved starts reserved.
+    recovery: RecoveryReservations,
     /// Serialises every add / stop / restart of a runner.
     activation_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serialises turning the engine on for a project (`EngineRunnerAdd`,
@@ -639,7 +684,8 @@ impl RunnerSpawnCtx {
                 None => self.add_runner_locked(runner).await?,
                 Some(running) if same_block(&running.config, &runner) => {}
                 Some(running) => {
-                    ensure_idle(&running)?;
+                    ensure_idle_settled(&running).await?;
+                    let _hold = quiesce_for_replacement(&running).await?;
                     self.stop_runner_locked(running.runner_id).await;
                     self.add_runner_locked(runner).await?;
                 }
@@ -692,14 +738,21 @@ impl RunnerSpawnCtx {
             .collect();
         let mut restarted = 0;
         for inst in stale {
-            if let Err(e) = ensure_idle(&inst) {
-                tracing::info!(
-                    runner = %inst.name,
-                    "credentials changed; restarting once the runner is idle: {e:#}"
-                );
-                self.schedule_restart_when_idle(inst.runner_id);
-                continue;
-            }
+            let ready = match ensure_idle_settled(&inst).await {
+                Ok(()) => quiesce_for_replacement(&inst).await,
+                Err(e) => Err(e),
+            };
+            let _hold = match ready {
+                Ok(hold) => hold,
+                Err(e) => {
+                    tracing::info!(
+                        runner = %inst.name,
+                        "credentials changed; restarting once the runner is idle: {e:#}"
+                    );
+                    self.schedule_restart_when_idle(inst.runner_id);
+                    continue;
+                }
+            };
             let cfg = inst.config.clone();
             self.stop_runner_locked(inst.runner_id).await;
             match self.add_runner_locked(cfg).await {
@@ -741,7 +794,7 @@ impl RunnerSpawnCtx {
                     if desired == inst.machine_token {
                         break;
                     }
-                    if ensure_idle(&inst).is_ok() {
+                    if ensure_idle_settled(&inst).await.is_ok() {
                         ctx.pending_idle_restarts
                             .lock()
                             .expect("idle-restart set poisoned")
@@ -821,7 +874,7 @@ impl RunnerSpawnCtx {
         changes: RunnerChanges,
     ) -> Result<RunnerConfig> {
         let name = inst.name.clone();
-        ensure_idle(&inst)?;
+        ensure_idle_settled(&inst).await?;
         let runner_id = inst.runner_id;
 
         // Validate against the current file before stopping anything, so
@@ -849,6 +902,9 @@ impl RunnerSpawnCtx {
             }
         }
 
+        // Hand the working copy over (chat agents stopped) only now, after
+        // every check that can reject the change.
+        let _hold = quiesce_for_replacement(&inst).await?;
         self.stop_runner_locked(runner_id).await;
         if let Some(dir) = &changes.working_dir
             && let Err(e) = create_dir_all_private(dir)
@@ -1232,12 +1288,25 @@ impl RunnerSpawnCtx {
             &self.daemon,
         )
         .await?;
+        // Before the runner is published or started: its working copy may
+        // still hold a crashed daemon's unresolved processes.
+        self.recovery
+            .reserve_if_held(inst.runner_id, &inst.state)
+            .await;
         {
             let mut mailboxes = self.mailboxes.write().await;
             mailboxes.insert(inst.runner_id, inst.mailbox_tx.clone());
         }
         {
             let mut hello = self.hello_runners.write().await;
+            // A replaced runner's undelivered result stays reported in
+            // flight. Restored under the registry lock: an outbox retry
+            // deletes the record before it reads the registry to clear the
+            // run, so it either sees this restore or the restore sees no
+            // record.
+            if let Some(coord) = self.run_coordinator.as_ref() {
+                restore_pending_report_for(coord, inst.runner_id, &inst.state).await;
+            }
             hello.insert(
                 inst.runner_id,
                 (
@@ -1266,10 +1335,24 @@ fn same_block(running: &RunnerConfig, on_disk: &RunnerConfig) -> bool {
     }
 }
 
-/// Refuse to stop a runner that is doing work: a run in flight or a local
-/// chat turn holding its working copy.
+/// Refuse to stop a runner that is doing work: a run in flight, a local
+/// chat turn holding its working copy, or a finished run whose cleanup is
+/// unresolved.
 fn ensure_idle(inst: &RunnerInstance) -> Result<()> {
-    if let Some(run_id) = *inst.state.rx_in_flight.borrow() {
+    // A finished run kept in flight only until its undelivered result is
+    // sent does not block a restart (review of #3502 at 7ba3185): its
+    // result is in the outbox, and the replacement reports it in flight
+    // again ([`restore_pending_report_for`]) and retries it with the new
+    // credentials. Refusing would keep a re-login from ever taking effect.
+    //
+    // Only once its machine-queue slot is released, though: before that,
+    // aborting the runner loop would strand the slot, and neither the
+    // replacement nor the retry picks up a run the queue still holds.
+    let in_flight = *inst.state.rx_in_flight.borrow();
+    if let Some(run_id) = in_flight
+        .filter(|id| inst.state.report_pending() != Some(*id))
+        .or(inst.state.report_slot_held())
+    {
         anyhow::bail!(
             "runner {:?} is mid-run (run {run_id}); try again when it is idle",
             inst.name
@@ -1281,7 +1364,100 @@ fn ensure_idle(inst: &RunnerInstance) -> Result<()> {
             inst.name
         );
     }
+    // A finished run whose cleanup is unresolved still owns the working
+    // copy and its machine-queue slot; replacing the runner now would
+    // orphan both.
+    if inst.state.cleanup_reserved() {
+        anyhow::bail!(
+            "runner {:?} is still cleaning up its last run's processes; try again when it is idle",
+            inst.name
+        );
+    }
+    // A chat runtime whose agents are still stopping (a cloud runtime's
+    // first cleanup pass, or a local session being ended or left
+    // unresolved) still uses the working copy.
+    if inst.state.chat_teardown_pending() || inst.chat_sessions.cleanup_pending() {
+        anyhow::bail!(
+            "runner {:?} is still stopping a chat session's processes; try again when it is idle",
+            inst.name
+        );
+    }
     Ok(())
+}
+
+/// [`ensure_idle`] after re-checking the units of local chat runtimes that
+/// ended unresolved (review of #3502 at 7ba3185): otherwise only an Assign
+/// or a desktop warm/send re-checks them, and an idle runner whose
+/// leftover chat processes have exited would refuse every restart (a
+/// re-login, a reconfigure) indefinitely. The re-check proves ownership
+/// before any signal, like every other cleanup.
+async fn ensure_idle_settled(inst: &RunnerInstance) -> Result<()> {
+    if inst.chat_sessions.cleanup_pending() {
+        inst.chat_sessions.settle_ended().await;
+    }
+    ensure_idle(inst)
+}
+
+/// Held while a runner is being replaced: its working copy is claimed like a
+/// local chat turn, and its loop starts no cloud chat runtime.
+struct ReplacementHold {
+    _claim: crate::ipc::chat::LocalTurnGuard,
+    replacing: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for ReplacementHold {
+    fn drop(&mut self) {
+        self.replacing
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Before a runner is replaced, run the handoff an Assign runs: an idle cloud
+/// chat runtime is released and every idle local chat session's agent is
+/// ended, and what they started is stopped. Refuses while that is not
+/// confirmed; the hold keeps the working copy closed until the old runner is
+/// stopped.
+async fn quiesce_for_replacement(inst: &RunnerInstance) -> Result<ReplacementHold> {
+    let Some(claim) = crate::ipc::chat::claim_working_copy(&inst.chat_active) else {
+        anyhow::bail!(
+            "runner {:?} has a local chat turn in flight; try again when it is idle",
+            inst.name
+        );
+    };
+    inst.replacing
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let hold = ReplacementHold {
+        _claim: claim,
+        replacing: inst.replacing.clone(),
+    };
+    // The runner loop owns the cloud chat runtime. With no loop (never
+    // started, or already ended) there is no runtime to release.
+    let loop_running = inst.quiesce_rx.try_lock().map_or(true, |rx| rx.is_none());
+    if loop_running {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        if inst.quiesce_tx.send(reply_tx).await.is_ok() {
+            // The loop's own wait is bounded by `CHAT_HANDOFF_BOUND`.
+            let handed =
+                tokio::time::timeout(CHAT_HANDOFF_BOUND + Duration::from_secs(5), reply_rx)
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or(false);
+            if !handed {
+                anyhow::bail!(
+                    "runner {:?} has a chat turn in flight or a chat runtime whose processes are still stopping; try again when it is idle",
+                    inst.name
+                );
+            }
+        }
+    }
+    if !inst.chat_sessions.release_idle().await {
+        anyhow::bail!(
+            "runner {:?} has a local chat session whose processes are still stopping; try again when it is idle",
+            inst.name
+        );
+    }
+    Ok(hold)
 }
 
 /// Apply `changes` to runner `runner_id`'s block in `cfg`.
@@ -1458,10 +1634,13 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
     // work dir.
     let attach_working_dir = resolve_working_dir(inst);
     let inst_chat_active = inst.chat_active.clone();
+    let inst_chat_sessions = inst.chat_sessions.clone();
     let inst_engine = ctx.engine.clone();
     let inst_local_chat = ctx.local_chat.clone();
     let inst_coordinator = ctx.run_coordinator.clone();
     let inst_queue_blocked = ctx.run_queue_blocked;
+    let inst_quiesce_rx = inst.quiesce_rx.lock().await.take();
+    let inst_replacing = inst.replacing.clone();
     let h = tokio::spawn(async move {
         let run = RunnerLoop {
             runner_paths,
@@ -1478,12 +1657,16 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
             live_instances,
             current_run: None,
             current_chat: None,
+            stopping_chat: None,
+            chat_sessions: inst_chat_sessions,
             local_chat: inst_local_chat,
             engine_chats: Arc::new(std::sync::Mutex::new(HashMap::new())),
             local_chat_active: inst_chat_active,
             engine: inst_engine,
             coordinator: inst_coordinator,
             queue_blocked: inst_queue_blocked,
+            quiesce_rx: inst_quiesce_rx,
+            replacing: inst_replacing,
         };
         if let Err(e) = run.run().await {
             tracing::error!("runner loop exited: {e:#}");
@@ -1685,7 +1868,8 @@ pub(crate) fn with_previous_exit(detail: &str, previous_exit: Option<&str>) -> S
 /// run with the cryptic ``reaped by heartbeat: ... in_flight_run=
 /// (none)`` message after the daemon restarts and the next session
 /// Hello legitimately reports null. This sends a clean terminal
-/// signal instead.
+/// signal instead. A run that already finished and is only waiting on
+/// its run-end cleanup gets its held result instead of the failure.
 ///
 /// Returns the count of runs we successfully drained. Send errors are
 /// logged at warn but do not abort the drain — one runner's
@@ -1716,50 +1900,67 @@ async fn drain_in_flight_runs(
     // Snapshot under the read lock so the lock is dropped before any
     // network I/O; concurrent writers (config reloads, etc.) are not
     // expected during shutdown but this keeps the contract clean.
-    let snapshot: Vec<(uuid::Uuid, Option<uuid::Uuid>, RunnerOut)> = {
+    let now = Utc::now();
+    let detail = daemon_shutdown_detail(trigger, previous_exit.as_deref());
+    // One report per in-flight run: the run's own result when it already
+    // finished and only its run-end cleanup is pending (held in the
+    // runner's state, PDASHOSS01-417), otherwise a DaemonRestart failure.
+    // Taking the held reports also stops the worker from sending a second
+    // one if it finishes cleanup before the process exits.
+    // A managed run's report is persisted to the SQLite terminal outbox in
+    // the same step that takes it (`take_drain_report`), so a worker that
+    // finishes cleanup meanwhile cannot free the run's queue row first.
+    // Freeze queue admission first: a run the drain leaves `waiting` must
+    // not be admitted by a slot freed later in shutdown, after its terminal
+    // hold is already marked drained.
+    if let Some(c) = coord.as_deref() {
+        c.freeze_admission();
+    }
+    let snapshot: Vec<(uuid::Uuid, uuid::Uuid, ClientMsg, RunnerOut, bool)> = {
         let guard = runners.read().await;
         guard
             .iter()
-            .map(|(rid, (out, state, _))| (*rid, *state.rx_in_flight.borrow(), out.clone()))
+            .filter_map(|(rid, (out, state, _))| {
+                let run_id = (*state.rx_in_flight.borrow())?;
+                let (msg, managed) =
+                    take_drain_report(state, coord.as_deref(), run_id, || ClientMsg::RunFailed {
+                        run_id,
+                        reason: FailureReason::DaemonRestart,
+                        detail: Some(detail.clone()),
+                        ended_at: now,
+                        tokens: None,
+                        model: None,
+                    })?;
+                Some((*rid, run_id, msg, out.clone(), managed))
+            })
             .collect()
     };
-    let now = Utc::now();
-    let detail = daemon_shutdown_detail(trigger, previous_exit.as_deref());
     // Split by ownership: managed queue attempts persist their exact
-    // DaemonRestart payload to the SQLite terminal outbox before sending;
-    // legacy in-flight runs use the drain journal (unchanged).
+    // payload to the SQLite terminal outbox before sending; legacy
+    // in-flight runs journal a RunFailed (a held RunCompleted or
+    // RunCancelled is sent best-effort, as the worker itself would).
     let mut managed: Vec<(uuid::Uuid, uuid::Uuid)> = Vec::new();
     let mut pending: Vec<drain_journal::PendingRunFailure> = Vec::new();
-    for (runner_id, in_flight, _) in &snapshot {
-        let Some(run_id) = in_flight else {
-            continue;
-        };
-        let is_managed = coord.as_ref().is_some_and(|c| c.holds_run(*run_id));
-        if is_managed {
-            let msg = ClientMsg::RunFailed {
-                run_id: *run_id,
-                reason: FailureReason::DaemonRestart,
-                detail: Some(detail.clone()),
-                ended_at: now,
-                tokens: None,
-                model: None,
-            };
-            let payload = serde_json::to_vec(&msg).unwrap_or_default();
-            if let Some(c) = coord.as_ref() {
-                let key = format!("drain-{}", run_id);
-                let _ = c.persist_terminal(*run_id, &payload, &key);
-            }
+    for (runner_id, run_id, msg, _, is_managed) in &snapshot {
+        if *is_managed {
             managed.push((*runner_id, *run_id));
-        } else {
+        } else if let ClientMsg::RunFailed {
+            reason,
+            detail: failed_detail,
+            ended_at,
+            ..
+        } = msg
+        {
+            let restart = matches!(reason, FailureReason::DaemonRestart);
             pending.push(drain_journal::PendingRunFailure {
                 runner_id: *runner_id,
                 run_id: *run_id,
-                reason: FailureReason::DaemonRestart,
-                detail: detail.clone(),
-                ended_at: now,
+                reason: *reason,
+                detail: failed_detail.clone().unwrap_or_default(),
+                ended_at: *ended_at,
                 recorded_at: now,
-                trigger: Some(trigger.as_str().to_string()),
-                previous_exit: previous_exit.clone(),
+                trigger: restart.then(|| trigger.as_str().to_string()),
+                previous_exit: if restart { previous_exit.clone() } else { None },
             });
         }
     }
@@ -1787,20 +1988,17 @@ async fn drain_in_flight_runs(
     }
     let drains = snapshot
         .into_iter()
-        .filter_map(|(runner_id, in_flight, out)| {
-            let run_id = in_flight?;
-            let msg = ClientMsg::RunFailed {
-                run_id,
-                reason: FailureReason::DaemonRestart,
-                detail: Some(detail.clone()),
-                ended_at: now,
-                tokens: None,
-                model: None,
-            };
-            Some(async move {
+        .map(|(runner_id, run_id, msg, out, is_managed)| {
+            // A managed run's report goes out under its outbox record's
+            // stable id, the key its later replays use too.
+            let message_id = coord
+                .as_deref()
+                .filter(|_| is_managed)
+                .and_then(|c| c.terminal_record_message_id(run_id));
+            async move {
                 // Per-attempt timeout so one stuck cloud client can't keep
                 // a parallel sibling from completing in time.
-                match send_run_failed_bounded(out, msg, Duration::from_secs(2)).await {
+                match send_run_failed_bounded(out, msg, message_id, Duration::from_secs(2)).await {
                     RunFailedSend::Delivered => {
                         tracing::info!(%runner_id, %run_id, "drained in-flight run on shutdown");
                         Some(run_id)
@@ -1820,7 +2018,7 @@ async fn drain_in_flight_runs(
                         None
                     }
                 }
-            })
+            }
         });
     let delivered: Vec<uuid::Uuid> = futures_util::future::join_all(drains)
         .await
@@ -1856,6 +2054,17 @@ async fn drain_in_flight_runs(
     delivered.len()
 }
 
+/// The run a terminal report (`RunCompleted`/`RunFailed`/`RunCancelled`)
+/// is about; `None` for any other message.
+fn terminal_run_id(msg: &ClientMsg) -> Option<uuid::Uuid> {
+    match msg {
+        ClientMsg::RunCompleted { run_id, .. }
+        | ClientMsg::RunFailed { run_id, .. }
+        | ClientMsg::RunCancelled { run_id, .. } => Some(*run_id),
+        _ => None,
+    }
+}
+
 /// Outcome of one bounded `RunFailed` send attempt. Shared by the
 /// shutdown drain and the journal replay so the two paths cannot drift
 /// in what counts as a confirmed send.
@@ -1865,8 +2074,18 @@ enum RunFailedSend {
     TimedOut,
 }
 
-async fn send_run_failed_bounded(out: RunnerOut, msg: ClientMsg, bound: Duration) -> RunFailedSend {
-    match tokio::time::timeout(bound, out.send(msg)).await {
+async fn send_run_failed_bounded(
+    out: RunnerOut,
+    msg: ClientMsg,
+    message_id: Option<uuid::Uuid>,
+    bound: Duration,
+) -> RunFailedSend {
+    // An offline (signed-out) sender drops the message: the record must be
+    // kept for the next authenticated runner.
+    if out.is_offline() {
+        return RunFailedSend::Failed(anyhow::anyhow!("runner is signed out"));
+    }
+    match tokio::time::timeout(bound, out.send_as(msg, message_id)).await {
         Ok(Ok(())) => RunFailedSend::Delivered,
         Ok(Err(e)) => RunFailedSend::Failed(e),
         Err(_) => RunFailedSend::TimedOut,
@@ -1981,7 +2200,7 @@ async fn replay_drain_journal_once(
                     tokens: None,
                     model: None,
                 };
-                match send_run_failed_bounded(out, msg, Duration::from_secs(10)).await {
+                match send_run_failed_bounded(out, msg, None, Duration::from_secs(10)).await {
                     RunFailedSend::Delivered => {
                         tracing::info!(
                             runner_id = %entry.runner_id, run_id = %entry.run_id,
@@ -2031,16 +2250,297 @@ async fn replay_drain_journal_once(
     delivered
 }
 
+/// Crash-recovery reservations, shared by daemon start and the hot-add
+/// path (review of #3501 at 591a610, MUST 6): a runner a held recovery
+/// group may belong to stays reserved, whether it was there at start or
+/// added while the group is still unresolved. While reserved, a runner
+/// refuses assignments and chat ([`StateHandle::cleanup_reserved`]).
+#[cfg(unix)]
+use crate::util::group_recovery::RecoveryHold;
+
+/// Crash recovery runs only on Unix; elsewhere nothing is ever held.
+#[cfg(not(unix))]
+#[derive(Clone, Default)]
+struct RecoveryHold;
+
+#[cfg(not(unix))]
+impl RecoveryHold {
+    fn affects(&self, _runner_id: uuid::Uuid) -> bool {
+        false
+    }
+
+    fn is_empty(&self) -> bool {
+        true
+    }
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct RecoveryReservations(Arc<std::sync::Mutex<RecoveryReservationState>>);
+
+#[derive(Default)]
+struct RecoveryReservationState {
+    hold: RecoveryHold,
+    /// The runners this hold reserved, to release once it stops affecting them.
+    reserved: Vec<(uuid::Uuid, StateHandle)>,
+}
+
+impl RecoveryReservations {
+    #[cfg_attr(not(unix), allow(dead_code))]
+    fn new(hold: RecoveryHold) -> Self {
+        Self(Arc::new(std::sync::Mutex::new(RecoveryReservationState {
+            hold,
+            reserved: Vec::new(),
+        })))
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, RecoveryReservationState> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Reserve `runner_id` before it starts taking work when a held group
+    /// may belong to it. `true`: reserved.
+    async fn reserve_if_held(&self, runner_id: uuid::Uuid, state: &StateHandle) -> bool {
+        // The flag is set under the lock, with the list entry: a recheck
+        // that releases the entry also clears the flag, in either order.
+        let held = {
+            let mut s = self.lock();
+            let held = s.hold.affects(runner_id);
+            if held {
+                s.reserved.push((runner_id, state.clone()));
+                state.mark_cleanup_reserved(true);
+            }
+            held
+        };
+        if held {
+            state.publish_status().await;
+        }
+        held
+    }
+
+    /// Install a re-checked hold and release every reserved runner it no
+    /// longer affects. `false` once nothing is held or reserved.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    async fn update(&self, hold: RecoveryHold) -> bool {
+        let (release, active) = {
+            let mut s = self.lock();
+            s.hold = hold;
+            let (keep, release): (Vec<_>, Vec<_>) = std::mem::take(&mut s.reserved)
+                .into_iter()
+                .partition(|(id, _)| s.hold.affects(*id));
+            s.reserved = keep;
+            for (_, state) in &release {
+                state.mark_cleanup_reserved(false);
+            }
+            (release, !s.hold.is_empty() || !s.reserved.is_empty())
+        };
+        for (_, state) in release {
+            state.publish_status().await;
+        }
+        active
+    }
+
+    #[cfg_attr(not(unix), allow(dead_code))]
+    fn hold(&self) -> RecoveryHold {
+        self.lock().hold.clone()
+    }
+}
+
+/// Reserve every runner `reservations` holds a group for, and re-check the
+/// held groups every [`UNRESOLVED_CLEANUP_RECHECK`] in the background,
+/// releasing each runner once nothing held affects it.
+#[cfg(unix)]
+async fn hold_runners_for_recovery(
+    reservations: RecoveryReservations,
+    runners: Vec<(uuid::Uuid, StateHandle)>,
+) {
+    if reservations.hold().is_empty() {
+        return;
+    }
+    let mut held = 0;
+    for (id, state) in &runners {
+        held += usize::from(reservations.reserve_if_held(*id, state).await);
+    }
+    tracing::warn!(
+        runners = held,
+        "process groups of a crashed daemon could not be emptied; their runners stay reserved"
+    );
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(UNRESOLVED_CLEANUP_RECHECK).await;
+            let mut hold = reservations.hold();
+            hold.recheck().await;
+            if !reservations.update(hold).await {
+                break;
+            }
+        }
+        tracing::info!("crashed daemon's process groups resolved; runners released");
+    });
+}
+
+/// For the shutdown drain: take `run_id`'s held terminal report (or
+/// `fallback()` when none is held) and, for a run the machine queue
+/// manages, persist it to the terminal outbox. Returns the report and
+/// whether the run is managed. Both happen while the runner's terminal
+/// hold is locked: a worker finishing cleanup meanwhile sees the hold as
+/// drained only afterwards, so it cannot release the slot (and with it
+/// the queue row the record lives in) before the result is recorded.
+fn take_drain_report(
+    state: &StateHandle,
+    coord: Option<&crate::daemon::run_queue::Coordinator>,
+    run_id: uuid::Uuid,
+    fallback: impl FnOnce() -> ClientMsg,
+) -> Option<(ClientMsg, bool)> {
+    state.take_terminal_for_drain_then(|msgs| {
+        // Revalidated under the hold lock: a worker that finished releasing
+        // cleared the run first, and it then owns the run's report (and its
+        // outbox record). Nothing is sent or written for it here.
+        if *state.rx_in_flight.borrow() != Some(run_id) {
+            return None;
+        }
+        // Finished, its report undelivered: the outbox record holds the
+        // real result and the next start replays it.
+        if coord.is_some() && state.report_pending() == Some(run_id) {
+            return None;
+        }
+        let held = msgs
+            .into_iter()
+            .find(|m| terminal_run_id(m) == Some(run_id));
+        // Never started (still waiting for a machine slot or for the
+        // runner's cleanup reservation): the entry stays waiting, with its
+        // sequence, for the next start to restore. No `DaemonRestart`.
+        if held.is_none() && coord.is_some_and(|c| c.held_phase(run_id) == Some("waiting")) {
+            return None;
+        }
+        let managed = coord.is_some_and(|c| c.holds_run(run_id));
+        let msg = match (held, coord.filter(|_| managed)) {
+            (Some(msg), Some(c)) => {
+                let payload = serde_json::to_vec(&msg).unwrap_or_default();
+                if let Err(e) = c.persist_terminal(
+                    run_id,
+                    &payload,
+                    &crate::daemon::run_queue::terminal_message_id(&payload).to_string(),
+                ) {
+                    tracing::warn!(%run_id, "drain: failed to persist terminal report: {e}");
+                }
+                msg
+            }
+            (Some(msg), None) => msg,
+            // No held result: a terminal payload already in the outbox is
+            // the run's real result and is never replaced by the fallback.
+            (None, Some(c)) => {
+                let msg = fallback();
+                let payload = serde_json::to_vec(&msg).unwrap_or_default();
+                match c.persist_terminal_if_absent(
+                    run_id,
+                    &payload,
+                    &crate::daemon::run_queue::terminal_message_id(&payload).to_string(),
+                ) {
+                    Ok(true) => msg,
+                    Ok(false) => c
+                        .terminal_pending()
+                        .into_iter()
+                        .find(|e| e.run_id == run_id)
+                        .and_then(|e| e.pending_terminal_payload)
+                        .and_then(|p| serde_json::from_slice(&p).ok())
+                        .unwrap_or(msg),
+                    Err(e) => {
+                        tracing::warn!(%run_id, "drain: failed to persist terminal report: {e}");
+                        msg
+                    }
+                }
+            }
+            (None, None) => fallback(),
+        };
+        Some((msg, managed))
+    })
+}
+
+/// Release a finished run's machine-queue slot. The run's terminal outbox
+/// record stays when the report may not have reached the cloud: the
+/// shutdown drain took it (the drain deletes the record once its send
+/// succeeds), or the worker's send failed. The outbox retry then delivers
+/// it. Otherwise the worker delivered the report and the record goes with
+/// the slot.
+fn release_finished_slot(
+    coord: &crate::daemon::run_queue::Coordinator,
+    state: &StateHandle,
+    run_id: uuid::Uuid,
+) {
+    let undelivered = state.take_terminal_undelivered();
+    if state.terminal_drained() || undelivered {
+        let _ = coord.release_slot(run_id);
+    } else {
+        let _ = coord.complete(run_id);
+    }
+    state.note_slot_released(run_id);
+}
+
 /// Retry SQLite terminal-outbox records once at startup: managed queue
 /// attempts redeliver their exact persisted payload (same bytes/key),
 /// never re-executing. Records for removed runners are cleared (the
 /// cloud reaper handles the run). Runs redelivered in flight are
 /// resolved without a second signal.
+///
+/// `skip_held` (the in-process retry): leave a record alone while the queue
+/// still holds its run. That run's result is held for run-end cleanup and
+/// is the worker's to send.
+/// Report every run whose result is still in the outbox as in flight, so
+/// the cloud's session-open and heartbeat reapers cannot fail it before the
+/// outbox retry delivers its real result (first writer wins, so a failure
+/// written first could never be replaced). Called at startup, after the
+/// first replay and before any runner opens its session; the retry clears
+/// each run once its report is delivered or rejected for good. One run per
+/// runner can be kept this way.
+async fn restore_pending_reports(
+    coord: &crate::daemon::run_queue::Coordinator,
+    runners: &Arc<RwLock<HelloRunnerMap>>,
+) {
+    let guard = runners.read().await;
+    for (runner_id, (_, state, _)) in guard.iter() {
+        restore_pending_report_for(coord, *runner_id, state).await;
+    }
+}
+
+/// [`restore_pending_reports`] for one runner's state: also used when a
+/// runner is replaced (credential rotation, reconfigure) while a finished
+/// run's result is still undelivered.
+async fn restore_pending_report_for(
+    coord: &crate::daemon::run_queue::Coordinator,
+    runner_id: uuid::Uuid,
+    state: &StateHandle,
+) {
+    for entry in coord.terminal_pending() {
+        if entry.runner_id != runner_id
+            || entry.pending_terminal_payload.is_none()
+            || coord.holds_run(entry.run_id)
+            || state.rx_in_flight.borrow().is_some()
+        {
+            continue;
+        }
+        state
+            .set_current_run(Some(CurrentRunSummary {
+                run_id: entry.run_id,
+                thread_id: None,
+                status: "reporting".to_string(),
+                started_at: Utc::now(),
+                events: 0,
+            }))
+            .await;
+        state.set_report_pending(entry.run_id);
+        tracing::info!(run_id = %entry.run_id,
+            "undelivered run result kept in flight until the outbox retry delivers it");
+    }
+}
+
 async fn replay_terminal_outbox_once(
     coord: &crate::daemon::run_queue::Coordinator,
     runners: &Arc<RwLock<HelloRunnerMap>>,
+    skip_held: bool,
 ) -> usize {
-    let pending = coord.terminal_pending();
+    let mut pending = coord.terminal_pending();
+    if skip_held {
+        pending.retain(|entry| !coord.holds_run(entry.run_id));
+    }
     if pending.is_empty() {
         return 0;
     }
@@ -2048,32 +2548,70 @@ async fn replay_terminal_outbox_once(
     let mut sends = Vec::new();
     for entry in pending {
         let Some(payload) = entry.pending_terminal_payload.clone() else {
-            let _ = coord.complete_terminal(entry.run_id);
+            let _ = coord.complete_terminal_record(&entry);
             continue;
         };
         let Some((out, state, _)) = guard.get(&entry.runner_id) else {
+            // In-process, a runner can be missing only for a moment while
+            // it is replaced (credential rotation, reconfigure); its record
+            // stays for the replacement. Startup drops records of runners
+            // that are gone.
+            if skip_held {
+                continue;
+            }
             tracing::warn!(run_id=%entry.run_id, "dropping outbox terminal: runner no longer configured");
-            let _ = coord.complete_terminal(entry.run_id);
+            let _ = coord.complete_terminal_record(&entry);
             continue;
         };
-        if *state.rx_in_flight.borrow() == Some(entry.run_id) {
+        if *state.rx_in_flight.borrow() == Some(entry.run_id)
+            && state.report_pending() != Some(entry.run_id)
+        {
             tracing::info!(run_id=%entry.run_id, "dropping outbox terminal: run redelivered");
-            let _ = coord.complete_terminal(entry.run_id);
+            let _ = coord.complete_terminal_record(&entry);
             continue;
         }
         let out = out.clone();
+        let state = state.clone();
         sends.push(async move {
+            // A replacement registered while the send was in flight may
+            // have restored the run as pending: clear it on the runner
+            // registered now as well as on the one that sent it.
+            //
+            // Only the exact record sent is acknowledged: a newer attempt of
+            // the run, assigned meanwhile, keeps its row, its slot and its
+            // in-flight marker.
+            let resolve = || async {
+                if !coord.complete_terminal_record(&entry).unwrap_or(false) {
+                    return;
+                }
+                state.clear_report_pending(entry.run_id).await;
+                let current = runners
+                    .read()
+                    .await
+                    .get(&entry.runner_id)
+                    .map(|(_, s, _)| s.clone());
+                if let Some(current) = current {
+                    current.clear_report_pending(entry.run_id).await;
+                }
+            };
             let msg: Result<ClientMsg, _> = serde_json::from_slice(&payload);
             match msg {
-                Ok(m) => match send_run_failed_bounded(out, m, Duration::from_secs(10)).await {
+                Ok(m) => match send_run_failed_bounded(
+                    out,
+                    m,
+                    crate::daemon::run_queue::outbox_message_id(&entry),
+                    Duration::from_secs(10),
+                )
+                .await
+                {
                     RunFailedSend::Delivered => {
                         tracing::info!(run_id=%entry.run_id, "redelivered SQLite outbox terminal");
-                        let _ = coord.complete_terminal(entry.run_id);
+                        resolve().await;
                         true
                     }
                     RunFailedSend::Failed(e) if is_permanent_run_failed_rejection(&e) => {
                         tracing::warn!(run_id=%entry.run_id, "dropping outbox terminal: cloud rejected permanently: {e:#}");
-                        let _ = coord.complete_terminal(entry.run_id);
+                        resolve().await;
                         false
                     }
                     RunFailedSend::Failed(e) => {
@@ -2087,7 +2625,7 @@ async fn replay_terminal_outbox_once(
                 },
                 Err(e) => {
                     tracing::warn!(run_id=%entry.run_id, "unparsable outbox payload; dropping record: {e:#}");
-                    let _ = coord.complete_terminal(entry.run_id);
+                    resolve().await;
                     false
                 }
             }
@@ -2126,14 +2664,24 @@ const DRAIN_JOURNAL_RETRY_INTERVAL: Duration = Duration::from_secs(60);
 /// skips that tick; entries past the TTL are dropped by
 /// [`replay_drain_journal_once`]. Exits only when the owning task is
 /// aborted on shutdown (see the abort-before-drain in `Supervisor::run`).
+///
+/// Each tick also retries the machine queue's terminal outbox (`outbox`):
+/// a released run whose report the worker could not send keeps its record
+/// there, and `RunCompleted` / `RunCancelled` have no journal entry.
 async fn replay_drain_journal_retry_loop(
     paths: Paths,
     runners: Arc<RwLock<HelloRunnerMap>>,
     previous_exit: Option<String>,
+    outbox: Option<Arc<crate::daemon::run_queue::Coordinator>>,
     interval: Duration,
 ) {
     loop {
         tokio::time::sleep(interval).await;
+        if let Some(coord) = outbox.as_deref()
+            && !coord.terminal_pending().is_empty()
+        {
+            replay_terminal_outbox_once(coord, &runners, true).await;
+        }
         if drain_journal::load(&paths).is_empty() {
             continue;
         }
@@ -2374,6 +2922,13 @@ struct RunnerLoop {
     /// next inbound frame.
     current_run: Option<CurrentRun>,
     current_chat: Option<CurrentChat>,
+    /// A chat runtime whose processes are not confirmed gone yet (see
+    /// [`release_chat_dir`]).
+    stopping_chat: Option<StoppingChat>,
+    /// This runner's local (IPC) chat sessions: an Assign ends their idle
+    /// agents and stops what those left running before taking the working
+    /// copy (PDASHOSS01-417).
+    chat_sessions: crate::ipc::chat::ChatRegistry,
     /// The daemon's shared engine app-server (NEWPIDASH-336, design §4.6).
     /// Cloud chat on engine runners runs as threads on this server, in
     /// `<data_dir>/engine/chat`, and never touches `current_chat` or the
@@ -2398,6 +2953,12 @@ struct RunnerLoop {
     coordinator: Option<Arc<crate::daemon::run_queue::Coordinator>>,
     /// True when the queue store is blocked (fail closed, no execution).
     queue_blocked: bool,
+    /// Requests to hand the working copy over before the runner is
+    /// replaced (see [`quiesce_for_replacement`]).
+    quiesce_rx: Option<mpsc::Receiver<oneshot::Sender<bool>>>,
+    /// Shared with the `RunnerInstance`: set while the runner is being
+    /// replaced, so no new cloud chat runtime starts.
+    replacing: Arc<std::sync::atomic::AtomicBool>,
 }
 
 struct CurrentRun {
@@ -2475,7 +3036,184 @@ struct CurrentChat {
     chat_session_id: uuid::Uuid,
     tx: mpsc::Sender<ChatCommand>,
     active_rx: watch::Receiver<bool>,
+    /// Fires when the runtime's worker has ended.
     done_rx: oneshot::Receiver<()>,
+    /// Fires once the runtime's containment unit is finished clean: nothing
+    /// its agents started can still be using the working copy.
+    clean_rx: oneshot::Receiver<()>,
+}
+
+/// A chat runtime that has ended, or was told to, whose agents' processes
+/// are not confirmed gone yet. While set, the working copy is not handed to
+/// a run or another chat runtime (see [`release_chat_dir`]).
+struct StoppingChat {
+    chat_session_id: uuid::Uuid,
+    clean_rx: oneshot::Receiver<()>,
+    /// How long a handoff waits for `clean_rx` before refusing.
+    deadline: tokio::time::Instant,
+    /// The runtime's task ended without confirming its unit clean, so
+    /// `clean_rx` has resolved closed and must not be polled again. Nothing
+    /// can prove the processes gone any more: the copy stays held.
+    unconfirmed: bool,
+}
+
+/// How long handing a chat runtime's working copy over waits for the old
+/// runtime: its bridge shutdown (5 s), the unit's TERM → KILL grace, and a
+/// margin for reaping.
+const CHAT_HANDOFF_BOUND: Duration =
+    Duration::from_secs(5 + containment::CLEANUP_GRACE.as_secs() + 5);
+
+/// Start a chat runtime: the worker runs with its agents in its own
+/// containment unit, which is finished when the worker ends.
+fn spawn_chat_runtime(
+    mut worker: ChatWorker,
+    chat_session_id: uuid::Uuid,
+    tx: mpsc::Sender<ChatCommand>,
+    active_rx: watch::Receiver<bool>,
+) -> CurrentChat {
+    let (done_tx, done_rx) = oneshot::channel();
+    let (clean_tx, clean_rx) = oneshot::channel();
+    tokio::spawn(async move {
+        use futures_util::FutureExt;
+        // A worker that panics still has its unit finished below: the
+        // handoff waits for that, never for the task merely ending.
+        let env = worker.unit.as_ref().map(ChatUnit::env);
+        let ran = {
+            let run = worker.run(chat_session_id);
+            match env {
+                Some(env) => {
+                    std::panic::AssertUnwindSafe(crate::util::shell::CHAT_ENV.scope(env, run))
+                        .catch_unwind()
+                        .await
+                }
+                None => std::panic::AssertUnwindSafe(run).catch_unwind().await,
+            }
+        };
+        let teardown = ran.unwrap_or_else(|_| {
+            tracing::error!(%chat_session_id, "chat worker panicked; stopping its processes");
+            None
+        });
+        let _ = done_tx.send(());
+        if let Some(unit) = worker.unit.take() {
+            finish_chat_unit(unit, &worker.state).await;
+        }
+        drop(teardown);
+        let _ = clean_tx.send(());
+    });
+    CurrentChat {
+        chat_session_id,
+        tx,
+        active_rx,
+        done_rx,
+        clean_rx,
+    }
+}
+
+/// Finish an ended chat runtime's unit. While it is unresolved the runner
+/// stays reserved (local chat and hot restarts honour the reservation) and
+/// the unit is re-checked every [`UNRESOLVED_CLEANUP_RECHECK`]; daemon
+/// shutdown ends the wait.
+async fn finish_chat_unit(mut unit: ChatUnit, state: &StateHandle) {
+    if unit.finish().await == CleanupOutcome::Clean {
+        return;
+    }
+    tracing::warn!(
+        "chat runtime's processes are not confirmed gone; runner stays reserved until they are"
+    );
+    state.set_cleanup_reserved(true).await;
+    let shutdown = state.shutdown_notified();
+    let notified = shutdown.notified();
+    tokio::pin!(notified);
+    notified.as_mut().enable();
+    loop {
+        if state.shutdown_reason().is_some() {
+            return;
+        }
+        tokio::select! {
+            _ = &mut notified => return,
+            _ = tokio::time::sleep(UNRESOLVED_CLEANUP_RECHECK) => {}
+        }
+        if unit.finish().await == CleanupOutcome::Clean {
+            state.set_cleanup_reserved(false).await;
+            tracing::info!("chat runtime's processes are gone; runner released");
+            return;
+        }
+    }
+}
+
+/// Free the working copy held by a chat runtime before a run or another chat
+/// runtime starts in it. A live runtime in `current` is released (Release,
+/// not Shutdown: the cloud session stays open for revival) and moves to
+/// `stopping`. Waits, at most until its deadline, for the old runtime's unit
+/// to finish clean. `false` while it has not: the caller must not start
+/// anything in the working copy, and a later call checks again.
+async fn release_chat_dir(
+    current: &mut Option<CurrentChat>,
+    stopping: &mut Option<StoppingChat>,
+) -> bool {
+    if let Some(chat) = current.take() {
+        let _ = chat.tx.send(ChatCommand::Release).await;
+        *stopping = Some(StoppingChat {
+            chat_session_id: chat.chat_session_id,
+            clean_rx: chat.clean_rx,
+            deadline: tokio::time::Instant::now() + CHAT_HANDOFF_BOUND,
+            unconfirmed: false,
+        });
+    }
+    let Some(st) = stopping.as_mut() else {
+        return true;
+    };
+    if st.unconfirmed {
+        return false;
+    }
+    match tokio::time::timeout_at(st.deadline, &mut st.clean_rx).await {
+        Ok(Ok(())) => {
+            *stopping = None;
+            true
+        }
+        // The runtime's task ended without confirming its unit clean (it
+        // was aborted, or its cleanup panicked): nothing proves its agents'
+        // processes are gone, so the working copy stays held. The closed
+        // receiver is not polled again (that would panic): every later
+        // handoff refuses at once.
+        Ok(Err(_)) => {
+            st.unconfirmed = true;
+            tracing::warn!(
+                chat_session_id = %st.chat_session_id,
+                "previous chat runtime ended without confirming its processes gone; not handing over the working copy"
+            );
+            false
+        }
+        Err(_) => {
+            tracing::warn!(
+                chat_session_id = %st.chat_session_id,
+                "previous chat runtime's processes are not confirmed gone; not handing over the working copy"
+            );
+            false
+        }
+    }
+}
+
+/// The runner loop's half of [`quiesce_for_replacement`]: release the cloud
+/// chat runtime and wait for its unit to finish clean. `false` while a run
+/// is in flight or the runtime's processes are not confirmed gone.
+async fn hand_over_for_replacement(
+    current: &mut Option<CurrentChat>,
+    stopping: &mut Option<StoppingChat>,
+    run_busy: bool,
+) -> bool {
+    if run_busy {
+        return false;
+    }
+    // A cloud chat turn in flight: the worker reads `Release` as an
+    // interrupt and would cancel the turn, so only idle chat is handed over.
+    if current
+        .as_ref()
+        .is_some_and(|chat| *chat.active_rx.borrow())
+    {
+        return false;
+    }
+    release_chat_dir(current, stopping).await
 }
 
 /// Cloud-chat bookkeeping for one engine-runner session (NEWPIDASH-336).
@@ -2543,6 +3281,9 @@ enum ChatCommand {
     /// `ChatClosed`.
     Release,
     Shutdown,
+    /// Make the worker panic (tests of the handoff after a panic).
+    #[cfg(test)]
+    PanicForTest,
 }
 
 impl RunnerLoop {
@@ -2636,15 +3377,28 @@ impl RunnerLoop {
         });
     }
 
-    async fn stop_idle_chat_runtime(&mut self) {
-        let Some(mut chat) = self.current_chat.take() else {
-            return;
-        };
-        // Release, not Shutdown: swapping the runtime to another session must
-        // not close the old session in the cloud — the user may switch back to
-        // it from the chat history panel, and a warm/message revives it.
-        let _ = chat.tx.send(ChatCommand::Release).await;
-        let _ = tokio::time::timeout(Duration::from_secs(5), &mut chat.done_rx).await;
+    /// See [`release_chat_dir`]. Swapping the runtime to another session
+    /// releases it rather than shutting it down: the user may switch back to
+    /// the old session from the chat history panel, and a warm/message
+    /// revives it.
+    async fn release_chat_dir(&mut self) -> bool {
+        release_chat_dir(&mut self.current_chat, &mut self.stopping_chat).await
+    }
+
+    /// Start a runtime for `chat_session_id` once the previous one's
+    /// processes are gone; `None` while they are not.
+    async fn fresh_chat_runtime(
+        &mut self,
+        chat_session_id: uuid::Uuid,
+    ) -> Option<mpsc::Sender<ChatCommand>> {
+        // The runner is being replaced: its working copy was handed over.
+        if self.replacing.load(std::sync::atomic::Ordering::SeqCst) {
+            return None;
+        }
+        if !self.release_chat_dir().await {
+            return None;
+        }
+        Some(self.start_chat_runtime(chat_session_id).await)
     }
 
     async fn start_chat_runtime(
@@ -2653,14 +3407,7 @@ impl RunnerLoop {
     ) -> mpsc::Sender<ChatCommand> {
         let (tx, rx) = mpsc::channel(8);
         let (active_tx, active_rx) = watch::channel(false);
-        let (done_tx, done_rx) = oneshot::channel();
-        self.current_chat = Some(CurrentChat {
-            chat_session_id,
-            tx: tx.clone(),
-            active_rx,
-            done_rx,
-        });
-        let mut worker = ChatWorker {
+        let worker = ChatWorker {
             runner_config: self.runner_config.clone(),
             state: self.state.clone(),
             approvals: self.approvals.clone(),
@@ -2668,11 +3415,14 @@ impl RunnerLoop {
             command_rx: rx,
             active_tx,
             guidance_sent: false,
+            unit: Some(ChatUnit::new(chat_session_id)),
         };
-        tokio::spawn(async move {
-            worker.run(chat_session_id).await;
-            let _ = done_tx.send(());
-        });
+        self.current_chat = Some(spawn_chat_runtime(
+            worker,
+            chat_session_id,
+            tx.clone(),
+            active_rx,
+        ));
         tx
     }
 
@@ -2937,13 +3687,13 @@ impl RunnerLoop {
             done_rx,
         });
         self.state
-            .set_current_run(Some(CurrentRunSummary {
+            .begin_attempt(CurrentRunSummary {
                 run_id,
                 thread_id: None,
                 status: "preparing".to_string(),
                 started_at: Utc::now(),
                 events: 0,
-            }))
+            })
             .await;
         let runner_paths = self.runner_paths.clone();
         let daemon_paths = self.paths.clone();
@@ -2966,6 +3716,7 @@ impl RunnerLoop {
                 engine,
                 coordinator,
                 queue_blocked,
+                run_end: RunEnd::default(),
             };
             if let Err(e) = worker
                 .run(run_id, prompt, repo_url, expected_codex_model, context)
@@ -2985,6 +3736,9 @@ impl RunnerLoop {
                     .await;
                 worker.state.set_current_run(None).await;
             }
+            // The run has been reported; the runner stays reserved (the
+            // loop keeps `current_run`) until its cleanup is resolved.
+            worker.hold_while_unresolved().await;
             let _ = done_tx.send(());
         });
     }
@@ -3049,12 +3803,33 @@ impl RunnerLoop {
                         if let Some(finished) = self.current_run.take()
                             && let Some(coord) = self.coordinator.as_ref()
                         {
-                            let _ = coord.complete(finished.run_id);
+                            release_finished_slot(coord, &self.state, finished.run_id);
                         }
                         continue;
                     }
                     () = wait_chat_done(&mut self.current_chat) => {
-                        self.current_chat = None;
+                        // The runtime ended on its own (idle timeout, Close):
+                        // its unit is being finished, and the working copy
+                        // is held until it is clean.
+                        if let Some(chat) = self.current_chat.take() {
+                            self.stopping_chat = Some(StoppingChat {
+                                chat_session_id: chat.chat_session_id,
+                                clean_rx: chat.clean_rx,
+                                deadline: tokio::time::Instant::now() + CHAT_HANDOFF_BOUND,
+                                unconfirmed: false,
+                            });
+                        }
+                        continue;
+                    }
+                    Some(reply) = recv_quiesce(&mut self.quiesce_rx) => {
+                        let busy = self.current_run.is_some() || self.state.cleanup_reserved();
+                        let handed = hand_over_for_replacement(
+                            &mut self.current_chat,
+                            &mut self.stopping_chat,
+                            busy,
+                        )
+                        .await;
+                        let _ = reply.send(handed);
                         continue;
                     }
                     f = &mut inbound => f,
@@ -3201,9 +3976,6 @@ impl RunnerLoop {
                         );
                         continue;
                     }
-                    if self.current_chat.is_some() {
-                        self.stop_idle_chat_runtime().await;
-                    }
                     // Intra-assign-lane guard — one issue in flight at a time —
                     // is kept for ALL runners (the assign lane stays
                     // single-tenant; the cloud reaper assumes it, design §3.4).
@@ -3219,6 +3991,50 @@ impl RunnerLoop {
                                 "assign rejected: run {} is still in flight on this runner",
                                 current.run_id
                             ),
+                        );
+                        continue;
+                    }
+                    // Processes of an earlier run (or of a crashed daemon's
+                    // run) may still use the working copy.
+                    if self.state.cleanup_reserved() {
+                        tracing::warn!(
+                            %run_id,
+                            "assign received while an earlier run's processes are unresolved; rejecting"
+                        );
+                        self.nack_assign(
+                            run_id,
+                            "assign rejected: an earlier run's processes on this runner are not yet accounted for"
+                                .to_string(),
+                        );
+                        continue;
+                    }
+                    // Claim the working copy like a local turn before the
+                    // handoff, so no warm or send can start an agent in it
+                    // after the idle sessions are snapshotted. Held until the
+                    // run is published as in flight below (dropped on every
+                    // `continue`).
+                    let Some(_handoff) =
+                        crate::ipc::chat::claim_working_copy(&self.local_chat_active)
+                    else {
+                        self.nack_assign(
+                            run_id,
+                            "assign rejected: a chat turn is active on this runner".to_string(),
+                        );
+                        continue;
+                    };
+                    // Hand the working copy over only once no chat agent can
+                    // still be using it (PDASHOSS01-417): the cloud chat
+                    // runtime and every idle local chat session are ended and
+                    // what they started is stopped, ownership proven first.
+                    if !self.release_chat_dir().await || !self.chat_sessions.release_idle().await {
+                        tracing::warn!(
+                            %run_id,
+                            "assign received while a chat session's processes are still stopping; rejecting"
+                        );
+                        self.nack_assign(
+                            run_id,
+                            "assign rejected: a chat session's processes are still stopping on this runner"
+                                .to_string(),
                         );
                         continue;
                     }
@@ -3382,8 +4198,9 @@ impl RunnerLoop {
                     }
                     // One working dir per own-agent runner: chat cannot run
                     // during an issue run. A concurrent chat means a second
-                    // runner.
-                    if self.current_run.is_some() {
+                    // runner. An earlier run's unresolved processes hold the
+                    // working copy too.
+                    if self.current_run.is_some() || self.state.cleanup_reserved() {
                         let _ = self
                             .out
                             .send(ClientMsg::ChatFailed {
@@ -3417,7 +4234,7 @@ impl RunnerLoop {
                                     .await;
                                 continue;
                             }
-                            chat.tx.clone()
+                            Some(chat.tx.clone())
                         } else if *chat.active_rx.borrow() {
                             let _ = self
                                 .out
@@ -3430,11 +4247,25 @@ impl RunnerLoop {
                                 .await;
                             continue;
                         } else {
-                            self.stop_idle_chat_runtime().await;
-                            self.start_chat_runtime(chat_session_id).await
+                            self.fresh_chat_runtime(chat_session_id).await
                         }
                     } else {
-                        self.start_chat_runtime(chat_session_id).await
+                        self.fresh_chat_runtime(chat_session_id).await
+                    };
+                    let Some(tx) = tx else {
+                        let _ = self
+                            .out
+                            .send(ClientMsg::ChatFailed {
+                                chat_session_id,
+                                code: "runner_busy".into(),
+                                detail: Some(
+                                    "the previous chat session's processes are still stopping"
+                                        .into(),
+                                ),
+                                failed_at: Utc::now(),
+                            })
+                            .await;
+                        continue;
                     };
                     if tx.send(ChatCommand::Message(turn)).await.is_err() {
                         let _ = self
@@ -3463,8 +4294,9 @@ impl RunnerLoop {
                         continue;
                     }
                     // One working dir per own-agent runner: skip warm during
-                    // an issue run.
-                    if self.current_run.is_some() {
+                    // an issue run (or while an earlier run's processes are
+                    // unresolved).
+                    if self.current_run.is_some() || self.state.cleanup_reserved() {
                         let _ = self
                             .out
                             .send(ClientMsg::ChatEvent {
@@ -3500,7 +4332,7 @@ impl RunnerLoop {
                                     .await;
                                 continue;
                             }
-                            chat.tx.clone()
+                            Some(chat.tx.clone())
                         } else if *chat.active_rx.borrow() {
                             let _ = self
                                 .out
@@ -3515,11 +4347,24 @@ impl RunnerLoop {
                                 .await;
                             continue;
                         } else {
-                            self.stop_idle_chat_runtime().await;
-                            self.start_chat_runtime(chat_session_id).await
+                            self.fresh_chat_runtime(chat_session_id).await
                         }
                     } else {
-                        self.start_chat_runtime(chat_session_id).await
+                        self.fresh_chat_runtime(chat_session_id).await
+                    };
+                    let Some(tx) = tx else {
+                        let _ = self
+                            .out
+                            .send(ClientMsg::ChatEvent {
+                                chat_session_id,
+                                bridge_seq: 0,
+                                kind: "chat_warm_skipped".into(),
+                                payload: serde_json::json!({
+                                    "reason": "runner_busy",
+                                }),
+                            })
+                            .await;
+                        continue;
                     };
                     if tx.send(ChatCommand::Warm(warm)).await.is_err() {
                         let _ = self
@@ -3796,6 +4641,15 @@ async fn wait_done(current: &mut Option<CurrentRun>) {
         Some(run) => {
             let _ = (&mut run.done_rx).await;
         }
+        None => std::future::pending().await,
+    }
+}
+
+async fn recv_quiesce(
+    rx: &mut Option<mpsc::Receiver<oneshot::Sender<bool>>>,
+) -> Option<oneshot::Sender<bool>> {
+    match rx {
+        Some(rx) => rx.recv().await,
         None => std::future::pending().await,
     }
 }
@@ -4131,10 +4985,24 @@ struct ChatWorker {
     /// worker (revival) starts with a fresh subprocess, so this
     /// starts false and is cleared whenever the bridge is dropped.
     guidance_sent: bool,
+    /// The runtime's containment unit (PDASHOSS01-417), finished when the
+    /// worker ends (see [`spawn_chat_runtime`]). `None` in tests.
+    unit: Option<ChatUnit>,
 }
 
 impl ChatWorker {
-    async fn run(&mut self, chat_session_id: uuid::Uuid) {
+    /// Record a bridge just spawned in the runtime's unit (cgroup backend:
+    /// move its agent into the unit's cgroup).
+    fn adopt(&mut self, bridge: Option<&AgentBridge>) {
+        if let (Some(unit), Some(bridge)) = (self.unit.as_mut(), bridge) {
+            unit.adopt(bridge.process_handle().pid);
+        }
+    }
+
+    /// Returns the runtime's teardown count when it has a unit: held until
+    /// the unit's first cleanup pass ends, so local chat stays refused while
+    /// the agents are stopping.
+    async fn run(&mut self, chat_session_id: uuid::Uuid) -> Option<ChatTeardown> {
         // A session's runtime idles out after 5 minutes of silence and the
         // worker exits. Chat runs in the runner's one working directory and
         // performs no git lifecycle of its own — the agent drives git per the
@@ -4271,6 +5139,8 @@ impl ChatWorker {
                     // The post-loop persist below still commits + pushes.
                     break;
                 }
+                #[cfg(test)]
+                ChatCommand::PanicForTest => panic!("chat worker panic (test)"),
                 ChatCommand::Shutdown => {
                     // RemoveRunner / teardown. Emit a terminal `ChatClosed` so
                     // the cloud session doesn't linger in "active turn" state.
@@ -4285,11 +5155,18 @@ impl ChatWorker {
                 }
             }
         }
+        // Counted before the bridge shuts down: from here the agents are
+        // stopping, and local chat must not take the working copy.
+        let teardown = self
+            .unit
+            .is_some()
+            .then(|| self.state.begin_chat_teardown());
         if let Some(bridge) = bridge.take() {
             bridge.shutdown(Duration::from_secs(5)).await.ok();
         }
         let _ = self.active_tx.send(false);
         self.state.set_chat_active(false).await;
+        teardown
     }
 
     async fn send_timing_event(
@@ -4395,6 +5272,7 @@ impl ChatWorker {
                 )
                 .await?,
             );
+            self.adopt(bridge.as_ref());
             self.send_timing_event(
                 chat_session_id,
                 bridge_seq,
@@ -4518,6 +5396,7 @@ impl ChatWorker {
                 )
                 .await?,
             );
+            self.adopt(bridge_slot.as_ref());
             self.send_timing_event(
                 chat_session_id,
                 bridge_seq,
@@ -4566,6 +5445,8 @@ impl ChatWorker {
             async move {
                 loop {
                     match command_rx.recv().await {
+                        #[cfg(test)]
+                        Some(ChatCommand::PanicForTest) => panic!("chat worker panic (test)"),
                         Some(ChatCommand::Warm(_)) => {
                             tracing::debug!(
                                 %chat_session_id,
@@ -4684,6 +5565,8 @@ impl ChatWorker {
                             final_status = "cancelled".into();
                             break;
                         }
+                        #[cfg(test)]
+                        Some(ChatCommand::PanicForTest) => panic!("chat worker panic (test)"),
                         Some(ChatCommand::Warm(_)) => {
                             tracing::debug!(
                                 %chat_session_id,
@@ -5233,6 +6116,19 @@ struct AssignWorker {
     /// Machine FIFO coordinator (NEWPIDASH-241). None only in tests.
     coordinator: Option<Arc<crate::daemon::run_queue::Coordinator>>,
     queue_blocked: bool,
+    run_end: RunEnd,
+}
+
+/// Run-end state of an [`AssignWorker`] (PDASHOSS01-417). The terminal
+/// report itself is held in the runner's [`StateHandle`]
+/// (`hold_terminal`), where the shutdown drain can reach it.
+#[derive(Default)]
+struct RunEnd {
+    /// The run's unit when cleanup left processes it could not account
+    /// for. While set, the worker does not finish, so the runner loop keeps
+    /// the run in flight and rejects new assignments and chat; the state's
+    /// cleanup reservation turns away local (desktop) chat.
+    unresolved: Option<RunGroup>,
 }
 
 struct RunMetadata {
@@ -5309,6 +6205,22 @@ impl AssignWorker {
         if self.queue_blocked {
             anyhow::bail!("run queue storage_blocked: durable queue unavailable");
         }
+        // A run restored from the durable queue reaches here without the
+        // Assign arm's checks: while the runner is reserved (a crashed
+        // daemon's unresolved processes, or an earlier cleanup), it waits
+        // here, before admission and any workspace preparation.
+        if !self.wait_while_reserved(run_id).await {
+            tracing::info!(%run_id, "run stopped while the runner was reserved; not started");
+            // An explicit cancel (not a shutdown, which leaves a restored
+            // entry queued for the next start): the loop's cancel handler
+            // only dropped the queue entry, so acknowledge it here and stop
+            // reporting the run in flight.
+            if self.state.shutdown_reason().is_none() && self.cancel.is_cancelled() {
+                acknowledge_cancel_without_active_process(&self.out, run_id).await;
+                self.state.set_current_run(None).await;
+            }
+            return Ok(());
+        }
         if let Some(coord) = self.coordinator.as_ref() {
             match coord.admit_blocking(run_id, &self.cancel).await {
                 Ok(true) => {}
@@ -5325,6 +6237,46 @@ impl AssignWorker {
             .await
     }
 
+    /// Wait until the runner's cleanup reservation clears. `false` when the
+    /// run is cancelled or the daemon shuts down first: the run must not
+    /// start (a restored entry stays queued for the next start).
+    async fn wait_while_reserved(&self, run_id: uuid::Uuid) -> bool {
+        const POLL: Duration = Duration::from_secs(1);
+        /// Marks the run's queue entry ready again however the wait ends.
+        struct Unready<'a>(&'a crate::daemon::run_queue::Coordinator, uuid::Uuid);
+        impl Drop for Unready<'_> {
+            fn drop(&mut self) {
+                self.0.set_ready(self.1, true);
+            }
+        }
+        let mut logged = false;
+        let mut _unready = None;
+        while self.state.cleanup_reserved() {
+            if !logged {
+                // While it waits, the run steps out of the machine FIFO's
+                // way (keeping its sequence), so other runners' runs can
+                // take free slots.
+                if let Some(coord) = self.coordinator.as_deref() {
+                    coord.set_ready(run_id, false);
+                    _unready = Some(Unready(coord, run_id));
+                }
+                tracing::warn!(
+                    runner = %self.runner_config.name,
+                    "runner reserved by unresolved processes; run waits before preparing the workspace"
+                );
+                logged = true;
+            }
+            if self.state.shutdown_reason().is_some() {
+                return false;
+            }
+            tokio::select! {
+                _ = self.cancel.cancelled() => return false,
+                _ = tokio::time::sleep(POLL) => {}
+            }
+        }
+        !self.cancel.is_cancelled()
+    }
+
     async fn handle_assign(
         &mut self,
         run_id: uuid::Uuid,
@@ -5338,7 +6290,13 @@ impl AssignWorker {
         // spawn below is contained. The guard empties the unit on drop,
         // covering every exit path — normal end, failure, cancellation,
         // daemon shutdown and task abort alike.
-        let mut guard = containment::create_run_group(run_id);
+        let mut guard =
+            containment::create_run_group_for(run_id, Some(self.runner_config.runner_id));
+        // The run's terminal report is held while the run executes and
+        // sent only after cleanup, so the cloud never sees the run finished
+        // (and offers the runner new work) while its processes or its
+        // teardown hook are still pending.
+        self.hold_terminal();
         // Scope the run context over everything this run does so every
         // agent subprocess the bridges spawn (and re-spawn per turn)
         // inherits `PIDASH_RUN_ID` plus the issue/project/agent names —
@@ -5381,13 +6339,160 @@ impl AssignWorker {
         // Cleanup runs even when the run fails: a failed run must not
         // leave its processes (or its parity-stack hook) behind.
         let result = scope.await;
-        // Containment cleanup runs after the run's terminal report has
-        // been sent: empty the unit, then execute a run-end hook the
-        // run opted into (parity-stack teardown), outside the unit.
-        // `workspace` is None when workspace resolution never produced
-        // one; then there is no hook to run either.
-        run_cleanup(guard).await;
+        // An internal failure is known now: stage its report in the hold
+        // before cleanup starts, so a shutdown during a slow cleanup or
+        // hook reports this error, not a DaemonRestart.
+        let result = self.stage_internal_failure(run_id, result).await;
+        // Empty the unit, then execute a run-end hook the run opted into
+        // (parity-stack teardown), outside the unit. `workspace` is None
+        // when workspace resolution never produced one; then there is no
+        // hook to run either.
+        let outcome = run_cleanup(&mut guard).await;
+        if outcome == CleanupOutcome::Unresolved {
+            self.reserve_unresolved(guard).await;
+        }
+        self.release_terminal().await;
         result
+    }
+
+    /// Report a run that failed with an internal error as
+    /// `RunFailed{Internal}` through the terminal hold, and clear the
+    /// in-flight run (deferred while held). The error is consumed, so the
+    /// caller does not report the run a second time.
+    async fn stage_internal_failure(&self, run_id: uuid::Uuid, result: Result<()>) -> Result<()> {
+        let Err(e) = result else {
+            return Ok(());
+        };
+        tracing::error!("run {run_id} failed: {e:#}");
+        self.send(ClientMsg::RunFailed {
+            run_id,
+            reason: FailureReason::Internal,
+            detail: Some(format!("{e:#}")),
+            ended_at: Utc::now(),
+            tokens: None,
+            model: None,
+        })
+        .await;
+        self.clear_current_run().await;
+        Ok(())
+    }
+
+    /// Keep the runner reserved for a run whose cleanup is unresolved. Set
+    /// before the run's report goes out, so local chat never sees the
+    /// working copy free while the run's processes may still use it.
+    async fn reserve_unresolved(&mut self, guard: RunGroup) {
+        self.state.set_cleanup_reserved(true).await;
+        self.run_end.unresolved = Some(guard);
+    }
+
+    /// Start holding terminal reports (see [`StateHandle::hold_terminal`]).
+    fn hold_terminal(&self) {
+        self.state.hold_terminal();
+    }
+
+    /// Stop holding and send what was held, in order. Nothing is sent when
+    /// the shutdown drain already reported the run.
+    ///
+    /// The reports stay in the state until the in-flight run is cleared, so
+    /// a shutdown drain that starts mid-send still finds the real result
+    /// and takes the send over; the worker then stops sending. A report the
+    /// worker had already sent may then be sent once more by the drain:
+    /// the same payload, which the cloud's first-writer-wins finalize
+    /// acknowledges as a no-op.
+    async fn release_terminal(&self) {
+        let mut undelivered = None;
+        for msg in self.state.begin_release() {
+            if !self.state.releasing() {
+                break;
+            }
+            let run_id = terminal_run_id(&msg);
+            // Before the send, so a failed send finds the exact record and
+            // does not journal a copy (see `deliver`). A delivered report's
+            // record goes with the slot release.
+            let payload = run_id.and_then(|r| self.persistable_terminal(r, &msg));
+            let recorded = run_id.filter(|r| self.ensure_outbox_record(*r, payload.as_deref()));
+            // Sent under the record's stable id, the key its replays use.
+            let message_id = recorded.and_then(|r| {
+                self.coordinator
+                    .as_ref()
+                    .and_then(|c| c.terminal_record_message_id(r))
+            });
+            if !self.deliver_as(msg, message_id).await {
+                self.state.note_terminal_undelivered();
+                // Only a run with a retryable outbox record stays pending.
+                undelivered = undelivered.or(recorded);
+            }
+        }
+        if self.state.release_clears_current_run() {
+            let kept = undelivered.filter(|_| !self.state.terminal_drained());
+            match kept {
+                // Still reported in flight until the outbox retry delivers
+                // the report: a run the runner stops reporting would be
+                // failed by the cloud's heartbeat reaper, and the real
+                // result could no longer replace that failure.
+                // Its machine-queue slot is released by the runner loop
+                // after this returns; until then the runner is not
+                // replaceable (see `ensure_idle`).
+                Some(run_id) if self.coordinator.is_some() => {
+                    self.state.set_report_pending_slot_held(run_id)
+                }
+                Some(run_id) => self.state.set_report_pending(run_id),
+                None => self.state.set_current_run(None).await,
+            }
+        }
+        self.state.finish_release();
+    }
+
+    /// Clear the in-flight run, or defer it while terminal reports are
+    /// held: the shutdown drain reports runs that are still in flight, so a
+    /// run whose report is held must stay visible to it.
+    async fn clear_current_run(&self) {
+        if !self.state.defer_clear_current_run() {
+            self.state.set_current_run(None).await;
+        }
+    }
+
+    /// Keep the runner reserved while the finished run's cleanup is
+    /// unresolved: re-check every [`UNRESOLVED_CLEANUP_RECHECK`] (each
+    /// check re-proves ownership before any signal) until nothing is left.
+    /// Each re-check that finds the group still ours signals it again
+    /// (TERM, grace, KILL), so a run's survivors are re-signalled every
+    /// round. Daemon shutdown ends the wait, whenever it lands; the unit's
+    /// drop then makes one more ownership-proven attempt. The cleanup
+    /// reservation stays set then: the daemon is going away.
+    async fn hold_while_unresolved(&mut self) {
+        let Some(mut guard) = self.run_end.unresolved.take() else {
+            return;
+        };
+        tracing::warn!(
+            runner = %self.runner_config.name,
+            "run-end cleanup is unresolved; runner stays reserved until the run's processes are gone"
+        );
+        let shutdown = self.state.shutdown_notified();
+        // `notify_waiters` stores no permit, so one waiter is registered up
+        // front and kept across rounds, and the recorded reason covers a
+        // shutdown signalled before it was registered.
+        let notified = shutdown.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        loop {
+            if self.state.shutdown_reason().is_some() {
+                return;
+            }
+            tokio::select! {
+                _ = &mut notified => return,
+                _ = tokio::time::sleep(UNRESOLVED_CLEANUP_RECHECK) => {}
+            }
+            if guard.cleanup().await == CleanupOutcome::Clean {
+                guard.mark_cleaned();
+                self.state.set_cleanup_reserved(false).await;
+                tracing::info!(
+                    runner = %self.runner_config.name,
+                    "run-end cleanup resolved; runner released"
+                );
+                return;
+            }
+        }
     }
 
     async fn handle_assign_inner(
@@ -5429,7 +6534,7 @@ impl AssignWorker {
                     // synchronously when the Assign arrived; clear it now so
                     // a session reconnect after the failure doesn't claim a
                     // run that no longer exists.
-                    self.state.set_current_run(None).await;
+                    self.clear_current_run().await;
                     return Ok(());
                 }
             }
@@ -5548,7 +6653,7 @@ impl AssignWorker {
                     model: None,
                 })
                 .await;
-                self.state.set_current_run(None).await;
+                self.clear_current_run().await;
                 return Ok(());
             }
         };
@@ -5604,7 +6709,7 @@ impl AssignWorker {
                 })
                 .await
                 .ok();
-                self.state.set_current_run(None).await;
+                self.clear_current_run().await;
                 if cancelled {
                     self.send(ClientMsg::RunCancelled {
                         run_id,
@@ -5650,7 +6755,7 @@ impl AssignWorker {
                     })
                     .await;
                     bridge.shutdown(Duration::from_secs(5)).await.ok();
-                    self.state.set_current_run(None).await;
+                    self.clear_current_run().await;
                     return Ok(());
                 }
             };
@@ -5740,7 +6845,7 @@ impl AssignWorker {
 
         if status_label == "cancelled" {
             let terminal_metadata = self.run_metadata().await;
-            self.state.set_current_run(None).await;
+            self.clear_current_run().await;
             self.send(ClientMsg::RunCancelled {
                 run_id,
                 cancelled_at: Utc::now(),
@@ -5751,7 +6856,7 @@ impl AssignWorker {
             return Ok(());
         }
 
-        self.state.set_current_run(None).await;
+        self.clear_current_run().await;
         Ok(())
     }
 
@@ -6444,6 +7549,94 @@ impl AssignWorker {
     }
 
     async fn send(&self, msg: ClientMsg) {
+        if let Some(run_id) = terminal_run_id(&msg) {
+            let payload = self.persistable_terminal(run_id, &msg);
+            if let Some(now) = self.state.hold_terminal_msg(msg) {
+                self.deliver(now).await;
+            } else if let Some(payload) = payload
+                && self.state.holding_first_terminal()
+            {
+                self.persist_held_terminal(run_id, &payload);
+            }
+        } else {
+            self.deliver(msg).await;
+        }
+    }
+
+    /// The exact payload of a terminal report for a run the machine queue
+    /// owns, or `None` when no outbox can hold it (no coordinator, or a
+    /// run the queue does not know).
+    fn persistable_terminal(&self, run_id: uuid::Uuid, msg: &ClientMsg) -> Option<Vec<u8>> {
+        let coord = self.coordinator.as_ref()?;
+        if !coord.holds_run(run_id) {
+            return None;
+        }
+        serde_json::to_vec(msg).ok()
+    }
+
+    /// Persist a held terminal report to the queue's terminal outbox (review
+    /// of #3499 at 78368f6): while run-end cleanup or its hook runs, the
+    /// result lives only in memory, and a daemon that is killed (no
+    /// graceful drain) would lose it, so the cloud would later reap a
+    /// finished run as failed. The next daemon start replays the outbox
+    /// verbatim. Only the first held report is persisted: delivery sends it
+    /// first, so a later one (say a history-write failure after an agent
+    /// failure) must not replace it. Delivery and the slot release still
+    /// wait for cleanup; a
+    /// normal release ends with `complete`, which deletes the record.
+    fn persist_held_terminal(&self, run_id: uuid::Uuid, payload: &[u8]) {
+        let Some(coord) = self.coordinator.as_ref() else {
+            return;
+        };
+        match coord.persist_terminal(
+            run_id,
+            payload,
+            &crate::daemon::run_queue::terminal_message_id(payload).to_string(),
+        ) {
+            Ok(true) => {}
+            Ok(false) => {
+                tracing::warn!(%run_id, "held terminal report: no queue record to persist it in")
+            }
+            Err(e) => tracing::warn!(%run_id, "failed to persist held terminal report: {e}"),
+        }
+    }
+
+    /// Whether the outbox holds a terminal record for `run_id` the retry can
+    /// deliver (review of #3501 at 591a610). A held result whose write
+    /// failed is written now from `payload`; when that fails too, `false`:
+    /// nothing would ever deliver the result, so the run must not be kept
+    /// reported in flight on its account.
+    fn ensure_outbox_record(&self, run_id: uuid::Uuid, payload: Option<&[u8]>) -> bool {
+        let Some(coord) = self.coordinator.as_ref() else {
+            return false;
+        };
+        if coord.terminal_pending().iter().any(|e| e.run_id == run_id) {
+            return true;
+        }
+        let Some(payload) = payload else {
+            return false;
+        };
+        match coord.persist_terminal_if_absent(
+            run_id,
+            payload,
+            &crate::daemon::run_queue::terminal_message_id(payload).to_string(),
+        ) {
+            Ok(_) => coord.terminal_pending().iter().any(|e| e.run_id == run_id),
+            Err(e) => {
+                tracing::warn!(%run_id, "undelivered terminal report could not be recorded: {e}");
+                false
+            }
+        }
+    }
+
+    /// Send `msg` now, bypassing the terminal hold. `false`: the send failed.
+    async fn deliver(&self, msg: ClientMsg) -> bool {
+        self.deliver_as(msg, None).await
+    }
+
+    /// [`Self::deliver`] under `message_id` (a terminal outbox record's
+    /// stable id) when given.
+    async fn deliver_as(&self, msg: ClientMsg, message_id: Option<uuid::Uuid>) -> bool {
         // Clone the journal-relevant fields BEFORE the send consumes
         // `msg`: an undelivered RunFailed (NEWPIDASH-251) would
         // otherwise be discarded with only a warn log, leaving the
@@ -6461,9 +7654,20 @@ impl AssignWorker {
                 } => Some((*run_id, *reason, *ended_at, detail.clone())),
                 _ => None,
             };
-        if let Err(err) = self.out.send(msg).await {
+        if let Err(err) = self.out.send_as(msg, message_id).await {
             tracing::warn!(error = %err, "failed to send runner lifecycle message");
-            if let Some((run_id, reason, ended_at, detail)) = failed_signal {
+            // A managed run whose exact result is already in the SQLite
+            // outbox is retried from there. A journal copy would be
+            // replayed first at startup, without tokens or model, and the
+            // cloud keeps the first report it accepts.
+            let in_outbox = |run_id: uuid::Uuid| {
+                self.coordinator
+                    .as_ref()
+                    .is_some_and(|c| c.terminal_pending().iter().any(|e| e.run_id == run_id))
+            };
+            if let Some((run_id, reason, ended_at, detail)) =
+                failed_signal.filter(|(run_id, ..)| !in_outbox(*run_id))
+            {
                 // Journal the signal so the (always-on) replay loop
                 // redelivers it until the cloud acknowledges; the
                 // server's first-writer-wins finalize makes a late
@@ -6491,7 +7695,9 @@ impl AssignWorker {
                     Err(e) => tracing::warn!("drain journal task panicked: {e:#}"),
                 }
             }
+            return false;
         }
+        true
     }
 }
 
@@ -6749,6 +7955,7 @@ mod tests {
             tokens,
             paths: paths.clone(),
             daemon,
+            recovery: RecoveryReservations::default(),
             tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
             mailboxes: Arc::new(RwLock::new(
                 insts
@@ -7663,6 +8870,417 @@ mod tests {
         assert_eq!(resolve_working_dir(&inst), Some(expected));
     }
 
+    /// An `AssignWorker` for a Codex run in `wd` whose agent binary is
+    /// `binary`, reporting on `tx`. No cloud context, no coordinator.
+    fn codex_worker(
+        tmp: &std::path::Path,
+        wd: std::path::PathBuf,
+        binary: &std::path::Path,
+        tx: mpsc::Sender<Envelope<ClientMsg>>,
+    ) -> AssignWorker {
+        let paths = paths_for(tmp);
+        paths.ensure().unwrap();
+        let mut config = runner_config("general-tasks", "TEST", wd);
+        config.project_slug = None;
+        config.agent.kind = AgentKind::Codex;
+        config.codex.binary = binary.to_string_lossy().into_owned();
+        let runner_paths = paths.for_runner(config.runner_id);
+        runner_paths.ensure().unwrap();
+        let engine_paths = paths.clone();
+        AssignWorker {
+            runner_paths,
+            daemon_paths: paths,
+            runner_config: config.clone(),
+            engine: crate::pidash_agent::manager::PidashAgentManager::new(
+                None,
+                engine_paths,
+                WorkspaceTokens::default(),
+                None,
+            ),
+            state: StateHandle::new(Config {
+                engine: Default::default(),
+                auth: Default::default(),
+                auth_event: None,
+                version: 2,
+                daemon: Default::default(),
+                runners: vec![config.clone()],
+                cli: None,
+            }),
+            approvals: ApprovalRouter::new(),
+            out: RunnerOut::new(config.runner_id, tx),
+            cancel: tokio_util::sync::CancellationToken::new(),
+            coordinator: None,
+            queue_blocked: false,
+            run_end: RunEnd::default(),
+        }
+    }
+
+    /// An idle cloud chat worker over `unit`, with its command channel.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn idle_chat_worker(
+        unit: ChatUnit,
+    ) -> (ChatWorker, mpsc::Sender<ChatCommand>, watch::Receiver<bool>) {
+        let config = runner_config("main", "WEB", PathBuf::from("/nonexistent"));
+        let state = StateHandle::new(Config {
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+            version: 2,
+            daemon: Default::default(),
+            runners: vec![config.clone()],
+            cli: None,
+        });
+        idle_chat_worker_on(unit, state)
+    }
+
+    /// [`idle_chat_worker`] sharing `state` (a runner instance's).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn idle_chat_worker_on(
+        unit: ChatUnit,
+        state: StateHandle,
+    ) -> (ChatWorker, mpsc::Sender<ChatCommand>, watch::Receiver<bool>) {
+        let config = runner_config("main", "WEB", PathBuf::from("/nonexistent"));
+        let (out_tx, _out_rx) = mpsc::channel::<Envelope<ClientMsg>>(64);
+        let (cmd_tx, cmd_rx) = mpsc::channel(8);
+        let (active_tx, active_rx) = watch::channel(false);
+        let worker = ChatWorker {
+            runner_config: config.clone(),
+            state,
+            approvals: ApprovalRouter::new(),
+            out: RunnerOut::new(config.runner_id, out_tx),
+            command_rx: cmd_rx,
+            active_tx,
+            guidance_sent: false,
+            unit: Some(unit),
+        };
+        (worker, cmd_tx, active_rx)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn process_alive(pid: u32) -> bool {
+        crate::util::procinfo::info(pid as i32).is_some_and(|p| !p.zombie)
+    }
+
+    /// PDASHOSS01-417 (#2952 review item 3): handing the working copy over
+    /// from an idle cloud chat runtime stops what its agent left running
+    /// there before anything else may start in it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test]
+    async fn chat_handoff_stops_what_the_idle_runtime_left_running() {
+        let id = uuid::Uuid::new_v4();
+        let mut unit = ChatUnit::new(id);
+        // A background process the chat agent started in the working copy.
+        let mut leftover = unit
+            .scoped(async {
+                crate::util::shell::login_shell_command("sleep", &["300"], None)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .unwrap()
+            })
+            .await;
+        let pid = leftover.id().unwrap();
+        unit.adopt(Some(pid));
+        let reaper = tokio::spawn(async move { leftover.wait().await });
+        let (worker, tx, active_rx) = idle_chat_worker(unit);
+        let mut current = Some(spawn_chat_runtime(worker, id, tx, active_rx));
+        let mut stopping = None;
+        assert!(release_chat_dir(&mut current, &mut stopping).await);
+        assert!(current.is_none() && stopping.is_none());
+        let _ = tokio::time::timeout(Duration::from_secs(5), reaper).await;
+        assert!(
+            !process_alive(pid),
+            "the chat agent's process outlived the handoff"
+        );
+    }
+
+    /// Review of #3502 at 3104c91 (MUST 6): a chat worker that panics drops
+    /// its clean signal unsent. The handoff must not read that as a clean
+    /// unit: the runtime's agents' processes may still be running in the
+    /// working copy. It waits until they are confirmed gone.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test]
+    async fn chat_handoff_after_a_worker_panic_waits_for_its_processes() {
+        let id = uuid::Uuid::new_v4();
+        let mut unit = ChatUnit::new(id);
+        // Ignores TERM, so it outlives a cleanup that only starts.
+        let mut leftover = unit
+            .scoped(async {
+                crate::util::shell::login_shell_command(
+                    "sh",
+                    &["-c", "trap '' TERM; exec sleep 300"],
+                    None,
+                )
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+            })
+            .await;
+        let pid = leftover.id().unwrap();
+        unit.adopt(Some(pid));
+        let reaper = tokio::spawn(async move { leftover.wait().await });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let (worker, tx, active_rx) = idle_chat_worker(unit);
+        let mut current = Some(spawn_chat_runtime(worker, id, tx.clone(), active_rx));
+        tx.send(ChatCommand::PanicForTest).await.unwrap();
+        let mut stopping = None;
+        let handed_over = release_chat_dir(&mut current, &mut stopping).await;
+        let alive = process_alive(pid);
+        let _ = tokio::time::timeout(Duration::from_secs(15), reaper).await;
+        assert!(
+            !(handed_over && alive),
+            "the working copy was handed over while the panicked runtime's agent still ran"
+        );
+        assert!(
+            handed_over,
+            "the panicked runtime's unit was never finished"
+        );
+        assert!(!process_alive(pid));
+    }
+
+    /// While a cloud chat runtime's agents are being stopped (its first
+    /// cleanup pass, up to the TERM grace), local chat must not take the
+    /// working copy: the copy is reserved before teardown begins.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test]
+    async fn local_chat_is_refused_while_a_cloud_chat_runtime_is_stopping() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, _out_rx) = mpsc::channel::<Envelope<ClientMsg>>(1);
+        let inst = RunnerInstance::new(
+            runner_config("main", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let id = uuid::Uuid::new_v4();
+        let mut unit = ChatUnit::new(id);
+        // Ignores TERM, so the unit's first pass lasts the whole grace.
+        let mut leftover = unit
+            .scoped(async {
+                crate::util::shell::login_shell_command(
+                    "sh",
+                    &["-c", "trap '' TERM; exec sleep 300"],
+                    None,
+                )
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+            })
+            .await;
+        let pid = leftover.id().unwrap();
+        unit.adopt(Some(pid));
+        let reaper = tokio::spawn(async move { leftover.wait().await });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let (worker, tx, active_rx) = idle_chat_worker_on(unit, inst.state.clone());
+        let mut current = Some(spawn_chat_runtime(worker, id, tx, active_rx));
+        let mut stopping = None;
+        let (handed_over, busy_while_stopping) =
+            tokio::join!(release_chat_dir(&mut current, &mut stopping), async {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                let alive = process_alive(pid);
+                (
+                    crate::ipc::chat::try_begin_local_turn(&inst).is_err(),
+                    alive,
+                )
+            });
+        let _ = tokio::time::timeout(Duration::from_secs(5), reaper).await;
+        assert!(busy_while_stopping.1, "the agent was gone before the check");
+        assert!(
+            busy_while_stopping.0,
+            "local chat claimed the copy while the chat runtime's agents were stopping"
+        );
+        assert!(handed_over);
+        assert!(!process_alive(pid));
+        let _turn = crate::ipc::chat::try_begin_local_turn(&inst).expect("free once stopped");
+    }
+
+    /// PDASHOSS01-417: a chat runtime whose processes cannot be proven gone
+    /// keeps the working copy (and the runner) reserved, signals nothing it
+    /// cannot prove its own, and frees both once they are gone.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test(start_paused = true)]
+    async fn chat_handoff_waits_while_the_runtimes_processes_are_unresolved() {
+        use std::os::unix::process::CommandExt;
+        let mut stranger = std::process::Command::new("sleep")
+            .arg("300")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let pid = stranger.id();
+        let info = crate::util::procinfo::info(pid as i32).unwrap();
+        let recorded = crate::util::procinfo::ProcInfo {
+            start: info.start - 1,
+            ..info
+        };
+        let unit = ChatUnit::from_group(RunGroup::claimed_for_test(&recorded));
+        let id = uuid::Uuid::new_v4();
+        let (worker, tx, active_rx) = idle_chat_worker(unit);
+        let state = worker.state.clone();
+        let mut current = Some(spawn_chat_runtime(worker, id, tx, active_rx));
+        let mut stopping = None;
+        let handed_over = release_chat_dir(&mut current, &mut stopping).await;
+        let reserved = state.cleanup_reserved();
+        let again = release_chat_dir(&mut current, &mut stopping).await;
+        let stranger_alive = process_alive(pid);
+        let _ = stranger.kill();
+        let _ = stranger.wait();
+        assert!(!handed_over, "working copy handed over while unresolved");
+        assert!(reserved, "runner not reserved while unresolved");
+        assert!(!again, "a later handoff ignored the unresolved runtime");
+        assert!(stranger_alive, "an unproven group was signalled");
+        // Once the processes are gone, the next re-check frees both.
+        tokio::time::sleep(UNRESOLVED_CLEANUP_RECHECK * 3).await;
+        assert!(release_chat_dir(&mut current, &mut stopping).await);
+        assert!(
+            !state.cleanup_reserved(),
+            "reservation outlived the processes"
+        );
+    }
+
+    /// PDASHOSS01-417 part 2 (review item 2 on #2952): when run-end cleanup
+    /// is unresolved, the worker does not finish, so the runner loop keeps
+    /// the run in flight and turns away new work. The group it cannot prove
+    /// is never signalled, and the runner is released once it is gone.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test(start_paused = true)]
+    async fn unresolved_cleanup_keeps_the_runner_reserved_until_resolved() {
+        use std::os::unix::process::CommandExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let wd = tmp.path().join("wd");
+        std::fs::create_dir_all(&wd).unwrap();
+        // A stranger now holds the run's recorded pgid: same pid, other
+        // start time, so its ownership can never be proven.
+        let mut stranger = std::process::Command::new("sleep")
+            .arg("300")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let info = crate::util::procinfo::info(stranger.id() as i32).unwrap();
+        let recorded = crate::util::procinfo::ProcInfo {
+            start: info.start - 1,
+            ..info
+        };
+        let (tx, _rx) = mpsc::channel(16);
+        let mut worker = codex_worker(tmp.path(), wd, &tmp.path().join("unused"), tx);
+        let state = worker.state.clone();
+        worker
+            .reserve_unresolved(RunGroup::claimed_for_test(&recorded))
+            .await;
+        let held = tokio::spawn(async move { worker.hold_while_unresolved().await });
+        tokio::time::sleep(UNRESOLVED_CLEANUP_RECHECK * 4).await;
+        let reserved = !held.is_finished();
+        // Review item 1 on #3499: local chat sees the reservation too.
+        let chat_blocked = state.cleanup_reserved();
+        let survived = stranger.try_wait().unwrap().is_none();
+        let _ = stranger.kill();
+        let _ = stranger.wait();
+        assert!(reserved, "runner was released while cleanup was unresolved");
+        assert!(
+            chat_blocked,
+            "local chat could claim the working copy during cleanup"
+        );
+        assert!(survived, "an unproven process group was signalled");
+        tokio::time::timeout(UNRESOLVED_CLEANUP_RECHECK * 3, held)
+            .await
+            .expect("runner stayed reserved after the group was gone")
+            .unwrap();
+        assert!(!state.cleanup_reserved(), "reservation outlived cleanup");
+    }
+
+    /// The hold ends on daemon shutdown even when the shutdown lands while
+    /// a re-check is running, not only during the sleep between checks.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test(start_paused = true)]
+    async fn unresolved_hold_ends_on_a_shutdown_signalled_during_a_recheck() {
+        use std::os::unix::process::CommandExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let wd = tmp.path().join("wd");
+        std::fs::create_dir_all(&wd).unwrap();
+        let mut stranger = std::process::Command::new("sleep")
+            .arg("300")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let info = crate::util::procinfo::info(stranger.id() as i32).unwrap();
+        let recorded = crate::util::procinfo::ProcInfo {
+            start: info.start - 1,
+            ..info
+        };
+        let (tx, _rx) = mpsc::channel(16);
+        let mut worker = codex_worker(tmp.path(), wd, &tmp.path().join("unused"), tx);
+        let state = worker.state.clone();
+        worker
+            .reserve_unresolved(RunGroup::claimed_for_test(&recorded))
+            .await;
+        // Signalled before the hold starts waiting: no waiter is registered,
+        // just as when it lands during a re-check.
+        state.shutdown_with_reason(DaemonShutdownTrigger::SigTerm);
+        let held = tokio::spawn(async move { worker.hold_while_unresolved().await });
+        let ended = tokio::time::timeout(UNRESOLVED_CLEANUP_RECHECK * 4, held).await;
+        let _ = stranger.kill();
+        let _ = stranger.wait();
+        ended
+            .expect("a shutdown during a re-check was lost")
+            .unwrap();
+    }
+
+    /// PDASHOSS01-417 part 2: the run's terminal report goes out only
+    /// after run-end cleanup (process stop, then the run-end hook) is
+    /// done, so the cloud never sees a run finished while its processes
+    /// or teardown are still pending. The test runs on one thread: once
+    /// `RunFailed` is received the worker cannot make progress before
+    /// the assertion, so a hook still pending at that point is caught.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn terminal_report_is_sent_after_run_end_cleanup() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let wd = tmp.path().join("task-folder");
+        std::fs::create_dir_all(&wd).unwrap();
+        // The agent opts into a run-end hook, then crashes on startup.
+        let agent = tmp.path().join("fake-codex");
+        std::fs::write(
+            &agent,
+            "#!/bin/sh\nmkdir -p .pidash\necho 'touch hook-ran' > .pidash/run-end-hook\nexit 1\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (tx, mut rx) = mpsc::channel(16);
+        let mut worker = codex_worker(tmp.path(), wd.clone(), &agent, tx);
+        let run = tokio::spawn(async move {
+            worker
+                .run(
+                    uuid::Uuid::new_v4(),
+                    "Summarize".into(),
+                    None,
+                    None,
+                    AssignContext::default(),
+                )
+                .await
+        });
+        loop {
+            let msg = rx.recv().await.expect("worker ended without a report").body;
+            if matches!(
+                msg,
+                ClientMsg::RunFailed { .. }
+                    | ClientMsg::RunCompleted { .. }
+                    | ClientMsg::RunCancelled { .. }
+            ) {
+                break;
+            }
+        }
+        assert!(
+            wd.join("hook-ran").exists(),
+            "terminal report was sent before run-end cleanup finished"
+        );
+        run.await.unwrap().unwrap();
+    }
+
     #[tokio::test]
     async fn repo_free_assignment_reaches_agent_spawn_and_skips_branch_checkout() {
         for kind in [AgentKind::Codex, AgentKind::ClaudeCode] {
@@ -7710,6 +9328,7 @@ mod tests {
                 cancel: tokio_util::sync::CancellationToken::new(),
                 coordinator: None,
                 queue_blocked: false,
+                run_end: RunEnd::default(),
             };
             worker
                 .run(
@@ -7795,6 +9414,7 @@ mod tests {
             command_rx: cmd_rx,
             active_tx,
             guidance_sent: false,
+            unit: None,
         };
         let mut cmd = tokio::process::Command::new("sh");
         cmd.arg("-c")
@@ -7887,6 +9507,7 @@ mod tests {
             command_rx: cmd_rx,
             active_tx,
             guidance_sent: false,
+            unit: None,
         };
         let chat_dir = chat
             .resolve_chat_workspace(uuid::Uuid::new_v4(), None)
@@ -8078,12 +9699,16 @@ done
             live_instances: Arc::new(std::sync::RwLock::new(instances)),
             current_run,
             current_chat: None,
+            stopping_chat: None,
+            chat_sessions: crate::ipc::chat::ChatRegistry::new(),
             local_chat: profile,
             engine_chats: Arc::new(std::sync::Mutex::new(HashMap::new())),
             local_chat_active: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             engine,
             coordinator: None,
             queue_blocked: false,
+            quiesce_rx: None,
+            replacing: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         let join = tokio::spawn(async move {
             let _ = run.run().await;
@@ -8900,6 +10525,2117 @@ done
         );
     }
 
+    /// Review item 2 on #3499: a run that finished while its cleanup is
+    /// still pending has its real result held. A shutdown in that window
+    /// must report that result, not turn the run into a DaemonRestart
+    /// failure, and the worker must not report the run a second time.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn drain_reports_the_held_result_of_a_run_still_in_cleanup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, mut out_rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+        let inst = RunnerInstance::new(
+            runner_config("busy", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let run_id = uuid::Uuid::new_v4();
+        inst.state
+            .set_current_run(Some(CurrentRunSummary {
+                run_id,
+                thread_id: None,
+                status: "running".into(),
+                started_at: Utc::now(),
+                events: 0,
+            }))
+            .await;
+        inst.state.hold_terminal();
+        let held = inst.state.hold_terminal_msg(ClientMsg::RunCompleted {
+            run_id,
+            done_payload: serde_json::json!({"ok": true}),
+            ended_at: Utc::now(),
+            tokens: None,
+            model: None,
+        });
+        assert!(held.is_none(), "the result is held while cleanup runs");
+        assert!(inst.state.defer_clear_current_run());
+        let runners: Arc<RwLock<HelloRunnerMap>> = Arc::new(RwLock::new(
+            std::iter::once(&inst)
+                .map(|i| {
+                    (
+                        i.runner_id,
+                        (
+                            i.out.clone(),
+                            i.state.clone(),
+                            i.config.project_slug.clone(),
+                        ),
+                    )
+                })
+                .collect(),
+        ));
+        let sent =
+            drain_in_flight_runs(runners, &paths, None, DaemonShutdownTrigger::SigTerm, None).await;
+        assert_eq!(sent, 1);
+        let env = tokio::time::timeout(std::time::Duration::from_secs(2), out_rx.recv())
+            .await
+            .expect("timed out waiting for the drained report")
+            .expect("channel closed");
+        match env.body {
+            ClientMsg::RunCompleted { run_id: got, .. } => assert_eq!(got, run_id),
+            other => panic!("expected the held RunCompleted, got {other:?}"),
+        }
+        // Cleanup then finishes: nothing more is sent for the run.
+        let later = inst.state.begin_release();
+        assert!(later.is_empty(), "the run would be reported twice");
+        assert!(inst.state.release_clears_current_run());
+        assert!(
+            inst.state
+                .hold_terminal_msg(ClientMsg::RunCancelled {
+                    run_id,
+                    cancelled_at: Utc::now(),
+                    tokens: None,
+                    model: None,
+                })
+                .is_none(),
+            "a report after the drain must be dropped"
+        );
+    }
+
+    /// Reopen a queue store the test dropped. A subprocess another test
+    /// forks can hold the old lock's file description until it execs, so
+    /// the lock may stay taken for a moment after the drop.
+    fn reopen_queue(dir: std::path::PathBuf) -> crate::daemon::run_queue::Coordinator {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            match crate::daemon::run_queue::Coordinator::new(dir.clone(), 1) {
+                Ok(c) => return c,
+                Err(e) if std::time::Instant::now() >= deadline => panic!("reopen: {e}"),
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            }
+        }
+    }
+
+    fn hello_map(inst: &RunnerInstance) -> Arc<RwLock<HelloRunnerMap>> {
+        Arc::new(RwLock::new(
+            std::iter::once(inst)
+                .map(|i| {
+                    (
+                        i.runner_id,
+                        (
+                            i.out.clone(),
+                            i.state.clone(),
+                            i.config.project_slug.clone(),
+                        ),
+                    )
+                })
+                .collect(),
+        ))
+    }
+
+    /// Review item 1 on #3499 at cc5a1a7: the worker has started sending
+    /// the held result but has not cleared the in-flight run. A shutdown
+    /// drain landing then must still find the real result (and own the
+    /// send from there), not report a DaemonRestart failure.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn drain_during_the_release_reports_the_real_result() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, mut out_rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+        let inst = RunnerInstance::new(
+            runner_config("busy", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let run_id = uuid::Uuid::new_v4();
+        inst.state
+            .set_current_run(Some(CurrentRunSummary {
+                run_id,
+                thread_id: None,
+                status: "running".into(),
+                started_at: Utc::now(),
+                events: 0,
+            }))
+            .await;
+        inst.state.hold_terminal();
+        assert!(
+            inst.state
+                .hold_terminal_msg(ClientMsg::RunCompleted {
+                    run_id,
+                    done_payload: serde_json::json!({"ok": true}),
+                    ended_at: Utc::now(),
+                    tokens: None,
+                    model: None,
+                })
+                .is_none()
+        );
+        assert!(inst.state.defer_clear_current_run());
+        // The worker takes the held result to send it...
+        let sending = inst.state.begin_release();
+        assert_eq!(sending.len(), 1);
+        // ...and the shutdown drain lands before the run is cleared.
+        let sent = drain_in_flight_runs(
+            hello_map(&inst),
+            &paths,
+            None,
+            DaemonShutdownTrigger::SigTerm,
+            None,
+        )
+        .await;
+        assert_eq!(sent, 1);
+        let env = tokio::time::timeout(std::time::Duration::from_secs(2), out_rx.recv())
+            .await
+            .expect("timed out waiting for the drained report")
+            .expect("channel closed");
+        match env.body {
+            ClientMsg::RunCompleted { run_id: got, .. } => assert_eq!(got, run_id),
+            other => panic!("expected the real RunCompleted, got {other:?}"),
+        }
+        // The drain now owns the send; the worker stops sending.
+        assert!(!inst.state.releasing());
+        assert!(inst.state.release_clears_current_run());
+    }
+
+    /// The worker side of the release: the held result is sent, the run is
+    /// cleared before the hold ends, and nothing is held afterwards.
+    #[tokio::test]
+    async fn release_sends_the_held_result_then_clears_the_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (tx, mut rx) = mpsc::channel(8);
+        let worker = codex_worker(tmp.path(), tmp.path().join("wd"), &tmp.path().join("x"), tx);
+        let run_id = uuid::Uuid::new_v4();
+        worker
+            .state
+            .set_current_run(Some(CurrentRunSummary {
+                run_id,
+                thread_id: None,
+                status: "running".into(),
+                started_at: Utc::now(),
+                events: 0,
+            }))
+            .await;
+        worker.hold_terminal();
+        worker
+            .send(ClientMsg::RunCancelled {
+                run_id,
+                cancelled_at: Utc::now(),
+                tokens: None,
+                model: None,
+            })
+            .await;
+        worker.clear_current_run().await;
+        assert!(rx.try_recv().is_err(), "the result was not held");
+        assert!(worker.state.rx_in_flight.borrow().is_some());
+        worker.release_terminal().await;
+        assert!(matches!(
+            rx.try_recv().unwrap().body,
+            ClientMsg::RunCancelled { .. }
+        ));
+        assert!(worker.state.rx_in_flight.borrow().is_none());
+        assert!(!worker.state.releasing());
+        assert!(worker.state.take_terminal_for_drain().is_empty());
+    }
+
+    /// Review item 2 on #3499 at 78368f6: a held result is persisted to the
+    /// machine queue's terminal outbox as soon as it is staged, so a daemon
+    /// killed during run-end cleanup (no graceful drain) replays the exact
+    /// result on its next start. Delivery and the slot release still wait
+    /// for cleanup.
+    #[tokio::test]
+    async fn a_held_result_is_persisted_before_cleanup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (tx, mut rx) = mpsc::channel(8);
+        let mut worker = codex_worker(tmp.path(), tmp.path().join("wd"), &tmp.path().join("x"), tx);
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord =
+            Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 1).unwrap());
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: worker.runner_config.runner_id,
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        worker.coordinator = Some(coord.clone());
+        worker.hold_terminal();
+        let result = ClientMsg::RunCompleted {
+            run_id,
+            done_payload: serde_json::json!({"ok": true}),
+            ended_at: Utc::now(),
+            tokens: None,
+            model: None,
+        };
+        worker.send(result.clone()).await;
+        assert!(rx.try_recv().is_err(), "the result was not held");
+        // The daemon dies here, mid-cleanup: a fresh coordinator on the same
+        // store finds the exact result to replay.
+        drop(worker);
+        drop(coord);
+        let after_crash = reopen_queue(queue_dir);
+        let pending = after_crash.terminal_pending();
+        assert_eq!(pending.len(), 1, "the held result was not persisted");
+        let replayed: ClientMsg =
+            serde_json::from_slice(pending[0].pending_terminal_payload.as_deref().unwrap())
+                .unwrap();
+        assert_eq!(
+            serde_json::to_value(&replayed).unwrap(),
+            serde_json::to_value(&result).unwrap()
+        );
+    }
+
+    /// Review of #3501 at 1524d8e (MUST 5): when a second terminal report is
+    /// held for the same run (an agent failure, then a history-write
+    /// failure), the outbox keeps the first one, the result live delivery
+    /// sends first, so a crash during cleanup replays the real outcome.
+    #[tokio::test]
+    async fn the_first_held_result_is_the_one_persisted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (tx, _rx) = mpsc::channel(8);
+        let mut worker = codex_worker(tmp.path(), tmp.path().join("wd"), &tmp.path().join("x"), tx);
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord =
+            Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 1).unwrap());
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: worker.runner_config.runner_id,
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        worker.coordinator = Some(coord.clone());
+        worker.hold_terminal();
+        let agent_failure = ClientMsg::RunFailed {
+            run_id,
+            reason: FailureReason::AgentCrash,
+            detail: Some("agent exited".into()),
+            ended_at: Utc::now(),
+            tokens: None,
+            model: None,
+        };
+        worker.send(agent_failure.clone()).await;
+        worker
+            .stage_internal_failure(run_id, Err(anyhow::anyhow!("history write failed")))
+            .await
+            .unwrap();
+        drop(worker);
+        // Read the store the crashed daemon would replay: reopening the
+        // queue here could race a sibling test's child that briefly holds
+        // the queue lock's inherited descriptor.
+        let pending = coord.terminal_pending();
+        assert_eq!(pending.len(), 1);
+        let replayed: ClientMsg =
+            serde_json::from_slice(pending[0].pending_terminal_payload.as_deref().unwrap())
+                .unwrap();
+        assert_eq!(
+            serde_json::to_value(&replayed).unwrap(),
+            serde_json::to_value(&agent_failure).unwrap(),
+            "a later held report replaced the first in the outbox"
+        );
+    }
+
+    /// Review of #3501 at 1524d8e (MUST 2): a runner a crashed daemon's
+    /// unresolved group may belong to stays reserved (so Assign and chat are
+    /// refused) until a re-check resolves the group; other runners are free.
+    #[cfg(unix)]
+    /// Review of #3502 at 3104c91 (MUST 5): a hot-added runner registers
+    /// with the reservations while a recheck may be resolving the last held
+    /// group. Whatever the interleaving, a runner is reserved exactly while
+    /// the reservations still list it; one left reserved with no entry
+    /// would never be released.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_hot_add_racing_the_last_recheck_is_never_stranded() {
+        let cfg = || crate::config::schema::Config {
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+            version: 2,
+            daemon: Default::default(),
+            runners: vec![],
+            cli: None,
+        };
+        for _ in 0..20000 {
+            let id = uuid::Uuid::new_v4();
+            let state = StateHandle::new(cfg());
+            let reservations = RecoveryReservations::new(
+                crate::util::group_recovery::RecoveryHold::for_tests(vec![Some(id)]),
+            );
+            let barrier = Arc::new(std::sync::Barrier::new(2));
+            let add = tokio::spawn({
+                let (r, s, b) = (reservations.clone(), state.clone(), barrier.clone());
+                async move {
+                    b.wait();
+                    r.reserve_if_held(id, &s).await
+                }
+            });
+            let recheck = tokio::spawn({
+                let (r, b) = (reservations.clone(), barrier.clone());
+                async move {
+                    b.wait();
+                    r.update(crate::util::group_recovery::RecoveryHold::for_tests(vec![]))
+                        .await
+                }
+            });
+            add.await.unwrap();
+            recheck.await.unwrap();
+            let listed = reservations.lock().reserved.iter().any(|(r, _)| *r == id);
+            assert_eq!(
+                state.cleanup_reserved(),
+                listed,
+                "the runner's reservation disagrees with the reservation list"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_unresolved_recovery_reserves_its_runner_until_resolved() {
+        let cfg = || crate::config::schema::Config {
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+            version: 2,
+            daemon: Default::default(),
+            runners: vec![],
+            cli: None,
+        };
+        let (a, b, c) = (
+            uuid::Uuid::new_v4(),
+            uuid::Uuid::new_v4(),
+            uuid::Uuid::new_v4(),
+        );
+        let (sa, sb, sc) = (
+            StateHandle::new(cfg()),
+            StateHandle::new(cfg()),
+            StateHandle::new(cfg()),
+        );
+        let reservations =
+            RecoveryReservations::new(crate::util::group_recovery::RecoveryHold::for_tests(vec![
+                Some(a),
+                Some(c),
+            ]));
+        assert!(reservations.reserve_if_held(a, &sa).await);
+        assert!(!reservations.reserve_if_held(b, &sb).await);
+        assert!(
+            sa.cleanup_reserved(),
+            "the affected runner was not reserved"
+        );
+        assert!(!sb.cleanup_reserved());
+        // Review of #3501 at 591a610 (MUST 6): a runner added while its
+        // group is still unresolved starts reserved too.
+        assert!(reservations.reserve_if_held(c, &sc).await);
+        assert!(
+            sc.cleanup_reserved(),
+            "a runner added during recovery started unreserved"
+        );
+        let resolved = crate::util::group_recovery::RecoveryHold::for_tests(vec![]);
+        assert!(!reservations.update(resolved).await);
+        assert!(
+            !sa.cleanup_reserved() && !sc.cleanup_reserved(),
+            "the reservation outlived recovery"
+        );
+        // Once resolved, a runner added later is not reserved.
+        let d = StateHandle::new(cfg());
+        assert!(!reservations.reserve_if_held(a, &d).await);
+    }
+
+    /// Review of #3501 at 1524d8e (MUST 4): once the shutdown drain has
+    /// taken a run's held result and persisted it for replay, the worker
+    /// finishing cleanup releases the queue slot but must not delete that
+    /// outbox record: the drain's send may still time out, and the next
+    /// daemon start must find the result to replay.
+    #[test]
+    fn a_drain_owned_terminal_record_survives_the_slot_release() {
+        let tmp = tempfile::tempdir().unwrap();
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 1).unwrap();
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: uuid::Uuid::new_v4(),
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        let state = StateHandle::new(crate::config::schema::Config {
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+            version: 2,
+            daemon: Default::default(),
+            runners: vec![],
+            cli: None,
+        });
+        state.hold_terminal();
+        // The drain takes the held report and persists it before sending.
+        let _ = state.take_terminal_for_drain();
+        assert!(coord.persist_terminal(run_id, b"{}", "drain").unwrap());
+
+        release_finished_slot(&coord, &state, run_id);
+
+        assert!(!coord.holds_run(run_id), "the slot was not released");
+        drop(coord);
+        let after = reopen_queue(queue_dir);
+        assert_eq!(
+            after.terminal_pending().len(),
+            1,
+            "the drain's terminal record was deleted"
+        );
+    }
+
+    /// A run still waiting in the machine queue (for a slot, or for its
+    /// runner's cleanup reservation) never started: the shutdown drain
+    /// leaves its entry waiting for the next start instead of recording a
+    /// `DaemonRestart` over it.
+    #[tokio::test]
+    async fn the_drain_leaves_a_never_started_waiting_run_queued() {
+        let tmp = tempfile::tempdir().unwrap();
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = crate::daemon::run_queue::Coordinator::new(queue_dir, 1).unwrap();
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: uuid::Uuid::new_v4(),
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        let state = StateHandle::new(crate::config::schema::Config {
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+            version: 2,
+            daemon: Default::default(),
+            runners: vec![],
+            cli: None,
+        });
+        state
+            .set_current_run(Some(CurrentRunSummary {
+                run_id,
+                thread_id: None,
+                status: "preparing".to_string(),
+                started_at: Utc::now(),
+                events: 0,
+            }))
+            .await;
+        let taken = take_drain_report(&state, Some(&coord), run_id, || ClientMsg::RunFailed {
+            run_id,
+            reason: FailureReason::DaemonRestart,
+            detail: None,
+            ended_at: Utc::now(),
+            tokens: None,
+            model: None,
+        });
+        assert!(taken.is_none(), "the drain reported a never-started run");
+        assert!(coord.terminal_pending().is_empty());
+        assert_eq!(coord.held_phase(run_id), Some("waiting"));
+    }
+
+    /// The drain leaves a waiting run queued, so admission must be frozen
+    /// before it takes its snapshot: otherwise a slot freed during shutdown
+    /// admits the skipped run, which moves to `starting` with its result
+    /// already suppressed, and the next start only restores `waiting` rows.
+    #[tokio::test]
+    async fn the_drain_freezes_admission_so_a_skipped_run_stays_waiting() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir, 1).unwrap());
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: uuid::Uuid::new_v4(),
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        let runners: Arc<RwLock<HelloRunnerMap>> = Arc::new(RwLock::new(HelloRunnerMap::new()));
+        drain_in_flight_runs(
+            runners,
+            &paths,
+            Some(coord.clone()),
+            DaemonShutdownTrigger::Unknown,
+            None,
+        )
+        .await;
+        // A slot is free, but shutdown has frozen admission.
+        assert_eq!(coord.admit(run_id), Ok(false));
+        assert_eq!(coord.held_phase(run_id), Some("waiting"));
+    }
+
+    /// Review of #3502 at 968b972 (MUST 6): the drain reads the in-flight
+    /// run before it locks the terminal hold. A worker whose send failed can
+    /// clear the run and end its release in between; its real result is
+    /// already in the outbox. The drain must then leave the run alone, and
+    /// never write its `DaemonRestart` fallback over a recorded result.
+    #[tokio::test]
+    async fn the_drain_never_overwrites_a_recorded_result_with_its_fallback() {
+        let tmp = tempfile::tempdir().unwrap();
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = crate::daemon::run_queue::Coordinator::new(queue_dir, 1).unwrap();
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: uuid::Uuid::new_v4(),
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        let completed = ClientMsg::RunCompleted {
+            run_id,
+            done_payload: serde_json::json!({}),
+            ended_at: Utc::now(),
+            tokens: None,
+            model: None,
+        };
+        let real = serde_json::to_vec(&completed).unwrap();
+        assert!(coord.persist_terminal(run_id, &real, "held").unwrap());
+        let state = StateHandle::new(crate::config::schema::Config {
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+            version: 2,
+            daemon: Default::default(),
+            runners: vec![],
+            cli: None,
+        });
+        let restart = || ClientMsg::RunFailed {
+            run_id,
+            reason: FailureReason::DaemonRestart,
+            detail: None,
+            ended_at: Utc::now(),
+            tokens: None,
+            model: None,
+        };
+        let recorded = |coord: &crate::daemon::run_queue::Coordinator| {
+            coord
+                .terminal_pending()
+                .into_iter()
+                .find(|e| e.run_id == run_id)
+                .and_then(|e| e.pending_terminal_payload)
+        };
+
+        // The worker already cleared the run and ended its release.
+        let stale = take_drain_report(&state, Some(&coord), run_id, restart);
+        assert!(
+            stale.is_none(),
+            "the drain reported a run no longer in flight"
+        );
+        assert_eq!(recorded(&coord).as_deref(), Some(&real[..]));
+
+        // Still in flight with nothing held: the recorded result is reported.
+        state
+            .set_current_run(Some(CurrentRunSummary {
+                run_id,
+                thread_id: None,
+                status: "running".to_string(),
+                started_at: Utc::now(),
+                events: 0,
+            }))
+            .await;
+        let (msg, managed) =
+            take_drain_report(&state, Some(&coord), run_id, restart).expect("the run is in flight");
+        assert!(managed);
+        assert!(
+            matches!(msg, ClientMsg::RunCompleted { .. }),
+            "the drain replaced the recorded result: {msg:?}"
+        );
+        assert_eq!(
+            recorded(&coord).as_deref(),
+            Some(&real[..]),
+            "the fallback overwrote the recorded result"
+        );
+    }
+
+    /// Review of #3501 at ba9c1c3 (MUST 4): the shutdown drain must record
+    /// a held result in the terminal outbox in the same step that takes it.
+    /// A worker that finishes cleanup right after the take (it sees the hold
+    /// drained, skips its own persist and releases the slot) must not free
+    /// the run's queue row before the drain has recorded the result, or the
+    /// drain finds the run unmanaged and only tries one best-effort send.
+    #[tokio::test]
+    async fn the_drain_records_a_held_result_before_the_slot_can_go() {
+        let tmp = tempfile::tempdir().unwrap();
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord =
+            Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 1).unwrap());
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: uuid::Uuid::new_v4(),
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        let state = StateHandle::new(crate::config::schema::Config {
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+            version: 2,
+            daemon: Default::default(),
+            runners: vec![],
+            cli: None,
+        });
+        state
+            .set_current_run(Some(CurrentRunSummary {
+                run_id,
+                thread_id: None,
+                status: "running".to_string(),
+                started_at: Utc::now(),
+                events: 0,
+            }))
+            .await;
+        state.hold_terminal();
+        let completed = ClientMsg::RunCompleted {
+            run_id,
+            done_payload: serde_json::json!({}),
+            ended_at: Utc::now(),
+            tokens: None,
+            model: None,
+        };
+        // Held only in memory: the worker's own persist is what the race skips.
+        assert!(state.hold_terminal_msg(completed).is_none());
+        // The worker: as soon as it sees the hold drained, it releases the slot.
+        let worker = {
+            let (state, coord) = (state.clone(), coord.clone());
+            std::thread::spawn(move || {
+                while !state.terminal_drained() {
+                    std::thread::yield_now();
+                }
+                release_finished_slot(&coord, &state, run_id);
+            })
+        };
+
+        let (msg, managed) = take_drain_report(&state, Some(&coord), run_id, || unreachable!())
+            .expect("the run is in flight");
+        worker.join().unwrap();
+
+        assert!(matches!(msg, ClientMsg::RunCompleted { .. }));
+        assert!(managed, "the drain lost track of the managed run");
+        assert!(
+            coord.terminal_pending().iter().any(|e| e.run_id == run_id),
+            "the held result never reached the terminal outbox"
+        );
+    }
+
+    /// Review of #3501 at 5542f04 (MUST 3): when the worker's send of a held
+    /// result fails, releasing the slot must keep the run's terminal outbox
+    /// record, so the outbox retry still delivers it. Only `RunFailed` has
+    /// the drain journal as a fallback; `RunCompleted` would be lost.
+    #[tokio::test]
+    async fn an_undelivered_result_keeps_its_terminal_record() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (tx, rx) = mpsc::channel(8);
+        let mut worker = codex_worker(tmp.path(), tmp.path().join("wd"), &tmp.path().join("x"), tx);
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord =
+            Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 1).unwrap());
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: worker.runner_config.runner_id,
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        worker.coordinator = Some(coord.clone());
+        worker.hold_terminal();
+        worker
+            .send(ClientMsg::RunCompleted {
+                run_id,
+                done_payload: serde_json::json!({"ok": true}),
+                ended_at: Utc::now(),
+                tokens: None,
+                model: None,
+            })
+            .await;
+        // The cloud connection is gone when cleanup ends.
+        drop(rx);
+        worker.release_terminal().await;
+
+        release_finished_slot(&coord, &worker.state, run_id);
+
+        assert!(!coord.holds_run(run_id), "the slot was not released");
+        assert_eq!(
+            coord.terminal_pending().len(),
+            1,
+            "an undelivered RunCompleted lost its terminal record"
+        );
+    }
+
+    /// Review of #3502 at 968b972 (MUST 3): a run restored from the durable
+    /// queue skips the Assign arm's checks, so the worker itself must not
+    /// admit it or prepare the workspace while the runner is reserved by a
+    /// crashed daemon's unresolved processes; it starts once that clears.
+    #[tokio::test(start_paused = true)]
+    async fn a_restored_run_waits_while_the_runner_is_reserved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (tx, _rx) = mpsc::channel(8);
+        let mut worker = codex_worker(tmp.path(), tmp.path().join("wd"), &tmp.path().join("x"), tx);
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir, 1).unwrap());
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: worker.runner_config.runner_id,
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        worker.coordinator = Some(coord.clone());
+        let state = worker.state.clone();
+        let cancel = worker.cancel.clone();
+        state.set_cleanup_reserved(true).await;
+        let task = tokio::spawn(async move {
+            worker
+                .run(run_id, "p".into(), None, None, AssignContext::default())
+                .await
+        });
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        let admitted_while_reserved = coord.is_admitted(run_id);
+        // Cancelled while reserved: the run never starts.
+        cancel.cancel();
+        let ended = tokio::time::timeout(Duration::from_secs(5), task).await;
+        assert!(
+            !admitted_while_reserved,
+            "a restored run was admitted while the runner was reserved"
+        );
+        assert!(ended.is_ok(), "the waiting run ignored its cancellation");
+        assert!(coord.holds_run(run_id) && !coord.is_admitted(run_id));
+    }
+
+    /// A restored run that waits on its runner's reservation sits at the
+    /// head of the machine FIFO. It must step aside while it waits, so an
+    /// unrelated runner's run can take a free slot, and keep its sequence:
+    /// once the reservation clears it is admitted ahead of later entries.
+    #[tokio::test(start_paused = true)]
+    async fn a_reserved_restored_run_does_not_block_other_runners() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (tx, _rx) = mpsc::channel(8);
+        let mut worker = codex_worker(tmp.path(), tmp.path().join("wd"), &tmp.path().join("x"), tx);
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir, 1).unwrap());
+        let entry = |runner_id, run_id, sequence| crate::daemon::run_queue_store::QueueEntry {
+            cloud_origin: "test".to_string(),
+            runner_id,
+            run_id,
+            assignment_token: Some(uuid::Uuid::new_v4()),
+            sequence,
+            queued_at: 0,
+            phase: "waiting".to_string(),
+            assignment_payload: vec![],
+            report_revision: 0,
+            process_scope_id: None,
+            pending_terminal_payload: None,
+            pending_terminal_message_id: None,
+        };
+        let (blocked, other, later) = (
+            uuid::Uuid::new_v4(),
+            uuid::Uuid::new_v4(),
+            uuid::Uuid::new_v4(),
+        );
+        coord
+            .enqueue(entry(worker.runner_config.runner_id, blocked, 1))
+            .unwrap();
+        coord
+            .enqueue(entry(uuid::Uuid::new_v4(), other, 2))
+            .unwrap();
+        coord
+            .enqueue(entry(uuid::Uuid::new_v4(), later, 3))
+            .unwrap();
+        worker.coordinator = Some(coord.clone());
+        let state = worker.state.clone();
+        let cancel = worker.cancel.clone();
+        state.set_cleanup_reserved(true).await;
+        let task = tokio::spawn(async move {
+            worker
+                .run(blocked, "p".into(), None, None, AssignContext::default())
+                .await
+        });
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert!(
+            coord.try_admit_fifo(other),
+            "a reserved restored run blocked another runner's admission"
+        );
+        assert!(coord.complete(other).unwrap());
+        // Once the reservation clears, the run regains its place ahead of
+        // the later entry (which was queued all along).
+        state.set_cleanup_reserved(false).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert!(
+            coord.is_admitted(blocked),
+            "the restored run lost its place"
+        );
+        assert!(!coord.is_admitted(later));
+        cancel.cancel();
+        let _ = tokio::time::timeout(Duration::from_secs(30), task).await;
+    }
+
+    /// Review of #3501 at 591a610 (MUST 5): the cloud cancels a restored
+    /// run while it waits on the reservation. The loop's cancel handler
+    /// only drops the queue entry and cancels the worker, so the worker must
+    /// acknowledge the cancellation and stop reporting the run in flight.
+    #[tokio::test(start_paused = true)]
+    async fn a_restored_run_cancelled_while_reserved_is_acknowledged() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (tx, mut rx) = mpsc::channel(8);
+        let mut worker = codex_worker(tmp.path(), tmp.path().join("wd"), &tmp.path().join("x"), tx);
+        let state = worker.state.clone();
+        let cancel = worker.cancel.clone();
+        let run_id = uuid::Uuid::new_v4();
+        state
+            .set_current_run(Some(CurrentRunSummary {
+                run_id,
+                thread_id: None,
+                status: "preparing".to_string(),
+                started_at: Utc::now(),
+                events: 0,
+            }))
+            .await;
+        state.set_cleanup_reserved(true).await;
+        let task = tokio::spawn(async move {
+            worker
+                .run(run_id, "p".into(), None, None, AssignContext::default())
+                .await
+        });
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        cancel.cancel();
+        tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .expect("the waiting run ignored its cancellation")
+            .unwrap()
+            .unwrap();
+        let acked = std::iter::from_fn(|| rx.try_recv().ok())
+            .any(|e| matches!(e.body, ClientMsg::RunCancelled { run_id: r, .. } if r == run_id));
+        assert!(acked, "the cancellation was never acknowledged");
+        assert!(
+            state.rx_in_flight.borrow().is_none(),
+            "the cancelled run is still reported in flight"
+        );
+    }
+
+    /// Review of #3502 at 968b972 (MUST 2): a released run whose report
+    /// could not be sent stays reported in flight, so the cloud's heartbeat
+    /// reaper cannot fail it before the outbox retry delivers the real
+    /// result; once delivered, the runner stops reporting it.
+    /// The outbox contract: a terminal record carries one stable message id
+    /// (the HTTP idempotency key), used by the first send and by every
+    /// replay, so a report the cloud committed whose response was lost is
+    /// deduplicated instead of sent under a fresh key.
+    #[tokio::test]
+    async fn a_terminal_report_keeps_one_message_id_across_send_and_replay() {
+        for live_send_fails in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let paths = paths_for(tmp.path());
+            let (out_tx, mut out_rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+            let inst = RunnerInstance::new(
+                runner_config("idem", "WEB", tmp.path().join("wd")),
+                &paths,
+                out_tx,
+            );
+            let (tx, rx) = mpsc::channel(8);
+            let mut worker =
+                codex_worker(tmp.path(), tmp.path().join("wd"), &tmp.path().join("x"), tx);
+            worker.state = inst.state.clone();
+            let queue_dir = tmp.path().join("queue");
+            std::fs::create_dir_all(&queue_dir).unwrap();
+            let coord =
+                Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 1).unwrap());
+            let run_id = uuid::Uuid::new_v4();
+            coord
+                .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                    cloud_origin: "test".to_string(),
+                    runner_id: inst.runner_id,
+                    run_id,
+                    assignment_token: Some(uuid::Uuid::new_v4()),
+                    sequence: 1,
+                    queued_at: 0,
+                    phase: "waiting".to_string(),
+                    assignment_payload: vec![],
+                    report_revision: 0,
+                    process_scope_id: None,
+                    pending_terminal_payload: None,
+                    pending_terminal_message_id: None,
+                })
+                .unwrap();
+            assert!(coord.admit(run_id).unwrap());
+            worker.coordinator = Some(coord.clone());
+            inst.state
+                .set_current_run(Some(CurrentRunSummary {
+                    run_id,
+                    thread_id: None,
+                    status: "running".to_string(),
+                    started_at: Utc::now(),
+                    events: 0,
+                }))
+                .await;
+            worker.hold_terminal();
+            worker
+                .send(ClientMsg::RunCompleted {
+                    run_id,
+                    done_payload: serde_json::json!({"ok": true}),
+                    ended_at: Utc::now(),
+                    tokens: None,
+                    model: None,
+                })
+                .await;
+            let stored: uuid::Uuid = coord.terminal_pending()[0]
+                .pending_terminal_message_id
+                .as_deref()
+                .and_then(|id| id.parse().ok())
+                .expect("the held record has no message id");
+            worker.clear_current_run().await;
+            let mut rx = rx;
+            if live_send_fails {
+                drop(rx);
+                worker.release_terminal().await;
+                release_finished_slot(&coord, &inst.state, run_id);
+                assert_eq!(
+                    replay_terminal_outbox_once(&coord, &hello_map(&inst), true).await,
+                    1
+                );
+                let env = out_rx.try_recv().unwrap();
+                assert_eq!(env.message_id, stored, "the replay used a fresh key");
+            } else {
+                worker.release_terminal().await;
+                let env = rx.try_recv().unwrap();
+                assert!(matches!(env.body, ClientMsg::RunCompleted { .. }));
+                assert_eq!(env.message_id, stored, "the first send used a fresh key");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_undelivered_run_stays_in_flight_until_the_retry_delivers_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, mut out_rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+        let inst = RunnerInstance::new(
+            runner_config("pending", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let (tx, rx) = mpsc::channel(8);
+        let mut worker = codex_worker(tmp.path(), tmp.path().join("wd"), &tmp.path().join("x"), tx);
+        worker.state = inst.state.clone();
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord =
+            Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 1).unwrap());
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: inst.runner_id,
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        worker.coordinator = Some(coord.clone());
+        inst.state
+            .set_current_run(Some(CurrentRunSummary {
+                run_id,
+                thread_id: None,
+                status: "running".to_string(),
+                started_at: Utc::now(),
+                events: 0,
+            }))
+            .await;
+        worker.hold_terminal();
+        worker
+            .send(ClientMsg::RunCompleted {
+                run_id,
+                done_payload: serde_json::json!({"ok": true}),
+                ended_at: Utc::now(),
+                tokens: None,
+                model: None,
+            })
+            .await;
+        worker.clear_current_run().await;
+        // The terminal POST fails when cleanup ends; polling still works.
+        drop(rx);
+        worker.release_terminal().await;
+        release_finished_slot(&coord, &inst.state, run_id);
+
+        assert_eq!(
+            *inst.state.rx_in_flight.borrow(),
+            Some(run_id),
+            "an undelivered run stopped being reported, so the reaper can fail it"
+        );
+
+        let delivered = replay_terminal_outbox_once(&coord, &hello_map(&inst), true).await;
+        assert_eq!(delivered, 1, "the retry dropped the run's own report");
+        assert!(matches!(
+            out_rx.try_recv().unwrap().body,
+            ClientMsg::RunCompleted { .. }
+        ));
+        assert!(
+            inst.state.rx_in_flight.borrow().is_none(),
+            "the delivered run is still reported in flight"
+        );
+        assert!(coord.terminal_pending().is_empty());
+    }
+
+    /// Review of #3502 at bf9a2ba (MUST 1): a result the startup replay
+    /// could not deliver stays in the outbox, but a runner whose session
+    /// opens without that run in flight lets the cloud's reaper fail the
+    /// run first, and the real result can no longer win finalization. The
+    /// run is reported in flight until the retry delivers its result.
+    #[tokio::test]
+    async fn an_undelivered_report_found_at_startup_stays_in_flight() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, out_rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+        let inst = RunnerInstance::new(
+            runner_config("outbox", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 1).unwrap();
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: inst.runner_id,
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        let msg = ClientMsg::RunCompleted {
+            run_id,
+            done_payload: serde_json::json!({}),
+            ended_at: Utc::now(),
+            tokens: None,
+            model: None,
+        };
+        assert!(
+            coord
+                .persist_terminal(run_id, &serde_json::to_vec(&msg).unwrap(), "held")
+                .unwrap()
+        );
+        assert!(coord.release_slot(run_id).unwrap());
+        let runners = hello_map(&inst);
+
+        // The startup replay fails: the cloud is unreachable.
+        drop(out_rx);
+        assert_eq!(
+            replay_terminal_outbox_once(&coord, &runners, false).await,
+            0
+        );
+        restore_pending_reports(&coord, &runners).await;
+        assert_eq!(
+            *inst.state.rx_in_flight.borrow(),
+            Some(run_id),
+            "the session opens without the undelivered run, so the reaper can fail it"
+        );
+
+        // The retry delivers it; then the run stops being reported.
+        let (out_tx, mut out_rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+        let mut live = inst.clone();
+        live.out = RunnerOut::new(inst.runner_id, out_tx);
+        let delivered = replay_terminal_outbox_once(&coord, &hello_map(&live), true).await;
+        assert_eq!(delivered, 1);
+        assert!(matches!(
+            out_rx.try_recv().unwrap().body,
+            ClientMsg::RunCompleted { .. }
+        ));
+        assert!(inst.state.rx_in_flight.borrow().is_none());
+        assert!(coord.terminal_pending().is_empty());
+    }
+
+    /// Review of #3501 at 591a610 (MUST 4): a run is kept reported in
+    /// flight only while a retryable outbox record exists. When the held
+    /// result could not be written (here: the queue has no row for the
+    /// run, as after a failed write) and its send fails, nothing would ever
+    /// deliver it, so the run must not stay in flight for good.
+    #[tokio::test]
+    async fn an_undelivered_run_without_an_outbox_record_is_not_kept_in_flight() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, _out_rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+        let inst = RunnerInstance::new(
+            runner_config("norecord", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let (tx, rx) = mpsc::channel(8);
+        let mut worker = codex_worker(tmp.path(), tmp.path().join("wd"), &tmp.path().join("x"), tx);
+        worker.state = inst.state.clone();
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord =
+            Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 1).unwrap());
+        worker.coordinator = Some(coord.clone());
+        let run_id = uuid::Uuid::new_v4();
+        inst.state
+            .set_current_run(Some(CurrentRunSummary {
+                run_id,
+                thread_id: None,
+                status: "running".to_string(),
+                started_at: Utc::now(),
+                events: 0,
+            }))
+            .await;
+        worker.hold_terminal();
+        worker
+            .send(ClientMsg::RunCompleted {
+                run_id,
+                done_payload: serde_json::json!({"ok": true}),
+                ended_at: Utc::now(),
+                tokens: None,
+                model: None,
+            })
+            .await;
+        worker.clear_current_run().await;
+        drop(rx);
+        worker.release_terminal().await;
+
+        assert!(coord.terminal_pending().is_empty());
+        assert_eq!(inst.state.report_pending(), None);
+        assert!(
+            inst.state.rx_in_flight.borrow().is_none(),
+            "a run with no retryable record stays reported in flight forever"
+        );
+    }
+
+    /// A finished run whose terminal POST failed stays reported in flight
+    /// with its exact result in the outbox. A shutdown before the retry
+    /// must leave that record for the next start, not report the run as a
+    /// `DaemonRestart` failure (which would win finalization and delete the
+    /// real result).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn drain_leaves_a_pending_report_to_its_outbox_record() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, mut out_rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+        let inst = RunnerInstance::new(
+            runner_config("pending", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let (tx, rx) = mpsc::channel(8);
+        let mut worker = codex_worker(tmp.path(), tmp.path().join("wd"), &tmp.path().join("x"), tx);
+        worker.state = inst.state.clone();
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord =
+            Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 1).unwrap());
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: inst.runner_id,
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        worker.coordinator = Some(coord.clone());
+        inst.state
+            .set_current_run(Some(CurrentRunSummary {
+                run_id,
+                thread_id: None,
+                status: "running".to_string(),
+                started_at: Utc::now(),
+                events: 0,
+            }))
+            .await;
+        worker.hold_terminal();
+        worker
+            .send(ClientMsg::RunCompleted {
+                run_id,
+                done_payload: serde_json::json!({"ok": true}),
+                ended_at: Utc::now(),
+                tokens: None,
+                model: None,
+            })
+            .await;
+        worker.clear_current_run().await;
+        drop(rx);
+        worker.release_terminal().await;
+        release_finished_slot(&coord, &inst.state, run_id);
+        assert_eq!(inst.state.report_pending(), Some(run_id));
+
+        let sent = drain_in_flight_runs(
+            hello_map(&inst),
+            &paths,
+            Some(coord.clone()),
+            DaemonShutdownTrigger::SigTerm,
+            None,
+        )
+        .await;
+        assert_eq!(sent, 0, "the drain reported the pending run itself");
+        assert!(
+            out_rx.try_recv().is_err(),
+            "the drain sent a fallback report"
+        );
+        let kept = coord
+            .terminal_pending()
+            .into_iter()
+            .find(|e| e.run_id == run_id)
+            .and_then(|e| e.pending_terminal_payload)
+            .expect("the drain removed the run's outbox record");
+        let msg: ClientMsg = serde_json::from_slice(&kept).unwrap();
+        assert!(
+            matches!(msg, ClientMsg::RunCompleted { .. }),
+            "the outbox record was replaced: {msg:?}"
+        );
+    }
+
+    /// The in-process outbox retry delivers a released run's kept record,
+    /// and leaves a record whose run the queue still holds (its result is
+    /// held for cleanup) untouched and unsent.
+    #[tokio::test]
+    async fn the_outbox_retry_skips_runs_the_queue_still_holds() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, mut out_rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+        let inst = RunnerInstance::new(
+            runner_config("outbox", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 2).unwrap();
+        let mut ids = Vec::new();
+        for seq in 1..=2 {
+            let run_id = uuid::Uuid::new_v4();
+            coord
+                .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                    cloud_origin: "test".to_string(),
+                    runner_id: inst.runner_id,
+                    run_id,
+                    assignment_token: Some(uuid::Uuid::new_v4()),
+                    sequence: seq,
+                    queued_at: 0,
+                    phase: "waiting".to_string(),
+                    assignment_payload: vec![],
+                    report_revision: 0,
+                    process_scope_id: None,
+                    pending_terminal_payload: None,
+                    pending_terminal_message_id: None,
+                })
+                .unwrap();
+            assert!(coord.admit(run_id).unwrap());
+            let msg = ClientMsg::RunCompleted {
+                run_id,
+                done_payload: serde_json::json!({}),
+                ended_at: Utc::now(),
+                tokens: None,
+                model: None,
+            };
+            let payload = serde_json::to_vec(&msg).unwrap();
+            assert!(coord.persist_terminal(run_id, &payload, "held").unwrap());
+            ids.push(run_id);
+        }
+        let (released, held) = (ids[0], ids[1]);
+        assert!(coord.release_slot(released).unwrap());
+
+        let delivered = replay_terminal_outbox_once(&coord, &hello_map(&inst), true).await;
+
+        assert_eq!(delivered, 1);
+        match out_rx.try_recv().unwrap().body {
+            ClientMsg::RunCompleted { run_id, .. } => assert_eq!(run_id, released),
+            other => panic!("unexpected {other:?}"),
+        }
+        assert!(out_rx.try_recv().is_err(), "a held run's result was sent");
+        let pending: Vec<_> = coord
+            .terminal_pending()
+            .into_iter()
+            .map(|e| e.run_id)
+            .collect();
+        assert_eq!(pending, vec![held]);
+    }
+
+    /// A retry whose send is still in flight when the cloud reassigns the
+    /// same run must not clear the newer attempt's queue row or slot once
+    /// the old record's send succeeds.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_outbox_retry_never_clears_a_newer_attempt_of_its_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        // Capacity one, pre-filled: the retry's send waits until drained.
+        let (out_tx, mut out_rx) = mpsc::channel::<Envelope<ClientMsg>>(1);
+        let inst = RunnerInstance::new(
+            runner_config("outbox", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord =
+            Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 2).unwrap());
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue_assign(inst.runner_id, run_id, None, b"old".to_vec())
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        let msg = ClientMsg::RunCompleted {
+            run_id,
+            done_payload: serde_json::json!({}),
+            ended_at: Utc::now(),
+            tokens: None,
+            model: None,
+        };
+        let payload = serde_json::to_vec(&msg).unwrap();
+        assert!(coord.persist_terminal(run_id, &payload, "old").unwrap());
+        assert!(coord.release_slot(run_id).unwrap());
+        inst.out.send(msg.clone()).await.unwrap();
+
+        let map = hello_map(&inst);
+        let retry = {
+            let coord = coord.clone();
+            tokio::spawn(async move { replay_terminal_outbox_once(&coord, &map, true).await })
+        };
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // The cloud reassigns the run while the retry's send is blocked.
+        coord
+            .enqueue_assign(inst.runner_id, run_id, None, b"new".to_vec())
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        out_rx.recv().await.unwrap();
+        out_rx.recv().await.unwrap();
+        assert_eq!(retry.await.unwrap(), 1);
+
+        assert!(coord.holds_run(run_id), "the newer attempt lost its slot");
+        assert_eq!(
+            coord.store_has_row(run_id),
+            Some(true),
+            "the newer attempt's queue row was deleted"
+        );
+    }
+
+    /// A drained runner's later run, which the drain never reported, has no
+    /// terminal record: its row goes with the slot.
+    #[test]
+    fn a_drained_runner_without_a_terminal_record_deletes_its_row() {
+        let tmp = tempfile::tempdir().unwrap();
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 1).unwrap();
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: uuid::Uuid::new_v4(),
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        assert!(coord.release_slot(run_id).unwrap());
+        assert!(!coord.holds_run(run_id));
+        assert!(coord.store_has_row(run_id).is_some_and(|has| !has));
+    }
+
+    /// A normal release (no drain) deletes the record as before.
+    #[test]
+    fn a_normal_slot_release_deletes_the_terminal_record() {
+        let tmp = tempfile::tempdir().unwrap();
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 1).unwrap();
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: uuid::Uuid::new_v4(),
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        let state = StateHandle::new(crate::config::schema::Config {
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+            version: 2,
+            daemon: Default::default(),
+            runners: vec![],
+            cli: None,
+        });
+        assert!(coord.persist_terminal(run_id, b"{}", "held").unwrap());
+
+        release_finished_slot(&coord, &state, run_id);
+
+        assert!(!coord.holds_run(run_id));
+        drop(coord);
+        let after = reopen_queue(queue_dir);
+        assert!(after.terminal_pending().is_empty());
+    }
+
+    /// A new attempt of a run whose earlier result is still undelivered is a
+    /// live run: starting it drops the old attempt's pending-report marker,
+    /// so a restart can no longer treat the executing attempt as report-only.
+    #[tokio::test]
+    async fn a_new_attempt_of_a_pending_run_blocks_a_restart() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, _out_rx) = mpsc::channel::<Envelope<ClientMsg>>(1);
+        let cfg = runner_config("reattempt", "WEB", tmp.path().join("wd"));
+        let inst = RunnerInstance::new(cfg, &paths, out_tx);
+        let run_id = uuid::Uuid::new_v4();
+        let summary = |status: &str| CurrentRunSummary {
+            run_id,
+            thread_id: None,
+            status: status.to_string(),
+            started_at: Utc::now(),
+            events: 0,
+        };
+        inst.state.set_current_run(Some(summary("reporting"))).await;
+        inst.state.set_report_pending(run_id);
+        assert!(ensure_idle(&inst).is_ok());
+
+        inst.state.begin_attempt(summary("preparing")).await;
+        assert_eq!(inst.state.report_pending(), None);
+        assert!(
+            ensure_idle(&inst).is_err(),
+            "a new attempt of the same run was treated as report-only"
+        );
+    }
+
+    /// Review of #3502 at 7ba3185 (MUST 1): a runner whose only "work" is
+    /// a finished run's undelivered result must still be replaceable, so a
+    /// re-login can rotate its credentials; the replacement picks the
+    /// pending result back up from the outbox. A real run still blocks.
+    #[tokio::test]
+    async fn a_runner_only_reporting_a_result_can_be_restarted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, _out_rx) = mpsc::channel::<Envelope<ClientMsg>>(1);
+        let cfg = runner_config("reporting", "WEB", tmp.path().join("wd"));
+        let runner_id = cfg.runner_id;
+        let inst = RunnerInstance::new(cfg.clone(), &paths, out_tx.clone());
+        let run_id = uuid::Uuid::new_v4();
+        let summary = CurrentRunSummary {
+            run_id,
+            thread_id: None,
+            status: "reporting".to_string(),
+            started_at: Utc::now(),
+            events: 0,
+        };
+        inst.state.set_current_run(Some(summary.clone())).await;
+        assert!(
+            ensure_idle(&inst).is_err(),
+            "a live run was treated as idle"
+        );
+        inst.state.set_report_pending(run_id);
+        assert!(
+            ensure_idle(&inst).is_ok(),
+            "a runner only waiting to report a result blocks credential rotation"
+        );
+
+        // The replacement reports the same run in flight until delivery.
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = crate::daemon::run_queue::Coordinator::new(queue_dir, 1).unwrap();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id,
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        assert!(coord.persist_terminal(run_id, b"{}", "held").unwrap());
+        coord.release_slot(run_id).unwrap();
+        assert!(!coord.holds_run(run_id));
+        let fresh = RunnerInstance::new(cfg, &paths, out_tx);
+        restore_pending_report_for(&coord, runner_id, &fresh.state).await;
+        assert_eq!(*fresh.state.rx_in_flight.borrow(), Some(run_id));
+        assert_eq!(fresh.state.report_pending(), Some(run_id));
+        // While the runner is between stop and start it is absent from the
+        // registry; the in-process retry must not drop its record then.
+        let empty: Arc<RwLock<HelloRunnerMap>> = Arc::new(RwLock::new(HashMap::new()));
+        assert_eq!(replay_terminal_outbox_once(&coord, &empty, true).await, 0);
+        assert_eq!(
+            coord.terminal_pending().len(),
+            1,
+            "a restarting runner's undelivered result was dropped"
+        );
+    }
+
+    /// An outbox record for `runner_id` whose slot is already released (a
+    /// finished run whose result the cloud has not accepted yet).
+    fn released_outbox_record(
+        tmp: &std::path::Path,
+        runner_id: uuid::Uuid,
+    ) -> (Arc<crate::daemon::run_queue::Coordinator>, uuid::Uuid) {
+        let queue_dir = tmp.join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir, 1).unwrap());
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id,
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        let msg = ClientMsg::RunCompleted {
+            run_id,
+            done_payload: serde_json::json!({"ok": true}),
+            ended_at: Utc::now(),
+            tokens: None,
+            model: None,
+        };
+        assert!(
+            coord
+                .persist_terminal(run_id, &serde_json::to_vec(&msg).unwrap(), "held")
+                .unwrap()
+        );
+        assert!(coord.release_slot(run_id).unwrap());
+        (coord, run_id)
+    }
+
+    /// Review of #3501 at 382ec9c (MUST 3): a signed-out workspace's runner
+    /// is replaced by an offline instance whose sender accepts every
+    /// message without contacting the cloud. The retry must not take that
+    /// for delivery and delete the only copy of the result.
+    #[tokio::test]
+    async fn the_outbox_retry_keeps_results_while_the_runner_is_offline() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let cfg = runner_config("signedout", "WEB", tmp.path().join("wd"));
+        let inst = RunnerInstance::new_offline(cfg, &paths, DaemonConfig::default());
+        let (coord, run_id) = released_outbox_record(tmp.path(), inst.runner_id);
+        restore_pending_report_for(&coord, inst.runner_id, &inst.state).await;
+        assert_eq!(inst.state.report_pending(), Some(run_id));
+
+        let delivered = replay_terminal_outbox_once(&coord, &hello_map(&inst), true).await;
+        assert_eq!(delivered, 0, "an offline sender counted as delivery");
+        assert_eq!(
+            coord.terminal_pending().len(),
+            1,
+            "the result was deleted while the runner is signed out"
+        );
+        assert_eq!(*inst.state.rx_in_flight.borrow(), Some(run_id));
+    }
+
+    /// Review of #3501 at 382ec9c (MUST 2): credential rotation replaces the
+    /// runner while the retry's POST is in flight, and the replacement
+    /// restores the still-recorded run as pending. Once the POST succeeds
+    /// and the record is gone, the replacement must stop reporting the run,
+    /// or it stays busy with nothing left to clear it.
+    #[tokio::test]
+    async fn a_retry_delivered_during_replacement_clears_the_replacement() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let cfg = runner_config("rotating", "WEB", tmp.path().join("wd"));
+        let runner_id = cfg.runner_id;
+        // The old instance's sender is full, so the retry's POST waits.
+        let (old_tx, mut old_rx) = mpsc::channel::<Envelope<ClientMsg>>(1);
+        let old = RunnerInstance::new(cfg.clone(), &paths, old_tx.clone());
+        old_tx
+            .send(Envelope::new(ClientMsg::Bye {
+                reason: "fill".into(),
+            }))
+            .await
+            .unwrap();
+        let (coord, run_id) = released_outbox_record(tmp.path(), runner_id);
+        restore_pending_report_for(&coord, runner_id, &old.state).await;
+        let runners = hello_map(&old);
+        let retry = tokio::spawn({
+            let (coord, runners) = (coord.clone(), runners.clone());
+            async move { replay_terminal_outbox_once(&coord, &runners, true).await }
+        });
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+
+        // The replacement takes over while the POST is still pending.
+        let (new_tx, _new_rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+        let fresh = RunnerInstance::new(cfg, &paths, new_tx);
+        restore_pending_report_for(&coord, runner_id, &fresh.state).await;
+        assert_eq!(fresh.state.report_pending(), Some(run_id));
+        runners
+            .write()
+            .await
+            .insert(runner_id, (fresh.out.clone(), fresh.state.clone(), None));
+
+        // The POST goes through.
+        old_rx.recv().await.unwrap();
+        assert_eq!(retry.await.unwrap(), 1);
+        assert!(coord.terminal_pending().is_empty());
+        assert_eq!(
+            *fresh.state.rx_in_flight.borrow(),
+            None,
+            "the replacement still reports a delivered run with no record left"
+        );
+        assert_eq!(fresh.state.report_pending(), None);
+    }
+
+    /// A worker marks its undelivered run pending before the runner loop
+    /// releases the run's machine-queue slot. A restart in that gap would
+    /// abort the loop with the slot still held, and neither the replacement
+    /// nor the retry would ever pick the report up. Only once the slot is
+    /// released may a report-pending runner be replaced.
+    #[tokio::test]
+    async fn a_pending_report_blocks_a_restart_until_its_slot_is_released() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, _out_rx) = mpsc::channel::<Envelope<ClientMsg>>(1);
+        let inst = RunnerInstance::new(
+            runner_config("reporting", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord = crate::daemon::run_queue::Coordinator::new(queue_dir, 1).unwrap();
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue_assign(inst.runner_id, run_id, None, b"{}".to_vec())
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        inst.state
+            .set_current_run(Some(CurrentRunSummary {
+                run_id,
+                thread_id: None,
+                status: "running".to_string(),
+                started_at: Utc::now(),
+                events: 0,
+            }))
+            .await;
+        // The worker's send failed; its slot is still held.
+        inst.state.set_report_pending_slot_held(run_id);
+        assert!(
+            ensure_idle(&inst).is_err(),
+            "a runner was replaceable while its run still held a queue slot"
+        );
+        inst.state.note_terminal_undelivered();
+        release_finished_slot(&coord, &inst.state, run_id);
+        assert!(!coord.holds_run(run_id));
+        assert!(
+            ensure_idle(&inst).is_ok(),
+            "a released, report-only runner still blocks credential rotation"
+        );
+    }
+
+    /// Review item 2 on #3499 at cc5a1a7: a runner whose last run's cleanup
+    /// is unresolved is not idle, so a credential or config change must not
+    /// hot-restart it.
+    #[tokio::test]
+    async fn a_runner_with_unresolved_cleanup_is_not_idle() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, _out_rx) = mpsc::channel::<Envelope<ClientMsg>>(1);
+        let inst = RunnerInstance::new(
+            runner_config("busy", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        assert!(ensure_idle(&inst).is_ok());
+        inst.state.set_cleanup_reserved(true).await;
+        assert!(
+            ensure_idle(&inst).is_err(),
+            "a runner still cleaning up was treated as idle"
+        );
+        inst.state.set_cleanup_reserved(false).await;
+        assert!(ensure_idle(&inst).is_ok());
+    }
+
+    /// Review item 3 on #3502 at bf9a2ba: a chat runtime whose agents are
+    /// still stopping (a cloud runtime's first cleanup pass, or a local
+    /// session being ended) still uses the working copy, so a credential or
+    /// config change must not hot-restart the runner.
+    #[tokio::test]
+    async fn a_runner_with_chat_cleanup_pending_is_not_idle() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, _out_rx) = mpsc::channel::<Envelope<ClientMsg>>(1);
+        let inst = RunnerInstance::new(
+            runner_config("busy", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let teardown = inst.state.begin_chat_teardown();
+        assert!(
+            ensure_idle(&inst).is_err(),
+            "a cloud chat runtime still stopping was treated as idle"
+        );
+        drop(teardown);
+        assert!(ensure_idle(&inst).is_ok());
+
+        let ending = inst.chat_sessions.begin_ending_for_test();
+        assert!(
+            ensure_idle(&inst).is_err(),
+            "a local chat session still being ended was treated as idle"
+        );
+        drop(ending);
+        assert!(ensure_idle(&inst).is_ok());
+    }
+
+    /// Review of #3502 at 45438bb (MUST 3): replacing a runner must first
+    /// hand its working copy over like an Assign: an idle local chat
+    /// session's agent and what it left running are stopped, and the copy
+    /// stays claimed until the hold is dropped.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test]
+    async fn a_runner_is_replaced_only_after_its_idle_chat_is_stopped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, _out_rx) = mpsc::channel::<Envelope<ClientMsg>>(1);
+        let inst = RunnerInstance::new(
+            runner_config("replace", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        let pid = inst
+            .chat_sessions
+            .idle_session_with_leftover_for_test()
+            .await;
+        let hold = quiesce_for_replacement(&inst).await.expect("idle runner");
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while crate::util::procinfo::info(pid as i32).is_some_and(|p| !p.zombie)
+            && std::time::Instant::now() < deadline
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(
+            crate::util::procinfo::info(pid as i32).is_none_or(|p| p.zombie),
+            "an idle chat session's process outlived the replacement handoff"
+        );
+        assert!(crate::ipc::chat::claim_working_copy(&inst.chat_active).is_none());
+        assert!(inst.replacing.load(std::sync::atomic::Ordering::SeqCst));
+        drop(hold);
+        assert!(!inst.replacing.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(crate::ipc::chat::claim_working_copy(&inst.chat_active).is_some());
+    }
+
+    /// A cloud chat turn in flight refuses the replacement handoff: the
+    /// worker reads `Release` as an interrupt, so sending it would cancel
+    /// the user's turn. Only an idle runtime is handed over.
+    #[tokio::test]
+    async fn the_replacement_handoff_refuses_while_a_cloud_chat_turn_is_active() {
+        let (tx, mut cmd_rx) = mpsc::channel(8);
+        let (_active_tx, active_rx) = watch::channel(true);
+        let (_done_tx, done_rx) = oneshot::channel();
+        let (_clean_tx, clean_rx) = oneshot::channel();
+        let mut current = Some(CurrentChat {
+            chat_session_id: uuid::Uuid::new_v4(),
+            tx,
+            active_rx,
+            done_rx,
+            clean_rx,
+        });
+        let mut stopping = None;
+        let handed = tokio::time::timeout(
+            Duration::from_secs(2),
+            hand_over_for_replacement(&mut current, &mut stopping, false),
+        )
+        .await;
+        assert_eq!(handed.ok(), Some(false), "the handoff did not refuse");
+        assert!(current.is_some() && stopping.is_none());
+        assert!(
+            cmd_rx.try_recv().is_err(),
+            "the active turn was sent a Release"
+        );
+    }
+
+    /// A chat runtime whose task ends without confirming its unit clean
+    /// (aborted, or its cleanup panicked) drops `clean_tx` unsent. The
+    /// handoff must not read the closed channel as clean: nothing proves the
+    /// runtime's processes are gone. That holds for a live runtime being
+    /// released, for one that already ended on its own (the `wait_chat_done`
+    /// path, which moves it to `stopping`), and on every later attempt.
+    #[tokio::test]
+    async fn a_chat_runtime_that_ended_without_confirming_clean_is_not_handed_over() {
+        // Released while live.
+        let (tx, _cmd_rx) = mpsc::channel(8);
+        let (_active_tx, active_rx) = watch::channel(false);
+        let (done_tx, done_rx) = oneshot::channel::<()>();
+        let (clean_tx, clean_rx) = oneshot::channel::<()>();
+        drop(done_tx);
+        drop(clean_tx);
+        let mut current = Some(CurrentChat {
+            chat_session_id: uuid::Uuid::new_v4(),
+            tx,
+            active_rx,
+            done_rx,
+            clean_rx,
+        });
+        let mut stopping = None;
+        assert!(!release_chat_dir(&mut current, &mut stopping).await);
+        assert!(
+            stopping.is_some(),
+            "the unconfirmed runtime stopped holding the copy"
+        );
+        assert!(
+            !release_chat_dir(&mut current, &mut stopping).await,
+            "a later attempt handed the copy over"
+        );
+
+        // Ended on its own, then moved to `stopping` as the runner loop does.
+        let (clean_tx, clean_rx) = oneshot::channel::<()>();
+        drop(clean_tx);
+        let mut current = None;
+        let mut stopping = Some(StoppingChat {
+            chat_session_id: uuid::Uuid::new_v4(),
+            clean_rx,
+            deadline: tokio::time::Instant::now() + CHAT_HANDOFF_BOUND,
+            unconfirmed: false,
+        });
+        assert!(!release_chat_dir(&mut current, &mut stopping).await);
+        assert!(!release_chat_dir(&mut current, &mut stopping).await);
+        assert!(!hand_over_for_replacement(&mut current, &mut stopping, false).await);
+    }
+
+    /// The cloud half of the replacement handoff: an idle cloud chat runtime
+    /// is released, and the copy counts as free only once its unit is
+    /// confirmed clean. A run in flight refuses without touching it.
+    #[tokio::test]
+    async fn the_replacement_handoff_releases_the_cloud_chat_runtime() {
+        let (tx, mut cmd_rx) = mpsc::channel(8);
+        let (_active_tx, active_rx) = watch::channel(false);
+        let (_done_tx, done_rx) = oneshot::channel();
+        let (clean_tx, clean_rx) = oneshot::channel();
+        let mut current = Some(CurrentChat {
+            chat_session_id: uuid::Uuid::new_v4(),
+            tx,
+            active_rx,
+            done_rx,
+            clean_rx,
+        });
+        let mut stopping = None;
+        assert!(!hand_over_for_replacement(&mut current, &mut stopping, true).await);
+        assert!(
+            current.is_some(),
+            "a busy runner's chat runtime was released"
+        );
+
+        tokio::spawn(async move {
+            if let Some(ChatCommand::Release) = cmd_rx.recv().await {
+                let _ = clean_tx.send(());
+            }
+        });
+        assert!(hand_over_for_replacement(&mut current, &mut stopping, false).await);
+        assert!(current.is_none() && stopping.is_none());
+    }
+
+    /// Review of #3502 at 7ba3185 (MUST 4): a local chat unit left
+    /// unresolved used to be re-checked only by an Assign or a desktop
+    /// warm/send, so once its processes exited an otherwise idle runner
+    /// still refused every restart. The restart path re-checks it first.
+    #[tokio::test]
+    async fn a_resolved_lingering_chat_unit_does_not_block_a_restart() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let (out_tx, _out_rx) = mpsc::channel::<Envelope<ClientMsg>>(1);
+        let inst = RunnerInstance::new(
+            runner_config("lingering", "WEB", tmp.path().join("wd")),
+            &paths,
+            out_tx,
+        );
+        inst.chat_sessions
+            .push_lingering_for_test(crate::util::chat_unit::ChatUnit::new(uuid::Uuid::new_v4()))
+            .await;
+        assert!(ensure_idle(&inst).is_err());
+        assert!(
+            ensure_idle_settled(&inst).await.is_ok(),
+            "a lingering unit whose processes are gone blocks the restart"
+        );
+    }
+
+    /// Review item 4 on #3499 at cc5a1a7: an internal error (here the
+    /// history write) is known before run-end cleanup starts, so its
+    /// `RunFailed{Internal}` goes through the terminal hold, where a
+    /// shutdown drain during cleanup finds it, and the run is reported once.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_internal_failure_is_staged_before_run_end_cleanup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wd = tmp.path().join("wd");
+        std::fs::create_dir_all(&wd).unwrap();
+        let (tx, mut rx) = mpsc::channel(16);
+        let mut worker = codex_worker(tmp.path(), wd, &tmp.path().join("unused"), tx);
+        // The run's history file cannot be created.
+        let runs = worker.runner_paths.runs_dir();
+        let _ = std::fs::remove_dir_all(&runs);
+        std::fs::write(&runs, b"not a directory").unwrap();
+        let run_id = uuid::Uuid::new_v4();
+        let result = worker
+            .handle_assign(run_id, "p".into(), None, None, AssignContext::default())
+            .await;
+        assert!(
+            result.is_ok(),
+            "the failure would be reported a second time"
+        );
+        let mut failed = Vec::new();
+        while let Ok(env) = rx.try_recv() {
+            if let ClientMsg::RunFailed { reason, .. } = env.body {
+                failed.push(reason);
+            }
+        }
+        assert!(
+            matches!(failed.as_slice(), [FailureReason::Internal]),
+            "expected one RunFailed{{Internal}}, got {failed:?}"
+        );
+        assert!(worker.state.rx_in_flight.borrow().is_none());
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn drain_in_flight_runs_no_op_when_all_idle() {
         // Common path: nothing in flight, drain should send nothing.
@@ -9002,6 +12738,79 @@ done
         );
     }
 
+    /// Review of #3501 at 591a610 (MUST 3): a managed run's exact result is
+    /// already in the SQLite outbox. If its send fails, the legacy journal
+    /// must not get a copy too: startup replays the journal first, without
+    /// tokens or model, and the cloud keeps the first report it accepts.
+    #[tokio::test]
+    async fn a_managed_failure_with_an_outbox_record_is_not_journaled() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (tx, rx) = mpsc::channel(8);
+        drop(rx); // every send fails
+        let mut worker = codex_worker(tmp.path(), tmp.path().join("wd"), &tmp.path().join("x"), tx);
+        worker.daemon_paths.ensure().unwrap();
+        let queue_dir = tmp.path().join("queue");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let coord =
+            Arc::new(crate::daemon::run_queue::Coordinator::new(queue_dir.clone(), 1).unwrap());
+        let run_id = uuid::Uuid::new_v4();
+        coord
+            .enqueue(crate::daemon::run_queue_store::QueueEntry {
+                cloud_origin: "test".to_string(),
+                runner_id: worker.runner_config.runner_id,
+                run_id,
+                assignment_token: Some(uuid::Uuid::new_v4()),
+                sequence: 1,
+                queued_at: 0,
+                phase: "waiting".to_string(),
+                assignment_payload: vec![],
+                report_revision: 0,
+                process_scope_id: None,
+                pending_terminal_payload: None,
+                pending_terminal_message_id: None,
+            })
+            .unwrap();
+        assert!(coord.admit(run_id).unwrap());
+        worker.coordinator = Some(coord.clone());
+        let failed = ClientMsg::RunFailed {
+            run_id,
+            reason: FailureReason::AgentCrash,
+            detail: Some("boom".into()),
+            ended_at: Utc::now(),
+            tokens: None,
+            model: None,
+        };
+        assert!(
+            coord
+                .persist_terminal(run_id, &serde_json::to_vec(&failed).unwrap(), "held")
+                .unwrap()
+        );
+
+        assert!(!worker.deliver(failed).await);
+
+        assert!(
+            drain_journal::load(&worker.daemon_paths).is_empty(),
+            "journaled a failure whose exact payload is already in the outbox"
+        );
+        // Without an outbox record the journal is still the fallback.
+        let other = uuid::Uuid::new_v4();
+        assert!(
+            !worker
+                .deliver(ClientMsg::RunFailed {
+                    run_id: other,
+                    reason: FailureReason::AgentCrash,
+                    detail: None,
+                    ended_at: Utc::now(),
+                    tokens: None,
+                    model: None,
+                })
+                .await
+        );
+        let journal = drain_journal::load(&worker.daemon_paths);
+        assert_eq!(journal.len(), 1);
+        assert_eq!(journal[0].run_id, other);
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn undelivered_run_failed_is_journaled_by_assign_worker_send() {
         // NEWPIDASH-251: a normal (non-drain) RunFailed whose send
@@ -9039,6 +12848,7 @@ done
             ),
             coordinator: None,
             queue_blocked: false,
+            run_end: RunEnd::default(),
         };
         let run_id = uuid::Uuid::new_v4();
         let ended_at = Utc::now();
@@ -9104,6 +12914,7 @@ done
             ),
             coordinator: None,
             queue_blocked: false,
+            run_end: RunEnd::default(),
         };
         // A bridge-style startup wait expiry: the `Elapsed` survives the
         // bridge's `.context(..)?`, exactly as the muse/claude/cursor waits do.
@@ -9166,6 +12977,7 @@ done
             ),
             coordinator: None,
             queue_blocked: false,
+            run_end: RunEnd::default(),
         };
         worker
             .send(ClientMsg::RunFailed {
@@ -9389,6 +13201,7 @@ done
             paths.clone(),
             runners.clone(),
             None,
+            None,
             Duration::from_millis(20),
         ));
         // Let a few empty ticks elapse. With the buggy `return` the
@@ -9528,6 +13341,7 @@ done
             engine,
             coordinator: None,
             queue_blocked: false,
+            run_end: RunEnd::default(),
         };
         let run_id = uuid::Uuid::new_v4();
         let hist = HistoryWriter::open(&runner_paths, run_id).await.unwrap();
