@@ -1,6 +1,6 @@
 # Dev-machine run queue: implementation handoff
 
-**Status: Rust-only backend specification ready; feature not implemented by this documentation.** Scope updated 2026-11-15 against OSS `5852f02e7` and private `d3ad2a3`.
+**Status: Rust-only backend specification ready; feature not implemented by this documentation.** Scope updated 2026-11-15 against OSS `5852f02e7` and the private repository at the same date.
 
 Read in this order:
 

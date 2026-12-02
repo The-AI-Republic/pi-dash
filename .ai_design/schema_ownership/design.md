@@ -10,7 +10,7 @@ dependency path, `ensure_schema`, the startup gate, `verify-source`/port-check
 retirement, and the NEWPIDASH-372 closure. It ends with the proposed amended
 NEWPIDASH "Schema" rule text.
 
-Research basis: OSS `ed077eaf5`, private `2f24d30` (2026-11-21), i.e. the
+Research basis: OSS `ed077eaf5`, the private repository on 2026-11-21, i.e. the
 NEWPIDASH-375 research basis. File:line references below are carried over from
 the NEWPIDASH-375/379/380/372/378 issue bodies at that basis. This run had no
 repository checkout, so nothing below re-verifies them against live main; the
@@ -282,7 +282,7 @@ holds.
 > migrations into cloud. The cloud binary runs the combined set; the OSS binary
 > runs OSS migrations only.
 
-## Appendix: evidence index (research basis `ed077eaf5` / `2f24d30`)
+## Appendix: evidence index (research basis `ed077eaf5` and the private repository of 2026-11-21)
 
 OSS Django ownership today: 255 migration files (`db` 193, leaf `0183`;
 `runner` 45, leaf `0043`; `license` 6; `prompting` 7; `assistant` 4); every

@@ -3,7 +3,7 @@
 - **Status:** ready for implementation, 2026-11-12. All decisions in section 11 are settled; citations were checked against the baseline on 2026-11-12
 - **Scope:** Rust code (`rust-api/`, `runner/`, `pidash-ipc/`, `desktop/src-tauri/`, and the cloud overlay's `rust-cloud/`) and the new frontend (`apps/web_new/`, `packages/api-client/`)
 - **Not in scope:** Django (`apps/api/`, except the comment-bot rename in 6.6), the legacy frontend (`apps/web/`), `packages/i18n` and `packages/types` (the new frontend uses neither), database schema, and any wire or stored value
-- **Code baseline:** pi-dash `main` at `e0ba74dee`; cloud overlay `main` at `0b938f8b`. Paths are relative to `rust-api/crates/` unless they start with another root.
+- **Code baseline:** pi-dash `main` at `e0ba74dee`; cloud overlay `main` at the same date. Paths are relative to `rust-api/crates/` unless they start with another root.
 
 Every "today" statement was read from the code at the baseline. Nothing was run. Production facts are from read-only queries on 2026-11-11.
 

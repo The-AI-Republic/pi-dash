@@ -2,7 +2,7 @@
 
 Specification: [design.md](design.md) and [implementation.md](implementation.md). Review history: [review.md](review.md).
 
-Status: implemented and merged (NEWPIDASH-241). OSS runtime PR #3340 merged at `42442525a`; private native migrator PR #402 merged at `419dd174`. Validation evidence per task below. Design PR #3309 carries this evidence update; no Python/old-web work (Rust-only scope per 2026-11-15 correction).
+Status: implemented and merged (NEWPIDASH-241). OSS runtime PR #3340 merged at `42442525a`; the private native migrator merged in the private repository. Validation evidence per task below. Design PR #3309 carries this evidence update; no Python/old-web work (Rust-only scope per 2026-11-15 correction).
 
 ## T1 — Schema, capability and attempt identity
 
