@@ -14,7 +14,14 @@
 # fake cargo-dist installer, with HOME pointed at a temp directory. Nothing
 # is downloaded or installed for real.
 #
-# Usage: sh runner/tests/install_sh_test.sh
+# With CARGO_DIST_INSTALLER pointing at the installer cargo-dist really
+# generates for this repo (`cargo dist build --artifacts=lies` writes it to
+# target/distrib/pidash-installer.sh), two more cases run the wrapper with
+# that installer in place of the fake one: it must fetch the verified local
+# copy through INSTALLER_DOWNLOAD_URL=file://, install pidash where the
+# wrapper looks for it and write its install receipt. CI sets it.
+#
+# Usage: [CARGO_DIST_INSTALLER=<path>] sh runner/tests/install_sh_test.sh
 # Needs: python3, tar with xz support, curl, sha256sum or shasum.
 set -eu
 
@@ -52,7 +59,10 @@ EOF
 # installer (a fake that installs the one archive it is pointed at), the
 # signed manifest and its bundle (contents are the new pidash's business;
 # the wrapper only has to fetch them), and the stamped wrapper.
+#
+# $1 (optional): a real cargo-dist installer to publish instead of the fake.
 make_release() {
+  real_installer="${1:-}"
   rel="$WORK/releases/$TAG"
   rm -rf "$WORK/releases"
   mkdir -p "$rel"
@@ -87,6 +97,9 @@ cp "$tmp"/*/pidash "$dest/.pidash.tmp"
 mv "$dest/.pidash.tmp" "$dest/pidash"
 rm -rf "$tmp"
 EOF
+  if [ -n "$real_installer" ]; then
+    cp "$real_installer" "$rel/pidash-installer.sh"
+  fi
   echo '{"schema":1}' >"$rel/release-manifest.json"
   echo '{}' >"$rel/release-manifest.json.sigstore.json"
   python3 -I "$RUNNER/scripts/pin_install_wrappers.py" --tag "$TAG" \
@@ -228,7 +241,50 @@ case_unstamped_wrapper() {
   pass "$name"
 }
 
+# The installer cargo-dist really generates, not the fake: the wrapper's
+# file:// hand-off must work with it, it must install where the wrapper
+# looks (its default, or PIDASH_INSTALL_DIR), and it must write the install
+# receipt `pidash update` needs.
+case_real_cargo_dist_installer() {
+  # $1: install dir override ("" for cargo-dist's default)
+  make_release "$CARGO_DIST_INSTALLER"
+  make_home
+  if [ -n "$1" ]; then
+    name="the real cargo-dist installer installs the verified copy into PIDASH_INSTALL_DIR"
+    PIDASH_INSTALL_DIR="$1"
+    export PIDASH_INSTALL_DIR
+    dest="$1"
+  else
+    name="the real cargo-dist installer installs the verified copy"
+    dest="$WORK/home/.local/bin"
+  fi
+  run_wrapper "$WORK/releases/$TAG/install.sh"
+  unset PIDASH_INSTALL_DIR
+  if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
+  if [ "$(FAKE_LOG=/dev/null "$dest/pidash" --version 2>/dev/null)" != "pidash NEW" ]; then
+    fail "$name: pidash not installed in $dest"
+    return
+  fi
+  receipt="$WORK/home/.config/pidash/pidash-receipt.json"
+  if [ ! -f "$receipt" ]; then fail "$name: no install receipt"; return; fi
+  grep -q "\"install_prefix\":\"$dest\"" "$receipt" ||
+    { fail "$name: the receipt does not name $dest"; return; }
+  grep -q " engine install --from .* --install-dir $dest\$" "$WORK/log" ||
+    { fail "$name: the agent was not installed for $dest"; return; }
+  # Headless here, so the wrapper ends at its no-terminal auth hint.
+  grep -q 'skipping auto-auth' "$WORK/out" || { fail "$name: the wrapper did not finish"; return; }
+  pass "$name"
+}
+
 case_good_release
+if [ -n "${CARGO_DIST_INSTALLER:-}" ]; then
+  [ -f "$CARGO_DIST_INSTALLER" ] || { echo "CARGO_DIST_INSTALLER=$CARGO_DIST_INSTALLER is not a file"; exit 1; }
+  CARGO_DIST_INSTALLER="$(cd "$(dirname "$CARGO_DIST_INSTALLER")" && pwd)/$(basename "$CARGO_DIST_INSTALLER")"
+  case_real_cargo_dist_installer ""
+  case_real_cargo_dist_installer "$WORK/custom/bin"
+else
+  echo "skip - the real cargo-dist installer cases (CARGO_DIST_INSTALLER not set)"
+fi
 case_mixed_archive
 case_tampered_installer
 case_unsigned_release

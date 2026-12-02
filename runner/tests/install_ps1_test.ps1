@@ -26,11 +26,17 @@
 #   pwsh       -NoProfile -File runner/tests/install_ps1_test.ps1
 # Optional: -Shells to choose which shells run the cases (default: both
 # Windows PowerShell and pwsh when available); -InstallScript to test a
-# different copy of install.ps1.
+# different copy of install.ps1; -GeneratedInstaller to also run the wrapper
+# with the installer cargo-dist really generates for this repo (`cargo dist
+# build --artifacts=lies` writes target/distrib/pidash-installer.ps1) in
+# place of the fake one: it must fetch the verified local copy through the
+# file:// -ArtifactDownloadUrl, install pidash.exe where the wrapper looks
+# and write its install receipt. CI passes it.
 
 param(
     [string[]] $Shells,
-    [string] $InstallScript
+    [string] $InstallScript,
+    [string] $GeneratedInstaller
 )
 
 $ErrorActionPreference = 'Stop'
@@ -42,6 +48,7 @@ $originalHomeDrive = $env:HOMEDRIVE
 $originalHomePath = $env:HOMEPATH
 $originalEnvHome = $env:HOME
 $originalPath = $env:Path
+$originalLocalAppData = $env:LOCALAPPDATA
 $hadOriginalInstallerScript = Test-Path Env:\PIDASH_INSTALLER_SCRIPT
 $originalInstallerScript = $env:PIDASH_INSTALLER_SCRIPT
 $work = Join-Path ([System.IO.Path]::GetTempPath()) "pidash-install-test-$([guid]::NewGuid())"
@@ -173,6 +180,9 @@ function Set-CaseEnv([string] $releaseBase, [int] $pidashExit, [string] $install
     # cargo-dist's former `$env:HOME` rendering failed on normal Windows
     # machines because this environment variable is ordinarily absent.
     Remove-Item Env:\HOME -ErrorAction SilentlyContinue
+    # Where cargo-dist's real installer writes its install receipt.
+    $env:LOCALAPPDATA = Join-Path $home_ 'AppData\Local'
+    New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA | Out-Null
     $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
     if ($MsiCopy) {
         $msiBin = Join-Path $work "msi-$([guid]::NewGuid())\pidash\bin"
@@ -339,6 +349,25 @@ function Test-IexCase([string] $shell, [string] $name, [string] $installerBody, 
         Test-IexCase $shell 'older MSI copy present' $installerOk 0 0 @('another copy of pidash', 'pidash\bin\pidash.exe', 'Installed apps') -NeedsInteractive `
             -MsiCopy -ExpectOnPath
 
+        # The installer cargo-dist really generates, not the fake: the
+        # wrapper's file:// hand-off must work with it, it must install where
+        # the wrapper looks (its default, or PIDASH_INSTALL_DIR), and it must
+        # write the install receipt `pidash update` needs.
+        if ($GeneratedInstaller) {
+            $generatedBody = Get-Content -Raw -LiteralPath (Resolve-Path $GeneratedInstaller).Path
+            foreach ($dir in @('', (Join-Path $work "generated-dir-$([guid]::NewGuid())"))) {
+                $label = if ($dir) { 'generated cargo-dist installer + PIDASH_INSTALL_DIR' } else { 'generated cargo-dist installer' }
+                Test-IexCase $shell $label $generatedBody 0 0 @('fake-pidash: engine install --from', 'fake-pidash: auth login') -NeedsInteractive `
+                    -InstallDir $dir -ExpectOnPath -RejectText @('fake-installer:')
+                $expectedDir = if ($dir) { $dir } else { Join-Path $script:caseHome '.local\bin' }
+                $receipt = Join-Path $env:LOCALAPPDATA 'pidash\pidash-receipt.json'
+                $receiptText = if (Test-Path -LiteralPath $receipt) { Get-Content -Raw -LiteralPath $receipt } else { '' }
+                Assert-Case "$label / pidash.exe installed" (Test-Path -PathType Leaf -LiteralPath (Join-Path $expectedDir 'pidash.exe')) $expectedDir
+                Assert-Case "$label / install receipt names the install dir" `
+                    ($receiptText.Contains('"install_prefix":"' + $expectedDir.Replace('\', '\\') + '"')) "$receipt`n$receiptText"
+            }
+        }
+
         # Verification: each failure installs nothing and replaces nothing.
         Test-IexCase $shell 'wrapper from the source tree' $installerOk 0 1 @('not from a pidash release') `
             -Wrapper $installPs1 -ExpectUntouched -RejectText @('fake-pidash:')
@@ -374,6 +403,7 @@ Write-Host "CALLER-CONTINUED exit=`$LASTEXITCODE"
     $env:HOMEPATH = $originalHomePath
     if ($null -eq $originalEnvHome) { Remove-Item Env:\HOME -ErrorAction SilentlyContinue } else { $env:HOME = $originalEnvHome }
     $env:Path = $originalPath
+    $env:LOCALAPPDATA = $originalLocalAppData
     if ($hadOriginalInstallerScript) {
         $env:PIDASH_INSTALLER_SCRIPT = $originalInstallerScript
     } else {
