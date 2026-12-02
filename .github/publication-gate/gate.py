@@ -1051,16 +1051,75 @@ def verify_manifest(directory, manifest):
 # --------------------------------------------------------------------------
 
 
-def check_policy(repo_root=REPO_ROOT):
+def _load_ruleset(root, label, problems):
+    ruleset_file = pathlib.Path(root) / RULESET_PATH
+    if not ruleset_file.is_file():
+        problems.append(f"{RULESET_PATH} is missing from the {label}")
+        return None
+    try:
+        ruleset = json.loads(ruleset_file.read_text())
+    except (OSError, ValueError):
+        problems.append(f"{RULESET_PATH} in the {label} is not valid JSON")
+        return None
+    if not isinstance(ruleset, dict):
+        problems.append(f"{RULESET_PATH} in the {label} is not a JSON object")
+        return None
+    return ruleset
+
+
+def _actor_key(actor):
+    return (str(actor.get("actor_id")), actor.get("actor_type"), actor.get("bypass_mode"))
+
+
+def ruleset_loosening(base, change):
+    """Ways the change's ruleset is looser than the base branch's.
+
+    Tightening is allowed: more rules, fewer bypass actors. Anything else that
+    widens who may bypass or narrows what is protected is refused, whatever
+    the change's own checker would say about it.
+    """
+    problems = []
+    for key in ("target", "enforcement"):
+        if change.get(key) != base.get(key):
+            problems.append(f"ruleset {key} differs from the base branch")
+    base_cond = (base.get("conditions") or {}).get("ref_name") or {}
+    cond = (change.get("conditions") or {}).get("ref_name") or {}
+    if set(base_cond.get("include") or []) - set(cond.get("include") or []):
+        problems.append("ruleset includes fewer tags than the base branch")
+    if set(cond.get("exclude") or []) - set(base_cond.get("exclude") or []):
+        problems.append("ruleset excludes tags the base branch does not")
+    base_rules = [r for r in base.get("rules") or [] if isinstance(r, dict)]
+    rules = [r for r in change.get("rules") or [] if isinstance(r, dict)]
+    for rule in base_rules:
+        if rule not in rules:
+            problems.append(f"ruleset drops or changes the base branch's '{rule.get('type')}' rule")
+    base_actors = {_actor_key(a) for a in base.get("bypass_actors") or [] if isinstance(a, dict)}
+    for actor in change.get("bypass_actors") or []:
+        if not isinstance(actor, dict) or _actor_key(actor) not in base_actors:
+            problems.append("ruleset has a bypass actor the base branch does not")
+    return problems
+
+
+def check_policy(repo_root=REPO_ROOT, base_root=None):
+    """Policy problems in the checkout at repo_root.
+
+    With base_root (the base branch's checkout), the tag ruleset is taken
+    from the base branch and the change's ruleset may not loosen it, so a
+    pull request cannot weaken the ruleset it is checked against.
+    """
     repo_root = pathlib.Path(repo_root)
     problems = []
     for path in sorted((repo_root / ".github" / "workflows").glob("*.y*ml")):
         problems += policy_problems(path.name, load_yaml(path), repo_root, publishing=path.name in PUBLISHING_WORKFLOWS)
-    ruleset_file = repo_root / RULESET_PATH
-    if not ruleset_file.exists():
-        problems.append(f"{RULESET_PATH} is missing")
-    else:
-        problems += ruleset_problems(json.loads(ruleset_file.read_text()))
+    change = _load_ruleset(repo_root, "change" if base_root is not None else "checkout", problems)
+    if change is not None:
+        problems += ruleset_problems(change)
+    if base_root is not None:
+        base = _load_ruleset(base_root, "base branch", problems)
+        if base is not None:
+            problems += [f"base branch: {p}" for p in ruleset_problems(base)]
+            if change is not None:
+                problems += ruleset_loosening(base, change)
     return problems
 
 
@@ -1069,6 +1128,7 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="cmd", required=True)
     p_policy = sub.add_parser("check-policy")
     p_policy.add_argument("--repo-root", default=str(REPO_ROOT), help="checkout whose workflows to check")
+    p_policy.add_argument("--base-root", help="base branch checkout whose tag ruleset the change may not loosen")
     p_scan = sub.add_parser("scan")
     p_scan.add_argument("--denylist-env")
     p_scan.add_argument("--require-denylist", action="store_true")
@@ -1090,7 +1150,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     if args.cmd == "check-policy":
-        problems = check_policy(args.repo_root)
+        problems = check_policy(args.repo_root, base_root=args.base_root)
         for p in problems:
             print(f"::error::{p}")
         print("policy ok" if not problems else f"{len(problems)} policy problem(s)")

@@ -65,7 +65,10 @@ grants publishing write scopes outside it, runs a publishing action or
 command (`git push`, `gh release`, `gh api .../releases`, `skopeo copy`,
 `docker push`, `docker buildx --push`, `oras push`, `aws s3`, ...) outside
 it, uses a protected environment outside `release.yml` and
-`build-branch.yml`, or weakens the ruleset. In those two workflows it also
+`build-branch.yml`, or weakens the ruleset. The policy job passes
+`--base-root base`, so the ruleset is read from the base branch and the
+pull request's `ruleset.json` may only tighten it: no dropped or changed
+rule, no extra tag exclusion and no bypass actor the base does not have. In those two workflows it also
 requires third-party actions pinned to a commit SHA, keeps `inputs`, `env`
 and event expressions out of `run` scripts, and checks that the publisher
 runs nothing but checkout and download before `verify-manifest
