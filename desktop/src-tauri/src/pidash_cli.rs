@@ -427,8 +427,9 @@ fn ensure_on_path(dir: &Path, _home: &Path) -> Vec<String> {
 
 /// What a build with no bundled CLI says instead of downloading one.
 pub(crate) const NO_BUNDLE_MESSAGE: &str = "This build of Pi Dash has no bundled pidash CLI to install. \
-Install pidash with the verified installer of a runner release (install.sh, or install.ps1 on \
-Windows, from a pidash-v release; see runner/README.md), then try again.";
+Install pidash with the verified installer attached to a pidash-v<version> release \
+(install.sh, or install.ps1 on Windows) at https://github.com/The-AI-Republic/pi-dash/releases, \
+then try again.";
 
 /// Install the CLI from the app's own bundle. This is the only way the app
 /// installs `pidash`: with no bundled copy it refuses ([`NO_BUNDLE_MESSAGE`])
@@ -1144,6 +1145,14 @@ mod tests {
             "{err}"
         );
         assert!(!err.contains("releases/latest"), "{err}");
+        // Points at the releases, to pick a tagged runner release, not at a
+        // document that may show a mutable-latest one-liner.
+        assert!(
+            err.contains("https://github.com/The-AI-Republic/pi-dash/releases")
+                && err.contains("pidash-v"),
+            "{err}"
+        );
+        assert!(!err.contains("README"), "{err}");
         assert!(
             !cli_install_dir(&home, None).exists(),
             "nothing may be installed"
@@ -1169,6 +1178,33 @@ mod tests {
         let err = install_bundled(Some(&missing), Some(&home), None, |_| {}).unwrap_err();
         assert!(err.contains("copying"), "{err}");
         assert_eq!(std::fs::read(dest_dir.join(name)).unwrap(), b"active");
+    }
+
+    /// The copy into the staging file succeeds but moving it into place
+    /// fails: what is at the destination stays, and no staging file is left.
+    /// (A non-empty directory at the destination makes the rename fail on
+    /// Unix; on Windows it would be set aside like a running binary.)
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_move_into_place_leaves_the_destination_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let dest_dir = cli_install_dir(&home, None);
+        let blocker = dest_dir.join("pidash");
+        std::fs::create_dir_all(&blocker).unwrap();
+        std::fs::write(blocker.join("keep"), b"active").unwrap();
+        let bundled = tmp.path().join("pidash");
+        std::fs::write(&bundled, b"bundled").unwrap();
+
+        let err = install_bundled(Some(&bundled), Some(&home), None, |_| {}).unwrap_err();
+        assert!(err.contains("installing"), "{err}");
+        assert_eq!(std::fs::read(blocker.join("keep")).unwrap(), b"active");
+        let mut left: Vec<_> = std::fs::read_dir(&dest_dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, vec!["pidash".to_string()], "staging file left behind");
     }
 
     #[test]
@@ -1198,8 +1234,27 @@ mod tests {
     /// cargo-dist installer, no "downloading instead" fallback.
     #[test]
     fn the_app_carries_no_network_installer() {
+        // Every line outside the `#[cfg(test)] mod` blocks, wherever they
+        // sit in the file.
         let source = include_str!("pidash_cli.rs");
-        let code = &source[..source.find("#[cfg(test)]").unwrap()];
+        let mut code = String::new();
+        let mut lines = source.lines().peekable();
+        while let Some(line) = lines.next() {
+            if line == "#[cfg(test)]" && lines.peek().is_some_and(|l| l.starts_with("mod ")) {
+                for inner in lines.by_ref() {
+                    if inner == "}" {
+                        break;
+                    }
+                }
+                continue;
+            }
+            code.push_str(line);
+            code.push('\n');
+        }
+        assert!(
+            code.contains("fn install_from_bundle"),
+            "the scan lost the app code"
+        );
         for needle in [
             "releases/download",
             "releases/latest",

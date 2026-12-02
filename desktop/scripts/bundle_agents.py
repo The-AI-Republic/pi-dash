@@ -109,10 +109,20 @@ def verified_runner_archives(tag, archives, cosign="cosign"):
     if not archives:
         raise ValueError("no archives to verify")
     with tempfile.TemporaryDirectory(prefix="pidash-runner-release-") as directory:
+        names = (verifier.MANIFEST_NAME, verifier.BUNDLE_NAME, *archives)
         command = ["gh", "release", "download", tag, "--repo", REPOSITORY, "--dir", directory]
-        for name in (verifier.MANIFEST_NAME, verifier.BUNDLE_NAME, *archives):
+        for name in names:
             command += ["--pattern", name]
-        subprocess.run(command, check=True)
+        try:
+            subprocess.run(command, check=True)
+        except subprocess.CalledProcessError as err:
+            # gh fails the whole call when any pattern matches no asset: an
+            # unsigned release (no bundle) or one missing an archive.
+            raise ValueError(
+                f"could not download {', '.join(names)} from {REPOSITORY}@{tag} "
+                f"(gh exited {err.returncode}; a release without its signed "
+                "manifest or one of these archives cannot be bundled)"
+            ) from err
         problems, _, manifest = verifier.verify(
             directory,
             family="runner",
