@@ -4,7 +4,7 @@
 //! (`apps/api/pi_dash/app/serializers/issue.py:136-520`):
 //!
 //! * `to_representation` (`:185-191`) → [`issue_create_to_representation`]:
-//!   the 41-key wire shape ([`ISSUE_CREATE_FIELDS`], order verified live on
+//!   the 43-key wire shape ([`ISSUE_CREATE_FIELDS`], order verified live on
 //!   the pinned Django 4.2.30 + DRF 3.15.2) with the `assignee_ids` /
 //!   `label_ids` `initial_data` echo appended last. The create view
 //!   re-queries instead of returning this (FX-ISS-14 owns that shape), but
@@ -23,8 +23,8 @@
 //!
 //! Reuse (merged, called not copied): [`super::serializers_engage`]'s
 //! [`issue_is_actively_synced`](super::serializers_engage::issue_is_actively_synced)
-//! for the sync lock; [`AgentExecutorKind`], [`ManagedRunnerReason`],
-//! [`cloud_agent_is_configured`], [`managed_runner_availability`] for the
+//! for the sync lock; [`AgentExecutorKind`], [`PidashAgentReason`],
+//! [`cloud_agent_is_configured`], [`pidash_agent_availability`] for the
 //! executor branch; [`sticky_kernel`] for the HTML/binary arms (the same
 //! `nh3.clean` transcription as `api::space::sanitize`, which this crate
 //! cannot depend on without a dependency cycle — verified byte-identical
@@ -82,12 +82,12 @@ use std::borrow::Cow;
 use base64::Engine as _;
 use serde::Serialize;
 
-use pidash_db::config::{CloudAgentSettings, ManagedRunnerSettings};
-use pidash_types::dispatch::AgentExecutorKind;
+use pidash_db::config::PidashAgentSettings;
+use pidash_types::agent_runs::AgentExecutorKind;
 use pidash_types::v1_assets::sticky as sticky_kernel;
 
 use super::serializers_engage::issue_is_actively_synced;
-use crate::dispatch::{LlmProfile, UserFlags};
+use crate::run_creation::{LlmProfile, UserFlags};
 use crate::tasks_cleanup::versions::chunk_ranges;
 
 // ---------------------------------------------------------------------------
@@ -95,16 +95,17 @@ use crate::tasks_cleanup::versions::chunk_ranges;
 // ---------------------------------------------------------------------------
 
 /// `IssueCreateSerializer.to_representation` wire keys in output order
-/// (verified live on the pinned Django + DRF): the 39 readable fields in
+/// (verified live on the pinned Django + DRF): the 40 readable fields in
 /// `get_fields()` order, then the `to_representation` echo appends
 /// `assignee_ids` first and `label_ids` second (`:187-190`). The write-only
 /// pair is absent from `super().to_representation` — the echo keys sit at
 /// the END, not in declared position.
-pub const ISSUE_CREATE_FIELDS: [&str; 41] = [
+pub const ISSUE_CREATE_FIELDS: [&str; 43] = [
     "id",
     "state_id",
     "parent_id",
     "assigned_pod_id",
+    "assigned_runner_id",
     "project_id",
     "workspace_id",
     "created_at",
@@ -130,6 +131,7 @@ pub const ISSUE_CREATE_FIELDS: [&str; 41] = [
     "git_work_branch",
     "created_via",
     "agent_executor",
+    "work_type",
     "created_by",
     "updated_by",
     "project",
@@ -157,6 +159,7 @@ pub struct IssueCreateRow<'a> {
     pub state_id: Option<&'a str>,
     pub parent_id: Option<&'a str>,
     pub assigned_pod_id: Option<&'a str>,
+    pub assigned_runner_id: Option<&'a str>,
     pub project_id: &'a str,
     pub workspace_id: &'a str,
     pub created_at: &'a str,
@@ -182,6 +185,7 @@ pub struct IssueCreateRow<'a> {
     pub git_work_branch: &'a str,
     pub created_via: Option<&'a str>,
     pub agent_executor: Option<&'a str>,
+    pub work_type: Option<&'a str>,
     pub created_by: Option<&'a str>,
     pub updated_by: Option<&'a str>,
     pub project: &'a str,
@@ -206,6 +210,7 @@ pub struct IssueCreateView {
     pub state_id: Option<String>,
     pub parent_id: Option<String>,
     pub assigned_pod_id: Option<String>,
+    pub assigned_runner_id: Option<String>,
     pub project_id: String,
     pub workspace_id: String,
     pub created_at: String,
@@ -231,6 +236,7 @@ pub struct IssueCreateView {
     pub git_work_branch: String,
     pub created_via: Option<String>,
     pub agent_executor: Option<String>,
+    pub work_type: Option<String>,
     pub created_by: Option<String>,
     pub updated_by: Option<String>,
     pub project: String,
@@ -285,6 +291,7 @@ pub fn issue_create_to_representation(
         state_id: row.state_id.map(str::to_owned),
         parent_id: row.parent_id.map(str::to_owned),
         assigned_pod_id: row.assigned_pod_id.map(str::to_owned),
+        assigned_runner_id: row.assigned_runner_id.map(str::to_owned),
         project_id: row.project_id.to_owned(),
         workspace_id: row.workspace_id.to_owned(),
         created_at: row.created_at.to_owned(),
@@ -312,6 +319,7 @@ pub fn issue_create_to_representation(
         git_work_branch: row.git_work_branch.to_owned(),
         created_via: row.created_via.map(str::to_owned),
         agent_executor: row.agent_executor.map(str::to_owned),
+        work_type: row.work_type.map(str::to_owned),
         created_by: row.created_by.map(str::to_owned),
         updated_by: row.updated_by.map(str::to_owned),
         project: row.project.to_owned(),
@@ -557,9 +565,18 @@ pub struct ValidateAttrs<'a> {
     /// `attrs["assigned_pod"]` (step 3): outer `None` = key absent,
     /// `Some(None)` = explicit clear, `Some(Some)` = resolved pod.
     pub assigned_pod: Option<Option<PodRef>>,
+    /// `attrs["assigned_runner"]` (step 3.5, design §7.1): outer `None`
+    /// = key absent (a pod-only request skips the E-checks), inner
+    /// `None` = explicit clear (E8 applies), `Some(id)` = dedicated
+    /// choice (E1-E8).
+    pub assigned_runner: Option<Option<uuid::Uuid>>,
     /// `attrs["agent_executor"]` (step 4): outer `None` = key absent,
     /// `Some(None)` = clear the override, `Some(Some)` = pinned value.
     pub agent_executor: Option<Option<&'a str>>,
+    /// `attrs["work_type"]` (step 4b, PDASHOSS01-234): outer `None` = key
+    /// absent, `Some(None)` = explicit null, `Some(Some)` = the string
+    /// (`""` normalizes to `None`).
+    pub work_type: Option<Option<&'a str>>,
     /// `attrs["description_html"]` (step 5; truthy inputs only).
     pub description_html: Option<&'a str>,
     /// `attrs["description_binary"]` base64 (step 6; dead through DRF).
@@ -620,10 +637,8 @@ pub struct ValidateInstance<'a> {
 /// kernel.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ExecutorPolicy<'a> {
-    /// `CLOUD_AGENT_ENABLED` for [`cloud_agent_is_configured`].
-    pub cloud: &'a CloudAgentSettings,
-    /// `MANAGED_RUNNER_ENABLED` for [`managed_runner_availability`].
-    pub managed: &'a ManagedRunnerSettings,
+    /// `MANAGED_RUNNER_ENABLED` for [`pidash_agent_availability`](crate::run_creation::pidash_agent_availability::pidash_agent_availability).
+    pub managed: &'a PidashAgentSettings,
     /// `request.user` flags (`None` = anonymous / absent request).
     pub viewer: Option<&'a UserFlags>,
 }
@@ -638,11 +653,8 @@ pub struct ExecutorPolicy<'a> {
 #[derive(Clone, Copy)]
 pub struct ValidateProbes<'a> {
     /// [`GIT_ISSUE_SYNC_PROBE_SQL`](super::serializers_engage::GIT_ISSUE_SYNC_PROBE_SQL)
-    /// verdict.
+    /// verdict (git-only after PDASHOSS01-354).
     pub git_sync_exists: &'a dyn Fn() -> bool,
-    /// [`GITHUB_ISSUE_SYNC_PROBE_SQL`](super::serializers_engage::GITHUB_ISSUE_SYNC_PROBE_SQL)
-    /// verdict.
-    pub github_sync_exists: &'a dyn Fn() -> bool,
     /// [`HAS_ACTIVE_RUN_SQL`] verdict. Called up to twice (pod + executor
     /// mid-flight checks), exactly like the `has_active_run` property.
     pub has_active_run: &'a dyn Fn() -> bool,
@@ -665,19 +677,23 @@ pub struct ValidateProbes<'a> {
     /// runs only when neither the instance nor attrs resolved a project.
     pub fetch_project: &'a dyn Fn() -> Option<ResolvedProject>,
     /// The `managed_llm_profile` seam input to
-    /// [`managed_runner_availability`].
+    /// [`pidash_agent_availability`].
     pub llm_profile: &'a dyn Fn() -> LlmProfile,
-    /// [`ENROLLED_MANAGED_RUNNERS_EXISTS_SQL`](crate::dispatch::ENROLLED_MANAGED_RUNNERS_EXISTS_SQL)
+    /// [`ENROLLED_MANAGED_RUNNERS_EXISTS_SQL`](crate::run_creation::ENROLLED_MANAGED_RUNNERS_EXISTS_SQL)
     /// verdict.
     pub enrolled_exists: &'a dyn Fn() -> bool,
-    /// [`ONLINE_MANAGED_RUNNER_SQL`](crate::dispatch::ONLINE_MANAGED_RUNNER_SQL)
+    /// [`ONLINE_MANAGED_RUNNER_SQL`](crate::run_creation::ONLINE_MANAGED_RUNNER_SQL)
     /// verdict.
     pub online_exists: &'a dyn Fn() -> bool,
-    /// [`ENROLLED_PAUSED_MANAGED_RUNNERS_EXISTS_SQL`](crate::dispatch::ENROLLED_PAUSED_MANAGED_RUNNERS_EXISTS_SQL)
+    /// [`ENROLLED_PAUSED_MANAGED_RUNNERS_EXISTS_SQL`](crate::run_creation::ENROLLED_PAUSED_MANAGED_RUNNERS_EXISTS_SQL)
     /// verdict (`09738d222`): consulted only when a runner is enrolled
     /// but none is online, exactly as Python's `if` runs the paused
     /// probe last.
     pub paused_exists: &'a dyn Fn() -> bool,
+    /// The `validate_execution_target` E-check verdict (design §7.1):
+    /// the failing [`FieldError`](crate::domain::issue_assignment::FieldError)
+    /// or `None` when the choice is assignable.
+    pub runner_error: &'a dyn Fn() -> Option<crate::domain::issue_assignment::FieldError>,
 }
 
 /// The attrs `validate()` mutates, returned on success. Every other key
@@ -688,6 +704,10 @@ pub struct ValidateProbes<'a> {
 pub struct ValidatedAttrs {
     /// Cleaned HTML when the input key was present and truthy.
     pub description_html: Option<String>,
+    /// Normalized `work_type` when the input key was present: `Some(None)`
+    /// for null / `""` (inherit the project default), `Some(Some(key))` for
+    /// a registered work type.
+    pub work_type: Option<Option<String>>,
     /// Surviving member ids when the input was present and non-empty.
     pub assignee_ids: Option<Vec<uuid::Uuid>>,
     /// Surviving label ids when the input was present and non-empty.
@@ -744,12 +764,9 @@ pub fn issue_create_validate(
 ) -> Result<ValidatedAttrs, CreateValidateError> {
     // Step 1. Sync lock (:216-229).
     if let Some(current) = instance {
-        if issue_is_actively_synced(
-            current.external_source,
-            current.annotated_is_synced,
-            || (probes.git_sync_exists)(),
-            || (probes.github_sync_exists)(),
-        ) {
+        if issue_is_actively_synced(current.external_source, current.annotated_is_synced, || {
+            (probes.git_sync_exists)()
+        }) {
             let blocked = sync_locked_blocked(&attrs.locked, &current.locked);
             if !blocked.is_empty() {
                 return Err(CreateValidateError::Fields(
@@ -806,10 +823,25 @@ pub fn issue_create_validate(
 
     let mut validated = ValidatedAttrs {
         description_html: None,
+        work_type: None,
         assignee_ids: None,
         label_ids: None,
         agent_executor: None,
     };
+
+    // Step 3.5. The dedicated-runner E-check (`validate_execution_target`,
+    // design §7.1): runs only when the runner key is present in attrs,
+    // after the pod checks and before the executor normalize, exactly
+    // Django's order. The wire key is `assigned_runner` (the attrs /
+    // source key), not the posted `assigned_runner_id`.
+    if attrs.assigned_runner.is_some() {
+        if let Some(error) = (probes.runner_error)() {
+            return Err(CreateValidateError::Field {
+                field: error.field,
+                message: Cow::Borrowed(error.detail),
+            });
+        }
+    }
 
     // Step 4. agent_executor (#2903, `issue_assignment.py:28-51`): key
     // presence, not truthiness. Unknown is a 400; deprecated choices
@@ -824,7 +856,7 @@ pub fn issue_create_validate(
                     message: Cow::Borrowed(EXECUTOR_UNKNOWN_MESSAGE),
                 });
             }
-            let normalized = pidash_types::dispatch::normalize_executor_write(executor)
+            let normalized = pidash_types::agent_runs::normalize_executor_write(executor)
                 .expect("known value parses")
                 .value()
                 .to_owned();
@@ -853,6 +885,22 @@ pub fn issue_create_validate(
             validated.agent_executor = Some(None);
         }
     }
+
+    // Step 4b. work_type (PDASHOSS01-234): key presence; falsy normalizes
+    // to the inherit state, a truthy key must be registered.
+    validated.work_type = match attrs.work_type {
+        None => None,
+        Some(None) | Some(Some("")) => Some(None),
+        Some(Some(key)) => {
+            if !crate::prompting::work_types::is_known(key) {
+                return Err(CreateValidateError::Field {
+                    field: "work_type",
+                    message: Cow::Owned(crate::prompting::work_types::unknown_work_type_message()),
+                });
+            }
+            Some(Some(key.to_owned()))
+        }
+    };
 
     // Step 5. description_html sanitize (:324-330): truthy inputs only; the
     // cleaned output always replaces the input (`nh3.clean` never returns
@@ -949,13 +997,14 @@ pub fn issue_create_validate(
 pub const POD_FETCH_SQL: &str = "SELECT id, project_id, deleted_at FROM pod WHERE id = $1";
 
 /// `State.objects.filter(project_id, pk).exists()` (`:357-364`): the default
-/// manager excludes soft-deleted AND triage-group rows
-/// (`db/models/state.py:64-67`). Django renders the exclusion as
-/// `NOT ("group" = 'triage')`, kept verbatim. Params: `$1` project id
-/// (uuid), `$2` state id (uuid). A `None` context project renders
-/// `IS NULL` (unreachable: every call site passes `project_id`).
+/// manager excludes soft-deleted, triage-group AND hidden rows
+/// (`db/models/state.py:104-110`). Django renders the exclusions as
+/// `NOT ("group" = 'triage')` and `NOT ("is_hidden" = true)`, kept
+/// verbatim. Params: `$1` project id (uuid), `$2` state id (uuid). A
+/// `None` context project renders `IS NULL` (unreachable: every call
+/// site passes `project_id`).
 pub const STATE_EXISTS_SQL: &str = "SELECT 1 FROM states WHERE project_id = $1 AND id = $2 \
-     AND deleted_at IS NULL AND NOT (\"group\" = 'triage') LIMIT 1";
+     AND deleted_at IS NULL AND NOT (\"group\" = 'triage') AND NOT (\"is_hidden\" = true) LIMIT 1";
 
 /// `State.triage_objects.filter(project_id, pk).exists()` (`:207-208`,
 /// `:357-364`): triage-group rows only, soft-deleted excluded
@@ -983,7 +1032,7 @@ pub const ESTIMATE_EXISTS_SQL: &str =
 /// `Project.objects.filter(pk).first()` for the managed arm (`:296-299`):
 /// default soft-delete guard; `.first()` applies the model ordering
 /// (`-created_at`, `db/models/project.py:254`). Projection covers exactly
-/// the consumed columns (`managed_runner_availability` reads `id` +
+/// the consumed columns (`pidash_agent_availability` reads `id` +
 /// `workspace_id`). Params: `$1` project id (uuid). A `None` context
 /// project renders `IS NULL` (no row: a PK is never null).
 pub const PROJECT_FETCH_SQL: &str = "SELECT id, workspace_id FROM projects WHERE id = $1 \
@@ -1087,8 +1136,8 @@ pub async fn fetch_pod_ref(
     }))
 }
 
-/// [`STATE_EXISTS_SQL`]: a live non-triage state in the context project.
-/// A `None` project renders Django's `project_id IS NULL`.
+/// [`STATE_EXISTS_SQL`]: a live non-triage, non-hidden state in the
+/// context project. A `None` project renders Django's `project_id IS NULL`.
 pub async fn state_exists(
     db: &impl sea_orm::ConnectionTrait,
     project_id: Option<uuid::Uuid>,
@@ -1106,6 +1155,7 @@ pub async fn state_exists(
         .filter(states::Column::Id.eq(state_id))
         .filter(states::Column::DeletedAt.is_null())
         .filter(states::Column::Group.ne("triage"))
+        .filter(states::Column::IsHidden.eq(false))
         .into_tuple()
         .one(db)
         .await?;
@@ -1425,7 +1475,9 @@ mod tests {
             start_date: None,
             target_date: None,
             assigned_pod: None,
+            assigned_runner: None,
             agent_executor: None,
+            work_type: None,
             description_html: None,
             description_binary: None,
             assignee_ids: None,
@@ -1465,7 +1517,6 @@ mod tests {
     /// Owned probe closures with a borrowing [`ValidateProbes`] view.
     struct ProbeBank {
         git_sync_exists: Box<dyn Fn() -> bool>,
-        github_sync_exists: Box<dyn Fn() -> bool>,
         has_active_run: Box<dyn Fn() -> bool>,
         filter_assignees: IdFilter,
         filter_labels: IdFilter,
@@ -1478,6 +1529,7 @@ mod tests {
         enrolled_exists: Box<dyn Fn() -> bool>,
         online_exists: Box<dyn Fn() -> bool>,
         paused_exists: Box<dyn Fn() -> bool>,
+        runner_error: Box<dyn Fn() -> Option<crate::domain::issue_assignment::FieldError>>,
     }
 
     impl ProbeBank {
@@ -1486,7 +1538,6 @@ mod tests {
             let resolved = project();
             Self {
                 git_sync_exists: Box::new(|| false),
-                github_sync_exists: Box::new(|| false),
                 has_active_run: Box::new(|| false),
                 filter_assignees: Box::new(|ids| ids.to_vec()),
                 filter_labels: Box::new(|ids| ids.to_vec()),
@@ -1502,13 +1553,13 @@ mod tests {
                 enrolled_exists: Box::new(|| true),
                 online_exists: Box::new(|| true),
                 paused_exists: Box::new(|| false),
+                runner_error: Box::new(|| None),
             }
         }
 
         fn probes(&self) -> ValidateProbes<'_> {
             ValidateProbes {
                 git_sync_exists: &self.git_sync_exists,
-                github_sync_exists: &self.github_sync_exists,
                 has_active_run: &self.has_active_run,
                 filter_assignees: &self.filter_assignees,
                 filter_labels: &self.filter_labels,
@@ -1521,50 +1572,13 @@ mod tests {
                 enrolled_exists: &self.enrolled_exists,
                 online_exists: &self.online_exists,
                 paused_exists: &self.paused_exists,
+                runner_error: &self.runner_error,
             }
         }
     }
 
-    fn cloud_settings(enabled: bool) -> CloudAgentSettings {
-        CloudAgentSettings {
-            enabled,
-            writes_enabled: false,
-            github_tools_enabled: true,
-            disabled_tools: Vec::new(),
-            reconcile_interval_secs: 30,
-            model_request_timeout_secs: 60,
-            execution_timeout_secs: 285,
-            run_soft_limit_secs: 300,
-            run_hard_limit_secs: 330,
-            stale_grace_secs: 60,
-            dispatch_lease_secs: 60,
-            dispatch_backoff_secs: 10,
-            dispatch_scan_interval_secs: 10,
-            sweep_interval_secs: 30,
-            dispatch_scan_batch: 100,
-            max_queue_age_secs: 900,
-            model_request_limit: 25,
-            tool_call_limit: 20,
-            write_call_limit: 3,
-            input_token_limit: 144_000,
-            output_token_limit: 16_000,
-            total_token_limit: 160_000,
-            max_output_tokens_per_request: 4096,
-            max_queued_per_workspace: 20,
-            max_running_per_workspace: 2,
-            user_creation_rate_per_minute: 6,
-            workspace_creation_rate_per_minute: 30,
-            tool_timeout_secs: 20,
-            max_tool_result_bytes: 65536,
-            max_prompt_bytes: 262_144,
-            max_final_result_bytes: 65536,
-            max_events: 500,
-            block_private_urls: true,
-        }
-    }
-
-    fn managed_settings(enabled: bool) -> ManagedRunnerSettings {
-        ManagedRunnerSettings {
+    fn managed_settings(enabled: bool) -> PidashAgentSettings {
+        PidashAgentSettings {
             enabled,
             queued_max_age_secs: 43200,
             graceful_stop_secs: 30,
@@ -1639,14 +1653,44 @@ mod tests {
         }
     }
 
-    /// The 11-step chain (`validate_order`): every step armed to fail at
+    /// PDASHOSS01-234 step 4b: key absent passes through, null / `""`
+    /// normalize to `None` (inherit), a registered key survives.
+    #[test]
+    fn work_type_normalizes_on_create() {
+        let bank = ProbeBank::permissive();
+        let probes = bank.probes();
+        let managed = managed_settings(false);
+        let policy = ExecutorPolicy {
+            managed: &managed,
+            viewer: None,
+        };
+        let ctx = ValidateContext {
+            project_id: Some(uid(1)),
+            allow_triage_state: false,
+        };
+        let mut attrs = base_attrs();
+        let run = |attrs: &ValidateAttrs<'_>| {
+            issue_create_validate(attrs, &ctx, None, &policy, &probes)
+                .expect("valid")
+                .work_type
+        };
+        assert_eq!(run(&attrs), None);
+        attrs.work_type = Some(None);
+        assert_eq!(run(&attrs), Some(None));
+        attrs.work_type = Some(Some(""));
+        assert_eq!(run(&attrs), Some(None));
+        attrs.work_type = Some(Some("software"));
+        assert_eq!(run(&attrs), Some(Some("software".to_owned())));
+    }
+
+    /// The 12-step chain (`validate_order`): every step armed to fail at
     /// once, then earlier failures lifted one by one — each step wins
     /// exactly when every step before it passes.
     #[test]
     fn validate_steps_run_in_fixture_order() {
         let golden = fixture();
         let order = golden["validate_order"].as_array().expect("order array");
-        assert_eq!(order.len(), 11, "eleven ordered steps");
+        assert_eq!(order.len(), 12, "twelve ordered steps");
 
         let instance_json = serde_json::json!({"a": 1});
         let attrs_json = serde_json::json!({"b": 2});
@@ -1673,10 +1717,8 @@ mod tests {
         }
         let probes = bank.probes();
 
-        let cloud = cloud_settings(false);
         let managed = managed_settings(false);
         let policy = ExecutorPolicy {
-            cloud: &cloud,
             managed: &managed,
             viewer: None,
         };
@@ -1705,6 +1747,7 @@ mod tests {
             deleted: false,
         }));
         attrs.agent_executor = Some(Some("bogus"));
+        attrs.work_type = Some(Some("bogus"));
         attrs.description_html = Some(&huge);
         attrs.description_binary = Some("!!!!");
         attrs.assignee_ids = Some(&assignees);
@@ -1739,8 +1782,30 @@ mod tests {
             serde_json::json!({ "assigned_pod_id": POD_DIFFERENT_PROJECT_MESSAGE }),
         );
 
-        // Step 4 wins once the pod key is absent.
+        // Step 3.5 (the dedicated-runner E-check) wins once the pod
+        // key is absent but a runner key is present.
         attrs.assigned_pod = None;
+        attrs.assigned_runner = Some(Some(uid(30)));
+        bank.runner_error = Box::new(|| {
+            Some(crate::domain::issue_assignment::FieldError {
+                field: "assigned_runner",
+                code: "runner_not_found",
+                detail: "runner not found",
+            })
+        });
+        let probes = bank.probes();
+        let err = issue_create_validate(&attrs, &ctx, Some(&current), &policy, &probes)
+            .expect_err("runner wins");
+        assert_eq!(
+            err.raised_detail().expect("raised"),
+            serde_json::json!({ "assigned_runner": "runner not found" }),
+        );
+
+        // Step 4 wins once the runner key is absent (and the E-check
+        // no longer armed).
+        attrs.assigned_runner = None;
+        bank.runner_error = Box::new(|| None);
+        let probes = bank.probes();
         let err = issue_create_validate(&attrs, &ctx, Some(&current), &policy, &probes)
             .expect_err("executor wins");
         assert_eq!(
@@ -1748,8 +1813,19 @@ mod tests {
             serde_json::json!({ "agent_executor": EXECUTOR_UNKNOWN_MESSAGE }),
         );
 
-        // Step 5 wins once the executor key is absent.
+        // Step 4b wins once the executor key is absent.
         attrs.agent_executor = None;
+        let err = issue_create_validate(&attrs, &ctx, Some(&current), &policy, &probes)
+            .expect_err("work type wins");
+        assert_eq!(
+            err.wire_body().expect("wire"),
+            serde_json::json!({
+                "work_type": ["unknown work type; expected one of ['general', 'software']"]
+            }),
+        );
+
+        // Step 5 wins once the work type is registered.
+        attrs.work_type = Some(Some("general"));
         let err = issue_create_validate(&attrs, &ctx, Some(&current), &policy, &probes)
             .expect_err("html wins");
         assert_eq!(
@@ -1819,6 +1895,7 @@ mod tests {
             validated,
             ValidatedAttrs {
                 description_html: None,
+                work_type: Some(Some("general".to_owned())),
                 assignee_ids: None,
                 label_ids: Some(vec![uid(6)]),
                 agent_executor: None,
@@ -1850,10 +1927,8 @@ mod tests {
 
         let bank = ProbeBank::permissive();
         let probes = bank.probes();
-        let cloud = cloud_settings(false);
         let managed = managed_settings(false);
         let policy = ExecutorPolicy {
-            cloud: &cloud,
             managed: &managed,
             viewer: None,
         };
@@ -1916,21 +1991,13 @@ mod tests {
         // Create path (no instance) skips the lock entirely.
         issue_create_validate(&attrs, &ctx, None, &policy, &probes).expect("create skips lock");
 
-        // Unsynced instance skips the lock; the git probe short-circuits.
+        // Unsynced instance skips the lock; the git probe decides (git-only after the sunset).
         current.annotated_is_synced = None;
         let git_calls = Rc::new(Cell::new(0u32));
-        let github_calls = Rc::new(Cell::new(0u32));
         let mut counting = ProbeBank::permissive();
         {
             let calls = Rc::clone(&git_calls);
             counting.git_sync_exists = Box::new(move || {
-                calls.set(calls.get() + 1);
-                true
-            });
-        }
-        {
-            let calls = Rc::clone(&github_calls);
-            counting.github_sync_exists = Box::new(move || {
                 calls.set(calls.get() + 1);
                 true
             });
@@ -1940,7 +2007,6 @@ mod tests {
             .expect_err("git probe hit locks");
         assert!(matches!(err, CreateValidateError::Fields(_)));
         assert_eq!(git_calls.get(), 1);
-        assert_eq!(github_calls.get(), 0, "git hit short-circuits github");
     }
 
     #[test]
@@ -1968,10 +2034,8 @@ mod tests {
 
         let bank = ProbeBank::permissive();
         let probes = bank.probes();
-        let cloud = cloud_settings(false);
         let managed = managed_settings(false);
         let policy = ExecutorPolicy {
-            cloud: &cloud,
             managed: &managed,
             viewer: None,
         };
@@ -2103,10 +2167,8 @@ mod tests {
         // Unknown executor (fires only for values past the ChoiceField).
         let bank = ProbeBank::permissive();
         let probes = bank.probes();
-        let cloud = cloud_settings(false);
         let managed = managed_settings(false);
         let policy = ExecutorPolicy {
-            cloud: &cloud,
             managed: &managed,
             viewer: None,
         };
@@ -2184,10 +2246,8 @@ mod tests {
 
         let bank = ProbeBank::permissive();
         let probes = bank.probes();
-        let cloud = cloud_settings(false);
         let managed = managed_settings(false);
         let policy = ExecutorPolicy {
-            cloud: &cloud,
             managed: &managed,
             viewer: None,
         };
@@ -2236,10 +2296,8 @@ mod tests {
     fn assignee_label_filters_silently_drop() {
         let bank = ProbeBank::permissive();
         let probes = bank.probes();
-        let cloud = cloud_settings(false);
         let managed = managed_settings(false);
         let policy = ExecutorPolicy {
-            cloud: &cloud,
             managed: &managed,
             viewer: None,
         };
@@ -2323,10 +2381,8 @@ mod tests {
                 .expect("estimate message")
         );
 
-        let cloud = cloud_settings(false);
         let managed = managed_settings(false);
         let policy = ExecutorPolicy {
-            cloud: &cloud,
             managed: &managed,
             viewer: None,
         };
@@ -2410,7 +2466,6 @@ mod tests {
         };
         // Each closure owns its counter; probes must stay silent on empty attrs.
         let git = bump(0);
-        let github = bump(1);
         let active = bump(2);
         let assignees = bump(3);
         let labels = bump(4);
@@ -2424,10 +2479,6 @@ mod tests {
         let bank = ProbeBank {
             git_sync_exists: Box::new(move || {
                 git();
-                false
-            }),
-            github_sync_exists: Box::new(move || {
-                github();
                 false
             }),
             has_active_run: Box::new(move || {
@@ -2484,12 +2535,11 @@ mod tests {
                 })
             },
             paused_exists: Box::new(|| false),
+            runner_error: Box::new(|| None),
         };
         let probes = bank.probes();
-        let cloud = cloud_settings(false);
         let managed = managed_settings(false);
         let policy = ExecutorPolicy {
-            cloud: &cloud,
             managed: &managed,
             viewer: None,
         };
@@ -2506,6 +2556,7 @@ mod tests {
             validated,
             ValidatedAttrs {
                 description_html: None,
+                work_type: None,
                 assignee_ids: None,
                 label_ids: None,
                 agent_executor: None,
@@ -2534,8 +2585,8 @@ mod tests {
         let sent = serde_json::json!(["a", "b"]);
         assert_eq!(echo_initial_ids(Some(&sent)), sent);
 
-        // 41 wire keys with the echo pair appended last (:187-190).
-        assert_eq!(ISSUE_CREATE_FIELDS.len(), 41);
+        // 43 wire keys with the echo pair appended last (:187-190).
+        assert_eq!(ISSUE_CREATE_FIELDS.len(), 43);
         assert_eq!(ISSUE_CREATE_FIELDS[0], "id");
         assert_eq!(
             &ISSUE_CREATE_FIELDS[ISSUE_CREATE_FIELDS.len() - 2..],
@@ -2551,6 +2602,7 @@ mod tests {
             state_id: Some("22222222-2222-2222-2222-222222222222"),
             parent_id: None,
             assigned_pod_id: None,
+            assigned_runner_id: None,
             project_id: "33333333-3333-3333-3333-333333333333",
             workspace_id: "44444444-4444-4444-4444-444444444444",
             created_at: "2026-10-03T00:00:00Z",
@@ -2576,6 +2628,7 @@ mod tests {
             git_work_branch: "",
             created_via: None,
             agent_executor: Some("local_runner"),
+            work_type: Some("software"),
             created_by: Some("55555555-5555-5555-5555-555555555555"),
             updated_by: None,
             project: "33333333-3333-3333-3333-333333333333",
@@ -2709,9 +2762,13 @@ mod tests {
             !POD_FETCH_SQL.contains("deleted_at IS NULL"),
             "{POD_FETCH_SQL}"
         );
-        // State managers: triage exclusion vs triage-only.
+        // State managers: triage and hidden exclusions vs triage-only.
         assert!(
             STATE_EXISTS_SQL.contains("NOT (\"group\" = 'triage')"),
+            "{STATE_EXISTS_SQL}"
+        );
+        assert!(
+            STATE_EXISTS_SQL.contains("NOT (\"is_hidden\" = true)"),
             "{STATE_EXISTS_SQL}"
         );
         assert!(

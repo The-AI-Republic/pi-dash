@@ -63,8 +63,6 @@
 //!   Django, not the builder.
 //! * QUIRK-pop-mutates (`:197`): a missing/non-dict `issue` key raises
 //!   (`AttributeError`) → the 500 envelope (verified live).
-//! * QUIRK-updated_at-filter (`utils/issue_filters.py`): `updated_at`
-//!   filters `created_at` (owned by [`super::filters`]).
 //! * Dead `allow_triage_state`/`project_id` serializer context (`:215`):
 //!   accepted and ignored — the app `validate` reads `allow_triage_state`
 //!   but the 3-key subset never carries `state`, and `update` never reads
@@ -90,8 +88,8 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use pidash_db::entity::{
-    deploy_boards, file_assets, git_issue_syncs, github_issue_syncs, intake_issues, issues,
-    projects, states, workspaces,
+    deploy_boards, file_assets, git_issue_syncs, intake_issues, issues, projects, states,
+    workspaces,
 };
 use pidash_services::domain::activity::TaskEnqueueHook;
 use pidash_services::domain::issues as domain_issues;
@@ -288,6 +286,8 @@ fn write_ctx(actor: &Actor, board: &Board) -> WriteCtx {
 fn fire_spec(actor_id: &Uuid, now: DateTime<Utc>) -> domain_issues::FireSpec {
     domain_issues::FireSpec {
         dispatch_immediate: true,
+        pod_once: false,
+
         created_by: Some(*actor_id),
         moved_by_run: None,
         now,
@@ -332,8 +332,10 @@ struct IssueRow {
     git_work_branch: String,
     created_via: Option<String>,
     assigned_pod_id: Option<Uuid>,
+    assigned_runner_id: Option<Uuid>,
     agent_executor: Option<String>,
     workpad: String,
+    work_type: Option<String>,
 }
 
 impl IssueRow {
@@ -371,8 +373,10 @@ impl IssueRow {
             git_work_branch: row.try_get("git_work_branch")?,
             created_via: row.try_get("created_via")?,
             assigned_pod_id: row.try_get("assigned_pod_id")?,
+            assigned_runner_id: row.try_get("assigned_runner_id")?,
             agent_executor: row.try_get("agent_executor")?,
             workpad: row.try_get("workpad")?,
+            work_type: row.try_get("work_type")?,
         })
     }
 
@@ -413,13 +417,15 @@ impl IssueRow {
             workpad: self.workpad.clone(),
             created_via: self.created_via.clone(),
             assigned_pod_id: self.assigned_pod_id,
+            assigned_runner_id: self.assigned_runner_id,
             agent_executor: self.agent_executor.clone(),
+            work_type: self.work_type.clone(),
         }
     }
 }
 
 #[allow(dead_code)]
-const ISSUE_COLUMNS: &str = "id, created_at, updated_at, created_by_id, updated_by_id, deleted_at, project_id, workspace_id, parent_id, state_id, point, estimate_point_id, name, description_json, description_html, description_stripped, description_binary, priority, complexity_score, start_date, target_date, sequence_id, sort_order, completed_at, archived_at, is_draft, external_source, external_id, type_id, git_work_branch, created_via, assigned_pod_id, agent_executor, workpad";
+const ISSUE_COLUMNS: &str = "id, created_at, updated_at, created_by_id, updated_by_id, deleted_at, project_id, workspace_id, parent_id, state_id, point, estimate_point_id, name, description_json, description_html, description_stripped, description_binary, priority, complexity_score, start_date, target_date, sequence_id, sort_order, completed_at, archived_at, is_draft, external_source, external_id, type_id, git_work_branch, created_via, assigned_pod_id, assigned_runner_id, agent_executor, workpad";
 
 /// `Issue.objects.get(pk, workspace_id, project_id)` (`:199-203,:250-254`).
 async fn fetch_issue(
@@ -470,8 +476,10 @@ async fn fetch_issue(
                 git_work_branch: m.git_work_branch,
                 created_via: m.created_via,
                 assigned_pod_id: m.assigned_pod_id,
+                assigned_runner_id: m.assigned_runner_id,
                 agent_executor: m.agent_executor,
                 workpad: m.workpad,
+                work_type: m.work_type,
             })
         })
         .transpose()
@@ -1427,6 +1435,7 @@ fn render_app_detail(
         "agent_executor".to_string(),
         opt_string(&issue.agent_executor),
     );
+    map.insert("work_type".to_string(), opt_string(&issue.work_type));
     map.insert("created_by".to_string(), opt_uuid(&issue.created_by_id));
     map.insert("updated_by".to_string(), opt_uuid(&issue.updated_by_id));
     map.insert("project".to_string(), uuid_string(&issue.project_id));
@@ -1439,6 +1448,10 @@ fn render_app_detail(
     );
     map.insert("type".to_string(), opt_uuid(&issue.type_id));
     map.insert("assigned_pod".to_string(), opt_uuid(&issue.assigned_pod_id));
+    map.insert(
+        "assigned_runner".to_string(),
+        opt_uuid(&issue.assigned_runner_id),
+    );
     map.insert(
         "assignees".to_string(),
         detail.assignee_ids.iter().map(uuid_string).collect(),
@@ -1465,13 +1478,17 @@ fn render_app_issue_create(
     if issue.description_binary.is_some() {
         return Err(Denial::ServerError.into_response());
     }
-    let mut map = serde_json::Map::with_capacity(48);
+    let mut map = serde_json::Map::with_capacity(49);
     map.insert("id".to_string(), uuid_string(&issue.id));
     map.insert("state_id".to_string(), opt_uuid(&issue.state_id));
     map.insert("parent_id".to_string(), opt_uuid(&issue.parent_id));
     map.insert(
         "assigned_pod_id".to_string(),
         opt_uuid(&issue.assigned_pod_id),
+    );
+    map.insert(
+        "assigned_runner_id".to_string(),
+        opt_uuid(&issue.assigned_runner_id),
     );
     map.insert("project_id".to_string(), uuid_string(&issue.project_id));
     map.insert("workspace_id".to_string(), uuid_string(&issue.workspace_id));
@@ -1572,6 +1589,7 @@ fn render_app_issue_create(
         "agent_executor".to_string(),
         opt_string(&issue.agent_executor),
     );
+    map.insert("work_type".to_string(), opt_string(&issue.work_type));
     map.insert("created_by".to_string(), opt_uuid(&issue.created_by_id));
     map.insert("updated_by".to_string(), opt_uuid(&issue.updated_by_id));
     map.insert("project".to_string(), uuid_string(&issue.project_id));
@@ -1617,7 +1635,7 @@ fn render_issue_snapshot(
     is_epic: bool,
 ) -> serde_json::Value {
     let issue = &detail.issue;
-    let mut map = serde_json::Map::with_capacity(24);
+    let mut map = serde_json::Map::with_capacity(25);
     map.insert("id".to_string(), uuid_string(&issue.id));
     map.insert(
         "name".to_string(),
@@ -1673,9 +1691,14 @@ fn render_issue_snapshot(
         opt_uuid(&issue.assigned_pod_id),
     );
     map.insert(
+        "assigned_runner_id".to_string(),
+        opt_uuid(&issue.assigned_runner_id),
+    );
+    map.insert(
         "agent_executor".to_string(),
         opt_string(&issue.agent_executor),
     );
+    map.insert("work_type".to_string(), opt_string(&issue.work_type));
     map.insert(
         "created_at".to_string(),
         serde_json::Value::String(render_dt(&issue.created_at, timezone)),
@@ -1703,7 +1726,7 @@ fn render_issue_snapshot(
 
 /// Whether the issue is git-synced (`app/serializers/issue.py:63-76`):
 /// empty `external_source` short-circuits before any query; otherwise a
-/// `GitIssueSync`/`GithubIssueSync` row decides.
+/// `GitIssueSync` row decides (git-only after PDASHOSS01-354).
 async fn is_synced(pool: &PgPool, issue: &IssueRow) -> Result<bool, sqlx::Error> {
     let Some(source) = issue.external_source.as_deref() else {
         return Ok(false);
@@ -1719,17 +1742,7 @@ async fn is_synced(pool: &PgPool, issue: &IssueRow) -> Result<bool, sqlx::Error>
         .one(&db)
         .await
         .map_err(pidash_db::orm_tx::into_sqlx)?;
-    if git.is_some() {
-        return Ok(true);
-    }
-    let github = github_issue_syncs::Entity::find()
-        .filter(github_issue_syncs::Column::DeletedAt.is_null())
-        .filter(github_issue_syncs::Column::IssueId.eq(issue.id))
-        .limit(1)
-        .one(&db)
-        .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
-    Ok(github.is_some())
+    Ok(git.is_some())
 }
 
 /// `get_is_epic` (`app/serializers/issue.py:1109-1112`): false when the
@@ -2149,8 +2162,8 @@ async fn collection_create(
     };
     // Triage auto-create (`:128-143`): reuse the state, else insert with
     // the `State.save` resequence (`max+15000`, `65000` on empty). The max
-    // runs over `State.objects` — live, non-triage project states
-    // (`db/models/state.py:79-83,131-139`; PIDASHCONV-1638).
+    // runs over `State.objects` — live, non-triage, non-hidden project
+    // states (`db/models/state.py:104-110,159-166`; PIDASHCONV-1638).
     // SeaORM triage lookup replaces the raw builder.
     let db_triage = pidash_db::pool::sea_orm_connection(pool);
     let triage_id: Option<Uuid> = match states::Entity::find()
@@ -2182,6 +2195,7 @@ async fn collection_create(
                     .filter(states::Column::ProjectId.eq(board.project_id))
                     .filter(states::Column::DeletedAt.is_null())
                     .filter(states::Column::Group.ne("triage"))
+                    .filter(states::Column::IsHidden.eq(false))
                     .select_only()
                     .expr_as(Func::max(Expr::col(states::Column::Sequence)), "max_seq")
                     .into_model::<MaxRow>()
@@ -2287,7 +2301,9 @@ async fn collection_create(
         workpad: String::new(),
         created_via: None,
         assigned_pod_id: None,
+        assigned_runner_id: None,
         agent_executor: None,
+        work_type: None,
     };
     let fire = fire_spec(&actor.id, now);
     let Some(orm) = state.orm() else {
@@ -2926,8 +2942,10 @@ mod tests {
                 git_work_branch: String::new(),
                 created_via: None,
                 assigned_pod_id: None,
+                assigned_runner_id: None,
                 agent_executor: None,
                 workpad: String::new(),
+                work_type: None,
             },
             state: None,
             project: ProjectRow {

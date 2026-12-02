@@ -576,6 +576,7 @@ function CachedSidebar({
       issue={issue.data}
       project={project}
       editable={editable}
+      canRun
     />
   );
 }
@@ -665,12 +666,14 @@ describe("SidebarProperties", () => {
         issue={issueFixture()}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
     const labels = screen.getAllByRole("group").map((group) => group.getAttribute("aria-labelledby") ?? "");
-    expect(labels.length).toBe(9);
+    expect(labels.length).toBe(10);
     for (const text of [
+      "Agent run",
       "State",
       "Assignees",
       "Runs on",
@@ -683,8 +686,116 @@ describe("SidebarProperties", () => {
     ]) {
       expect(screen.getByText(text)).toBeInTheDocument();
     }
+    const groups = screen.getAllByRole("group");
+    expect(groups[0]).toHaveTextContent("Agent run");
     await waitFor(() => expect(row("Created by")).toHaveTextContent("Ada L"));
     expect(within(row("Created by")).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("offers rework on the finished issue and moves it to In Progress", async () => {
+    const { queryClient, writes } = harness();
+    wrap(
+      <SidebarProperties
+        workspaceSlug={SLUG}
+        workspaceId={WORKSPACE_ID}
+        projectId={PROJECT}
+        issue={issueFixture()}
+        project={projectFixture()}
+        editable
+        canRun
+      />,
+      queryClient
+    );
+    // The lazy row mounts behind a same-label placeholder; poll a fresh
+    // query so the assertion lands on the settled control.
+    await waitFor(() => expect(within(row("Agent run")).getByRole("button", { name: "Rework" })).toBeEnabled());
+    const rework = within(row("Agent run")).getByRole("button", { name: "Rework" });
+    expect(rework.className).toContain("bg-(--accent)");
+    fireEvent.click(rework);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.body).toEqual({ state_id: STARTED_STATE });
+  });
+
+  it("offers an extra run for an issue that already runs", async () => {
+    const { queryClient } = harness();
+    wrap(
+      <SidebarProperties
+        workspaceSlug={SLUG}
+        workspaceId={WORKSPACE_ID}
+        projectId={PROJECT}
+        issue={issueFixture({ state_id: STARTED_STATE })}
+        project={projectFixture()}
+        editable
+        canRun
+      />,
+      queryClient
+    );
+    await waitFor(() =>
+      expect(within(row("Agent run")).getByRole("button", { name: "Start Extra Run" })).toBeEnabled()
+    );
+  });
+
+  it("offers a fresh start for an issue outside every running state", async () => {
+    const { queryClient, writes } = harness();
+    wrap(
+      <SidebarProperties
+        workspaceSlug={SLUG}
+        workspaceId={WORKSPACE_ID}
+        projectId={PROJECT}
+        issue={issueFixture({ state_id: null })}
+        project={projectFixture()}
+        editable
+        canRun
+      />,
+      queryClient
+    );
+    await waitFor(() => expect(within(row("Agent run")).getByRole("button", { name: "Start Run" })).toBeEnabled());
+    fireEvent.click(within(row("Agent run")).getByRole("button", { name: "Start Run" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.body).toEqual({ state_id: STARTED_STATE });
+  });
+
+  it("keeps the run row inert without a workspace, standing, or policy", async () => {
+    const cases: Array<{ workspaceId?: string | null; editable?: boolean; canRun?: boolean }> = [
+      { workspaceId: null },
+      { editable: false },
+      { canRun: false },
+    ];
+    for (const props of cases) {
+      const { queryClient } = harness();
+      const { unmount } = wrap(
+        <SidebarProperties
+          workspaceSlug={SLUG}
+          workspaceId={props.workspaceId === undefined ? WORKSPACE_ID : props.workspaceId}
+          projectId={PROJECT}
+          issue={issueFixture()}
+          project={projectFixture()}
+          editable={props.editable ?? true}
+          canRun={props.canRun ?? true}
+        />,
+        queryClient
+      );
+      const found = await within(row("Agent run")).findByRole("button", { name: "Rework" });
+      expect(found).toBeDisabled();
+      unmount();
+    }
+  });
+
+  it("holds a placeholder while the states read is failing", () => {
+    const { queryClient } = harness({ statesStatus: 500 });
+    wrap(
+      <SidebarProperties
+        workspaceSlug={SLUG}
+        workspaceId={WORKSPACE_ID}
+        projectId={PROJECT}
+        issue={issueFixture()}
+        project={projectFixture()}
+        editable
+        canRun
+      />,
+      queryClient
+    );
+    expect(within(row("Agent run")).queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("mounts the worklog section in cloud", async () => {
@@ -716,6 +827,7 @@ describe("SidebarProperties", () => {
           issue={issueFixture()}
           project={projectFixture()}
           editable
+          canRun
         />,
         queryClient
       );
@@ -735,6 +847,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture()}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
@@ -752,6 +865,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture({ created_by: null, assignee_ids: [] })}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
@@ -768,11 +882,12 @@ describe("SidebarProperties", () => {
         issue={issueFixture({ created_by: null })}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
     expect(screen.queryByText("Created by")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("group")).toHaveLength(8);
+    expect(screen.getAllByRole("group")).toHaveLength(9);
   });
 
   it("masks an intake-bot creator in the row", async () => {
@@ -784,6 +899,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture({ created_by: BOT })}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
@@ -800,6 +916,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture({ created_by: AGENT_BOT })}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
@@ -816,6 +933,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture({ created_by: ADA })}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
@@ -840,6 +958,7 @@ describe("SidebarProperties", () => {
           agent_executor_options: [{ kind: "local_runner", available: true, reason_code: "" }],
         })}
         editable
+        canRun
       />,
       queryClient
     );
@@ -847,12 +966,8 @@ describe("SidebarProperties", () => {
     expect(screen.queryByText("Pod")).not.toBeInTheDocument();
   });
 
-  it("renders every control disabled for guests, archived and synced items", () => {
-    for (const state of [
-      { editable: false },
-      { editable: true, issue: { archived_at: "2024-03-04" } },
-      { editable: true, issue: { is_synced: true } },
-    ]) {
+  it("renders every control disabled for guests and archived items", () => {
+    for (const state of [{ editable: false }, { editable: true, issue: { archived_at: "2024-03-04" } }]) {
       const { queryClient } = harness();
       const { unmount } = wrap(
         <SidebarProperties
@@ -861,6 +976,7 @@ describe("SidebarProperties", () => {
           issue={issueFixture(state.issue)}
           project={projectFixture()}
           editable={state.editable}
+          canRun
         />,
         queryClient
       );
@@ -869,6 +985,24 @@ describe("SidebarProperties", () => {
         expect(control).toBeDisabled();
       }
       unmount();
+    }
+  });
+
+  it("keeps workflow rows editable on synced items", () => {
+    const { queryClient } = harness();
+    wrap(
+      <SidebarProperties
+        workspaceSlug={SLUG}
+        projectId={PROJECT}
+        issue={issueFixture({ is_synced: true })}
+        project={projectFixture()}
+        editable
+        canRun
+      />,
+      queryClient
+    );
+    for (const label of ["State", "Assignees", "Runs on", "Priority"]) {
+      expect(within(row(label)).getByRole("button")).toBeEnabled();
     }
   });
 
@@ -881,6 +1015,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture({ assignee_ids: [ADA] })}
         project={projectFixture()}
         editable={false}
+        canRun
       />,
       queryClient
     );
@@ -901,6 +1036,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture({ assigned_pod_id: POD_A, assigned_runner_id: RUNNER_GPU })}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
@@ -955,6 +1091,7 @@ describe("SidebarProperties", () => {
         })}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
@@ -970,6 +1107,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture()}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
@@ -996,6 +1134,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture()}
         project={projectFixture()}
         editable
+        canRun
       />,
       first.queryClient
     );
@@ -1010,6 +1149,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture()}
         project={projectFixture()}
         editable
+        canRun
       />,
       second.queryClient
     );
@@ -1025,6 +1165,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture()}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
@@ -1044,6 +1185,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture({ assignee_ids: [ADA] })}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
@@ -1062,6 +1204,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture({ assignee_ids: [] })}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
@@ -1081,6 +1224,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture()}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
@@ -1101,6 +1245,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture({ agent_executor: "managed_runner" })}
         project={project}
         editable
+        canRun
       />,
       queryClient
     );
@@ -1118,6 +1263,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture()}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
@@ -1134,6 +1280,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture({ state_id: null, assignee_ids: [], assigned_pod_id: null })}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
@@ -1155,6 +1302,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture()}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
@@ -1172,6 +1320,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture()}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
@@ -1198,6 +1347,7 @@ describe("SidebarProperties", () => {
         issue={issueFixture()}
         project={projectFixture()}
         editable
+        canRun
       />,
       queryClient
     );
@@ -1245,6 +1395,7 @@ describe("IssuePropertiesSidebar", () => {
         projectId={PROJECT}
         issue={issueFixture()}
         editable
+        canRun
         client={gated}
       />,
       queryClient
@@ -1265,6 +1416,7 @@ describe("IssuePropertiesSidebar", () => {
         projectId={PROJECT}
         issue={issueFixture()}
         editable
+        canRun
         client={client}
       />,
       queryClient
@@ -1281,6 +1433,7 @@ describe("IssuePropertiesSidebar", () => {
         projectId={PROJECT}
         issue={issueFixture()}
         editable
+        canRun
         client={client}
       />,
       queryClient
@@ -1309,6 +1462,7 @@ describe("IssuePropertiesSidebar", () => {
         projectId={PROJECT}
         issue={issueFixture()}
         editable
+        canRun
         client={client}
       />,
       queryClient

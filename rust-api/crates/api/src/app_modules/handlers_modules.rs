@@ -73,7 +73,7 @@
 use std::collections::HashMap;
 
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::Response;
 use axum::Router;
 use chrono_tz::Tz;
@@ -94,6 +94,7 @@ use pidash_services::app_modules::{queries, shape, tasks};
 use super::gates;
 use crate::app_issues::Denial;
 use crate::state::AppState;
+use crate::uuid_path::{classify_uuid_segment, UuidSegment};
 pub(crate) use pidash_compat::response::{empty_response, json_response};
 use pidash_compat::validate::push_pairs_error as push_error;
 
@@ -499,6 +500,9 @@ fn estimate_type_exists_select(
     slug: &str,
     project_id: &uuid::Uuid,
 ) -> sea_orm::Select<estimates::Entity> {
+    // Gated on the project's selected estimate (base.py:417-422,
+    // archive.py:311-316): projects.estimate_id = estimates.id with
+    // type='points' and deleted_at IS NULL, plus tenant scope.
     estimates::Entity::find()
         .select_only()
         .column(estimates::Column::Id)
@@ -507,6 +511,14 @@ fn estimate_type_exists_select(
         .filter(projects::Column::Id.eq(*project_id))
         .filter(workspaces::Column::Slug.eq(slug))
         .filter(estimates::Column::Type.eq("points"))
+        .filter(estimates::Column::DeletedAt.is_null())
+        .filter(projects::Column::DeletedAt.is_null())
+        .filter(
+            Condition::all().add(
+                mcol("projects", projects::Column::EstimateId)
+                    .equals(mref("estimates", estimates::Column::Id)),
+            ),
+        )
 }
 
 /// `_rewrite_project_kwarg` (`app/views/base.py:49-80`): authenticated
@@ -538,6 +550,39 @@ pub(crate) const INVALID_DETAIL_MSG: &str = "Please provide valid detail";
 pub(crate) fn parse_uuid_or_invalid(raw: &str) -> Result<uuid::Uuid, Denial> {
     raw.parse::<uuid::Uuid>()
         .map_err(|_| Denial::BadError(INVALID_DETAIL_MSG.to_owned()))
+}
+
+/// Whether a `<uuid:...>` segment parses but is not the canonical
+/// lowercase hyphenated spelling Django routes (uppercase, simple,
+/// braced, `urn:uuid:`). Such routes proxy to Django for its resolver
+/// 404 before auth (PIDASHCONV-1180 app_cycles precedent).
+pub(crate) fn is_noncanonical_uuid(raw: &str) -> bool {
+    matches!(classify_uuid_segment(raw), UuidSegment::NonCanonical)
+}
+
+/// Rebuild the incoming request (method, uri and headers only, empty
+/// body) and proxy it to Django. The resolver 404 reads no body; the
+/// `Content-Length`/`Transfer-Encoding` of the original request would
+/// describe bytes that never arrive, so they are skipped.
+pub(crate) async fn proxy_segment(
+    state: AppState,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    let mut builder = axum::http::Request::builder().method(method).uri(uri);
+    for (name, value) in headers.iter() {
+        if name == axum::http::header::CONTENT_LENGTH
+            || name == axum::http::header::TRANSFER_ENCODING
+        {
+            continue;
+        }
+        builder = builder.header(name, value);
+    }
+    let req = builder
+        .body(axum::body::Body::empty())
+        .expect("proxy request");
+    crate::edge::proxy(axum::extract::State(state), req).await
 }
 
 /// The role list one allow-gate checks (`allow_facts_for` in `gates.rs`
@@ -1512,11 +1557,12 @@ fn validate_string_field(
             None
         }
         Ok(text) => {
-            if text.is_empty() && !allow_blank {
+            let trimmed = text.trim().to_owned();
+            if trimmed.is_empty() && !allow_blank {
                 push_error(errors, field, "This field may not be blank.".to_owned());
                 return None;
             }
-            if text.chars().count() > max_length {
+            if trimmed.chars().count() > max_length {
                 push_error(
                     errors,
                     field,
@@ -1524,7 +1570,7 @@ fn validate_string_field(
                 );
                 return None;
             }
-            Some(text)
+            Some(trimmed)
         }
     }
 }
@@ -1777,7 +1823,7 @@ async fn validate_write(
         }
         // `TextField`: no max length; numbers coerce like `CharField`.
         Some(value) => match coerce_string(value) {
-            Ok(text) => Some(text),
+            Ok(text) => Some(text.trim().to_owned()),
             Err(()) => {
                 push_error(&mut errors, "description", "Not a valid string.".to_owned());
                 None
@@ -1806,6 +1852,8 @@ async fn validate_write(
             );
             None
         }
+        // `ChoiceField` does not trim: padded input is rejected with
+        // the raw padded value in the message.
         Some(Value::String(text)) if MODULE_STATUS_CHOICES.contains(&text.as_str()) => {
             Some(text.clone())
         }
@@ -2294,8 +2342,8 @@ pub(crate) async fn fetch_sub_issues(
     Ok(count as i64)
 }
 
-/// `estimate_type` gate (`base.py:417-422`): a points estimate exists for
-/// the project.
+/// `estimate_type` gate (`base.py:417-422`): the project's selected
+/// estimate is a live points estimate.
 /// Shared with sibling handler issue 407 (archived detail).
 pub(crate) async fn fetch_estimate_type(
     pool: &sqlx::PgPool,
@@ -2875,7 +2923,7 @@ pub(crate) async fn fetch_burndown_chart(
             Expr::val(Option::<f64>::None).cast_as(Alias::new("float8")),
             Alias::new("v"),
         )
-        .expr_as(Expr::val(1), Alias::new("n"))
+        .expr_as(Expr::val(1).cast_as(Alias::new("bigint")), Alias::new("n"))
         .and_where(mcol("issues", issues::Column::CompletedAt).is_not_null())
         .order_by(mref("issues", issues::Column::CompletedAt), Order::Asc);
         crate::app_issues::list_engine::query_built::<RawBurndownRow>(&db, &stmt).await?
@@ -2934,7 +2982,15 @@ async fn module_retrieve(
     State(state): State<AppState>,
     Path((slug, project_raw, pk_raw)): Path<(String, String, String)>,
     extension: Option<axum::Extension<crate::middleware::SessionHandle>>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
 ) -> HandlerResult {
+    // Routing first (Django's `<uuid:pk>` 404 precedes auth): any
+    // parseable non-canonical spelling proxies to Django.
+    if is_noncanonical_uuid(&pk_raw) {
+        return Ok(proxy_segment(state, method, uri, headers).await);
+    }
     let pool = pool_of(&state)?;
     let user_id = actor_user_id(extension)?;
     let project_id = resolve_project_id(&pool, &slug, &project_raw).await?;
@@ -3432,8 +3488,15 @@ async fn module_update(
     State(state): State<AppState>,
     Path((slug, project_raw, pk_raw)): Path<(String, String, String)>,
     extension: Option<axum::Extension<crate::middleware::SessionHandle>>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
     body: axum::Json<Value>,
 ) -> HandlerResult {
+    // Routing first (Django's `<uuid:pk>` 404 precedes auth).
+    if is_noncanonical_uuid(&pk_raw) {
+        return Ok(proxy_segment(state, method, uri, headers).await);
+    }
     let pool = pool_of(&state)?;
     let user_id = actor_user_id(extension)?;
     let project_id = resolve_project_id(&pool, &slug, &project_raw).await?;
@@ -3511,8 +3574,15 @@ async fn module_partial_update(
     State(state): State<AppState>,
     Path((slug, project_raw, pk_raw)): Path<(String, String, String)>,
     extension: Option<axum::Extension<crate::middleware::SessionHandle>>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
     body: axum::Json<Value>,
 ) -> HandlerResult {
+    // Routing first (Django's `<uuid:pk>` 404 precedes auth).
+    if is_noncanonical_uuid(&pk_raw) {
+        return Ok(proxy_segment(state, method, uri, headers).await);
+    }
     let (pool, user_id, project_id, timezone) = module_context(
         &state,
         &slug,
@@ -3632,7 +3702,14 @@ async fn module_destroy(
     State(state): State<AppState>,
     Path((slug, project_raw, pk_raw)): Path<(String, String, String)>,
     extension: Option<axum::Extension<crate::middleware::SessionHandle>>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
 ) -> HandlerResult {
+    // Routing first (Django's `<uuid:pk>` 404 precedes auth).
+    if is_noncanonical_uuid(&pk_raw) {
+        return Ok(proxy_segment(state, method, uri, headers).await);
+    }
     let pool = pool_of(&state)?;
     let user_id = actor_user_id(extension)?;
     let project_id = resolve_project_id(&pool, &slug, &project_raw).await?;
@@ -3950,6 +4027,12 @@ mod modules1_seaorm_tests {
         assert!(sql.contains(r#""workspaces"."slug" = "#), "{sql}");
         assert!(sql.contains(r#""projects"."id" = "#), "{sql}");
         assert!(sql.contains(r#""estimates"."type" = "#), "{sql}");
+        assert!(sql.contains(r#""estimates"."deleted_at" IS NULL"#), "{sql}");
+        assert!(sql.contains(r#""projects"."deleted_at" IS NULL"#), "{sql}");
+        assert!(
+            sql.contains(r#""projects"."estimate_id" = "estimates"."id"#),
+            "{sql}"
+        );
     }
 
     fn module_rows_stmt(

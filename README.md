@@ -45,7 +45,7 @@ Pi Dash is composed of three major components:
 
 ### Pi Dash Platform
 
-The web-based orchestration hub where you manage projects, define tasks, and monitor agent progress. Create work items, organize them into cycles and modules, review agent output, and track analytics — all from a single dashboard. This is where you spend your time instead of watching terminals.
+The web-based orchestration hub where you manage projects, define tasks, and monitor agent progress. Create work items, organize them into cycles and modules, review agent output, and track analytics — all from a single dashboard. This is where you spend your time instead of watching terminals. It is served by the Rust API (`rust-api/`) with the new React frontend (`apps/web_new/`) and the realtime server (`apps/live/`).
 
 ### Pi Dash CLI & Runner Daemon
 
@@ -174,20 +174,20 @@ Pi Dash does not ship an AI agent — you bring your own. Ensure your chosen age
 
 ### 4. Pi Dash skill for the coding agent (optional)
 
-[`pi-dash-skill`](https://github.com/The-AI-Republic/pi-dash-skill) packages a portable agent skill so Claude Code or Codex can create, list, move, and inspect Pi Dash issues directly from a coding session via the `pidash` CLI.
+[`skill/`](skill/) packages a portable agent skill so Claude Code or Codex can create, list, move, and inspect Pi Dash issues directly from a coding session via the `pidash` CLI.
 
 ```bash
 npx @airepublic/pidash-skill-installer           # installs to Claude Code, Codex, or both
 ```
 
-The installer prompts for a target (default: all) and fetches the skill from GitHub on demand — no clone required. Pass `--all`, `--claude-code`, or `--codex` to skip the prompt.
+The installer prompts for a target (default: all) — the skill ships inside the npm package, so no clone is required. Pass `--all`, `--claude-code`, or `--codex` to skip the prompt.
 
-Codex users can also install via the built-in `$skill-installer` from inside a Codex session. See the [pi-dash-skill README](https://github.com/The-AI-Republic/pi-dash-skill#readme) for env-var overrides (`CLAUDE_HOME` / `CODEX_HOME`), the clone-based install path, and other alternatives.
+Codex users can also install via the built-in `$skill-installer` from inside a Codex session. See the [skill README](skill/README.md) for env-var overrides (`CLAUDE_HOME` / `CODEX_HOME`), the clone-based install path, and other alternatives.
 
 ## ⚙️ Built with
 
 [![React Router](https://img.shields.io/badge/-React%20Router-CA4245?logo=react-router&style=for-the-badge&logoColor=white)](https://reactrouter.com/)
-[![Django](https://img.shields.io/badge/Django-092E20?style=for-the-badge&logo=django&logoColor=green)](https://www.djangoproject.com/)
+[![Rust](https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Node JS](https://img.shields.io/badge/node.js-339933?style=for-the-badge&logo=Node.js&logoColor=white)](https://nodejs.org/en)
 
 ## 📝 Documentation

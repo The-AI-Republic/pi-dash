@@ -33,13 +33,16 @@ vi.mock("../../issues/index.js", async () => {
       issue,
       editable,
       agentActions,
+      sidebar,
     }: {
       issue: Issue;
       editable: boolean;
       agentActions?: React.ReactNode;
+      sidebar?: React.ReactNode;
     }) => (
       <div data-testid="issue-detail-root" data-editable={editable ? "true" : "false"}>
         {agentActions}
+        <div data-testid="issue-preview-sidebar">{sidebar}</div>
         {issue.name}
       </div>
     ),
@@ -55,6 +58,132 @@ vi.mock("../../issues/index.js", async () => {
 
 const PROJECT = "223e4567-e89b-12d3-a456-426614174001";
 const ISSUE = "123e4567-e89b-12d3-a456-426614174000";
+const ME_ID = "023e4567-e89b-12d3-a456-426614174009";
+const DONE_STATE = "623e4567-e89b-12d3-a456-426614174005";
+const PROGRESS_STATE = "723e4567-e89b-12d3-a456-426614174006";
+
+function meRow() {
+  return {
+    id: ME_ID,
+    email: "ada@example.com",
+    username: "ada",
+    first_name: "Ada",
+    last_name: "L",
+    display_name: "Ada L",
+    avatar: "",
+    avatar_url: null,
+    cover_image: null,
+    cover_image_url: null,
+    date_joined: "2024-01-02T03:04:05Z",
+    user_timezone: "UTC",
+    is_active: true,
+    is_bot: false,
+    is_email_verified: true,
+    is_password_autoset: false,
+    last_login_medium: "",
+    last_login_time: null,
+  };
+}
+
+function projectRow() {
+  return {
+    id: PROJECT,
+    name: "Web",
+    identifier: "WEB",
+    sort_order: 1,
+    logo_props: {},
+    member_role: 20,
+    intake_count: 0,
+    archived_at: null,
+    workspace: "a23e4567-e89b-12d3-a456-426614174010",
+    cycle_view: true,
+    issue_views_view: true,
+    module_view: true,
+    page_view: true,
+    inbox_view: true,
+    is_default: true,
+    guest_view_all_features: false,
+    project_lead: null,
+    network: 2,
+    created_at: "2024-01-02T03:04:05Z",
+    updated_at: "2024-02-03T04:05:06Z",
+    created_by: null,
+    updated_by: null,
+  };
+}
+
+function detailsRow() {
+  return {
+    ...projectRow(),
+    description: "",
+    description_text: null,
+    description_html: null,
+    default_assignee: null,
+    emoji: null,
+    icon_prop: null,
+    intake_view: true,
+    is_time_tracking_enabled: false,
+    is_issue_type_enabled: false,
+    archive_in: 0,
+    close_in: 0,
+    default_state: null,
+    timezone: "UTC",
+    external_source: null,
+    external_id: null,
+    repo_url: "",
+    base_branch: "",
+    is_favorite: false,
+    anchor: null,
+    members: [],
+    next_work_item_sequence: 1,
+    agent_executor_options: [
+      { kind: "cloud_agent", available: false, reason_code: "cloud_agent_unavailable" },
+      { kind: "local_runner", available: true, reason_code: "" },
+      { kind: "managed_runner", available: false, reason_code: "managed_runner_disabled" },
+    ],
+    default_agent_executor: "local_runner",
+    deleted_at: null,
+  };
+}
+
+function statesRows() {
+  return [
+    {
+      id: PROGRESS_STATE,
+      project_id: PROJECT,
+      workspace_id: "a23e4567-e89b-12d3-a456-426614174010",
+      name: "In Progress",
+      color: "#d9912b",
+      group: "started",
+      default: false,
+      description: "",
+      sequence: 1,
+    },
+    {
+      id: DONE_STATE,
+      project_id: PROJECT,
+      workspace_id: "a23e4567-e89b-12d3-a456-426614174010",
+      name: "Done",
+      color: "#00ff00",
+      group: "completed",
+      default: false,
+      description: "",
+      sequence: 2,
+    },
+  ];
+}
+
+/** Project-details and state reads the real Properties sidebar needs. */
+function withSidebarReads(responder: (url: string) => Promise<TransportResponse>) {
+  return async (url: string) => {
+    if (url.endsWith("/projects/details/")) return response(url, [detailsRow()]);
+    if (url.includes(`/projects/${PROJECT}/states/`)) return response(url, statesRows());
+    // The single-project read 404s so the client falls back to the
+    // details list, the way the detail route's harness answers it.
+    if (url.endsWith(`/projects/${PROJECT}/`)) return response(url, { detail: "nope" }, 404);
+    return responder(url);
+  };
+}
 
 function selection(overrides: Partial<NotificationCardData> = {}): NotificationCardData {
   return {
@@ -159,9 +288,15 @@ function isAccess(url: string): boolean {
   return url.endsWith(`/projects/${PROJECT}/project-members/me/`);
 }
 
-function renderHost(value: NotificationCardData | null, onClose = vi.fn(), workspaces: Workspace[] | null = null) {
+function renderHost(
+  value: NotificationCardData | null,
+  onClose = vi.fn(),
+  workspaces: Workspace[] | null = null,
+  seedMe = false
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (workspaces !== null) queryClient.setQueryData(sessionKeys.workspaces, workspaces);
+  if (seedMe) queryClient.setQueryData(sessionKeys.me, meRow());
   return {
     ...render(
       <QueryClientProvider client={queryClient}>
@@ -301,34 +436,51 @@ describe("NotificationDetailHost", () => {
     expect(screen.getByTestId("notifications-detail-summary")).toHaveTextContent("Ada Lovelace commented: detail note");
   });
 
-  it("enables the agent actions on a live editable peek once the workspace read resolves", async () => {
-    createAppClient("https://api.test", (async (url: string) =>
-      isAccess(url)
-        ? response(url, { id: "923e4567-e89b-12d3-a456-426614174009", role: 20 })
-        : response(url, issue({ agent_ticker: ticker(true) }))) as never);
-    renderHost(selection(), vi.fn(), [workspaceRow()]);
-    expect(await screen.findByTestId("issue-run-ai")).toBeEnabled();
+  it("shows the state-aware run row in the preview Properties and keeps re-tick beside it", async () => {
+    createAppClient(
+      "https://api.test",
+      withSidebarReads(async (url: string) =>
+        isAccess(url)
+          ? response(url, { id: "923e4567-e89b-12d3-a456-426614174009", role: 20 })
+          : response(url, issue({ created_by: ME_ID, agent_ticker: ticker(true) }))
+      ) as never
+    );
+    renderHost(selection(), vi.fn(), [workspaceRow()], true);
+    const sidebar = await screen.findByTestId("issue-preview-sidebar");
+    // The lazy row mounts behind a same-label placeholder; poll a fresh
+    // query so the assertion lands on the settled control.
+    await waitFor(() => expect(within(sidebar).getByRole("button", { name: "Start Run" })).toBeEnabled());
     expect(screen.getByTestId("issue-re-tick")).toBeEnabled();
   });
 
-  it("keeps the peek agent actions inert on an archived work item", async () => {
-    createAppClient("https://api.test", (async (url: string) =>
-      isAccess(url)
-        ? response(url, { id: "923e4567-e89b-12d3-a456-426614174009", role: 20 })
-        : response(url, issue({ archived_at: "2026-10-01", agent_ticker: ticker(true) }))) as never);
-    renderHost(selection(), vi.fn(), [workspaceRow()]);
-    expect(await screen.findByTestId("issue-run-ai")).toBeDisabled();
+  it("keeps the preview run row and re-tick inert on an archived work item", async () => {
+    createAppClient(
+      "https://api.test",
+      withSidebarReads(async (url: string) =>
+        isAccess(url)
+          ? response(url, { id: "923e4567-e89b-12d3-a456-426614174009", role: 20 })
+          : response(url, issue({ created_by: ME_ID, archived_at: "2026-10-01", agent_ticker: ticker(true) }))
+      ) as never
+    );
+    renderHost(selection(), vi.fn(), [workspaceRow()], true);
+    const sidebar = await screen.findByTestId("issue-preview-sidebar");
+    expect(await within(sidebar).findByRole("button", { name: "Start Run" })).toBeDisabled();
     expect(screen.getByTestId("issue-re-tick")).toBeDisabled();
   });
 
-  it("keeps the peek agent actions inert on a synced work item", async () => {
-    createAppClient("https://api.test", (async (url: string) =>
-      isAccess(url)
-        ? response(url, { id: "923e4567-e89b-12d3-a456-426614174009", role: 20 })
-        : response(url, issue({ is_synced: true, agent_ticker: ticker(true) }))) as never);
-    renderHost(selection(), vi.fn(), [workspaceRow()]);
-    expect(await screen.findByTestId("issue-run-ai")).toBeDisabled();
-    expect(screen.getByTestId("issue-re-tick")).toBeDisabled();
+  it("enables the preview run row on a synced work item", async () => {
+    createAppClient(
+      "https://api.test",
+      withSidebarReads(async (url: string) =>
+        isAccess(url)
+          ? response(url, { id: "923e4567-e89b-12d3-a456-426614174009", role: 20 })
+          : response(url, issue({ created_by: ME_ID, is_synced: true, agent_ticker: ticker(true) }))
+      ) as never
+    );
+    renderHost(selection(), vi.fn(), [workspaceRow()], true);
+    const sidebar = await screen.findByTestId("issue-preview-sidebar");
+    await waitFor(() => expect(within(sidebar).getByRole("button", { name: "Start Run" })).toBeEnabled());
+    expect(screen.getByTestId("issue-re-tick")).toBeEnabled();
   });
 
   it("renders the actor avatar when the notification carries one", async () => {

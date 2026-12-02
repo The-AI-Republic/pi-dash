@@ -19,6 +19,8 @@ import { mentionQueryAt } from "../../../shared/editor/mention.js";
 import { notifyError } from "../../../shared/shell/index.js";
 import {
   CommentComposer,
+  COMPOSER_COMMENT_ONLY_LABEL,
+  COMPOSER_COMMENT_OPTIONS_LABEL,
   COMPOSER_EXTERNAL_LABEL,
   COMPOSER_INTERNAL_LABEL,
   COMPOSER_LABEL,
@@ -526,7 +528,7 @@ describe("CommentComposer", () => {
     fireEvent.change(input, { target: { files: [new File(["img"], "shot.png", { type: "image/png" })] } });
     await waitFor(() =>
       expect(document.querySelector("img")?.getAttribute("src")).toBe(
-        "/api/assets/v2/workspaces/acme/projects/p-1/asset-9/"
+        "https://api.test/api/assets/v2/workspaces/acme/projects/p-1/asset-9/"
       )
     );
     await user.keyboard("{Enter}");
@@ -565,7 +567,7 @@ describe("CommentComposer", () => {
     });
     await waitFor(() =>
       expect(document.querySelector("img")?.getAttribute("src")).toBe(
-        "/api/assets/v2/workspaces/acme/projects/p-1/asset-1/"
+        "https://api.test/api/assets/v2/workspaces/acme/projects/p-1/asset-1/"
       )
     );
     const submit = screen.getByRole("button", { name: "Comment" });
@@ -573,7 +575,7 @@ describe("CommentComposer", () => {
     fireEvent.click(submit);
     await waitFor(() =>
       expect(onCreate).toHaveBeenCalledWith({
-        html: '<p><img src="/api/assets/v2/workspaces/acme/projects/p-1/asset-1/"></p>',
+        html: '<p><img src="https://api.test/api/assets/v2/workspaces/acme/projects/p-1/asset-1/"></p>',
         access: "INTERNAL",
         assetIds: ["asset-1"],
       })
@@ -603,34 +605,21 @@ describe("CommentComposer", () => {
   });
 }, 20_000);
 
-describe("CommentComposer comment and run (ISS-193)", () => {
-  it("hides the action without the run wiring", async () => {
+describe("CommentComposer comment and run (ISS-193, NEWPIDASH-307)", () => {
+  it("hides the run choice without the run wiring: one Comment button, no toggle", async () => {
     renderComposer();
     await editor();
-    expect(screen.queryByRole("button", { name: "Comment & Run" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Comment" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: COMPOSER_COMMENT_OPTIONS_LABEL })).toBeNull();
   });
 
-  it("disables on an empty draft", async () => {
-    renderComposer({ commentAndRun: { submit: vi.fn(), disabled: false } });
-    await editor();
-    expect(screen.getByRole("button", { name: "Comment & Run" })).toBeDisabled();
-  });
-
-  it("disables until dispatch can act", async () => {
-    renderComposer({ commentAndRun: { submit: vi.fn(), disabled: true } });
-    const box = await editor();
-    fireEvent.input(box, { target: { value: "run prompt" } });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Comment" })).toBeEnabled());
-    expect(screen.getByRole("button", { name: "Comment & Run" })).toBeDisabled();
-  });
-
-  it("posts through the run submitter, then clears the draft", async () => {
+  it("posts the primary Comment through the run submitter, then clears the draft", async () => {
     const submit = vi.fn(async () => undefined);
-    renderComposer({ commentAndRun: { submit, disabled: false } });
+    const { onCreate } = renderComposer({ commentAndRun: { submit, disabled: false } });
     const box = await editor();
     fireEvent.input(box, { target: { value: "run prompt" } });
     const action = await waitFor(() => {
-      const button = screen.getByRole("button", { name: "Comment & Run" });
+      const button = screen.getByRole("button", { name: "Comment" });
       expect(button).toBeEnabled();
       return button;
     });
@@ -638,8 +627,141 @@ describe("CommentComposer comment and run (ISS-193)", () => {
     await waitFor(() =>
       expect(submit).toHaveBeenCalledWith({ html: "<p>run prompt</p>", access: "INTERNAL", assetIds: [] })
     );
-    await waitFor(() => expect(screen.getByRole("button", { name: "Comment & Run" })).toBeDisabled());
+    expect(onCreate).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Comment" })).toBeDisabled());
     expect((await editor()) as HTMLTextAreaElement).toHaveValue("");
+  });
+
+  it("follows the primary on Enter: a typed draft posts through the run submitter", async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn(async () => undefined);
+    const { onCreate } = renderComposer({ commentAndRun: { submit, disabled: false } });
+    const box = await editor();
+    box.focus();
+    await user.keyboard("run prompt");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Comment" })).toBeEnabled());
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith({ html: "<p>run prompt</p>", access: "INTERNAL", assetIds: [] })
+    );
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it("offers Comment and Comment only in the toggle menu", async () => {
+    const user = userEvent.setup();
+    renderComposer({ commentAndRun: { submit: vi.fn(), disabled: false } });
+    const box = await editor();
+    fireEvent.input(box, { target: { value: "run prompt" } });
+    await user.click(screen.getByRole("button", { name: COMPOSER_COMMENT_OPTIONS_LABEL }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByText("Comment")).toBeInTheDocument();
+    expect(within(menu).getByText(COMPOSER_COMMENT_ONLY_LABEL)).toBeInTheDocument();
+  });
+
+  it("posts comment-only from the menu without dispatching a run", async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn(async () => undefined);
+    const { onCreate } = renderComposer({ commentAndRun: { submit, disabled: false } });
+    const box = await editor();
+    fireEvent.input(box, { target: { value: "quiet note" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Comment" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: COMPOSER_COMMENT_OPTIONS_LABEL }));
+    const menu = await screen.findByRole("menu");
+    await user.click(within(menu).getByText(COMPOSER_COMMENT_ONLY_LABEL));
+    await waitFor(() =>
+      expect(onCreate).toHaveBeenCalledWith({ html: "<p>quiet note</p>", access: "INTERNAL", assetIds: [] })
+    );
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("posts through the run submitter from the menu Comment option", async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn(async () => undefined);
+    const { onCreate } = renderComposer({ commentAndRun: { submit, disabled: false } });
+    const box = await editor();
+    fireEvent.input(box, { target: { value: "run prompt" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Comment" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: COMPOSER_COMMENT_OPTIONS_LABEL }));
+    const menu = await screen.findByRole("menu");
+    await user.click(within(menu).getByText("Comment"));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith({ html: "<p>run prompt</p>", access: "INTERNAL", assetIds: [] })
+    );
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it("drives the menu with the keyboard and picks Comment only", async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn(async () => undefined);
+    const { onCreate } = renderComposer({ commentAndRun: { submit, disabled: false } });
+    const box = await editor();
+    fireEvent.input(box, { target: { value: "quiet note" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Comment" })).toBeEnabled());
+    screen.getByRole("button", { name: COMPOSER_COMMENT_OPTIONS_LABEL }).focus();
+    await user.keyboard("{ArrowDown}");
+    await screen.findByRole("menu");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    screen.getByRole("button", { name: COMPOSER_COMMENT_OPTIONS_LABEL }).focus();
+    await user.keyboard("{ArrowDown}");
+    await screen.findByRole("menu");
+    // First item is Comment; one step down lands on Comment only.
+    await user.keyboard("{ArrowDown}");
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(onCreate).toHaveBeenCalledWith({ html: "<p>quiet note</p>", access: "INTERNAL", assetIds: [] })
+    );
+    expect(submit).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+  });
+
+  it("falls back to comment-only while the run is off, with the run option disabled", async () => {
+    const submit = vi.fn(async () => undefined);
+    const { onCreate } = renderComposer({
+      commentAndRun: { submit, disabled: true, disabledReason: "Runs are off for guests" },
+    });
+    const box = await editor();
+    fireEvent.input(box, { target: { value: "plain note" } });
+    // The primary stays usable: it posts the comment alone.
+    const action = await waitFor(() => {
+      const button = screen.getByRole("button", { name: "Comment" });
+      expect(button).toBeEnabled();
+      return button;
+    });
+    fireEvent.click(action);
+    await waitFor(() =>
+      expect(onCreate).toHaveBeenCalledWith({ html: "<p>plain note</p>", access: "INTERNAL", assetIds: [] })
+    );
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("disables the run option with its reason while the run is off", async () => {
+    const user = userEvent.setup();
+    renderComposer({
+      commentAndRun: { submit: vi.fn(), disabled: true, disabledReason: "Runs are off for guests" },
+    });
+    const box = await editor();
+    fireEvent.input(box, { target: { value: "plain note" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Comment" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: COMPOSER_COMMENT_OPTIONS_LABEL }));
+    const menu = await screen.findByRole("menu");
+    const runOption = within(menu).getByText("Comment");
+    const onlyOption = within(menu).getByText(COMPOSER_COMMENT_ONLY_LABEL);
+    expect(runOption.closest("[role='menuitem']")).toHaveAttribute("aria-disabled", "true");
+    expect(within(menu).getByText("Runs are off for guests")).toBeInTheDocument();
+    expect(onlyOption.closest("[role='menuitem']")).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("disables the button and both menu options on an empty draft", async () => {
+    const user = userEvent.setup();
+    renderComposer({ commentAndRun: { submit: vi.fn(), disabled: false } });
+    await editor();
+    expect(screen.getByRole("button", { name: "Comment" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: COMPOSER_COMMENT_OPTIONS_LABEL }));
+    const menu = await screen.findByRole("menu");
+    for (const item of within(menu).getAllByRole("menuitem")) {
+      expect(item).toHaveAttribute("aria-disabled", "true");
+    }
   });
 
   it("holds a second click while the run round-trip is out", async () => {
@@ -654,13 +776,13 @@ describe("CommentComposer comment and run (ISS-193)", () => {
     const box = await editor();
     fireEvent.input(box, { target: { value: "run prompt" } });
     const action = await waitFor(() => {
-      const button = screen.getByRole("button", { name: "Comment & Run" });
+      const button = screen.getByRole("button", { name: "Comment" });
       expect(button).toBeEnabled();
       return button;
     });
     fireEvent.click(action);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Comment & Run" })).toBeDisabled());
-    fireEvent.click(screen.getByRole("button", { name: "Comment & Run" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Comment" })).toBeDisabled());
+    fireEvent.click(screen.getByRole("button", { name: "Comment" }));
     expect(submit).toHaveBeenCalledTimes(1);
     release();
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));

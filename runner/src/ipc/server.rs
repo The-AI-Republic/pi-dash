@@ -1,4 +1,6 @@
 use anyhow::{Context, Result};
+#[cfg(windows)]
+use pidash_ipc::windows_pipe::create_owner_only_pipe;
 use std::collections::HashMap;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -6,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufStream};
 #[cfg(windows)]
-use tokio::net::windows::named_pipe::{NamedPipeServer as IpcStream, ServerOptions};
+use tokio::net::windows::named_pipe::NamedPipeServer as IpcStream;
 #[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream as IpcStream};
 use uuid::Uuid;
@@ -34,6 +36,10 @@ pub struct IpcServer {
     /// ownership.
     pub instances: Arc<std::sync::RwLock<HashMap<Uuid, RunnerInstance>>>,
     pub(crate) spawn_ctx: crate::daemon::supervisor::RunnerSpawnCtx,
+    /// Durable FIFO coordinator (NEWPIDASH-241). None only in unit tests.
+    /// Production sets it from the supervisor's coordinator (same Arc as
+    /// `spawn_ctx.run_coordinator`).
+    pub run_coordinator: Option<Arc<crate::daemon::run_queue::Coordinator>>,
 }
 
 impl IpcServer {
@@ -79,9 +85,10 @@ impl IpcServer {
     #[cfg(windows)]
     pub async fn run(self) -> Result<()> {
         let pipe_name = crate::ipc::windows_pipe_name(&self.path);
-        let mut server = ServerOptions::new()
-            .first_pipe_instance(true)
-            .create(&pipe_name)
+        // Owner-only DACL on every instance: the pipe namespace is
+        // machine-wide, so this is Windows' stand-in for the Unix 0700 dir
+        // + 0600 socket above (PIDESKAPP-152).
+        let mut server = create_owner_only_pipe(&pipe_name, true)
             .with_context(|| format!("creating named pipe {pipe_name}"))?;
 
         let me = Arc::new(self);
@@ -91,8 +98,7 @@ impl IpcServer {
                 .await
                 .with_context(|| format!("accepting named-pipe client at {pipe_name}"))?;
             let connected = server;
-            server = ServerOptions::new()
-                .create(&pipe_name)
+            server = create_owner_only_pipe(&pipe_name, false)
                 .with_context(|| format!("creating next named pipe {pipe_name}"))?;
             let server = me.clone();
             tokio::spawn(async move {
@@ -159,6 +165,53 @@ impl IpcServer {
                 self.spawn_ctx.reload_credentials().await?;
                 Ok(Response::Ack)
             }
+            Request::SessionHandoff { challenge } => {
+                self.spawn_ctx.session_handoff(&challenge).await
+            }
+            Request::MachineRunLimitSet { limit } => {
+                if !(1..=65535).contains(&limit) {
+                    return Ok(Response::Error(crate::ipc::protocol::RpcError {
+                        code: 400,
+                        message: "limit must be 1..=65535".to_string(),
+                    }));
+                }
+                // Live apply: persist to config, then update the coordinator
+                // before replying. On write failure preserve both old values.
+                let mut cfg = crate::config::file::load_config(&self.paths)?;
+                let old_limit = cfg.daemon.max_concurrent_agent_runs;
+                cfg.daemon.max_concurrent_agent_runs = limit;
+                if let Err(e) = crate::config::file::write_config(&self.paths, &cfg) {
+                    crate::config::file::write_config(&self.paths, &{
+                        let mut rolled = crate::config::file::load_config(&self.paths)
+                            .unwrap_or_else(|_| cfg.clone());
+                        rolled.daemon.max_concurrent_agent_runs = old_limit;
+                        rolled
+                    })
+                    .ok();
+                    return Ok(Response::Error(crate::ipc::protocol::RpcError {
+                        code: 500,
+                        message: format!("persist limit failed: {e}"),
+                    }));
+                }
+                self.primary_state.set_config(cfg.clone()).await;
+                if let Some(coord) = self.coordinator() {
+                    if let Err(e) = coord.set_limit(limit) {
+                        return Ok(Response::Error(crate::ipc::protocol::RpcError {
+                            code: 400,
+                            message: e,
+                        }));
+                    }
+                    let revision = coord.counts().revision;
+                    Ok(Response::MachineRunLimitResult { limit, revision })
+                } else {
+                    // No coordinator (storage_blocked or unit test): config
+                    // persisted, next startup uses the persisted value.
+                    Ok(Response::MachineRunLimitResult { limit, revision: 0 })
+                }
+            }
+            Request::RunQueueSnapshot => {
+                Ok(Response::RunQueueSnapshot(self.queue_snapshot().await))
+            }
             Request::StatusGet => Ok(Response::Status(self.status_snapshot().await)),
             Request::StatusSubscribe => {
                 let mut rx = self.primary_state.subscribe();
@@ -172,7 +225,15 @@ impl IpcServer {
             }
             Request::ConfigGet => {
                 let cfg = crate::config::file::load_config(&self.paths)?;
-                Ok(Response::Config(serde_json::to_value(&cfg)?))
+                // Protocol promises "redacted of credentials": never hand
+                // the IPC socket a live mt_/ec_ token. Non-secret fields
+                // stay so the desktop's daemon_runners can still enumerate
+                // runners. See Config::redacted.
+                let mut json = serde_json::to_value(cfg.redacted())?;
+                // Defense in depth: clear any token-like key the typed
+                // redaction might not know about (future per-runner fields).
+                redact_json_for_ipc(&mut json);
+                Ok(Response::Config(json))
             }
             Request::ConfigUpdate { patch, runner } => {
                 // ``runner`` is reserved / informational — the patch is
@@ -183,7 +244,17 @@ impl IpcServer {
                 // opt in without bumping IPC version again.
                 let _ = runner;
                 let mut cfg = crate::config::file::load_config(&self.paths)?;
+                // Never let ConfigUpdate clobber credentials with the
+                // redacted placeholders ConfigGet now returns. Credentials
+                // change only via `pidash auth login/logout`. Stripping
+                // the keys from the patch plus restoring after the merge
+                // keeps the on-disk mt_/ec_ tokens intact through any
+                // ConfigGet->ConfigUpdate round-trip.
+                let original = cfg.clone();
+                let mut patch = patch;
+                strip_secrets_from_patch(&mut patch);
                 merge_json(&mut cfg, patch)?;
+                restore_secrets(&mut cfg, &original);
                 crate::config::file::write_config(&self.paths, &cfg)?;
                 self.primary_state.set_config(cfg.clone()).await;
                 Ok(Response::Ack)
@@ -287,10 +358,13 @@ impl IpcServer {
                 }
                 anyhow::bail!("approval not found or already resolved");
             }
-            Request::DoctorRun { runner } => {
-                let report = crate::cli::doctor::execute(&self.paths, runner.as_deref()).await?;
-                Ok(Response::Doctor(report))
-            }
+            Request::DoctorRun { runner, config_dir } => Ok(crate::cli::doctor::daemon_doctor(
+                &self.paths,
+                runner.as_deref(),
+                config_dir,
+                crate::cli::doctor::DAEMON_DOCTOR_BUDGET,
+            )
+            .await),
             Request::RunnerReconnect => {
                 self.spawn_ctx.kick_reconnect(None)?;
                 Ok(Response::Ack)
@@ -300,14 +374,16 @@ impl IpcServer {
                 Ok(Response::Ack)
             }
             Request::RunnerDisconnect => {
-                self.primary_state.shutdown();
+                self.primary_state.shutdown_with_reason(
+                    crate::daemon::state::DaemonShutdownTrigger::ControlSocket,
+                );
                 Ok(Response::Ack)
             }
             Request::RunnerRemoveLocal { runner } => {
                 self.remove_local(&runner).await?;
                 Ok(Response::Ack)
             }
-            // ---- Built-in engine (IPC v6, PIDESKAPP-121) ----------------
+            // ---- Pi Dash Agent (IPC v6, PIDESKAPP-121) ----------------
             Request::EngineModelToken => match self.spawn_ctx.engine.model_token().await {
                 Ok(t) => Ok(Response::EngineModelToken {
                     token: t.token,
@@ -338,7 +414,7 @@ impl IpcServer {
             Request::EngineRunnerRemove { runner } => {
                 // Revoke in the cloud first, preserving the runner's row
                 // and history, then remove its local block. The task
-                // folder is kept (built-in engine design §11).
+                // folder is kept (Pi Dash Agent design §11).
                 let (runner_id, token) = self.spawn_ctx.engine_runner_for_removal(&runner)?;
                 crate::cloud::runners::revoke_runner(
                     &self.spawn_ctx.cloud_url(),
@@ -357,7 +433,7 @@ impl IpcServer {
                 self.spawn_ctx.set_engine_settings(task_root).await?,
             )),
             // Local chat (PDASHOSS01-159, IPC v4). The desktop host drives
-            // the built-in engine directly over this socket — never through
+            // the Pi Dash Agent directly over this socket — never through
             // the Pi Dash chat relay. Streamed `Response::Chat*` frames are
             // written onto `buf` mid-call (same pattern as StatusSubscribe);
             // the terminal frame is returned. See `super::chat`. With no
@@ -375,21 +451,39 @@ impl IpcServer {
                 let target = self
                     .chat_target(runner.as_deref(), chat_session_id, cwd.as_deref())
                     .await?;
-                let host = self.chat_host(&target);
                 let mut sink = chat::SocketSink { buf };
-                chat::handle_warm(
-                    &host,
-                    chat::WarmArgs {
-                        chat_session_id,
-                        cwd,
-                        model,
-                        mode,
-                        local_thread_id,
-                        local_session_id,
-                    },
-                    &mut sink,
-                )
-                .await
+                match &target {
+                    ChatTarget::Runner(inst) => {
+                        chat::handle_warm(
+                            &chat::ChatHost::runner(inst),
+                            chat::WarmArgs {
+                                chat_session_id,
+                                cwd,
+                                model,
+                                mode,
+                                local_thread_id,
+                                local_session_id,
+                            },
+                            &mut sink,
+                        )
+                        .await
+                    }
+                    ChatTarget::Engine => {
+                        chat::handle_engine_warm(
+                            &self.engine_ctx(),
+                            chat::WarmArgs {
+                                chat_session_id,
+                                cwd,
+                                model,
+                                mode,
+                                local_thread_id,
+                                local_session_id,
+                            },
+                            &mut sink,
+                        )
+                        .await
+                    }
+                }
             }
             Request::ChatSend {
                 chat_session_id,
@@ -405,23 +499,43 @@ impl IpcServer {
                 let target = self
                     .chat_target(runner.as_deref(), chat_session_id, cwd.as_deref())
                     .await?;
-                let host = self.chat_host(&target);
                 let mut sink = chat::SocketSink { buf };
-                chat::handle_send(
-                    &host,
-                    chat::SendArgs {
-                        chat_session_id,
-                        message_id,
-                        content,
-                        cwd,
-                        model,
-                        mode,
-                        local_thread_id,
-                        local_session_id,
-                    },
-                    &mut sink,
-                )
-                .await
+                match &target {
+                    ChatTarget::Runner(inst) => {
+                        chat::handle_send(
+                            &chat::ChatHost::runner(inst),
+                            chat::SendArgs {
+                                chat_session_id,
+                                message_id,
+                                content,
+                                cwd,
+                                model,
+                                mode,
+                                local_thread_id,
+                                local_session_id,
+                            },
+                            &mut sink,
+                        )
+                        .await
+                    }
+                    ChatTarget::Engine => {
+                        chat::handle_engine_send(
+                            &self.engine_ctx(),
+                            chat::SendArgs {
+                                chat_session_id,
+                                message_id,
+                                content,
+                                cwd,
+                                model,
+                                mode,
+                                local_thread_id,
+                                local_session_id,
+                            },
+                            &mut sink,
+                        )
+                        .await
+                    }
+                }
             }
             Request::ChatCancel {
                 chat_session_id,
@@ -431,7 +545,14 @@ impl IpcServer {
                 let target = self
                     .chat_target(runner.as_deref(), chat_session_id, None)
                     .await?;
-                chat::handle_cancel(&self.chat_host(&target), chat_session_id).await
+                match &target {
+                    ChatTarget::Runner(inst) => {
+                        chat::handle_cancel(&chat::ChatHost::runner(inst), chat_session_id).await
+                    }
+                    ChatTarget::Engine => {
+                        chat::handle_engine_cancel(&self.engine_ctx(), chat_session_id).await
+                    }
+                }
             }
             Request::ChatClose {
                 chat_session_id,
@@ -441,9 +562,21 @@ impl IpcServer {
                 let target = self
                     .chat_target(runner.as_deref(), chat_session_id, None)
                     .await?;
-                let host = self.chat_host(&target);
                 let mut sink = chat::SocketSink { buf };
-                chat::handle_close(&host, chat_session_id, &mut sink).await
+                match &target {
+                    ChatTarget::Runner(inst) => {
+                        chat::handle_close(
+                            &chat::ChatHost::runner(inst),
+                            chat_session_id,
+                            &mut sink,
+                        )
+                        .await
+                    }
+                    ChatTarget::Engine => {
+                        chat::handle_engine_close(&self.engine_ctx(), chat_session_id, &mut sink)
+                            .await
+                    }
+                }
             }
             Request::ChatDecide {
                 chat_session_id,
@@ -454,7 +587,11 @@ impl IpcServer {
                 let target = self
                     .chat_target(runner.as_deref(), chat_session_id, None)
                     .await?;
-                chat::handle_decide(&self.chat_host(&target), &local_approval_id, decision).await
+                let approvals = match &target {
+                    ChatTarget::Runner(inst) => &inst.approvals,
+                    ChatTarget::Engine => &self.spawn_ctx.local_chat.approvals,
+                };
+                chat::handle_decide(approvals, &local_approval_id, decision).await
             }
         }
     }
@@ -484,8 +621,8 @@ impl IpcServer {
         if self
             .spawn_ctx
             .local_chat
-            .sessions
-            .contains(chat_session_id)
+            .server()
+            .contains_session(chat_session_id)
             .await
         {
             return Ok(ChatTarget::Engine);
@@ -515,12 +652,10 @@ impl IpcServer {
         }
     }
 
-    fn chat_host<'a>(&'a self, target: &'a ChatTarget) -> chat::ChatHost<'a> {
-        match target {
-            ChatTarget::Runner(inst) => chat::ChatHost::runner(inst),
-            ChatTarget::Engine => {
-                chat::ChatHost::engine(&self.spawn_ctx.local_chat, self.runner_working_dirs())
-            }
+    fn engine_ctx(&self) -> chat::EngineCtx<'_> {
+        chat::EngineCtx {
+            profile: &self.spawn_ctx.local_chat,
+            runner_dirs: self.runner_working_dirs(),
         }
     }
 
@@ -599,8 +734,41 @@ impl IpcServer {
             .collect()
     }
 
+    /// The machine coordinator: prefer the explicit field, fall back to
+    /// the spawn context (both are the same Arc in production).
+    fn coordinator(&self) -> Option<&Arc<crate::daemon::run_queue::Coordinator>> {
+        let explicit = self.run_coordinator.as_ref();
+        let from_ctx = self.spawn_ctx.run_coordinator.as_ref();
+        explicit.or(from_ctx)
+    }
+
+    /// Live queue snapshot for IPC + Status. No coordinator means the
+    /// store is blocked/unavailable: report `storage_blocked` mode with
+    /// the persisted limit so the TUI never falsely claims "enforced".
+    async fn queue_snapshot(&self) -> pidash_ipc::RunQueueSnapshot {
+        if let Some(coord) = self.coordinator() {
+            coord.snapshot()
+        } else {
+            let limit = crate::config::file::load_config(&self.paths)
+                .map(|c| c.daemon.max_concurrent_agent_runs)
+                .unwrap_or(3);
+            pidash_ipc::RunQueueSnapshot {
+                mode: "storage_blocked".to_string(),
+                limit,
+                active: 0,
+                waiting: 0,
+                held: 0,
+                revision: 0,
+                blocked_reason: Some("run queue store unavailable".to_string()),
+            }
+        }
+    }
+
     async fn status_snapshot(&self) -> StatusSnapshot {
-        let daemon = self.primary_state.daemon_info().await;
+        let mut daemon = self.primary_state.daemon_info().await;
+        // Carry the live machine queue on every Status so the TUI sees
+        // real counts without a second round-trip.
+        daemon.run_queue = Some(self.queue_snapshot().await);
         let instances = self.all_instances();
         let mut runners = Vec::with_capacity(instances.len());
         for inst in instances {
@@ -647,13 +815,134 @@ fn deep_merge(base: &mut serde_json::Value, patch: serde_json::Value) {
     }
 }
 
+/// Remove credential keys from a `ConfigUpdate` patch (recursive).
+/// ConfigGet now returns `cli.token`, `cli.workspaces[].token` and
+/// `cli.engine_credential.token` as absent; if a client round-trips
+/// that value back through ConfigUpdate, the merge would otherwise
+/// clear the on-disk tokens. Stripping the keys here makes the round-
+/// trip a no-op for secrets — they stay on disk and change only via
+/// `pidash auth login/logout`.
+///
+/// Keys are matched exactly (`token`, `api_token`, `connection_secret`)
+/// so non-secret paths like `model_token_file` survive.
+fn strip_secrets_from_patch(patch: &mut serde_json::Value) {
+    const SECRET_KEYS: &[&str] = &["token", "api_token", "connection_secret"];
+    match patch {
+        serde_json::Value::Object(map) => {
+            for key in SECRET_KEYS {
+                map.remove(*key);
+            }
+            for value in map.values_mut() {
+                strip_secrets_from_patch(value);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                strip_secrets_from_patch(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Restore credentials that a `ConfigUpdate` merge might have blanked
+/// via the redacted `ConfigGet` value or a partial `workspaces` array.
+/// If the merged config lost a token that the on-disk config had, and
+/// the patch did not carry an explicit new token, restore the original.
+/// Tokens change only via `pidash auth login/logout`, not IPC.
+fn restore_secrets(
+    merged: &mut crate::config::schema::Config,
+    original: &crate::config::schema::Config,
+) {
+    let Some(merged_cli) = merged.cli.as_mut() else {
+        return;
+    };
+    let Some(orig_cli) = original.cli.as_ref() else {
+        return;
+    };
+    // cli.token: restore when merged is empty.
+    if merged_cli.token.as_deref().is_none_or(str::is_empty)
+        && let Some(t) = orig_cli.token.as_deref().filter(|s| !s.is_empty())
+    {
+        merged_cli.token = Some(t.to_string());
+    }
+    // engine credential.
+    if merged_cli
+        .engine_credential
+        .as_ref()
+        .is_some_and(|ec| ec.token.is_empty())
+        && let Some(ec) = orig_cli
+            .engine_credential
+            .as_ref()
+            .filter(|ec| !ec.token.is_empty())
+    {
+        merged_cli
+            .engine_credential
+            .get_or_insert_with(crate::config::schema::PidashAgentCredential::default)
+            .token = ec.token.clone();
+        if merged_cli
+            .engine_credential
+            .as_ref()
+            .unwrap()
+            .expires_at
+            .is_none()
+        {
+            merged_cli.engine_credential.as_mut().unwrap().expires_at = ec.expires_at;
+        }
+    }
+    // Workspace tokens: match by slug; restore when the merged entry lost it.
+    let orig_by_slug: std::collections::HashMap<&str, &str> = orig_cli
+        .workspaces
+        .iter()
+        .map(|w| (w.slug.as_str(), w.token.as_str()))
+        .collect();
+    for w in &mut merged_cli.workspaces {
+        if w.token.is_empty()
+            && let Some(&orig_token) = orig_by_slug.get(w.slug.as_str())
+            && !orig_token.is_empty()
+        {
+            w.token = orig_token.to_string();
+        }
+    }
+}
+
+/// Defense-in-depth for `ConfigGet`: clear any token-like key that
+/// remains in the serialized JSON after the typed `Config::redacted`
+/// pass. `Config::redacted` already clears the known `mt_`/`ec_` fields;
+/// this walk catches future per-runner secret fields that might be added
+/// to `Config` without updating the typed redaction. Exact-key match
+/// keeps `model_token_file` (a path, not a secret) intact.
+fn redact_json_for_ipc(value: &mut serde_json::Value) {
+    const SECRET_KEYS: &[&str] = &["token", "api_token", "connection_secret"];
+    match value {
+        serde_json::Value::Object(map) => {
+            for key in SECRET_KEYS {
+                if let Some(v) = map.get_mut(*key)
+                    && v.as_str().is_some_and(|s| !s.is_empty())
+                {
+                    *v = serde_json::Value::String(String::new());
+                }
+            }
+            for v in map.values_mut() {
+                redact_json_for_ipc(v);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                redact_json_for_ipc(item);
+            }
+        }
+        _ => {}
+    }
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::config::schema::{CliSection, Config, EngineCredential};
+    use crate::config::schema::{CliSection, Config, PidashAgentCredential, WorkspaceCredential};
     use crate::daemon::supervisor::RunnerSpawnCtx;
     use crate::daemon::workspace_tokens::WorkspaceTokens;
-    use crate::engine::test_server::{self, Handler};
+    use crate::pidash_agent::test_server::{self, Handler};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     async fn daemon_with(
@@ -679,10 +968,12 @@ mod tests {
                 cli: None,
                 engine: Default::default(),
                 auth: Default::default(),
+                auth_event: None,
             }),
             paths: paths.clone(),
             instances: Arc::new(std::sync::RwLock::new(HashMap::new())),
             spawn_ctx,
+            run_coordinator: None,
         };
         tokio::spawn(async move {
             let _ = server.run().await;
@@ -700,7 +991,7 @@ mod tests {
         CliSection {
             token: Some("mt_acme".into()),
             workspace_slug: Some("acme".into()),
-            engine_credential: engine.then(|| EngineCredential {
+            engine_credential: engine.then(|| PidashAgentCredential {
                 token: "ec_live".into(),
                 expires_at: Some(chrono::Utc::now() + chrono::Duration::days(10)),
             }),
@@ -725,11 +1016,11 @@ mod tests {
         let (_tmp, paths) = daemon_with(cli(true), &server.url).await;
 
         // What `pidash __engine model-token` prints.
-        let token = crate::cli::engine_cmd::fetch_model_token(&paths)
+        let token = crate::cli::pidash_agent_cmd::fetch_model_token(&paths)
             .await
             .unwrap();
         assert_eq!(token, "gw_token");
-        let again = crate::cli::engine_cmd::fetch_model_token(&paths)
+        let again = crate::cli::pidash_agent_cmd::fetch_model_token(&paths)
             .await
             .unwrap();
         assert_eq!(again, "gw_token");
@@ -754,7 +1045,7 @@ mod tests {
         let handler: Handler = Arc::new(|_| (500, String::new()));
         let server = test_server::start(handler).await;
         let (_tmp, paths) = daemon_with(cli(false), &server.url).await;
-        let err = crate::cli::engine_cmd::fetch_model_token(&paths)
+        let err = crate::cli::pidash_agent_cmd::fetch_model_token(&paths)
             .await
             .unwrap_err();
         assert!(err.to_string().contains("engine_sign_in_required"), "{err}");
@@ -764,21 +1055,44 @@ mod tests {
     // ---- Local chat on the daemon's engine profile (design §12.1) -------
 
     use crate::config::schema::{AgentSection, DaemonConfig, RunnerConfig, WorkspaceSection};
-    use crate::ipc::engine_chat::EngineChatProfile;
+    use crate::ipc::pidash_agent_chat::PidashAgentChatProfile;
 
-    /// A fake `pidash-agent-engine app-server`: records the folder it was
-    /// started in under `$CODEX_HOME/cwd`, then answers one turn.
+    /// A fake `pidash-agent-engine app-server` for the shared server: it
+    /// records each thread's `cwd` under `$CODEX_HOME/cwd` (the last one
+    /// wins) and completes every turn. The thread `cwd` is what the
+    /// "runs in the chat folder" assertion checks: the shared child itself
+    /// runs in `CODEX_HOME`, one thread per chat inside it.
     const FAKE_ENGINE: &str = r#"#!/bin/sh
-pwd -P > "$CODEX_HOME/cwd"
-read _
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"capabilities":{}}}'
-read _
-read _
-printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"threadId":"th_engine"}}'
-read _
-printf '%s\n' '{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"text":"hi from the engine"}}'
-printf '%s\n' '{"jsonrpc":"2.0","method":"turn/completed","params":{"conclusion":"success","done":{"status":"ok","summary":"done"}}}'
-sleep 1
+rid() { printf '%s' "$1" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p'; }
+tidp() { printf '%s' "$1" | sed -n 's/.*"threadId":"\([^"]*\)".*/\1/p'; }
+cwdp() { printf '%s' "$1" | sed -n 's/.*"cwd":"\([^"]*\)".*/\1/p'; }
+read -r line
+id=$(rid "$line")
+printf '{"jsonrpc":"2.0","id":%s,"result":{"capabilities":{}}}\n' "$id"
+read -r line
+n=0
+while read -r line; do
+  case "$line" in
+    *'"method":"thread/start"'*)
+      n=$((n+1)); id=$(rid "$line")
+      cwdp "$line" > "$CODEX_HOME/thread-cwd"
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"threadId":"th-engine-%s"}}\n' "$id" "$n";;
+    *'"method":"thread/resume"'*)
+      id=$(rid "$line"); t=$(tidp "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"threadId":"%s"}}\n' "$id" "$t";;
+    *'"method":"turn/start"'*)
+      id=$(rid "$line"); t=$(tidp "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"turn":{"id":"turn-%s"}}}\n' "$id" "$t"
+      printf '{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"threadId":"%s","text":"hi from the engine"}}\n' "$t"
+      printf '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"%s","turn":{"id":"turn-%s","status":"completed"},"done":{"text":"done"}}}\n' "$t" "$t";;
+    *'"method":"turn/interrupt"'*)
+      id=$(rid "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id";;
+    *'"method":"thread/unsubscribe"'*)
+      id=$(rid "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"status":"unsubscribed"}}\n' "$id";;
+  esac
+done
 "#;
 
     struct ChatDaemon {
@@ -804,14 +1118,53 @@ sleep 1
             cursor_agent: Default::default(),
             openclaw: Default::default(),
             grok: Default::default(),
+            antigravity: Default::default(),
             muse_code: Default::default(),
             approval_policy: Default::default(),
         }
     }
 
+    /// A fake `pidash-agent-engine app-server` that parks one turn on a
+    /// user approval: it emits a notification-style
+    /// `item/commandExecution/requestApproval`, waits for the
+    /// `approval/response` answer, then completes the turn.
+    const APPROVAL_ENGINE: &str = r#"#!/bin/sh
+rid() { printf '%s' "$1" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p'; }
+tidp() { printf '%s' "$1" | sed -n 's/.*"threadId":"\([^"]*\)".*/\1/p'; }
+read -r line
+id=$(rid "$line")
+printf '{"jsonrpc":"2.0","id":%s,"result":{"capabilities":{}}}\n' "$id"
+read -r line
+while read -r line; do
+  case "$line" in
+    *'"method":"thread/start"'*)
+      id=$(rid "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"threadId":"th-appr-1"}}\n' "$id";;
+    *'"method":"turn/start"'*)
+      id=$(rid "$line"); t=$(tidp "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"turn":{"id":"turn-appr-1"}}}\n' "$id" "$t"
+      printf '{"jsonrpc":"2.0","method":"item/commandExecution/requestApproval","params":{"threadId":"%s","approval_id":"appr-1","command":"touch /tmp/engine-chat-approval-probe","reason":"test"}}\n' "$t"
+      read -r ans; echo "$ans" >> "$CODEX_HOME/approval-answers"
+      printf '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"%s","turn":{"id":"turn-appr-1","status":"completed"},"done":{"text":"approved and done"}}}\n' "$t";;
+    *'"method":"turn/interrupt"'*)
+      id=$(rid "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id";;
+    *'"method":"thread/unsubscribe"'*)
+      id=$(rid "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"status":"unsubscribed"}}\n' "$id";;
+  esac
+done
+"#;
+
     /// A daemon hosting `runners` (offline), whose engine profile launches
     /// [`FAKE_ENGINE`]. Nothing outside the temp dir is touched.
     async fn chat_daemon(runners: &[&str]) -> ChatDaemon {
+        chat_daemon_with_engine(runners, FAKE_ENGINE).await
+    }
+
+    /// A daemon hosting `runners` (offline), whose engine profile launches
+    /// `engine_script` instead of [`FAKE_ENGINE`].
+    async fn chat_daemon_with_engine(runners: &[&str], engine_script: &str) -> ChatDaemon {
         use std::os::unix::fs::PermissionsExt as _;
         let tmp = tempfile::tempdir().unwrap();
         let paths = crate::util::paths::Paths {
@@ -831,6 +1184,7 @@ sleep 1
                 cli: None,
                 engine: Default::default(),
                 auth: Default::default(),
+                auth_event: None,
             },
         )
         .unwrap();
@@ -840,7 +1194,7 @@ sleep 1
             .collect();
         let engine = tmp.path().join("engine/0.153.4/pidash-agent-engine");
         std::fs::create_dir_all(engine.parent().unwrap()).unwrap();
-        std::fs::write(&engine, FAKE_ENGINE).unwrap();
+        std::fs::write(&engine, engine_script).unwrap();
         std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o755)).unwrap();
         let codex_home = tmp.path().join("engine-home");
         std::fs::create_dir_all(&codex_home).unwrap();
@@ -851,7 +1205,10 @@ sleep 1
             &paths,
             &insts.iter().collect::<Vec<_>>(),
         );
-        spawn_ctx.local_chat = Arc::new(EngineChatProfile::for_tests(engine, codex_home.clone()));
+        spawn_ctx.local_chat = Arc::new(PidashAgentChatProfile::for_tests(
+            engine,
+            codex_home.clone(),
+        ));
         let server = IpcServer {
             path: paths.ipc_socket_path(),
             primary_state: crate::daemon::state::StateHandle::new(Config {
@@ -861,12 +1218,14 @@ sleep 1
                 cli: None,
                 engine: Default::default(),
                 auth: Default::default(),
+                auth_event: None,
             }),
             paths: paths.clone(),
             instances: Arc::new(std::sync::RwLock::new(
                 insts.iter().map(|i| (i.runner_id, i.clone())).collect(),
             )),
             spawn_ctx,
+            run_coordinator: None,
         };
         tokio::spawn(async move {
             let _ = server.run().await;
@@ -955,8 +1314,9 @@ sleep 1
         let folder = chat_folder(&d);
         let frames = chat_send(&d, &folder, None).await;
         assert!(completed(&frames), "frames: {frames:?}");
-        // The engine ran in the chat folder with the profile's CODEX_HOME.
-        let ran_in = std::fs::read_to_string(d.codex_home.join("cwd")).unwrap();
+        // The thread ran in the chat folder with the profile's CODEX_HOME
+        // (the shared child itself runs in CODEX_HOME).
+        let ran_in = std::fs::read_to_string(d.codex_home.join("thread-cwd")).unwrap();
         assert_eq!(
             ran_in.trim(),
             std::fs::canonicalize(&folder)
@@ -986,6 +1346,100 @@ sleep 1
     }
 
     #[tokio::test]
+    async fn engine_chat_inline_approval_decide_completes_the_turn() {
+        // Desktop local chat approvals run through the shared server: the
+        // turn parks, the daemon streams `ChatApprovalRequest`, and a
+        // `ChatDecide` on a second connection unblocks it to completion.
+        // (The approval policy reads the session's stored folder mid-turn;
+        // doing that lookup while the driver holds the session lock
+        // self-deadlocks the turn, so the handler reads it up front.)
+        let d = chat_daemon_with_engine(&[], APPROVAL_ENGINE).await;
+        let folder = chat_folder(&d);
+        let session = Uuid::new_v4();
+        let mut client = crate::ipc::client::Client::connect(d.paths.ipc_socket_path())
+            .await
+            .unwrap();
+        let first = client
+            .call(Request::ChatSend {
+                chat_session_id: session,
+                message_id: Uuid::new_v4(),
+                content: "do it".into(),
+                runner: None,
+                cwd: Some(folder.display().to_string()),
+                model: None,
+                mode: Some(crate::cloud::protocol::ApprovalMode::Ask),
+                local_thread_id: None,
+                local_session_id: None,
+            })
+            .await
+            .unwrap();
+        let mut frames = vec![first];
+        let approval_id = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            loop {
+                match client.read_next().await.unwrap() {
+                    Some(Response::ChatApprovalRequest {
+                        local_approval_id, ..
+                    }) => break local_approval_id,
+                    Some(f) => frames.push(f),
+                    None => panic!("connection closed before the approval request: {frames:?}"),
+                }
+            }
+        })
+        .await
+        .expect("the turn must park on an approval");
+        // Answer from a second connection, as the desktop does.
+        let mut decider = crate::ipc::client::Client::connect(d.paths.ipc_socket_path())
+            .await
+            .unwrap();
+        let decided = decider
+            .call(Request::ChatDecide {
+                chat_session_id: session,
+                local_approval_id: approval_id.clone(),
+                decision: crate::cloud::protocol::ApprovalDecision::Accept,
+                runner: None,
+            })
+            .await
+            .unwrap();
+        assert!(matches!(decided, Response::Ack), "{decided:?}");
+        let terminal = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            loop {
+                match client.read_next().await.unwrap() {
+                    Some(f @ Response::ChatMessageCompleted { .. }) => break f,
+                    Some(f @ Response::ChatFailed { .. }) => break f,
+                    Some(f) => frames.push(f),
+                    None => panic!("connection closed before the terminal frame: {frames:?}"),
+                }
+            }
+        })
+        .await
+        .expect("the approved turn must end");
+        match &terminal {
+            Response::ChatMessageCompleted {
+                status,
+                assistant_message,
+                ..
+            } => {
+                assert_eq!(
+                    status, "completed",
+                    "frames: {frames:?} terminal: {terminal:?}"
+                );
+                assert_eq!(
+                    assistant_message.as_deref(),
+                    Some("approved and done"),
+                    "frames: {frames:?} terminal: {terminal:?}"
+                );
+            }
+            other => panic!("expected completion, got {other:?}; frames: {frames:?}"),
+        }
+        // The accept decision reached the engine as an approval answer.
+        let answers = std::fs::read_to_string(d.codex_home.join("approval-answers")).unwrap();
+        assert!(
+            answers.contains("appr-1") && answers.contains("accept"),
+            "engine never got the approval answer: {answers}"
+        );
+    }
+
+    #[tokio::test]
     async fn engine_chat_refuses_a_folder_inside_a_runner_working_dir() {
         let d = chat_daemon(&["web"]).await;
         let inside = d.insts[0].config.workspace.working_dir.join("src");
@@ -1005,8 +1459,8 @@ sleep 1
             }
         }
         assert!(
-            !d.codex_home.join("cwd").exists(),
-            "the engine never started in a task folder"
+            !d.codex_home.join("thread-cwd").exists(),
+            "no thread ever started in a task folder"
         );
     }
 
@@ -1091,10 +1545,12 @@ sleep 1
                 cli: None,
                 engine: Default::default(),
                 auth: Default::default(),
+                auth_event: None,
             }),
             paths: paths.clone(),
             instances: Arc::new(std::sync::RwLock::new(HashMap::new())),
             spawn_ctx,
+            run_coordinator: None,
         };
         tokio::spawn(async move {
             let _ = ipc.run().await;
@@ -1132,8 +1588,258 @@ sleep 1
             Response::EngineStatus(st) => assert_eq!(st.paused_by_owner, Some(true)),
             other => panic!("unexpected {other:?}"),
         }
-        let sent = server.requests_to(&crate::engine::api::dev_machine_path(machine_id));
+        let sent = server.requests_to(&crate::pidash_agent::api::dev_machine_path(machine_id));
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].json()["engine_paused_by_owner"], true);
+    }
+
+    // ---- ConfigGet redaction (PIDESKAPP-220) ---------------------------
+
+    fn config_with_secrets(slug: &str) -> Config {
+        Config {
+            version: 2,
+            daemon: DaemonConfig::default(),
+            runners: vec![RunnerConfig {
+                name: "web".into(),
+                runner_id: Uuid::new_v4(),
+                workspace_slug: Some(slug.into()),
+                project_slug: Some("TEST".into()),
+                pod_id: None,
+                workspace: WorkspaceSection {
+                    working_dir: std::path::PathBuf::from("/tmp/wd"),
+                },
+                agent: AgentSection::default(),
+                codex: Default::default(),
+                claude_code: Default::default(),
+                cursor_agent: Default::default(),
+                openclaw: Default::default(),
+                grok: Default::default(),
+                antigravity: Default::default(),
+                muse_code: Default::default(),
+                approval_policy: Default::default(),
+            }],
+            cli: Some(CliSection {
+                token: Some("mt_default_secret".into()),
+                workspace_slug: Some("acme".into()),
+                workspaces: vec![
+                    WorkspaceCredential {
+                        slug: "beta".into(),
+                        token: "mt_beta_secret".into(),
+                    },
+                    WorkspaceCredential {
+                        slug: "gamma".into(),
+                        token: "mt_gamma_secret".into(),
+                    },
+                ],
+                engine_credential: Some(PidashAgentCredential {
+                    token: "ec_secret_live".into(),
+                    expires_at: Some(chrono::Utc::now() + chrono::Duration::days(10)),
+                }),
+                ..Default::default()
+            }),
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+        }
+    }
+
+    #[test]
+    fn redacted_clears_every_workspace_and_engine_token() {
+        let cfg = config_with_secrets("acme");
+        let redacted = cfg.redacted();
+        let json = serde_json::to_value(&redacted).unwrap();
+        let text = json.to_string();
+        assert!(
+            !text.contains("mt_default_secret"),
+            "cli.token leaked: {text}"
+        );
+        assert!(
+            !text.contains("mt_beta_secret"),
+            "beta token leaked: {text}"
+        );
+        assert!(
+            !text.contains("mt_gamma_secret"),
+            "gamma token leaked: {text}"
+        );
+        assert!(
+            !text.contains("ec_secret_live"),
+            "engine credential leaked: {text}"
+        );
+        // Non-secret fields survive for desktop daemon_runners.
+        assert!(text.contains("acme"), "workspace slug lost: {text}");
+        assert!(text.contains("beta"), "workspace slug lost: {text}");
+        assert!(text.contains("web"), "runner lost: {text}");
+        assert!(json["runner"].is_array(), "runner blocks lost: {json}");
+        // Original is untouched.
+        assert_eq!(
+            cfg.cli.as_ref().unwrap().token.as_deref(),
+            Some("mt_default_secret")
+        );
+    }
+
+    #[test]
+    fn strip_secrets_from_patch_removes_tokens_but_keeps_other_keys() {
+        let mut patch = serde_json::json!({
+            "cli": {
+                "token": "mt_evil",
+                "workspace_slug": "hacked",
+                "workspaces": [{"slug": "beta", "token": "mt_beta"}],
+                "engine_credential": {"token": "ec_evil"}
+            },
+            "daemon": {"log_level": "debug"},
+            "runner": [{"name": "web", "model_token_file": "/tmp/file", "token": "runner_token"}]
+        });
+        strip_secrets_from_patch(&mut patch);
+        assert_eq!(patch["daemon"]["log_level"], "debug");
+        assert_eq!(patch["cli"]["workspace_slug"], "hacked");
+        assert!(
+            patch["cli"].get("token").is_none(),
+            "cli.token not stripped"
+        );
+        assert!(patch["cli"]["workspaces"][0].get("token").is_none());
+        assert!(patch["cli"]["engine_credential"].get("token").is_none());
+        // model_token_file is a path, not a secret — must survive.
+        assert_eq!(patch["runner"][0]["model_token_file"], "/tmp/file");
+        // Exact-key match: `token` removed even under runner.
+        assert!(patch["runner"][0].get("token").is_none());
+    }
+
+    #[test]
+    fn redact_json_for_ipc_clears_future_token_fields() {
+        // Simulates a future per-runner token field added to Config without
+        // updating typed redaction: the JSON walk must still clear it.
+        let mut json = serde_json::json!({
+            "runner": [{"name": "web", "api_token": "future_secret"}],
+            "cli": {"token": "mt_leak"}
+        });
+        redact_json_for_ipc(&mut json);
+        assert_eq!(json["runner"][0]["api_token"], "");
+        assert_eq!(json["cli"]["token"], "");
+        // model_token_file untouched
+        let mut json2 = serde_json::json!({"runner": [{"codex": {"model_token_file": "/tmp/p"}}]});
+        redact_json_for_ipc(&mut json2);
+        assert_eq!(json2["runner"][0]["codex"]["model_token_file"], "/tmp/p");
+    }
+
+    #[tokio::test]
+    async fn config_get_over_ipc_never_returns_secrets() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = crate::util::paths::Paths {
+            config_dir: tmp.path().join("c"),
+            data_dir: tmp.path().join("d"),
+            runtime_dir: tmp.path().join("r"),
+            machine_context_dir: tmp.path().join("c"),
+        };
+        let cfg = config_with_secrets("acme");
+        crate::config::file::write_config(&paths, &cfg).unwrap();
+
+        let spawn_ctx = RunnerSpawnCtx::for_tests(None, WorkspaceTokens::default(), &paths, &[]);
+        let server = IpcServer {
+            path: paths.ipc_socket_path(),
+            primary_state: crate::daemon::state::StateHandle::new(Config {
+                version: 2,
+                daemon: Default::default(),
+                runners: vec![],
+                cli: None,
+                engine: Default::default(),
+                auth: Default::default(),
+                auth_event: None,
+            }),
+            paths: paths.clone(),
+            instances: Arc::new(std::sync::RwLock::new(HashMap::new())),
+            spawn_ctx,
+            run_coordinator: None,
+        };
+        tokio::spawn(async move {
+            let _ = server.run().await;
+        });
+        for _ in 0..200 {
+            if paths.ipc_socket_path().exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let mut client = crate::ipc::client::Client::connect(paths.ipc_socket_path())
+            .await
+            .unwrap();
+        match client.call(Request::ConfigGet).await.unwrap() {
+            Response::Config(v) => {
+                let s = v.to_string();
+                assert!(
+                    !s.contains("mt_default_secret"),
+                    "cli.token leaked over IPC: {s}"
+                );
+                assert!(
+                    !s.contains("mt_beta_secret"),
+                    "workspace token leaked over IPC: {s}"
+                );
+                assert!(
+                    !s.contains("mt_gamma_secret"),
+                    "workspace token leaked over IPC: {s}"
+                );
+                assert!(
+                    !s.contains("ec_secret_live"),
+                    "engine credential leaked over IPC: {s}"
+                );
+                // Non-secret fields still arrive.
+                assert!(s.contains("acme"), "missing slug: {s}");
+                assert!(s.contains("web"), "missing runner: {s}");
+                // Runner blocks usable by desktop daemon_runners.
+                let blocks = v["runner"].as_array().unwrap();
+                assert_eq!(blocks.len(), 1);
+                assert_eq!(blocks[0]["name"], "web");
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        // Round-trip: sending the redacted value back via ConfigUpdate must not clear disk tokens.
+        let raw = crate::config::file::load_config(&paths).unwrap();
+        assert_eq!(
+            raw.cli.as_ref().unwrap().token.as_deref(),
+            Some("mt_default_secret")
+        );
+        // Simulate client sending redacted JSON back as patch.
+        let redacted_json = serde_json::to_value(raw.redacted()).unwrap();
+        let mut client2 = crate::ipc::client::Client::connect(paths.ipc_socket_path())
+            .await
+            .unwrap();
+        // Need a patch that would clear tokens if not stripped.
+        let mut patch = redacted_json.clone();
+        // Ensure patch contains explicit null/empty tokens (what a naive client might send).
+        if let Some(cli) = patch.get_mut("cli").and_then(|v| v.as_object_mut()) {
+            cli.insert("token".into(), serde_json::Value::Null);
+        }
+        match client2
+            .call(Request::ConfigUpdate {
+                patch,
+                runner: None,
+            })
+            .await
+            .unwrap()
+        {
+            Response::Ack => {}
+            other => panic!("unexpected {other:?}"),
+        }
+        let after = crate::config::file::load_config(&paths).unwrap();
+        assert_eq!(
+            after.cli.as_ref().unwrap().token.as_deref(),
+            Some("mt_default_secret"),
+            "ConfigUpdate clobbered disk token via redacted round-trip"
+        );
+        assert_eq!(
+            after.cli.as_ref().unwrap().workspaces[0].token,
+            "mt_beta_secret",
+            "ConfigUpdate clobbered workspace token"
+        );
+        assert_eq!(
+            after
+                .cli
+                .as_ref()
+                .unwrap()
+                .engine_credential
+                .as_ref()
+                .unwrap()
+                .token,
+            "ec_secret_live"
+        );
     }
 }

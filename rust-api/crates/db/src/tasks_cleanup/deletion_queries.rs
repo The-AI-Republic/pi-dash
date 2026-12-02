@@ -25,7 +25,7 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use sea_orm::{ConnectionTrait, DbBackend, QueryResult};
-use sea_query::{Alias, Expr, Func, Order, Query, SimpleExpr};
+use sea_query::{Alias, Expr, Func, Keyword, Order, Query, SimpleExpr};
 use sqlx::PgPool;
 
 use crate::orm_tx::{into_sqlx, TxConn};
@@ -123,8 +123,6 @@ const ENTRY_TABLES: &[(&str, &str, &str)] = &[
         "githubappinstallsession",
         "github_app_install_sessions",
     ),
-    ("db", "githubcommentsync", "github_comment_syncs"),
-    ("db", "githubissuesync", "github_issue_syncs"),
     ("db", "githubpullrequestlink", "github_pull_request_links"),
     ("db", "githubrepository", "github_repositories"),
     ("db", "githubrepositorysync", "github_repository_syncs"),
@@ -254,7 +252,7 @@ const ENTRY_TABLES: &[(&str, &str, &str)] = &[
 ///     if hasattr(m, "deleted_at"):
 ///         print(m._meta.db_table)
 /// ```
-pub const HARD_DELETE_SWEEP_TABLES: [&str; 114] = [
+pub const HARD_DELETE_SWEEP_TABLES: [&str; 112] = [
     "analytic_views",
     "api_tokens",
     "cli_device_codes",
@@ -316,8 +314,6 @@ pub const HARD_DELETE_SWEEP_TABLES: [&str; 114] = [
     "workspace_integrations",
     "github_repositories",
     "github_repository_syncs",
-    "github_issue_syncs",
-    "github_comment_syncs",
     "github_app_installations",
     "github_webhook_deliveries",
     "github_app_install_sessions",
@@ -451,7 +447,10 @@ pub fn null_fk_one_to_one_stmt(
 ) -> sea_query::UpdateStatement {
     let mut stmt = Query::update();
     stmt.table(Alias::new(child_table.to_owned()));
-    stmt.value(Alias::new(fk_col.to_owned()), None::<&str>);
+    stmt.value(
+        Alias::new(fk_col.to_owned()),
+        SimpleExpr::Keyword(Keyword::Null),
+    );
     stmt.and_where(Expr::col(Alias::new(child_pk_col.to_owned())).eq(child_pk.as_query_value()));
     stmt
 }
@@ -472,9 +471,10 @@ pub fn null_fk_one_to_one_stmt(
 /// retains them).
 ///
 /// `states` children carry the `StateManager` guard
-/// (`db/models/state.py:79-83`): `.exclude(group=TRIAGE)`. `group` is NOT
-/// NULL with no `null=True`, so a plain `<> 'triage'` is exact — there are
-/// no NULL rows to preserve.
+/// (`db/models/state.py:104-110`): `.exclude(group=TRIAGE)` plus
+/// `.exclude(is_hidden=True)`. `group` is NOT NULL with no `null=True`,
+/// so a plain `<> 'triage'` is exact — there are no NULL rows to
+/// preserve; `is_hidden` is NOT NULL with a `False` default.
 pub fn null_fk_bulk_stmt(
     child_table: &str,
     fk_col: &str,
@@ -483,7 +483,10 @@ pub fn null_fk_bulk_stmt(
 ) -> sea_query::UpdateStatement {
     let mut stmt = Query::update();
     stmt.table(Alias::new(child_table.to_owned()))
-        .value(Alias::new(fk_col.to_owned()), None::<&str>)
+        .value(
+            Alias::new(fk_col.to_owned()),
+            SimpleExpr::Keyword(Keyword::Null),
+        )
         .and_where(Expr::col(Alias::new(fk_col.to_owned())).eq(parent_pk.as_query_value()));
     if scope_live {
         stmt.and_where(Expr::col(Alias::new(DELETED_AT.to_owned())).is_null());
@@ -565,16 +568,24 @@ pub fn null_fk_bulk_stmt(
 }
 
 /// `StateManager.get_queryset()` as one predicate
-/// (`db/models/state.py:79-83`): `.exclude(group=TRIAGE)`. Shared by the
-/// SET_NULL bulk null and the CASCADE to-many fetch — `State.objects`
-/// *is* `StateManager` (unlike `Issue.objects`), so both paths scope
-/// triage out and the two call sites must never drift.
+/// (`db/models/state.py:104-110`): `.exclude(group=TRIAGE)` plus
+/// `.exclude(is_hidden=True)`. Shared by the SET_NULL bulk null and the
+/// CASCADE to-many fetch — `State.objects` *is* `StateManager`
+/// (unlike `Issue.objects`), so both paths scope triage and hidden
+/// states out and the two call sites must never drift.
 fn states_scope_predicate(child_table: &str) -> SimpleExpr {
     Expr::col((
         Alias::new(child_table.to_owned()),
         Alias::new("group".to_owned()),
     ))
     .ne("triage")
+    .and(
+        Expr::col((
+            Alias::new(child_table.to_owned()),
+            Alias::new("is_hidden".to_owned()),
+        ))
+        .eq(false),
+    )
 }
 
 /// Live-schema snapshot for one task run: every base table's columns plus
@@ -1769,7 +1780,10 @@ pub fn null_fk_emulation_seed_stmt(
         );
     let mut stmt = Query::update();
     stmt.table(Alias::new(child_table.to_owned()))
-        .value(Alias::new(fk_col.to_owned()), None::<&str>)
+        .value(
+            Alias::new(fk_col.to_owned()),
+            SimpleExpr::Keyword(Keyword::Null),
+        )
         .and_where(Expr::col(Alias::new(fk_col.to_owned())).in_subquery(inner));
     stmt
 }
@@ -1783,7 +1797,10 @@ pub fn null_fk_emulation_ids_stmt(
 ) -> sea_query::UpdateStatement {
     let mut stmt = Query::update();
     stmt.table(Alias::new(child_table.to_owned()))
-        .value(Alias::new(fk_col.to_owned()), None::<&str>)
+        .value(
+            Alias::new(fk_col.to_owned()),
+            SimpleExpr::Keyword(Keyword::Null),
+        )
         .and_where(
             Expr::col(Alias::new(fk_col.to_owned())).is_in(ids.iter().map(RowPk::as_query_value)),
         );
@@ -2259,12 +2276,12 @@ mod tests {
     fn states_bulk_null_excludes_triage() {
         // D1 (PIDASHCONV-900 review): the reverse related manager
         // inherits the child default manager, and `State`'s is
-        // `StateManager` (excludes `group='triage'`). Soft-deleting a
-        // user must leave triage states' audit FKs alone.
+        // `StateManager` (excludes `group='triage'` and hidden states).
+        // Soft-deleting a user must leave triage states' audit FKs alone.
         let parent = uuid("12345678-1234-1234-1234-1234567890ab");
         assert_eq!(
             null_fk_bulk_stmt("states", "created_by_id", &RowPk::Uuid(parent), true).to_string(PostgresQueryBuilder),
-            "UPDATE \"states\" SET \"created_by_id\" = NULL WHERE \"created_by_id\" = '12345678-1234-1234-1234-1234567890ab' AND \"deleted_at\" IS NULL AND \"states\".\"group\" <> 'triage'"
+            "UPDATE \"states\" SET \"created_by_id\" = NULL WHERE \"created_by_id\" = '12345678-1234-1234-1234-1234567890ab' AND \"deleted_at\" IS NULL AND (\"states\".\"group\" <> 'triage' AND \"states\".\"is_hidden\" = FALSE)"
         );
     }
 
@@ -2282,7 +2299,7 @@ mod tests {
         let parent = uuid("12345678-1234-1234-1234-1234567890ab");
         assert_eq!(
             live_to_many_stmt("states", "id", "project_id", &RowPk::Uuid(parent)).to_string(PostgresQueryBuilder),
-            "SELECT \"id\" AS \"pk\", \"deleted_at\" FROM \"states\" WHERE \"project_id\" = '12345678-1234-1234-1234-1234567890ab' AND \"deleted_at\" IS NULL AND \"states\".\"group\" <> 'triage' ORDER BY \"id\" ASC"
+            "SELECT \"id\" AS \"pk\", \"deleted_at\" FROM \"states\" WHERE \"project_id\" = '12345678-1234-1234-1234-1234567890ab' AND \"deleted_at\" IS NULL AND (\"states\".\"group\" <> 'triage' AND \"states\".\"is_hidden\" = FALSE) ORDER BY \"id\" ASC"
         );
         assert_eq!(
             live_to_many_stmt("issues", "id", "project_id", &RowPk::Uuid(parent)).to_string(PostgresQueryBuilder),
@@ -2548,7 +2565,7 @@ mod tests {
 
     #[test]
     fn sweep_order_freeze_covers_the_named_tables() {
-        assert_eq!(HARD_DELETE_SWEEP_TABLES.len(), 114);
+        assert_eq!(HARD_DELETE_SWEEP_TABLES.len(), 112);
         for table in HARD_DELETE_NAMED_TABLES {
             assert!(
                 HARD_DELETE_SWEEP_TABLES.contains(&table),
@@ -2570,7 +2587,7 @@ mod tests {
         // the `db` app, before the `license` models (PIDASHCONV-1703).
         assert!(position("loop_user_preferences") < position("issue_worklogs"));
         assert!(position("issue_worklogs") < position("instances"));
-        assert_eq!(HARD_DELETE_SWEEP_TABLES[113], "pod");
+        assert_eq!(HARD_DELETE_SWEEP_TABLES[111], "pod");
     }
 
     #[test]

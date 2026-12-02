@@ -15,7 +15,15 @@ import type { CycleRow } from "@pidash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const harness = vi.hoisted(() => ({
+  meData: undefined as { user_timezone: string } | undefined,
+}));
+
 vi.mock("../../../shared/shell/toaster.js", () => ({ notifyError: vi.fn(), notifySuccess: vi.fn() }));
+vi.mock("../../../core/session/index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../core/session/index.js")>()),
+  useMe: () => ({ data: harness.meData }),
+}));
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { notifyError, notifySuccess } from "../../../shared/shell/toaster.js";
@@ -171,7 +179,8 @@ describe("CycleSidebarDates", () => {
     renderDates(storedCycle(shiftDay(today, 10), shiftDay(today, 30)), true, "America/New_York");
     const trigger = screen.getByTestId("cycle-sidebar-dates-trigger");
     expect(trigger).not.toHaveAttribute("disabled");
-    expect(trigger.textContent ?? "").toMatch(/^[A-Z][a-z]{2} \d{2} - ([A-Z][a-z]{2} )?\d{2}, \d{4}$/);
+    // A span crossing New Year carries the start year too ("Dec 12, 2026 - Jan 01, 2027").
+    expect(trigger.textContent ?? "").toMatch(/^[A-Z][a-z]{2} \d{2}(, \d{4})? - ([A-Z][a-z]{2} )?\d{2}, \d{4}$/);
     // The exact offset follows the anchor's DST side; the shape is the contract here.
     expect(screen.getByTestId("cycle-date-offset").textContent ?? "").toMatch(/^UTC [+-]\d{2}:\d{2}$/);
     expect(screen.queryByTestId("cycle-sidebar-dates-error")).toBeNull();

@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Dispatch rules for built-in engine runners (#2903, `dispatch_rules.py`).
+//! Dispatch rules for Pi Dash Agent runners (#2903, `dispatch_rules.py`).
 //!
 //! Minimal port: releasing queued locality pins when an engine stops
 //! taking pod work, and the pause flip effects. Drains run after
@@ -16,7 +16,8 @@ use pidash_db::entity::{agent_run, runner};
 
 /// `release_locality_pins` (`dispatch_rules.py:125-145`): send QUEUED
 /// `local_runner` runs pinned to `runner_ids` back to their pod (clear
-/// `pinned_runner`, clear the parent's `thread_id`). Legacy
+/// `pinned_runner`, clear the parent's `thread_id`). Locality pins only
+/// (`pin_kind = "locality"`, §12.1): dedicated runs wait (§11.3). Legacy
 /// `managed_runner` runs stay pinned. Must run inside the caller's
 /// transaction. Returns `(released, pod_ids)` for post-commit drains.
 ///
@@ -34,7 +35,8 @@ pub async fn release_locality_pins(
     let filter = Condition::all()
         .add(agent_run::Column::PinnedRunnerId.is_in(runner_ids.to_vec()))
         .add(agent_run::Column::Status.eq("queued"))
-        .add(agent_run::Column::ExecutorKind.eq("local_runner"));
+        .add(agent_run::Column::ExecutorKind.eq("local_runner"))
+        .add(agent_run::Column::PinKind.eq("locality"));
     let affected = agent_run::Entity::find()
         .filter(filter.clone())
         .lock(LockType::Update)
@@ -103,17 +105,17 @@ pub fn engine_paused(engine_paused_by_owner: bool, engine_auto_pause_reason: &st
     engine_paused_by_owner || !engine_auto_pause_reason.is_empty()
 }
 
-/// Post-commit drains for a pause flip (`on_engine_pause_changed`).
+/// Post-commit drains for a pause flip (`on_pidash_agent_pause_changed`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PauseEffects {
     pub drain_pod_ids: Vec<Uuid>,
     pub drain_runner_ids: Vec<Uuid>,
 }
 
-/// `on_engine_pause_changed` (`dispatch_rules.py:207-216`): pausing
+/// `on_pidash_agent_pause_changed` (`dispatch_rules.py:207-216`): pausing
 /// releases the engines' pins in-transaction (drain pods after commit);
 /// resuming drains each engine after commit.
-pub async fn on_engine_pause_changed(
+pub async fn on_pidash_agent_pause_changed(
     db: &impl ConnectionTrait,
     machine_id: Uuid,
     engine_paused_by_owner: bool,

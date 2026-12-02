@@ -58,7 +58,7 @@ fn sub(stmt: SelectStatement) -> SimpleExpr {
 
 /// The `issues.*` columns every read path selects
 /// (`read::work_items::ISSUE_SELECT_COLS`, F18-05 column order).
-const ISSUE_COLUMNS: [issues::Column; 31] = [
+const ISSUE_COLUMNS: [issues::Column; 33] = [
     issues::Column::Id,
     issues::Column::CreatedAt,
     issues::Column::UpdatedAt,
@@ -81,6 +81,7 @@ const ISSUE_COLUMNS: [issues::Column; 31] = [
     issues::Column::GitWorkBranch,
     issues::Column::CreatedVia,
     issues::Column::AgentExecutor,
+    issues::Column::WorkType,
     issues::Column::CreatedById,
     issues::Column::UpdatedById,
     issues::Column::ProjectId,
@@ -90,6 +91,7 @@ const ISSUE_COLUMNS: [issues::Column; 31] = [
     issues::Column::EstimatePointId,
     issues::Column::TypeId,
     issues::Column::AssignedPodId,
+    issues::Column::AssignedRunnerId,
 ];
 
 /// Select [`ISSUE_COLUMNS`].
@@ -956,6 +958,7 @@ struct IssueRow {
     git_work_branch: String,
     created_via: Option<String>,
     agent_executor: Option<String>,
+    work_type: Option<String>,
     created_by_id: Option<Uuid>,
     updated_by_id: Option<Uuid>,
     project_id: Uuid,
@@ -965,6 +968,7 @@ struct IssueRow {
     estimate_point_id: Option<Uuid>,
     type_id: Option<Uuid>,
     assigned_pod_id: Option<Uuid>,
+    assigned_runner_id: Option<Uuid>,
     project_identifier: String,
     workspace_slug: String,
     state_group: Option<String>,
@@ -999,6 +1003,7 @@ impl IssueRow {
             git_work_branch: self.git_work_branch,
             created_via: self.created_via,
             agent_executor: self.agent_executor,
+            work_type: self.work_type,
             created_by: self.created_by_id.map(|id| id.to_string()),
             updated_by: self.updated_by_id.map(|id| id.to_string()),
             project: self.project_id.to_string(),
@@ -1008,6 +1013,7 @@ impl IssueRow {
             estimate_point: self.estimate_point_id.map(|id| id.to_string()),
             type_id: self.type_id.map(|id| id.to_string()),
             assigned_pod: self.assigned_pod_id.map(|id| id.to_string()),
+            assigned_runner: self.assigned_runner_id.map(|id| id.to_string()),
             project_identifier: self.project_identifier,
             workspace_slug: self.workspace_slug,
             state_group: self.state_group,

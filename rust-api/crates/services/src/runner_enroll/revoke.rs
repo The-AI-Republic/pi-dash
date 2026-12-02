@@ -103,9 +103,7 @@ use pidash_db::runner_enroll::columns::revoke_reasons::{
     KNOWN_REVOKE_REASONS, REVOKE_REASON_MAX_LEN,
 };
 
-use crate::runner_runs::finalization::{
-    plan_terminal_event, FinalizeValues, TerminalEventPlan, ERROR_DETAILS_COLUMN,
-};
+use crate::runner_runs::finalization::{FinalizeValues, ERROR_DETAILS_COLUMN};
 use crate::runner_runs::SetValue;
 use crate::runner_sessions::guards;
 use pidash_types::runner_runs::AgentRunStatus;
@@ -254,7 +252,10 @@ pub async fn pinned_queued_pod_ids(
 }
 
 /// S4b (`models.py:650`): unpin the QUEUED follow-ups. The driver calls
-/// this only when S4a is non-empty.
+/// this only when S4a is non-empty. H-13: dedicated pins are owned by
+/// the issue, never unpinned — the lost-runner handling (§13.1) fails
+/// their queued runs and clears the assignment instead, so the update
+/// excludes `pin_kind = dedicated`.
 pub async fn unpin_queued_runs_for_runner(
     db: &impl ConnectionTrait,
     runner_id: Uuid,
@@ -263,6 +264,7 @@ pub async fn unpin_queued_runs_for_runner(
         .col_expr(agent_run::Column::PinnedRunnerId, Expr::value(None::<Uuid>))
         .filter(agent_run::Column::PinnedRunnerId.eq(runner_id))
         .filter(agent_run::Column::Status.eq("queued"))
+        .filter(agent_run::Column::PinKind.ne("dedicated"))
         .exec(db)
         .await
         .map(drop)
@@ -272,6 +274,9 @@ fn pinned_queued(runner_id: Uuid) -> sea_orm::Select<agent_run::Entity> {
     agent_run::Entity::find()
         .filter(agent_run::Column::PinnedRunnerId.eq(runner_id))
         .filter(agent_run::Column::Status.eq("queued"))
+        // H-13 locality only (§12.1): dedicated pins are the
+        // lost-runner handling's, never this sweep's drain set.
+        .filter(agent_run::Column::PinKind.ne("dedicated"))
 }
 
 /// Revoke-finalize `UPDATE` performer: the planned `values` as one
@@ -419,85 +424,6 @@ pub async fn finalize_update(
         .rows_affected)
 }
 
-/// The terminal event's `kind`.
-pub const TERMINAL_EVENT_KIND: &str = "terminal";
-
-/// Terminal-event existence
-/// ([`finalization::terminal_event_exists_sql`](crate::runner_runs::finalization::terminal_event_exists_sql)).
-pub async fn terminal_event_exists(db: &impl ConnectionTrait, run_id: Uuid) -> Result<bool, DbErr> {
-    use pidash_db::entity::agent_run_event::{Column, Entity};
-    Ok(Entity::find()
-        .select_only()
-        .column(Column::Id)
-        .filter(Column::AgentRunId.eq(run_id))
-        .filter(Column::Kind.eq(TERMINAL_EVENT_KIND))
-        .into_tuple::<i64>()
-        .one(db)
-        .await?
-        .is_some())
-}
-
-/// Terminal-event max sequence
-/// ([`finalization::terminal_event_max_seq_sql`](crate::runner_runs::finalization::terminal_event_max_seq_sql)):
-/// the highest `seq` for the run, or `None` without events.
-pub async fn terminal_event_max_seq(
-    db: &impl ConnectionTrait,
-    run_id: Uuid,
-) -> Result<Option<i32>, DbErr> {
-    use pidash_db::entity::agent_run_event::{Column, Entity};
-    Entity::find()
-        .select_only()
-        .column(Column::Seq)
-        .filter(Column::AgentRunId.eq(run_id))
-        .order_by_desc(Column::Seq)
-        .into_tuple::<i32>()
-        .one(db)
-        .await
-}
-
-/// Terminal-event `INSERT`
-/// ([`finalization::insert_terminal_event`](crate::runner_runs::finalization::insert_terminal_event))
-/// on SeaORM: the planned row, `kind = terminal`, `created_at = now`;
-/// the id is the database default.
-pub async fn insert_terminal_event_orm(
-    db: &impl ConnectionTrait,
-    run_id: Uuid,
-    plan: TerminalEventPlan,
-    now: DateTime<Utc>,
-) -> Result<(), DbErr> {
-    use pidash_db::entity::agent_run_event::{ActiveModel, Entity};
-    use sea_orm::{NotSet, Set};
-    Entity::insert(ActiveModel {
-        id: NotSet,
-        seq: Set(plan.seq),
-        kind: Set(TERMINAL_EVENT_KIND.to_owned()),
-        payload: Set(plan.payload),
-        created_at: Set(now.into()),
-        agent_run_id: Set(run_id),
-    })
-    .exec_without_returning(db)
-    .await
-    .map(drop)
-}
-
-/// `finalize_agent_run:73-84` for a cloud run: append the terminal
-/// event unless one exists (exists check, max-seq read, insert: the
-/// same three statements, in order).
-pub async fn append_terminal_event_once(
-    db: &impl ConnectionTrait,
-    run_id: Uuid,
-    new_status: AgentRunStatus,
-    error_code: &str,
-    now: DateTime<Utc>,
-) -> Result<(), DbErr> {
-    if terminal_event_exists(db, run_id).await? {
-        return Ok(());
-    }
-    let max_seq = terminal_event_max_seq(db, run_id).await?;
-    let plan = plan_terminal_event(max_seq, new_status, error_code);
-    insert_terminal_event_orm(db, run_id, plan, now).await
-}
-
 // ---------------------------------------------------------------------------
 // Seam + driver
 // ---------------------------------------------------------------------------
@@ -563,10 +489,8 @@ pub trait RevokeStore {
     /// `lock_run_for_finalize_sql(with_runner=true)` first-writer-wins
     /// (a miss is `Ok(())` — Python ignores the `False`),
     /// [`execute_revoke_finalize_update`] with
-    /// [`FINALIZE_ERROR`]/[`FINALIZE_ERROR_CODE`]/`cancel_reason`, the
-    /// cloud-only terminal event (via
-    /// [`insert_terminal_event`](crate::runner_runs::finalization::insert_terminal_event)),
-    /// and — on success only — the terminal-effects publication
+    /// [`FINALIZE_ERROR`]/[`FINALIZE_ERROR_CODE`]/`cancel_reason`, and
+    /// — on success only — the terminal-effects publication
     /// captured into the executor's post-commit drain
     /// (`plan_publish_effects`; it registers before this driver's own
     /// collectors, as in Python). No `done_payload` merge: these
@@ -590,6 +514,21 @@ pub trait RevokeStore {
     /// when S4a is non-empty.
     async fn unpin_queued_runs(&mut self, runner_id: Uuid) -> Result<(), RevokeError>;
 
+    /// §13.1 dedicated-issue set for the revoked runner: issues
+    /// assigned to it plus the work items of its QUEUED
+    /// dedicated-pinned runs.
+    async fn dedicated_issue_ids(&mut self, runner_id: Uuid) -> Result<Vec<Uuid>, RevokeError>;
+
+    /// §13.1 lost-runner handling for one issue, in the revoke
+    /// transaction: fail its queued dedicated runs, clear the
+    /// assignment, and report the bounce/recreate for the caller's
+    /// post-commit drain. System-attributed (Django `actor=None`).
+    async fn apply_lost_runner(
+        &mut self,
+        issue_id: Uuid,
+        reason: &str,
+    ) -> Result<crate::domain::issue_assignment::LostRunnerOutcome, RevokeError>;
+
     /// Collect one project-move handoff for the post-commit drain
     /// (`:653-674`, one closure over all runs — the executor fires one
     /// call per collected id, in collection order). The executor runs
@@ -607,6 +546,28 @@ pub trait RevokeStore {
     /// (`:681-685`, always). The executor calls D-14
     /// `schedule_stream_cleanup_for_runner` after commit.
     fn schedule_stream_cleanup_after_commit(&mut self, runner_id: Uuid);
+
+    /// Collect the §13.1 ticking-issue bounce (reason
+    /// `dedicated-runner-revoked`). The executor fires
+    /// `_bounce_issue_no_eligible_runner` after commit.
+    fn bounce_dedicated_after_commit(
+        &mut self,
+        issue_id: Uuid,
+        runner_name: Option<&str>,
+        reason: &str,
+        triggered_by: &str,
+    );
+
+    /// Collect the §13.1 `fall_back` step-2 recreate (cancelled run
+    /// re-dispatched in the default pod). The executor re-dispatches
+    /// via the continuation driver after commit.
+    fn recreate_dedicated_after_commit(
+        &mut self,
+        issue_id: Uuid,
+        pod_id: Uuid,
+        trigger: &str,
+        creator: Option<Uuid>,
+    );
 }
 
 /// The handoff-failure log line (`models.py:666-671`).
@@ -681,6 +642,48 @@ pub async fn revoke_runner<S: RevokeStore>(
     if !pinned_pod_ids.is_empty() {
         store.unpin_queued_runs(runner_id).await?;
     }
+    // §13.1: per issue dedicated to this runner — whether or not it
+    // has a queued dedicated run — apply the project's lost-runner
+    // handling, which clears the assignment. Bounce/recreate ride
+    // the post-commit drain (Django's `_bounce_issue_no_eligible_runner`
+    // and the default-pod recreate). "The revoking transaction
+    // itself" (§13.1): all of this is in-tx.
+    let mut dedicated_bounce_effects: Vec<(Uuid, Option<String>, String, String)> = Vec::new();
+    let mut dedicated_recreate_effects: Vec<(Uuid, Uuid, String, Option<Uuid>)> = Vec::new();
+    let mut dedicated_drain_pods: Vec<Uuid> = Vec::new();
+    for issue_id in store.dedicated_issue_ids(runner_id).await? {
+        let outcome = store.apply_lost_runner(issue_id, reason).await?;
+        if outcome.bounce {
+            let reason_name = outcome
+                .runner_name
+                .unwrap_or_else(|| "the dedicated runner".to_owned());
+            dedicated_bounce_effects.push((
+                issue_id,
+                Some(reason_name),
+                outcome
+                    .bounce_reason
+                    .unwrap_or_else(|| "no-eligible-runner".to_owned()),
+                outcome
+                    .bounce_triggered_by
+                    .unwrap_or_else(|| reason.to_owned()),
+            ));
+        }
+        if let Some(pod_id) = outcome.fell_back_pod {
+            if !dedicated_drain_pods.contains(&pod_id) {
+                dedicated_drain_pods.push(pod_id);
+            }
+        }
+        if let Some(pod_id) = outcome.recreate_in_pod {
+            dedicated_recreate_effects.push((
+                issue_id,
+                pod_id,
+                outcome
+                    .recreate_trigger
+                    .unwrap_or_else(|| "tick".to_owned()),
+                outcome.recreate_creator,
+            ));
+        }
+    }
     // `affected_pod_ids`: S3 pods then S4a pods, non-null, first-seen
     // order (the set-order quirk — see the module docs).
     let mut drained_pod_ids: Vec<Uuid> = Vec::new();
@@ -696,11 +699,27 @@ pub async fn revoke_runner<S: RevokeStore>(
             drained_pod_ids.push(*pod_id);
         }
     }
+    for pod_id in &dedicated_drain_pods {
+        if !drained_pod_ids.contains(pod_id) {
+            drained_pod_ids.push(*pod_id);
+        }
+    }
     for run_id in &cancelled_run_ids {
         store.complete_handoff_after_commit(*run_id);
     }
     for pod_id in &drained_pod_ids {
         store.drain_pod_after_commit(*pod_id);
+    }
+    for (issue_id, runner_name, reason_name, triggered_by) in &dedicated_bounce_effects {
+        store.bounce_dedicated_after_commit(
+            *issue_id,
+            runner_name.as_deref(),
+            reason_name,
+            triggered_by,
+        );
+    }
+    for (issue_id, pod_id, trigger, creator) in &dedicated_recreate_effects {
+        store.recreate_dedicated_after_commit(*issue_id, *pod_id, trigger, *creator);
     }
     store.schedule_stream_cleanup_after_commit(runner_id);
     Ok(RevokeOutcome {
@@ -931,6 +950,39 @@ mod tests {
         fn schedule_stream_cleanup_after_commit(&mut self, runner_id: Uuid) {
             self.calls.push(Call::Cleanup(runner_id));
         }
+
+        async fn dedicated_issue_ids(
+            &mut self,
+            _runner_id: Uuid,
+        ) -> Result<Vec<Uuid>, RevokeError> {
+            Ok(Vec::new())
+        }
+
+        async fn apply_lost_runner(
+            &mut self,
+            _issue_id: Uuid,
+            _reason: &str,
+        ) -> Result<crate::domain::issue_assignment::LostRunnerOutcome, RevokeError> {
+            Ok(crate::domain::issue_assignment::LostRunnerOutcome::default())
+        }
+
+        fn bounce_dedicated_after_commit(
+            &mut self,
+            _issue_id: Uuid,
+            _runner_name: Option<&str>,
+            _reason: &str,
+            _triggered_by: &str,
+        ) {
+        }
+
+        fn recreate_dedicated_after_commit(
+            &mut self,
+            _issue_id: Uuid,
+            _pod_id: Uuid,
+            _trigger: &str,
+            _creator: Option<Uuid>,
+        ) {
+        }
     }
 
     fn uuid(n: u8) -> Uuid {
@@ -1138,21 +1190,6 @@ mod tests {
                 .await
                 .expect("finalize");
             assert_eq!(rows, 1);
-            // Terminal event is idempotent: insert once, exists + max seq.
-            assert!(!terminal_event_exists(&conn, queued).await.expect("exists"));
-            assert_eq!(
-                terminal_event_max_seq(&conn, queued).await.expect("max"),
-                None
-            );
-            let plan = plan_terminal_event(None, AgentRunStatus::Cancelled, "runner_revoked");
-            insert_terminal_event_orm(&conn, queued, plan, now)
-                .await
-                .expect("insert terminal");
-            assert!(terminal_event_exists(&conn, queued).await.expect("exists"));
-            assert_eq!(
-                terminal_event_max_seq(&conn, queued).await.expect("max"),
-                Some(1)
-            );
             // S4b unpins every queued run pinned to the runner.
             unpin_queued_runs_for_runner(&conn, runner_id)
                 .await

@@ -22,10 +22,10 @@
 //! [`clock`][crate::orchestration::clock] (`reconcile`, `on_retick` via
 //! the event, `reset_ticker_after_comment_and_run`, `disarm_ticker`,
 //! `compute_next_run_at`, `effective_interval_seconds`), executor policy
-//! from L3/L4 ([`effective_executor_for_issue`][crate::dispatch::effective_executor_for_issue],
-//! [`user_has_llm_config`][crate::dispatch::user_has_llm_config],
-//! [`LlmProfile`][crate::dispatch::LlmProfile],
-//! [`ENROLLED_MANAGED_RUNNERS_EXISTS_SQL`][crate::dispatch::ENROLLED_MANAGED_RUNNERS_EXISTS_SQL])
+//! from L3/L4 ([`effective_executor_for_issue`][crate::run_creation::effective_executor_for_issue],
+//! [`user_has_llm_config`][crate::run_creation::user_has_llm_config],
+//! [`LlmProfile`][crate::run_creation::LlmProfile],
+//! [`ENROLLED_MANAGED_RUNNERS_EXISTS_SQL`][crate::run_creation::ENROLLED_MANAGED_RUNNERS_EXISTS_SQL])
 //! and the role verdict from
 //! [`check_project_role`][pidash_auth::permissions::membership::check_project_role].
 //!
@@ -75,20 +75,22 @@ use pidash_db::tasks_ticker::models::issue_agent_ticker::{
     IssueAgentTicker, COLUMNS as TICKER_COLUMNS,
 };
 use pidash_db::tasks_ticker::{pool_size_or_default, TickerDisarmReason};
-use pidash_types::dispatch::AgentExecutorKind;
 use pidash_types::orchestration::{
-    auto_pauses_on_cap, is_ticking_state, ticking_state_names_by_group, MACHINE_TRIGGERS,
-    RUN_AI_ACTIVE_RUN_EXISTS, RUN_AI_NO_ELIGIBLE_RUNNER, RUN_AI_NO_POD, TRIGGER_RUN_AI,
-    WAIT_CAP_REACHED, WAIT_GRANTED, WAIT_INFINITE_POOL, WAIT_NO_TICKER, WAIT_REARMABLE_DISARMS,
+    auto_pauses_on_cap, phase_config_for, stage_runs_automatically, ticking_state_names_by_group,
+    StageSwitches, MACHINE_TRIGGERS, RUN_AI_ACTIVE_RUN_EXISTS, RUN_AI_NO_ELIGIBLE_RUNNER,
+    RUN_AI_NO_ELIGIBLE_RUNNER_IN_POD, RUN_AI_NO_POD, TRIGGER_RUN_AI, WAIT_CAP_REACHED,
+    WAIT_GRANTED, WAIT_INFINITE_POOL, WAIT_NO_TICKER, WAIT_REARMABLE_DISARMS,
 };
 use pidash_types::orchestration::{StateRef, TickerEvent};
 
 use super::clock::{self, ClockIssue, ClockOutcome, ClockWrite, ProjectClockPolicy};
 use super::creation::{
     self, ContinuationRequest, CreateDispatchRequest, CreationError, CreationSeam,
-    FinalizeAgentRunSeam, IssueView, StateView,
+    DedicatedPinArgs, FinalizeAgentRunSeam, IssueView, StateView,
 };
-use crate::dispatch::{effective_executor_for_issue, user_has_llm_config, LlmProfile, UserFlags};
+use crate::run_creation::{
+    effective_executor_for_issue, user_has_llm_config, LlmProfile, UserFlags,
+};
 
 // ---------------------------------------------------------------------------
 // Reasons + bodies
@@ -99,6 +101,14 @@ pub const REASON_NO_ELIGIBLE_RUNNER: &str = "no-eligible-runner";
 /// Cloud `_bounce_issue_no_eligible_runner` reason (`:967`): the execution
 /// principal holds no usable LLM config.
 pub const REASON_NO_LLM_CONFIG: &str = "no-llm-config";
+/// Dedicated `_bounce_issue_no_eligible_runner` reason
+/// (`scheduling.py:994`): the assigned runner's usage rule excludes
+/// the run's creator or trigger.
+pub const REASON_DEDICATED_RUNNER_NOT_ELIGIBLE: &str = "dedicated-runner-not-eligible";
+/// Dedicated lost-runner `_bounce_issue_no_eligible_runner` reason
+/// (`scheduling.py:1174`): the assigned runner was revoked or
+/// deleted (§13.1).
+pub const REASON_DEDICATED_RUNNER_REVOKED: &str = "dedicated-runner-revoked";
 
 /// The `no-llm-config` bounce body (`:1064-1070`), byte-verbatim.
 /// `format_html` with no args is a plain literal.
@@ -108,12 +118,18 @@ pub const BOUNCE_BODY_NO_LLM_CONFIG: &str = "<p><strong>Agent run skipped — no
 /// except `no-llm-config`.
 pub const BOUNCE_BODY_DEFAULT: &str = "<p><strong>Agent run skipped — no eligible runner.</strong></p><p>No runner is registered in this pod that can serve this issue. Add a runner under your account, or assign this issue to a workspace member whose runner is registered here.</p>";
 
-/// Pick the bounce body (`:1064-1077`): only `no-llm-config` differs.
-pub fn bounce_body(reason: &str) -> &'static str {
-    if reason == REASON_NO_LLM_CONFIG {
-        BOUNCE_BODY_NO_LLM_CONFIG
-    } else {
-        BOUNCE_BODY_DEFAULT
+/// Pick the bounce body (`:1064-1077`), with `reason_name` naming the
+/// runner for the dedicated arms (`:1165-1182`).
+pub fn bounce_body(reason: &str, reason_name: &str) -> String {
+    match reason {
+        REASON_NO_LLM_CONFIG => BOUNCE_BODY_NO_LLM_CONFIG.to_owned(),
+        REASON_DEDICATED_RUNNER_NOT_ELIGIBLE => format!(
+            "<p><strong>Agent run skipped — dedicated runner not eligible.</strong></p><p>Runner <strong>{reason_name}</strong> cannot serve this run: its usage rule excludes the run's creator or trigger. Reassign the issue to a runner that can serve it, or return it to the pod.</p>"
+        ),
+        REASON_DEDICATED_RUNNER_REVOKED => format!(
+            "<p><strong>Dedicated runner lost.</strong></p><p>Runner <strong>{reason_name}</strong> was revoked or deleted, so this issue is no longer assigned to a dedicated runner. Choose a new runner or return the issue to the pod.</p>"
+        ),
+        _ => BOUNCE_BODY_DEFAULT.to_owned(),
     }
 }
 
@@ -177,7 +193,7 @@ pub const PROJECT_DEFAULT_STATE_SQL: &str = "SELECT default_state_id FROM projec
 /// The project columns the dispatch drivers read for clock policy
 /// (`issue.project` follows in `reconcile` / `wait_ticker`). `$1` is the
 /// project id.
-pub const PROJECT_CLOCK_POLICY_SQL: &str = "SELECT agent_ticking_enabled, agent_default_max_ticks, agent_default_interval_seconds, agent_review_default_interval_seconds, agent_test_default_interval_seconds FROM projects WHERE id = $1";
+pub const PROJECT_CLOCK_POLICY_SQL: &str = "SELECT agent_ticking_enabled, agent_default_max_ticks, agent_default_interval_seconds, agent_review_default_interval_seconds, agent_test_default_interval_seconds, settings FROM projects WHERE id = $1";
 
 /// Wait activity row (`_record_wait_activity`, `:839-852`): full column
 /// list with the Django-side defaults. `$1` now, `$2` now, `$3` id, `$4`
@@ -349,13 +365,14 @@ pub fn wait_rearms(
     pool: i32,
     ticking_enabled: bool,
     state: Option<&StateRef<'_>>,
+    switches: StageSwitches,
 ) -> bool {
     !ticker.enabled
         && WAIT_REARMABLE_DISARMS.contains(&ticker.disarm_reason.as_str())
         && !ticker.cap_reached(pool)
         && !ticker.user_disabled
         && ticking_enabled
-        && is_ticking_state(state)
+        && stage_runs_automatically(state, switches)
 }
 
 /// One cloud/managed creator candidate (`:921-927` head): dedup by id
@@ -429,7 +446,9 @@ pub fn pause_guard_verdict(probe: &PauseProbe<'_>) -> Option<PauseStop> {
     let Some(state) = probe.state else {
         return Some(PauseStop::NoState);
     };
-    if !is_ticking_state(Some(&state)) {
+    // Only In Progress auto-pauses, and In Progress always runs
+    // automatically, so the static registry answers this guard.
+    if phase_config_for(Some(&state)).is_none() {
         return Some(PauseStop::NotTicking);
     }
     if !auto_pauses_on_cap(Some(&state)) {
@@ -541,12 +560,18 @@ pub enum DispatchError {
 /// `FireTickSeam` precedent. Boxed future, so the trait stays
 /// object-safe for the `&dyn` driver parameter.
 pub trait PodRunnerMatcher: Send + Sync {
+    /// Does a runner registered in `pod_id` accept a run on `issue_id`
+    /// created by `creator_id`? `pod_once` (§23.3) runs in the pod's
+    /// shared queue, so the check is pod-scoped even on a dedicated
+    /// issue; without it, a dedicated issue is served only by its
+    /// assigned runner (§9.4).
     fn pod_has_runner_for_issue_principal(
         &self,
         pod_id: Uuid,
         issue_id: Uuid,
         creator_id: Option<Uuid>,
         human: bool,
+        pod_once: bool,
     ) -> Pin<Box<dyn Future<Output = Result<bool, DispatchError>> + Send + '_>>;
 }
 
@@ -556,7 +581,7 @@ pub trait PodRunnerMatcher: Send + Sync {
 /// Sync methods are the D-11 seams (closures the store carries):
 /// `has_usable_llm_config` (`agent_execution.py:78-80`),
 /// `managed_llm_profile` (`managed_runner/policy.py:27-36`), and the
-/// operator kill switch (`managed_runner_is_enabled`, L3).
+/// operator kill switch (`pidash_agent_is_enabled`, L3).
 #[allow(async_fn_in_trait)]
 pub trait DispatchSeam: CreationSeam + FinalizeAgentRunSeam {
     /// The Re-tick issue lock + read ([`RETICK_ISSUE_LOCK_SQL`] then the
@@ -666,7 +691,7 @@ pub trait DispatchSeam: CreationSeam + FinalizeAgentRunSeam {
         workspace_slug: &str,
         project_id: Uuid,
     ) -> Result<RoleVerdict, DispatchError>;
-    /// The operator kill switch (`managed_runner_is_enabled`, L3).
+    /// The operator kill switch (`pidash_agent_is_enabled`, L3).
     fn managed_runner_enabled(&self) -> bool;
     /// `has_usable_llm_config(user)` (`agent_execution.py:78-80`).
     fn has_usable_llm_config(&self, user_id: Uuid) -> bool;
@@ -881,7 +906,7 @@ pub async fn resolve_creator_for_trigger<S: DispatchSeam>(
     let effective = effective_executor(seam, &issue).await?;
     // Every machine executor (including a stale `managed_runner`
     // value, the legacy spelling of one) takes the machine branch.
-    if pidash_types::dispatch::MACHINE_EXECUTORS
+    if pidash_types::agent_runs::MACHINE_EXECUTORS
         .iter()
         .any(|kind| kind.value() == effective)
     {
@@ -999,34 +1024,6 @@ pub async fn preflight_eligibility_or_bounce<S: DispatchSeam>(
     let issue = CreationSeam::issue(seam, issue_id)
         .await
         .map_err(DispatchError::Store)?;
-    let effective = effective_executor(seam, &issue).await?;
-    if effective == AgentExecutorKind::CloudAgent.value() {
-        if let Some(creator) = run_creator {
-            let flags = CreationSeam::user_flags(seam, creator)
-                .await
-                .map_err(DispatchError::Store)?;
-            if user_has_llm_config(Some(&flags), || seam.has_usable_llm_config(creator)) {
-                return Ok(PreflightOutcome {
-                    proceed: true,
-                    logs: Vec::new(),
-                });
-            }
-        }
-        let bounced = bounce_issue_no_eligible_runner(
-            seam,
-            issue_id,
-            triggered_by,
-            REASON_NO_LLM_CONFIG,
-            now,
-            jitter_secs,
-        )
-        .await?;
-        return Ok(PreflightOutcome {
-            proceed: false,
-            logs: bounced.logs,
-        });
-    }
-
     // Every other executor is a runner (built_engine_as_runner §6; a
     // stale `managed_runner` value is the legacy spelling of one).
     // "The runner is offline right now" is never a reason to bounce:
@@ -1037,6 +1034,7 @@ pub async fn preflight_eligibility_or_bounce<S: DispatchSeam>(
             issue_id,
             run_creator,
             creation::is_human_triggered(triggered_by),
+            false,
         )
         .await?
     {
@@ -1045,11 +1043,25 @@ pub async fn preflight_eligibility_or_bounce<S: DispatchSeam>(
             logs: Vec::new(),
         });
     }
+    // §9.4: a dedicated issue bounced for usage-rule exclusion reports
+    // dedicated-runner-not-eligible and names the runner + failing rule.
+    let (reason, reason_name): (&str, String) = match issue.assigned_runner_id {
+        Some(assigned_id) => {
+            let name = CreationSeam::runner(seam, assigned_id)
+                .await
+                .map_err(DispatchError::Store)?
+                .map(|runner| runner.name)
+                .unwrap_or_else(|| "the dedicated runner".to_owned());
+            (REASON_DEDICATED_RUNNER_NOT_ELIGIBLE, name)
+        }
+        None => (REASON_NO_ELIGIBLE_RUNNER, String::new()),
+    };
     let bounced = bounce_issue_no_eligible_runner(
         seam,
         issue_id,
         triggered_by,
-        REASON_NO_ELIGIBLE_RUNNER,
+        reason,
+        &reason_name,
         now,
         jitter_secs,
     )
@@ -1073,12 +1085,13 @@ pub async fn bounce_issue_no_eligible_runner<S: DispatchSeam>(
     issue_id: Uuid,
     triggered_by: &str,
     reason: &str,
+    reason_name: &str,
     now: DateTime<Utc>,
     jitter_secs: f64,
 ) -> Result<BounceOutcome, DispatchError> {
     let mut logs = Vec::new();
     logs.push(bounce_log_line(issue_id, reason, triggered_by));
-    let body = bounce_body(reason);
+    let body = bounce_body(reason, reason_name);
 
     let issue = CreationSeam::issue(seam, issue_id)
         .await
@@ -1098,10 +1111,13 @@ pub async fn bounce_issue_no_eligible_runner<S: DispatchSeam>(
                 .await
                 .map_err(DispatchError::Store)?;
             let safe = fallback.as_ref().is_some_and(|state| {
-                !is_ticking_state(Some(&StateRef {
-                    group: state.group.as_str(),
-                    name: state.name.as_str(),
-                }))
+                !stage_runs_automatically(
+                    Some(&StateRef {
+                        group: state.group.as_str(),
+                        name: state.name.as_str(),
+                    }),
+                    policy.stage_switches(),
+                )
             });
             if safe {
                 target = fallback;
@@ -1140,10 +1156,13 @@ pub async fn bounce_issue_no_eligible_runner<S: DispatchSeam>(
     // this bounce endlessly. Silent when no ticker row exists
     // (`disarm_ticker` returns `None` without logging).
     let still_ticking = current_state.as_ref().is_some_and(|state| {
-        is_ticking_state(Some(&StateRef {
-            group: state.group.as_str(),
-            name: state.name.as_str(),
-        }))
+        stage_runs_automatically(
+            Some(&StateRef {
+                group: state.group.as_str(),
+                name: state.name.as_str(),
+            }),
+            policy.stage_switches(),
+        )
     });
     if still_ticking {
         let mut ticker = seam.lock_ticker_for_issue(issue_id).await?;
@@ -1173,38 +1192,10 @@ pub async fn bounce_issue_no_eligible_runner<S: DispatchSeam>(
         issue_id,
         actor_id,
         comment_html: body.to_owned(),
-        comment_stripped: comment_stripped_for(body),
+        comment_stripped: comment_stripped_for(&body),
     })
     .await?;
     Ok(BounceOutcome { moved_to, logs })
-}
-
-/// The no-creator bounce shared by the continuation and Run AI paths
-/// (`:1173-1185`, `:1283-1290`): cloud bounces loudly, every runner
-/// value stays silent (the run waits in the pod).
-async fn bounce_no_creator<S: DispatchSeam>(
-    seam: &mut S,
-    issue: &IssueView,
-    issue_id: Uuid,
-    triggered_by: &str,
-    now: DateTime<Utc>,
-    jitter_secs: f64,
-    logs: &mut Vec<LogLine>,
-) -> Result<(), DispatchError> {
-    let effective = effective_executor(seam, issue).await?;
-    if effective == AgentExecutorKind::CloudAgent.value() {
-        let bounced = bounce_issue_no_eligible_runner(
-            seam,
-            issue_id,
-            triggered_by,
-            REASON_NO_LLM_CONFIG,
-            now,
-            jitter_secs,
-        )
-        .await?;
-        logs.extend(bounced.logs);
-    }
-    Ok(())
 }
 
 /// Public wrapper for tick / Comment & Run dispatch
@@ -1215,11 +1206,45 @@ pub async fn dispatch_continuation_run<S: DispatchSeam>(
     issue_id: Uuid,
     triggered_by: &str,
     actor: Option<Uuid>,
+    pod_once: bool,
+    held_entry: bool,
     matcher: &dyn PodRunnerMatcher,
     now: DateTime<Utc>,
     jitter_secs: f64,
 ) -> Result<ContinuationDispatchOutcome, DispatchError> {
     let mut logs = Vec::new();
+    // A person's run on an offline, paused or usage-excluded dedicated
+    // runner is refused here, before any persistence (Django
+    // `dispatch_continuation_run`, `scheduling.py:1264-1291`, H-11/H-10
+    // §11/§23.3). A held entry already passed the check when the person
+    // asked: skip the refusal, keep the preflight.
+    if !held_entry {
+        let pin = CreationSeam::dedicated_pin(
+            seam,
+            &DedicatedPinArgs {
+                issue_id,
+                parent: None,
+                pod_id: None,
+                fresh_session: false,
+                creator_id: actor,
+                trigger: triggered_by,
+                pod_once,
+                actor_id: actor.unwrap_or_else(Uuid::nil),
+                now,
+            },
+        )
+        .await
+        .map_err(DispatchError::Store)?;
+        if let Some(code) = pin.refusal {
+            logs.push(skip_dispatch_log_line(issue_id, code, triggered_by, "INFO"));
+            if let Some(comment) = pin.refusal_comment {
+                CreationSeam::insert_system_comment(seam, &comment)
+                    .await
+                    .map_err(DispatchError::Store)?;
+            }
+            return Ok(ContinuationDispatchOutcome { run_id: None, logs });
+        }
+    }
     let active = CreationSeam::active_run_for(seam, issue_id)
         .await
         .map_err(DispatchError::Store)?;
@@ -1256,19 +1281,6 @@ pub async fn dispatch_continuation_run<S: DispatchSeam>(
             triggered_by,
             "WARNING",
         ));
-        let issue = CreationSeam::issue(seam, issue_id)
-            .await
-            .map_err(DispatchError::Store)?;
-        bounce_no_creator(
-            seam,
-            &issue,
-            issue_id,
-            triggered_by,
-            now,
-            jitter_secs,
-            &mut logs,
-        )
-        .await?;
         return Ok(ContinuationDispatchOutcome { run_id: None, logs });
     };
     let pod = creation::resolve_pod_for_issue(seam, issue_id)
@@ -1283,22 +1295,44 @@ pub async fn dispatch_continuation_run<S: DispatchSeam>(
         ));
         return Ok(ContinuationDispatchOutcome { run_id: None, logs });
     };
-    let preflight = preflight_eligibility_or_bounce(
-        seam,
-        issue_id,
-        Some(creator),
-        pod,
-        triggered_by,
-        matcher,
-        now,
-        jitter_secs,
-    )
-    .await?;
-    if !preflight.proceed {
+    if pod_once {
+        // §23.3: pod-branch preflight, no bounce — the issue stays dedicated.
+        let pod_has = matcher
+            .pod_has_runner_for_issue_principal(
+                pod,
+                issue_id,
+                Some(creator),
+                creation::is_human_triggered(triggered_by),
+                true,
+            )
+            .await?;
+        if !pod_has {
+            logs.push(skip_dispatch_log_line(
+                issue_id,
+                RUN_AI_NO_ELIGIBLE_RUNNER_IN_POD,
+                triggered_by,
+                "INFO",
+            ));
+            return Ok(ContinuationDispatchOutcome { run_id: None, logs });
+        }
+    } else {
+        let preflight = preflight_eligibility_or_bounce(
+            seam,
+            issue_id,
+            Some(creator),
+            pod,
+            triggered_by,
+            matcher,
+            now,
+            jitter_secs,
+        )
+        .await?;
+        if !preflight.proceed {
+            logs.extend(preflight.logs);
+            return Ok(ContinuationDispatchOutcome { run_id: None, logs });
+        }
         logs.extend(preflight.logs);
-        return Ok(ContinuationDispatchOutcome { run_id: None, logs });
     }
-    logs.extend(preflight.logs);
 
     // Django passes `triggered_by` to the builders unstamped and
     // unvalidated (`scheduling.py:1206/1214`, `trigger: str`): the
@@ -1314,6 +1348,7 @@ pub async fn dispatch_continuation_run<S: DispatchSeam>(
                     parent,
                     creator_id: creator,
                     pod_id: pod,
+                    pod_once,
                     trigger: trigger.clone(),
                     now,
                 },
@@ -1330,6 +1365,7 @@ pub async fn dispatch_continuation_run<S: DispatchSeam>(
                     parent: None,
                     creator_id: creator,
                     pod_id: pod,
+                    pod_once,
                     fresh_session: true,
                     trigger: trigger.clone(),
                     now,
@@ -1349,11 +1385,43 @@ pub async fn dispatch_run_ai_run_with_reason<S: DispatchSeam>(
     seam: &mut S,
     issue_id: Uuid,
     actor: Option<Uuid>,
+    pod_once: bool,
     matcher: &dyn PodRunnerMatcher,
     now: DateTime<Utc>,
     jitter_secs: f64,
 ) -> Result<RunAiOutcome, DispatchError> {
     let mut logs = Vec::new();
+    // H-11/H-10 refusal, before reconcile/persistence (Django
+    // `dispatch_run_ai_run_with_reason`, `:1453-1472`, §11/§23.3).
+    let pin = CreationSeam::dedicated_pin(
+        seam,
+        &DedicatedPinArgs {
+            issue_id,
+            parent: None,
+            pod_id: None,
+            fresh_session: false,
+            creator_id: actor,
+            trigger: TRIGGER_RUN_AI,
+            pod_once,
+            actor_id: actor.unwrap_or_else(Uuid::nil),
+            now,
+        },
+    )
+    .await
+    .map_err(DispatchError::Store)?;
+    if let Some(code) = pin.refusal {
+        logs.push(skip_dispatch_log_line(
+            issue_id,
+            code,
+            TRIGGER_RUN_AI,
+            "INFO",
+        ));
+        return Ok(RunAiOutcome {
+            run_id: None,
+            reason: Some(code.to_owned()),
+            logs,
+        });
+    }
     let active = CreationSeam::active_run_for(seam, issue_id)
         .await
         .map_err(DispatchError::Store)?;
@@ -1378,19 +1446,6 @@ pub async fn dispatch_run_ai_run_with_reason<S: DispatchSeam>(
             TRIGGER_RUN_AI,
             "WARNING",
         ));
-        let issue = CreationSeam::issue(seam, issue_id)
-            .await
-            .map_err(DispatchError::Store)?;
-        bounce_no_creator(
-            seam,
-            &issue,
-            issue_id,
-            TRIGGER_RUN_AI,
-            now,
-            jitter_secs,
-            &mut logs,
-        )
-        .await?;
         return Ok(RunAiOutcome {
             run_id: None,
             reason: Some(RUN_AI_NO_ELIGIBLE_RUNNER.to_owned()),
@@ -1413,26 +1468,46 @@ pub async fn dispatch_run_ai_run_with_reason<S: DispatchSeam>(
             logs,
         });
     };
-    let preflight = preflight_eligibility_or_bounce(
-        seam,
-        issue_id,
-        Some(creator),
-        pod,
-        TRIGGER_RUN_AI,
-        matcher,
-        now,
-        jitter_secs,
-    )
-    .await?;
-    if !preflight.proceed {
+    if pod_once {
+        // §23.3: pod-branch preflight, no bounce.
+        let pod_has = matcher
+            .pod_has_runner_for_issue_principal(pod, issue_id, Some(creator), true, true)
+            .await?;
+        if !pod_has {
+            logs.push(skip_dispatch_log_line(
+                issue_id,
+                RUN_AI_NO_ELIGIBLE_RUNNER_IN_POD,
+                TRIGGER_RUN_AI,
+                "INFO",
+            ));
+            return Ok(RunAiOutcome {
+                run_id: None,
+                reason: Some(RUN_AI_NO_ELIGIBLE_RUNNER_IN_POD.to_owned()),
+                logs,
+            });
+        }
+    } else {
+        let preflight = preflight_eligibility_or_bounce(
+            seam,
+            issue_id,
+            Some(creator),
+            pod,
+            TRIGGER_RUN_AI,
+            matcher,
+            now,
+            jitter_secs,
+        )
+        .await?;
+        if !preflight.proceed {
+            logs.extend(preflight.logs);
+            return Ok(RunAiOutcome {
+                run_id: None,
+                reason: Some(RUN_AI_NO_ELIGIBLE_RUNNER.to_owned()),
+                logs,
+            });
+        }
         logs.extend(preflight.logs);
-        return Ok(RunAiOutcome {
-            run_id: None,
-            reason: Some(RUN_AI_NO_ELIGIBLE_RUNNER.to_owned()),
-            logs,
-        });
     }
-    logs.extend(preflight.logs);
 
     let (parent, fresh_session) = creation::parent_for_next_run(seam, issue_id, None, None)
         .await
@@ -1450,6 +1525,7 @@ pub async fn dispatch_run_ai_run_with_reason<S: DispatchSeam>(
                     parent,
                     creator_id: creator,
                     pod_id: pod,
+                    pod_once,
                     trigger: TRIGGER_RUN_AI.to_owned(),
                     now,
                 },
@@ -1466,6 +1542,7 @@ pub async fn dispatch_run_ai_run_with_reason<S: DispatchSeam>(
                     parent: None,
                     creator_id: creator,
                     pod_id: pod,
+                    pod_once,
                     fresh_session,
                     trigger: TRIGGER_RUN_AI.to_owned(),
                     now,
@@ -1495,7 +1572,8 @@ pub async fn dispatch_run_ai_run<S: DispatchSeam>(
     jitter_secs: f64,
 ) -> Result<ThinRunAiOutcome, DispatchError> {
     let outcome =
-        dispatch_run_ai_run_with_reason(seam, issue_id, actor, matcher, now, jitter_secs).await?;
+        dispatch_run_ai_run_with_reason(seam, issue_id, actor, false, matcher, now, jitter_secs)
+            .await?;
     Ok(ThinRunAiOutcome {
         run_id: outcome.run_id,
         logs: outcome.logs,
@@ -1506,6 +1584,7 @@ pub async fn dispatch_run_ai_run<S: DispatchSeam>(
 /// (`run_ai_for_human`, `:1325-1340`): re-time the clock for the free
 /// human run, dispatch, and roll the re-time back when nothing was
 /// created. The jobs driver owns the transaction and reads `rollback`.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_ai_for_human<S: DispatchSeam>(
     seam: &mut S,
     issue_id: Uuid,
@@ -1514,6 +1593,7 @@ pub async fn run_ai_for_human<S: DispatchSeam>(
     now: DateTime<Utc>,
     jitter_secs: f64,
     created_by: Option<Uuid>,
+    pod_once: bool,
 ) -> Result<HumanRunAiOutcome, DispatchError> {
     let mut logs = Vec::new();
     let issue = CreationSeam::issue(seam, issue_id)
@@ -1538,7 +1618,8 @@ pub async fn run_ai_for_human<S: DispatchSeam>(
     )
     .await?;
     let outcome =
-        dispatch_run_ai_run_with_reason(seam, issue_id, actor, matcher, now, jitter_secs).await?;
+        dispatch_run_ai_run_with_reason(seam, issue_id, actor, pod_once, matcher, now, jitter_secs)
+            .await?;
     logs.extend(outcome.logs);
     Ok(HumanRunAiOutcome {
         run_id: outcome.run_id,
@@ -1748,6 +1829,7 @@ pub async fn wait_ticker<S: DispatchSeam>(
         pool,
         clock::project_ticking_enabled(&policy),
         state_ref.as_ref(),
+        policy.stage_switches(),
     );
     if rearmed {
         row.enabled = true;
@@ -1930,16 +2012,17 @@ pub async fn maybe_apply_deferred_pause<S: DispatchSeam>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pidash_types::agent_runs::AgentExecutorKind;
     use serde_json::{json, Value};
     use std::cell::RefCell;
     use std::collections::HashMap;
 
-    use pidash_db::dispatch::status::{AgentRunStatus, AgentRunTrigger};
+    use pidash_db::agent_runs::status::{AgentRunStatus, AgentRunTrigger};
     use pidash_types::orchestration::{TRIGGER_COMMENT_AND_RUN, TRIGGER_TICK, WAIT_ACTIVITY_FIELD};
 
     use super::super::creation::{
-        AdmissionError, ExecutionError, ExecutionFields, ExecutionRequest, LockedIssue,
-        NewAgentRun, PodView, RenderBundle, RunView, RunnerView,
+        ExecutionError, ExecutionFields, ExecutionRequest, LockedIssue, NewAgentRun,
+        NewSystemComment, PinOutcome, PodView, RenderBundle, RunView, RunnerView,
     };
 
     static PREFLIGHT: &str =
@@ -2006,6 +2089,7 @@ mod tests {
             parent_id: None,
             created_by_id: Some(uid(0x41)),
             assigned_pod_id: Some(uid(0x50)),
+            assigned_runner_id: None,
             agent_executor: None,
             git_work_branch: None,
             workpad: None,
@@ -2014,6 +2098,7 @@ mod tests {
             priority: Some("none".to_owned()),
             sequence_id: 1,
             target_date: None,
+            work_type: None,
         }
     }
 
@@ -2026,6 +2111,7 @@ mod tests {
             description: None,
             repo_url: None,
             base_branch: None,
+            repos: vec![],
             default_agent_executor: "local_runner".to_owned(),
             project_lead_id: Some(uid(0x42)),
             default_assignee_id: Some(uid(0x43)),
@@ -2033,6 +2119,7 @@ mod tests {
             interval_impl: 10800,
             interval_review: 10800,
             interval_test: 10800,
+            default_work_type: "software".to_owned(),
         }
     }
 
@@ -2052,6 +2139,7 @@ mod tests {
             pod_id: uid(0x50),
             runner_id: None,
             pinned_runner_id: None,
+            pin_kind: String::new(),
             parent_run_id: None,
             work_item_id: Some(uid(0x01)),
             status,
@@ -2099,6 +2187,7 @@ mod tests {
             agent_default_interval_seconds: Some(10800),
             agent_review_default_interval_seconds: Some(10800),
             agent_test_default_interval_seconds: Some(10800),
+            ..Default::default()
         }
     }
 
@@ -2138,6 +2227,9 @@ mod tests {
         // Captures.
         issue_states: HashMap<Uuid, Uuid>,
         saved_clocks: Vec<IssueAgentTicker>,
+        assigned_runners: HashMap<Uuid, Option<Uuid>>,
+        system_comments: Vec<NewSystemComment>,
+        cleared_threads: Vec<Uuid>,
         inserted_tickers: Vec<IssueAgentTicker>,
         saved_waits: Vec<(IssueAgentTicker, bool)>,
         comments: Vec<NewIssueComment>,
@@ -2295,15 +2387,6 @@ mod tests {
             todo!("builder-success paths replay live in jobs")
         }
 
-        async fn lock_cloud_creation_capacity(
-            &mut self,
-            _workspace_id: Uuid,
-            _executor_kind: AgentExecutorKind,
-            _automatic: bool,
-        ) -> Result<Option<AdmissionError>, CreationError> {
-            todo!("builder-success paths replay live in jobs")
-        }
-
         fn dispatch_after_commit(&mut self, _run_id: Uuid) {
             todo!("builder-success paths replay live in jobs")
         }
@@ -2319,8 +2402,63 @@ mod tests {
             todo!("builder-success paths replay live in jobs")
         }
 
-        fn extra_toolsets_schema_tool(&self) -> String {
-            String::new()
+        async fn dedicated_pin(
+            &mut self,
+            args: &DedicatedPinArgs<'_>,
+        ) -> Result<PinOutcome, CreationError> {
+            let assigned = self
+                .assigned_runners
+                .get(&args.issue_id)
+                .copied()
+                .unwrap_or(None);
+            let (runner_id, pin_kind) = match assigned {
+                Some(runner_id) if !args.pod_once => (Some(runner_id), "dedicated".to_owned()),
+                _ => (
+                    None,
+                    crate::domain::issue_assignment::PIN_LOCALITY.to_owned(),
+                ),
+            };
+            Ok(PinOutcome {
+                refusal: None,
+                refusal_comment: None,
+                waiting_comment: None,
+                runner_id,
+                pin_kind,
+            })
+        }
+
+        async fn insert_system_comment(
+            &mut self,
+            comment: &NewSystemComment,
+        ) -> Result<(), CreationError> {
+            self.system_comments.push(comment.clone());
+            Ok(())
+        }
+
+        async fn clear_parent_thread(&mut self, run_id: Uuid) -> Result<(), CreationError> {
+            self.cleared_threads.push(run_id);
+            Ok(())
+        }
+
+        async fn pod_once_started_comment(
+            &mut self,
+            issue_id: Uuid,
+            _pod_id: Uuid,
+            actor_id: Uuid,
+            now: DateTime<Utc>,
+        ) -> Result<NewSystemComment, CreationError> {
+            let issue = self.issue(issue_id).await?;
+            Ok(NewSystemComment {
+                id: Uuid::new_v4(),
+                description_id: Uuid::new_v4(),
+                now,
+                project_id: issue.project_id.unwrap_or_else(Uuid::nil),
+                workspace_id: issue.workspace_id,
+                issue_id,
+                actor_id,
+                comment_html: "pod_once".to_owned(),
+                comment_stripped: "pod_once".to_owned(),
+            })
         }
     }
 
@@ -2532,6 +2670,7 @@ mod tests {
             _issue_id: Uuid,
             _creator_id: Option<Uuid>,
             _human: bool,
+            _pod_once: bool,
         ) -> Pin<Box<dyn Future<Output = Result<bool, DispatchError>> + Send + '_>> {
             let answer = self.answer;
             Box::pin(async move { Ok(answer) })
@@ -2595,7 +2734,7 @@ mod tests {
         assert_eq!(b1.as_str().unwrap(), BOUNCE_BODY_NO_LLM_CONFIG);
         let b2 = &fixture(BOUNCE)["cases"]["B2_body_default"]["comment_html"][0];
         assert_eq!(b2.as_str().unwrap(), BOUNCE_BODY_DEFAULT);
-        assert_eq!(bounce_body("no-llm-config"), BOUNCE_BODY_NO_LLM_CONFIG);
+        assert_eq!(bounce_body("no-llm-config", ""), BOUNCE_BODY_NO_LLM_CONFIG);
         // Every other reason — including the managed ones (B2b) — takes
         // the default body.
         for reason in [
@@ -2604,8 +2743,18 @@ mod tests {
             "managed_runner_disabled",
             "llm_config_missing",
         ] {
-            assert_eq!(bounce_body(reason), BOUNCE_BODY_DEFAULT, "{reason}");
+            assert_eq!(bounce_body(reason, ""), BOUNCE_BODY_DEFAULT, "{reason}");
         }
+        // Dedicated arms (`scheduling.py:1165-1182`): the runner is
+        // named in both.
+        assert_eq!(
+            bounce_body(REASON_DEDICATED_RUNNER_NOT_ELIGIBLE, "gpu-box"),
+            "<p><strong>Agent run skipped — dedicated runner not eligible.</strong></p><p>Runner <strong>gpu-box</strong> cannot serve this run: its usage rule excludes the run's creator or trigger. Reassign the issue to a runner that can serve it, or return it to the pod.</p>",
+        );
+        assert_eq!(
+            bounce_body(REASON_DEDICATED_RUNNER_REVOKED, "gpu-box"),
+            "<p><strong>Dedicated runner lost.</strong></p><p>Runner <strong>gpu-box</strong> was revoked or deleted, so this issue is no longer assigned to a dedicated runner. Choose a new runner or return the issue to the pod.</p>",
+        );
     }
 
     #[test]
@@ -2876,58 +3025,6 @@ mod tests {
     // -- preflight (F) -------------------------------------------------------
 
     #[tokio::test]
-    async fn preflight_f1_cloud_llm_ok() {
-        let mut seam = stocked_as("8101");
-        as_executor(&mut seam, "cloud_agent");
-        let creator = uid(0x41);
-        seam.llm.insert(creator, true);
-        let matcher = FakeMatcher { answer: false };
-        let out = preflight_eligibility_or_bounce(
-            &mut seam,
-            fxid("8101"),
-            Some(creator),
-            uid(0x50),
-            "tick",
-            &matcher,
-            now(),
-            JITTER,
-        )
-        .await
-        .expect("preflight");
-        assert!(out.proceed);
-        assert!(out.logs.is_empty());
-        assert!(seam.comments.is_empty());
-    }
-
-    #[tokio::test]
-    async fn preflight_f2_cloud_no_llm() {
-        let mut seam = stocked_as("8102");
-        as_executor(&mut seam, "cloud_agent");
-        let creator = uid(0x41);
-        seam.llm.insert(creator, false);
-        seam.backlog_target = Some(backlog_hi());
-        seam.ticker = None;
-        let matcher = FakeMatcher { answer: false };
-        let out = preflight_eligibility_or_bounce(
-            &mut seam,
-            fxid("8102"),
-            Some(creator),
-            uid(0x50),
-            "tick",
-            &matcher,
-            now(),
-            JITTER,
-        )
-        .await
-        .expect("preflight");
-        assert!(!out.proceed);
-        assert_eq!(out.logs, fx_logs(PREFLIGHT, "F2_cloud_no_llm"));
-        assert_eq!(seam.issue_states.get(&fxid("8102")), Some(&uid(0x31)));
-        assert_eq!(seam.comments.len(), 1);
-        assert_eq!(seam.comments[0].comment_html, BOUNCE_BODY_NO_LLM_CONFIG);
-    }
-
-    #[tokio::test]
     async fn preflight_f3_runner_chain() {
         // A stale `managed_runner` value is the legacy spelling of
         // the runner branch: the matcher alone decides, and no
@@ -3067,6 +3164,7 @@ mod tests {
             fxid("8110"),
             "tick",
             REASON_NO_LLM_CONFIG,
+            "",
             now(),
             JITTER,
         )
@@ -3095,6 +3193,7 @@ mod tests {
             fxid("8111"),
             "tick",
             REASON_NO_ELIGIBLE_RUNNER,
+            "",
             now(),
             JITTER,
         )
@@ -3116,6 +3215,7 @@ mod tests {
             fxid("8112"),
             "tick",
             "no-managed-runner",
+            "",
             now(),
             JITTER,
         )
@@ -3139,6 +3239,7 @@ mod tests {
                 fxid(suffix),
                 "tick",
                 REASON_NO_ELIGIBLE_RUNNER,
+                "",
                 now(),
                 JITTER,
             )
@@ -3168,6 +3269,7 @@ mod tests {
             fxid("8115"),
             "tick",
             REASON_NO_ELIGIBLE_RUNNER,
+            "",
             now(),
             JITTER,
         )
@@ -3192,6 +3294,7 @@ mod tests {
             fxid("8116"),
             "tick",
             REASON_NO_ELIGIBLE_RUNNER,
+            "",
             now(),
             JITTER,
         )
@@ -3218,6 +3321,7 @@ mod tests {
             fxid("8117"),
             "tick",
             REASON_NO_ELIGIBLE_RUNNER,
+            "",
             now(),
             JITTER,
         )
@@ -3244,6 +3348,7 @@ mod tests {
             fxid("8118"),
             "tick",
             REASON_NO_ELIGIBLE_RUNNER,
+            "",
             now(),
             JITTER,
         )
@@ -3266,6 +3371,7 @@ mod tests {
             fxid("8119"),
             TRIGGER_RUN_AI,
             REASON_NO_ELIGIBLE_RUNNER,
+            "",
             now(),
             JITTER,
         )
@@ -3584,6 +3690,8 @@ mod tests {
             fxid("8127"),
             "tick",
             None,
+            false,
+            false,
             &matcher,
             now(),
             JITTER,
@@ -3600,6 +3708,8 @@ mod tests {
             fxid("8128"),
             "tick",
             None,
+            false,
+            false,
             &matcher,
             now(),
             JITTER,
@@ -3631,6 +3741,8 @@ mod tests {
             fxid("8132"),
             "tick",
             None,
+            false,
+            false,
             &matcher,
             now(),
             JITTER,
@@ -3640,37 +3752,6 @@ mod tests {
         assert_eq!(out.run_id, None);
         assert_eq!(out.logs, fx_logs(CONTINUATION, "A6_local_no_creator"));
         assert_eq!(seam.comments.len(), 1);
-    }
-
-    #[tokio::test]
-    async fn continuation_a7_cloud_no_creator_bounces() {
-        let mut seam = stocked_as("8133");
-        cloud_executor(&mut seam);
-        with_prior(&mut seam);
-        seam.project.as_mut().expect("project").id = fxid("0809");
-        seam.issue.as_mut().expect("issue").project_id = Some(fxid("0809"));
-        seam.backlog_target = None;
-        seam.default_state_id = None;
-        seam.ticker = None;
-        let matcher = FakeMatcher { answer: false };
-        let out = dispatch_continuation_run(
-            &mut seam,
-            fxid("8133"),
-            "tick",
-            None,
-            &matcher,
-            now(),
-            JITTER,
-        )
-        .await
-        .expect("dispatch");
-        assert_eq!(out.run_id, None);
-        assert_eq!(
-            out.logs,
-            fx_logs(CONTINUATION, "A7_cloud_no_creator_bounce")
-        );
-        assert_eq!(seam.comments.len(), 1);
-        assert_eq!(seam.comments[0].comment_html, BOUNCE_BODY_NO_LLM_CONFIG);
     }
 
     #[tokio::test]
@@ -3685,6 +3766,8 @@ mod tests {
             fxid("8134"),
             "tick",
             None,
+            false,
+            false,
             &matcher,
             now(),
             JITTER,
@@ -3713,6 +3796,7 @@ mod tests {
             &mut seam,
             fxid("8136"),
             Some(uid(0x41)),
+            false,
             &matcher,
             now(),
             JITTER,
@@ -3731,6 +3815,7 @@ mod tests {
             &mut seam,
             fxid("8137"),
             Some(uid(0x41)),
+            false,
             &matcher,
             now(),
             JITTER,
@@ -3746,10 +3831,17 @@ mod tests {
         seam.issue.as_mut().expect("issue").created_by_id = None;
         seam.project.as_mut().expect("project").project_lead_id = None;
         seam.project.as_mut().expect("project").default_assignee_id = None;
-        let out =
-            dispatch_run_ai_run_with_reason(&mut seam, fxid("8138"), None, &matcher, now(), JITTER)
-                .await
-                .expect("dispatch");
+        let out = dispatch_run_ai_run_with_reason(
+            &mut seam,
+            fxid("8138"),
+            None,
+            false,
+            &matcher,
+            now(),
+            JITTER,
+        )
+        .await
+        .expect("dispatch");
         assert_eq!(out.run_id, None);
         assert_eq!(out.reason.as_deref(), Some(RUN_AI_NO_ELIGIBLE_RUNNER));
         assert_eq!(out.logs, fx_logs(RUN_AI, "H3_no_creator"));
@@ -3773,6 +3865,7 @@ mod tests {
             &mut seam,
             fxid("8139"),
             Some(uid(0x41)),
+            false,
             &matcher,
             now(),
             JITTER,

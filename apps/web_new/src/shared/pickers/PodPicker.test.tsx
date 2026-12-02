@@ -303,6 +303,31 @@ describe("PodPicker", () => {
     expect(screen.getByRole("button", { name: "Unknown pod" })).toBeInTheDocument();
   });
 
+  it("left-aligns the default trigger full-width like the other sidebar rows", () => {
+    const { queryClient } = harness();
+    renderPicker({}, queryClient);
+    const trigger = screen.getByRole("button", { name: "Select target" });
+    expect(trigger).toHaveClass("w-full");
+    expect(trigger).toHaveClass("justify-start");
+  });
+
+  it("keeps the chip and icon-only triggers compact", () => {
+    const { queryClient } = harness();
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <PodPicker workspaceSlug="acme" projectId={PROJECT} value={null} onChange={() => {}} chip />
+      </QueryClientProvider>
+    );
+    expect(screen.getByRole("button")).not.toHaveClass("w-full");
+    unmount();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PodPicker workspaceSlug="acme" projectId={PROJECT} value={null} onChange={() => {}} iconOnly />
+      </QueryClientProvider>
+    );
+    expect(screen.getByRole("button")).not.toHaveClass("w-full");
+  });
+
   it("supports icon-only and custom triggers", () => {
     const { queryClient } = harness();
     const { rerender } = render(
@@ -427,7 +452,7 @@ describe("PodPicker", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("hides engine runners and names each runner's machine and state", async () => {
+  it("names engine runners by their machine and lists every runner's state", async () => {
     const engine = runnerRow({
       id: RUNNER_MAC,
       name: "builtin-mbp-acme-ACME",
@@ -445,7 +470,9 @@ describe("PodPicker", () => {
     renderPicker({}, queryClient);
     fireEvent.click(screen.getByRole("button", { name: "Select target" }));
     const ownRow = await screen.findByRole("option", { name: /gpu-box/ });
-    expect(screen.queryByRole("option", { name: /builtin-mbp|Built-in engine/ })).not.toBeInTheDocument();
+    const engineRow = await screen.findByRole("option", { name: /Pi Dash Agent/ });
+    expect(engineRow.textContent).toContain("Pi Dash Agent · Work laptop");
+    expect(engineRow.textContent).toContain("offline");
     expect(ownRow.textContent).toContain("gpu-host");
     expect(ownRow.textContent).toContain("online · idle");
   });

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
-//! Local, on-device storage for direct chats with the built-in agent engine.
+//! Local, on-device storage for direct chats with the Pi Dash Agent engine.
 //!
 //! A direct local chat never travels through the Pi Dash chat relay, and its
 //! transcript is never uploaded or synced. This module owns the on-disk record
@@ -20,7 +20,7 @@
 //! **Why scoped per account.** History is private to the person who created it.
 //! The signed-in account keys the database directory, so a second account
 //! signing in on the same machine sees its own (empty, or previously-kept)
-//! history and never the first account's. The overlay supplies the account
+//! history and never the first account's. The webview supplies the account
 //! identifier the same way it already supplies the workspace slug — this module
 //! is a consumer of the session the webview holds, never a second copy of it.
 //!
@@ -29,7 +29,7 @@
 //! (`<daemon data>/engine/<account>/codex-home`), which the app never deletes
 //! from. Clearing an account's history here removes the app's store and any
 //! engine home a build before the shared daemon left under the app's own data
-//! (`AppPaths::legacy_engine_home`) that the migration has not moved yet.
+//! (`AppPaths::legacy_pidash_agent_home`) that the migration has not moved yet.
 //!
 //! **Why the chat working copy is a separate tree.** A local chat and a managed
 //! issue run must never modify the same working copy at the same time. Rather
@@ -56,7 +56,7 @@ use crate::app_paths::AppPaths;
 const SCHEMA_VERSION: i64 = 1;
 
 // ---------------------------------------------------------------------------
-// Records exchanged with the overlay
+// Records exchanged with the webview
 // ---------------------------------------------------------------------------
 
 /// A chat conversation. The app DB — not the engine's rollout files — is the
@@ -98,7 +98,7 @@ pub struct ChatEvent {
     pub created_at: i64,
 }
 
-/// Fields the overlay supplies to open a new session. The working directory is
+/// Fields the webview supplies to open a new session. The working directory is
 /// resolved by [`chat_working_dir`], not chosen by the caller, so a chat can
 /// never be pointed at a managed run's working copy.
 #[derive(Debug, Clone, Deserialize)]
@@ -113,7 +113,7 @@ pub struct NewChatSession {
     pub engine_version: String,
 }
 
-/// Fields the overlay supplies to append an event.
+/// Fields the webview supplies to append an event.
 #[derive(Debug, Clone, Deserialize)]
 pub struct NewChatEvent {
     pub role: String,
@@ -249,7 +249,7 @@ pub async fn chat_append_event<R: Runtime>(
     let paths = AppPaths::resolve(&app)?;
     let mut conn = open(&paths, &account)?;
     let now = now_millis();
-    let tx = conn.transaction().map_err(sql_err)?;
+    let tx = begin_write(&mut conn).map_err(sql_err)?;
 
     let exists: bool = tx
         .query_row(
@@ -316,7 +316,16 @@ pub async fn chat_set_thread_id<R: Runtime>(
     engine_thread_id: String,
 ) -> Result<(), String> {
     let paths = AppPaths::resolve(&app)?;
-    let conn = open(&paths, &account)?;
+    set_thread_id(&paths, &account, &session_id, &engine_thread_id)
+}
+
+fn set_thread_id(
+    paths: &AppPaths,
+    account: &str,
+    session_id: &str,
+    engine_thread_id: &str,
+) -> Result<(), String> {
+    let conn = open(paths, account)?;
     let changed = conn
         .execute(
             "UPDATE sessions SET engine_thread_id = ?2, updated_at = ?3 WHERE id = ?1",
@@ -418,7 +427,7 @@ pub async fn chat_working_dir<R: Runtime>(
 /// behind. Both removals are attempted even if the first fails.
 pub fn clear_account_history(paths: &AppPaths, account: &str) -> Result<(), String> {
     let chat = remove_tree(&account_dir(paths, account)?, "chat history");
-    let engine = remove_tree(&paths.legacy_engine_home(account)?, "engine history");
+    let engine = remove_tree(&paths.legacy_pidash_agent_home(account)?, "engine history");
     chat.and(engine)
 }
 
@@ -465,6 +474,17 @@ fn open(paths: &AppPaths, account: &str) -> Result<Connection, String> {
         restrict_file(Path::new(&sidecar));
     }
     Ok(conn)
+}
+
+/// Start a transaction that reads and then writes.
+///
+/// `IMMEDIATE` takes the write lock up front. A deferred transaction would
+/// start as a reader, and in WAL mode its first write fails at once with
+/// `SQLITE_BUSY_SNAPSHOT` ("database is locked") if another connection
+/// committed after its reads; the busy timeout does not retry that case.
+/// Taking the lock at `BEGIN` makes overlapping history writes wait their turn.
+fn begin_write(conn: &mut Connection) -> rusqlite::Result<rusqlite::Transaction<'_>> {
+    conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
 }
 
 /// Create the schema on first open and apply migrations on later ones.
@@ -538,7 +558,7 @@ fn resolve_chat_working_dir(
 
 /// Turn an account identifier (a user id, or an email) into a single
 /// filesystem-safe, traversal-proof directory name. Shared with
-/// `AppPaths::legacy_engine_home`, so every per-account tree uses one key.
+/// `AppPaths::legacy_pidash_agent_home`, so every per-account tree uses one key.
 ///
 /// The visible prefix is the identifier with anything outside `[A-Za-z0-9_-]`
 /// dropped, so a directory is still recognisable to a human browsing the tree;
@@ -850,7 +870,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let paths = paths(root.path());
         let rollout = |account: &str| {
-            let home = paths.legacy_engine_home(account).unwrap();
+            let home = paths.legacy_pidash_agent_home(account).unwrap();
             let file = home.join("sessions/2026/10/05/rollout.jsonl");
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             std::fs::write(&file, "transcript").unwrap();
@@ -862,7 +882,7 @@ mod tests {
         clear_history_while_signed_in(&paths, "user-1").unwrap();
         assert_eq!(list_sessions(&paths, "user-1").len(), 0);
         assert!(
-            !paths.legacy_engine_home("user-1").unwrap().exists(),
+            !paths.legacy_pidash_agent_home("user-1").unwrap().exists(),
             "clear all history left the engine's copy at {}",
             first.display()
         );
@@ -923,5 +943,54 @@ mod tests {
             .unwrap()
             .unwrap_or(false);
         assert!(!exists);
+    }
+
+    /// A history write that commits while an append is between its reads and
+    /// its insert (`chat_set_thread_id` landing during `chat_append_event`)
+    /// must wait for the append, not make the append fail with
+    /// "database is locked".
+    #[test]
+    fn overlapping_thread_id_write_does_not_fail_an_append() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = paths(root.path());
+        let session = create(&paths, "user-1", new_session());
+
+        // The append's opening reads, exactly as chat_append_event does them.
+        let mut conn = open(&paths, "user-1").unwrap();
+        let tx = begin_write(&mut conn).unwrap();
+        let next_seq: i64 = tx
+            .query_row(
+                "SELECT COALESCE(MAX(seq),0)+1 FROM events WHERE session_id=?1",
+                params![session.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+
+        // The thread-id write arrives on its own connection mid-append.
+        let writer = {
+            let paths = paths.clone();
+            let id = session.id.clone();
+            std::thread::spawn(move || set_thread_id(&paths, "user-1", &id, "thread-1"))
+        };
+        // Give the other write time to commit if nothing holds it off.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+
+        let inserted = tx.execute(
+            "INSERT INTO events (id,session_id,seq,role,content,created_at) \
+             VALUES (?1,?2,?3,'assistant','reply',?4)",
+            params![
+                uuid::Uuid::new_v4().to_string(),
+                session.id,
+                next_seq,
+                now_millis()
+            ],
+        );
+        assert!(inserted.is_ok(), "append failed: {inserted:?}");
+        tx.commit().unwrap();
+
+        assert_eq!(writer.join().unwrap(), Ok(()));
+        assert_eq!(count_events(&paths, "user-1", &session.id), 1);
+        let stored = list_sessions(&paths, "user-1");
+        assert_eq!(stored[0].engine_thread_id.as_deref(), Some("thread-1"));
     }
 }

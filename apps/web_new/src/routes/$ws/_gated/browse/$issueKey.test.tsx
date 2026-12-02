@@ -27,6 +27,7 @@ import {
   listCommands,
 } from "../../../../shared/commands/index.js";
 import { sessionKeys, setSessionClient } from "../../../../core/session/index.js";
+import { issueKeys } from "../../../../features/issues/api/keys.js";
 import { ASYNC_QUERY_TIMEOUT_MS } from "../../../../testing/testBudget.js";
 import { projectIdentifier, Route } from "./$issueKey.js";
 
@@ -117,7 +118,9 @@ function issueRow() {
     link_count: 0,
     created_at: "2024-01-02T03:04:05Z",
     updated_at: "2024-02-03T04:05:06Z",
-    created_by: null,
+    // NEWPIDASH-261: fixtures model a default-policy project where the
+    // viewer (UUID) is the creator, so run controls are not run-blocked.
+    created_by: UUID,
     updated_by: null,
     is_draft: false,
     archived_at: null,
@@ -208,6 +211,18 @@ const STATE_ROW = {
   sequence: 2,
 };
 
+const IN_PROGRESS_STATE = {
+  id: "823e4567-e89b-12d3-a456-426614174009",
+  project_id: PROJECT_ID,
+  workspace_id: UUID,
+  name: "In Progress",
+  color: "#d9912b",
+  group: "started",
+  default: false,
+  description: "",
+  sequence: 1,
+};
+
 const AGENT_STATUS_ROW = {
   ticker: {
     enabled: false,
@@ -284,7 +299,10 @@ interface BrowseExtras {
   creator?: boolean;
   memberRole?: number;
   doneState?: boolean;
+  /** Include a started In Progress state alongside Done. */
+  progressState?: boolean;
   agent?: boolean;
+  withCodeReview?: boolean;
 }
 
 function renderBrowse(known: boolean, isEpic?: boolean, extras: BrowseExtras = {}) {
@@ -299,6 +317,9 @@ function renderBrowse(known: boolean, isEpic?: boolean, extras: BrowseExtras = {
     } else if (init.method === "POST" && url.includes(`/issues/${ISSUE_ID}/archive/`)) {
       status = 200;
       body = JSON.stringify({ archived_at: "2026-03-01" });
+    } else if (init.method === "POST" && url.endsWith("/subscribe/")) {
+      status = 200;
+      body = JSON.stringify({ id: UUID, subscriber: UUID });
     } else if (init.method !== "GET" && url.includes(`/issues/${ISSUE_ID}/`)) {
       status = 204;
       body = "";
@@ -313,6 +334,13 @@ function renderBrowse(known: boolean, isEpic?: boolean, extras: BrowseExtras = {
         body = JSON.stringify(lite);
       }
     } else if (url.endsWith("/users/me/workspaces/")) {
+      if (extras.unresolvedWorkspace === true) {
+        // The workspace read stays in flight, so workspace-gated
+        // controls keep their unresolved state for the whole test.
+        await new Promise<never>(() => {
+          // Intentionally never resolves.
+        });
+      }
       status = 200;
       body = JSON.stringify([{ id: UUID, name: "Acme", slug: "acme", logo_url: null, total_members: 4, role: 20 }]);
     } else if (url.includes("/project-roles/")) {
@@ -426,7 +454,33 @@ function renderBrowse(known: boolean, isEpic?: boolean, extras: BrowseExtras = {
       body = JSON.stringify([]);
     } else if (url.endsWith(`/issues/${ISSUE_ID}/code-reviews/`)) {
       status = 200;
-      body = JSON.stringify([]);
+      body =
+        extras.withCodeReview === true
+          ? JSON.stringify([
+              {
+                id: "423e4567-e89b-12d3-a456-426614174003",
+                issue: ISSUE_ID,
+                provider: "github",
+                host_url: "https://github.com",
+                namespace: "octocat",
+                repo_name: "hello",
+                repo_external_id: "1",
+                external_id: "2",
+                external_iid: "1",
+                url: "https://github.com/octocat/hello/pull/1",
+                title: "octocat/hello#1",
+                state: "open",
+                merged: false,
+                draft: false,
+                remote_updated_at: null,
+                metadata: {},
+                created_at: "2026-10-18T00:00:00Z",
+                updated_at: "2026-10-18T00:00:00Z",
+                created_by: null,
+                created_by_detail: null,
+              },
+            ])
+          : JSON.stringify([]);
     } else if (url.includes("/api/instances/")) {
       status = 200;
       body = JSON.stringify({
@@ -476,7 +530,7 @@ function renderBrowse(known: boolean, isEpic?: boolean, extras: BrowseExtras = {
       }
     } else if (url.includes("/states/")) {
       status = 200;
-      body = JSON.stringify([STATE_ROW]);
+      body = JSON.stringify(extras.progressState === true ? [STATE_ROW, IN_PROGRESS_STATE] : [STATE_ROW]);
     } else if (url.includes("description-versions")) {
       status = 200;
       body = JSON.stringify({
@@ -536,7 +590,7 @@ function renderBrowse(known: boolean, isEpic?: boolean, extras: BrowseExtras = {
       <RouterProvider router={router} />
     </QueryClientProvider>
   );
-  return { router, calls };
+  return { router, calls, queryClient };
 }
 
 afterEach(() => {
@@ -586,19 +640,38 @@ describe("browse route", () => {
     expect(labels).toEqual(["Relations", "Links", "Attachments"]);
   });
 
-  it("mounts run-AI in the widget action row and re-tick on the detail", async () => {
-    renderBrowse(true, undefined, { details: "member", me: true });
+  it("shows the state-aware run row first in Properties instead of the widget strip", async () => {
+    renderBrowse(true, undefined, { details: "member", me: true, progressState: true });
     const widgets = await screen.findByTestId("issue-detail-widgets");
-    const runAI = within(widgets).getByTestId("issue-run-ai");
-    expect(runAI).toHaveTextContent("Manually Run AI");
-    await waitFor(() => expect(runAI).toBeEnabled());
+    expect(within(widgets).queryByTestId("issue-run-ai")).not.toBeInTheDocument();
+    const properties = await screen.findByRole("complementary", { name: "Properties" });
+    const groups = within(properties).getAllByRole("group");
+    const first = groups[0] as HTMLElement;
+    expect(first).toHaveTextContent("Agent run");
+    const start = await within(first).findByRole("button", { name: "Start Run" });
+    await waitFor(() => expect(start).toBeEnabled());
     expect(screen.queryByTestId("issue-re-tick")).not.toBeInTheDocument();
   });
 
-  it("keeps run-AI inert until the workspace read resolves", async () => {
+  it("offers Rework for a finished issue and moves it back to In Progress", async () => {
+    const { calls } = renderBrowse(true, undefined, {
+      details: "member",
+      me: true,
+      doneState: true,
+      progressState: true,
+    });
+    const properties = await screen.findByRole("complementary", { name: "Properties" });
+    const rework = await within(properties).findByRole("button", { name: "Rework" });
+    await waitFor(() => expect(rework).toBeEnabled());
+    await userEvent.setup().click(rework);
+    await waitFor(() => expect(calls.some((call) => call.startsWith("PATCH") && call.includes(ISSUE_ID))).toBe(true));
+  });
+
+  it("keeps the Properties run row inert until the workspace read resolves", async () => {
     renderBrowse(true, undefined, { details: "member", me: true, unresolvedWorkspace: true });
-    const widgets = await screen.findByTestId("issue-detail-widgets");
-    expect(within(widgets).getByTestId("issue-run-ai")).toBeDisabled();
+    const properties = await screen.findByRole("complementary", { name: "Properties" });
+    const found = await within(properties).findByRole("button", { name: "Start Run" });
+    expect(found).toBeDisabled();
   });
 
   it("edits the title inline once membership resolves", async () => {
@@ -654,16 +727,62 @@ describe("browse route", () => {
 
   it("keeps the widget stack read-only on an archived issue", async () => {
     renderBrowse(true, undefined, { details: "member", me: true, archivedIssue: true });
+    await findStrip();
+    // Membership has settled (the palette carries the read commands); the
+    // archived issue must still keep every write entry disabled. The
+    // sub-work-item and attachment entries read the same writable flag as
+    // relations and links (NEWPIDASH-141).
+    await waitFor(() => expect(findCommand(`context.work-item.${ISSUE_ID}.copy-id`)).toBeDefined());
     const widget = await screen.findByTestId("issue-detail-widgets");
     expect(within(widget).getByRole("button", { name: "Add relation" })).toBeDisabled();
     expect(within(widget).getByRole("button", { name: "Add link" })).toBeDisabled();
+    expect(within(widget).getByRole("button", { name: "Add sub-work item" })).toBeDisabled();
+    const actions = await within(widget).findAllByRole("button", { name: "Attach" });
+    const attach = actions.find((node) => node.getAttribute("data-widget-action") === "Attach");
+    expect(attach).toBeDefined();
+    expect(attach as HTMLElement).toBeDisabled();
+    clearCommands();
+    clearPalettePages();
   });
 
-  it("keeps the widget stack read-only on a synced issue", async () => {
+  it("keeps Code reviews read-only on an archived issue", async () => {
+    renderBrowse(true, undefined, {
+      details: "member",
+      me: true,
+      archivedIssue: true,
+      withCodeReview: true,
+    });
+    await findStrip();
+    // The archived item still lists the linked review, but the member
+    // must not see its attach form or per-row detach control: the widget
+    // receives writable (editable && not archived) as editable.
+    expect(await screen.findByText("Code reviews")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "octocat/hello#1" })).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Paste a pull request or merge request URL")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Detach/ })).not.toBeInTheDocument();
+    const section = document.querySelector('[data-widget-root="Code reviews"]');
+    expect(section).not.toBeNull();
+    expect(within(section as HTMLElement).queryByRole("button", { name: "Attach" })).not.toBeInTheDocument();
+    clearCommands();
+    clearPalettePages();
+  });
+
+  it("keeps Code reviews writable on an open issue for a member", async () => {
+    renderBrowse(true, undefined, { details: "member", me: true, withCodeReview: true });
+    await findStrip();
+    expect(await screen.findByPlaceholderText("Paste a pull request or merge request URL")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Detach octocat\/hello#1/ })).toBeInTheDocument();
+    clearCommands();
+    clearPalettePages();
+  });
+
+  it("keeps the widget stack writable on a synced issue", async () => {
     renderBrowse(true, undefined, { details: "member", me: true, syncedIssue: true });
+    await findStrip();
+    await waitFor(() => expect(findCommand(`context.work-item.${ISSUE_ID}.copy-id`)).toBeDefined());
     const widget = await screen.findByTestId("issue-detail-widgets");
-    expect(within(widget).getByRole("button", { name: "Add relation" })).toBeDisabled();
-    expect(within(widget).getByRole("button", { name: "Add link" })).toBeDisabled();
+    await waitFor(() => expect(within(widget).getByRole("button", { name: "Add relation" })).toBeEnabled());
+    expect(within(widget).getByRole("button", { name: "Add link" })).toBeEnabled();
   });
 
   it("renders unknown keys without the strip, linking home", async () => {
@@ -783,10 +902,17 @@ describe("browse route", () => {
     expect(await screen.findByRole("button", { name: "Work item actions" })).toBeInTheDocument();
   });
 
-  it("leaves the header menu off a synced work item", async () => {
+  it("keeps the header menu on a synced work item", async () => {
     renderBrowse(true, undefined, { details: "member", me: true, syncedIssue: true });
     await screen.findByTestId("issue-detail-widgets");
-    expect(screen.queryByRole("button", { name: "Work item actions" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "Work item actions" })).toBeInTheDocument();
+  });
+
+  it("keeps the title read-only on a synced work item", async () => {
+    renderBrowse(true, undefined, { details: "member", me: true, syncedIssue: true });
+    await screen.findByTestId("issue-detail-widgets");
+    expect(screen.getByRole("heading", { name: "Fix login" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument();
   });
 
   it("refreshes the detail after a state pick", async () => {
@@ -888,6 +1014,23 @@ describe("browse route", () => {
     expect(screen.queryByRole("button", { name: /abort run/i })).toBeNull();
   });
 
+  it("refreshes comments and activity with the detail (ISS-164)", async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderBrowse(true, undefined, { details: "member", me: true });
+    await findStrip();
+    // The agent-status poll rides this shared refresh, so a comment posted
+    // while a run is active joins the feed without a reload.
+    await screen.findByRole("button", { name: "Subscribe" });
+    const spy = vi.spyOn(queryClient, "invalidateQueries");
+    await user.click(screen.getByRole("button", { name: "Subscribe" }));
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledWith({ queryKey: issueKeys.comments("acme", PROJECT_ID, ISSUE_ID) });
+    });
+    expect(spy).toHaveBeenCalledWith({ queryKey: issueKeys.activity("acme", PROJECT_ID, ISSUE_ID) });
+    expect(spy).toHaveBeenCalledWith({ queryKey: issueKeys.detail("acme", ISSUE_ID) });
+    spy.mockRestore();
+  });
+
   it("mounts the agent panel with its tiles and re-tick where runs exist (ISS-164)", async () => {
     renderBrowse(true, undefined, { details: "member", me: true, agent: true });
     await findStrip();
@@ -899,17 +1042,19 @@ describe("browse route", () => {
     expect(within(panel).queryByRole("button", { name: "Abort run" })).toBeNull();
   });
 
-  it("mounts Comment & Run in the composer once the workspace resolves (ISS-193)", async () => {
+  it("mounts the Comment split control once the workspace resolves (ISS-193, NEWPIDASH-307)", async () => {
     renderBrowse(true, undefined, { details: "member", me: true });
     await findStrip();
-    expect(await screen.findByRole("button", { name: "Comment & Run" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Comment" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Comment options" })).toBeInTheDocument();
   });
 
-  it("keeps Comment & Run off until the workspace read resolves (ISS-193)", async () => {
+  it("keeps the run option off until the workspace read resolves (ISS-193, NEWPIDASH-307)", async () => {
     renderBrowse(true, undefined, { details: "member", me: true, unresolvedWorkspace: true });
     await screen.findByTestId("issue-detail-widgets");
     expect(screen.getByRole("group", { name: "Add comment" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Comment & Run" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Comment" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Comment options" })).toBeNull();
   });
 });
 

@@ -794,11 +794,13 @@ struct ParsedWrite {
     git_work_branch: Option<String>,
     created_via: Option<Option<String>>,
     agent_executor: Option<Option<String>>,
+    work_type: Option<Option<String>>,
     created_by: Option<Option<Uuid>>,
     parent: Option<Option<Uuid>>,
     state: Option<Option<Uuid>>,
     estimate_point: Option<Option<Uuid>>,
     assigned_pod: Option<Option<Uuid>>,
+    assigned_runner: Option<Option<Uuid>>,
 }
 
 /// One queued existence probe: the parsed UUID plus the raw echo for the
@@ -820,6 +822,7 @@ enum PkTable {
     Issues,
     EstimatePoints,
     Pods,
+    Runners,
 }
 
 /// Batch one table's probes: returns the ids that exist under the
@@ -861,9 +864,9 @@ async fn probe_exists(pool: &PgPool, table: PkTable, ids: &[Uuid]) -> Result<Vec
                 .all(&db)
                 .await
         }
-        // `State.objects` is the triage-excluding `StateManager`
-        // (`db/models/state.py:91-100`): triage ids miss here (field
-        // error), never reaching `validate()`.
+        // `State.objects` is the triage- and hidden-excluding
+        // `StateManager` (`db/models/state.py:104-110`): triage and hidden
+        // ids miss here (field error), never reaching `validate()`.
         PkTable::States => {
             states::Entity::find()
                 .select_only()
@@ -871,6 +874,7 @@ async fn probe_exists(pool: &PgPool, table: PkTable, ids: &[Uuid]) -> Result<Vec
                 .filter(states::Column::Id.is_in(ids.to_vec()))
                 .filter(states::Column::DeletedAt.is_null())
                 .filter(states::Column::Group.ne("triage"))
+                .filter(states::Column::IsHidden.eq(false))
                 .into_tuple::<Uuid>()
                 .all(&db)
                 .await
@@ -902,6 +906,17 @@ async fn probe_exists(pool: &PgPool, table: PkTable, ids: &[Uuid]) -> Result<Vec
                 .column(pod::Column::Id)
                 .filter(pod::Column::Id.is_in(ids.to_vec()))
                 .filter(pod::Column::DeletedAt.is_null())
+                .into_tuple()
+                .all(&db)
+                .await
+        }
+        // `Runner.objects` — the runner table carries no soft-delete
+        // column, so every row validates as existing.
+        PkTable::Runners => {
+            pidash_db::entity::runner::Entity::find()
+                .select_only()
+                .column(pidash_db::entity::runner::Column::Id)
+                .filter(pidash_db::entity::runner::Column::Id.is_in(ids.to_vec()))
                 .into_tuple()
                 .all(&db)
                 .await
@@ -1169,6 +1184,10 @@ async fn parse_issue_write(
         }
     };
 
+    // --- work_type (Char 32, allow_null+allow_blank; registry check in
+    // `validate`) ---
+    let work_type_shape = parse_optional_char(get("work_type"), Some(32));
+
     // --- created_by (PKRF User, allow_null) ---
     let created_by_shape = parse_optional_pk(get("created_by"), from_form);
 
@@ -1186,6 +1205,8 @@ async fn parse_issue_write(
 
     // --- assigned_pod (PKRF Pod, allow_null) ---
     let pod_shape = parse_optional_pk(get("assigned_pod"), from_form);
+    // --- assigned_runner (PKRF Runner, allow_null) ---
+    let runner_shape = parse_optional_pk(get("assigned_runner"), from_form);
 
     // Batch the existence probes (one query per table).
     let mut assignee_ids: Vec<Uuid> = Vec::new();
@@ -1196,6 +1217,7 @@ async fn parse_issue_write(
     let mut issue_ids: Vec<Uuid> = Vec::new();
     let mut estimate_ids: Vec<Uuid> = Vec::new();
     let mut pod_ids: Vec<Uuid> = Vec::new();
+    let mut runner_ids: Vec<Uuid> = Vec::new();
     if let ListShape::Value(probes) = &assignees_shape {
         assignee_ids.extend(probes.iter().map(|probe| probe.id));
     }
@@ -1223,6 +1245,9 @@ async fn parse_issue_write(
     if let FieldParse::Value(Some(probe)) = &pod_shape {
         pod_ids.push(probe.id);
     }
+    if let FieldParse::Value(Some(probe)) = &runner_shape {
+        runner_ids.push(probe.id);
+    }
     let assignee_ids = dedup(assignee_ids);
     let label_ids = dedup(label_ids);
     let user_ids = dedup(user_ids);
@@ -1231,6 +1256,7 @@ async fn parse_issue_write(
     let issue_ids = dedup(issue_ids);
     let estimate_ids = dedup(estimate_ids);
     let pod_ids = dedup(pod_ids);
+    let runner_ids = dedup(runner_ids);
     let (
         assignees_live,
         labels_live,
@@ -1240,6 +1266,7 @@ async fn parse_issue_write(
         issues_live,
         estimates_live,
         pods_live,
+        runners_live,
     ) = tokio::join!(
         probe_exists(pool, PkTable::Users, &assignee_ids),
         probe_exists(pool, PkTable::Labels, &label_ids),
@@ -1249,6 +1276,7 @@ async fn parse_issue_write(
         probe_exists(pool, PkTable::Issues, &issue_ids),
         probe_exists(pool, PkTable::EstimatePoints, &estimate_ids),
         probe_exists(pool, PkTable::Pods, &pod_ids),
+        probe_exists(pool, PkTable::Runners, &runner_ids),
     );
     let assignees_live = assignees_live?;
     let labels_live = labels_live?;
@@ -1258,6 +1286,7 @@ async fn parse_issue_write(
     let issues_live = issues_live?;
     let estimates_live = estimates_live?;
     let pods_live = pods_live?;
+    let runners_live = runners_live?;
     let has = |live: &[Uuid], id: &Uuid| live.contains(id);
 
     // Assemble the ordered error dict (or the value). `type` wins over
@@ -1453,6 +1482,7 @@ async fn parse_issue_write(
     scalar_field!(branch_shape, "git_work_branch", parsed.git_work_branch);
     scalar_field!(via_shape, "created_via", parsed.created_via);
     scalar_field!(executor_shape, "agent_executor", parsed.agent_executor);
+    scalar_field!(work_type_shape, "work_type", parsed.work_type);
     // created_by
     match created_by_shape {
         FieldParse::Absent => {}
@@ -1583,6 +1613,32 @@ async fn parse_issue_write(
         FieldParse::Errors(messages) => {
             entries.push((
                 "assigned_pod",
+                Value::Array(messages.into_iter().map(Value::String).collect()),
+            ));
+        }
+    }
+    // assigned_runner
+    match runner_shape {
+        FieldParse::Absent => {}
+        FieldParse::Value(None) => {
+            parsed.assigned_runner = Some(None);
+        }
+        FieldParse::Value(Some(probe)) => {
+            if has(&runners_live, &probe.id) {
+                parsed.assigned_runner = Some(Some(probe.id));
+            } else {
+                entries.push((
+                    "assigned_runner",
+                    Value::Array(vec![Value::String(format!(
+                        "Invalid pk \"{}\" - object does not exist.",
+                        probe.raw
+                    ))]),
+                ));
+            }
+        }
+        FieldParse::Errors(messages) => {
+            entries.push((
+                "assigned_runner",
                 Value::Array(messages.into_iter().map(Value::String).collect()),
             ));
         }
@@ -2725,6 +2781,30 @@ async fn fetch_pod_project_id(pool: &PgPool, pod_id: &Uuid) -> Result<Option<Uui
     Ok(row.map(|row| row.project_id))
 }
 
+/// `assigned_runner_detail` by runner id (`issue_assignment.py`,
+/// design §14.1): `None` when pod-assigned or the runner is gone.
+async fn fetch_assigned_runner_detail(
+    pool: &PgPool,
+    runner_id: Option<Uuid>,
+) -> Result<Option<serde_json::Value>, Error> {
+    use sea_orm::EntityTrait;
+    let Some(runner_id) = runner_id else {
+        return Ok(None);
+    };
+    let orm = pidash_db::pool::sea_orm_connection(pool);
+    let Some(runner) = pidash_db::entity::runner::Entity::find_by_id(runner_id)
+        .one(&orm)
+        .await
+        .map_err(|_| Error::ServerError)?
+    else {
+        return Ok(None);
+    };
+    crate::domain::issue_assignment::assigned_runner_detail(&orm, &runner)
+        .await
+        .map(Some)
+        .map_err(|_| Error::ServerError)
+}
+
 /// The `ProjectMember` filter backing the assignee allow-list
 /// (`serializers/issue.py:246-252`): active members with `role >= 15` in
 /// `ProjectMember.Meta.ordering = ("-created_at",)`.
@@ -2796,6 +2876,7 @@ async fn run_write_validate(
     workspace_id: &Uuid,
     instance: Option<&DecodedIssue>,
     from_markdown: bool,
+    user_id: Option<Uuid>,
 ) -> Result<(), Error> {
     use shape::ValidateError;
     let fail = |error: ValidateError| Error::FieldErrors(error.body().to_owned());
@@ -2828,7 +2909,7 @@ async fn run_write_validate(
                 }
             }
             Some(value) => {
-                let Some(kind) = pidash_types::dispatch::normalize_executor_write(value) else {
+                let Some(kind) = pidash_types::agent_runs::normalize_executor_write(value) else {
                     return Err(fail(ValidateError::ExecutorUnknown));
                 };
                 let normalized = kind.value().to_owned();
@@ -2873,6 +2954,30 @@ async fn run_write_validate(
         }
     }
 
+    // Dedicated runner (`validate_execution_target`, design §7.1): same
+    // position as Django's `validate()` — after the pod block, before
+    // the executor normalize. The E-check needs the requested pod.
+    if parsed.assigned_runner.is_some() {
+        let orm = pidash_db::pool::sea_orm_connection(pool);
+        let write = crate::domain::issue_assignment::ExecutionTargetWrite {
+            issue_id: instance.and_then(|current| current.id.parse::<Uuid>().ok()),
+            runner_present: true,
+            runner_id: parsed.assigned_runner.flatten(),
+            pod_id: parsed.assigned_pod.flatten(),
+            project_id: Some(*project_id),
+            user_id,
+        };
+        match crate::domain::issue_assignment::validate_execution_target(&orm, &write).await {
+            Ok(()) => {}
+            Err(crate::domain::issue_assignment::ValidateError::Field(error)) => {
+                return Err(fail(ValidateError::from_runner_code(error.code)));
+            }
+            Err(crate::domain::issue_assignment::ValidateError::Db(_)) => {
+                return Err(Error::ServerError);
+            }
+        }
+    }
+
     // lxml round-trip (`:222-229`): every non-`None` value round-trips
     // (empty strings raise `ParserError` like any other failure) unless
     // the HTML came from markdown.
@@ -2883,18 +2988,28 @@ async fn run_write_validate(
                 Some(roundtripped) => html = roundtripped,
                 None => return Err(fail(ValidateError::InvalidHtml)),
             }
-            // Sanitizer substitute (`:232-238`): only truthy HTML
-            // validates, and the clean output always substitutes.
+        }
+        parsed.description_html = Some(html);
+    }
+
+    // Work type (PDASHOSS01-234): `""` normalizes to the inherit state; a
+    // truthy key must be registered. Runs between the lxml round-trip and
+    // the sanitizer, like Django.
+    parsed.work_type = shape::normalize_work_type(parsed.work_type.take()).map_err(fail)?;
+
+    // Sanitizer substitute (`:232-238`): only truthy HTML validates, and the
+    // clean output always substitutes.
+    if !from_markdown {
+        if let Some(html) = parsed.description_html.as_mut() {
             if !html.is_empty() {
-                match crate::space::sanitize::sanitize_html(&html) {
-                    crate::space::sanitize::Sanitize::Clean(clean) => html = clean,
+                match crate::space::sanitize::sanitize_html(html) {
+                    crate::space::sanitize::Sanitize::Clean(clean) => *html = clean,
                     crate::space::sanitize::Sanitize::Invalid => {
                         return Err(fail(ValidateError::HtmlContentInvalid));
                     }
                 }
             }
         }
-        parsed.description_html = Some(html);
     }
 
     // Assignee / label allow-lists (`:246-259`): falsy inputs (absent or
@@ -2917,8 +3032,9 @@ async fn run_write_validate(
     }
 
     // State / parent / estimate project checks (`:261-286`), each under
-    // its field's manager scope (`StateManager` excludes triage;
-    // `Issue.objects` keeps drafts, archived and triage rows).
+    // its field's manager scope (`StateManager` excludes triage and
+    // hidden states; `Issue.objects` keeps drafts, archived and triage
+    // rows).
     if let Some(Some(state_id)) = parsed.state {
         let hit = states::Entity::find()
             .select_only()
@@ -2927,6 +3043,7 @@ async fn run_write_validate(
             .filter(states::Column::Id.eq(state_id))
             .filter(states::Column::DeletedAt.is_null())
             .filter(states::Column::Group.ne("triage"))
+            .filter(states::Column::IsHidden.eq(false))
             .into_tuple::<Uuid>()
             .one(&pidash_db::pool::sea_orm_connection(pool))
             .await
@@ -3186,6 +3303,10 @@ pub struct CreateOptions {
     ///
     /// [`ChainStop::Origin`]: domain_issues::ChainStop::Origin
     pub emit_model_activity: bool,
+    /// One-shot pod run (design §23.3): `pin:"pod_once"` on the
+    /// create's fire. PIDASHCONV-1723 threads it to `FireSpec`; the
+    /// MCP `pidash_create_issue` passes it.
+    pub pod_once: bool,
 }
 
 /// Per-caller options for [`update`] (design D6).
@@ -3193,6 +3314,10 @@ pub struct CreateOptions {
 pub struct UpdateOptions {
     /// Emit the `issue_activity` update leg (see [`CreateOptions`]).
     pub emit_activity: bool,
+    /// One-shot pod run (design §23.3, PIDASHCONV-1723): `pin:"pod_once"`
+    /// on the state move's fire. The MCP `pidash_update_issue` passes
+    /// it; the v1 view parses `pin` from the body and passes it here.
+    pub pod_once: bool,
 }
 
 /// The pre-resolved update target: the issue row, its rendered pre-image,
@@ -3333,6 +3458,7 @@ pub async fn create(
         &workspace_id,
         None,
         from_markdown,
+        Some(ctx.actor.user_id),
     )
     .await?;
 
@@ -3397,7 +3523,12 @@ pub async fn create(
         workpad: String::new(),
         created_via: parsed.created_via.clone().flatten(),
         assigned_pod_id: parsed.assigned_pod.flatten(),
+        // The dedicated choice (design §7.1): the v1 surface is one of
+        // the two serializers that own the write path (Django's v1
+        // `create()` validates + applies exactly like the app surface).
+        assigned_runner_id: parsed.assigned_runner.flatten(),
         agent_executor: parsed.agent_executor.clone().flatten(),
+        work_type: parsed.work_type.clone().flatten(),
     };
     // The raw-data overrides resolve pre-save (pure), but their failures
     // surface post-commit in the chain leg, in port order — a bad override
@@ -3454,6 +3585,7 @@ pub async fn create(
                     labels: parsed.labels.clone().unwrap_or_default(),
                     fire: domain_issues::FireSpec {
                         dispatch_immediate: true,
+                        pod_once: options.pod_once,
                         created_by: Some(actor_id),
                         moved_by_run: None,
                         now: Utc::now(),
@@ -3485,6 +3617,20 @@ pub async fn create(
             return Err(Error::BadError("Please provide valid detail".to_owned()));
         }
         Some(_) => return Err(Error::ServerError),
+    }
+    // A named dedicated choice (design §13.2): the create commit is
+    // done, so the apply stamps the runner's pod + activity in its own
+    // transaction, exactly Django's `create()` → `apply_execution_target`.
+    if parsed.assigned_runner.is_some() {
+        let runner_id = outcome.issue.assigned_runner_id;
+        crate::domain::issue_assignment::apply_execution_target(
+            &deps.orm,
+            outcome.issue.id,
+            runner_id,
+            actor_id,
+        )
+        .await
+        .map_err(|_| Error::ServerError)?;
     }
     // The 201 renders the PRE-override in-memory instance: refetch the
     // row, then restore the insert-time `created_at` / `created_by`.
@@ -3577,6 +3723,7 @@ pub async fn update(
         &workspace_id,
         Some(current),
         from_markdown,
+        Some(ctx.actor.user_id),
     )
     .await?;
 
@@ -3705,6 +3852,9 @@ pub async fn update(
     if let Some(value) = parsed.agent_executor.clone() {
         fields.agent_executor = value;
     }
+    if let Some(value) = parsed.work_type.clone() {
+        fields.work_type = value;
+    }
     if let Some(value) = parsed.created_by {
         fields.created_by_id = value;
     }
@@ -3719,6 +3869,9 @@ pub async fn update(
     }
     if let Some(value) = parsed.assigned_pod {
         fields.assigned_pod_id = value;
+    }
+    if let Some(value) = parsed.assigned_runner {
+        fields.assigned_runner_id = value;
     }
     fields.state_id = match parsed.state {
         Some(value) => value,
@@ -3757,6 +3910,7 @@ pub async fn update(
                     prev_state: prev_state_id,
                     fire: domain_issues::FireSpec {
                         dispatch_immediate: true,
+                        pod_once: options.pod_once,
                         created_by: Some(actor_id),
                         moved_by_run,
                         now: Utc::now(),
@@ -3785,12 +3939,37 @@ pub async fn update(
     if outcome.chain.stopped().is_some() {
         return Err(Error::ServerError);
     }
+    // The dedicated choice (design §13.2), before the render so the
+    // response body carries the post-apply image. The pod-only change
+    // (§13.1) clears the assignment with a "pod changed" comment.
+    let mut drain_pod = None;
+    if parsed.assigned_runner.is_some() {
+        let apply = crate::domain::issue_assignment::apply_execution_target(
+            &deps.orm,
+            outcome.issue.id,
+            outcome.issue.assigned_runner_id,
+            actor_id,
+        )
+        .await
+        .map_err(|_| Error::ServerError)?;
+        drain_pod = apply.drain_pod;
+    } else if parsed.assigned_pod.is_some() && outcome.issue.assigned_runner_id.is_some() {
+        crate::domain::issue_assignment::clear_dedicated_runner(
+            &deps.orm,
+            outcome.issue.id,
+            "pod changed",
+            Some(actor_id),
+        )
+        .await
+        .map_err(|_| Error::ServerError)?;
+    }
     let decoded = fetch_issue_for_write(&deps.pool, slug, &project_id, &pk, &tz).await?;
     let rendered =
         render_write_response(&deps.pool, &decoded, &tz, write.web_base.as_deref()).await?;
-    Ok(Outcome::ok(
-        serde_json::to_string(&rendered).map_err(|_| Error::ServerError)?,
-    ))
+    let mut outcome =
+        Outcome::ok(serde_json::to_string(&rendered).map_err(|_| Error::ServerError)?);
+    outcome.drain_pod = drain_pod;
+    Ok(outcome)
 }
 
 // ---------------------------------------------------------------------------
@@ -4076,6 +4255,10 @@ async fn render_moved_issue_api(
     let state = issue.state_id.map(|id| id.to_string());
     let estimate_point = issue.estimate_point_id.map(|id| id.to_string());
     let assigned_pod = issue.assigned_pod_id.map(|id| id.to_string());
+    let assigned_runner = issue.assigned_runner_id.map(|id| id.to_string());
+    let assigned_runner_detail = fetch_assigned_runner_detail(pool, issue.assigned_runner_id)
+        .await
+        .map_err(|_| Error::ServerError)?;
     let created_by = issue.created_by_id.map(|id| id.to_string());
     let updated_by = issue.updated_by_id.map(|id| id.to_string());
     let url = crate::v1_work_items::shape_issue::issue_url(
@@ -4111,6 +4294,7 @@ async fn render_moved_issue_api(
         git_work_branch: &issue.git_work_branch,
         created_via: issue.created_via.as_deref(),
         agent_executor: issue.agent_executor.as_deref(),
+        work_type: issue.work_type.as_deref(),
         created_by: created_by.as_deref(),
         updated_by: updated_by.as_deref(),
         project: &project,
@@ -4119,6 +4303,9 @@ async fn render_moved_issue_api(
         state: state.as_deref(),
         estimate_point: estimate_point.as_deref(),
         assigned_pod: assigned_pod.as_deref(),
+        assigned_runner: assigned_runner.as_deref(),
+        assigned_runner_detail: assigned_runner_detail.as_ref(),
+        dispatch_wait: None,
     };
     let input = RepresentationInput {
         row: &row,
@@ -4131,6 +4318,8 @@ async fn render_moved_issue_api(
         expanded_labels: &[],
         blockers: Some(&blockers),
         relations: None,
+        code_reviews: None,
+        active_run: None,
         expansions: &[],
     };
     // The binary/NaN arms reproduce Django 500s; the `Missing*` arms are
@@ -4275,7 +4464,7 @@ mod move_tests {
     use crate::domain::issues_move::MoveCreationOutboxes;
     use crate::domain::WriteActor;
     use crate::orchestration::entries::{FireOutcome, FireRequest};
-    use pidash_db::config::{CloudAgentSettings, ManagedRunnerSettings};
+
     use std::future::Future;
     use std::pin::Pin;
     use std::sync::Mutex;
@@ -4378,81 +4567,10 @@ mod move_tests {
         }
     }
 
-    struct FakeAdmission;
-
-    impl domain_issues::MoveAdmissionCache for FakeAdmission {
-        fn bucket_count(&self, _key: &str) -> Result<Option<i64>, String> {
-            Ok(None)
-        }
-
-        fn add_or_incr(&self, _key: &str, _timeout_secs: i64) -> Result<(), String> {
-            Ok(())
-        }
-    }
-
-    #[derive(Debug)]
-    struct NoAssistant;
-
-    impl crate::extensions::AssistantModelSeam for NoAssistant {
-        fn generate_title(
-            &self,
-            _request: crate::extensions::TitleRequest,
-        ) -> crate::extensions::SeamFuture<'_, Result<String, crate::extensions::TitleError>>
-        {
-            Box::pin(async move { unreachable!("move tests never generate titles") })
-        }
-    }
+    // (P4: FakeAdmission/MoveAdmissionCache died with the cache family.)
 
     fn test_creation_deps(pool: sqlx::PgPool) -> domain_issues::CreationDeps {
-        domain_issues::CreationDeps {
-            pool,
-            cloud: CloudAgentSettings {
-                enabled: false,
-                writes_enabled: false,
-                github_tools_enabled: false,
-                disabled_tools: Vec::new(),
-                reconcile_interval_secs: 0,
-                model_request_timeout_secs: 0,
-                execution_timeout_secs: 0,
-                run_soft_limit_secs: 0,
-                run_hard_limit_secs: 0,
-                stale_grace_secs: 0,
-                dispatch_lease_secs: 0,
-                dispatch_backoff_secs: 0,
-                dispatch_scan_interval_secs: 0,
-                sweep_interval_secs: 0,
-                dispatch_scan_batch: 0,
-                max_queue_age_secs: 0,
-                model_request_limit: 0,
-                tool_call_limit: 0,
-                write_call_limit: 0,
-                input_token_limit: 0,
-                output_token_limit: 0,
-                total_token_limit: 0,
-                max_output_tokens_per_request: 0,
-                max_queued_per_workspace: 0,
-                max_running_per_workspace: 0,
-                user_creation_rate_per_minute: 0,
-                workspace_creation_rate_per_minute: 0,
-                tool_timeout_secs: 0,
-                max_tool_result_bytes: 0,
-                max_prompt_bytes: 0,
-                max_final_result_bytes: 0,
-                max_events: 0,
-                block_private_urls: false,
-            },
-            managed: ManagedRunnerSettings {
-                enabled: false,
-                queued_max_age_secs: 0,
-                graceful_stop_secs: 0,
-                sweep_interval_secs: 0,
-                desktop_min_version: String::new(),
-            },
-            now_unix_secs: 0,
-            toolsets: Arc::new(crate::extensions::NoExtraToolsets),
-            assistant_seam: Arc::new(NoAssistant),
-            admission: Arc::new(FakeAdmission),
-        }
+        domain_issues::CreationDeps { pool }
     }
 
     /// The MCP caller's options (`execute_cross_project_move`): dual

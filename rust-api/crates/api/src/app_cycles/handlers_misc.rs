@@ -1377,7 +1377,7 @@ pub async fn assignee_distribution(
            JOIN cycle_issues ci ON ci.issue_id = i.id AND ci.cycle_id = $1 AND ci.deleted_at IS NULL
            JOIN workspaces w ON w.id = i.workspace_id
            {TRANSFER_SCOPE_JOIN}
-           LEFT JOIN issue_assignees ia ON ia.issue_id = i.id
+           LEFT JOIN issue_assignees ia ON ia.issue_id = i.id AND ia.deleted_at IS NULL
            LEFT JOIN users u ON u.id = ia.assignee_id
            WHERE w.slug = $2 AND i.project_id = $3 AND {TRANSFER_SCOPE_WHERE}
            GROUP BY u.display_name, u.id, u.avatar_asset_id, u.avatar
@@ -1423,7 +1423,7 @@ pub async fn label_distribution(
            JOIN cycle_issues ci ON ci.issue_id = i.id AND ci.cycle_id = $1 AND ci.deleted_at IS NULL
            JOIN workspaces w ON w.id = i.workspace_id
            {TRANSFER_SCOPE_JOIN}
-           LEFT JOIN issue_labels il ON il.issue_id = i.id
+           LEFT JOIN issue_labels il ON il.issue_id = i.id AND il.deleted_at IS NULL
            LEFT JOIN labels l ON l.id = il.label_id
            WHERE w.slug = $2 AND i.project_id = $3 AND {TRANSFER_SCOPE_WHERE}
            GROUP BY l.name, l.color, l.id
@@ -1479,13 +1479,13 @@ async fn estimate_distribution(
 ) -> Result<Vec<EstimateRow>, Denial> {
     let (join, names, order) = if by_assignee {
         (
-            "LEFT JOIN issue_assignees ia ON ia.issue_id = i.id LEFT JOIN users u ON u.id = ia.assignee_id",
+            "LEFT JOIN issue_assignees ia ON ia.issue_id = i.id AND ia.deleted_at IS NULL LEFT JOIN users u ON u.id = ia.assignee_id",
             format!("u.display_name, u.id, {AVATAR_URL_CASE}"),
             "u.display_name",
         )
     } else {
         (
-            "LEFT JOIN issue_labels il ON il.issue_id = i.id LEFT JOIN labels l ON l.id = il.label_id",
+            "LEFT JOIN issue_labels il ON il.issue_id = i.id AND il.deleted_at IS NULL LEFT JOIN labels l ON l.id = il.label_id",
             "l.name, l.id, l.color".to_owned(),
             "l.name",
         )
@@ -1742,6 +1742,12 @@ pub fn burndown_chart(
 }
 
 /// Float-total variant of [`burndown_chart`] (the points branch).
+///
+/// Python `sum([float(v)])` is int `0` when no cycle issue carries an
+/// estimate point (`SUM` is NULL) and float otherwise; an integer `total`
+/// (`Value::from(0)` from [`burndown_points_value`]) renders int `0` per
+/// past day, like the analytics `burndown_series` `as_float=false` branch
+/// (NEWPIDASH-290, the transfer twin of NEWPIDASH-215).
 pub fn burndown_chart_float(
     total: Value,
     start: Option<NaiveDate>,
@@ -1753,6 +1759,8 @@ pub fn burndown_chart_float(
     let (Some(start), Some(end)) = (start, end) else {
         return chart;
     };
+    // `sum([])` is int `0`, not `0.0` — the JSON shape differs.
+    let as_float = !(total.is_i64() || total.is_u64());
     let total_float = total.as_f64().unwrap_or(0.0);
     let days = (end - start).num_days();
     if days < 0 {
@@ -1769,8 +1777,10 @@ pub fn burndown_chart_float(
             day.to_string(),
             if day > today {
                 Value::Null
-            } else {
+            } else if as_float {
                 Value::from(total_float - completed)
+            } else {
+                Value::from((total_float - completed) as i64)
             },
         );
     }
@@ -2328,6 +2338,21 @@ pub async fn patch_user_properties(
     };
     // `request.data.get("filters", cycle_properties.filters)` per key:
     // a present key wins even when null; an absent key keeps the row.
+    // Django stores None into the NOT NULL JSONField columns
+    // (`db/models/cycle.py:137-140`); `save()` then raises IntegrityError
+    // → `handle_exception` 400 {"error":"The payload is not valid"}
+    // (`app/views/base.py:220-224`). Explicit JSON null must 400 before
+    // the UPDATE, otherwise the JSON null scalar would persist.
+    for key in [
+        "filters",
+        "rich_filters",
+        "display_filters",
+        "display_properties",
+    ] {
+        if matches!(data.get(key), Some(Value::Null)) {
+            return Denial::InvalidPayload.into_response();
+        }
+    }
     if let Some(filters) = data.get("filters") {
         row.filters = filters.clone();
     }
@@ -3032,6 +3057,37 @@ mod tests {
             .to_string();
         assert!(stmt3.contains("JOIN \"workspaces\""));
         assert!(stmt3.contains("\"is_active\""));
+    }
+
+    #[test]
+    fn burndown_chart_float_int_total_renders_ints() {
+        // NEWPIDASH-290: `sum([])` is int `0` (Django `burndown_plot`),
+        // so an integer total renders int `0` per past day — not `0.0`.
+        let start = NaiveDate::from_ymd_opt(2026, 11, 16).expect("date");
+        let end = NaiveDate::from_ymd_opt(2026, 11, 18).expect("date");
+        let today = NaiveDate::from_ymd_opt(2026, 11, 18).expect("date");
+        let chart = burndown_chart_float(Value::from(0), Some(start), Some(end), &[], today);
+        assert_eq!(chart.len(), 3);
+        for (day, value) in &chart {
+            assert!(value.is_i64(), "{day} must stay int, got {value}");
+            assert_eq!(*value, Value::from(0));
+        }
+        let rendered = serde_json::to_string(&Value::Object(chart)).expect("json");
+        assert!(!rendered.contains("0.0"), "{rendered}");
+    }
+
+    #[test]
+    fn burndown_chart_float_float_total_renders_floats() {
+        // Control: an estimated-but-uncompleted transfer stays float.
+        let start = NaiveDate::from_ymd_opt(2026, 11, 16).expect("date");
+        let end = NaiveDate::from_ymd_opt(2026, 11, 18).expect("date");
+        let today = NaiveDate::from_ymd_opt(2026, 11, 18).expect("date");
+        let chart = burndown_chart_float(Value::from(5.0), Some(start), Some(end), &[], today);
+        assert_eq!(chart.len(), 3);
+        for (day, value) in &chart {
+            assert!(value.is_f64(), "{day} must stay float, got {value}");
+            assert_eq!(*value, Value::from(5.0));
+        }
     }
 }
 

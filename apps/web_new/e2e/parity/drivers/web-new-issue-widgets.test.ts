@@ -705,6 +705,13 @@ describe("relations, links and run-ai widgets", () => {
     await expect(new WebNewDriver(page).widgetAddMenuNames("Code reviews")).rejects.toThrow("no add menu");
   });
 
+  it("reads the disabled state of the widget action button", async () => {
+    const disabled = pageOf({ locator: () => locator({ isDisabled: async () => true }) });
+    await expect(new WebNewDriver(disabled).widgetActionDisabled("Add sub-work item")).resolves.toBe(true);
+    const enabled = pageOf({ locator: () => locator({ isDisabled: async () => false }) });
+    await expect(new WebNewDriver(enabled).widgetActionDisabled("Attach")).resolves.toBe(false);
+  });
+
   it("adds a relation through type pick, search, option and submit", async () => {
     const picked: string[] = [];
     const rows = locator({
@@ -818,44 +825,54 @@ describe("relations, links and run-ai widgets", () => {
     });
     const page = pageOf({
       locator: (selector: string) => {
-        if (selector === '[data-widget-action="Manually Run AI"]') {
-          return locator({ click: async () => void calls.push("run-action") });
+        if (selector === '[data-widget-action="Add link"]') {
+          return locator({ click: async () => void calls.push("link-action") });
         }
         if (selector === '[contenteditable="true"]') return editor;
         return locator();
       },
       getByTestId: (id: string) => (id === "issue-run-ai" ? locator({ count: async () => 0 }) : locator()),
-      getByRole: (role: string, options?: unknown) => {
-        const want = (options as { name?: string } | undefined)?.name ?? "";
-        if (role === "group") return locator({ locator: () => editor });
-        if (role === "button" && want === "Comment & Run") {
+      getByRole: (role: string) => {
+        if (role === "group") {
           return locator({
-            click: async () => void calls.push("run"),
-            isDisabled: async () => calls.includes("typed"),
+            locator: () => editor,
+            getByRole: (innerRole: string, innerOptions?: unknown) => {
+              const innerWant = (innerOptions as { name?: string } | undefined)?.name ?? "";
+              if (innerRole === "button" && innerWant === "Comment") {
+                return locator({
+                  click: async () => void calls.push("run"),
+                  isDisabled: async () => calls.includes("typed"),
+                });
+              }
+              return locator();
+            },
           });
         }
         return locator();
       },
     });
     const driver = new WebNewDriver(page);
-    await driver.clickWidgetAction("Manually Run AI");
+    await driver.clickWidgetAction("Add link");
     await expect(driver.commentAndRunDisabled()).resolves.toBe(false);
     await driver.typeComment("hello");
     calls.push("typed");
     await driver.clickCommentAndRun();
-    expect(calls).toContain("run-action");
+    expect(calls).toContain("link-action");
     expect(calls).toContain("type:hello");
     expect(calls).toContain("run");
   });
 
-  it("prefers the Run AI dispatch button when the slot renders it", async () => {
+  it("clicks the Properties run row for the run labels", async () => {
     const calls: string[] = [];
     const page = pageOf({
       locator: () => locator({ click: async () => void calls.push("action") }),
       getByTestId: (id: string) =>
         id === "issue-run-ai" ? locator({ click: async () => void calls.push("dispatch") }) : locator(),
     });
-    await new WebNewDriver(page).clickWidgetAction("Manually Run AI");
-    expect(calls).toEqual(["dispatch"]);
+    const driver = new WebNewDriver(page);
+    await driver.clickWidgetAction("Start Run");
+    await driver.clickWidgetAction("Start Extra Run");
+    await driver.clickWidgetAction("Rework");
+    expect(calls).toEqual(["dispatch", "dispatch", "dispatch"]);
   });
 });
