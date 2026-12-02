@@ -386,7 +386,17 @@
     },
     "state_retrieve": {
       "status": 200,
-      "keys": ["color", "default", "description", "group", "id", "name", "project_id", "sequence", "workspace_id"]
+      "keys": [
+        "color",
+        "default",
+        "description",
+        "group",
+        "id",
+        "name",
+        "project_id",
+        "sequence",
+        "workspace_id"
+      ]
     },
     "state_create": {
       "status": 200,
@@ -411,7 +421,9 @@
     "state_create_triage_400": {
       "status": 400,
       "body": {
-        "non_field_errors": ["Cannot create triage state"]
+        "non_field_errors": [
+          "Cannot create triage state"
+        ]
       }
     },
     "state_create_member_blocked_403": {
@@ -610,7 +622,9 @@
       "status": 400,
       "body": [
         {
-          "non_field_errors": ["Value can't be more than 20 characters"]
+          "non_field_errors": [
+            "Value can't be more than 20 characters"
+          ]
         }
       ]
     },
