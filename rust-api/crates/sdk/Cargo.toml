@@ -3,6 +3,7 @@ name = "pidash-sdk"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
+authors.workspace = true
 
 [dependencies]
 # Facade: re-exports only. One path dependency per OSS crate the overlay
