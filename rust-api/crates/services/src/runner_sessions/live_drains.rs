@@ -214,7 +214,7 @@ pub enum DrainError {
 async fn last_dedicated_for(
     db: &impl ConnectionTrait,
     runner_id: Uuid,
-) -> Result<bool, DrainError> {
+) -> Result<bool, sea_orm::DbErr> {
     let last = agent_run::Entity::find()
         .filter(agent_run::Column::RunnerId.eq(runner_id))
         .filter(agent_run::Column::AssignedAt.is_not_null())
@@ -227,14 +227,15 @@ async fn last_dedicated_for(
 /// The runner's [`DispatchFacts`]: own-agent runners need no machine
 /// read; engines read their machine's pause/team fields. A missing
 /// machine answers unpaused/no-team (matching
-/// `engine_team_runs_enabled` and `engine_paused`).
-async fn dispatch_facts_of(
+/// `engine_team_runs_enabled` and `engine_paused`). Also read by the
+/// read-side `runs_ahead` (PDASHOSS01-425).
+pub(crate) async fn dispatch_facts_of(
     db: &impl ConnectionTrait,
     runner_id: Uuid,
     provisioning: &str,
     pod_dispatch: &str,
     machine_id: Option<Uuid>,
-) -> Result<DispatchFacts, DrainError> {
+) -> Result<DispatchFacts, sea_orm::DbErr> {
     let last_dedicated = last_dedicated_for(db, runner_id).await?;
     let is_pidash_agent = provisioning == "desktop_bundled";
     let pod_member = pod_dispatch == "pod_member";
@@ -515,61 +516,77 @@ async fn drain_pod(
         )
         .await?;
     let mut plans: Vec<drain_kernel::AssignmentPlan> = Vec::new();
-    for runner_row in &runners {
-        let runner_id: Uuid = runner_row.try_get("", "id")?;
-        let owner_id: Uuid = runner_row.try_get("", "owner_id")?;
-        let provisioning: String = runner_row.try_get("", "provisioning")?;
-        let pod_dispatch: String = runner_row.try_get("", "pod_dispatch")?;
-        let machine_id: Option<Uuid> = runner_row.try_get("", "dev_machine_id")?;
-        let visibility: i16 = runner_row.try_get("", "visibility")?;
-        let facts =
-            dispatch_facts_of(&txn, runner_id, &provisioning, &pod_dispatch, machine_id).await?;
-        let Some(next_stmt) = drain_kernel::next_for_runner_stmt(
-            i32::from(visibility),
-            pod_id,
-            runner_id,
-            owner_id,
-            threshold,
-            &facts,
-        ) else {
-            continue;
-        };
-        let run = txn.query_one(DbBackend::Postgres.build(&next_stmt)).await?;
-        let Some(run) = run else {
-            continue;
-        };
-        let run_id: Uuid = run.try_get("", "id")?;
-        let work_item_id: Option<Uuid> = run.try_get("", "work_item_id")?;
-        let prompt: String = run.try_get("", "prompt")?;
-        let run_config: Value = run.try_get("", "run_config")?;
-        let Value::Object(run_config) = run_config else {
-            return Err(DrainError::Config(
-                "drain_pod: run_config is not an object".to_owned(),
-            ));
-        };
-        let (assignment_token, assignment_protocol) = mint_attempt(&txn, runner_id).await?;
-        write_assignment(
-            &txn,
-            owner_id,
-            runner_id,
-            run_id,
-            assignment_token,
-            assignment_protocol,
-        )
-        .await?;
-        release_borrowed_pin(&txn, &run, run_id, runner_id).await?;
-        plans.push(drain_kernel::plan_assignment(
-            &drain_kernel::AssignmentFacts {
-                run_id,
+    // A claim can make work available to a runner already visited: once a
+    // pinned runner takes one of its locality pins, its other pins become
+    // borrowable (PDASHOSS01-425, `matcher.drain_pod`). Revisit the
+    // runners left without a run until a pass assigns nothing; each pass
+    // assigns at least one run or stops, so this ends.
+    let mut waiting: Vec<&sea_orm::QueryResult> = runners.iter().collect();
+    while !waiting.is_empty() {
+        let mut unassigned: Vec<&sea_orm::QueryResult> = Vec::new();
+        for runner_row in waiting.iter().copied() {
+            let runner_id: Uuid = runner_row.try_get("", "id")?;
+            let owner_id: Uuid = runner_row.try_get("", "owner_id")?;
+            let provisioning: String = runner_row.try_get("", "provisioning")?;
+            let pod_dispatch: String = runner_row.try_get("", "pod_dispatch")?;
+            let machine_id: Option<Uuid> = runner_row.try_get("", "dev_machine_id")?;
+            let visibility: i16 = runner_row.try_get("", "visibility")?;
+            let facts =
+                dispatch_facts_of(&txn, runner_id, &provisioning, &pod_dispatch, machine_id)
+                    .await?;
+            let Some(next_stmt) = drain_kernel::next_for_runner_stmt(
+                i32::from(visibility),
+                pod_id,
                 runner_id,
                 owner_id,
-                work_item_id,
-                prompt,
-                run_config,
+                threshold,
+                &facts,
+            ) else {
+                unassigned.push(runner_row);
+                continue;
+            };
+            let run = txn.query_one(DbBackend::Postgres.build(&next_stmt)).await?;
+            let Some(run) = run else {
+                unassigned.push(runner_row);
+                continue;
+            };
+            let run_id: Uuid = run.try_get("", "id")?;
+            let work_item_id: Option<Uuid> = run.try_get("", "work_item_id")?;
+            let prompt: String = run.try_get("", "prompt")?;
+            let run_config: Value = run.try_get("", "run_config")?;
+            let Value::Object(run_config) = run_config else {
+                return Err(DrainError::Config(
+                    "drain_pod: run_config is not an object".to_owned(),
+                ));
+            };
+            let (assignment_token, assignment_protocol) = mint_attempt(&txn, runner_id).await?;
+            write_assignment(
+                &txn,
+                owner_id,
+                runner_id,
+                run_id,
                 assignment_token,
                 assignment_protocol,
-            },
-        ));
+            )
+            .await?;
+            release_borrowed_pin(&txn, &run, run_id, runner_id).await?;
+            plans.push(drain_kernel::plan_assignment(
+                &drain_kernel::AssignmentFacts {
+                    run_id,
+                    runner_id,
+                    owner_id,
+                    work_item_id,
+                    prompt,
+                    run_config,
+                    assignment_token,
+                    assignment_protocol,
+                },
+            ));
+        }
+        if unassigned.len() == waiting.len() {
+            break;
+        }
+        waiting = unassigned;
     }
     txn.commit().await?;
     let store = PoolPubsubStore::new(pool.clone(), redis.cloned(), runner.clone());

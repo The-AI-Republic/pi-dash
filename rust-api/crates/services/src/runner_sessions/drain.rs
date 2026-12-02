@@ -374,6 +374,75 @@ fn eligible_condition(
     own_agent
 }
 
+/// The pod work a runner takes, or `None` when it takes none
+/// (`matcher._pod_work_q`): the unpinned `local_runner` pod queue plus
+/// another working runner's locality pins
+/// ([`borrowed_locality_condition`]). An own-agent runner takes pod
+/// work as a `pod_member`; an engine also needs its machine's engine
+/// unpaused. The same gates as the pod arms of [`eligible_condition`].
+fn pod_work_condition(
+    runner_id: Uuid,
+    alive_after: DateTime<Utc>,
+    facts: &DispatchFacts,
+) -> Option<Condition> {
+    let takes = facts.pod_member && !(facts.is_pidash_agent && facts.paused);
+    if !takes {
+        return None;
+    }
+    Some(
+        Condition::any()
+            .add(
+                Condition::all()
+                    .add(
+                        col("agent_run", "executor_kind")
+                            .eq(AgentExecutorKind::LocalRunner.value()),
+                    )
+                    .add(col("agent_run", "pinned_runner_id").is_null()),
+            )
+            .add(borrowed_locality_condition(runner_id, alive_after)),
+    )
+}
+
+/// `matcher.owes_shared_run`: one queued run of the pod work the runner
+/// takes ([`pod_work_condition`]) that also passes its usage rule. The
+/// read-side `runs_ahead` counts the shared run served before the next
+/// dedicated one (§10.2) only when this finds one, so it counts only a
+/// run the matcher would hand this runner (PDASHOSS01-425). `None`
+/// answers "no such run" without a query: the runner takes no pod work,
+/// or the usage rule admits nothing (`qs.none()`).
+pub fn pod_work_exists_stmt(
+    visibility: i32,
+    pod_id: Uuid,
+    runner_id: Uuid,
+    owner_id: Uuid,
+    alive_after: DateTime<Utc>,
+    facts: &DispatchFacts,
+) -> Option<SelectStatement> {
+    let pod_work = pod_work_condition(runner_id, alive_after, facts)?;
+    let usability = runs_usable_by_runner_predicate(
+        visibility,
+        owner_id,
+        "agent_run",
+        facts.is_pidash_agent,
+        facts.team_runs,
+    )?;
+    Some(
+        Query::select()
+            .column((Alias::new("agent_run"), "id"))
+            .from(Alias::new("agent_run"))
+            .and_where(col("agent_run", "executor_kind").is_in([
+                AgentExecutorKind::LocalRunner.value(),
+                AgentExecutorKind::PidashAgent.value(),
+            ]))
+            .and_where(col("agent_run", "pod_id").eq(pod_id))
+            .and_where(col("agent_run", "status").eq(AgentRunStatus::Queued.value()))
+            .cond_where(pod_work)
+            .cond_where(usability)
+            .limit(1u64)
+            .to_owned(),
+    )
+}
+
 /// Another runner's locality pin while that runner is working
 /// (PDASHOSS01-419). A locality pin is a best-effort hint, so while the
 /// runner it names is online (`online`/`busy`, heartbeat at or after
@@ -1292,6 +1361,70 @@ mod tests {
             format!(
                 "UPDATE \"agent_run\" SET \"pinned_runner_id\" = NULL WHERE \"id\" = '{run}' AND \"pin_kind\" = 'locality' AND \"pinned_runner_id\" IS NOT NULL AND \"pinned_runner_id\" <> '{RUNNER_ID}'"
             )
+        );
+    }
+
+    #[test]
+    fn pod_work_exists_applies_the_matchers_gates() {
+        // PDASHOSS01-425: the read-side `runs_ahead` counts a shared run
+        // only when the matcher would hand it to the runner: pod work
+        // (the unpinned queue or a borrowable pin) that passes the usage
+        // rule, and none at all for a runner that takes no pod work.
+        for facts in [manual_facts(), engine_facts(true, false)] {
+            let sql = render(
+                &pod_work_exists_stmt(
+                    VISIBILITY_PRIVATE,
+                    pod(),
+                    runner(),
+                    owner(),
+                    threshold(),
+                    &facts,
+                )
+                .expect("pod member"),
+            );
+            assert!(
+                sql.starts_with("SELECT \"agent_run\".\"id\" FROM \"agent_run\""),
+                "{sql}"
+            );
+            assert!(
+                sql.contains("\"agent_run\".\"pinned_runner_id\" IS NULL"),
+                "{sql}"
+            );
+            assert!(sql.contains("\"U9\""), "borrowed pins: {sql}");
+            assert!(
+                sql.contains(&format!("\"agent_run\".\"created_by_id\" = '{OWNER_ID}'")),
+                "usage rule: {sql}"
+            );
+            // The own and dedicated pins are not shared work.
+            assert!(
+                !sql.contains(&format!(
+                    "\"agent_run\".\"pinned_runner_id\" = '{RUNNER_ID}'"
+                )),
+                "{sql}"
+            );
+            assert!(!sql.contains("FOR UPDATE"), "{sql}");
+        }
+        let mut pinned_only = manual_facts();
+        pinned_only.pod_member = false;
+        for facts in [
+            pinned_only,
+            engine_facts(false, false),
+            engine_facts(true, true),
+        ] {
+            assert!(pod_work_exists_stmt(
+                VISIBILITY_PRIVATE,
+                pod(),
+                runner(),
+                owner(),
+                threshold(),
+                &facts,
+            )
+            .is_none());
+        }
+        // A non-private runner may use no run (`qs.none()`).
+        assert!(
+            pod_work_exists_stmt(99, pod(), runner(), owner(), threshold(), &manual_facts())
+                .is_none()
         );
     }
 
