@@ -22,8 +22,8 @@ live tests in ``oauth_google.rs`` driving ``delete_old_avatar`` directly).
 
 S3: this is the first HTTP suite doing live S3 I/O. Both backends resolve
 the endpoint from ``AWS_S3_ENDPOINT_URL`` with ``USE_MINIO`` unset (MinIO
-mode signs the app's own host on both sides, so it cannot reach a test
-bucket); the Rust-matrix workflow provisions LocalStack for the
+mode signs the same internal endpoint for these server-side calls); the
+Rust-matrix workflow provisions LocalStack for the
 ``auth_oauth`` suite only, and the test creates the contract bucket
 itself. No test here contacts a real provider.
 
