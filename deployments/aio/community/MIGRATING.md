@@ -21,9 +21,10 @@ The old services are only read, never changed. Until you remove them, you can go
 - **Release.** Pick the bundle's `APP_RELEASE` at the same release as the old container, or newer (see the [bundle notes](./README.md#compose-bundle-no-external-services) for the first release that supports it). The bundle applies any newer database migrations when it starts. Never move to an older release.
 - **PostgreSQL version.** The bundle runs PostgreSQL 15. The old server must be version 15 or older: a dump made from a newer server does not restore into 15.
 - **Space.** You need disk space for the database dump and for a second copy of every uploaded file.
-- **Old settings.** Have the old container's `DATABASE_URL`, `SECRET_KEY` and storage settings (`AWS_S3_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_S3_BUCKET_NAME`) ready. `docker inspect <old-container>` lists them if the container still exists.
+- **Old settings.** Write down the old container's `DATABASE_URL`, `SECRET_KEY`, storage settings (`AWS_S3_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_S3_BUCKET_NAME`), `DOMAIN_NAME` and `FILE_SIZE_LIMIT` **before step 1**, with `docker inspect <old-container>` while it runs. The quick-start `docker run` uses `--rm`, so stopping the container deletes it and its settings with it. Keep the full `docker run` command too: you need it to go back.
+- **Address.** The bundle publishes Pi Dash on `127.0.0.1` only (port 8080 by default). If people reached the old container from other machines, they need an SSH forward or a reverse proxy of your own in front of the bundle (see the [bundle notes](./README.md#compose-bundle-no-external-services)).
 
-The commands below put secrets in environment variables, not on command lines, so they don't appear in `ps` or your shell history. Start a shell whose history you don't keep, or clear it afterwards.
+From step 3 on, each command block starts from the repository root, with its own `cd`. The commands below put secrets in environment variables, not on command lines, so they don't appear in `ps` or your shell history. Start a shell whose history you don't keep, or clear it afterwards.
 
 ## 1. Stop the old container
 
@@ -33,7 +34,7 @@ Stop it so nothing writes while you copy:
 docker stop pi-dash-aio
 ```
 
-Use your container's name if you didn't call it `pi-dash-aio`. Leave the old database and storage running.
+Use your container's name if you didn't call it `pi-dash-aio`. Leave the old database and storage running. A container started with `--rm` is deleted here; that is expected, its data is in the old database and storage.
 
 ## 2. Dump the database
 
@@ -42,15 +43,15 @@ From any directory with enough space:
 ```bash
 umask 077
 export OLD_DATABASE_URL='postgresql://user:password@db-host:5432/database'
-docker run --rm --network host -e OLD_DATABASE_URL -v "$PWD:/backup" postgres:15.7-alpine \
-  sh -c 'pg_dump --format=custom --no-owner --no-acl --file /backup/pidash.dump "$OLD_DATABASE_URL"'
+docker run --rm --network host --user "$(id -u):$(id -g)" -e OLD_DATABASE_URL -v "$PWD:/backup" postgres:15.7-alpine \
+  sh -c 'umask 077 && pg_dump --format=custom --no-owner --no-acl --file /backup/pidash.dump "$OLD_DATABASE_URL"'
 ```
 
-`--network host` lets the dump reach a database on this machine's `localhost`. On Docker Desktop, use `host.docker.internal` as the host in `OLD_DATABASE_URL` instead.
+`--user` and the `umask` inside the container make `pidash.dump` yours and readable only by you (the host's `umask` does not reach the container). `--network host` lets the dump reach a database on this machine's `localhost`. On Docker Desktop, use `host.docker.internal` as the host in `OLD_DATABASE_URL` instead.
 
 ## 3. Write the bundle's `.env`
 
-In `deployments/aio/community/`, write the `.env` the same way the [bundle notes](./README.md#compose-bundle-no-external-services) do, with two changes: `SECRET_KEY` is the old one, and `AWS_S3_BUCKET_NAME` is the old bucket's name, so object keys stay the same.
+From the repository root, change into `deployments/aio/community/` and write the `.env` the same way the [bundle notes](./README.md#compose-bundle-no-external-services) do, with two changes: `SECRET_KEY` is the old one, and `AWS_S3_BUCKET_NAME` is the old bucket's name, so object keys stay the same.
 
 ```bash
 cd deployments/aio/community
@@ -66,7 +67,7 @@ export OLD_SECRET_KEY='<the old SECRET_KEY>'
 } > .env
 ```
 
-`AWS_SECRET_ACCESS_KEY` here is the password of the bundle's own MinIO, not the old storage's. The bucket name must be URL-safe, like the passwords. If the old install served a domain other than `localhost`, also add `DOMAIN_NAME=<domain>` (see `docker-compose.yml`).
+`AWS_SECRET_ACCESS_KEY` here is the password of the bundle's own MinIO, not the old storage's. The bucket name must be URL-safe, like the passwords. If the old install served a domain other than `localhost`, also add `DOMAIN_NAME=<domain>` (see `docker-compose.yml`). If the old container set `FILE_SIZE_LIMIT`, add the same `FILE_SIZE_LIMIT=<bytes>`: the bundle's default is 5 MB, and larger uploads that worked before would be refused.
 
 ## 4. Start the data services only
 
@@ -126,4 +127,4 @@ When everything works, you can retire the old database, Redis, RabbitMQ and buck
 
 ## Going back
 
-Until you remove them, the old services hold the data as it was at step 1. To go back, stop the bundle with `docker compose down` and start the old container again. Anything created in the bundle since then exists only in the bundle.
+Until you remove them, the old services hold the data as it was at step 1. To go back, stop the bundle with `docker compose down` and start the old container again (`docker start <old-container>`, or your original `docker run` command if it was started with `--rm`). If you pointed runners at a new address in step 8, point them back with `pidash login --url <old address>`. Anything created in the bundle since then exists only in the bundle.
