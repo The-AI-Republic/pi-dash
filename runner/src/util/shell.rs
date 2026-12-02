@@ -54,6 +54,16 @@ use tokio::process::Command;
 use crate::util::containment::BackendKind;
 
 tokio::task_local! {
+    /// Process group a chat engine spawn joins (PIDESKAPP-31). The shared
+    /// chat engine is spawned outside any run scope (`Chat sessions never
+    /// set it`, so [`RUN_ENV`] cannot carry this), from the chat server's
+    /// background task — scoping the `start_child` future is the one place
+    /// that reaches its `Command`. `None`/absent: the engine leads a group
+    /// of its own, which cleanup never signals (same rule as runs).
+    pub static CHAT_PROCESS_GROUP: Option<i32>;
+}
+
+tokio::task_local! {
     /// Per-run identity for the agent process, scoped to the task that
     /// drives one `AgentRun` (see `Supervisor::handle_assign`). Every bridge
     /// builds its agent `Command` through [`login_shell_command`] from
@@ -137,6 +147,13 @@ pub const AGENT_NAME_ENV: &str = "PIDASH_AGENT_NAME";
 /// so plain inheritance through the login shell is exactly as safe as
 /// `PIDASH_RUN_ID` has always been.
 fn apply_run_env(cmd: &mut Command) {
+    #[cfg(unix)]
+    if let Ok(Some(pgid)) = CHAT_PROCESS_GROUP.try_with(|v| *v) {
+        // Chat engine containment (PIDESKAPP-31): join the anchored group
+        // so shutdown can signal the whole engine tree. Runs use
+        // `RUN_ENV.process_group` below; chat has no run scope by design.
+        cmd.process_group(pgid);
+    }
     if let Ok(env) = RUN_ENV.try_with(|e| e.clone()) {
         cmd.env(RUN_ID_ENV, env.run_id.to_string());
         if let Some(issue) = &env.issue_identifier {
