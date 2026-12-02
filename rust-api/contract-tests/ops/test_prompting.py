@@ -376,6 +376,7 @@ def test_revalidate_rewritten_section_flags_on_rust_only(pair, owner):
     assert [r[7] for r in override_snapshot(rust)] == [True]
     assert [r[7] for r in override_snapshot(oracle)] == [False]
 
+
 def test_revalidate_non_neutral_core_override_flags(pair, owner):
     # PDASHOSS01-234: a core stage section override that renders cleanly
     # but still carries git/PR wording would leak into every work type;
