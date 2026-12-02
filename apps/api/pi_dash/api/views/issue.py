@@ -1646,7 +1646,7 @@ class IssueLinkListCreateAPIEndpoint(BaseAPIView):
     use_read_replica = True
 
     def get_queryset(self):
-        return (
+        queryset = (
             IssueLink.objects.filter(workspace__slug=self.kwargs.get("slug"))
             .filter(project_id=self.kwargs.get("project_id"))
             .filter(issue_id=self.kwargs.get("issue_id"))
@@ -1655,10 +1655,15 @@ class IssueLinkListCreateAPIEndpoint(BaseAPIView):
                 project__project_projectmember__is_active=True,
             )
             .filter(project__archived_at__isnull=True)
-            .select_related("issue", "issue__state")
             .order_by(self.kwargs.get("order_by", "-created_at"))
             .distinct()
         )
+        # Without ``expand=issue`` a link renders only the issue UUID, so
+        # join the work item (and its state, for ``state_detail``) only when
+        # the response expands it.
+        if "issue" in (self.expand or []):
+            queryset = queryset.select_related("issue", "issue__state")
+        return queryset
 
     @issue_link_docs(
         operation_id="list_work_item_links",
@@ -1752,7 +1757,7 @@ class IssueLinkDetailAPIEndpoint(BaseAPIView):
     use_read_replica = True
 
     def get_queryset(self):
-        return (
+        queryset = (
             IssueLink.objects.filter(workspace__slug=self.kwargs.get("slug"))
             .filter(project_id=self.kwargs.get("project_id"))
             .filter(issue_id=self.kwargs.get("issue_id"))
@@ -1761,10 +1766,15 @@ class IssueLinkDetailAPIEndpoint(BaseAPIView):
                 project__project_projectmember__is_active=True,
             )
             .filter(project__archived_at__isnull=True)
-            .select_related("issue", "issue__state")
             .order_by(self.kwargs.get("order_by", "-created_at"))
             .distinct()
         )
+        # Without ``expand=issue`` a link renders only the issue UUID, so
+        # join the work item (and its state, for ``state_detail``) only when
+        # the response expands it.
+        if "issue" in (self.expand or []):
+            queryset = queryset.select_related("issue", "issue__state")
+        return queryset
 
     @issue_link_docs(
         operation_id="retrieve_work_item_link",
