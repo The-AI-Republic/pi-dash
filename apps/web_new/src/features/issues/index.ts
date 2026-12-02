@@ -223,8 +223,8 @@ export type { DescriptionHistoryProps, VersionAuthor } from "./detail/Descriptio
 export { IssueDescriptionField } from "./detail/IssueDescriptionField.js";
 export type { IssueDescriptionFieldProps, RestoredDescription } from "./detail/IssueDescriptionField.js";
 export { IssueDetailRoot } from "./detail/IssueDetailRoot.js";
-export { IssueAgentActionsEntry } from "./detail/lazyAgentActions.js";
-export type { IssueAgentActionsEntryProps } from "./detail/lazyAgentActions.js";
+export { IssueReTickActionEntry, IssueRunRowEntry } from "./detail/lazyAgentActions.js";
+export type { IssueReTickActionEntryProps, IssueRunRowEntryProps } from "./detail/lazyAgentActions.js";
 export {
   PARENT_BANNER_LABEL,
   ParentBanner,

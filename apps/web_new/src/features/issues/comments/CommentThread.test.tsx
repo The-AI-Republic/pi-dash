@@ -640,36 +640,42 @@ describe("CommentThread comment and run (ISS-193)", () => {
     vi.mocked(notifyInfo).mockClear();
   });
 
-  it("hides the action without the run wiring or a workspace id", async () => {
+  it("hides the run option without the run wiring or a workspace id", async () => {
     stubTransport(() => ({ status: 200, body: [comment()] }));
     renderThread();
     await screen.findByText("Thread words", undefined, { timeout: 5000 });
-    expect(screen.queryByRole("button", { name: "Comment & Run" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Comment" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Comment options" })).not.toBeInTheDocument();
   });
 
-  it("hides the action while the workspace read is landing", async () => {
+  it("hides the run option while the workspace read is landing", async () => {
     stubTransport(() => ({ status: 200, body: [comment()] }));
     renderThread({ commentAndRun: { workspaceId: null, disabled: false } });
     await screen.findByText("Thread words", undefined, { timeout: 5000 });
     expect(screen.getByRole("group", { name: "Add comment" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Comment & Run" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Comment" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Comment options" })).not.toBeInTheDocument();
   });
 
-  it("disables the action on an empty draft", async () => {
+  it("disables the primary Comment on an empty draft", async () => {
     stubTransport(() => ({ status: 200, body: [comment()] }));
     renderThread({ commentAndRun: { workspaceId: WORKSPACE, disabled: false } });
     await screen.findByText("Thread words", undefined, { timeout: 5000 });
-    expect(screen.getByRole("button", { name: "Comment & Run" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Comment" })).toBeDisabled();
   });
 
-  it("disables the action where runs are off", async () => {
+  it("falls back to comment-only where runs are off, with the run option disabled", async () => {
+    const user = userEvent.setup();
     stubTransport(() => ({ status: 200, body: [comment()] }));
     renderThread({ commentAndRun: { workspaceId: WORKSPACE, disabled: true } });
     await screen.findByText("Thread words", undefined, { timeout: 5000 });
     const box = within(screen.getByRole("group", { name: "Add comment" })).getByLabelText("Add comment");
     fireEvent.input(box, { target: { value: "run prompt" } });
     await waitFor(() => expect(screen.getByRole("button", { name: "Comment" })).toBeEnabled());
-    expect(screen.getByRole("button", { name: "Comment & Run" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Comment options" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByText("Comment").closest("[role='menuitem']")).toHaveAttribute("aria-disabled", "true");
+    expect(within(menu).getByText("Comment only")).toBeInTheDocument();
   });
 
   it("posts the typed comment first, then dispatches the run", async () => {
@@ -679,7 +685,7 @@ describe("CommentThread comment and run (ISS-193)", () => {
     const box = within(screen.getByRole("group", { name: "Add comment" })).getByLabelText("Add comment");
     fireEvent.input(box, { target: { value: "run prompt" } });
     const action = await waitFor(() => {
-      const button = screen.getByRole("button", { name: "Comment & Run" });
+      const button = screen.getByRole("button", { name: "Comment" });
       expect(button).toBeEnabled();
       return button;
     });
@@ -705,7 +711,7 @@ describe("CommentThread comment and run (ISS-193)", () => {
     const box = within(screen.getByRole("group", { name: "Add comment" })).getByLabelText("Add comment");
     fireEvent.input(box, { target: { value: "run prompt" } });
     const action = await waitFor(() => {
-      const button = screen.getByRole("button", { name: "Comment & Run" });
+      const button = screen.getByRole("button", { name: "Comment" });
       expect(button).toBeEnabled();
       return button;
     });
