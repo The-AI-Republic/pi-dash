@@ -1257,68 +1257,72 @@ mod tests {
         );
     }
 
-    /// The pinned installer must keep the device-code login the desktop
-    /// passes (`--device-code-stdin`, first in 0.1.28) and the Windows
-    /// `$HOME` install (first in 0.1.29). Regression guard against
-    /// silently re-pinning to an older release (PIDESKAPP-44).
+    /// The app installs only the `pidash` it shipped with. A build with no
+    /// bundled copy refuses and says how to install a verified release. It
+    /// never falls back to downloading an installer that does not check
+    /// what it fetches (PDASHOSS01-386).
     #[test]
-    fn installer_pin_is_at_least_0_1_29() {
-        assert_eq!(INSTALLER_RELEASE_TAG, "pidash-v0.1.29");
-        assert!(INSTALLER_URL_SH.contains(INSTALLER_RELEASE_TAG));
-        assert!(INSTALLER_URL_PS1.contains(INSTALLER_RELEASE_TAG));
+    fn a_build_without_a_bundled_cli_refuses_instead_of_downloading() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let mut lines = Vec::new();
+        let err = install_bundled(None, Some(&home), None, |l| lines.push(l)).unwrap_err();
+        assert_eq!(err, NO_BUNDLE_MESSAGE);
+        assert!(err.contains("install.sh") && err.contains("install.ps1"), "{err}");
+        assert!(!err.contains("releases/latest"), "{err}");
+        assert!(!cli_install_dir(&home, None).exists(), "nothing may be installed");
+        assert!(lines.is_empty(), "{lines:?}");
     }
 
-    #[cfg(unix)]
+    /// A bundled copy that cannot be installed is an error, and the copy
+    /// already installed is left exactly as it was.
     #[test]
-    fn unix_installer_uses_posix_sh_without_pipeline() {
-        let (program, args) = installer_command();
-        assert_eq!(program, PathBuf::from("/bin/sh"));
-        assert_eq!(args.first().map(String::as_str), Some("-c"));
-        let script = args.get(1).expect("script arg");
-        assert!(script.contains("set -eu"));
-        assert!(!script.contains("pipefail"));
-        assert!(!script.contains("| sh"));
-        assert!(script.contains("-o \"$tmp\""));
-        assert!(script.contains("--proto '=https'"));
-        assert!(script.contains(INSTALLER_URL_SH));
-        assert!(script.contains(INSTALLER_RELEASE_TAG));
-        assert!(!script.contains("releases/latest"));
-        assert!(script.contains(INSTALLER_SHA256_SH));
-        assert!(script.contains("sha256sum < \"$tmp\""));
-        assert!(script.contains("shasum -a 256 < \"$tmp\""));
-        assert!(script.contains("installer checksum mismatch"));
-        let verify_idx = script.find("installer checksum mismatch").unwrap();
-        let exec_idx = script.find("/bin/sh \"$tmp\"").unwrap();
-        assert!(verify_idx < exec_idx);
+    fn a_failed_bundled_install_leaves_the_active_install_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let dest_dir = cli_install_dir(&home, None);
+        std::fs::create_dir_all(&dest_dir).unwrap();
+        let name = if cfg!(windows) { "pidash.exe" } else { "pidash" };
+        std::fs::write(dest_dir.join(name), b"active").unwrap();
+        let missing = tmp.path().join("bundle").join(name);
+        let err = install_bundled(Some(&missing), Some(&home), None, |_| {}).unwrap_err();
+        assert!(err.contains("copying"), "{err}");
+        assert_eq!(std::fs::read(dest_dir.join(name)).unwrap(), b"active");
     }
 
     #[test]
-    fn windows_installer_script_downloads_before_execution() {
-        let script = windows_installer_script();
-        assert!(script.contains("Invoke-WebRequest"));
-        assert!(script.contains("-OutFile $tmp"));
-        // PS 5.1 requires -UseBasicParsing or IWR routes through the IE
-        // parser and hangs on systems where IE first-run never ran.
-        assert!(script.contains("-UseBasicParsing"));
-        assert!(script.contains(INSTALLER_URL_PS1));
-        assert!(script.contains(INSTALLER_RELEASE_TAG));
-        assert!(!script.contains("releases/latest"));
-        assert!(script.contains(INSTALLER_SHA256_PS1));
-        assert!(script.contains("Get-FileHash -Algorithm SHA256"));
-        assert!(script.contains("installer checksum mismatch"));
-        // Execute the downloaded script in a CHILD powershell process so
-        // an `exit` in the installer doesn't tear down the parent before
-        // the `finally` block can remove the temp file.
-        assert!(script.contains("$PSHOME\\powershell.exe"));
-        assert!(script.contains("-File $tmp"));
-        let verify_idx = script.find("Get-FileHash").unwrap();
-        let exec_idx = script.find("-File $tmp").unwrap();
-        assert!(verify_idx < exec_idx);
-        // Regression guard: ensure we never go back to the in-process
-        // call-operator form, which bypasses `finally` on `exit`.
-        assert!(!script.contains("& $tmp;"));
-        assert!(script.contains("Remove-Item -LiteralPath $tmp"));
-        assert!(!script.contains("iex"));
-        assert!(!script.contains("Invoke-Expression"));
+    fn the_bundled_cli_is_installed_into_the_official_location() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let name = if cfg!(windows) { "pidash.exe" } else { "pidash" };
+        let bundled = tmp.path().join(name);
+        std::fs::write(&bundled, b"bundled").unwrap();
+        let mut lines = Vec::new();
+        let installed =
+            install_bundled(Some(&bundled), Some(&home), None, |l| lines.push(l)).unwrap();
+        assert_eq!(installed, cli_install_dir(&home, None).join(name));
+        assert_eq!(std::fs::read(&installed).unwrap(), b"bundled");
+        assert!(lines.iter().any(|l| l.starts_with("Installed ")), "{lines:?}");
+    }
+
+    /// No network installer is left in the app: no release URL, no
+    /// cargo-dist installer, no "downloading instead" fallback.
+    #[test]
+    fn the_app_carries_no_network_installer() {
+        let source = include_str!("pidash_cli.rs");
+        let code = &source[..source.find("#[cfg(test)]").unwrap()];
+        for needle in [
+            "releases/download",
+            "releases/latest",
+            "pidash-installer.sh",
+            "pidash-installer.ps1",
+            "downloading instead",
+            "Invoke-WebRequest",
+            "curl ",
+        ] {
+            assert!(!code.contains(needle), "pidash_cli.rs still contains {needle:?}");
+        }
     }
 }
