@@ -1515,3 +1515,99 @@ class RulesetIsCheckedAgainstTheBaseBranch(unittest.TestCase):
         runs = [s.get("run", "") for s in wf["jobs"]["policy"]["steps"] if "check-policy" in s.get("run", "")]
         self.assertEqual(len(runs), 1)
         self.assertIn("--repo-root change --base-root base", runs[0])
+
+
+WIDE_ENCODINGS = ("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be")
+
+
+class WideTextIsScanned(unittest.TestCase):
+    """Windows artifacts store strings as UTF-16 (PE version and resource
+    strings), and a text file may be saved as UTF-16 or UTF-32. A marker or a
+    credential in that form is a leak like any other."""
+
+    MARKER = _fake("acme-", "internal-", "codename")
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+
+    def _scan(self, data, name="asset.bin", denylist=()):
+        (self.tmp / name).write_bytes(data)
+        return gate.scan_paths([self.tmp / name], denylist=list(denylist), allowlist=[])
+
+    def test_wide_marker_in_a_plain_file_is_found(self):
+        for enc in WIDE_ENCODINGS:
+            with self.subTest(enc):
+                findings = self._scan(b"\x00MZ" + f"ProductName {self.MARKER}\n".encode(enc), denylist=[self.MARKER])
+                self.assertIn("denylist", [f.rule for f in findings])
+                self.assertNotIn(self.MARKER, "\n".join(str(f) for f in findings))
+
+    def test_wide_marker_matches_regardless_of_case(self):
+        findings = self._scan(self.MARKER.upper().encode("utf-16-le"), denylist=[self.MARKER])
+        self.assertIn("denylist", [f.rule for f in findings])
+
+    def test_utf16_text_with_a_bom_is_matched(self):
+        findings = self._scan(f"note: {self.MARKER}\n".encode("utf-16"), name="notes.txt", denylist=[self.MARKER])
+        self.assertIn("denylist", [f.rule for f in findings])
+
+    def test_utf16_credentials_are_found(self):
+        for enc in ("utf-16-le", "utf-16-be"):
+            for leak, rule in ((SYNTHETIC_AWS, "aws-access-key"), (SYNTHETIC_GH, "github-token"), (SYNTHETIC_KEY, "private-key")):
+                with self.subTest(enc=enc, rule=rule):
+                    # An odd byte first, so the text starts at an odd offset.
+                    findings = self._scan(b"\x01" + f"key={leak}\n".encode(enc))
+                    self.assertIn(rule, [f.rule for f in findings])
+
+    def test_utf16_line_number_counts_wide_newlines(self):
+        findings = self._scan(f"a\nb\nkey={SYNTHETIC_AWS}\n".encode("utf-16-le"))
+        self.assertEqual([f.rule for f in findings], ["aws-access-key"])
+        self.assertIn("line 3", findings[0].detail)
+
+    def test_wide_public_example_is_still_ignored(self):
+        self.assertEqual(self._scan(f"key={_fake('AKIAIOSFOD', 'NN7EXAMPLE')}\n".encode("utf-16-le")), [])
+
+    def test_clean_utf16_text_passes(self):
+        self.assertEqual(self._scan("nothing to see here\n".encode("utf-16"), denylist=[self.MARKER]), [])
+
+    def test_wide_marker_inside_a_zip_is_found(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("pidash.exe", b"MZ\x90\x00" + f"FileDescription {self.MARKER}".encode("utf-16-le") * 20)
+        findings = self._scan(buf.getvalue(), name="pidash-windows.zip", denylist=[self.MARKER])
+        self.assertIn("denylist", [f.rule for f in findings])
+
+    def test_wide_credential_inside_a_zip_is_found(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("pidash.exe", b"MZ\x90\x00" + f"k={SYNTHETIC_AWS}".encode("utf-16-le"))
+        self.assertIn("aws-access-key", [f.rule for f in self._scan(buf.getvalue(), name="w.zip")])
+
+    @unittest.skipUnless(_with_archive_tool() if hasattr(gate, "_archive_tool") else False, "7-Zip is not installed")
+    def test_wide_marker_inside_a_compressed_cabinet_is_found(self):
+        payload = b"MZ\x90\x00" + f"ProductName {self.MARKER}\x00".encode("utf-16-le") * 40
+        cab = _mszip_cab("pidash.exe", payload)
+        self.assertNotIn(self.MARKER.encode("utf-16-le"), cab)
+        findings = self._scan(cab, name="pidash.cab", denylist=[self.MARKER])
+        self.assertIn("denylist", [f.rule for f in findings])
+        self.assertNotIn(self.MARKER, "\n".join(str(f) for f in findings))
+
+    def test_self_test_plants_wide_leaks(self):
+        planted = []
+        real = gate.scan_paths
+
+        def recording(paths, denylist, allowlist):
+            for p in paths:
+                p = pathlib.Path(p)
+                if p.name.endswith(".tar.gz"):
+                    with tarfile.open(p) as tar:
+                        for m in tar.getmembers():
+                            planted.append(tar.extractfile(m).read())
+            return real(paths, denylist, allowlist)
+
+        with unittest.mock.patch.object(gate, "scan_paths", side_effect=recording):
+            self.assertTrue(gate.self_test([self.MARKER]))
+        for leak in (SYNTHETIC_AWS[:4], self.MARKER):
+            with self.subTest(leak=leak[:4]):
+                self.assertTrue(
+                    any(leak.encode("utf-16-le") in p for p in planted),
+                    "self-test must plant a UTF-16 leak, so a scanner that stops matching wide text fails",
+                )
