@@ -31,6 +31,25 @@ TARGETS = [
 ]
 
 
+# cargo-dist's installer carries a glibc floor for each gnu archive, in
+# this shape; the wrapper must choose gnu or musl with the same floor.
+FAKE_INSTALLER = (
+    "#!/bin/sh\n"
+    '        "aarch64-unknown-linux-gnu")\n'
+    '            _archive="pidash-aarch64-unknown-linux-gnu.tar.xz"\n'
+    '            if ! check_glibc "2" "28"; then\n'
+    '        "x86_64-unknown-linux-gnu")\n'
+    '            _archive="pidash-x86_64-unknown-linux-gnu.tar.xz"\n'
+    '            if ! check_glibc "2" "31"; then\n'
+)
+
+
+def content(name):
+    if name == "pidash-installer.sh":
+        return FAKE_INSTALLER.encode()
+    return f"bytes of {name}".encode()
+
+
 def load():
     spec = importlib.util.spec_from_file_location("pin_install_wrappers", SCRIPT)
     module = importlib.util.module_from_spec(spec)
@@ -49,7 +68,7 @@ class PinTests(unittest.TestCase):
         self.assets = self.dir / "assets"
         self.assets.mkdir()
         for name in TARGETS:
-            (self.assets / name).write_bytes(f"bytes of {name}".encode())
+            (self.assets / name).write_bytes(content(name))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -74,10 +93,28 @@ class PinTests(unittest.TestCase):
         for name in TARGETS:
             if name.endswith(".ps1") or name.endswith(".zip"):
                 continue
-            self.assertIn(sha(f"bytes of {name}".encode()), sh, name)
+            self.assertIn(sha(content(name)), sh, name)
         ps1 = (self.assets / "install.ps1").read_text()
         for name in ("pidash-x86_64-pc-windows-msvc.zip", "pidash-installer.ps1"):
-            self.assertIn(sha(f"bytes of {name}".encode()), ps1, name)
+            self.assertIn(sha(content(name)), ps1, name)
+
+    def test_the_glibc_floors_come_from_cargo_dists_installer(self):
+        result = self.run_pin(RUNNER / "install.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        sh = (self.assets / "install.sh").read_text()
+        self.assertIn("pidash-aarch64-unknown-linux-gnu.tar.xz) echo '2 28'", sh)
+        self.assertIn("pidash-x86_64-unknown-linux-gnu.tar.xz) echo '2 31'", sh)
+        # No floor of its own in the source wrapper.
+        self.assertNotIn("2.35", (RUNNER / "install.sh").read_text())
+
+    def test_an_installer_without_a_glibc_floor_fails(self):
+        (self.assets / "pidash-installer.sh").write_text(
+            FAKE_INSTALLER.replace('if ! check_glibc "2" "31"; then', "")
+        )
+        result = self.run_pin(RUNNER / "install.sh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("pidash-x86_64-unknown-linux-gnu.tar.xz", result.stderr)
+        self.assertFalse((self.assets / "install.sh").exists())
 
     def test_the_source_wrappers_carry_no_release_and_no_latest_url(self):
         for name in ("install.sh", "install.ps1"):

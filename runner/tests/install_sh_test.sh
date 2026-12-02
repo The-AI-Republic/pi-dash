@@ -61,6 +61,8 @@ EOF
 # the wrapper only has to fetch them), and the stamped wrapper.
 #
 # $1 (optional): a real cargo-dist installer to publish instead of the fake.
+# FAKE_GLIBC_FLOOR (optional, "major minor"): the glibc floor the fake
+# installer declares for the gnu archives, the way cargo-dist writes it.
 make_release() {
   real_installer="${1:-}"
   rel="$WORK/releases/$TAG"
@@ -83,12 +85,14 @@ make_release() {
 #!/bin/sh
 set -eu
 echo "INSTALLER_DOWNLOAD_URL=$INSTALLER_DOWNLOAD_URL" >>"$FAKE_INSTALLER_LOG"
+[ -z "${FAKE_INSTALLER_EXIT:-}" ] || exit "$FAKE_INSTALLER_EXIT"
 dir="${INSTALLER_DOWNLOAD_URL#file://}"
 set -- "$dir"/pidash-*.tar.xz
 if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
   echo "fake installer: expected exactly one archive in $dir" >&2
   exit 1
 fi
+echo "ARCHIVE=$(basename "$1")" >>"$FAKE_INSTALLER_LOG"
 tmp="$(mktemp -d)"
 tar -xJf "$1" -C "$tmp"
 echo "PIDASH_INSTALL_DIR=${PIDASH_INSTALL_DIR:-}" >>"$FAKE_INSTALLER_LOG"
@@ -101,6 +105,13 @@ cp "$tmp"/*/pidash "$dest/.pidash.tmp"
 mv "$dest/.pidash.tmp" "$dest/pidash"
 rm -rf "$tmp"
 EOF
+  # The glibc floors, in the shape cargo-dist's installer carries them
+  # (pin_install_wrappers.py reads them from there).
+  set -- ${FAKE_GLIBC_FLOOR:-2 17}
+  for target in aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+    printf '#        _archive="pidash-%s.tar.xz"\n#        if ! check_glibc "%s" "%s"; then\n' \
+      "$target" "$1" "$2" >>"$rel/pidash-installer.sh"
+  done
   if [ -n "$real_installer" ]; then
     cp "$real_installer" "$rel/pidash-installer.sh"
   fi
@@ -254,8 +265,55 @@ case_signature_or_payload_fails() {
   if [ "$status" -eq 0 ]; then fail "$name (exit 0)"; return; fi
   assert_untouched "$name" || return
   grep -q ' engine install --from ' "$WORK/log" || { fail "$name: the release was never verified"; return; }
+  grep -q 'Nothing was installed' "$WORK/out" || { fail "$name: does not say nothing was installed"; return; }
   # The active install still works.
   if ! installed_version >/dev/null; then fail "$name: the old pidash no longer runs"; return; fi
+  pass "$name"
+}
+
+# The gnu archive needs the glibc that cargo-dist's installer was generated
+# for; the wrapper must pick the archive the installer would pick, or the
+# installer finds nothing to install after the agent is in.
+case_glibc_floor_follows_the_installer() {
+  host_glibc="$(ldd --version 2>&1 | awk 'NR==1 { print $NF }' || true)"
+  case "$(uname -s):$host_glibc" in
+    Linux:[0-9]*.[0-9]*) ;;
+    *) echo "skip - the glibc floor case (not a glibc Linux host)"; return ;;
+  esac
+  case "$(uname -m)" in
+    x86_64 | amd64) cpu=x86_64 ;;
+    aarch64 | arm64) cpu=aarch64 ;;
+    *) echo "skip - the glibc floor case (CPU $(uname -m))"; return ;;
+  esac
+  name="the gnu or musl choice follows the floor in cargo-dist's installer"
+  major="${host_glibc%%.*}"
+  for floor in "$major 0:gnu" "$major 999:musl"; do
+    FAKE_GLIBC_FLOOR="${floor%%:*}"
+    make_release
+    unset FAKE_GLIBC_FLOOR
+    make_home
+    run_wrapper "$WORK/releases/$TAG/install.sh"
+    if [ "$status" -ne 0 ]; then fail "$name (floor ${floor%%:*}: exit $status)"; return; fi
+    grep -qx "ARCHIVE=pidash-$cpu-unknown-linux-${floor#*:}.tar.xz" "$WORK/installer.log" ||
+      { fail "$name: floor ${floor%%:*} did not install the ${floor#*:} build"; return; }
+  done
+  pass "$name"
+}
+
+# cargo-dist's installer failing comes after the new agent version is in, so
+# the error must not claim nothing was installed.
+case_installer_fails_after_the_agent() {
+  make_release
+  make_home
+  FAKE_INSTALLER_EXIT=4
+  export FAKE_INSTALLER_EXIT
+  run_wrapper "$WORK/releases/$TAG/install.sh"
+  unset FAKE_INSTALLER_EXIT
+  name="a failing cargo-dist installer reports the added agent, and leaves pidash as it was"
+  if [ "$status" -eq 0 ]; then fail "$name (exit 0)"; return; fi
+  if [ "$(installed_version)" != "pidash OLD" ]; then fail "$name: the installed pidash was replaced"; return; fi
+  if grep -q 'Nothing was installed' "$WORK/out"; then fail "$name: claims nothing was installed"; return; fi
+  grep -q 'Pi Dash Agent' "$WORK/out" || { fail "$name: does not mention the added agent"; return; }
   pass "$name"
 }
 
@@ -320,6 +378,8 @@ case_mixed_archive
 case_tampered_installer
 case_unsigned_release
 case_signature_or_payload_fails
+case_glibc_floor_follows_the_installer
+case_installer_fails_after_the_agent
 case_unstamped_wrapper
 
 if [ "$failures" -ne 0 ]; then

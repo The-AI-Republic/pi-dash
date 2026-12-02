@@ -144,7 +144,7 @@ function New-FakeRelease([string] $installerBody) {
     if ($LASTEXITCODE -ne 0) { throw "could not stamp install.ps1 for $dir" }
     return [pscustomobject]@{ Base = $base; Dir = $dir; Wrapper = (Join-Path $dir 'install.ps1') }
 }
-$unreachable = 'http://127.0.0.1:9'
+$unreachable = 'https://127.0.0.1:9'
 
 # ---------------------------------------------------------------- harness
 
@@ -331,8 +331,17 @@ function Test-IexCase([string] $shell, [string] $name, [string] $installerBody, 
         Write-Host ''
         Write-Host "== $shell"
 
-        Test-IexCase $shell 'installer fails' $installerFails 0 1 @('fake-installer: boom', 'The pidash installer failed')
+        # cargo-dist's installer runs after the new agent version is in, so
+        # its failure must not be reported as "nothing was installed".
+        Test-IexCase $shell 'installer fails' $installerFails 0 1 @('fake-installer: boom', 'The pidash installer failed', 'Pi Dash Agent for') `
+            -RejectText @('Nothing was installed')
         Test-IexCase $shell 'download fails' $installerOk 0 1 @('Could not download', 'Nothing was installed') -ReleaseBase $unreachable
+        # Like install.sh, the download seam takes https or a local directory,
+        # never plain http or a network share.
+        Test-IexCase $shell 'plain http mirror refused' $installerOk 0 1 @('PIDASH_RELEASE_DOWNLOAD_URL', 'Nothing was installed') `
+            -ReleaseBase 'http://127.0.0.1:9' -ExpectUntouched -RejectText @('fake-pidash:', 'Could not download')
+        Test-IexCase $shell 'network share mirror refused' $installerOk 0 1 @('PIDASH_RELEASE_DOWNLOAD_URL', 'Nothing was installed') `
+            -ReleaseBase '\\127.0.0.1\releases' -ExpectUntouched -RejectText @('fake-pidash:', 'Could not download')
         Test-IexCase $shell 'binary missing after install' $installerNoBinary 0 1 @('pidash.exe not found')
         Test-IexCase $shell 'install + login succeed' $installerOk 0 0 @('fake-pidash: engine install --from', 'fake-installer: installed from file:', 'fake-pidash: auth login') -NeedsInteractive `
             -ExpectOnPath -RejectText @('another copy of pidash')
