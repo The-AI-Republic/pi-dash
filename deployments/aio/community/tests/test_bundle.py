@@ -152,7 +152,7 @@ class AioReleaseCompatibilityTest(unittest.TestCase):
         # copied backend: the contract follows the backend's own capability
         # file, not the wrapper being rebuilt with an older PI_DASH_VERSION.
         dockerfile = (BUNDLE / "Dockerfile").read_text()
-        steps = [l for l in dockerfile.splitlines() if l.startswith("RUN ") and "/app/compose-bundle" in l]
+        steps = [line for line in dockerfile.splitlines() if line.startswith("RUN ") and "/app/compose-bundle" in line]
         self.assertEqual(len(steps), 1, steps)
         with tempfile.TemporaryDirectory() as tmp:
             backend = Path(tmp) / "backend" / "pi_dash"
@@ -389,6 +389,38 @@ class StartScriptTest(unittest.TestCase):
     def test_origin_defaults_to_the_domain(self):
         env = self.run_env_rewrite({})
         self.assertEqual(env["WEB_URL"], "http://localhost")
+
+    def test_web_url_must_be_a_bare_origin(self):
+        # WEB_URL is written into pi_dash.env by sed and becomes a CORS origin,
+        # so anything but scheme://host[:port] is refused before it is written.
+        for value in ("http://localhost:8080/app", "localhost:8080", "http://a|b", "http://a&b", "ftp://x"):
+            with self.assertRaises(subprocess.CalledProcessError, msg=value):
+                self.run_env_rewrite({"WEB_URL": value})
+        for value in ("http://localhost:8080", "https://pi.example.com", "http://[::1]:8080"):
+            self.assertEqual(self.run_env_rewrite({"WEB_URL": value})["WEB_URL"], value)
+
+
+class WorkflowTest(unittest.TestCase):
+    WORKFLOW = ROOT / ".github" / "workflows" / "aio-bundle-checks.yml"
+
+    def setUp(self):
+        self.workflow = yaml.safe_load(self.WORKFLOW.read_text())
+
+    def test_token_is_read_only(self):
+        self.assertEqual(self.workflow["permissions"], {"contents": "read"})
+
+    def test_runs_when_a_backend_file_the_bundle_relies_on_changes(self):
+        # PyYAML reads the bare `on:` key as True.
+        triggers = self.workflow[True]
+        for event in ("pull_request", "push"):
+            paths = triggers[event]["paths"]
+            for path in (
+                "apps/api/pi_dash/settings/storage.py",
+                "apps/api/pi_dash/authentication/adapter/base.py",
+                "apps/api/pi_dash/bgtasks/export_task.py",
+                "apps/api/pi_dash/aio_compose_bundle",
+            ):
+                self.assertIn(path, paths, f"{event}: {path}")
 
 
 if __name__ == "__main__":

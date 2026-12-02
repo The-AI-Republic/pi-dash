@@ -126,6 +126,11 @@ update_env_file(){
     local app_protocol=${APP_PROTOCOL:-http}
     # The canonical origin; it carries the port when it is not the default.
     local web_url=${WEB_URL:-$app_protocol://$DOMAIN_NAME}
+    # It is written with sed and becomes a CORS origin: scheme://host[:port] only.
+    if ! [[ "$web_url" =~ ^https?://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(:[0-9]+)?$ ]]; then
+        echo "WEB_URL must be an origin like http://localhost:8080 (no path), got '$web_url'" >&2
+        exit 1
+    fi
     
     update_env_value "APP_PROTOCOL" "$app_protocol"
     update_env_value "DOMAIN_NAME" "$DOMAIN_NAME"
