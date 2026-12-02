@@ -6,7 +6,7 @@
 
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
-// PLane
+// pi dash imports
 import { GANTT_TIMELINE_TYPE } from "@pi-dash/types";
 import type { IBlockUpdateData, IBlockUpdateDependencyData, IModule } from "@pi-dash/types";
 // components
