@@ -197,8 +197,13 @@ class SignedRunnerReleaseTests(fixtures.Base):
         return fixtures.Release(self.root, family, tag, files, images=images)
 
     def fake_gh(self, rel):
-        def run(command, check):
-            self.assertTrue(check)
+        real_run = bundle.subprocess.run
+
+        def run(command, *args, **kwargs):
+            # The verifier's own cosign call goes through the same module.
+            if command[0] != "gh":
+                return real_run(command, *args, **kwargs)
+            self.assertTrue(kwargs.get("check"))
             self.assertEqual(command[:3], ["gh", "release", "download"])
             self.downloads.append(command)
             target = Path(command[command.index("--dir") + 1])
