@@ -76,6 +76,13 @@ jobs:
       image_version: ${{ steps.set_env_variables.outputs.IMAGE_VERSION }}
 
     steps:
+      # workflow_dispatch runs this file from the ref it was started on, so
+      # a run from any other ref would use that ref's copy of these checks.
+      - name: Refuse a ref other than main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::start this workflow from main (got '$GITHUB_REF'); pick the commit to build with the sha input"; exit 1
+          fi
       - name: Checkout Files
         uses: actions/checkout@v6
         with:
@@ -104,14 +111,16 @@ jobs:
         run: |
           set -euo pipefail
           # A platform release must carry the version RELEASING.md bumps in
-          # the root package.json of the staged commit (not of the ref the
-          # run was started from). Plain builds are not releases; skip them.
+          # the root package.json of the staged commit. The check script also
+          # comes from the staged commit, not from the ref the run was
+          # started from. Plain builds are not releases; skip them.
           if [ "${BUILD_TYPE}" != "Release" ]; then
             echo "Not a release build; skipping the version check."
             exit 0
           fi
           git show "$SHA:package.json" > "$RUNNER_TEMP/staged-package.json"
-          node .github/scripts/check-release-version.mjs "${RELEASE_VERSION}" "$RUNNER_TEMP/staged-package.json"
+          git show "$SHA:.github/scripts/check-release-version.mjs" > "$RUNNER_TEMP/check-release-version.mjs"
+          node "$RUNNER_TEMP/check-release-version.mjs" "${RELEASE_VERSION}" "$RUNNER_TEMP/staged-package.json"
 
       - id: set_env_variables
         name: Set Environment Variables
@@ -358,6 +367,14 @@ jobs:
             } > candidate/release/notes.md
           fi
 
+      # The gate comes from the commit this guarded dispatch runs on (main),
+      # not from the staged commit, which may carry an older checker.
+      - name: Checkout the gate from main
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: gate
+          persist-credentials: false
       # The signed release manifest: every self-host asset's digest and every
       # image's digest, for users to verify against (release/verify/README.md).
       # It is written before the scan, so it is part of the scanned candidate;
@@ -376,7 +393,7 @@ jobs:
           set -euo pipefail
           tag=""
           if [ "$BUILD_RELEASE" = "true" ]; then tag="$RELEASE_VERSION"; fi
-          digest="$(python3 .github/publication-gate/gate.py build-manifest candidate --tag "$tag" --sha "$SHA")"
+          digest="$(python3 -I gate/.github/publication-gate/gate.py build-manifest candidate --tag "$tag" --sha "$SHA")"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
       - name: Upload candidate
@@ -410,17 +427,25 @@ jobs:
           ref: ${{ needs.branch_build_setup.outputs.sha }}
           path: source
           persist-credentials: false
+      # The gate comes from the commit this guarded dispatch runs on (main),
+      # not from the staged commit, which may carry an older checker.
+      - name: Checkout the gate from main
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: gate
+          persist-credentials: false
       - uses: actions/download-artifact@v6
         with:
           name: platform-candidate
           path: candidate
       - name: Candidate is intact
-        run: python3 source/.github/publication-gate/gate.py verify-manifest candidate --expect-digest "$CANDIDATE_DIGEST"
+        run: python3 -I gate/.github/publication-gate/gate.py verify-manifest candidate --expect-digest "$CANDIDATE_DIGEST"
       # The denylist is visible only to the two steps that need it.
       - name: Scanner rejects a planted leak
         env:
           PUBLICATION_DENYLIST: ${{ secrets.PUBLICATION_DENYLIST }}
-        run: python3 source/.github/publication-gate/gate.py self-test --denylist-env PUBLICATION_DENYLIST --require-denylist
+        run: python3 -I gate/.github/publication-gate/gate.py self-test --denylist-env PUBLICATION_DENYLIST --require-denylist
       - name: Scan the candidate and its source tree
         env:
           PUBLICATION_DENYLIST: ${{ secrets.PUBLICATION_DENYLIST }}
@@ -429,14 +454,14 @@ jobs:
           mkdir tree
           git -C source archive "$SHA" | tar -x -C tree
           cd source
-          # Only the exported image archives may skip installed package
-          # trees; the source tree and every other file get every rule.
-          python3 .github/publication-gate/gate.py scan --denylist-env PUBLICATION_DENYLIST --require-denylist \
-            --image-archives ../candidate/images ../candidate ../tree
+          # Every file gets every rule: the image archives, the rest of the
+          # candidate and the source tree.
+          python3 -I ../gate/.github/publication-gate/gate.py scan --denylist-env PUBLICATION_DENYLIST --require-denylist \
+            ../candidate ../tree
       - id: approve
         name: Approve this exact candidate
         run: |
-          digest="$(python3 -c 'import json,sys; sys.path.insert(0,"source/.github/publication-gate"); import gate; print(gate.manifest_digest(json.load(open("candidate/publication-manifest.json"))))')"
+          digest="$(python3 -I -c 'import json,sys; sys.path.insert(0,"gate/.github/publication-gate"); import gate; print(gate.manifest_digest(json.load(open("candidate/publication-manifest.json"))))')"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "Approved candidate manifest $digest"
 
@@ -475,12 +500,20 @@ jobs:
           ref: ${{ needs.branch_build_setup.outputs.sha }}
           path: source
           persist-credentials: false
+      # The gate comes from the commit this guarded dispatch runs on (main),
+      # not from the staged commit, which may carry an older checker.
+      - name: Checkout the gate from main
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: gate
+          persist-credentials: false
       - uses: actions/download-artifact@v6
         with:
           name: platform-candidate
           path: candidate
       - name: Publish only what was scanned
-        run: python3 source/.github/publication-gate/gate.py verify-manifest candidate --expect-digest "$APPROVED_DIGEST"
+        run: python3 -I gate/.github/publication-gate/gate.py verify-manifest candidate --expect-digest "$APPROVED_DIGEST"
 
       # Sign the scanned manifest and check the signature the way a user
       # will, before any tag, image or release exists. The bundle is the only
@@ -513,7 +546,7 @@ jobs:
         if: ${{ env.BUILD_RELEASE == 'true' }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: python3 source/.github/publication-gate/gate.py check-live-ruleset --repo "$GITHUB_REPOSITORY" --app-id "$PUBLISHER_APP_ID"
+        run: python3 -I gate/.github/publication-gate/gate.py check-live-ruleset --repo "$GITHUB_REPOSITORY" --app-id "$PUBLISHER_APP_ID"
 
       # The release tag comes first, so no image is public under a version
       # whose tag does not exist yet. A failed push after this leaves a tag

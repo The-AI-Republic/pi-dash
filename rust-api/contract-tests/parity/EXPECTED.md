@@ -162,6 +162,20 @@ reports a stale entry.
 G8 :: /api/v1/workspaces/{slug}/projects/{project_id}/work-items/{issue_id}/tree/ :: no-rust-route
 ```
 
+### G9 — first-run sample ticket route pending its Rust port (1 row)
+
+Fix: PDASHOSS01-395 (new-system PR #3564). The old-system half (#3561)
+added Django's `POST /api/runners/{runner_id}/sample/` and merged first,
+per the two-PR rule, so the route has no Rust handler until #3564 lands.
+Until then Rust serves it through the edge fallback, which proxies to
+Django. Tracked here by PDASHOSS01-440 so main stays green in between.
+When #3564 merges, delete this block and the `G9` rule in
+`route_inventory._gap_for_unmatched`, or the check reports a stale entry.
+
+```expected-routes
+G9 :: /api/runners/{runner_id}/sample/ :: no-rust-route
+```
+
 ### Rust-only routes (11, all justified in-script)
 
 New Rust-only surface fails the check until a justification is added to

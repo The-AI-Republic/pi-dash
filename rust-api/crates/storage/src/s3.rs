@@ -8,8 +8,8 @@
 //! [`StorageSettings`](pidash_db::config::StorageSettings).
 //!
 //! Endpoint parity: [`resolve_server_endpoint`] resolves exactly like
-//! `S3Storage(request)` with the default `is_server=False` (the constructor
-//! the avatar flow uses in `adapter/base.py:198,290`) — MinIO mode signs
+//! `S3Storage(request)` with the default `is_server=False` (the avatar flow
+//! passes [`server_side_storage`] for `is_server=True`) — MinIO mode signs
 //! `{scheme}://{Host}` path-style, an explicit endpoint URL signs path-style
 //! against it, otherwise the virtual-hosted AWS default. The caller passes
 //! the scheme/host of the incoming request, same as the D-02 handlers.
@@ -193,6 +193,75 @@ pub struct ResolvedEndpoint {
     /// Path-style (`/{bucket}/{key}`) when true, virtual-hosted (`/{key}`)
     /// when false.
     pub path_style: bool,
+    /// Endpoint path the object path sits under (`/s3` for a gateway at
+    /// `https://host/s3`), empty for none. Part of both the sent URL and
+    /// the signed canonical path, as botocore does.
+    pub path_prefix: String,
+}
+
+/// Where a server-to-server call signs and sends: the settings plus the
+/// `scheme` / `host` to pass to the signers. See [`server_side_storage`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerSideTarget {
+    /// Settings to sign with. Credential mode (`use_minio`) is unchanged.
+    pub storage: StorageSettings,
+    /// Scheme to pass to the signers.
+    pub scheme: String,
+    /// Authority (`host[:port]`) to pass to the signers, followed by the
+    /// internal endpoint's path when it has one (`storage.internal/s3`).
+    pub host: String,
+}
+
+/// The target a server-to-server call signs with, mirroring
+/// `S3Storage(request, is_server=True)` (the OAuth avatar upload, HEAD and
+/// delete in `adapter/base.py`): in MinIO mode the internal endpoint URL,
+/// path-style, instead of the browser-facing Host, which need not be
+/// reachable from the server.
+///
+/// Only the endpoint moves: `use_minio` stays set, so credentials resolve
+/// exactly as for the browser-facing call (the local-MinIO placeholder
+/// keys stay valid). The authority comes from the parsed URL, which drops
+/// a scheme's default port the same way reqwest does when it sends the
+/// request (and botocore when it signs), so the signed `host` matches the
+/// `Host` header. `MINIO_ENDPOINT_SSL` is cleared because the endpoint
+/// URL names its own scheme. An endpoint path (`https://host/s3`) is kept
+/// after the authority in `host`, so requests go to `/s3/{bucket}/{key}`
+/// and sign that path. Unchanged outside MinIO mode, or when no
+/// endpoint URL is set or it does not parse.
+pub fn server_side_storage(
+    storage: &StorageSettings,
+    scheme: &str,
+    host: &str,
+) -> ServerSideTarget {
+    let internal = storage
+        .endpoint_url
+        .as_deref()
+        .filter(|_| storage.use_minio)
+        .and_then(|url| reqwest::Url::parse(url).ok())
+        .and_then(|url| {
+            let authority = match (url.host_str(), url.port()) {
+                (Some(name), Some(port)) => format!("{name}:{port}"),
+                (Some(name), None) => name.to_owned(),
+                (None, _) => return None,
+            };
+            let prefix = url.path().trim_end_matches('/');
+            Some((url.scheme().to_owned(), format!("{authority}{prefix}")))
+        });
+    match internal {
+        Some((scheme, host)) => ServerSideTarget {
+            storage: StorageSettings {
+                minio_endpoint_ssl: false,
+                ..storage.clone()
+            },
+            scheme,
+            host,
+        },
+        None => ServerSideTarget {
+            storage: storage.clone(),
+            scheme: scheme.to_owned(),
+            host: host.to_owned(),
+        },
+    }
 }
 
 /// Endpoint + host split mirroring `S3Storage.__init__` with a request
@@ -212,10 +281,17 @@ pub fn resolve_server_endpoint(
     // `MINIO_ENDPOINT_SSL=1` signs https in MinIO mode (`storage.py:46-51`).
     let scheme = storage.endpoint_protocol(scheme);
     if storage.use_minio {
+        // A browser Host never holds a `/`; a server-side target may carry
+        // the internal endpoint's path after the authority.
+        let (authority, prefix) = match host.find('/') {
+            Some(at) => host.split_at(at),
+            None => (host, ""),
+        };
         Ok(ResolvedEndpoint {
-            url_base: format!("{scheme}://{host}"),
-            signed_host: host.to_owned(),
+            url_base: format!("{scheme}://{authority}"),
+            signed_host: authority.to_owned(),
             path_style: true,
+            path_prefix: prefix.trim_end_matches('/').to_owned(),
         })
     } else if let Some(endpoint) = storage.endpoint_url.as_deref().filter(|e| !e.is_empty()) {
         let endpoint = endpoint.trim_end_matches('/');
@@ -230,6 +306,7 @@ pub fn resolve_server_endpoint(
             url_base: endpoint.to_owned(),
             signed_host: signed_host.to_owned(),
             path_style: true,
+            path_prefix: String::new(),
         })
     } else {
         let region = storage.region.as_str();
@@ -252,6 +329,7 @@ pub fn resolve_server_endpoint(
             url_base: format!("https://{}.{base}", storage.bucket_name),
             signed_host: format!("{}.{base}", storage.bucket_name),
             path_style: false,
+            path_prefix: String::new(),
         })
     }
 }
@@ -802,10 +880,11 @@ pub fn presign_get_url_with_creds(
 }
 
 fn canonical_path(endpoint: &ResolvedEndpoint, bucket: &str, object_key: &str) -> String {
+    let prefix = endpoint.path_prefix.as_str();
     if endpoint.path_style {
-        format!("/{bucket}/{}", uri_encode_path(object_key))
+        format!("{prefix}/{bucket}/{}", uri_encode_path(object_key))
     } else {
-        format!("/{}", uri_encode_path(object_key))
+        format!("{prefix}/{}", uri_encode_path(object_key))
     }
 }
 
@@ -1060,6 +1139,204 @@ mod tests {
     }
 
     #[test]
+    fn server_side_storage_signs_against_the_internal_endpoint() {
+        // `S3Storage(request, is_server=True)`: MinIO mode signs the
+        // internal endpoint, not the browser-facing Host.
+        let minio = StorageSettings {
+            use_minio: true,
+            minio_endpoint_ssl: true,
+            endpoint_url: Some("http://pi-dash-minio:9000".to_owned()),
+            bucket_name: "uploads".to_owned(),
+            ..test_storage()
+        };
+        let server = server_side_storage(&minio, "http", "localhost:8080");
+        assert_eq!(
+            (server.scheme.as_str(), server.host.as_str()),
+            ("http", "pi-dash-minio:9000")
+        );
+        // Credential mode is untouched; only the endpoint moves.
+        assert!(server.storage.use_minio);
+        let put = sign_put(
+            &server.storage,
+            &server.scheme,
+            &server.host,
+            "a-user-avatar.png",
+            "image/png",
+            b"png",
+            "20260101T000000Z",
+            "20260101",
+        )
+        .expect("put");
+        assert_eq!(
+            put.url,
+            "http://pi-dash-minio:9000/uploads/a-user-avatar.png"
+        );
+        let delete = sign_delete(
+            &server.storage,
+            &server.scheme,
+            &server.host,
+            "k",
+            "20260101T000000Z",
+            "20260101",
+        )
+        .expect("delete");
+        assert_eq!(delete.url, "http://pi-dash-minio:9000/uploads/k");
+        // Outside MinIO mode, or with no endpoint to fall back on, nothing changes.
+        let unchanged = |storage: &StorageSettings| ServerSideTarget {
+            storage: storage.clone(),
+            scheme: "http".to_owned(),
+            host: "localhost:8080".to_owned(),
+        };
+        let plain = test_storage();
+        assert_eq!(
+            server_side_storage(&plain, "http", "localhost:8080"),
+            unchanged(&plain)
+        );
+        let no_endpoint = StorageSettings {
+            endpoint_url: None,
+            ..minio.clone()
+        };
+        assert_eq!(
+            server_side_storage(&no_endpoint, "http", "localhost:8080"),
+            unchanged(&no_endpoint)
+        );
+    }
+
+    #[tokio::test]
+    async fn server_side_storage_keeps_minio_placeholder_credentials() {
+        // The built-in MinIO keys must stay usable for the internal call:
+        // they are only valid while `use_minio` is set.
+        let minio = StorageSettings {
+            use_minio: true,
+            access_key_id: crate::aws_credentials::PLACEHOLDER_ACCESS_KEY.to_owned(),
+            secret_access_key: crate::aws_credentials::PLACEHOLDER_SECRET_KEY.to_owned(),
+            endpoint_url: Some("http://pi-dash-minio:9000".to_owned()),
+            ..test_storage()
+        };
+        let server = server_side_storage(&minio, "http", "localhost:8080");
+        let creds =
+            resolve_storage_credentials_with_source(&server.storage, CredentialSource::Unavailable)
+                .await
+                .expect("placeholder keys resolve in MinIO mode");
+        assert_eq!(
+            creds.access_key,
+            crate::aws_credentials::PLACEHOLDER_ACCESS_KEY
+        );
+        assert_eq!(
+            creds.secret_key,
+            crate::aws_credentials::PLACEHOLDER_SECRET_KEY
+        );
+    }
+
+    #[test]
+    fn server_side_storage_keeps_the_endpoint_path_prefix() {
+        // An S3-compatible gateway under a path (`https://storage.internal/s3`):
+        // botocore sends and signs `/s3/{bucket}/{key}`, with `host` the
+        // bare authority.
+        let minio = StorageSettings {
+            use_minio: true,
+            endpoint_url: Some("https://storage.internal/s3/".to_owned()),
+            bucket_name: "uploads".to_owned(),
+            ..test_storage()
+        };
+        let server = server_side_storage(&minio, "http", "localhost:8080");
+        let head = sign_head(
+            &server.storage,
+            &server.scheme,
+            &server.host,
+            "a-user-avatar.png",
+            "20260928T120000Z",
+            "20260928",
+        )
+        .expect("head");
+        assert_eq!(
+            head.url,
+            "https://storage.internal/s3/uploads/a-user-avatar.png"
+        );
+        let canonical = "HEAD\n/s3/uploads/a-user-avatar.png\n\nhost:storage.internal\nx-amz-content-sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\nx-amz-date:20260928T120000Z\n\nhost;x-amz-content-sha256;x-amz-date\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        let expected = format!(
+            "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20260928/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature={}",
+            oracle_signature(canonical, "20260928T120000Z", "20260928")
+        );
+        assert_eq!(head.authorization, expected);
+        let put = sign_put(
+            &server.storage,
+            &server.scheme,
+            &server.host,
+            "k",
+            "image/png",
+            b"png",
+            "20260928T120000Z",
+            "20260928",
+        )
+        .expect("put");
+        assert_eq!(put.url, "https://storage.internal/s3/uploads/k");
+        let delete = sign_delete(
+            &server.storage,
+            &server.scheme,
+            &server.host,
+            "k",
+            "20260928T120000Z",
+            "20260928",
+        )
+        .expect("delete");
+        assert_eq!(delete.url, "https://storage.internal/s3/uploads/k");
+    }
+
+    #[test]
+    fn server_side_storage_signs_the_authority_reqwest_sends() {
+        // reqwest drops a scheme's default port from `Host`; the signed
+        // `host` must match it or MinIO rejects the signature.
+        for (endpoint, want_host, want_url) in [
+            (
+                "https://minio.internal:443",
+                "minio.internal",
+                "https://minio.internal/uploads/k",
+            ),
+            (
+                "http://minio.internal:80/",
+                "minio.internal",
+                "http://minio.internal/uploads/k",
+            ),
+            (
+                "https://minio.internal:9000",
+                "minio.internal:9000",
+                "https://minio.internal:9000/uploads/k",
+            ),
+            (
+                "http://[::1]:9000",
+                "[::1]:9000",
+                "http://[::1]:9000/uploads/k",
+            ),
+        ] {
+            let minio = StorageSettings {
+                use_minio: true,
+                endpoint_url: Some(endpoint.to_owned()),
+                bucket_name: "uploads".to_owned(),
+                ..test_storage()
+            };
+            let server = server_side_storage(&minio, "http", "localhost:8080");
+            assert_eq!(server.host, want_host, "{endpoint}");
+            let delete = sign_delete(
+                &server.storage,
+                &server.scheme,
+                &server.host,
+                "k",
+                "20260101T000000Z",
+                "20260101",
+            )
+            .expect("delete");
+            assert_eq!(delete.url, want_url, "{endpoint}");
+            let sent_host = reqwest::Url::parse(&delete.url).expect("url");
+            let sent_host = match sent_host.port() {
+                Some(port) => format!("{}:{port}", sent_host.host_str().expect("host")),
+                None => sent_host.host_str().expect("host").to_owned(),
+            };
+            assert_eq!(sent_host, server.host, "{endpoint}");
+        }
+    }
+
+    #[test]
     fn endpoint_resolution_modes() {
         // MinIO mode signs `{scheme}://{Host}` path-style (D-02 parity).
         let minio = StorageSettings {
@@ -1072,6 +1349,7 @@ mod tests {
                 url_base: "http://127.0.0.1:9000".to_owned(),
                 signed_host: "127.0.0.1:9000".to_owned(),
                 path_style: true,
+                path_prefix: String::new(),
             }
         );
         // `MINIO_ENDPOINT_SSL=1` forces https in MinIO mode (`storage.py:46-51`).
@@ -1086,6 +1364,7 @@ mod tests {
                 url_base: "https://127.0.0.1:9000".to_owned(),
                 signed_host: "127.0.0.1:9000".to_owned(),
                 path_style: true,
+                path_prefix: String::new(),
             }
         );
         // Explicit endpoint: trailing slash trimmed, host keeps its port.

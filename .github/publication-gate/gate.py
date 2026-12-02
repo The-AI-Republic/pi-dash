@@ -30,7 +30,6 @@ import argparse
 import base64
 import bz2
 import dataclasses
-import fnmatch
 import gzip
 import hashlib
 import io
@@ -39,6 +38,8 @@ import lzma
 import os
 import pathlib
 import re
+import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -96,12 +97,27 @@ PUBLISHING_COMMANDS = [
     (re.compile(r"\boras\s+(push|copy|cp|attach|tag)\b"), "oras push"),
     (re.compile(r"\baws\s+s3(api)?\b"), "aws s3"),
     (re.compile(r"\bput-parameter\b"), "ssm put-parameter"),
+    # cargo-dist's own publish path (hosting, upload, release, announce).
+    # The publisher creates the tag and release itself; nothing runs this.
+    (re.compile(r"\b(?:cargo\s+)?dist\s+host\b"), "dist host"),
 ]
 PUBLISHING_ACTIONS = ("softprops/action-gh-release", "docker/login-action", "aws-actions/configure-aws-credentials")
 # The only actions the publisher may run before it has verified the candidate.
+# workflow_dispatch runs the workflow file from the ref it was started on, so
+# a run from a feature branch would use that branch's copy of the gate. The
+# publisher must wait for a job whose first step refuses any other ref.
+MAIN_REF_GUARD = re.compile(r'"\$GITHUB_REF"\s*!=\s*"refs/heads/main"')
 PRE_VERIFY_ACTIONS = ("actions/checkout@", "actions/download-artifact@")
 # Expression contexts an outside party can influence. In a publishing
 # workflow they reach a script through env, never pasted into `run`.
+# In a publishing workflow every gate step runs the checker from this
+# checkout of the commit the guarded dispatch ran on (main), never from the
+# staged commit being released: an older staged commit carries an older
+# scanner and allowlist.
+GATE_CHECKOUT = "gate"
+GATE_CHECKOUT_REFS = (None, "", "${{ github.sha }}")
+_GATE_PATH = re.compile(r"^(?:\.\./|\$GITHUB_WORKSPACE/|\$\{GITHUB_WORKSPACE\}/)?gate/\.github/publication-gate(?:/|$)")
+_RUN_TOKEN = re.compile(r"[\s\"'(),;=]+")
 UNTRUSTED_IN_RUN = re.compile(r"\b(github\.event|inputs\.|github\.ref_name|github\.head_ref|env\.)")
 
 # Tag ruleset: every tag, and the rules that stop anyone but the publisher
@@ -199,6 +215,12 @@ def secret_refs(node):
             yield match.group(1)
 
 
+def _outside_checkout(uses, repo_root):
+    """A local action path that leaves the checkout (`./../x`) is never read."""
+    root = pathlib.Path(repo_root).resolve()
+    return not (root / uses[2:]).resolve().is_relative_to(root)
+
+
 def _expand_steps(steps, repo_root, seen=()):
     """Steps of a job, with local composite actions inlined."""
     out = []
@@ -206,6 +228,8 @@ def _expand_steps(steps, repo_root, seen=()):
         out.append(step)
         uses = step.get("uses", "") if isinstance(step, dict) else ""
         if uses.startswith("./") and uses not in seen:
+            if _outside_checkout(uses, repo_root):
+                continue
             action_dir = pathlib.Path(repo_root) / uses[2:]
             for fname in ("action.yml", "action.yaml"):
                 if (action_dir / fname).exists():
@@ -246,8 +270,40 @@ def _step_publishes(where, step, after=""):
     return problems
 
 
-def _publisher_problems(where, job, steps, scanners):
+def _needs(job):
+    needs = job.get("needs") or []
+    return [needs] if isinstance(needs, str) else list(needs)
+
+
+def _guards_main(job):
+    steps = job.get("steps") or []
+    first = steps[0] if steps and isinstance(steps[0], dict) else {}
+    run = first.get("run", "") or ""
+    return (
+        bool(MAIN_REF_GUARD.search(run))
+        and "exit 1" in run
+        and "if" not in first
+        and first.get("continue-on-error") in (None, False)
+        and job.get("continue-on-error") in (None, False)
+    )
+
+
+def _upstream(jobs, name, seen=None):
+    seen = set() if seen is None else seen
+    for dep in _needs(jobs.get(name) or {}):
+        if dep not in seen:
+            seen.add(dep)
+            _upstream(jobs, dep, seen)
+    return seen
+
+
+def _publisher_problems(where, job, steps, scanners, jobs=None, name=None):
     problems = []
+    jobs = jobs or {}
+    if not any(_guards_main(jobs.get(dep) or {}) for dep in _upstream(jobs, name)):
+        problems.append(
+            f"{where}: the publisher does not wait for a job whose first, unconditional step refuses any ref but refs/heads/main"
+        )
     needs = job.get("needs") or []
     needs = [needs] if isinstance(needs, str) else needs
     needed_scans = set(needs) & set(scanners)
@@ -288,6 +344,34 @@ def _publisher_problems(where, job, steps, scanners):
     return problems
 
 
+def _gate_checkout_problems(where, steps):
+    """Gate steps must run the checker from the guarded main checkout."""
+    problems = []
+    uses_gate = False
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        for token in _RUN_TOKEN.split(step.get("run", "") or ""):
+            if "gate.py" in token or "publication-gate" in token:
+                uses_gate = True
+                if not _GATE_PATH.match(token):
+                    problems.append(
+                        f"{where}: runs the gate from '{token}', not from the guarded main checkout ({GATE_CHECKOUT}/)"
+                    )
+    checkouts = [
+        s for s in steps
+        if isinstance(s, dict) and str(s.get("uses", "") or "").startswith("actions/checkout@")
+        and str((s.get("with") or {}).get("path", "") or "").strip("./") == GATE_CHECKOUT
+    ]
+    for s in checkouts:
+        w = s.get("with") or {}
+        if w.get("ref") not in GATE_CHECKOUT_REFS or w.get("repository") or "if" in s:
+            problems.append(f"{where}: the gate checkout must be this repo at ${{{{ github.sha }}}}, unconditionally")
+    if uses_gate and not checkouts:
+        problems.append(f"{where}: runs the gate without a gate checkout of the dispatched main commit")
+    return problems
+
+
 def policy_problems(name, doc, repo_root=REPO_ROOT, publishing=True):
     """Check one workflow against the gate.
 
@@ -318,6 +402,10 @@ def policy_problems(name, doc, repo_root=REPO_ROOT, publishing=True):
         if "uses" in job and not is_publisher and job.get("secrets"):
             problems.append(f"{where}: passes secrets to a reusable workflow")
         steps = _expand_steps(job.get("steps"), repo_root)
+        for step in steps:
+            uses = step.get("uses", "") if isinstance(step, dict) else ""
+            if isinstance(uses, str) and uses.startswith("./") and _outside_checkout(uses, repo_root):
+                problems.append(f"{where}: local action {uses} is outside the checkout")
         body = [{k: v for k, v in job.items() if k != "steps"}, steps]
         for secret in secret_refs(body):
             if secret is None:
@@ -336,8 +424,10 @@ def policy_problems(name, doc, repo_root=REPO_ROOT, publishing=True):
                 problems.append(f"{where}: third-party action {uses} is not pinned to a commit SHA")
             if publishing and any(UNTRUSTED_IN_RUN.search(e) for e in _EXPRESSION.findall(step.get("run", "") or "")):
                 problems.append(f"{where}: puts an inputs/env/event expression straight into a run script; pass it through env")
+        if publishing:
+            problems += _gate_checkout_problems(where, steps)
         if is_publisher:
-            problems += _publisher_problems(where, job, steps, scanners)
+            problems += _publisher_problems(where, job, steps, scanners, jobs, job_name)
             continue
         writes = (_writes if publishing else _publish_writes)(job.get("permissions"))
         if writes:
@@ -444,7 +534,11 @@ def fetch_live_rulesets(repo, token):
 SECRET_RULES = [
     # A key header followed by key material, so PEM parsers that merely
     # name the header (common in compiled binaries) do not match.
-    ("private-key", re.compile(rb"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----\s*[A-Za-z0-9+/]{32}")),
+    ("private-key", re.compile(
+        rb"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----\s*"
+        # A legacy encrypted key carries Proc-Type/DEK-Info headers first.
+        rb"(?:Proc-Type:[^\r\n]*\r?\n(?:[A-Za-z-]+:[^\r\n]*\r?\n)*\s*)?[A-Za-z0-9+/]{32}"
+    )),
     ("aws-access-key", re.compile(rb"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("github-token", re.compile(rb"\bgh[pousr]_[A-Za-z0-9]{36,}\b")),
     ("github-pat", re.compile(rb"\bgithub_pat_[A-Za-z0-9_]{60,}\b")),
@@ -456,15 +550,10 @@ SECRET_RULES = [
 ]
 # Well-known placeholder values from public documentation.
 PUBLIC_EXAMPLES = {b"AKIAIOSFODNN7EXAMPLE"}
-# Installed package trees inside an image layer carry their own test keys.
-# Generic secret rules skip them there, and only there: inside an archive
-# the caller names as an image archive (`scan --image-archives DIR`). A plain
-# file, or a member of any other archive (one committed to the source tree
-# the tag exposes, or a candidate file), gets every rule whatever its path,
-# and the denylist applies everywhere. Everything else in an image (web
-# bundles under usr/share/nginx/html, app code under lib/ or usr/local/lib/)
-# is first-party output and gets every rule too.
-THIRD_PARTY_PARTS = ("node_modules", "site-packages", "dist-packages")
+# No path is skipped by the generic rules: a credential baked into an image
+# ships whether it sits in an installed package tree (node_modules,
+# site-packages), a web bundle or app code. Known noise goes in the
+# allowlist as an exact content digest or an exact path, one entry at a time.
 # Compressed or archive formats the scanner cannot open. A blob in one of
 # them is reported as unreadable, never passed as clean.
 UNREADABLE_MAGIC = {
@@ -477,6 +566,16 @@ UNREADABLE_MAGIC = {
     b"\x1f\xa0": "compress",
     b"LZIP": "lzip",
 }
+# Installer containers whose payload is compressed (an MSI is an OLE compound
+# file holding an LZX- or MSZIP-compressed cabinet). Python cannot open them,
+# so 7-Zip extracts them and every extracted file is scanned. Without 7-Zip,
+# or if it cannot open one, the file is reported as unreadable.
+CONTAINER_MAGIC = {
+    b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1": ("compound", "OLE compound file (MSI)"),
+    b"MSCF\x00\x00\x00\x00": ("cab", "cabinet"),
+}
+ARCHIVE_TOOLS = ("7zz", "7z")
+EXTRACT_TIMEOUT = 900
 
 MAX_DEPTH = 8
 # Zip members need random access, so a zip is read into memory; cap it.
@@ -509,14 +608,30 @@ def _withhold_marked_locations(findings, denylist):
     return findings
 
 
+_DIGEST_ENTRY = re.compile(r"sha256:[0-9a-f]{64}")
+
+
 def parse_allowlist(text):
-    """Lines of `<rule> <path-glob>`; '#' starts a comment."""
+    """Lines of `<rule> sha256:<hex>` or `<rule> <exact path>`; '#' starts a comment.
+
+    An entry names one generic rule and either the sha256 of the exact
+    content that matched or the exact scanned path. Path patterns, wildcard
+    rules and the denylist are refused: noise is allowed one known file at a
+    time, never by a blanket skip.
+    """
     entries = []
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines(), 1):
         line = line.split("#", 1)[0].strip()
-        if line:
-            rule, _, glob = line.partition(" ")
-            entries.append((rule.strip(), glob.strip()))
+        if not line:
+            continue
+        rule, _, target = (part.strip() for part in line.partition(" "))
+        if rule not in {r for r, _ in SECRET_RULES}:
+            raise ValueError(f"allowlist line {number}: '{rule}' is not a generic credential rule")
+        if not target or any(c in target for c in "*?[]") or (
+            target.startswith("sha256:") and not _DIGEST_ENTRY.fullmatch(target)
+        ):
+            raise ValueError(f"allowlist line {number}: give a sha256:<64 hex> digest or an exact path")
+        entries.append((rule, target))
     return entries
 
 
@@ -537,25 +652,8 @@ def denylist_from_env(var):
     return [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
 
 
-def _is_third_party(members, ctx):
-    """True only for a member of a named image archive inside a package tree.
-
-    `members` holds the member names leading to this content, outermost
-    first, and is empty for a plain file. It comes from the archive readers,
-    never from parsing a location string, so a `!` in a directory name means
-    nothing here.
-    """
-    if not ctx.get("image") or not members:
-        return False
-    return any(p in THIRD_PARTY_PARTS for name in members for p in name.replace("\\", "/").split("/"))
-
-
-def _allowed(rule, location, allowlist):
-    inner = location.replace("\\", "/")
-    for a_rule, glob in allowlist:
-        if a_rule in (rule, "*") and (fnmatch.fnmatch(inner, glob) or fnmatch.fnmatch(inner, f"*/{glob}")):
-            return True
-    return False
+def _allowed(rule, location, digest, allowlist):
+    return (rule, f"sha256:{digest}") in allowlist or (rule, location.replace("\\", "/")) in allowlist
 
 
 def _fingerprint(rule, value):
@@ -593,19 +691,70 @@ def _read_full(fh, n):
     return out
 
 
+# Every marker is matched in each of these forms: Windows artifacts keep
+# strings as UTF-16 (PE version and resource strings), and a text file may be
+# saved as UTF-16 or UTF-32.
+MARKER_ENCODINGS = ("utf-8", "utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be")
+
+
 def _needles(ctx):
-    return [m.encode("utf-8").lower() for m in ctx["denylist"] if m]
+    """(marker number, encoded needle) pairs, ASCII-lowercased like the haystack."""
+    return [
+        (i, m.encode(enc).lower())
+        for i, m in enumerate(ctx["denylist"])
+        if m
+        for enc in MARKER_ENCODINGS
+    ]
+
+
+# A zero high byte for every ASCII code unit, so narrowing keeps those bytes
+# and turns every other code unit into 0xFF, which no rule matches.
+_NONZERO = bytes([0] + [0xFF] * 255)
+
+
+def _wide_views(window):
+    """(offset, narrowed bytes) for UTF-16 text in either byte order and at
+    either alignment, one byte per code unit. A code unit outside ASCII
+    becomes 0xFF, so the generic rules see wide text as they see narrow text.
+    Byte i of a view sits at window position offset + 2 * i."""
+    views = []
+    for offset in (0, 1):
+        units = (len(window) - offset) // 2
+        if units <= 0:
+            continue
+        first = window[offset:offset + 2 * units:2]
+        second = window[offset + 1:offset + 2 * units:2]
+        for low, high in ((first, second), (second, first)):
+            mask = high.translate(_NONZERO)
+            narrowed = (int.from_bytes(low, "big") | int.from_bytes(mask, "big")).to_bytes(units, "big")
+            views.append((offset, narrowed))
+    return views
 
 
 def _scan_name(name, location, ctx):
     """A denylisted marker in a file or member path is a leak too."""
     lowered = name.encode("utf-8", "surrogateescape").lower()
-    for i, needle in enumerate(_needles(ctx)):
-        if needle in lowered:
+    seen = set()
+    for i, needle in _needles(ctx):
+        if i not in seen and needle in lowered:
+            seen.add(i)
             ctx["findings"].append(Finding("denylist", location, f"marker #{i + 1} in a path"))
 
 
-def _scan_stream(fh, location, ctx, depth=0, members=()):
+# Errors that reading one zip member can raise.
+ZIP_MEMBER_ERRORS = (
+    zipfile.BadZipFile,
+    zlib.error,
+    lzma.LZMAError,
+    EOFError,
+    OSError,
+    ValueError,
+    NotImplementedError,
+    RuntimeError,
+)
+
+
+def _scan_stream(fh, location, ctx, depth=0):
     """Scan a stream, recursing into compressed data and archives.
 
     Archives are read member by member, so multi-gigabyte image archives and
@@ -625,7 +774,7 @@ def _scan_stream(fh, location, ctx, depth=0, members=()):
         else:
             inner = lzma.LZMAFile(stream)
         try:
-            _scan_stream(inner, location, ctx, depth + 1, members)
+            _scan_stream(inner, location, ctx, depth + 1)
             return
         except (OSError, EOFError, lzma.LZMAError, ValueError, zlib.error):
             # Truncated or corrupt: what it holds is unknown, so not clean.
@@ -637,21 +786,38 @@ def _scan_stream(fh, location, ctx, depth=0, members=()):
             ctx["findings"].append(Finding("unreadable", location, f"{fmt} data the scanner cannot open"))
             return
 
+    for magic, (kind, label) in CONTAINER_MAGIC.items():
+        if head.startswith(magic):
+            _scan_container(stream, location, kind, label, ctx, depth)
+            return
+
     if head[:4] == b"PK\x03\x04":
         data = head + _read_full(stream, MAX_ZIP_BYTES)
         if len(data) > MAX_ZIP_BYTES:
             ctx["findings"].append(Finding("too-large", location, "zip over the size cap"))
             return
         try:
-            with zipfile.ZipFile(io.BytesIO(data)) as zf:
-                for info in zf.infolist():
-                    _scan_name(info.filename, f"{location}!/{info.filename}", ctx)
-                    if not info.is_dir():
-                        with zf.open(info) as member:
-                            _scan_stream(member, f"{location}!/{info.filename}", ctx, depth + 1, (*members, info.filename))
+            zf = zipfile.ZipFile(io.BytesIO(data))
+        except ZIP_MEMBER_ERRORS:
+            # No readable central directory (truncated or damaged): the
+            # members were not seen, and their compressed bytes prove nothing.
+            ctx["findings"].append(Finding("unreadable", location, "zip without a readable central directory"))
             return
-        except zipfile.BadZipFile:
-            stream = io.BufferedReader(_Chain(data, io.BytesIO(b"")))
+        with zf:
+            for info in zf.infolist():
+                where = f"{location}!/{info.filename}"
+                _scan_name(info.filename, where, ctx)
+                if info.is_dir():
+                    continue
+                try:
+                    with zf.open(info) as member:
+                        _scan_stream(member, where, ctx, depth + 1)
+                except ZIP_MEMBER_ERRORS:
+                    # A bad CRC, corrupt deflate data, encryption or an
+                    # unknown method: its plaintext was not seen, so it
+                    # is not clean, and its compressed bytes prove nothing.
+                    ctx["findings"].append(Finding("unreadable", where, "corrupt or unsupported zip member"))
+        return
 
     elif len(head) > 262 and head[257:262] == b"ustar":
         try:
@@ -659,20 +825,77 @@ def _scan_stream(fh, location, ctx, depth=0, members=()):
                 for member in tar:
                     _scan_name(member.name, f"{location}!/{member.name}", ctx)
                     if member.isfile():
-                        _scan_stream(
-                            tar.extractfile(member), f"{location}!/{member.name}", ctx, depth + 1, (*members, member.name)
-                        )
+                        _scan_stream(tar.extractfile(member), f"{location}!/{member.name}", ctx, depth + 1)
             return
         except tarfile.TarError:
             ctx["findings"].append(Finding("unreadable", location, "corrupt tar"))
             return
 
-    _scan_content(stream, location, ctx, members)
+    _scan_content(stream, location, ctx)
 
 
-def _scan_content(stream, location, ctx, members=()):
+def _archive_tool():
+    """The 7-Zip binary on PATH, or None."""
+    for name in ARCHIVE_TOOLS:
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _scan_container(stream, location, kind, label, ctx, depth):
+    """Extract an MSI or cabinet with 7-Zip and scan every file it holds."""
+    findings = ctx["findings"]
+    tool = _archive_tool()
+    if tool is None:
+        findings.append(Finding("unreadable", location, f"{label}; 7-Zip (7zz or 7z) is needed to open it"))
+        return
+    with tempfile.TemporaryDirectory(prefix="gate-") as tmp:
+        tmp = pathlib.Path(tmp)
+        packed, out = tmp / "packed", tmp / "out"
+        out.mkdir()
+        with open(packed, "wb") as fh:
+            written = 0
+            while chunk := stream.read(CHUNK):
+                written += len(chunk)
+                if written > MAX_ZIP_BYTES:
+                    findings.append(Finding("too-large", location, f"{label} over the size cap"))
+                    return
+                fh.write(chunk)
+        # The type is forced, so 7-Zip only ever parses the format the magic
+        # bytes named. Its own path handling keeps every file inside `out`.
+        try:
+            done = subprocess.run(
+                [tool, "x", f"-t{kind}", "-y", "-bd", f"-o{out}", "--", str(packed)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=EXTRACT_TIMEOUT,
+                check=False,
+            )
+            failed = done.returncode != 0
+        except (OSError, subprocess.TimeoutExpired):
+            failed = True
+        if failed:
+            findings.append(Finding("unreadable", location, f"{label} that 7-Zip could not open"))
+            return
+        files, others = _walk(out)
+        for rel in others:
+            findings.append(Finding("unreadable", f"{location}!/{rel}", "not a regular file after extraction"))
+        for rel in files:
+            member = f"{location}!/{rel}"
+            _scan_name(rel, member, ctx)
+            fd = os.open(out / rel, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            with os.fdopen(fd, "rb") as fh:
+                _scan_stream(fh, member, ctx, depth + 1)
+
+
+def _scan_content(stream, location, ctx):
     allowlist, findings = ctx["allowlist"], ctx["findings"]
-    third_party = _is_third_party(members, ctx)
+    # Generic findings wait for the whole content's digest, which an
+    # allowlist entry may name.
+    generic = []
+    digest = hashlib.sha256()
     hit = set()
     needles = _needles(ctx)
     tail = b""
@@ -681,27 +904,31 @@ def _scan_content(stream, location, ctx, members=()):
         chunk = stream.read(CHUNK)
         if not chunk:
             break
+        digest.update(chunk)
         window = tail + chunk
 
         def line(pos):
             return lines_before + window.count(b"\n", 0, pos) + 1
 
-        if not third_party:
-            for rule, pattern in SECRET_RULES:
+        # The window as stored, then as UTF-16 text in each byte order.
+        views = [(0, 1, window)] + [(offset, 2, view) for offset, view in _wide_views(window)]
+        for rule, pattern in SECRET_RULES:
+            for offset, width, view in views:
                 if rule in hit:
-                    continue
-                for match in pattern.finditer(window):
+                    break
+                for match in pattern.finditer(view):
                     value = match.group(0)
-                    if value in PUBLIC_EXAMPLES or _allowed(rule, location, allowlist):
+                    if value in PUBLIC_EXAMPLES:
                         continue
-                    detail = f"fingerprint {_fingerprint(rule, value)}, line {line(match.start())}"
-                    findings.append(Finding(rule, location, detail))
+                    at = offset + width * match.start()
+                    detail = f"fingerprint {_fingerprint(rule, value)}, line {line(at)}"
+                    generic.append(Finding(rule, location, detail))
                     hit.add(rule)
                     break
         if needles:
             lowered = window.lower()
-            for i, needle in enumerate(needles):
-                key = b"denylist:" + needle
+            for i, needle in needles:
+                key = f"denylist:{i}"
                 at = lowered.find(needle) if key not in hit else -1
                 if at >= 0:
                     # Only the marker's position in the private list, never a
@@ -710,10 +937,12 @@ def _scan_content(stream, location, ctx, members=()):
                     hit.add(key)
         tail = window[-OVERLAP:]
         lines_before += window.count(b"\n", 0, len(window) - len(tail))
+    sha = digest.hexdigest()
+    findings.extend(f for f in generic if not _allowed(f.rule, location, sha, allowlist))
 
 
-def _scan_bytes(data, location, denylist, allowlist, findings, depth=0, image=False):
-    ctx = {"denylist": denylist, "allowlist": allowlist, "findings": findings, "image": image}
+def _scan_bytes(data, location, denylist, allowlist, findings, depth=0):
+    ctx = {"denylist": denylist, "allowlist": allowlist, "findings": findings}
     _scan_stream(io.BytesIO(data), location, ctx, depth)
     _withhold_marked_locations(findings, denylist)
 
@@ -751,21 +980,10 @@ def _kind(path):
     return "unreadable-directory" if path.is_dir() else "special-file"
 
 
-def _within(path, roots):
-    path = os.path.abspath(path)
-    return any(path == r or path.startswith(r.rstrip(os.sep) + os.sep) for r in roots)
-
-
-def scan_paths(paths, denylist, allowlist, image_paths=()):
-    """Scan files and directories, opening archives and compressed blobs.
-
-    `image_paths` names the image archives (files, or directories holding
-    them). Only inside those do installed package trees skip the generic
-    secret rules.
-    """
+def scan_paths(paths, denylist, allowlist):
+    """Scan files and directories, opening archives and compressed blobs."""
     findings = []
     ctx = {"denylist": denylist, "allowlist": allowlist, "findings": findings}
-    image_roots = [os.path.abspath(p) for p in image_paths]
     for root in paths:
         root = pathlib.Path(root)
         if root.is_symlink() or not (root.is_file() or root.is_dir()):
@@ -780,7 +998,6 @@ def scan_paths(paths, denylist, allowlist, image_paths=()):
         for rel in others:
             findings.append(Finding(_kind(base / rel), rel, "not a regular file, or not readable; not followed"))
         for rel in files:
-            ctx["image"] = _within(base / rel, image_roots)
             _scan_name(rel, rel, ctx)
             fd = os.open(base / rel, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
             with os.fdopen(fd, "rb") as fh:
@@ -799,8 +1016,11 @@ def self_test(denylist):
     leaks += denylist
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
-        for i, leak in enumerate(leaks):
-            payload = f"value={leak}\n".encode()
+        # Each leak is planted as UTF-8 and as UTF-16, so a scanner that
+        # stopped matching wide text fails here too.
+        planted = [(leak, enc) for leak in leaks for enc in ("utf-8", "utf-16-le")]
+        for i, (leak, enc) in enumerate(planted):
+            payload = f"value={leak}\n".encode(enc)
             buf = io.BytesIO()
             with tarfile.open(fileobj=buf, mode="w:gz") as tar:
                 info = tarfile.TarInfo(f"etc/app/planted-{i}.env")
@@ -876,16 +1096,75 @@ def verify_manifest(directory, manifest):
 # --------------------------------------------------------------------------
 
 
-def check_policy(repo_root=REPO_ROOT):
+def _load_ruleset(root, label, problems):
+    ruleset_file = pathlib.Path(root) / RULESET_PATH
+    if not ruleset_file.is_file():
+        problems.append(f"{RULESET_PATH} is missing from the {label}")
+        return None
+    try:
+        ruleset = json.loads(ruleset_file.read_text())
+    except (OSError, ValueError):
+        problems.append(f"{RULESET_PATH} in the {label} is not valid JSON")
+        return None
+    if not isinstance(ruleset, dict):
+        problems.append(f"{RULESET_PATH} in the {label} is not a JSON object")
+        return None
+    return ruleset
+
+
+def _actor_key(actor):
+    return (str(actor.get("actor_id")), actor.get("actor_type"), actor.get("bypass_mode"))
+
+
+def ruleset_loosening(base, change):
+    """Ways the change's ruleset is looser than the base branch's.
+
+    Tightening is allowed: more rules, fewer bypass actors. Anything else that
+    widens who may bypass or narrows what is protected is refused, whatever
+    the change's own checker would say about it.
+    """
+    problems = []
+    for key in ("target", "enforcement"):
+        if change.get(key) != base.get(key):
+            problems.append(f"ruleset {key} differs from the base branch")
+    base_cond = (base.get("conditions") or {}).get("ref_name") or {}
+    cond = (change.get("conditions") or {}).get("ref_name") or {}
+    if set(base_cond.get("include") or []) - set(cond.get("include") or []):
+        problems.append("ruleset includes fewer tags than the base branch")
+    if set(cond.get("exclude") or []) - set(base_cond.get("exclude") or []):
+        problems.append("ruleset excludes tags the base branch does not")
+    base_rules = [r for r in base.get("rules") or [] if isinstance(r, dict)]
+    rules = [r for r in change.get("rules") or [] if isinstance(r, dict)]
+    for rule in base_rules:
+        if rule not in rules:
+            problems.append(f"ruleset drops or changes the base branch's '{rule.get('type')}' rule")
+    base_actors = {_actor_key(a) for a in base.get("bypass_actors") or [] if isinstance(a, dict)}
+    for actor in change.get("bypass_actors") or []:
+        if not isinstance(actor, dict) or _actor_key(actor) not in base_actors:
+            problems.append("ruleset has a bypass actor the base branch does not")
+    return problems
+
+
+def check_policy(repo_root=REPO_ROOT, base_root=None):
+    """Policy problems in the checkout at repo_root.
+
+    With base_root (the base branch's checkout), the tag ruleset is taken
+    from the base branch and the change's ruleset may not loosen it, so a
+    pull request cannot weaken the ruleset it is checked against.
+    """
     repo_root = pathlib.Path(repo_root)
     problems = []
     for path in sorted((repo_root / ".github" / "workflows").glob("*.y*ml")):
         problems += policy_problems(path.name, load_yaml(path), repo_root, publishing=path.name in PUBLISHING_WORKFLOWS)
-    ruleset_file = repo_root / RULESET_PATH
-    if not ruleset_file.exists():
-        problems.append(f"{RULESET_PATH} is missing")
-    else:
-        problems += ruleset_problems(json.loads(ruleset_file.read_text()))
+    change = _load_ruleset(repo_root, "change" if base_root is not None else "checkout", problems)
+    if change is not None:
+        problems += ruleset_problems(change)
+    if base_root is not None:
+        base = _load_ruleset(base_root, "base branch", problems)
+        if base is not None:
+            problems += [f"base branch: {p}" for p in ruleset_problems(base)]
+            if change is not None:
+                problems += ruleset_loosening(base, change)
     return problems
 
 
@@ -894,15 +1173,10 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="cmd", required=True)
     p_policy = sub.add_parser("check-policy")
     p_policy.add_argument("--repo-root", default=str(REPO_ROOT), help="checkout whose workflows to check")
+    p_policy.add_argument("--base-root", help="base branch checkout whose tag ruleset the change may not loosen")
     p_scan = sub.add_parser("scan")
     p_scan.add_argument("--denylist-env")
     p_scan.add_argument("--require-denylist", action="store_true")
-    p_scan.add_argument(
-        "--image-archives",
-        action="append",
-        default=[],
-        help="image archive, or directory of them, whose installed package trees skip the generic rules",
-    )
     p_scan.add_argument("paths", nargs="+")
     p_self = sub.add_parser("self-test")
     p_self.add_argument("--denylist-env")
@@ -921,7 +1195,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     if args.cmd == "check-policy":
-        problems = check_policy(args.repo_root)
+        problems = check_policy(args.repo_root, base_root=args.base_root)
         for p in problems:
             print(f"::error::{p}")
         print("policy ok" if not problems else f"{len(problems)} policy problem(s)")
@@ -936,7 +1210,7 @@ def main(argv=None):
             ok = self_test(denylist)
             print("scanner self-test passed" if ok else "::error::scanner self-test failed: a planted leak was not rejected")
             return 0 if ok else 1
-        findings = scan_paths(args.paths, denylist=denylist, allowlist=load_allowlist(), image_paths=args.image_archives)
+        findings = scan_paths(args.paths, denylist=denylist, allowlist=load_allowlist())
         for f in findings:
             print(f"::error::{f}")
         print("scan clean" if not findings else f"{len(findings)} finding(s); nothing may be published")

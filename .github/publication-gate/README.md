@@ -10,6 +10,9 @@ installers, the self-host assets and the Docker images.
    (runner) or `Branch Build CE` (platform), with the full SHA of a commit
    that is already on `main`. Code reaches `main` only through reviewed pull
    requests, so the candidate is always built from a gated ref. The run
+   must itself be started from `main` (`refs/heads/main`): its first step
+   refuses any other ref, because `workflow_dispatch` runs the workflow file
+   from the chosen ref and a branch's copy could drop these checks. It also
    refuses a SHA that is not on `main` and a tag that already exists.
 2. **Build.** Every artifact is built from that SHA. Docker images are built
    into OCI archives; nothing is pushed.
@@ -23,7 +26,9 @@ installers, the self-host assets and the Docker images.
    self-test that plants a synthetic leak and fails unless the scanner
    rejects it, then scans the candidate (opening archives, compressed blobs
    and image layers) and the source tree of the SHA. It looks for credential
-   shapes and for every marker in the `PUBLICATION_DENYLIST` secret. The
+   shapes and for every marker in the `PUBLICATION_DENYLIST` secret, in
+   UTF-8 and as UTF-16 text (markers also as UTF-32), since Windows binaries
+   keep their strings as UTF-16. The self-test plants both forms. The
    runner workflow also runs the Linux binary and checks its version and
    checksums. The job's output is the digest of the approved manifest.
 5. **Publish.** The `publish` job runs in the `release-publisher`
@@ -34,6 +39,13 @@ installers, the self-host assets and the Docker images.
    scanned files and image digests. Images get their version tag first and
    `:stable` / `:latest` last. Its `if:` requires the scan job's success and
    never uses `always()`.
+
+The gate itself (`gate.py` and `allowlist.txt`) always comes from the
+commit the run was dispatched on, which the first step requires to be on
+`main`: every job that runs it checks out `${{ github.sha }}` into `gate/`
+and runs it from there with `python3 -I`. The staged SHA is used only for
+the build and the source tree that is scanned, so releasing an older `main`
+commit still runs the current scanner, allowlist and ruleset check.
 
 No workflow starts on a tag push, a ref creation or a release event, so
 creating a release tag, by the publisher or anyone else, publishes nothing.
@@ -55,12 +67,16 @@ grants publishing write scopes outside it, runs a publishing action or
 command (`git push`, `gh release`, `gh api .../releases`, `skopeo copy`,
 `docker push`, `docker buildx --push`, `oras push`, `aws s3`, ...) outside
 it, uses a protected environment outside `release.yml` and
-`build-branch.yml`, or weakens the ruleset. In those two workflows it also
+`build-branch.yml`, or weakens the ruleset. The policy job passes
+`--base-root base`, so the ruleset is read from the base branch and the
+pull request's `ruleset.json` may only tighten it: no dropped or changed
+rule, no extra tag exclusion and no bypass actor the base does not have. In those two workflows it also
 requires third-party actions pinned to a commit SHA, keeps `inputs`, `env`
 and event expressions out of `run` scripts, and checks that the publisher
 runs nothing but checkout and download before `verify-manifest
 --expect-digest`, that this step has no `if:` or `continue-on-error`, and
-that no secret sits in the publisher's job-level `env`. Other workflows may keep their own test secrets and write
+that no secret sits in the publisher's job-level `env`. Every gate step in those
+workflows must run the checker from the `gate/` checkout of `${{ github.sha }}`. Other workflows may keep their own test secrets and write
 non-publishing scopes (checks, pull request comments, code scanning).
 
 The publisher also holds `id-token: write`, which it uses only to sign the
@@ -81,11 +97,14 @@ credentials and the live ruleset check fails.
    its App ID.
 2. **Environments.**
    - `release-publisher`: required reviewers (the release owners), *Prevent
-     self-review* on, deployment branches limited to `main`. Variable
+     self-review* on, deployment branches limited to `main` (*Selected
+     branches and tags*, one rule for the branch `main`, so only runs whose
+     ref is `refs/heads/main` can deploy). Variable
      `PUBLISHER_APP_ID`; secrets `PUBLISHER_APP_PRIVATE_KEY`,
      `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `AWS_ACCESS_KEY_ID`,
      `AWS_SECRET_ACCESS_KEY`.
-   - `publication-scan`: deployment branches limited to `main`. Secret
+   - `publication-scan`: deployment branches limited to `main`, the same
+     way. Secret
      `PUBLICATION_DENYLIST`: base64 of a text file with one literal marker per
      line (names and strings that must never appear in public output). The
      list stays out of this repository so the markers stay private. The scan
@@ -114,22 +133,34 @@ credentials and the live ruleset check fails.
 
 ## Scanner allowlist
 
-`allowlist.txt` lists `<rule> <path-glob>` pairs the generic credential rules
-skip, each with a reason. It never applies to the denylist. Installed
-package trees (`node_modules`, `site-packages`, `dist-packages`) are skipped
-by the generic rules for the same reason, but only inside the image archives
-the scan names with `--image-archives` (the platform workflow names
-`candidate/images`), and they are still checked against the denylist. A
-plain file, or a member of any other archive (a zip or tarball committed to
-the source tree, a runner release asset), gets every rule whatever its path.
-Nothing else is skipped: `.cargo`, web bundles under `usr/share/nginx/html`
-and application code under `lib/` get every rule.
+No path is skipped. Every file, archive member and image layer gets every
+generic credential rule and the denylist, whatever its path: installed
+package trees (`node_modules`, `site-packages`, `dist-packages`), `.cargo`,
+web bundles under `usr/share/nginx/html` and application code alike.
+
+When a known, harmless match (a package's test fixture, say) blocks a
+release, `allowlist.txt` can let that one file through. Each line names one
+generic rule and either the SHA-256 of the exact content that matched or the
+exact scanned path, with a reason in a comment above it:
+
+```text
+# pkg 1.2.3 ships a throwaway test key in its fixtures
+private-key sha256:<64 hex digits of the file's content>
+```
+
+Path patterns, a `*` rule and denylist entries are refused. A digest entry
+is the one to use for image layers, whose paths include the layer digest;
+it stops matching as soon as the file changes. Prefer fixing the file;
+never allowlist a real credential.
 
 A finding names the rule, the path and the line. A denylist finding gives
 only the marker's position in the private list (`marker #3`), never a hash
 of it. File and archive member paths are checked against the denylist too.
 A blob the scanner cannot open (zstd, lz4, 7z, rar, ...) or a corrupt one is
-reported as `unreadable`, never passed as clean.
+reported as `unreadable`, never passed as clean. An MSI installer or a
+cabinet keeps its files compressed, so the scanner has 7-Zip (`7zz` or `7z`,
+preinstalled on the GitHub Ubuntu runners) extract it and scans every file
+inside; without 7-Zip, or if 7-Zip cannot open it, the file is `unreadable`.
 
 ## Bootstrap
 
@@ -162,5 +193,5 @@ from the publisher's credentials.
 python3 -m pip install pyyaml
 python3 -m unittest discover -s .github/publication-gate/tests
 python3 .github/publication-gate/gate.py check-policy
-python3 .github/publication-gate/gate.py scan [--image-archives <dir>] <dir-or-file>...
+python3 .github/publication-gate/gate.py scan <dir-or-file>...
 ```
