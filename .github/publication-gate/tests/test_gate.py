@@ -92,7 +92,11 @@ jobs:
     environment: publication-scan
     runs-on: ubuntu-22.04
     steps:
-      - run: python3 gate.py scan --denylist-env PUBLICATION_DENYLIST candidate
+      - uses: actions/checkout@v4
+        with:
+          path: gate
+          persist-credentials: false
+      - run: python3 -I gate/.github/publication-gate/gate.py scan --denylist-env PUBLICATION_DENYLIST candidate
         env:
           PUBLICATION_DENYLIST: ${{ secrets.PUBLICATION_DENYLIST }}
   publish:
@@ -103,7 +107,12 @@ jobs:
       contents: write
     runs-on: ubuntu-22.04
     steps:
-      - run: python3 gate.py verify-manifest candidate --expect-digest "$D"
+      - uses: actions/checkout@v4
+        with:
+          path: gate
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -I gate/.github/publication-gate/gate.py verify-manifest candidate --expect-digest "$D"
       - run: gh release create v1.0.0 candidate/*
         env:
           GH_TOKEN: ${{ secrets.PUBLISHER_TOKEN }}
@@ -164,7 +173,7 @@ jobs:
         self.assertTrue(any("scan" in p for p in self.problems(bad)))
 
     def test_publisher_without_manifest_check_is_rejected(self):
-        bad = self.GOOD.replace("      - run: python3 gate.py verify-manifest candidate --expect-digest \"$D\"\n", "")
+        bad = self.GOOD.replace("      - run: python3 -I gate/.github/publication-gate/gate.py verify-manifest candidate --expect-digest \"$D\"\n", "")
         self.assertTrue(any("verify-manifest" in p for p in self.problems(bad)))
 
     def test_publisher_without_protected_environment_is_rejected(self):
@@ -584,8 +593,8 @@ class PublisherOrdering(unittest.TestCase):
         for uses in ("docker/login-action@v3", "some/other-action@v1"):
             with self.subTest(uses=uses):
                 bad = self.GOOD.replace(
-                    "      - run: python3 gate.py verify-manifest",
-                    f"      - uses: {uses}\n      - run: python3 gate.py verify-manifest",
+                    "      - run: python3 -I gate/.github/publication-gate/gate.py verify-manifest",
+                    f"      - uses: {uses}\n      - run: python3 -I gate/.github/publication-gate/gate.py verify-manifest",
                 )
                 self.assertTrue(any("before verify-manifest" in p for p in self.problems(bad)))
 
@@ -602,7 +611,7 @@ class PublisherOrdering(unittest.TestCase):
         self.assertTrue(any("before verify-manifest" in p for p in self.problems(bad)))
 
     def test_verify_step_cannot_be_skipped_or_allowed_to_fail(self):
-        verify = "      - run: python3 gate.py verify-manifest candidate --expect-digest \"$D\"\n"
+        verify = "      - run: python3 -I gate/.github/publication-gate/gate.py verify-manifest candidate --expect-digest \"$D\"\n"
         for extra in ("        continue-on-error: true\n", "        if: ${{ false }}\n"):
             with self.subTest(extra=extra):
                 bad = self.GOOD.replace(verify, verify + extra)
@@ -1361,8 +1370,83 @@ class CorruptZipMembers(unittest.TestCase):
         findings = gate.scan_paths([tmp], denylist=[], allowlist=[])
         self.assertIn("unreadable", [f.rule for f in findings])
 
-    def test_unparseable_zip_still_gets_a_raw_byte_scan(self):
+    def test_unparseable_zip_is_unreadable_not_raw_scanned(self):
+        # A zip whose central directory cannot be read: its members were not
+        # seen, so it is not clean, whatever its raw bytes hold.
         findings = []
         data = b"PK\x03\x04" + b"\0" * 40 + f" token={SYNTHETIC_GH}\n".encode()
         gate._scan_bytes(data, "fake.zip", [], [], findings)
-        self.assertEqual([f.rule for f in findings], ["github-token"])
+        self.assertEqual([f.rule for f in findings], ["unreadable"])
+
+    def test_truncated_zip_with_a_deflated_secret_is_unreadable(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("b/.env", (f"token={SYNTHETIC_GH}\n" + "pad\n" * 200).encode(),
+                        compress_type=zipfile.ZIP_DEFLATED)
+        data = buf.getvalue()
+        truncated = data[: data.rindex(b"PK\x01\x02")]  # drop the central directory
+        with self.assertRaises(zipfile.BadZipFile):
+            zipfile.ZipFile(io.BytesIO(truncated))
+        findings = []
+        gate._scan_bytes(truncated, "runner.zip", [], [], findings)
+        self.assertEqual([f.rule for f in findings], ["unreadable"])
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        (tmp / "runner.zip").write_bytes(truncated)
+        self.assertIn("unreadable", [f.rule for f in gate.scan_paths([tmp], denylist=[], allowlist=[])])
+
+
+class GateRunsFromTheGuardedMainCheckout(unittest.TestCase):
+    """The scanner, self-test, manifest checks, live-ruleset check and the
+    approval digest come from a checkout of the commit the guarded dispatch
+    ran on (main), never from the staged commit being released."""
+
+    GOOD = WorkflowPolicyCatchesViolations.GOOD
+
+    def problems(self, text):
+        return gate.policy_problems("wf.yml", _workflow(text), REPO)
+
+    def test_good_workflow_passes(self):
+        self.assertEqual(self.problems(self.GOOD), [])
+
+    def test_checker_from_the_staged_checkout_is_refused(self):
+        for path in ("source/.github/publication-gate/gate.py", ".github/publication-gate/gate.py", "gate.py",
+                     "../source/.github/publication-gate/gate.py"):
+            with self.subTest(path=path):
+                bad = self.GOOD.replace("gate/.github/publication-gate/gate.py verify-manifest", f"{path} verify-manifest")
+                self.assertTrue(any("guarded main checkout" in p for p in self.problems(bad)), self.problems(bad))
+
+    def test_approval_digest_from_the_staged_checkout_is_refused(self):
+        bad = self.GOOD.replace(
+            "      - run: python3 -I gate/.github/publication-gate/gate.py scan",
+            "      - run: python3 -c 'import sys; sys.path.insert(0,\"source/.github/publication-gate\"); import gate'\n"
+            "      - run: python3 -I gate/.github/publication-gate/gate.py scan",
+        )
+        self.assertTrue(any("guarded main checkout" in p for p in self.problems(bad)))
+
+    def test_gate_checkout_must_be_the_dispatched_commit(self):
+        for ref in ("${{ needs.plan.outputs.sha }}", "refs/heads/feature"):
+            with self.subTest(ref=ref):
+                bad = self.GOOD.replace("          ref: ${{ github.sha }}\n", f"          ref: {ref}\n")
+                self.assertTrue(any("gate checkout" in p for p in self.problems(bad)), self.problems(bad))
+        other_repo = self.GOOD.replace("          ref: ${{ github.sha }}\n", "          repository: someone/fork\n")
+        self.assertTrue(any("gate checkout" in p for p in self.problems(other_repo)))
+
+    def test_job_without_the_gate_checkout_is_refused(self):
+        bad = self.GOOD.replace(
+            "      - uses: actions/checkout@v4\n        with:\n          path: gate\n          persist-credentials: false\n", "", 1
+        )
+        self.assertTrue(any("gate checkout" in p for p in self.problems(bad)), self.problems(bad))
+
+    def test_release_workflows_run_every_gate_step_from_the_main_checkout(self):
+        for name in gate.PUBLISHING_WORKFLOWS:
+            wf = _workflow((REPO / ".github/workflows" / name).read_text())
+            seen = 0
+            for job_name, job in wf["jobs"].items():
+                for step in job.get("steps") or []:
+                    run = step.get("run") or ""
+                    if "publication-gate" in run or "gate.py" in run:
+                        seen += 1
+                        with self.subTest(workflow=name, job=job_name, step=step.get("name")):
+                            self.assertNotIn("source/.github/publication-gate", run)
+                            self.assertRegex(run, r"(\.\./)?gate/\.github/publication-gate")
+            self.assertGreaterEqual(seen, 6, name)
