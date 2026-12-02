@@ -11,6 +11,7 @@ and two racing claims can never both create an admin.
 """
 
 import io
+import sys
 import threading
 import time
 import uuid
@@ -19,9 +20,11 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from django.core.management import CommandError, call_command
+from django.core.signals import got_request_exception
 from django.db import connection
 from django.test import Client
 from django.utils import timezone
+from django.views.debug import ExceptionReporter
 
 from pi_dash.db.models import Profile, User
 from pi_dash.license.models import Instance, InstanceAdmin
@@ -187,6 +190,37 @@ class TestAtomicClaim:
         # The same proof still works once the failure is gone.
         assert _error_code(_claim(Client(), proof)) is None
         assert InstanceAdmin.objects.count() == 1
+
+    def test_crash_report_never_contains_the_proof_or_password(self, unclaimed_instance, settings):
+        """A claim that 500s leaves the proof live, so the error report
+        (the mail to ADMINS, Sentry, logs) must not carry it in clear."""
+        settings.DEBUG = False
+        proof = _issue_proof()
+        reports = []
+
+        def capture(sender, request, **kwargs):
+            exc_info = sys.exc_info()
+            for is_email in (True, False):
+                reporter = ExceptionReporter(request, *exc_info, is_email=is_email)
+                reports.append(reporter.get_traceback_text())
+                reports.append(reporter.get_traceback_html())
+
+        got_request_exception.connect(capture)
+        try:
+            with patch(
+                "pi_dash.license.api.views.admin.Profile.objects.create",
+                side_effect=RuntimeError("boom"),
+            ):
+                response = _claim(Client(raise_request_exception=False), proof)
+        finally:
+            got_request_exception.disconnect(capture)
+
+        assert response.status_code == 500
+        assert reports
+        for report in reports:
+            assert "boom" in report
+            assert proof not in report
+            assert STRONG_PASSWORD not in report
 
     @pytest.mark.django_db(transaction=True)
     def test_concurrent_claims_create_exactly_one_admin(self):

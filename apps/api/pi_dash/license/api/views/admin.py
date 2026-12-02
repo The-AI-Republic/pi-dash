@@ -17,6 +17,7 @@ from django.contrib.auth.hashers import make_password
 from django.contrib.auth import logout
 from django.db import transaction
 from django.utils.decorators import method_decorator
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 
 # Third party imports
 from rest_framework.response import Response
@@ -96,6 +97,13 @@ class InstanceAdminSignUpEndpoint(View):
     # concurrent claim waits on the lock and then sees the admin this one
     # created, and user, profile, admin membership, setup state and proof
     # consumption commit together or not at all.
+    #
+    # A claim that fails with a 500 leaves the proof live, so Django's error
+    # report (mail to ADMINS, logs) must not carry it or the passwords:
+    # sensitive_post_parameters masks the form fields, sensitive_variables
+    # the locals holding the password (zxcvbn's result echoes it).
+    @method_decorator(sensitive_post_parameters("setup_proof", "password", "confirm_password"))
+    @method_decorator(sensitive_variables("password", "results"))
     @invalidate_cache(path="/api/instances/", user=False)
     @method_decorator(transaction.atomic)
     def post(self, request):
