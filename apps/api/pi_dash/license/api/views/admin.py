@@ -125,7 +125,10 @@ class InstanceAdminSignUpEndpoint(View):
             return HttpResponseRedirect(url)
 
         # The one-time setup proof gates everything after this point, so
-        # without it nothing about existing users is revealed.
+        # without it no user record is looked up. The two checks above run
+        # first and do say whether the instance is registered and already
+        # has an admin; that is public anyway (GET /api/instances/ returns
+        # is_setup_done).
         if not setup_proof_matches(request.POST.get("setup_proof"), instance.setup_proof_hash):
             exc = AuthenticationException(
                 error_code=AUTHENTICATION_ERROR_CODES["INVALID_SETUP_PROOF"],
