@@ -567,7 +567,7 @@ def _build_assign_msg(run: AgentRun) -> dict:
     workpad / comments / repo state. See
     ``.ai_design/ticking_optimization/design.md``.
     """
-    return {
+    msg = {
         "v": 1,
         "type": "assign",
         "run_id": str(run.id),
@@ -580,6 +580,13 @@ def _build_assign_msg(run: AgentRun) -> dict:
         "approval_policy_overrides": run.run_config.get("approval_policy_overrides"),
         "deadline": None,
     }
+    # The first-run sample (PDASHOSS01-395): the runner launches the agent
+    # under its sample policy and checks the output itself. Sent only on a
+    # sample run, so every other assign frame is unchanged.
+    sample = run.run_config.get("sample")
+    if sample:
+        msg["sample"] = sample
+    return msg
 
 
 # ---------------------------------------------------------------------------
