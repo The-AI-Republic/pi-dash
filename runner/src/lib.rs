@@ -25,6 +25,7 @@ pub mod history;
 pub mod ipc;
 pub mod muse_code;
 pub mod openclaw;
+pub mod release;
 pub mod service;
 pub mod tui;
 pub mod util;
