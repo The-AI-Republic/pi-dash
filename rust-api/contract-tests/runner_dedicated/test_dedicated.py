@@ -6,6 +6,8 @@ Write: E-code rejections. Dispatch: run-ai H-11 refusal, release-pin
 H-13 refusal, cross-project pod-move refusal.
 """
 
+from _harness.diffs import expect
+
 
 def _issue_url(world, issue_id):
     return f"/api/workspaces/{world['ws']['slug']}/projects/{world['project']['id']}/issues/{issue_id}/"
@@ -158,7 +160,11 @@ def test_cross_project_pod_move_refused(admin_client, world, dedicated_issue, on
         f"/api/runners/{online_runner['id']}/",
         json={"pod": pod2["id"]},
     )
-    # A runner's project is fixed at registration: any cross-project pod
-    # move is refused, dedicated issues or not.
-    assert resp.status_code == 400, resp.text[:500]
-    assert resp.json()["code"] == "runner_project_fixed"
+    # DIFF-71: Rust fixes a runner's project at registration, so any
+    # cross-project pod move is refused, dedicated issues or not (#3399).
+    # Django refuses this one only because the runner still has a
+    # dedicated issue.
+    assert resp.status_code == expect("DIFF-71", django=409, rust=400), resp.text[:500]
+    assert resp.json()["code"] == expect(
+        "DIFF-71", django="runner_has_assigned_issues", rust="runner_project_fixed"
+    )

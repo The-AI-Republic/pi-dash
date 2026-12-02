@@ -74,7 +74,7 @@ start_services() {
     (
         cd "$WORK" || exit 99
         export PATH="$WORK/bin:$PATH" STUB_STATE
-        export READINESS_TIMEOUT=6 READINESS_INTERVAL=1
+        export READINESS_TIMEOUT=6 READINESS_INTERVAL=1 SETUP_SH_SOURCE_ONLY=1
         # shellcheck source=/dev/null
         source "$INSTALL_SH" > /dev/null 2>&1
         COMPOSE_CMD="docker compose"

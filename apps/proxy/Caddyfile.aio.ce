@@ -1,7 +1,44 @@
 (pi_dash_proxy) {
-	request_body {
+    # Object storage on the canonical origin (USE_MINIO=1 only): browser
+    # uploads are POSTs to the bucket root, downloads are signed GETs under
+    # it. Nothing else under /<bucket> is MinIO's, so a workspace with the
+    # bucket's name keeps its pages.
+    @object_upload {
+        method POST
+        path /{$BUCKET_NAME}
+        expression `{env.USE_MINIO} == "1"`
+    }
+    @not_object_upload {
+        not {
+            method POST
+            path /{$BUCKET_NAME}
+            expression `{env.USE_MINIO} == "1"`
+        }
+    }
+    @object_download {
+        method GET HEAD
+        path /{$BUCKET_NAME}/*
+        query X-Amz-Signature=*
+        expression `{env.USE_MINIO} == "1"`
+    }
+
+	request_body @not_object_upload {
 		max_size {$FILE_SIZE_LIMIT}
 	}
+
+    # Opt-in (the compose bundle): the port is published on 127.0.0.1, but
+    # the API only accepts the canonical host, so send that address to
+    # WEB_URL rather than answer 400. Reads only: a 302 would turn a POST
+    # into a body-less GET, so a write there gets Django's 400 instead.
+    @loopback_ip {
+        method GET HEAD
+        host 127.0.0.1
+        expression `{env.REDIRECT_LOOPBACK_IP} == "1" && {env.DOMAIN_NAME} != "127.0.0.1"`
+    }
+    redir @loopback_ip {$WEB_URL}{uri}
+
+    invoke @object_upload object_upload
+    invoke @object_download object_download
 
     handle /live/* {
         reverse_proxy localhost:3005
@@ -470,6 +507,19 @@
         try_files {path} {path}/ /index.html
         file_server
     }
+    # web_new's bundles (/assets/) and public files (apps/web_new/public/): web_new first, then the old app.
+    @web_new_static {
+        path /assets/* /apple-touch-icon.svg /empty-state/* /icon-contrast.svg /icon.svg /illustrations/* /logos/* /manifest.desktop.webmanifest /manifest.webmanifest /social-card.svg /static/* /world-map.svg
+        file {
+            root /app/web_new
+        }
+    }
+    handle @web_new_static {
+        root * /app/web_new
+        @web_new_webmanifest path *.webmanifest
+        header @web_new_webmanifest Content-Type application/manifest+json
+        file_server
+    }
     # END MIGRATED ROUTES
     # Legacy /auth/* fallback. It stays below the generated block on purpose:
     # a migrated /auth/* subpath (today /auth/device) must win, and Caddy
@@ -493,6 +543,36 @@
 		client_ip_headers X-Forwarded-For X-Real-IP
 		trusted_proxies static {$TRUSTED_PROXIES:0.0.0.0/0}
 	}
+}
+
+# The bucket routes as named routes, so `invoke` in pi_dash_proxy runs them
+# before every `handle` there (named routes must follow the global options
+# block). Caddy sorts `handle` blocks by path length, which would let
+# an app route win over a bucket named like it (`api`). They are forwarded
+# with the path, query and Host header unchanged, so the signature the API
+# made for this origin still verifies. The signed policy caps the file; the
+# proxy caps the whole multipart request, so uploads get FILE_SIZE_LIMIT plus
+# room for the form fields (start.sh). Objects are untrusted uploads served
+# on the application origin, so every MinIO response is sandboxed: an SVG or
+# HTML file opened as a document runs no script and gets an opaque origin.
+# (Named routes cannot `import`, hence the two copies.)
+&(object_upload) {
+    # One `route`: a named route with several directives keeps only the first.
+    route {
+        request_body {
+            max_size {$OBJECT_UPLOAD_MAX_SIZE:6291456}
+        }
+        reverse_proxy {$MINIO_UPSTREAM:pi-dash-minio:9000} {
+            header_down Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+            header_down X-Content-Type-Options nosniff
+        }
+    }
+}
+&(object_download) {
+    reverse_proxy {$MINIO_UPSTREAM:pi-dash-minio:9000} {
+        header_down Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+        header_down X-Content-Type-Options nosniff
+    }
 }
 
 {$SITE_ADDRESS} {

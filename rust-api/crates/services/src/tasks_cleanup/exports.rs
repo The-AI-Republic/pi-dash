@@ -697,10 +697,13 @@ pub fn upload_extra_args(branch: S3Branch) -> Vec<(&'static str, &'static str)> 
     }
 }
 
-/// MinIO presign endpoint (`:65-73`):
-/// `{protocol}//{custom_domain minus "/uploads"}/`.
-pub fn minio_presign_endpoint(protocol: &str, custom_domain: &str) -> String {
-    format!("{protocol}//{}/", custom_domain.replace("/uploads", ""))
+/// MinIO presign endpoint (`:64-72`): `{protocol}//{web origin}/`, the
+/// custom domain (`{netloc}/{bucket}`) minus its `/{bucket}` suffix, since
+/// the path-style signer appends the bucket itself.
+pub fn minio_presign_endpoint(protocol: &str, custom_domain: &str, bucket: &str) -> String {
+    let suffix = format!("/{bucket}");
+    let origin = custom_domain.strip_suffix(&suffix).unwrap_or(custom_domain);
+    format!("{protocol}//{origin}/")
 }
 
 /// Upload outcome on the exporter row (`:114-124`): a truthy presigned
@@ -1618,8 +1621,20 @@ mod tests {
             vec![("ContentType", "application/zip")]
         );
         assert_eq!(
-            minio_presign_endpoint("https:", "cdn.example/uploads"),
+            minio_presign_endpoint("https:", "cdn.example/uploads", "uploads"),
             "https://cdn.example/"
+        );
+        // Any bucket: botocore appends it to the endpoint once, so the
+        // endpoint is the web origin alone.
+        assert_eq!(
+            minio_presign_endpoint("http:", "localhost:8080/attachments", "attachments"),
+            "http://localhost:8080/"
+        );
+        // No `/{bucket}` suffix: returned as is, like Python's
+        // `removesuffix`.
+        assert_eq!(
+            minio_presign_endpoint("http:", "localhost:8080", "uploads"),
+            "http://localhost:8080/"
         );
     }
 

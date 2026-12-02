@@ -20,6 +20,10 @@ rust-api/crates/services/src/prompting/fragments/
 rust-api/crates/services/src/prompting/sections/
 rust-api/crates/services/src/prompting/work_types/
 
+# Rendered-prompt fixtures are byte pins of the Rust composer's output
+# (rendered_prompts_match_fixtures); a Markdown reformat makes them stop matching.
+rust-api/fixtures/prompting/rendered/
+
 # Parity inventory tables are edited row by row by many agent runs; a whole-table
 # reformat on every commit buries the real change (NEWFRONT-205).
 .ai_design/new_frontend_implementation/parity/inventory/

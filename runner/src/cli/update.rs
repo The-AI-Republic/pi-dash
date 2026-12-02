@@ -9,11 +9,17 @@
 //!
 //! `--check` reports whether an update is available without performing one.
 //!
-//! Before the swap, the new release's Pi Dash Agent is installed as a new
-//! `engine/<version>/` directory beside the current one
-//! (`crate::pidash_agent::install`); the running daemon keeps the engine path it
-//! resolved at start, and older engine versions are left for the daemon to
-//! delete once no run uses them.
+//! The new release is fetched at its immutable tag (`pidash-v<version>`)
+//! and verified before anything is replaced (`crate::release`): its Sigstore
+//! signed manifest, this target's archive against its signed digest, and the
+//! archive's Pi Dash Agent payload. Then, from those same verified bytes, the
+//! release's Pi Dash Agent is installed as a new `engine/<version>/`
+//! directory beside the current one and `pidash` is replaced with one rename.
+//! Nothing is downloaded a second time (the cargo-dist installer is no longer
+//! run), and a release that fails any check leaves the active install as it
+//! was. The running daemon keeps the engine path it resolved at start, and
+//! older engine versions are left for the daemon to delete once no run uses
+//! them.
 //!
 //! The daemon's auto-update path calls [`check_or_swap`] so the manual
 //! CLI and the daemon-driven swap share one code path.
@@ -105,9 +111,9 @@ pub enum SwapOutcome {
 }
 
 /// Shared swap entry point used by both the manual CLI and the daemon's
-/// auto-update orchestration. Loads the cargo-dist install receipt,
-/// queries the GitHub Releases for `pidash`, and (when `check` is false)
-/// runs the platform installer in-place over the existing binary.
+/// auto-update orchestration. Loads the cargo-dist install receipt, asks
+/// GitHub Releases for the newest `pidash` version, and (when `check` is
+/// false) installs that exact tag through [`swap_to`].
 ///
 /// Returns an error if no install receipt exists — i.e. the user did not
 /// install via `pidash-installer.sh`. That's a hard failure for the CLI
@@ -133,6 +139,16 @@ pub async fn check_or_swap(check: bool, paths: &Paths) -> Result<SwapOutcome> {
             "install receipt does not match this executable — refusing to self-update a binary we don't own"
         );
     }
+    // Compare against the running binary, not the receipt: `pidash update`
+    // installs from the verified archive itself, so the cargo-dist receipt
+    // keeps the version the installer first wrote.
+    updater
+        .set_current_version(
+            RUNNER_VERSION
+                .parse()
+                .context("this build's version is not a semantic version")?,
+        )
+        .context("setting the current pidash version")?;
 
     let needed = updater
         .is_update_needed()
@@ -153,56 +169,153 @@ pub async fn check_or_swap(check: bool, paths: &Paths) -> Result<SwapOutcome> {
         return Ok(SwapOutcome::UpdateAvailable { new_version: v });
     }
 
-    // Install the new release's engine version directory beside the one in
-    // use *before* replacing `pidash`: the new binary looks only for its
-    // own engine version, and a running daemon keeps the path it resolved
-    // at start. Older versions are left for the daemon to clean up
-    // (`crate::pidash_agent::cleanup`). Without the engine the new `pidash` would
-    // start without an agent, so a failure here aborts the update.
     let new_version =
         new_version.context("the release service reported an update but no version for it")?;
-    install_engine_for(&new_version).await?;
-
-    // Install exactly the release whose engine was just placed. `run` reuses
-    // the release `query_new_version` fetched, but pinning the version keeps
-    // that true if axoupdater ever re-queries "latest" (a release published
-    // in between would otherwise get a `pidash` without its engine).
-    updater.configure_version_specifier(axoupdater::UpdateRequest::SpecificVersion(
-        new_version.clone(),
-    ));
-
-    let result = updater
-        .run()
-        .await
-        .context("running cargo-dist installer to swap binary")?;
-    match result {
-        Some(r) => Ok(SwapOutcome::Swapped {
-            new_version: r.new_version.to_string(),
-            old_version: r.old_version.map(|v| v.to_string()),
-        }),
-        // `run` returned `Ok(None)` means it raced and another process
-        // brought us up to date. Treat as already-latest.
-        None => Ok(SwapOutcome::AlreadyLatest),
-    }
+    swap_to(&new_version).await?;
+    Ok(SwapOutcome::Swapped {
+        new_version,
+        old_version: Some(RUNNER_VERSION.to_string()),
+    })
 }
 
-async fn install_engine_for(new_version: &str) -> Result<()> {
-    let root = crate::pidash_agent::install::install_root_for_current_exe()?;
-    let outcome = crate::pidash_agent::install::install_release(new_version, &root)
+/// Download the signed release `new_version` at its immutable tag, verify
+/// it, and install its Pi Dash Agent and `pidash` from those exact bytes
+/// (no second download by the cargo-dist installer). Any failure before the
+/// final rename leaves the running install as it was.
+async fn swap_to(new_version: &str) -> Result<()> {
+    use crate::pidash_agent::install;
+    let root = install::install_root_for_current_exe()?;
+    let exe = std::env::current_exe().context("locating the running pidash")?;
+    let base = std::env::var(install::RELEASE_DOWNLOAD_URL_ENV)
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| install::DEFAULT_RELEASE_DOWNLOAD_URL.to_string());
+    let staging = install::create_staging(&root).await?;
+    let result = async {
+        let staged = crate::release::fetch_and_stage(
+            &base,
+            new_version,
+            install::BUILD_TARGET,
+            staging.path(),
+            &crate::release::Signatures::Sigstore,
+        )
         .await
-        .with_context(|| {
-            format!(
-                "installing the Pi Dash Agent of v{new_version} into {} (pidash was not updated)",
-                root.display()
-            )
-        })?;
-    for v in &outcome.installed {
-        tracing::info!(version = %v, root = %root.display(), "installed Pi Dash Agent for update");
+        .with_context(|| format!("pidash v{new_version} was not installed"))?;
+        let root = root.clone();
+        let windows = cfg!(windows);
+        let linux = install::BUILD_TARGET.contains("linux");
+        let outcome =
+            tokio::task::spawn_blocking(move || apply_update(&staged, &root, &exe, windows, linux))
+                .await
+                .context("the update task panicked")??;
+        for v in &outcome.installed {
+            tracing::info!(version = %v, "installed Pi Dash Agent for update");
+        }
+        for v in &outcome.already_present {
+            tracing::info!(version = %v, "Pi Dash Agent for update already installed");
+        }
+        Ok(())
     }
-    for v in &outcome.already_present {
-        tracing::info!(version = %v, root = %root.display(), "Pi Dash Agent for update already installed");
+    .await;
+    let _ = tokio::task::spawn_blocking(move || drop(staging)).await;
+    result
+}
+
+/// Install a staged, verified release: its Pi Dash Agent first, beside the
+/// one in use, then the `pidash` binary at `exe`, from the same verified
+/// bytes. The engine install only adds a version directory, so if replacing
+/// `exe` fails the old `pidash` still finds its own engine.
+pub(crate) fn apply_update(
+    staged: &crate::release::StagedRelease,
+    root: &std::path::Path,
+    exe: &std::path::Path,
+    windows: bool,
+    linux: bool,
+) -> Result<crate::pidash_agent::install::InstallOutcome> {
+    let outcome = crate::pidash_agent::install::install_from_extracted(
+        &staged.extracted,
+        root,
+        windows,
+        linux,
+    )
+    .with_context(|| {
+        format!(
+            "installing the Pi Dash Agent of {} into {} (pidash was not updated)",
+            staged.tag,
+            root.display()
+        )
+    })?;
+    replace_binary(&staged.binary, exe)
+        .with_context(|| format!("replacing {} with pidash {}", exe.display(), staged.tag))?;
+    Ok(outcome)
+}
+
+/// Put a copy of `new` at `exe` with one rename, so `exe` is always either
+/// the old binary or the complete new one. The copy is made beside `exe`
+/// (same filesystem). On Windows a running executable cannot be overwritten
+/// but can be renamed, so the old one is moved aside first and put back if
+/// the new one cannot be moved in.
+fn replace_binary(new: &std::path::Path, exe: &std::path::Path) -> Result<()> {
+    let dir = exe
+        .parent()
+        .context("the pidash executable has no parent directory")?;
+    let file_name = exe
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("the pidash executable has no file name")?;
+    let tmp = dir.join(format!(".{file_name}.new-{}", uuid::Uuid::new_v4()));
+    let result = (|| -> Result<()> {
+        fs::copy(new, &tmp)
+            .with_context(|| format!("copying the new pidash to {}", tmp.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))?;
+        }
+        File::open(&tmp)?.sync_all()?;
+        if cfg!(windows) {
+            let old = dir.join(format!(".{file_name}.old-{}", uuid::Uuid::new_v4()));
+            fs::rename(exe, &old)
+                .with_context(|| format!("moving the running {} aside", exe.display()))?;
+            if let Err(err) = fs::rename(&tmp, exe) {
+                let _ = fs::rename(&old, exe);
+                return Err(err)
+                    .with_context(|| format!("moving the new pidash to {}", exe.display()));
+            }
+            // Still running; Windows lets it be deleted only after it exits.
+            let _ = fs::remove_file(&old);
+        } else {
+            fs::rename(&tmp, exe)
+                .with_context(|| format!("moving the new pidash to {}", exe.display()))?;
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
     }
-    Ok(())
+    result
+}
+
+/// Verify the release staged in `staging` (see
+/// [`crate::release::stage_from_dir`]) and, only if every check passes,
+/// apply it: the same two steps [`swap_to`] runs after downloading, without
+/// the network. A release that fails any check changes nothing under `root`
+/// and leaves `exe` as it was.
+#[cfg(test)]
+pub(crate) async fn update_from_dir(
+    staging: &std::path::Path,
+    version: &str,
+    target: &str,
+    root: &std::path::Path,
+    exe: &std::path::Path,
+    signatures: &crate::release::Signatures,
+) -> Result<crate::pidash_agent::install::InstallOutcome> {
+    let staged = crate::release::stage_from_dir(staging, version, target, signatures).await?;
+    let (root, exe) = (root.to_path_buf(), exe.to_path_buf());
+    let (windows, linux) = (target.contains("windows"), target.contains("linux"));
+    tokio::task::spawn_blocking(move || apply_update(&staged, &root, &exe, windows, linux))
+        .await
+        .context("the update task panicked")?
 }
 
 struct UpdateLock {
@@ -230,5 +343,172 @@ impl UpdateLock {
 impl Drop for UpdateLock {
     fn drop(&mut self) {
         let _ = self.file.unlock();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::release::Signatures;
+    use crate::release::tests::{
+        AGENT, NEW_PIDASH, Payload, TARGET, VERSION, good_release, write_archive, write_manifest,
+    };
+    use std::path::Path;
+
+    const OLD_PIDASH: &[u8] = b"old pidash binary";
+    const OLD_AGENT: &str = "0.150.0";
+
+    /// An active install: `bin/pidash` and a complete engine `OLD_AGENT`.
+    fn active_install(top: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+        let exe = top.join("bin/pidash");
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::write(&exe, OLD_PIDASH).unwrap();
+        let root = top.join("lib/pidash/engine");
+        let old = root.join(OLD_AGENT);
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("pidash-agent-engine"), b"old engine").unwrap();
+        fs::write(old.join("bwrap"), b"old helper").unwrap();
+        (exe, root)
+    }
+
+    fn staging_in(root: &Path) -> std::path::PathBuf {
+        let staging = root.join(".staging-test");
+        fs::create_dir_all(&staging).unwrap();
+        staging
+    }
+
+    /// Everything under `root` except the test's staging directory.
+    fn engine_versions(root: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(root)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| !n.starts_with(".staging"))
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn assert_untouched(exe: &Path, root: &Path) {
+        assert_eq!(fs::read(exe).unwrap(), OLD_PIDASH, "pidash was replaced");
+        assert_eq!(engine_versions(root), vec![OLD_AGENT.to_string()]);
+        assert!(crate::pidash_agent::install::is_installed(
+            root, OLD_AGENT, false, true
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_good_release_installs_the_agent_then_swaps_pidash_from_the_verified_bytes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (exe, root) = active_install(tmp.path());
+        let staging = staging_in(&root);
+        good_release(&staging);
+
+        let outcome = update_from_dir(
+            &staging,
+            VERSION,
+            TARGET,
+            &root,
+            &exe,
+            &Signatures::AcceptAll,
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome.installed, vec![AGENT.to_string()]);
+        assert_eq!(fs::read(&exe).unwrap(), NEW_PIDASH);
+        assert!(crate::pidash_agent::install::is_installed(
+            &root, AGENT, false, true
+        ));
+        // The old agent stays for a daemon still running it.
+        assert!(crate::pidash_agent::install::is_installed(
+            &root, OLD_AGENT, false, true
+        ));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&exe).unwrap().permissions().mode() & 0o111,
+                0o111
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn runner_assets_pass_but_the_agent_payload_fails_and_nothing_is_replaced() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (exe, root) = active_install(tmp.path());
+        let staging = staging_in(&root);
+        // The archive is signed and matches its digest; its agent payload
+        // lacks the sandbox helper.
+        write_archive(
+            &staging,
+            Payload {
+                agent_helpers: false,
+                ..Payload::GOOD
+            },
+        );
+        write_manifest(
+            &staging,
+            crate::release::FAMILY,
+            crate::release::repository(),
+            &crate::release::tag_for(VERSION),
+        );
+
+        let err = update_from_dir(
+            &staging,
+            VERSION,
+            TARGET,
+            &root,
+            &exe,
+            &Signatures::AcceptAll,
+        )
+        .await
+        .expect_err("the update must fail");
+        assert!(format!("{err:#}").contains("Pi Dash Agent"), "{err:#}");
+        assert_untouched(&exe, &root);
+    }
+
+    #[tokio::test]
+    async fn an_unsigned_release_replaces_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (exe, root) = active_install(tmp.path());
+        let staging = staging_in(&root);
+        good_release(&staging);
+        update_from_dir(
+            &staging,
+            VERSION,
+            TARGET,
+            &root,
+            &exe,
+            &Signatures::RejectAll,
+        )
+        .await
+        .expect_err("the update must fail");
+        assert_untouched(&exe, &root);
+    }
+
+    #[tokio::test]
+    async fn a_mixed_release_replaces_nothing() {
+        // A genuine older manifest beside a newer archive.
+        let tmp = tempfile::tempdir().unwrap();
+        let (exe, root) = active_install(tmp.path());
+        let staging = staging_in(&root);
+        write_archive(&staging, Payload::GOOD);
+        write_manifest(
+            &staging,
+            crate::release::FAMILY,
+            crate::release::repository(),
+            &crate::release::tag_for("0.1.30"),
+        );
+        update_from_dir(
+            &staging,
+            VERSION,
+            TARGET,
+            &root,
+            &exe,
+            &Signatures::AcceptAll,
+        )
+        .await
+        .expect_err("the update must fail");
+        assert_untouched(&exe, &root);
     }
 }
