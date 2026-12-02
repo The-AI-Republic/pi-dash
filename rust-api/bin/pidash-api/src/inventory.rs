@@ -2107,16 +2107,70 @@ mod tests {
         // Deliberately unregistered: restore (BUG-DEL-2) is not a Django
         // task at all, so it is not in the table either.
         assert!(!registry.owns(tasks_cleanup::RESTORE_TASK_NAME));
-        // Retired with the legacy github_sync poller (PDASHOSS01-358):
-        // neither the table nor the registry may carry them again.
-        for retired in [
-            "pi_dash.bgtasks.github_sync_task.post_completion_comment",
-            "pi_dash.bgtasks.github_sync_task.sync_all_repos",
-            "pi_dash.bgtasks.github_sync_task.sync_one_repo",
-        ] {
-            assert!(!table_rust.contains(retired), "table still lists {retired}");
-            assert!(!registry.owns(retired), "registry still owns {retired}");
+        assert_github_sync_task_retired(&table_rust, |name| registry.owns(name));
+    }
+
+    /// The legacy `github_sync_task` module Rust retired in PDASHOSS01-358
+    /// (#3041). Django still defines and enqueues these tasks
+    /// (`bgtasks/github_sync_task.py`, `github_signals.py`) until
+    /// PDASHOSS01-359, so a parity port could plausibly bring one back.
+    /// `git_sync_task.*` replaces them.
+    const RETIRED_GITHUB_SYNC_PREFIX: &str = "pi_dash.bgtasks.github_sync_task.";
+    const RETIRED_GITHUB_SYNC_TASKS: [&str; 3] = [
+        "pi_dash.bgtasks.github_sync_task.post_completion_comment",
+        "pi_dash.bgtasks.github_sync_task.sync_all_repos",
+        "pi_dash.bgtasks.github_sync_task.sync_one_repo",
+    ];
+
+    /// No table row may sit in the retired module (by prefix, so a renamed
+    /// or new task there is caught too), and the registry may not own a
+    /// retired name. The registry has no iterator, so it is checked by
+    /// exact name only.
+    fn assert_github_sync_task_retired(
+        table_rust: &std::collections::BTreeSet<&str>,
+        registry_owns: impl Fn(&str) -> bool,
+    ) {
+        let leaked: Vec<&str> = table_rust
+            .iter()
+            .copied()
+            .filter(|name| name.starts_with(RETIRED_GITHUB_SYNC_PREFIX))
+            .collect();
+        assert!(
+            leaked.is_empty(),
+            "table lists retired github_sync_task names: {leaked:?}"
+        );
+        for retired in RETIRED_GITHUB_SYNC_TASKS {
+            assert!(!registry_owns(retired), "registry still owns {retired}");
         }
+    }
+
+    /// The retired-name guard rejects any name in the retired module, not
+    /// only the three that existed (the inline loop it replaced missed a
+    /// renamed task), and still rejects a registry that owns one.
+    #[test]
+    #[should_panic(expected = "table lists retired github_sync_task names")]
+    fn retired_github_sync_guard_rejects_any_table_name_in_the_module() {
+        let mut table: std::collections::BTreeSet<&str> =
+            TASKS.iter().map(|row| row.name).collect();
+        table.insert("pi_dash.bgtasks.github_sync_task.sync_one_repo_v2");
+        assert_github_sync_task_retired(&table, |_| false);
+    }
+
+    #[test]
+    #[should_panic(expected = "registry still owns")]
+    fn retired_github_sync_guard_rejects_a_registry_owner() {
+        let table: std::collections::BTreeSet<&str> = TASKS.iter().map(|row| row.name).collect();
+        assert_github_sync_task_retired(&table, |name| {
+            name == "pi_dash.bgtasks.github_sync_task.sync_all_repos"
+        });
+    }
+
+    /// Main's table passes the guard (git_sync_task.* is a different module).
+    #[test]
+    fn retired_github_sync_guard_accepts_the_current_table() {
+        let table: std::collections::BTreeSet<&str> = TASKS.iter().map(|row| row.name).collect();
+        assert!(table.contains("pi_dash.bgtasks.git_sync_task.sync_one_binding"));
+        assert_github_sync_task_retired(&table, |_| false);
     }
 
     /// The schedule serializer: spot-check set shapes (full content is
