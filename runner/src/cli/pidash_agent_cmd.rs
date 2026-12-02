@@ -30,7 +30,8 @@ pub struct PidashAgentArgs {
 #[derive(Debug, Subcommand)]
 pub enum PidashAgentCommand {
     /// Install the Pi Dash Agent of this pidash release next to pidash
-    /// (downloads this release's archive and verifies its checksum).
+    /// (downloads this release's archive and verifies it against the
+    /// release's signed manifest).
     Install(InstallArgs),
     /// Print the engine binary the daemon would use, and exit non-zero if
     /// there is none.

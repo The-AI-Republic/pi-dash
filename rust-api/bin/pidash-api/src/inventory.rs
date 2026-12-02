@@ -1831,7 +1831,7 @@ mod tests {
         tasks_cleanup::register_workspace_seed(
             &mut registry,
             pool.clone(),
-            std::env::temp_dir(),
+            Some(std::env::temp_dir()),
             seed_settings.pidash_agent.clone(),
             std::sync::Arc::new(DefaultSeam),
         );
@@ -2089,8 +2089,8 @@ mod tests {
             4,
             "auth mail group drifted"
         );
-        // 75 since PDASHOSS01-358 (#3041) deleted the legacy github_sync
-        // poller's three tasks without moving this pin (PDASHOSS01-433).
+        // 81 -> 78 with the retired execute plane (f77224102), then -> 75
+        // with the three github_sync_task names (#3041).
         assert_eq!(expected_rust.len(), 75, "worker-owned count drifted");
 
         let table_rust: std::collections::BTreeSet<&str> =

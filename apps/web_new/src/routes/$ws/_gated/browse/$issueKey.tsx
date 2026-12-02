@@ -30,7 +30,6 @@ import { DetailSkeleton } from "../../../../features/issues/detail/DetailSkeleto
 import { IssueDetailRoot } from "../../../../features/issues/detail/IssueDetailRoot.js";
 import { IssuePropertiesSidebar } from "../../../../features/issues/detail/sidebar/IssuePropertiesSidebar.js";
 import { SubIssuesWidget } from "../../../../features/issues/subIssues/SubIssuesWidget.js";
-import { IssueRunAIAction } from "../../../../features/issues/detail/IssueAgentActions.js";
 import { canRunIssue, runBlockedReason } from "../../../../features/issues/runPolicy.js";
 import { AgentStatusPanel } from "../../../../features/issues/detail/agent/AgentStatusPanel.js";
 import { DetailHeaderActions } from "../../../../features/issues/detail/DetailHeaderActions.js";
@@ -301,18 +300,6 @@ function BrowseIssueDetail({
         projectIdentifier={projectIdentifier(project, issueKey)}
         canWrite={writable}
         onAttach={() => attachmentsRef.current?.openPicker()}
-        runAIAction={
-          <IssueRunAIAction
-            workspaceSlug={workspaceSlug}
-            workspaceId={workspace?.id ?? null}
-            projectId={projectId}
-            issue={issue}
-            disabled={!writable || !canRun}
-            label="Manually Run AI"
-            size="medium"
-            {...(runReason === undefined ? {} : { disabledReason: runReason })}
-          />
-        }
         onOpen={(row, identifier) =>
           void navigate({
             to: "/$ws/browse/$issueKey",
@@ -391,6 +378,7 @@ function BrowseIssueDetail({
             <AgentStatusPanel workspaceSlug={workspaceSlug} issue={issue} refresh={refreshDetail} />
             <IssuePropertiesSidebar
               workspaceSlug={workspaceSlug}
+              workspaceId={workspace?.id ?? null}
               projectId={projectId}
               issue={issue}
               editable={editable}
