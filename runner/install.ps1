@@ -43,9 +43,10 @@
 # one deliberate change to the session is putting pidash on its PATH.
 #
 # Test seam: PIDASH_RELEASE_DOWNLOAD_URL overrides where releases are
-# downloaded from (a mirror URL, or a local directory, laid out as
-# `<base>/<tag>/<asset>`). The stamped digests and the signature check still
-# apply. See runner/tests/install_ps1_test.ps1.
+# downloaded from (an https mirror, or a local directory, laid out as
+# `<base>/<tag>/<asset>`); plain http and network shares are refused, as in
+# install.sh. The stamped digests and the signature check still apply. See
+# runner/tests/install_ps1_test.ps1.
 
 & {
     $ErrorActionPreference = 'Stop'
@@ -69,6 +70,15 @@
         Write-Host "Error: $message"
         Write-Host 'Nothing was installed and an existing pidash was left as it was.'
         $global:LASTEXITCODE = 1
+    }
+
+    if ($env:PIDASH_RELEASE_DOWNLOAD_URL) {
+        $isHttps = $releases.StartsWith('https://', [System.StringComparison]::OrdinalIgnoreCase)
+        $isLocal = [System.IO.Path]::IsPathRooted($releases) -and -not ($releases.StartsWith('\\') -or $releases.StartsWith('//'))
+        if (-not ($isHttps -or $isLocal)) {
+            & $fail "PIDASH_RELEASE_DOWNLOAD_URL must be an https URL or a local directory, not $releases."
+            return
+        }
     }
 
     if ($releaseTag -notlike 'pidash-v[0-9]*') {
@@ -179,6 +189,9 @@
     if ($installerExit -ne 0) {
         Write-Host ''
         Write-Host "The pidash installer failed (exit code $installerExit). See the error above."
+        Write-Host "The Pi Dash Agent for $releaseTag was added beside any version already installed;"
+        Write-Host 'pidash itself was not replaced, and an existing pidash still uses the agent it had.'
+        Write-Host 'Run this installer again to finish.'
         $global:LASTEXITCODE = $installerExit
         return
     }

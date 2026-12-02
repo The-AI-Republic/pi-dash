@@ -14,11 +14,17 @@ Each wrapper in the source tree carries placeholders:
 - ``@PIDASH_SHA256:<asset>@``: replaced with the SHA-256 of ``<asset>`` in
   the assets directory. The wrapper refuses any download whose digest
   differs, so it installs only this release's bytes.
+- ``@PIDASH_GLIBC_MIN:<asset>@``: replaced with ``<major> <minor>``, the
+  glibc floor cargo-dist's generated installer (``pidash-installer.sh`` in
+  the assets directory) applies to the gnu archive ``<asset>``. The wrapper
+  chooses between the gnu and musl archives with the same floor, so it
+  hands cargo-dist's installer the archive that installer would pick.
 
 The stamped copies are written into the assets directory under the
 wrappers' own names. The step fails, writing nothing, when an asset is
 missing or not a regular file, a placeholder is unknown or left over, the
-tag is not a runner tag, or a wrapper mentions ``releases/latest``.
+tag is not a runner tag, a wrapper mentions ``releases/latest``, or the
+installer carries no glibc floor for a gnu archive the wrapper names.
 """
 
 import argparse
@@ -31,6 +37,8 @@ from pathlib import Path
 TAG_PLACEHOLDER = "@PIDASH_RELEASE_TAG@"
 DIGEST_PLACEHOLDER = re.compile(r"@PIDASH_SHA256:([A-Za-z0-9._-]+)@")
 ANY_PLACEHOLDER = re.compile(r"@PIDASH_[A-Za-z0-9_:.-]*@")
+GLIBC_PLACEHOLDER = re.compile(r"@PIDASH_GLIBC_MIN:([A-Za-z0-9._-]+)@")
+INSTALLER = "pidash-installer.sh"
 RUNNER_TAG = re.compile(r"^pidash-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$")
 
 
@@ -49,11 +57,29 @@ def sha256_of(path):
     return digest.hexdigest()
 
 
-def stamp(text, tag, digests):
+def glibc_floor(installer_text, asset):
+    """The glibc floor cargo-dist's installer applies to ``asset``, as
+    ``"<major> <minor>"``. cargo-dist 0.22 writes, for each gnu target:
+
+        _archive="<asset>"
+        if ! check_glibc "<major>" "<minor>"; then
+    """
+    found = re.search(
+        r'_archive="' + re.escape(asset) + r'"\s*\n[\s#]*if ! check_glibc "([0-9]+)" "([0-9]+)"',
+        installer_text,
+    )
+    if not found:
+        raise PinError(f"{INSTALLER} carries no glibc floor for {asset}")
+    return f"{found.group(1)} {found.group(2)}"
+
+
+def stamp(text, tag, digests, floors=None):
     """Replace the placeholders in ``text``; ``digests`` maps asset name to
-    SHA-256 for every asset ``text`` names."""
+    SHA-256 for every asset ``text`` names, ``floors`` asset name to glibc
+    floor for every gnu archive it names."""
     text = text.replace(TAG_PLACEHOLDER, tag)
-    return DIGEST_PLACEHOLDER.sub(lambda m: digests[m.group(1)], text)
+    text = DIGEST_PLACEHOLDER.sub(lambda m: digests[m.group(1)], text)
+    return GLIBC_PLACEHOLDER.sub(lambda m: floors[m.group(1)], text)
 
 
 def pin(wrapper, tag, assets):
@@ -70,7 +96,15 @@ def pin(wrapper, tag, assets):
         if not path.exists() and not path.is_symlink():
             raise PinError(f"{name} pins {asset}, which is not among the release assets")
         digests[asset] = sha256_of(path)
-    out = stamp(text, tag, digests)
+    floors = {}
+    wanted = sorted(set(GLIBC_PLACEHOLDER.findall(text)))
+    if wanted:
+        installer = assets / INSTALLER
+        sha256_of(installer)  # present and a regular file
+        installer_text = installer.read_bytes().decode("utf-8")
+        for asset in wanted:
+            floors[asset] = glibc_floor(installer_text, asset)
+    out = stamp(text, tag, digests, floors)
     left = sorted(set(ANY_PLACEHOLDER.findall(out)))
     if left:
         raise PinError(f"{name} has unknown placeholders: {', '.join(left)}")

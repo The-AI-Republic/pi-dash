@@ -58,6 +58,17 @@ fail() {
   exit 1
 }
 
+# After the Pi Dash Agent step: the new agent version is in, beside any
+# version already there, but pidash itself was not replaced.
+fail_after_agent() {
+  echo "" >&2
+  echo "Error: $*" >&2
+  echo "The Pi Dash Agent for $RELEASE_TAG was added beside any version already" >&2
+  echo "installed; pidash itself was not replaced, and an existing pidash still" >&2
+  echo "uses the agent it had. Run this installer again to finish." >&2
+  exit 1
+}
+
 case "$RELEASE_TAG" in
   pidash-v[0-9]*) ;;
   *) fail "this install.sh is not from a pidash release. Use the install.sh attached to a pidash-v<version> release on GitHub." ;;
@@ -78,12 +89,25 @@ pinned_sha256() {
   esac
 }
 
+# The glibc floor ("<major> <minor>") of each gnu archive, read at release
+# time from this release's cargo-dist installer, which applies the same one.
+glibc_floor() {
+  case "$1" in
+    pidash-aarch64-unknown-linux-gnu.tar.xz) echo '@PIDASH_GLIBC_MIN:pidash-aarch64-unknown-linux-gnu.tar.xz@' ;;
+    pidash-x86_64-unknown-linux-gnu.tar.xz) echo '@PIDASH_GLIBC_MIN:pidash-x86_64-unknown-linux-gnu.tar.xz@' ;;
+    *) echo "" ;;
+  esac
+}
+
 # This platform's archive, chosen the way cargo-dist's installer chooses it
 # (it is pointed at a directory holding only this archive, so a different
 # choice fails rather than installing something unverified).
 glibc_is_new_enough() {
-  # The gnu builds need glibc 2.35 (ubuntu-22.04); older or musl systems
-  # get the static musl build.
+  # $1: the gnu archive. Older or musl systems get the static musl build.
+  # Same test as cargo-dist's check_glibc: same major, minor at least the
+  # floor's.
+  _floor="$(glibc_floor "$1")"
+  [ -n "$_floor" ] || return 1
   _ldd="$(ldd --version 2>&1 || true)"
   case "$_ldd" in *musl*) return 1 ;; esac
   _glibc="$(printf '%s\n' "$_ldd" | awk 'NR==1 { print $NF }')"
@@ -91,7 +115,7 @@ glibc_is_new_enough() {
   _minor="${_glibc#*.}"
   _minor="${_minor%%.*}"
   case "$_major$_minor" in '' | *[!0-9]*) return 1 ;; esac
-  [ "$_major" -gt 2 ] || { [ "$_major" -eq 2 ] && [ "$_minor" -ge 35 ]; }
+  [ "$_major" -eq "${_floor% *}" ] && [ "$_minor" -ge "${_floor#* }" ]
 }
 
 platform_archive() {
@@ -111,7 +135,7 @@ platform_archive() {
       echo "pidash-$_cpu-apple-darwin.tar.xz"
       ;;
     Linux)
-      if glibc_is_new_enough; then
+      if glibc_is_new_enough "pidash-$_cpu-unknown-linux-gnu.tar.xz"; then
         echo "pidash-$_cpu-unknown-linux-gnu.tar.xz"
       else
         echo "pidash-$_cpu-unknown-linux-musl.tar.xz"
@@ -238,7 +262,7 @@ echo "==> Installing pidash..."
 # where the check below looks.
 PIDASH_INSTALL_DIR="$INSTALL_DIR" CARGO_DIST_FORCE_INSTALL_DIR="$INSTALL_DIR" \
   INSTALLER_DOWNLOAD_URL="file://$RELEASE_DIR" sh "$WORK/pidash-installer.sh" ||
-  fail "the pidash installer failed (see above)."
+  fail_after_agent "the pidash installer failed (see above)."
 
 # Under Git Bash / MSYS2 / Cygwin the installed file is `pidash.exe`. Those
 # runtimes usually resolve a bare `pidash` to `pidash.exe` transparently,

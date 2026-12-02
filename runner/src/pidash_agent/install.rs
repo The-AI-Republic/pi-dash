@@ -204,6 +204,11 @@ async fn install_from_release_dir(
 ) -> Result<InstallOutcome> {
     let windows = target.contains("windows");
     let linux = target.contains("linux");
+    // On a fresh machine the engine root and some of its parents do not
+    // exist yet. The staging directory has to live inside the root (the
+    // engine is moved into place with a rename), so they are created here
+    // and removed again if the release is refused.
+    let created_from = first_missing_ancestor(root);
     let staging = create_staging(root).await?;
     let result = async {
         // Copy into the staging directory inside `root`: the engine is moved
@@ -239,7 +244,31 @@ async fn install_from_release_dir(
     }
     .await;
     let _ = tokio::task::spawn_blocking(move || drop(staging)).await;
+    if result.is_err()
+        && let Some(top) = created_from
+    {
+        remove_empty_dirs(root, &top);
+    }
     result
+}
+
+/// The highest ancestor of `path` (or `path` itself) that does not exist,
+/// or `None` when `path` already exists.
+fn first_missing_ancestor(path: &Path) -> Option<PathBuf> {
+    path.ancestors()
+        .take_while(|p| !p.as_os_str().is_empty() && !p.exists())
+        .last()
+        .map(Path::to_path_buf)
+}
+
+/// Remove `path` and its parents up to and including `top`, stopping at the
+/// first one that is not empty (another installer may have written there).
+fn remove_empty_dirs(path: &Path, top: &Path) {
+    for dir in path.ancestors() {
+        if std::fs::remove_dir(dir).is_err() || dir == top {
+            break;
+        }
+    }
 }
 
 /// A staging directory inside `root` (created if needed), removed on drop.
@@ -1231,7 +1260,8 @@ mod tests {
             &downloaded,
             release_files("0.1.40", target, body, b"other build"),
         );
-        let root = tmp.path().join("engine");
+        // As on a fresh machine: none of the engine root's parents exist.
+        let root = tmp.path().join("lib/pidash/engine");
 
         let err = install_from_release_dir(
             &downloaded,
@@ -1243,7 +1273,8 @@ mod tests {
         .await
         .unwrap_err();
         assert!(format!("{err:#}").contains("digest mismatch"), "{err:#}");
-        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        // A rejected release leaves no directory behind, parents included.
+        assert!(!tmp.path().join("lib").exists(), "lib/ was left behind");
     }
 
     #[cfg(unix)]
@@ -1269,7 +1300,8 @@ mod tests {
         .await
         .unwrap_err();
         assert!(format!("{err:#}").contains("does not verify"), "{err:#}");
-        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        // A rejected release on a fresh machine leaves no engine directory.
+        assert!(!root.exists(), "{} was left behind", root.display());
 
         // And with no bundle at all.
         fs::remove_file(downloaded.join(crate::release::BUNDLE_NAME)).unwrap();
@@ -1286,7 +1318,8 @@ mod tests {
             format!("{err:#}").contains(crate::release::BUNDLE_NAME),
             "{err:#}"
         );
-        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        // A rejected release on a fresh machine leaves no engine directory.
+        assert!(!root.exists(), "{} was left behind", root.display());
     }
 
     #[cfg(unix)]
