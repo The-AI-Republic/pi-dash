@@ -196,6 +196,8 @@ pidash doctor [--json] [--runner <NAME>]
 | `--json`          | Machine-readable report.                                                 |
 | `--runner <NAME>` | Restrict per-runner checks to one runner. Daemon-wide checks always run. |
 
+Each `<agent> --version` probe and `git --version` gets 15 seconds. An agent CLI that takes longer to start is reported as not runnable even when it works.
+
 ### `pidash update`
 
 Swap the on-disk `pidash` binary for the latest GitHub release. Only works for cargo-dist installs (those leave an install receipt).
