@@ -179,7 +179,8 @@ describe("CycleSidebarDates", () => {
     renderDates(storedCycle(shiftDay(today, 10), shiftDay(today, 30)), true, "America/New_York");
     const trigger = screen.getByTestId("cycle-sidebar-dates-trigger");
     expect(trigger).not.toHaveAttribute("disabled");
-    expect(trigger.textContent ?? "").toMatch(/^[A-Z][a-z]{2} \d{2} - ([A-Z][a-z]{2} )?\d{2}, \d{4}$/);
+    // A span crossing New Year carries the start year too ("Dec 12, 2026 - Jan 01, 2027").
+    expect(trigger.textContent ?? "").toMatch(/^[A-Z][a-z]{2} \d{2}(, \d{4})? - ([A-Z][a-z]{2} )?\d{2}, \d{4}$/);
     // The exact offset follows the anchor's DST side; the shape is the contract here.
     expect(screen.getByTestId("cycle-date-offset").textContent ?? "").toMatch(/^UTC [+-]\d{2}:\d{2}$/);
     expect(screen.queryByTestId("cycle-sidebar-dates-error")).toBeNull();

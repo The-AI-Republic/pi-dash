@@ -9,7 +9,8 @@ keys reads ``{}``. Rust renders the validated settings with every
 registered key's default filled in (DIFF-51 in
 .ai_design/validation/differences.md, NEWPIDASH-278): the
 ``issue_run_policy`` key (DIFF-53) and the lean-workflow
-``agent_stages`` key (#3403). The values mirror the defaults in
+``agent_stages`` key (#3403), and the ``repos`` list (NEWPIDASH-409,
+empty when the project has no repo). The values mirror the defaults in
 ``rust-api/crates/services/src/domain/project_settings.rs`` and the contract suites'
 ``app_project/test_project_settings.py`` arms.
 """
@@ -17,6 +18,7 @@ registered key's default filled in (DIFF-51 in
 RUST_SETTINGS_DEFAULTS = {
     "agent_stages": {"mode": "auto", "review": True, "test": True},
     "issue_run_policy": "creator_and_assignees",
+    "repos": [],
 }
 
 # known_body_diffs entry for a response whose top-level object is the project.

@@ -14,7 +14,34 @@ The AIO image contains the following services:
 - **Proxy** (Port 80, 443): Caddy reverse proxy
 - **Worker & Beat**: Background task processing
 
+## Compose Bundle (no external services)
+
+`docker-compose.yml` in this directory runs the AIO image together with its own PostgreSQL, Valkey, RabbitMQ and MinIO on a private network, with data in named volumes. Only the proxy is published, on `127.0.0.1:${PI_DASH_HTTP_PORT:-8080}`, which is also the canonical origin (`http://localhost:8080` by default).
+
+```bash
+cd deployments/aio/community
+# .env (keep it private, e.g. chmod 600): APP_RELEASE plus five secrets
+umask 077
+{
+  echo "APP_RELEASE=<release tag>"
+  for key in SECRET_KEY LIVE_SERVER_SECRET_KEY POSTGRES_PASSWORD RABBITMQ_PASSWORD AWS_SECRET_ACCESS_KEY; do
+    echo "$key=$(openssl rand -hex 32)"
+  done
+} > .env
+docker compose up -d
+```
+
+`APP_RELEASE` must name an AIO image built with this bundle. The first supported release is the first one cut after the bundle landed; no published release has it yet. Older images force `USE_MINIO=0` and lack the bucket routes, so uploads would fail: the one-shot `pi-dash-aio-check` service refuses any image without `/app/compose-bundle` (written only when the image's backend ships `pi_dash/aio_compose_bundle`, so a wrapper rebuilt on an older backend is refused too) and `aio` does not start (`docker compose logs pi-dash-aio-check` says why).
+
+`POSTGRES_PASSWORD`, `RABBITMQ_PASSWORD`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` must be URL-safe (letters, digits, `-`, `_`; hex is): they go unencoded into `DATABASE_URL`, `AMQP_URL` and the bucket bootstrap's `mc` URL.
+
+On a remote VM, keep the proxy on loopback and forward the same port: `ssh -L 8080:127.0.0.1:8080 <vm>`, then open `http://localhost:8080`.
+
+Uploads go to the bundled MinIO (`USE_MINIO=1`). A one-shot `pi-dash-bucket` service creates the private bucket and is safe to re-run. The API signs browser upload and download URLs path-style for the canonical origin, the proxy forwards upload POSTs to `/<bucket>` and signed GETs under `/<bucket>/` there to MinIO unchanged (every other path, a workspace named like the bucket included, stays the web app's), and serves objects with a sandboxing `Content-Security-Policy`; server-side calls use MinIO's internal address (`http://pi-dash-minio:9000`). Django only accepts the canonical host (`ALLOWED_HOSTS`), so URLs are never signed for another host; the proxy redirects GET and HEAD on `http://127.0.0.1:<port>` to the canonical origin (`REDIRECT_LOOPBACK_IP=1`); other methods there get Django's 400. Checks: `tests/` (`test_bundle.py`, and `e2e.sh` with Docker).
+
 ## Prerequisites
+
+The rest of this page covers running the AIO image on its own, against external services.
 
 ### Required External Services
 
@@ -153,6 +180,16 @@ The container runs multiple services managed by Supervisor. Check service status
 
 ```bash
 docker exec -it <container-name> supervisorctl status
+```
+
+The image's Docker health check reports `healthy` only when the database
+answers, every migration is applied, the cache answers and the API serves
+requests. A failed migration keeps the container `unhealthy`; it turns
+`healthy` on the next check after the cause is fixed. To see why it is not
+ready:
+
+```bash
+docker exec <container-name> /app/healthcheck.sh
 ```
 
 ### Common Issues

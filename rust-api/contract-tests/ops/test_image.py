@@ -38,6 +38,9 @@ BIN_DIR = RUST_API / "bin"
 GOLDEN_PATH = RUST_API / "fixtures" / "ops" / "image" / "entrypoints.golden.json"
 DOCKERFILE = RUST_API / "Dockerfile.api"
 README = RUST_API / "README.md"
+IMAGE_WORKFLOW = (
+    REPO_ROOT / ".github" / "workflows" / "rust-api-contract-tests-ops-image.yml"
+)
 PY_BIN = REPO_ROOT / "apps" / "api" / "bin"
 
 SCRIPTS = [
@@ -565,6 +568,21 @@ def test_dockerfile_copies():
             assert "pidash-api/" not in line.split("COPY", 1)[1].replace(
                 "/tmp/pidash-api", ""
             ), f"Rust sources leak into the image: {line}"
+
+
+def test_image_smoke_matches_dockerfile():
+    # PDASHOSS01-438: the CI smoke step runs `ls` on paths inside the built
+    # image. After NEWPIDASH-377 the image no longer ships /code/seeds or
+    # /code/package.json, so the smoke must not list them (it failed main),
+    # and must instead prove they are absent.
+    text = IMAGE_WORKFLOW.read_text()
+    listed = [line for line in text.splitlines() if "pidash-api:test ls " in line]
+    assert listed, "image smoke step no longer lists shipped files"
+    for line in listed:
+        assert "/code/seeds" not in line, line
+        assert "/code/package.json" not in line, line
+    assert "test ! -e /code/seeds" in text
+    assert "test ! -e /code/package.json" in text
 
 
 def test_dockerfile_builder_needs_no_apps_api():

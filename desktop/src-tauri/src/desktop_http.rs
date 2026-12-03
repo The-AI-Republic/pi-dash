@@ -79,9 +79,10 @@ impl DesktopHttp {
             api_url,
             refresh_url: None,
             refresh_timeout: Duration::from_secs(30),
-            client: Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .build()?,
+            client: crate::system_proxy::configure(
+                Client::builder().redirect(reqwest::redirect::Policy::none()),
+            )
+            .build()?,
             generation: Mutex::new(0),
             refresh: Arc::new(Mutex::new(RefreshState {
                 epoch: 0,

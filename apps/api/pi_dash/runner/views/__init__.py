@@ -68,6 +68,7 @@ from .runners import (
     RunnerDetailEndpoint,
     RunnerListEndpoint,
     RunnerPauseEndpoint,
+    RunnerSampleEndpoint,
     RunnerResumeEndpoint,
     RunnerRevokeEndpoint,
 )
@@ -141,6 +142,7 @@ __all__ = [
     "RunnerDetailEndpoint",
     "RunnerListEndpoint",
     "RunnerPauseEndpoint",
+    "RunnerSampleEndpoint",
     "RunnerResumeEndpoint",
     "AgentReTickEndpoint",
     "AgentRunCancelEndpoint",

@@ -2,6 +2,8 @@
 name = "pidash-storage"
 version = "0.1.0"
 edition = "2021"
+license.workspace = true
+authors.workspace = true
 
 [features]
 test-utils = ["dep:axum"]
