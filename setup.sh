@@ -4,6 +4,15 @@
 # This script prepares the environment by setting up all necessary .env
 # files, generating stable secrets, and running the database migrator.
 # https://github.com/The-AI-Republic/pi-dash
+#
+# Usage:
+#   ./setup.sh             contributor setup (env files, packages)
+#   ./setup.sh quickstart  self-host Pi Dash with Docker (see deployments/quickstart)
+
+if [ "${1:-}" = "quickstart" ]; then
+    shift
+    exec bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/deployments/quickstart/quickstart.sh" "$@"
+fi
 
 # Set colors for output messages
 GREEN='\033[0;32m'

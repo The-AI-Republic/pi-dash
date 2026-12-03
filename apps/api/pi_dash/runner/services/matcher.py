@@ -161,6 +161,87 @@ def _last_served_dedicated(runner: Runner) -> bool:
     )
 
 
+def borrowable_pin_q(runner: Runner) -> Q:
+    """Runs pinned for locality to another runner that is working now.
+
+    "Working now" means the pinned runner is online (``online``/``busy``
+    with a fresh heartbeat, as in ``runner_is_offline``) and holds a
+    BUSY_STATUSES run. A silent runner's pins are left to the offline
+    pin-release sweep and its grace period.
+
+    ``runner`` may take such a run (PDASHOSS01-419) when it takes pod work;
+    the caller adds that gate. Also used by the read-side ``runs_ahead``.
+    The runner check is a subquery, not a join, so the matcher's
+    ``select_for_update`` does not lock the pinned runner's row.
+    """
+    from pi_dash.runner.models import PinKind, RunnerStatus
+
+    return (
+        Q(executor_kind=AgentExecutorKind.LOCAL_RUNNER)
+        & Q(pin_kind=PinKind.LOCALITY, pinned_runner__isnull=False)
+        & ~Q(pinned_runner=runner)
+        & models.Exists(
+            Runner.objects.filter(
+                pk=models.OuterRef("pinned_runner_id"),
+                status__in=(RunnerStatus.ONLINE, RunnerStatus.BUSY),
+                last_heartbeat_at__gte=timezone.now() - HEARTBEAT_GRACE,
+            )
+        )
+        & models.Exists(
+            AgentRun.objects.filter(runner_id=models.OuterRef("pinned_runner_id"), status__in=BUSY_STATUSES)
+        )
+    )
+
+
+def _pod_work_q(runner: Runner) -> Optional[Q]:
+    """The pod work ``runner`` takes, or ``None`` when it takes none.
+
+    Pod work is the unpinned pod queue plus another working runner's
+    locality pins (:func:`borrowable_pin_q`). A locality pin is a
+    best-effort hint (``PinKind.LOCALITY``): while the runner it names is
+    working, an idle pod member takes it rather than leaving the run queued
+    behind the busy runner (PDASHOSS01-419). Dedicated pins are never
+    borrowed. An own-agent runner takes pod work as a ``pod_member``; an
+    engine also needs its machine's engine unpaused
+    (:func:`~pi_dash.runner.services.dispatch_rules.engine_takes_pod_work`).
+    """
+    from pi_dash.runner.models import RunnerPodDispatch
+    from pi_dash.runner.services.dispatch_rules import engine_takes_pod_work
+
+    takes = engine_takes_pod_work(runner) if runner.is_engine else runner.pod_dispatch == RunnerPodDispatch.POD_MEMBER
+    if not takes:
+        return None
+    return (Q(executor_kind=AgentExecutorKind.LOCAL_RUNNER) & Q(pinned_runner__isnull=True)) | borrowable_pin_q(runner)
+
+
+def _usable_queued_runs(runner: Runner):
+    """QUEUED machine runs in ``runner``'s pod that pass its usage rule."""
+    qs = AgentRun.objects.filter(
+        pod=runner.pod,
+        status=AgentRunStatus.QUEUED,
+        # Both machine executors run through this daemon path; a
+        # legacy managed run is a local run whose install Pi Dash owns.
+        executor_kind__in=MACHINE_EXECUTORS,
+    )
+    return filter_runs_usable_by_runner(qs, runner)
+
+
+def owes_shared_run(runner: Runner) -> bool:
+    """Whether the matcher has shared work ``runner`` would take.
+
+    Shared work here is the pod work of :func:`_pod_work_q`, gated as
+    :func:`next_for_runner` gates it: ``pod_dispatch`` (and the engine
+    pause) and the usage rule. The read-side ``runs_ahead`` uses it for the
+    one shared run served before the next dedicated one (§10.2), so it
+    counts only a run the matcher would actually hand this runner
+    (PDASHOSS01-425).
+    """
+    pod_work = _pod_work_q(runner)
+    if pod_work is None:
+        return False
+    return _usable_queued_runs(runner).filter(pod_work).exists()
+
+
 def next_for_runner(runner: Runner) -> Optional[AgentRun]:
     """Return the next QUEUED run this runner should take.
 
@@ -187,48 +268,45 @@ def next_for_runner(runner: Runner) -> Optional[AgentRun]:
     - an engine, ``pinned_only`` or not, still takes the legacy queued
       ``managed_runner`` runs pinned to it. No new run has that kind.
 
+    A pod member also takes a locality pin held by another runner that is
+    working right now (PDASHOSS01-419); it ranks after the runner's own
+    pins and the shared queue, and its pin is dropped when it is taken
+    (:func:`_assign`).
+
     Tier order follows §10.2: locality pins always first (0); unpinned
     shared work second (1); dedicated pins first (0) when the runner's
-    last run was not dedicated, demoted to last (2) when it was. Locality
-    pins and ``pod_once`` runs count as shared work.
+    last run was not dedicated, demoted to last (3) when it was. Locality
+    pins, borrowed locality pins and ``pod_once`` runs count as shared
+    work: a borrowed pin is 3 normally and 2 after a dedicated run.
 
     All of it must also pass the usage rule
     (:func:`~pi_dash.runner.services.permissions.filter_runs_usable_by_runner`).
     """
-    from pi_dash.runner.models import PinKind, RunnerPodDispatch
-    from pi_dash.runner.services.dispatch_rules import engine_takes_pod_work
+    from pi_dash.runner.models import PinKind
 
     local = Q(executor_kind=AgentExecutorKind.LOCAL_RUNNER)
     dedicated_mine = local & Q(pinned_runner=runner, pin_kind=PinKind.DEDICATED)
-    locality_mine = local & Q(pinned_runner=runner, pin_kind=PinKind.LOCALITY)
-    shared = Q(pinned_runner__isnull=True)
+    pod_work = _pod_work_q(runner)
     if runner.is_engine:
         eligible = Q(executor_kind=AgentExecutorKind.MANAGED_RUNNER, pinned_runner=runner)
         # §23.1: a dedicated pin is served whatever pod_dispatch.
         eligible |= dedicated_mine
-        if engine_takes_pod_work(runner):
-            eligible |= local & (Q(pinned_runner=runner) | shared)
+        if pod_work is not None:
+            eligible |= (local & Q(pinned_runner=runner)) | pod_work
     else:
-        eligible = dedicated_mine | locality_mine
-        if runner.pod_dispatch == RunnerPodDispatch.POD_MEMBER:
-            eligible |= local & shared
-    qs = (
-        AgentRun.objects.select_for_update(skip_locked=True)
-        .filter(
-            pod=runner.pod,
-            status=AgentRunStatus.QUEUED,
-            # Both machine executors run through this daemon path; a
-            # legacy managed run is a local run whose install Pi Dash owns.
-            executor_kind__in=MACHINE_EXECUTORS,
-        )
-        .filter(eligible)
-    )
-    qs = filter_runs_usable_by_runner(qs, runner)
+        eligible = dedicated_mine | (local & Q(pinned_runner=runner, pin_kind=PinKind.LOCALITY))
+        if pod_work is not None:
+            eligible |= pod_work
+    qs = _usable_queued_runs(runner).select_for_update(skip_locked=True).filter(eligible)
     last_dedicated = _last_served_dedicated(runner)
     if last_dedicated:
         rank = models.Case(
             models.When(pinned_runner=runner, pin_kind=PinKind.LOCALITY, then=models.Value(0)),
-            models.When(pinned_runner=runner, pin_kind=PinKind.DEDICATED, then=models.Value(2)),
+            models.When(pinned_runner=runner, pin_kind=PinKind.DEDICATED, then=models.Value(3)),
+            # A borrowed locality pin is shared work the runner owes after a
+            # dedicated run: behind the unpinned queue, ahead of its
+            # dedicated pins, so a steady dedicated queue cannot starve it.
+            models.When(pinned_runner__isnull=False, then=models.Value(2)),
             default=models.Value(1),
             output_field=models.IntegerField(),
         )
@@ -237,10 +315,37 @@ def next_for_runner(runner: Runner) -> Optional[AgentRun]:
         # dedicated issues.
         rank = models.Case(
             models.When(pinned_runner=runner, then=models.Value(0)),
+            # Another runner's locality pin (``borrowed``) comes last.
+            models.When(pinned_runner__isnull=False, then=models.Value(3)),
             default=models.Value(1),
             output_field=models.IntegerField(),
         )
     return qs.annotate(_is_mine=rank).order_by("_is_mine", "created_at").first()
+
+
+def _assign(run: AgentRun, runner: Runner) -> None:
+    """Assign the locked ``run`` to ``runner`` (called by both drains).
+
+    A run taken from another runner's locality pin (see
+    :func:`next_for_runner`) loses the pin and its parent's resume hint,
+    as the release-pin paths do: the new runner has no session of the
+    parent's to resume against.
+    """
+    from pi_dash.runner.models import PinKind
+
+    fields = ["runner", "owner", "status", "assigned_at"]
+    if run.pin_kind == PinKind.LOCALITY and run.pinned_runner_id is not None and run.pinned_runner_id != runner.pk:
+        run.pinned_runner = None
+        fields.append("pinned_runner")
+        parent = run.parent_run if run.parent_run_id else None
+        if parent is not None and parent.thread_id:
+            parent.thread_id = ""
+            parent.save(update_fields=["thread_id"])
+    run.runner = runner
+    run.owner_id = runner.owner_id
+    run.status = AgentRunStatus.ASSIGNED
+    run.assigned_at = timezone.now()
+    run.save(update_fields=fields)
 
 
 def drain_pod(pod: Pod) -> int:
@@ -269,16 +374,24 @@ def drain_pod(pod: Pod) -> int:
             # still keeps the assign lane single-tenant (one issue at a time).
             .order_by("-last_heartbeat_at")
         )
-        for runner in idle_runners:
-            run = next_for_runner(runner)
-            if run is None:
-                continue
-            run.runner = runner
-            run.owner_id = runner.owner_id
-            run.status = AgentRunStatus.ASSIGNED
-            run.assigned_at = timezone.now()
-            run.save(update_fields=["runner", "owner", "status", "assigned_at"])
-            assignments.append((runner, run))
+        # A claim can make work available to a runner already visited: once
+        # a pinned runner takes one of its locality pins, its other pins
+        # become borrowable (PDASHOSS01-425). Revisit the runners left
+        # without a run until a pass assigns nothing; each pass assigns at
+        # least one run or stops, so this ends.
+        waiting = idle_runners
+        while waiting:
+            unassigned = []
+            for runner in waiting:
+                run = next_for_runner(runner)
+                if run is None:
+                    unassigned.append(runner)
+                    continue
+                _assign(run, runner)
+                assignments.append((runner, run))
+            if len(unassigned) == len(waiting):
+                break
+            waiting = unassigned
 
     for runner, run in assignments:
         transaction.on_commit(lambda r=run, rn=runner: send_to_runner(rn.id, _build_assign_msg(r)))
@@ -326,11 +439,7 @@ def drain_for_runner(runner: Runner) -> bool:
         run = next_for_runner(locked)
         if run is None:
             return False
-        run.runner = locked
-        run.owner_id = locked.owner_id
-        run.status = AgentRunStatus.ASSIGNED
-        run.assigned_at = timezone.now()
-        run.save(update_fields=["runner", "owner", "status", "assigned_at"])
+        _assign(run, locked)
         assignment = (locked, run)
 
     runner_obj, run = assignment
@@ -501,7 +610,7 @@ def _build_assign_msg(run: AgentRun) -> dict:
     workpad / comments / repo state. See
     ``.ai_design/ticking_optimization/design.md``.
     """
-    return {
+    msg = {
         "v": 1,
         "type": "assign",
         "run_id": str(run.id),
@@ -514,6 +623,13 @@ def _build_assign_msg(run: AgentRun) -> dict:
         "approval_policy_overrides": run.run_config.get("approval_policy_overrides"),
         "deadline": None,
     }
+    # The first-run sample (PDASHOSS01-395): the runner launches the agent
+    # under its sample policy and checks the output itself. Sent only on a
+    # sample run, so every other assign frame is unchanged.
+    sample = run.run_config.get("sample")
+    if sample:
+        msg["sample"] = sample
+    return msg
 
 
 # ---------------------------------------------------------------------------

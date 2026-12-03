@@ -1659,6 +1659,32 @@ mod tests {
     }
 
     #[test]
+    fn run_replays_bytes_without_live_state() {
+        // TRACE: issue.py:1426-1483, 1523 — the latest run beside an active
+        // run is rendered with live state disabled: an explicit
+        // `"live_state":null`, never an omitted key (the web client's
+        // agent-run wire guard reads these bytes).
+        let usage = serde_json::json!({"input": 7, "output": 8, "total": 15});
+        let row = run_row(RUN, "completed", Some(live_row(Some(RUN), &usage)));
+        let view = agent_run_to_representation(Some(&row), false).expect("renders");
+        assert_eq!(serialized_keys(&view), const_keys(&AGENT_RUN_FIELDS));
+        assert_eq!(
+            serde_json::to_string(&view).expect("serializes"),
+            "{\"id\":\"55555555-5555-5555-5555-555555555555\",\"status\":\"completed\",\
+             \"executor_kind\":\"local_runner\",\
+             \"runner\":\"66666666-6666-6666-6666-666666666666\",\"runner_name\":\"r1\",\
+             \"created_at\":\"2026-10-03T10:00:00+00:00\",\
+             \"assigned_at\":\"2026-10-03T10:00:01+00:00\",\
+             \"started_at\":\"2026-10-03T10:00:02+00:00\",\"ended_at\":null,\
+             \"cancel_requested_at\":null,\"cancel_reason\":\"\",\
+             \"done_payload\":null,\"error\":\"\",\
+             \"error_code\":\"\",\"failure_reason\":\"\",\"error_diagnostic\":null,\
+             \"llm_model\":\"m\",\"input_tokens\":100,\
+             \"output_tokens\":20,\"total_tokens\":120,\"live_state\":null}",
+        );
+    }
+
+    #[test]
     fn run_none_renders_none() {
         // TRACE: issue.py:1340-1341.
         assert_eq!(agent_run_to_representation(None, true), None);

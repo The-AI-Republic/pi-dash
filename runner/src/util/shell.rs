@@ -17,7 +17,8 @@
 //! operator sees in their terminal.
 //!
 //! The script we pass to `-c` is:
-//!   `[ -n "${PIDASH_AGENT_CWD-}" ] && cd -- "$PIDASH_AGENT_CWD"; exec "$@"`
+//!   `[ -n "${PIDASH_AGENT_CWD-}" ] && builtin cd -- "$PIDASH_AGENT_CWD" >/dev/null; exec "$@"`
+//! (abridged: the real [`SHELL_SCRIPT`] also re-exports Pi Dash's env).
 //!
 //! Two things earn their keep there:
 //!   * `cd -- "$PIDASH_AGENT_CWD"` re-asserts the caller's requested cwd
@@ -26,7 +27,13 @@
 //!     end of an rc file, or a tmux "open in default dir" hook) silently
 //!     overrides the `current_dir` that tokio set on the outer bash
 //!     process, and the agent starts in the wrong directory. The `--`
-//!     guards against cwd strings that start with a dash.
+//!     guards against cwd strings that start with a dash. `builtin` skips
+//!     any `cd` function or alias the rc files define (a common one runs
+//!     `ls` after every `cd`), and `>/dev/null` drops whatever `cd` itself
+//!     prints (`CDPATH` echoes the new directory). Both matter because
+//!     the agent's stdout is its protocol stream (Claude's stream-json,
+//!     for one): a stray line there breaks parsing (PDASHOSS01-459).
+//!     Errors still reach stderr.
 //!   * `exec "$@"` replaces bash with the target (so the spawned PID and
 //!     any signals we deliver hit the agent, not a lingering shell) and
 //!     preserves our structured argv without shell re-parsing of agent
@@ -75,6 +82,11 @@ pub struct RunEnv {
     /// cgroup backend needs no command-line help (the supervisor moves
     /// the spawned pid after spawn).
     pub backend: BackendKind,
+    /// The run's anchored process group (process-group backend): agents
+    /// join it rather than leading groups of their own, so the run's claim
+    /// never depends on reading a pid after spawn (PDASHOSS01-417). `None`
+    /// on other backends, or when no anchored group could be created.
+    pub process_group: Option<i32>,
     /// Directory holding only a `pidash` symlink to the daemon's own binary
     /// (`<data_dir>/runtime/bin`, NEWPIDASH-363). Prepended to the agent's
     /// `PATH` after rc files run so the agent always invokes the daemon's
@@ -134,21 +146,22 @@ pub const AGENT_NAME_ENV: &str = "PIDASH_AGENT_NAME";
 fn apply_run_env(cmd: &mut Command) {
     if let Ok(env) = RUN_ENV.try_with(|e| e.clone()) {
         cmd.env(RUN_ID_ENV, env.run_id.to_string());
-        if let Some(issue) = env.issue_identifier {
+        if let Some(issue) = &env.issue_identifier {
             cmd.env(ISSUE_IDENTIFIER_ENV, issue);
         }
-        if let Some(project) = env.project_identifier {
+        if let Some(project) = &env.project_identifier {
             cmd.env(PROJECT_ENV, project);
         }
-        if let Some(agent) = env.agent_name {
+        if let Some(agent) = &env.agent_name {
             cmd.env(AGENT_NAME_ENV, agent);
         }
         #[cfg(unix)]
         if env.backend == BackendKind::ProcessGroup {
-            // Own process group so cleanup can signal the whole group.
-            // A child that `setsid`s escapes it (documented limit of
-            // the process-group backend).
-            cmd.process_group(0);
+            // The run's anchored group (or a group of its own when there
+            // is none) so cleanup can signal the whole group. A child that
+            // `setsid`s escapes it (documented limit of the process-group
+            // backend).
+            cmd.process_group(env.process_group.unwrap_or(0));
         }
         if let Some(dir) = &env.runner_bin_dir {
             cmd.env(RUNNER_BIN_ENV, dir.as_os_str());
@@ -211,7 +224,7 @@ fn apply_run_env_windows(cmd: &mut Command, env: &RunEnv) {
 /// run without that piece of per-run environment produces exactly the
 /// command line it always did.
 #[cfg(not(target_os = "windows"))]
-const SHELL_SCRIPT: &str = r#"[ -n "${PIDASH_AGENT_CWD-}" ] && cd -- "$PIDASH_AGENT_CWD"
+const SHELL_SCRIPT: &str = r#"[ -n "${PIDASH_AGENT_CWD-}" ] && builtin cd -- "$PIDASH_AGENT_CWD" >/dev/null
 [ -n "${PIDASH_CODEX_HOME-}" ] && export CODEX_HOME="$PIDASH_CODEX_HOME"
 [ -n "${PIDASH_AGENT_PATH_PREPEND-}" ] && export PATH="$PIDASH_AGENT_PATH_PREPEND:$PATH"
 [ -n "${PIDASH_RUNNER_BIN-}" ] && export PATH="$PIDASH_RUNNER_BIN:$PATH"
@@ -618,6 +631,7 @@ mod tests {
                 RunEnv {
                     run_id,
                     backend: BackendKind::None,
+                    process_group: None,
                     runner_bin_dir: None,
                     config_dir: None,
                     data_dir: None,
@@ -635,6 +649,44 @@ mod tests {
         );
     }
 
+    /// PDASHOSS01-417: on the process-group backend the agent joins the
+    /// run's anchored group instead of leading one of its own, so the
+    /// run's claim never depends on reading the agent's pid after spawn.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test]
+    async fn process_group_runs_spawn_agents_into_the_runs_group() {
+        let owner = crate::util::group_ownership::GroupOwner::new_anchored().expect("anchored");
+        let pgid = owner.pgid();
+        let mut child = RUN_ENV
+            .scope(
+                RunEnv {
+                    run_id: uuid::Uuid::new_v4(),
+                    backend: BackendKind::ProcessGroup,
+                    process_group: Some(pgid),
+                    runner_bin_dir: None,
+                    config_dir: None,
+                    data_dir: None,
+                    runner_exe: None,
+                    issue_identifier: None,
+                    project_identifier: None,
+                    agent_name: None,
+                },
+                async { login_shell_command("sleep", &["30"], None) },
+            )
+            .await
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let joined = child
+            .id()
+            .and_then(|pid| crate::util::procinfo::info(pid as i32))
+            .map(|p| p.pgid);
+        let _ = child.kill().await;
+        assert_eq!(joined, Some(pgid), "agent did not join the run's group");
+    }
+
     /// NEWPIDASH-320 §6.3: issue runs export the issue, project and agent
     /// name; scheduler runs omit the issue; chat (no scope) exports none.
     #[tokio::test]
@@ -645,6 +697,7 @@ mod tests {
                 RunEnv {
                     run_id,
                     backend: BackendKind::None,
+                    process_group: None,
                     runner_bin_dir: None,
                     config_dir: None,
                     data_dir: None,
@@ -674,6 +727,7 @@ mod tests {
                 RunEnv {
                     run_id,
                     backend: BackendKind::None,
+                    process_group: None,
                     runner_bin_dir: None,
                     config_dir: None,
                     data_dir: None,
@@ -894,6 +948,52 @@ mod tests {
         );
     }
 
+    #[cfg(not(target_os = "windows"))]
+    #[tokio::test]
+    async fn agent_cwd_ignores_rc_cd_function_and_alias() {
+        // PDASHOSS01-459: an rc file that wraps `cd` (a function that runs
+        // `ls` after every cd, or an alias) must neither print onto the
+        // agent's stdout, which carries its protocol stream, nor stop us
+        // from reaching the requested cwd.
+        for rc in [
+            "cd() { builtin cd \"$@\" && echo HOOK-LISTING; }\n",
+            "alias cd='echo HOOK-LISTING; builtin cd /'\n",
+            "export CDPATH=/\n",
+        ] {
+            let home = tempfile::tempdir().expect("tempdir for fake HOME");
+            let agent_cwd = tempfile::tempdir().expect("tempdir for agent cwd");
+            std::fs::write(
+                home.path().join(".bash_profile"),
+                "[ -f \"$HOME/.bashrc\" ] && . \"$HOME/.bashrc\"\n",
+            )
+            .expect("write .bash_profile");
+            std::fs::write(home.path().join(".bashrc"), rc).expect("write .bashrc");
+
+            let mut cmd = login_shell_command("pwd", &[], Some(agent_cwd.path()));
+            cmd.env("HOME", home.path());
+            cmd.env_remove("BASH_ENV");
+            cmd.kill_on_drop(true);
+            let out = cmd.output().await.expect("spawn pwd through login shell");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success(), "rc={rc:?} stdout={stdout:?}");
+            assert!(
+                !stdout.contains("HOOK-LISTING"),
+                "rc={rc:?}: cd hook leaked onto stdout: {stdout:?}"
+            );
+            // Last line, as in `agent_cwd_survives_bashrc_cd` (Ubuntu's
+            // /etc/bash.bashrc may print a banner first).
+            let observed = stdout
+                .lines()
+                .map(str::trim)
+                .rfind(|l| !l.is_empty())
+                .unwrap_or("");
+            let expected = std::fs::canonicalize(agent_cwd.path()).expect("canonicalize");
+            let observed = std::fs::canonicalize(observed)
+                .unwrap_or_else(|e| panic!("rc={rc:?} observed={observed:?}: {e}"));
+            assert_eq!(observed, expected, "rc={rc:?}: wrong cwd");
+        }
+    }
+
     // -----------------------------------------------------------------
     // Managed-runner environment (.ai_design/managed_runner/design.md §12.3)
     // -----------------------------------------------------------------
@@ -1063,6 +1163,7 @@ mod tests {
         RunEnv {
             run_id: uuid::Uuid::new_v4(),
             backend: BackendKind::None,
+            process_group: None,
             runner_bin_dir: Some(bin_dir.to_path_buf()),
             config_dir: Some(PathBuf::from("/daemon/pidash")),
             data_dir: Some(PathBuf::from("/daemon/pidash/data")),
@@ -1119,9 +1220,9 @@ mod tests {
     #[cfg(not(target_os = "windows"))]
     #[tokio::test]
     async fn runner_bin_pin_applies_to_plain_bridge_command() {
-        // Non-Codex bridges (Muse Code, Claude Code, Cursor, OpenClaw, Grok)
-        // call plain `login_shell_command` with no AgentEnv at all; the
-        // RUN_ENV pin must still reach them.
+        // Non-Codex bridges (Muse Code, Claude Code, Cursor, OpenClaw, Grok,
+        // Antigravity) call plain `login_shell_command` with no AgentEnv at
+        // all; the RUN_ENV pin must still reach them.
         let decoy_dir = tempfile::tempdir().expect("tempdir for decoy bin");
         marker_pidash(decoy_dir.path(), "decoy-pidash");
         let daemon_dir = tempfile::tempdir().expect("tempdir for daemon bin");

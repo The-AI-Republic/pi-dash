@@ -1637,16 +1637,16 @@ class LabelDetailAPIEndpoint(LabelListCreateAPIEndpoint):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class IssueLinkListCreateAPIEndpoint(BaseAPIView):
-    """Work Item Link List and Create Endpoint"""
+class IssueLinkQuerysetMixin:
+    """Read queryset shared by the work item link list and detail endpoints.
 
-    serializer_class = IssueLinkSerializer
-    model = IssueLink
-    permission_classes = [ProjectEntityPermission]
-    use_read_replica = True
+    Kept in one place so the scoping and the conditional ``expand=issue``
+    join cannot drift apart between the two endpoints. ``patch``/``delete``
+    look the link up themselves and do not use it.
+    """
 
     def get_queryset(self):
-        return (
+        queryset = (
             IssueLink.objects.filter(workspace__slug=self.kwargs.get("slug"))
             .filter(project_id=self.kwargs.get("project_id"))
             .filter(issue_id=self.kwargs.get("issue_id"))
@@ -1658,6 +1658,21 @@ class IssueLinkListCreateAPIEndpoint(BaseAPIView):
             .order_by(self.kwargs.get("order_by", "-created_at"))
             .distinct()
         )
+        # Without ``expand=issue`` a link renders only the issue UUID, so
+        # join the work item (and its state, for ``state_detail``) only when
+        # the response expands it.
+        if "issue" in (self.expand or []):
+            queryset = queryset.select_related("issue", "issue__state")
+        return queryset
+
+
+class IssueLinkListCreateAPIEndpoint(IssueLinkQuerysetMixin, BaseAPIView):
+    """Work Item Link List and Create Endpoint"""
+
+    serializer_class = IssueLinkSerializer
+    model = IssueLink
+    permission_classes = [ProjectEntityPermission]
+    use_read_replica = True
 
     @issue_link_docs(
         operation_id="list_work_item_links",
@@ -1741,7 +1756,7 @@ class IssueLinkListCreateAPIEndpoint(BaseAPIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
-class IssueLinkDetailAPIEndpoint(BaseAPIView):
+class IssueLinkDetailAPIEndpoint(IssueLinkQuerysetMixin, BaseAPIView):
     """Issue Link Detail Endpoint"""
 
     permission_classes = [ProjectEntityPermission]
@@ -1749,20 +1764,6 @@ class IssueLinkDetailAPIEndpoint(BaseAPIView):
     model = IssueLink
     serializer_class = IssueLinkSerializer
     use_read_replica = True
-
-    def get_queryset(self):
-        return (
-            IssueLink.objects.filter(workspace__slug=self.kwargs.get("slug"))
-            .filter(project_id=self.kwargs.get("project_id"))
-            .filter(issue_id=self.kwargs.get("issue_id"))
-            .filter(
-                project__project_projectmember__member=self.request.user,
-                project__project_projectmember__is_active=True,
-            )
-            .filter(project__archived_at__isnull=True)
-            .order_by(self.kwargs.get("order_by", "-created_at"))
-            .distinct()
-        )
 
     @issue_link_docs(
         operation_id="retrieve_work_item_link",
@@ -1903,7 +1904,7 @@ class IssueCommentListCreateAPIEndpoint(BaseAPIView):
                 project__project_projectmember__is_active=True,
             )
             .filter(project__archived_at__isnull=True)
-            .select_related("workspace", "project", "issue", "actor")
+            .select_related("workspace", "project", "issue", "issue__state", "actor")
             .annotate(
                 is_member=Exists(
                     ProjectMember.objects.filter(
@@ -2059,7 +2060,7 @@ class IssueCommentDetailAPIEndpoint(BaseAPIView):
                 project__project_projectmember__is_active=True,
             )
             .filter(project__archived_at__isnull=True)
-            .select_related("workspace", "project", "issue", "actor")
+            .select_related("workspace", "project", "issue", "issue__state", "actor")
             .annotate(
                 is_member=Exists(
                     ProjectMember.objects.filter(
@@ -2252,7 +2253,7 @@ class IssueActivityListAPIEndpoint(BaseAPIView):
                 project__project_projectmember__is_active=True,
             )
             .filter(project__archived_at__isnull=True)
-            .select_related("actor", "workspace", "issue", "project")
+            .select_related("actor", "workspace", "issue", "issue__state", "project")
         ).order_by(request.GET.get("order_by", "created_at"))
 
         return self.paginate(
@@ -2308,7 +2309,7 @@ class IssueActivityDetailAPIEndpoint(BaseAPIView):
                     project__project_projectmember__is_active=True,
                 )
                 .filter(project__archived_at__isnull=True)
-                .select_related("actor", "workspace", "issue", "project")
+                .select_related("actor", "workspace", "issue", "issue__state", "project")
             )
             .order_by(request.GET.get("order_by", "created_at"))
             .first()
@@ -3342,6 +3343,39 @@ class IssueRelationUnrelateAPIEndpoint(_IssueRelationAgentBase):
         from pi_dash.orchestration import relations
 
         return self._write(request, slug, project_id, issue_id, relations.unrelate)
+
+
+class IssueTreeAPIEndpoint(_IssueRelationAgentBase):
+    """A work item's children with a state-group rollup (PDASHOSS01-405)."""
+
+    model = Issue
+    use_read_replica = True
+
+    @work_item_docs(
+        operation_id="get_work_item_tree",
+        summary="Get a work item's children with a progress rollup",
+        description="The work item plus its children (every descendant with `recursive=true`) and a rollup: `total`, `done` (completed or cancelled), `open`, and counts `by_state_group`. Each child carries `id, identifier, name, state, state_group, priority, parent, depth, assignees, active_run`. Children in projects the caller is not a member of are omitted.",  # noqa E501
+        parameters=[ISSUE_ID_PARAMETER],
+        responses={
+            200: OpenApiResponse(description="Work item tree with rollup"),
+            400: INVALID_REQUEST_RESPONSE,
+            404: ISSUE_NOT_FOUND_RESPONSE,
+        },
+    )
+    def get(self, request, slug, project_id, issue_id):
+        from pi_dash.orchestration.issue_tree import issue_tree
+
+        raw = (request.query_params.get("recursive") or "false").strip().lower()
+        if raw not in ("true", "false", "1", "0"):
+            return Response(
+                {"error": "recursive must be true or false"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        issue = self._source(slug, project_id, issue_id)
+        return Response(
+            issue_tree(issue, self._visible(request, slug), recursive=raw in ("true", "1")),
+            status=status.HTTP_200_OK,
+        )
 
 
 class IssueWorkpadAPIEndpoint(BaseAPIView):

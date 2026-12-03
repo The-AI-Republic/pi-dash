@@ -5,8 +5,10 @@
 // PSET-005–009). One form reads the project row behind a skeleton, dims and
 // disables itself for non-admins, validates per field, asks the identifier
 // availability endpoint only when the short code changed, maps write-time
-// conflicts onto their fields, and keeps repository binding and emblem
-// upload on their own controls. Written from the spec; no old code reused.
+// conflicts onto their fields, and keeps the repository list and emblem
+// upload on their own controls. The legacy single repository URL + Bind
+// row is hidden until binding works (NEWPIDASH-413 follow-up); the list is
+// the only repository surface here. Written from the spec; no old code reused.
 
 import { Button, Skeleton } from "@pidash/kit";
 import { useQueryClient } from "@tanstack/react-query";
@@ -23,28 +25,24 @@ import { ExecutionSection } from "./components/ExecutionSection.js";
 import { GeneralDetailsFields } from "./components/GeneralDetailsFields.js";
 import { GeneralDangerZone } from "./components/GeneralDangerZone.js";
 import { GeneralIdentity } from "./components/GeneralIdentity.js";
-import { RepositoryRow } from "./components/RepositoryRow.js";
+import { RepositoriesSection } from "./components/RepositoriesSection.js";
 import {
   EMBLEM_UPLOAD_FAILED_MESSAGE,
   EMBLEM_UPLOAD_FAILED_TITLE,
   PROJECT_SAVE_FAILED_TITLE,
-  useBindRepository,
   useSaveProjectGeneral,
+  useSaveProjectRepos,
   useUploadEmblem,
 } from "./api/mutations.js";
-import {
-  identifierQueryOptions,
-  seedProjectRow,
-  useGeneralDetail,
-  useIdentifierCheck,
-  useRepositoryStatus,
-} from "./api/queries.js";
+import { identifierQueryOptions, seedProjectRow, useGeneralDetail, useIdentifierCheck } from "./api/queries.js";
 import {
   buildGeneralPayload,
   generalConflictError,
   generalFormFrom,
   IDENTIFIER_CHECK_FAILED_MESSAGE,
   identifierUnavailable,
+  reposServerErrors,
+  reposToPayload,
   reseatGeneralForm,
   saveFailureMessage,
   shapeIdentifier,
@@ -53,6 +51,8 @@ import {
   validateGeneralFields,
   type GeneralFieldErrors,
   type GeneralFormValues,
+  type RepoRow,
+  type ReposServerErrors,
 } from "./rules.js";
 
 /** Save control copy at rest and while the write is in flight. */
@@ -88,9 +88,9 @@ function GeneralTabBody({
   // server (PSET-007) rather than saving a half-applied form.
   const [emblemUploadFailed, setEmblemUploadFailed] = React.useState(false);
   const save = useSaveProjectGeneral(workspaceSlug, projectId);
-  const bind = useBindRepository(workspaceSlug, projectId);
+  const reposSave = useSaveProjectRepos(workspaceSlug, projectId);
+  const [reposErrors, setReposErrors] = React.useState<ReposServerErrors>({ rows: new Map(), general: [] });
   const upload = useUploadEmblem(workspaceSlug, projectId);
-  const status = useRepositoryStatus(workspaceSlug, projectId, true);
 
   // A stored row arriving after the first render (or replaced by a save)
   // wins over the draft; a save in flight never resets the form. Comparing
@@ -107,6 +107,25 @@ function GeneralTabBody({
   const precheck = useIdentifierCheck(
     workspaceSlug,
     identifierChanged && values.identifier.trim() !== "" ? values.identifier.trim() : null
+  );
+
+  /**
+   * Write a confirmed repository list (NEWPIDASH-413). The mutation
+   * re-seeds and re-reads the row, so a kept write reseats the form
+   * from the server; a refusal maps onto the rows it rejected.
+   */
+  const commitRepos = React.useCallback(
+    async (rows: RepoRow[]): Promise<boolean> => {
+      setReposErrors({ rows: new Map(), general: [] });
+      try {
+        await reposSave.mutateAsync({ repos: reposToPayload(rows) });
+        return true;
+      } catch (error: unknown) {
+        setReposErrors(reposServerErrors(error));
+        return false;
+      }
+    },
+    [reposSave]
   );
 
   const update = React.useCallback((patch: Partial<GeneralFormValues>): void => {
@@ -226,14 +245,12 @@ function GeneralTabBody({
         timezonesFailed={timezones.isError}
         onChange={update}
       />
-      <RepositoryRow
-        value={values.repoUrl}
+      <RepositoriesSection
+        rows={values.repos}
         disabled={!canEdit}
-        status={status.data}
-        statusLoading={status.isPending}
-        binding={bind.isPending}
-        onChange={(repoUrl) => update({ repoUrl })}
-        onBind={(repoUrl) => bind.mutate({ repoUrl })}
+        saving={reposSave.isPending}
+        serverErrors={reposErrors}
+        onCommit={commitRepos}
       />
       <ExecutionSection values={values} errors={errors} disabled={!canEdit} onChange={update} />
       {canEdit ? (

@@ -1792,8 +1792,8 @@ async fn app_callback(
         )
         .await?;
         let email = sanitize_email(&auth.user_data.email).map_err(CallbackFailure::Auth)?;
-        // Avatar I/O inputs (`S3Storage(request)`, `base.py:198` —
-        // `is_server=False` signs the public host; the cap is
+        // Avatar I/O inputs (`S3Storage(request, is_server=True)`,
+        // `base.py:187`: MinIO's internal endpoint; the cap is
         // `DATA_UPLOAD_MAX_MEMORY_SIZE`, i.e. `FILE_SIZE_LIMIT`).
         // Bounded S3 client (60s/60s, PIDASHCONV-1728): the provider
         // download inherits a tighter 10s per-request timeout, while S3
