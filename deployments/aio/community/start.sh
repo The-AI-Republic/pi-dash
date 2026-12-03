@@ -186,7 +186,10 @@ update_env_file(){
 # by the old Django stack is adopted in place.
 run_migrations(){
     echo "Running database migrations..."
-    if pidash-api ops wait_for_db && pidash-api migrate up; then
+    # `migrate up` runs DDL only with MIGRATOR_DATABASE_URL (never the
+    # runtime URL); the AIO install uses the same user for both by default.
+    if pidash-api ops wait_for_db \
+        && MIGRATOR_DATABASE_URL="${MIGRATOR_DATABASE_URL:-$DATABASE_URL}" pidash-api migrate up; then
         echo "✅ Migrations completed"
     else
         echo ""

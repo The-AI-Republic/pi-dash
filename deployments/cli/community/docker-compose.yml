@@ -174,6 +174,10 @@ services:
         condition: none
     environment:
       <<: [*app-env, *db-env, *redis-env, *minio-env, *aws-s3-env, *proxy-env]
+      # `migrate up` runs DDL only with this URL, never the runtime
+      # DATABASE_URL; it must name the same database. A self-hosted install
+      # uses the same user for both unless MIGRATOR_DATABASE_URL is set.
+      MIGRATOR_DATABASE_URL: ${MIGRATOR_DATABASE_URL:-${DATABASE_URL:-postgresql://pi-dash:pi-dash@pi-dash-db/pi-dash}}
     depends_on:
       - pi-dash-db
       - pi-dash-redis
