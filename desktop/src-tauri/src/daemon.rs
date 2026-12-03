@@ -539,6 +539,7 @@ pub async fn daemon_hello() -> Result<HelloInfo, String> {
         HelloProbe::Unreachable => Err("Pi Dash is not running on this computer".to_string()),
         HelloProbe::NoHello(_) => Err("the daemon is too old".to_string()),
         HelloProbe::NoAnswer(reason) => Err(reason),
+        HelloProbe::ForeignOwned(reason) => Err(reason),
     }
 }
 
