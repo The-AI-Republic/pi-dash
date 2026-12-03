@@ -885,7 +885,7 @@ after rc files (`util/shell.rs:56`).
 Extend the same mechanism:
 
 ```
-[ -n "${PIDASH_AGENT_CWD-}" ]      && cd -- "$PIDASH_AGENT_CWD"
+[ -n "${PIDASH_AGENT_CWD-}" ]      && builtin cd -- "$PIDASH_AGENT_CWD" >/dev/null
 [ -n "${PIDASH_CODEX_HOME-}" ]     && export CODEX_HOME="$PIDASH_CODEX_HOME"
 [ -n "${PIDASH_AGENT_PATH_PREPEND-}" ] && export PATH="$PIDASH_AGENT_PATH_PREPEND:$PATH"
 exec "$@"
