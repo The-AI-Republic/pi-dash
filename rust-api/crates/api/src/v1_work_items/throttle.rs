@@ -309,6 +309,19 @@ pub fn evaluate(read: CacheRead, requests: u32, window_secs: u64, now: f64) -> S
     }
 }
 
+/// `evaluate` inside a `v1_throttle` span carrying the quota scope, so
+/// `evaluate`'s undecodable-value line names the quota it skips.
+fn evaluate_in_scope(
+    scope: &str,
+    read: CacheRead,
+    requests: u32,
+    window_secs: u64,
+    now: f64,
+) -> Step {
+    tracing::debug_span!("v1_throttle", scope)
+        .in_scope(|| evaluate(read, requests, window_secs, now))
+}
+
 fn api_key_rate() -> Option<&'static str> {
     static RATE: OnceLock<Option<String>> = OnceLock::new();
     RATE.get_or_init(|| std::env::var(API_KEY_RATE_LIMIT_ENV).ok())
@@ -373,9 +386,7 @@ pub async fn check(
             CacheRead::Failed
         }
     };
-    // The span puts the quota scope on `evaluate`'s undecodable-value line.
-    let step = tracing::debug_span!("v1_throttle", scope)
-        .in_scope(|| evaluate(read, requests, window_secs, now));
+    let step = evaluate_in_scope(scope, read, requests, window_secs, now);
     match step {
         Step::Deny(throttled) => Err(throttled),
         Step::Allow { recache, headers } => {
@@ -602,6 +613,32 @@ mod tests {
             "unexpected log: {logs:?}"
         );
         assert!(logs.contains("bytes=6"), "byte length missing: {logs:?}");
+    }
+
+    // PDASHOSS01-463: `check` evaluates inside the quota-scope span, so the
+    // undecodable-value line must name the quota it skips. Both quotas are
+    // covered: the scope is the only thing telling an operator which one.
+    #[test]
+    fn unreadable_entry_log_names_the_quota_scope() {
+        for scope in ["api_key", "service_token"] {
+            let logs = debug_logs(|| {
+                evaluate_in_scope(
+                    scope,
+                    CacheRead::Value(b"\x80\x05junk".to_vec()),
+                    120,
+                    60,
+                    1_700_000_000.0,
+                );
+            });
+            assert!(
+                logs.contains(&format!("v1_throttle{{scope=\"{scope}\"}}")),
+                "quota scope missing: {logs:?}"
+            );
+            assert!(
+                logs.contains("v1 throttle: cache value undecodable; failing open"),
+                "unexpected log: {logs:?}"
+            );
+        }
     }
 
     #[test]
