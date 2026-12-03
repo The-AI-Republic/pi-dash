@@ -121,18 +121,22 @@ Install the CLI on any machine where you want agents to pick up and execute task
 - **Linux** — arm64 and x86_64
 - **Windows** — x86_64
 
+Each command installs one release, `pidash-v0.1.38`. Its `install.sh` / `install.ps1` carries that tag and the SHA-256 of every archive, checks the release's Sigstore-signed manifest and the Pi Dash Agent payload, and installs nothing if a check fails. Then it starts the device-code login.
+
 On macOS and Linux, run the following command in your dev machine terminal:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-installer.sh | sh
+  https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/install.sh | sh
 ```
 
-On Windows, download and run the MSI installer:
+On Windows, in PowerShell:
 
-<https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-x86_64-pc-windows-msvc.msi>
+```powershell
+irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/install.ps1 | iex
+```
 
-To pin to a specific version (or install a prerelease), swap `latest` for the tag, e.g. `.../releases/download/pidash-v0.1.4/pidash-installer.sh`. Prereleases are excluded from `/latest/`, so the one-liners above always serve the last stable release. Full pinning recipes — wrapper, bare installer, Windows variants — are in [`runner/README.md`](./runner/README.md#installing-a-specific-version-pinning--prereleases).
+To check the wrapper before you run it, to use the MSI, or to install another release or a prerelease, see [`runner/README.md`](./runner/README.md#install).
 
 Then authenticate the machine and register a runner. The standard flow is two commands:
 
