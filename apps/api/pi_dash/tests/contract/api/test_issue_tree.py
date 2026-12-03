@@ -352,7 +352,8 @@ class TestIssueTree:
         walked, body = _walk_rows(api_key_client, _url(workspace.slug, wide, "?recursive=true"))
         assert [c["name"] for c in body["children"]] == ["w0", "w1", "w2"]
         assert body["truncated"] is True
-        # The five direct children at most; none of the 20 grandchildren.
+        # The five direct children at most: the cut level is read in full,
+        # even past the budget of four. None of the 20 grandchildren.
         assert walked <= 5, walked
 
         narrow = make_issue("Narrow")
