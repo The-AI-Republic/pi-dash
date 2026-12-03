@@ -280,21 +280,21 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - image: pi-dash-admin
-            context: .
-            dockerfile: ./apps/admin/Dockerfile.admin
-          - image: pi-dash-frontend
-            context: .
-            dockerfile: ./apps/web/Dockerfile.web
+          # The active system (NEWPIDASH-382): web_new, live and the Rust
+          # API. The old frontends (pi-dash-frontend, pi-dash-space,
+          # pi-dash-admin) are frozen and no longer built.
           - image: pi-dash-web-new
             context: .
             dockerfile: ./apps/web_new/Dockerfile.web-new
-          - image: pi-dash-space
-            context: .
-            dockerfile: ./apps/space/Dockerfile.space
           - image: pi-dash-live
             context: .
             dockerfile: ./apps/live/Dockerfile.live
+          - image: pi-dash-api
+            context: .
+            dockerfile: ./rust-api/Dockerfile.api
+          # Interim: only the self-host `migrator` runs this image (Django
+          # `manage.py migrate`, exits). TODO(NEWPIDASH-380): drop it once the
+          # native `pidash-api migrate up` migrator replaces the step.
           - image: pi-dash-backend
             context: ./apps/api
             dockerfile: ./apps/api/Dockerfile.api

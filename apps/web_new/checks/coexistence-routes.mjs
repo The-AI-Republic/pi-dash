@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Coexistence routing (F-09/NEWFRONT-20, workspace-scoped form NEWFRONT-528).
-// The proxy serves listed routes from web_new and everything else from the
-// old app, on one origin (so the session cookie is shared — no origin or
-// cookie change is involved). The single source of truth is
-// apps/web_new/migrated-routes.json.
+// The proxy serves listed routes from web_new, and the CE catch-all sends
+// everything else to web_new too (NEWPIDASH-382 — the old app is frozen
+// and unserved), on one origin (so the session cookie is shared — no
+// origin or cookie change is involved). The single source of truth is
+// apps/web_new/migrated-routes.json. The AIO Caddyfile keeps its own
+// catch-all (it serves the old bundle from disk; NEWPIDASH-383 owns it).
 //
 // Entry grammar (one entry per route):
 //   /a/b           literal path; serves it and its subtree (unchanged)
@@ -40,20 +42,18 @@ const CADDY_AIO = join(root, "apps", "proxy", "Caddyfile.aio.ce");
 // web_new's Vite public dir: copied verbatim to the site root of the build.
 const PUBLIC_DIR = join(root, "apps", "web_new", "public");
 
-// Upstream name the web_new service will be known by (Docker convention,
-// mirroring `web:3000`).
+// Upstream name of the web_new service (Docker convention). It is also the
+// CE catch-all below the generated block (NEWPIDASH-382).
 const WEB_NEW_UPSTREAM = "web_new:3000";
-// The old app's upstream, the CE catch-all below the generated block.
-const WEB_UPSTREAM = "web:3000";
 
 const MARK_BEGIN =
   "BEGIN MIGRATED ROUTES (generated from apps/web_new/migrated-routes.json — do not edit; run `pnpm --filter web_new coexistence:generate`)";
 const MARK_END = "END MIGRATED ROUTES";
 
-const CE_ANCHOR = "\treverse_proxy /* web:3000";
+const CE_ANCHOR = "\treverse_proxy /* web_new:3000";
 const AIO_ANCHOR = "    handle_path /* {";
 
-const EMPTY_NOTE = "(none — the list is empty, so every path routes to the old app)";
+const EMPTY_NOTE = "(none — the list is empty, so every path routes to web_new via the catch-all)";
 const ASSET_NOTE =
   "web_new's bundles (/assets/) and public files (apps/web_new/public/): web_new first, then the old app.";
 
@@ -244,59 +244,9 @@ export function publicPathsOf(publicDir = PUBLIC_DIR) {
   return paths;
 }
 
-/**
- * Every path web_new serves as a static file: bundles plus public files.
- * In CE, `/static/*` is listed too but only `/static/logos/*` reaches this
- * block: the hand-written routes above it send the rest of `/static/*` to
- * api:8000, and the first matching route wins.
- */
+/** Every path web_new serves as a static file: bundles plus public files. */
 function staticPaths(publicPaths) {
   return ["/assets/*", ...publicPaths];
-}
-
-// Only a request whose last segment has an extension is a static file.
-// web_new's public directories (logos/, illustrations/, ...) are not
-// reserved workspace slugs, so /logos/projects is a page of workspace
-// "logos" and must keep reaching the workspace routes or the old app.
-const STATIC_FILE_REGEXP = "\\.[^/]+$";
-
-/**
- * CE static route: web_new first; its nginx answers a real 404 for a file
- * it does not have, and the proxy then retries the old app. When web_new
- * cannot be reached at all (a stack without the web_new service, or the
- * service down) the dial fails before any response, so handle_response
- * never runs: handle_errors retries the old app for the same paths.
- */
-export function buildCeAssetLines(publicPaths = []) {
-  const paths = staticPaths(publicPaths).join(" ");
-  return [
-    `\t# ${ASSET_NOTE}`,
-    "\t@web_new_static {",
-    `\t\tpath ${paths}`,
-    `\t\tpath_regexp ${STATIC_FILE_REGEXP}`,
-    "\t}",
-    `\treverse_proxy @web_new_static ${WEB_NEW_UPSTREAM} {`,
-    "\t\t@web_new_static_missing status 404",
-    "\t\thandle_response @web_new_static_missing {",
-    `\t\t\treverse_proxy ${WEB_UPSTREAM}`,
-    "\t\t}",
-    "\t}",
-    "\t# web_new not deployed or down: the 404 retry above never runs, so the old app still serves these files.",
-    // Status codes go in the matcher, not as `handle_errors 502 503`:
-    // Caddy 2.10 drops the inner matchers of that form, which would send
-    // every 502 on the site to the old app.
-    "\thandle_errors {",
-    "\t\t@web_new_static_down {",
-    `\t\t\tpath ${paths}`,
-    `\t\t\tpath_regexp ${STATIC_FILE_REGEXP}`,
-    // Only when web_new is the upstream that failed: /static/* reaches
-    // api:8000 above this block, and its 502 must not become the old app's
-    // index.html. The proxy sets this placeholder before it dials.
-    `\t\t\texpression \`{err.status_code} in [502, 503] && {http.reverse_proxy.upstream.hostport} == '${WEB_NEW_UPSTREAM}'\``,
-    "\t\t}",
-    `\t\treverse_proxy @web_new_static_down ${WEB_UPSTREAM}`,
-    "\t}",
-  ];
 }
 
 /**
@@ -325,9 +275,11 @@ export function buildAioAssetLines(publicPaths = []) {
 
 /**
  * Route lines for the CE Caddyfile (tab-indented, matcher style). The block
- * sits above the old app's catch-all; earlier handlers win.
+ * sits above web_new's catch-all; earlier handlers win. CE needs no asset
+ * route: the catch-all already sends /assets/* and web_new's public files
+ * to web_new, and there is no old app to fall back to (NEWPIDASH-382).
  */
-export function buildCeLines(entries, reservedTopLevel = [], publicPaths = []) {
+export function buildCeLines(entries, reservedTopLevel = []) {
   if (entries.length === 0) return [`\t# ${EMPTY_NOTE}`];
   const lines = [];
   for (const route of routableEntries(entries, reservedTopLevel)) {
@@ -343,7 +295,6 @@ export function buildCeLines(entries, reservedTopLevel = [], publicPaths = []) {
     lines.push(...matcherBlock(route, "\t"));
     lines.push(`\treverse_proxy ${route.name} ${WEB_NEW_UPSTREAM}`);
   }
-  if (needsAssetRoute(entries)) lines.push(...buildCeAssetLines(publicPaths));
   return lines;
 }
 
@@ -509,7 +460,7 @@ export function main(argv) {
       `legacy proxy route(s) shadow the generated web_new block (Caddy routes to the first match). Remove the hand-written line, or move it below the \`# ${MARK_END}\` line so the generated route wins:\n${details}`
     );
   }
-  const ce = syncFile(opts.ce, CE_ANCHOR, "\t", buildCeLines(entries, reservedTopLevel, publicPaths), {
+  const ce = syncFile(opts.ce, CE_ANCHOR, "\t", buildCeLines(entries, reservedTopLevel), {
     check: opts.check,
   });
   const aio = syncFile(opts.aio, AIO_ANCHOR, "    ", buildAioLines(entries, reservedTopLevel, publicPaths), {
