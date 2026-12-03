@@ -20,23 +20,25 @@ idle. Ordinary task folders do not require Git.
 
 Prebuilt binaries for macOS (arm64, x86_64), Linux (arm64, x86_64 — glibc and musl), and Windows (x86_64) are published to GitHub Releases. The one-liners below download one release at its tag, verify it (the archive against the digests stamped into that release's `install.sh` / `install.ps1`, then the release's Sigstore-signed manifest and its Pi Dash Agent payload), drop `pidash` into the standard install path, and immediately start the device-code login so the host is registered with your Pi Dash cloud before you leave the terminal.
 
+The commands below install `pidash-v0.1.38`. To install a newer release, replace the tag with one from the [releases page](https://github.com/The-AI-Republic/pi-dash/releases?q=pidash-v) (runner tags start with `pidash-v`).
+
 **macOS and Linux:**
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/The-AI-Republic/pi-dash/releases/latest/download/install.sh | sh
+  https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/install.sh | sh
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-irm https://github.com/The-AI-Republic/pi-dash/releases/latest/download/install.ps1 | iex
+irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/install.ps1 | iex
 ```
 
 **Windows (Command Prompt):**
 
 ```bat
-powershell -c "irm https://github.com/The-AI-Republic/pi-dash/releases/latest/download/install.ps1 | iex"
+powershell -c "irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/install.ps1 | iex"
 ```
 
 ### Platform notes
@@ -55,7 +57,7 @@ The installer will prompt for your Pi Dash cloud URL, walk you through device-co
 
 ### Installing a specific version (pinning / prereleases)
 
-Each release's `install.sh` / `install.ps1` is pinned to that release: the release workflow stamps its tag and the SHA-256 of every archive into it, so the URL path picks the release and the wrapper installs nothing else. Swap `latest` for the tag you want:
+Each release's `install.sh` / `install.ps1` is pinned to that release: the release workflow stamps its tag and the SHA-256 of every archive into it, so the URL path picks the release and the wrapper installs nothing else. Use the tag you want:
 
 ```bash
 # macOS / Linux — wrapper (with auto-auth)
@@ -68,7 +70,7 @@ curl --proto '=https' --tlsv1.2 -LsSf \
 irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.0/install.ps1 | iex
 ```
 
-**Prereleases** (tags with a SemVer suffix like `-rc.1`, `-alpha.1`, `-beta.1`) are deliberately excluded from `/releases/latest/`, so the public one-liners above keep serving the last stable release. To install a prerelease for testing, use the tag-pinned URL above with the rc tag, e.g.:
+**Prereleases** (tags with a SemVer suffix like `-rc.1`, `-alpha.1`, `-beta.1`) are never what the one-liners above point at. To install a prerelease for testing, use the tag-pinned URL above with the rc tag, e.g.:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf \
@@ -79,13 +81,30 @@ curl --proto '=https' --tlsv1.2 -LsSf \
 
 ### Alternative install paths
 
+#### Verify the wrapper before you run it
+
+The wrapper checks everything it downloads, but piping it straight into a shell trusts the wrapper itself. To check it first, download it with the release's signed manifest and run the release verifier (this needs only Docker; [release/verify/README.md](../release/verify/README.md) shows how without a container):
+
+```bash
+TAG=pidash-v0.1.38
+SCRIPT=install.sh   # or install.ps1
+for f in "$SCRIPT" release-manifest.json release-manifest.json.sigstore.json; do
+  curl --proto '=https' --tlsv1.2 -fsSLO "https://github.com/The-AI-Republic/pi-dash/releases/download/$TAG/$f"
+done
+docker build -t pidash-release-verify "https://github.com/The-AI-Republic/pi-dash.git#$TAG:release/verify"
+docker run --rm -v "$PWD:/release:ro" pidash-release-verify \
+  --family runner --tag "$TAG" --asset "$SCRIPT" /release
+```
+
+Continue only if it prints `OK install.sh` (or `OK install.ps1`), then run the file you checked: `sh install.sh`, or `.\install.ps1` in PowerShell.
+
 If you'd rather install the binary without the auto-auth (e.g. for a base image or any CI context where auth happens later), run the same one-liner without a terminal: `install.sh` and `install.ps1` skip the login when there is no one to answer it, and print the headless enrollment steps instead.
 
 The bare cargo-dist installers (`pidash-installer.sh`, `pidash-installer.ps1`) are still published, because the wrappers run them on the verified local copy, but on their own they download the archive without checking it. Use the wrappers.
 
-Or on Windows, download and run the MSI installer:
+Or on Windows, download and run the MSI installer. The MSI doesn't check the release itself, so verify it first as above, with `SCRIPT=pidash-x86_64-pc-windows-msvc.msi`:
 
-<https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-x86_64-pc-windows-msvc.msi>
+<https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/pidash-x86_64-pc-windows-msvc.msi>
 
 The MSI is a standard double-click Windows Installer. Its final screen carries a **"Sign in to Pi Dash now"** checkbox: leave it ticked and clicking Finish opens a console window running `pidash auth login`, so an interactive install finishes setup in one sitting like every other install path.
 
