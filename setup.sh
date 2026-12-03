@@ -63,7 +63,9 @@ ensure_secret() {
     local value=$4
 
     if grep -q "^${key}=${placeholder}$" "$file" 2>/dev/null; then
-        sed -i "s/^${key}=${placeholder}$/${key}=${value}/" "$file" && return 0
+        # `-i.bak` then rm: portable across GNU and BSD (macOS) sed.
+        sed -i.bak "s/^${key}=${placeholder}$/${key}=${value}/" "$file" \
+            && rm -f "$file.bak" && return 0
         return 1
     fi
     if grep -q "^${key}=" "$file" 2>/dev/null; then
