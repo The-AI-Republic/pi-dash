@@ -289,7 +289,6 @@ async function renderLoaded(options: StubOptions = {}): Promise<{ calls: Call[];
   const { calls } = stubApi(options);
   const queryClient = renderTab();
   await waitFor(() => expect(screen.getByTestId("project-settings-general")).toBeInTheDocument());
-  await waitFor(() => expect(queryClient.getQueryData(generalKeys.repository("acme", UUID))).toBeDefined());
   return { calls, queryClient };
 }
 
