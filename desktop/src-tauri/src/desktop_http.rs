@@ -25,11 +25,81 @@ use tauri::ipc::{Channel, InvokeBody};
 use tauri::{Manager, Url, webview::Cookie};
 use tokio::sync::{Mutex, Notify};
 
+/// What `send` / `fetch_once` / `refresh_session` need from the page's
+/// window: its identity (for the app-UI check) and its cookie jar. The
+/// production impl reads the live webview; tests inject an in-memory fake,
+/// so the refresh/replay core is testable without a running app. The cookie
+/// values themselves never cross this boundary as anything but opaque
+/// webview cookies.
+pub(crate) trait RequestView: Clone + Send + Sync + 'static {
+    fn source(&self) -> Result<Url, String>;
+    /// Whether this page may make native API requests (the app-UI check).
+    fn is_app_ui(&self, source: &Url) -> bool;
+    fn cookies(&self) -> Result<Vec<Cookie<'static>>, String>;
+    fn set_cookie(&self, cookie: Cookie<'static>) -> Result<(), String>;
+    fn delete_cookie(&self, cookie: Cookie<'static>) -> Result<(), String>;
+}
+
+/// The production [`RequestView`]: the live main webview.
+#[derive(Clone)]
+pub(crate) struct NativeView {
+    window: tauri::WebviewWindow,
+}
+
+impl NativeView {
+    pub(crate) fn new(window: &tauri::WebviewWindow) -> Self {
+        Self {
+            window: window.clone(),
+        }
+    }
+}
+
+impl RequestView for NativeView {
+    fn source(&self) -> Result<Url, String> {
+        self.window
+            .url()
+            .map_err(|_| "cannot determine request source".into())
+    }
+
+    fn is_app_ui(&self, source: &Url) -> bool {
+        let config = self.window.state::<crate::AppConfig>();
+        from_app_ui(self.window.label(), source, &config)
+    }
+
+    fn cookies(&self) -> Result<Vec<Cookie<'static>>, String> {
+        self.window
+            .cookies()
+            .map_err(|_| "cannot read session cookies".into())
+    }
+
+    fn set_cookie(&self, cookie: Cookie<'static>) -> Result<(), String> {
+        self.window
+            .set_cookie(cookie)
+            .map_err(|_| "cannot update session cookies".into())
+    }
+
+    fn delete_cookie(&self, cookie: Cookie<'static>) -> Result<(), String> {
+        self.window
+            .delete_cookie(cookie)
+            .map_err(|_| "cannot update session cookies".into())
+    }
+}
+
 pub struct DesktopHttp {
-    pub api_url: Url,
+    inner: Arc<Inner>,
     // The edition's session-refresh endpoint. `None` for a server whose
-    // session cannot be refreshed (OSS): there a 401 is final.
+    // session cannot be refreshed (OSS): there a 401 is final. Lives outside
+    // the shared inner because it is fixed at build time, before the state
+    // is ever cloned into a refresh task.
     refresh_url: Option<Url>,
+}
+
+// The shareable core: everything a refresh task needs after the caller has
+// moved on. `DesktopHttp` clones share it, so a refresh detached onto its
+// own task still sees the live session generation, cookie writes and
+// single-flight epoch — exactly as if it had re-read the managed state.
+pub struct Inner {
+    pub api_url: Url,
     refresh_timeout: Duration,
     client: Client,
     // Serialize cookie writes with logout, and discard responses from the old
@@ -49,6 +119,23 @@ pub struct DesktopHttp {
     // so cancels for ids that never track cannot accumulate.
     // Lock order: always pre_cancel before inflight.
     pre_cancel: std::sync::Mutex<HashMap<String, (Arc<Notify>, Instant)>>,
+}
+
+impl Clone for DesktopHttp {
+    fn clone(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+            refresh_url: self.refresh_url.clone(),
+        }
+    }
+}
+
+impl std::ops::Deref for DesktopHttp {
+    type Target = Inner;
+
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,21 +163,42 @@ impl DesktopHttp {
         // our client is constructed earlier, including in non-updater builds.
         let _ = rustls::crypto::ring::default_provider().install_default();
         Ok(Self {
-            api_url,
+            inner: Arc::new(Inner {
+                api_url,
+                refresh_timeout: Duration::from_secs(30),
+                client: crate::system_proxy::configure(
+                    Client::builder().redirect(reqwest::redirect::Policy::none()),
+                )
+                .build()?,
+                generation: Mutex::new(0),
+                refresh: Arc::new(Mutex::new(RefreshState {
+                    epoch: 0,
+                    last: Refresh::Failed,
+                })),
+                inflight: Default::default(),
+                pre_cancel: Default::default(),
+            }),
             refresh_url: None,
-            refresh_timeout: Duration::from_secs(30),
-            client: crate::system_proxy::configure(
-                Client::builder().redirect(reqwest::redirect::Policy::none()),
-            )
-            .build()?,
-            generation: Mutex::new(0),
-            refresh: Arc::new(Mutex::new(RefreshState {
-                epoch: 0,
-                last: Refresh::Failed,
-            })),
-            inflight: Default::default(),
-            pre_cancel: Default::default(),
         })
+    }
+
+    /// Swap the HTTP client (tests point it at a mock server; production
+    /// keeps the one `new` builds).
+    #[cfg(test)]
+    fn with_client(mut self, client: Client) -> Self {
+        Arc::get_mut(&mut self.inner)
+            .expect("client is set before sharing")
+            .client = client;
+        self
+    }
+
+    /// How long a refresh may take before it counts as a transient failure.
+    #[cfg(test)]
+    fn with_refresh_timeout(mut self, timeout: Duration) -> Self {
+        Arc::get_mut(&mut self.inner)
+            .expect("timeout is set before sharing")
+            .refresh_timeout = timeout;
+        self
     }
 
     /// Refresh the session at `path` when a request gets a 401, then replay
@@ -423,8 +531,8 @@ struct Outgoing {
 /// One fetch with redirect following and cookie persistence. Cookies are read
 /// and written only while `generation` is still current, so a response from a
 /// session that has since been signed out is discarded.
-async fn fetch_once(
-    window: &tauri::WebviewWindow,
+async fn fetch_once<V: RequestView>(
+    view: &V,
     state: &DesktopHttp,
     generation: u64,
     request: Outgoing,
@@ -452,12 +560,7 @@ async fn fetch_once(
             if *guard != generation {
                 return Err(SESSION_CHANGED.into());
             }
-            if let Some(cookies) = cookie_header(
-                window
-                    .cookies()
-                    .map_err(|_| "cannot read session cookies")?,
-                &url,
-            ) {
+            if let Some(cookies) = cookie_header(view.cookies()?, &url) {
                 request = request.header(header::COOKIE, cookies);
             }
         }
@@ -484,11 +587,10 @@ async fn fetch_once(
                     .and_then(|raw| response_cookie(raw, &url))
                 {
                     if cookie_expired(&cookie) {
-                        window.delete_cookie(cookie)
+                        view.delete_cookie(cookie)
                     } else {
-                        window.set_cookie(cookie)
-                    }
-                    .map_err(|_| "cannot update session cookies")?;
+                        view.set_cookie(cookie)
+                    }?;
                 }
             }
         }
@@ -521,9 +623,9 @@ async fn fetch_once(
 /// Refresh the session once for every request that saw a 401 since refresh
 /// epoch `seen`; a request whose epoch has already moved shares the outcome
 /// of the refresh that moved it.
-async fn refresh_session(
-    window: tauri::WebviewWindow,
-    state: &DesktopHttp,
+async fn refresh_session<V: RequestView>(
+    view: V,
+    state: DesktopHttp,
     generation: u64,
     request: Outgoing,
     seen: u64,
@@ -535,14 +637,15 @@ async fn refresh_session(
     let deadline = Instant::now() + state.refresh_timeout;
     // Run on its own task, holding the guard, so a caller that gives up
     // (deadline or cancel) cannot abandon the refresh half done: whoever is
-    // waiting on the guard still gets its outcome.
+    // waiting on the guard still gets its outcome. The state travels as an
+    // owned clone sharing the same core, so the task sees the live session
+    // generation and cookie jar exactly as a managed-state re-read would.
     tauri::async_runtime::spawn(async move {
-        let state = window.state::<DesktopHttp>();
         // fetch_once checks the session generation before sending and before
         // writing cookies, so a refresh that races sign-out cannot sign the
         // user back in; it reports Failed and the caller sees the session
         // change.
-        let outcome = match fetch_once(&window, &state, generation, request, Some(deadline)).await {
+        let outcome = match fetch_once(&view, &state, generation, request, Some(deadline)).await {
             Ok(response) if response.status().is_success() => Refresh::Rotated,
             Ok(response) if matches!(response.status().as_u16(), 401 | 403) => Refresh::Rejected,
             _ => Refresh::Failed,
@@ -559,18 +662,15 @@ async fn refresh_session(
 /// sees a 401 only when the session is really over (`Rejected`); a transient
 /// refresh failure is `REFRESH_FAILED` with no status, so the page does not
 /// treat it as signed out (PIDESKAPP-1 rule).
-pub(crate) async fn send(
-    window: &tauri::WebviewWindow,
+pub(crate) async fn send<V: RequestView>(
+    view: &V,
     state: &DesktopHttp,
     request: ApiRequest,
     body: Option<Vec<u8>>,
     deadline: Option<Instant>,
 ) -> Result<(reqwest::Response, u64), String> {
-    let config = window.state::<crate::AppConfig>();
-    let source = window
-        .url()
-        .map_err(|_| "cannot determine request source")?;
-    if !from_app_ui(window.label(), &source, &config) {
+    let source = view.source()?;
+    if !view.is_app_ui(&source) {
         return Err("native API requests require the app UI".into());
     }
     let url = request.url;
@@ -618,7 +718,7 @@ pub(crate) async fn send(
         headers,
         body,
     };
-    let response = fetch_once(window, state, generation, outgoing.clone(), deadline).await?;
+    let response = fetch_once(view, state, generation, outgoing.clone(), deadline).await?;
     let Some(refresh_url) = state.refresh_url.as_ref().filter(|refresh| {
         response.status() == reqwest::StatusCode::UNAUTHORIZED
             && refresh.path() != outgoing.url.path()
@@ -636,10 +736,16 @@ pub(crate) async fn send(
         headers: refresh_headers,
         body: None,
     };
-    let refresh = refresh_session(window.clone(), state, generation, refresh_request, seen);
+    let refresh = refresh_session(
+        view.clone(),
+        state.clone(),
+        generation,
+        refresh_request,
+        seen,
+    );
     match within(deadline, refresh).await? {
         Refresh::Rotated => {
-            let response = fetch_once(window, state, generation, outgoing, deadline).await?;
+            let response = fetch_once(view, state, generation, outgoing, deadline).await?;
             Ok((response, generation))
         }
         Refresh::Rejected => Ok((response, generation)),
@@ -683,7 +789,8 @@ pub async fn desktop_api_request(
         .filter(|n| *n > 0)
         .map(|n| Instant::now() + Duration::from_millis(n));
     let work = async {
-        let (response, _) = send(&window, &state, request, body, deadline).await?;
+        let (response, _) =
+            send(&NativeView::new(&window), &state, request, body, deadline).await?;
         let head = serde_json::to_vec(&response_head(&response)).map_err(|e| e.to_string())?;
         let body = response.bytes().await.map_err(|e| {
             if e.is_timeout() {
@@ -712,7 +819,8 @@ pub async fn desktop_api_stream(
 ) -> Result<(), String> {
     let inflight = state.track(&request.id);
     let work = async {
-        let (mut response, generation) = send(&window, &state, request, None, None).await?;
+        let (mut response, generation) =
+            send(&NativeView::new(&window), &state, request, None, None).await?;
         channel
             .send(StreamEvent::Head(response_head(&response)))
             .map_err(|_| "stream closed")?;
@@ -1191,5 +1299,516 @@ mod tests {
             !csp_str.contains("apipidash.airepublic.com"),
             "csp leaks API: {csp_str}"
         );
+    }
+
+    // ---- Session-refresh round-trip tests ----
+    //
+    // `send` / `fetch_once` / `refresh_session` no longer take the webview:
+    // they take a `RequestView`. `TestView` below is the in-memory fake
+    // (cookie jar + app-UI flag), and `MockApi` is a hand-rolled HTTP/1.1
+    // server on localhost, so the whole expired-cookie → refresh → replay
+    // core is exercised without a running app. Every behavior the issue
+    // requires has a test here: replay, SSE after refresh, single flight,
+    // transient failure (5xx and timeout), rejected refresh, the no-refresh
+    // community build, and sign-out racing a refresh.
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// What the mock refresh endpoint does.
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum RefreshBehavior {
+        /// Valid refresh cookie → 200 + a fresh access cookie.
+        Rotate,
+        /// Like `Rotate`, but answers after 500 ms, so a test can sign out
+        /// while the refresh is in flight.
+        SlowRotate,
+        /// 500: a transient failure. Says nothing about the session.
+        Fail500,
+        /// Never answers: the refresh times out.
+        Hang,
+        /// 401: the session is dead.
+        Reject,
+    }
+
+    struct MockApi {
+        addr: std::net::SocketAddr,
+        behavior: Arc<std::sync::Mutex<RefreshBehavior>>,
+        /// Every request in arrival order, as `METHOD path`.
+        log: Arc<std::sync::Mutex<Vec<String>>>,
+        api_hits: Arc<AtomicUsize>,
+        refresh_hits: Arc<AtomicUsize>,
+    }
+
+    impl MockApi {
+        async fn start(behavior: RefreshBehavior) -> (Self, tokio::task::JoinHandle<()>) {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let mock = Self {
+                addr,
+                behavior: Arc::new(std::sync::Mutex::new(behavior)),
+                log: Default::default(),
+                api_hits: Arc::new(AtomicUsize::new(0)),
+                refresh_hits: Arc::new(AtomicUsize::new(0)),
+            };
+            let task = tokio::spawn(serve(
+                listener,
+                mock.behavior.clone(),
+                mock.log.clone(),
+                mock.api_hits.clone(),
+                mock.refresh_hits.clone(),
+            ));
+            (mock, task)
+        }
+
+        fn url(&self) -> Url {
+            Url::parse(&format!("http://{}/", self.addr)).unwrap()
+        }
+    }
+
+    fn reason(status: u16) -> &'static str {
+        match status {
+            200 => "OK",
+            401 => "Unauthorized",
+            500 => "Internal Server Error",
+            _ => "Error",
+        }
+    }
+
+    async fn serve(
+        listener: tokio::net::TcpListener,
+        behavior: Arc<std::sync::Mutex<RefreshBehavior>>,
+        log: Arc<std::sync::Mutex<Vec<String>>>,
+        api_hits: Arc<AtomicUsize>,
+        refresh_hits: Arc<AtomicUsize>,
+    ) {
+        loop {
+            let Ok((socket, _)) = listener.accept().await else {
+                return;
+            };
+            tokio::spawn(handle(
+                socket,
+                behavior.clone(),
+                log.clone(),
+                api_hits.clone(),
+                refresh_hits.clone(),
+            ));
+        }
+    }
+
+    async fn handle(
+        mut socket: tokio::net::TcpStream,
+        behavior: Arc<std::sync::Mutex<RefreshBehavior>>,
+        log: Arc<std::sync::Mutex<Vec<String>>>,
+        api_hits: Arc<AtomicUsize>,
+        refresh_hits: Arc<AtomicUsize>,
+    ) {
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let head_end = loop {
+            let Ok(n) = socket.read(&mut chunk).await else {
+                return;
+            };
+            if n == 0 {
+                return;
+            }
+            buf.extend_from_slice(&chunk[..n]);
+            if let Some(at) = buf
+                .windows(4)
+                .position(|w| w == b"\r\n\r\n")
+                .map(|at| at + 4)
+            {
+                break at;
+            }
+            if buf.len() > 65536 {
+                return;
+            }
+        };
+        let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
+        let mut lines = head.lines();
+        let request_line = lines.next().unwrap_or("").to_owned();
+        let mut parts = request_line.split_whitespace();
+        let method = parts.next().unwrap_or("").to_owned();
+        let target = parts.next().unwrap_or("/").to_owned();
+        let path = target.split('?').next().unwrap_or("/").to_owned();
+        let mut content_length = 0usize;
+        let mut cookies = String::new();
+        for line in lines {
+            if let Some(value) = line.strip_prefix("Content-Length: ") {
+                content_length = value.trim().parse().unwrap_or(0);
+            } else if line.to_ascii_lowercase().starts_with("cookie:") {
+                cookies = line["cookie:".len()..].trim().to_owned();
+            }
+        }
+        // Drain the body (the refresh POST sends none, but a replayed POST
+        // might) so a keep-alive client never reads our response as its own
+        // request tail. We always close anyway.
+        let mut remaining = content_length.saturating_sub(buf.len() - head_end);
+        while remaining > 0 {
+            let Ok(n) = socket.read(&mut chunk).await else {
+                return;
+            };
+            if n == 0 {
+                return;
+            }
+            remaining = remaining.saturating_sub(n);
+        }
+        log.lock()
+            .unwrap()
+            .push(format!("{method} {path} | cookie: {cookies}"));
+        let has = |pair: &str| cookies.split(';').any(|c| c.trim() == pair);
+        let behavior = *behavior.lock().unwrap();
+        let (status, headers, body) = if path == "/api/auth/refresh/" {
+            refresh_hits.fetch_add(1, Ordering::SeqCst);
+            match behavior {
+                RefreshBehavior::Fail500 => (500, vec![], "refresh failed".to_owned()),
+                RefreshBehavior::Hang => {
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                    return;
+                }
+                RefreshBehavior::Reject => (401, vec![], "session is dead".to_owned()),
+                RefreshBehavior::Rotate | RefreshBehavior::SlowRotate => {
+                    if behavior == RefreshBehavior::SlowRotate {
+                        tokio::time::sleep(Duration::from_millis(500)).await;
+                    }
+                    if method == "POST" && has("refresh=valid") {
+                        (
+                            200,
+                            vec!["Set-Cookie: access=valid; Path=/; HttpOnly".to_owned()],
+                            "rotated".to_owned(),
+                        )
+                    } else {
+                        (401, vec![], "session is dead".to_owned())
+                    }
+                }
+            }
+        } else {
+            api_hits.fetch_add(1, Ordering::SeqCst);
+            if has("access=valid") {
+                let body = if path == "/api/events/" {
+                    "data: hello\n\n".to_owned()
+                } else {
+                    r#"{"ok":true}"#.to_owned()
+                };
+                (200, vec![], body)
+            } else {
+                (401, vec![], "signed out".to_owned())
+            }
+        };
+        let content_type = if path == "/api/events/" {
+            "text/event-stream"
+        } else {
+            "application/json"
+        };
+        let mut response = format!(
+            "HTTP/1.1 {status} {}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n",
+            reason(status),
+            body.len()
+        );
+        for header in headers {
+            response.push_str(&header);
+            response.push_str("\r\n");
+        }
+        response.push_str("Connection: close\r\n\r\n");
+        response.push_str(&body);
+        let _ = socket.write_all(response.as_bytes()).await;
+    }
+
+    /// In-memory [`RequestView`]: a cookie jar plus the app-UI flag the
+    /// native transport checks before sending.
+    #[derive(Clone)]
+    struct TestView {
+        jar: Arc<std::sync::Mutex<Vec<Cookie<'static>>>>,
+        app_ui: bool,
+        source: Url,
+    }
+
+    impl TestView {
+        fn new(api: &Url, cookies: Vec<Cookie<'static>>) -> Self {
+            Self {
+                jar: Arc::new(std::sync::Mutex::new(cookies)),
+                app_ui: true,
+                source: api.join("/acme/projects/").unwrap(),
+            }
+        }
+
+        fn cookie_key(cookie: &Cookie<'_>) -> (String, String, String) {
+            (
+                cookie.name().to_owned(),
+                cookie.domain().unwrap_or("").to_ascii_lowercase(),
+                cookie.path().unwrap_or("").to_owned(),
+            )
+        }
+
+        /// Whether the jar holds `name` with `value` anywhere. A rotated
+        /// cookie lands next to the dead copy it replaces (different
+        /// domain keys, like the real webview store), so this is an
+        /// existence check, not a read of the effective value — the
+        /// effective value is whatever `cookie_header` sends, which the
+        /// mock's request log records.
+        fn has_cookie(&self, name: &str, value: &str) -> bool {
+            self.jar
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.name() == name && c.value() == value)
+        }
+    }
+
+    impl RequestView for TestView {
+        fn source(&self) -> Result<Url, String> {
+            Ok(self.source.clone())
+        }
+
+        fn is_app_ui(&self, _source: &Url) -> bool {
+            self.app_ui
+        }
+
+        fn cookies(&self) -> Result<Vec<Cookie<'static>>, String> {
+            Ok(self.jar.lock().unwrap().clone())
+        }
+
+        fn set_cookie(&self, cookie: Cookie<'static>) -> Result<(), String> {
+            let mut jar = self.jar.lock().unwrap();
+            let key = Self::cookie_key(&cookie);
+            if let Some(slot) = jar.iter_mut().find(|c| Self::cookie_key(c) == key) {
+                *slot = cookie;
+            } else {
+                jar.push(cookie);
+            }
+            Ok(())
+        }
+
+        fn delete_cookie(&self, cookie: Cookie<'static>) -> Result<(), String> {
+            let mut jar = self.jar.lock().unwrap();
+            let key = Self::cookie_key(&cookie);
+            jar.retain(|c| Self::cookie_key(c) != key);
+            Ok(())
+        }
+    }
+
+    /// A plain reqwest client for tests: the proxy layer is orthogonal
+    /// (covered by `system_proxy`'s own tests) and must not depend on the
+    /// test runner's proxy env. Installs the process-wide TLS provider
+    /// first, exactly as `DesktopHttp::new` does for the production client.
+    fn plain_client() -> Client {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap()
+    }
+
+    /// A transport pointed at the mock, with the session refresh switched on.
+    fn mock_http(mock: &MockApi) -> DesktopHttp {
+        DesktopHttp::new(mock.url())
+            .unwrap()
+            .with_client(plain_client())
+            .with_session_refresh("/api/auth/refresh/")
+            .unwrap()
+    }
+
+    fn get(api: &Url, path: &str) -> ApiRequest {
+        ApiRequest::new(
+            "test-request",
+            api.join(path).unwrap(),
+            "GET",
+            vec![],
+            false,
+        )
+    }
+
+    fn expired_access() -> Cookie<'static> {
+        Cookie::parse("access=expired; Path=/; HttpOnly; Expires=Thu, 01 Jan 1970 00:00:00 GMT")
+            .unwrap()
+            .into_owned()
+    }
+
+    fn valid_refresh() -> Cookie<'static> {
+        Cookie::parse("refresh=valid; Path=/api/auth/refresh/; HttpOnly; Max-Age=3600")
+            .unwrap()
+            .into_owned()
+    }
+
+    #[tokio::test]
+    async fn an_expired_access_cookie_is_refreshed_and_the_request_replayed() {
+        let (mock, task) = MockApi::start(RefreshBehavior::Rotate).await;
+        let http = mock_http(&mock);
+        let view = TestView::new(&mock.url(), vec![expired_access(), valid_refresh()]);
+        let (response, _) = send(&view, &http, get(&mock.url(), "/api/users/me/"), None, None)
+            .await
+            .expect("refresh and replay succeed");
+        // The caller never sees the 401: the first response is internal.
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let log = mock.log.lock().unwrap().clone();
+        assert_eq!(log.len(), 3, "one 401, one refresh, one replay: {log:?}");
+        assert!(log[0].starts_with("GET /api/users/me/"), "{}", log[0]);
+        assert!(
+            !log[0].contains("access=valid"),
+            "the first request carries the dead cookie: {}",
+            log[0]
+        );
+        assert!(log[1].starts_with("POST /api/auth/refresh/"), "{}", log[1]);
+        assert!(log[1].contains("refresh=valid"), "{}", log[1]);
+        assert!(log[2].starts_with("GET /api/users/me/"), "{}", log[2]);
+        assert!(
+            log[2].contains("access=valid"),
+            "the replay carries the rotated cookie: {}",
+            log[2]
+        );
+        assert_eq!(mock.refresh_hits.load(Ordering::SeqCst), 1);
+        assert!(
+            view.has_cookie("access", "valid"),
+            "the rotated cookie reached the jar"
+        );
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn an_event_stream_opens_after_a_refresh_instead_of_showing_its_401_head() {
+        let (mock, task) = MockApi::start(RefreshBehavior::Rotate).await;
+        let http = mock_http(&mock);
+        let view = TestView::new(&mock.url(), vec![expired_access(), valid_refresh()]);
+        // `desktop_api_stream` resolves its head through this same `send`,
+        // so a 200 here is the stream opening instead of a 401 head.
+        let (response, _) = send(&view, &http, get(&mock.url(), "/api/events/"), None, None)
+            .await
+            .expect("stream opens after the refresh");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let body = response.bytes().await.expect("stream body reads");
+        assert!(
+            body.windows(12).any(|w| w == b"data: hello\n"),
+            "the stream delivers events, got {body:?}"
+        );
+        assert_eq!(mock.refresh_hits.load(Ordering::SeqCst), 1);
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn concurrent_401s_share_one_refresh() {
+        let (mock, task) = MockApi::start(RefreshBehavior::Rotate).await;
+        let http = mock_http(&mock);
+        let view = TestView::new(&mock.url(), vec![expired_access(), valid_refresh()]);
+        let mut sends = Vec::new();
+        for n in 0..8 {
+            let (view, http, url) = (view.clone(), http.clone(), mock.url());
+            sends.push(tokio::spawn(async move {
+                let mut request = get(&url, "/api/users/me/");
+                request.id = format!("test-request-{n}");
+                send(&view, &http, request, None, None).await
+            }));
+        }
+        for send in sends {
+            let (response, _) = send.await.unwrap().expect("replay succeeds");
+            assert_eq!(response.status(), reqwest::StatusCode::OK);
+        }
+        assert_eq!(
+            mock.refresh_hits.load(Ordering::SeqCst),
+            1,
+            "eight concurrent 401s cause exactly one refresh"
+        );
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn a_transient_refresh_failure_is_an_error_never_a_401() {
+        let (mock, task) = MockApi::start(RefreshBehavior::Fail500).await;
+        let http = mock_http(&mock);
+        let view = TestView::new(&mock.url(), vec![expired_access(), valid_refresh()]);
+        let error = send(&view, &http, get(&mock.url(), "/api/users/me/"), None, None)
+            .await
+            .expect_err("a 500 refresh must fail the request");
+        // PIDESKAPP-1 rule: a transient failure carries no status, so the
+        // page never mistakes it for a signed-out session.
+        assert_eq!(error, REFRESH_FAILED);
+        assert_eq!(*http.generation.lock().await, 0, "no sign-out happened");
+        assert!(
+            !view.has_cookie("access", "valid"),
+            "no rotated cookie was written"
+        );
+        assert!(
+            view.has_cookie("access", "expired"),
+            "the dead access cookie is left alone"
+        );
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn a_refresh_that_never_answers_times_out_as_a_failure() {
+        let (mock, task) = MockApi::start(RefreshBehavior::Hang).await;
+        let http = mock_http(&mock).with_refresh_timeout(Duration::from_millis(200));
+        let view = TestView::new(&mock.url(), vec![expired_access(), valid_refresh()]);
+        let error = send(&view, &http, get(&mock.url(), "/api/users/me/"), None, None)
+            .await
+            .expect_err("a hanging refresh must fail the request");
+        assert_eq!(error, REFRESH_FAILED);
+        assert_eq!(*http.generation.lock().await, 0, "no sign-out happened");
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn a_rejected_refresh_hands_the_page_the_original_401() {
+        let (mock, task) = MockApi::start(RefreshBehavior::Reject).await;
+        let http = mock_http(&mock);
+        let view = TestView::new(&mock.url(), vec![expired_access(), valid_refresh()]);
+        let (response, _) = send(&view, &http, get(&mock.url(), "/api/users/me/"), None, None)
+            .await
+            .expect("a dead session resolves, it does not error");
+        assert_eq!(response.status(), reqwest::StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            mock.refresh_hits.load(Ordering::SeqCst),
+            1,
+            "the refresh was attempted once, then the 401 was handed over"
+        );
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn without_a_refresh_endpoint_a_401_is_final() {
+        let (mock, task) = MockApi::start(RefreshBehavior::Rotate).await;
+        // The community build names no refresh path: `refresh_url` is None.
+        let http = DesktopHttp::new(mock.url())
+            .unwrap()
+            .with_client(plain_client());
+        assert!(!http.refreshes_session());
+        let view = TestView::new(&mock.url(), vec![expired_access(), valid_refresh()]);
+        let (response, _) = send(&view, &http, get(&mock.url(), "/api/users/me/"), None, None)
+            .await
+            .expect("a final 401 still resolves");
+        assert_eq!(response.status(), reqwest::StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            mock.refresh_hits.load(Ordering::SeqCst),
+            0,
+            "no refresh without a refresh endpoint"
+        );
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn a_sign_out_during_a_refresh_keeps_the_session_signed_out() {
+        let (mock, task) = MockApi::start(RefreshBehavior::SlowRotate).await;
+        let http = mock_http(&mock);
+        let view = TestView::new(&mock.url(), vec![expired_access(), valid_refresh()]);
+        let sending = tokio::spawn({
+            let (view, http, url) = (view.clone(), http.clone(), mock.url());
+            async move { send(&view, &http, get(&url, "/api/users/me/"), None, None).await }
+        });
+        // Let the initial 401 land and the refresh get in flight, then sign
+        // out exactly the way `desktop_clear_web_data` does: bump the
+        // session generation so late responses are discarded.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        *http.generation.lock().await += 1;
+        let error = sending
+            .await
+            .unwrap()
+            .expect_err("a refresh racing sign-out must not resolve");
+        assert_eq!(error, SESSION_CHANGED);
+        // The refresh completed afterwards, but its fresh cookie must not
+        // have resurrected the signed-out session.
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert!(
+            !view.has_cookie("access", "valid"),
+            "the late Set-Cookie was discarded"
+        );
+        task.abort();
     }
 }
