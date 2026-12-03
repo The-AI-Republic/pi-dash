@@ -27,8 +27,11 @@
 //! pickled `list` of `float` timestamps, newest first; this module reads
 //! and writes exactly that ([`decode_pickled_history`] /
 //! [`encode_pickled_history`], protocol 4 like Python's
-//! `pickle.DEFAULT_PROTOCOL`). A missing client fails open with no headers;
-//! a failed read, an unreadable value, or a failed re-cache fails open (the
+//! `pickle.DEFAULT_PROTOCOL`). A missing client fails open with no headers.
+//! A failed read or a value this codec cannot decode also fails open with
+//! no headers, and the entry is left as it is: overwriting it with a
+//! one-item history would reset Django's quota for the token on both
+//! servers (PDASHOSS01-454). A failed re-cache fails open with headers (the
 //! merged assistant/prompting precedent). The key holds the raw token, as
 //! in Django, so it is never logged.
 
@@ -139,7 +142,7 @@ pub fn encode_pickled_history(history: &[f64]) -> Vec<u8> {
 
 /// `pickle.loads` for the one shape a DRF throttle history takes: a flat
 /// list of numbers (any protocol 2-5 framing and memo opcodes). Anything
-/// else is unreadable (`None`), which the caller treats as an empty history.
+/// else is unreadable (`None`), which [`evaluate`] lets through untouched.
 pub fn decode_pickled_history(raw: &[u8]) -> Option<Vec<f64>> {
     fn take<'a>(raw: &'a [u8], at: &mut usize, n: usize) -> Option<&'a [u8]> {
         let bytes = raw.get(*at..at.checked_add(n)?)?;
@@ -244,6 +247,57 @@ pub struct Throttled {
     pub retry_after: Option<i64>,
 }
 
+/// What the cache read for a token's history returned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CacheRead {
+    /// No entry: a fresh window.
+    Missing,
+    /// The raw `django_redis` value.
+    Value(Vec<u8>),
+    /// The read itself failed (connection, timeout, wrong type).
+    Failed,
+}
+
+/// What [`check`] does with one cache read.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    Deny(Throttled),
+    /// Allowed: the pickled history to write back (if any) and the headers
+    /// to report (if any).
+    Allow {
+        recache: Option<Vec<u8>>,
+        headers: Option<RateHeaders>,
+    },
+}
+
+/// One throttle pass over a cache read, with no I/O.
+pub fn evaluate(read: CacheRead, requests: u32, window_secs: u64, now: f64) -> Step {
+    // `None`: the current history is unknown, so this pass must neither
+    // overwrite Django's entry nor report a remaining count.
+    let known = match read {
+        CacheRead::Missing => Some(Vec::new()),
+        CacheRead::Value(raw) => decode_pickled_history(&raw),
+        CacheRead::Failed => None,
+    };
+    let Some(history) = known else {
+        return Step::Allow {
+            recache: None,
+            headers: None,
+        };
+    };
+    match decide(&history, requests, window_secs, now) {
+        Verdict::Deny { retry_after } => Step::Deny(Throttled { retry_after }),
+        Verdict::Allow {
+            history,
+            remaining,
+            reset,
+        } => Step::Allow {
+            recache: Some(encode_pickled_history(&history)),
+            headers: Some(RateHeaders { remaining, reset }),
+        },
+    }
+}
+
 fn api_key_rate() -> Option<&'static str> {
     static RATE: OnceLock<Option<String>> = OnceLock::new();
     RATE.get_or_init(|| std::env::var(API_KEY_RATE_LIMIT_ENV).ok())
@@ -300,24 +354,23 @@ pub async fn check(
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs_f64())
         .unwrap_or(0.0);
-    let history = match redis.get_bytes(&key).await {
-        Ok(Some(raw)) => decode_pickled_history(&raw).unwrap_or_default(),
-        _ => Vec::new(),
+    let read = match redis.get_bytes(&key).await {
+        Ok(Some(raw)) => CacheRead::Value(raw),
+        Ok(None) => CacheRead::Missing,
+        Err(error) => {
+            tracing::debug!(%error, scope, "v1 throttle: cache read failed; failing open");
+            CacheRead::Failed
+        }
     };
-    match decide(&history, requests, window_secs, now) {
-        Verdict::Deny { retry_after } => Err(Throttled { retry_after }),
-        Verdict::Allow {
-            history,
-            remaining,
-            reset,
-        } => {
-            if let Err(error) = redis
-                .set_ex_bytes(&key, &encode_pickled_history(&history), window_secs)
-                .await
-            {
-                tracing::debug!(%error, scope, "v1 throttle: re-cache failed; allowance stands");
+    match evaluate(read, requests, window_secs, now) {
+        Step::Deny(throttled) => Err(throttled),
+        Step::Allow { recache, headers } => {
+            if let Some(bytes) = recache {
+                if let Err(error) = redis.set_ex_bytes(&key, &bytes, window_secs).await {
+                    tracing::debug!(%error, scope, "v1 throttle: re-cache failed; allowance stands");
+                }
             }
-            Ok(Some(RateHeaders { remaining, reset }))
+            Ok(headers)
         }
     }
 }
@@ -438,5 +491,64 @@ mod tests {
         };
         assert_eq!(history, vec![now]);
         assert_eq!(remaining, 119);
+    }
+
+    #[test]
+    fn missing_entry_starts_a_window_and_is_written() {
+        let now = 1_700_000_000.25;
+        assert_eq!(
+            evaluate(CacheRead::Missing, 120, 60, now),
+            Step::Allow {
+                recache: Some(encode_pickled_history(&[now])),
+                headers: Some(RateHeaders {
+                    remaining: 119,
+                    reset: 1_700_000_060,
+                }),
+            }
+        );
+    }
+
+    #[test]
+    fn readable_entry_is_extended_and_written() {
+        let now = 1_700_000_000.0;
+        let cached = encode_pickled_history(&[now - 1.0, now - 2.0]);
+        assert_eq!(
+            evaluate(CacheRead::Value(cached), 120, 60, now),
+            Step::Allow {
+                recache: Some(encode_pickled_history(&[now, now - 1.0, now - 2.0])),
+                headers: Some(RateHeaders {
+                    remaining: 117,
+                    reset: 1_700_000_060,
+                }),
+            }
+        );
+    }
+
+    // PDASHOSS01-454: a value Rust cannot decode (say, after a django_redis
+    // serializer or compressor change) is Django's history all the same.
+    // Writing a one-item list over it would reset the token's quota on both
+    // servers, so the request fails open without touching the entry and
+    // without claiming a remaining count it does not know.
+    #[test]
+    fn unreadable_entry_fails_open_without_overwriting() {
+        let now = 1_700_000_000.0;
+        assert_eq!(
+            evaluate(CacheRead::Value(b"\x80\x05junk".to_vec()), 120, 60, now),
+            Step::Allow {
+                recache: None,
+                headers: None,
+            }
+        );
+    }
+
+    #[test]
+    fn failed_read_fails_open_without_overwriting() {
+        assert_eq!(
+            evaluate(CacheRead::Failed, 120, 60, 1_700_000_000.0),
+            Step::Allow {
+                recache: None,
+                headers: None,
+            }
+        );
     }
 }
