@@ -283,6 +283,72 @@ async fn daemon_is_idle() -> bool {
     }
 }
 
+/// Outcome of retrying a deferred post-update restart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PendingRestart {
+    /// No marker, or the binary changed since the deferral (stale marker
+    /// dropped): the caller falls through to its normal version compare.
+    None,
+    /// The owed restart ran (marker cleared).
+    Restarted,
+    /// Runners are still busy (marker kept for the next launch).
+    StillBusy,
+}
+
+/// Retry a deferred `pidash restart` for the CLI at `cli_path`, whose
+/// on-disk version is `current`.
+///
+/// A copy that landed while runners were busy leaves the on-disk versions
+/// matching, so a plain version compare would say Keep while the service
+/// still runs the old binary. The deferral marker (written when the copy
+/// landed) is what makes the owed restart visible again:
+///
+/// - no marker → [`PendingRestart::None`];
+/// - marker present but for a different version than `current` (the binary
+///   changed again since, by hand or by another update) → the marker is
+///   stale: drop it, [`PendingRestart::None`];
+/// - marker matches `current` and runners are idle → restart, clear the
+///   marker, [`PendingRestart::Restarted`];
+/// - marker matches but runners are busy → [`PendingRestart::StillBusy`].
+///
+/// A failed restart keeps the marker so the next launch retries; a reboot or
+/// a terminal `pidash restart` in between only costs one extra idle restart,
+/// which then clears the marker.
+async fn retry_pending_restart<R: Runtime>(
+    app: &AppHandle<R>,
+    cli_path: &Path,
+    current: Option<pidash_cli::SemVer>,
+) -> Result<PendingRestart, String> {
+    let Some(dir) = cli_path.parent() else {
+        return Ok(PendingRestart::None);
+    };
+    if !pidash_cli::pending_restart_path(dir).exists() {
+        return Ok(PendingRestart::None);
+    }
+    let Some(pending) = pidash_cli::pending_restart_version(dir) else {
+        // Marker is corrupt: nothing provably owed. Drop it and let the
+        // normal version compare decide.
+        pidash_cli::clear_restart_pending(dir);
+        return Ok(PendingRestart::None);
+    };
+    if current.as_ref() != Some(&pending) {
+        pidash_cli::clear_restart_pending(dir);
+        return Ok(PendingRestart::None);
+    }
+    if !daemon_is_idle().await {
+        return Ok(PendingRestart::StillBusy);
+    }
+    let app_clone = app.clone();
+    let cli = cli_path.to_path_buf();
+    blocking(move || {
+        run_cli(&app_clone, &cli, &["restart".into()], None, None)?;
+        Ok(())
+    })
+    .await?;
+    pidash_cli::clear_restart_pending(dir);
+    Ok(PendingRestart::Restarted)
+}
+
 /// "Update Pi Dash on this computer" (design §4.4): install the CLI the app
 /// carries over the installed one, atomically, then restart the service with
 /// the CLI's reload helper (`pidash restart`), deferring the restart until
@@ -321,12 +387,35 @@ pub async fn daemon_update_cli<R: Runtime>(app: AppHandle<R>) -> Result<(), Stri
             blocking(move || {
                 log(&app_clone, format!("Installing {}", dest_dir.display()));
                 pidash_cli::copy_bundled_cli(&bundled, &dest_dir)?;
+                // Fresh install: nothing was running this copy before, so no
+                // restart can be owed — drop any stale deferral marker.
+                pidash_cli::clear_restart_pending(&dest_dir);
                 Ok(())
             })
             .await?;
             return Ok(());
         }
         crate::pidash_cli::UpdateDecision::Keep => {
+            // The copy may already have landed while runners were busy: the
+            // on-disk versions match, but the service still runs the old
+            // binary. Retry the owed restart instead of reporting "already".
+            if let Some(path) = status.path.clone() {
+                let current =
+                    status.version.as_deref().and_then(crate::pidash_cli::parse_version_string);
+                match retry_pending_restart(&app, &path, current).await? {
+                    PendingRestart::Restarted => {
+                        log(&app, "Pi Dash restarted on this computer.");
+                        return Ok(());
+                    }
+                    PendingRestart::StillBusy => {
+                        return Err(
+                            "Pi Dash is updated; the restart is still deferred until its runners are idle. It will restart at the next idle point or launch."
+                                .into(),
+                        );
+                    }
+                    PendingRestart::None => {}
+                }
+            }
             return Err(format!(
                 "Pi Dash {} is already {}. Nothing to install.",
                 status.version.as_deref().unwrap_or(""),
@@ -369,15 +458,24 @@ pub async fn daemon_update_cli<R: Runtime>(app: AppHandle<R>) -> Result<(), Stri
     })
     .await?;
     // Restart after the copy, deferring until idle so a running agent run is
-    // not killed (PIDESKAPP-137 default: wait until idle, retry at next launch).
+    // not killed (PIDESKAPP-137 default: wait until idle, retry at next
+    // launch). A deferral is recorded beside the installed CLI: without the
+    // marker the next launch would see matching versions and wrongly
+    // conclude no restart is owed.
+    let cli = blocking(installed_cli).await?;
+    let cli_dir = cli.parent().map(Path::to_path_buf);
     if !daemon_is_idle().await {
+        if let Some(dir) = cli.parent()
+            && let Some(bv) = &bundled_ver
+        {
+            pidash_cli::mark_restart_pending(dir, bv)?;
+        }
         log(
             &app,
             "Pi Dash on this computer will restart when its runners are idle. You can keep working; the restart happens at the next idle point or next launch.",
         );
         return Ok(());
     }
-    let cli = blocking(installed_cli).await?;
     let app_clone = app.clone();
     blocking(move || {
         run_cli(&app_clone, &cli, &["restart".into()], None, None)?;
@@ -390,7 +488,12 @@ pub async fn daemon_update_cli<R: Runtime>(app: AppHandle<R>) -> Result<(), Stri
         }
         Ok(())
     })
-    .await
+    .await?;
+    // The restart ran: no deferral can be owed for this copy.
+    if let Some(dir) = cli_dir.as_deref() {
+        pidash_cli::clear_restart_pending(dir);
+    }
+    Ok(())
 }
 
 /// Silent launch-time version check (PIDESKAPP-137): if the installed CLI is
@@ -409,8 +512,24 @@ pub async fn daemon_maybe_update_cli<R: Runtime>(app: AppHandle<R>) -> Result<bo
     if !status.installed {
         return Ok(false); // Install stays consent-gated via `install_pidash_cli`.
     }
+    // A previous launch may have copied a newer CLI but deferred `pidash
+    // restart` because runners were busy. The on-disk versions already match,
+    // so the compare below would say Keep while the service still runs the
+    // old binary — retry the owed restart first.
+    if let Some(path) = status.path.clone() {
+        let current =
+            status.version.as_deref().and_then(crate::pidash_cli::parse_version_string);
+        match retry_pending_restart(&app, &path, current).await? {
+            PendingRestart::None => {}
+            // Restarted, or still busy (the marker is kept for the next
+            // launch): either way an update is in flight or just completed.
+            PendingRestart::Restarted | PendingRestart::StillBusy => return Ok(true),
+        }
+    }
     let installed_ver = status.version.as_deref().and_then(crate::pidash_cli::parse_version_string);
-    if crate::pidash_cli::decide_update(true, installed_ver, bundled_ver) != crate::pidash_cli::UpdateDecision::Update {
+    if crate::pidash_cli::decide_update(true, installed_ver, bundled_ver.clone())
+        != crate::pidash_cli::UpdateDecision::Update
+    {
         return Ok(false);
     }
     let cli = status.path.clone().ok_or("install vanished during update check")?;
@@ -424,12 +543,18 @@ pub async fn daemon_maybe_update_cli<R: Runtime>(app: AppHandle<R>) -> Result<bo
     let bundled = bundled_path.unwrap();
     let dir = cli.parent().ok_or("the installed CLI has no directory")?.to_path_buf();
     let installed_display = cli.clone();
+    let dir_for_copy = dir.clone();
     blocking(move || {
         log(&app_clone, format!("Auto-updating {}", installed_display.display()));
-        pidash_cli::copy_bundled_cli(&bundled, &dir).map(|_| ())
+        pidash_cli::copy_bundled_cli(&bundled, &dir_for_copy).map(|_| ())
     })
     .await?;
     if !daemon_is_idle().await {
+        // Record the deferral beside the installed CLI so the next launch
+        // retries the restart even though the on-disk versions now match.
+        if let Some(bv) = &bundled_ver {
+            pidash_cli::mark_restart_pending(&dir, bv)?;
+        }
         log(
             &app,
             "Auto-update copied; Pi Dash will restart when its runners are idle.",
@@ -437,12 +562,17 @@ pub async fn daemon_maybe_update_cli<R: Runtime>(app: AppHandle<R>) -> Result<bo
         return Ok(true);
     }
     let cli_again = blocking(installed_cli).await?;
+    let cli_again_dir = cli_again.parent().map(Path::to_path_buf);
     let app_clone = app.clone();
     blocking(move || {
         run_cli(&app_clone, &cli_again, &["restart".into()], None, None)?;
         Ok(())
     })
     .await?;
+    // The restart ran: no deferral can be owed for this copy.
+    if let Some(dir) = cli_again_dir.as_deref() {
+        pidash_cli::clear_restart_pending(dir);
+    }
     Ok(true)
 }
 

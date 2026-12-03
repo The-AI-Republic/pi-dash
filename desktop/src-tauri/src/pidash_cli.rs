@@ -528,6 +528,52 @@ pub(crate) fn bundled_version_from_path(path: &Path) -> Option<SemVer> {
     parse_semver(text.trim())
 }
 
+// ---------------------------------------------------------------------------
+// Deferred-restart marker (PIDESKAPP-137)
+// ---------------------------------------------------------------------------
+
+/// Name of the file recording a deferred post-update `pidash restart`.
+///
+/// When an auto-update copies a newer CLI while runners are busy, the restart
+/// cannot run yet — but the next launch sees matching on-disk versions and
+/// would conclude nothing is owed, so the running service would keep the old
+/// binary. The marker (written beside the installed CLI, holding the version
+/// just copied) makes the owed restart visible to later launches.
+pub(crate) const PENDING_RESTART_FILE: &str = ".pidash-restart-pending";
+
+/// Path of the pending-restart marker for the CLI installed in `cli_dir`.
+pub(crate) fn pending_restart_path(cli_dir: &Path) -> PathBuf {
+    cli_dir.join(PENDING_RESTART_FILE)
+}
+
+/// Record that the CLI in `cli_dir` was replaced with `new_version` but its
+/// service was left running the old binary because runners were busy. A later
+/// launch (or the manual update action) restarts when idle and clears this.
+pub(crate) fn mark_restart_pending(cli_dir: &Path, new_version: &SemVer) -> Result<(), String> {
+    std::fs::write(pending_restart_path(cli_dir), format!("{new_version}\n")).map_err(|e| {
+        format!(
+            "recording the deferred restart in {}: {e}",
+            cli_dir.display()
+        )
+    })
+}
+
+/// The version a deferred restart is owed for, if a marker is present and
+/// parses. A missing or corrupt marker reads as `None` (nothing provably
+/// owed); callers drop a corrupt marker and fall through to the normal
+/// version compare.
+pub(crate) fn pending_restart_version(cli_dir: &Path) -> Option<SemVer> {
+    let text = std::fs::read_to_string(pending_restart_path(cli_dir)).ok()?;
+    parse_semver(text.trim())
+}
+
+/// Drop a pending-restart marker: after the restart ran, when the binary
+/// changed again since the deferral (stale), or on a fresh install (no
+/// restart can be owed when nothing was running before).
+pub(crate) fn clear_restart_pending(cli_dir: &Path) {
+    let _ = std::fs::remove_file(pending_restart_path(cli_dir));
+}
+
 /// Copy the bundled CLI to `dest_dir`, atomically, and make it executable.
 pub(crate) fn copy_bundled_cli(bundled: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dest_dir)
@@ -683,6 +729,9 @@ pub(crate) fn install_bundled(
         dest_dir.display()
     ));
     let installed = copy_bundled_cli(bundled, &dest_dir)?;
+    // A fresh install means no service was running this copy before, so no
+    // restart can be owed: drop any stale deferral marker left by a removed CLI.
+    clear_restart_pending(&dest_dir);
     log(format!("Installed {}", installed.display()));
     for note in ensure_on_path(&dest_dir, home) {
         log(note);
@@ -1667,5 +1716,34 @@ mod version_tests {
         assert_eq!(v("0.1.30").to_string(), "0.1.30");
         assert_eq!(v("0.1.23-rc.7").to_string(), "0.1.23-rc.7");
         assert_eq!(v("1.2.3+build.5").to_string(), "1.2.3");
+    }
+
+    #[test]
+    fn restart_marker_round_trips_the_copied_version() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        assert_eq!(pending_restart_version(dir), None);
+        mark_restart_pending(dir, &v("0.1.30")).unwrap();
+        assert_eq!(pending_restart_version(dir), Some(v("0.1.30")));
+        // Pre-release versions survive the round trip too.
+        mark_restart_pending(dir, &v("0.1.23-rc.7")).unwrap();
+        assert_eq!(pending_restart_version(dir), Some(v("0.1.23-rc.7")));
+        clear_restart_pending(dir);
+        assert_eq!(pending_restart_version(dir), None);
+        // Clearing an absent marker is a no-op.
+        clear_restart_pending(dir);
+    }
+
+    #[test]
+    fn restart_marker_lives_beside_the_installed_cli() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("bin");
+        std::fs::create_dir(&dir).unwrap();
+        mark_restart_pending(&dir, &v("0.1.30")).unwrap();
+        assert_eq!(pending_restart_path(&dir).file_name().unwrap(), PENDING_RESTART_FILE);
+        assert!(pending_restart_path(&dir).is_file());
+        // A corrupt marker reads as nothing owed (callers drop it).
+        std::fs::write(pending_restart_path(&dir), "not-a-version\n").unwrap();
+        assert_eq!(pending_restart_version(&dir), None);
     }
 }
