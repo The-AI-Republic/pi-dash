@@ -12,6 +12,7 @@ use crate::api_client::{
     ApiClient, CliEnv, CliError, EXIT_INVALID, EXIT_NOT_FOUND, EXIT_UNKNOWN, report_error,
 };
 
+use super::issue::percent_encode_value;
 use super::resolve::{looks_like_uuid, resolve_issue};
 
 /// Environment variable the daemon sets with the run's project
@@ -113,7 +114,7 @@ pub async fn list_states(
 ) -> Result<Value, CliError> {
     let target = state_list_target(project, project_or_issue, current_issue, current_project)?;
     let (project_id, named_project) = match target {
-        StateListTarget::Project(project) => (project.clone(), Some(project)),
+        StateListTarget::Project(project) => (project_path_segment(&project)?, Some(project)),
         // A UUID in `PIDASH_ISSUE_IDENTIFIER` has always been used as the
         // project UUID directly; keep that.
         StateListTarget::Issue(arg) if looks_like_uuid(&arg) => (arg, None),
@@ -157,6 +158,20 @@ pub async fn list_states(
         }
     }
     Err(err)
+}
+
+/// The project target as exactly one URL path segment, so a `/`, `?` or
+/// `#` in it names a (missing) project instead of reaching another
+/// endpoint. `.` and `..` are dot segments that URL normalization removes
+/// even when percent-encoded, so they are rejected outright.
+fn project_path_segment(project: &str) -> Result<String, CliError> {
+    if matches!(project, "." | "..") {
+        return Err(CliError::new(
+            EXIT_INVALID,
+            format!("'{project}' is not a project identifier or UUID"),
+        ));
+    }
+    Ok(percent_encode_value(project))
 }
 
 /// A project UUID in either spelling both servers accept: hyphenated

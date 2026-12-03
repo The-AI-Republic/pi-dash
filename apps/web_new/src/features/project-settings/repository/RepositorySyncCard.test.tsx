@@ -264,7 +264,7 @@ describe("RepositorySyncCard", () => {
     const card = await screen.findByTestId("repository-guidance-card");
     expect(within(card).getByRole("heading", { name: "Repository sync" })).toBeInTheDocument();
     expect(card).toHaveTextContent(REPOSITORY_GUIDANCE_BODY);
-    expect(card).toHaveTextContent("in General Settings");
+    expect(card).toHaveTextContent("isn’t available yet");
     expect(card.textContent ?? "").not.toMatch(/branch|direction/i);
     expect(within(card).queryByRole("combobox")).not.toBeInTheDocument();
     expect(within(card).queryByRole("switch")).not.toBeInTheDocument();
