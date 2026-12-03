@@ -35,9 +35,10 @@ Shape::
   off with it, even where a grandchild would be visible.
 - At most :data:`NODE_LIMIT` children are listed and walked; past that
   ``truncated`` is true and the rollup covers only the listed ones. The walk
-  stops expanding once it has the listed rows plus one, so a wide tree costs
-  no more than the cap. A parent cycle in the data cannot loop: each item is
-  visited once.
+  stops expanding below the level where the cut falls, so the cost is bounded
+  by the levels up to the cut, not by the whole subtree (the cut level itself
+  is still read in full: a node with 100k direct children reads all 100k). A
+  parent cycle in the data cannot loop: each item is visited once.
 """
 
 from __future__ import annotations
@@ -91,9 +92,13 @@ def _descendants(issue: Issue, visible, *, recursive: bool):
     step: each step holds that level's ids as an array ordered by
     ``(sequence_id, id)`` and takes only as many as the budget of
     ``NODE_LIMIT + 1`` rows (the extra one detects truncation) still allows.
-    It stops once the budget is full, so a wide level is never expanded
-    below the cut and the work stays bounded by the budget, not by the size
-    of the tree. Only the listed items' children are read at the next level:
+    It stops once the budget is full, so no level below the one where the
+    cut falls is expanded: the cost is bounded by the levels up to the cut,
+    not by the whole subtree. It is not bounded by the budget itself: the
+    ``LIMIT`` applies after each level's ``ORDER BY``, so a level still reads
+    and sorts every visible child of its up to ``NODE_LIMIT + 1`` parents (a
+    node with 100k direct children reads all 100k). Only the listed items'
+    children are read at the next level:
     a level is cut only once the budget is spent, so this lists the same
     rows as ranking every descendant by ``(depth, sequence_id, id)``.
 
