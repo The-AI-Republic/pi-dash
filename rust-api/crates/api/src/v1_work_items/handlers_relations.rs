@@ -196,6 +196,9 @@ pub enum Denial {
     /// 412, workpad stale-write guard (NEWPIDASH-320 §6.1, pre-rendered
     /// body carrying the current hash).
     PreconditionFailed(String),
+    /// 429, `ApiKeyRateThrottle` / `ServiceTokenRateThrottle` denial as
+    /// `auth_exception_handler` renders it, with the ceiled `Retry-After`.
+    Throttled(Option<i64>),
     /// 500, generic branch.
     ServerError,
 }
@@ -235,6 +238,10 @@ impl Denial {
             Denial::NotFound(body) => (StatusCode::NOT_FOUND, body.clone()),
             Denial::ProjectArchived(body) => (StatusCode::CONFLICT, body.clone()),
             Denial::PreconditionFailed(body) => (StatusCode::PRECONDITION_FAILED, body.clone()),
+            Denial::Throttled(_) => (
+                StatusCode::TOO_MANY_REQUESTS,
+                crate::assistant::throttles::RATE_LIMIT_BODY.to_owned(),
+            ),
             Denial::ServerError => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 SERVER_ERROR_BODY.to_owned(),
@@ -246,7 +253,13 @@ impl Denial {
 impl IntoResponse for Denial {
     fn into_response(self) -> Response {
         let (status, body) = self.status_and_body();
-        json_response(status, body)
+        let mut response = json_response(status, body);
+        if let Denial::Throttled(Some(secs)) = self {
+            response
+                .headers_mut()
+                .insert(axum::http::header::RETRY_AFTER, secs.into());
+        }
+        response
     }
 }
 
@@ -418,6 +431,13 @@ pub fn owned_relation_list(
 
 /// The grouped path owns GET (`urls/work_item.py:199-200`).
 pub fn owned_relation_grouped(
+    router: axum::routing::MethodRouter<AppState>,
+) -> axum::routing::MethodRouter<AppState> {
+    owned(router, &["GET"])
+}
+
+/// The tree path owns GET (`urls/work_item.py`, PDASHOSS01-405).
+pub fn owned_issue_tree(
     router: axum::routing::MethodRouter<AppState>,
 ) -> axum::routing::MethodRouter<AppState> {
     owned(router, &["GET"])
@@ -1359,6 +1379,100 @@ async fn relation_grouped_inner(
     let mut out = Map::with_capacity(2);
     out.insert("issue".to_owned(), Value::String(source.identifier()));
     out.insert("relations".to_owned(), Value::Object(relations));
+    let body = serde_json::to_string(&out).map_err(|_| Denial::ServerError)?;
+    Ok(json_response(StatusCode::OK, body))
+}
+
+/// `GET .../work-items/<id>/tree/` (`IssueTreeAPIEndpoint.get`,
+/// PDASHOSS01-405): the gate, then the `recursive` check (400 before the
+/// source lookup, as the view orders them), then
+/// `orchestration.issue_tree.issue_tree` over the caller's visible pool.
+pub async fn get_issue_tree(
+    State(state): State<AppState>,
+    OriginalUri(original): OriginalUri,
+    Path((slug, project_id, issue_id)): Path<(String, String, String)>,
+    axum::extract::Query(query): axum::extract::Query<pidash_compat::http::QueryMap>,
+    headers: HeaderMap,
+) -> Response {
+    if !crate::runner_runs::is_uuid_path_segment(&issue_id) {
+        return proxy_request(&state, "GET", original.to_string()).await;
+    }
+    let issue_id = issue_id.parse::<Uuid>().expect("checked segment");
+    let recursive = pidash_compat::http::query_last(&query, "recursive");
+    match issue_tree_inner(
+        &state,
+        &headers,
+        &slug,
+        &project_id,
+        &issue_id,
+        recursive.as_deref(),
+    )
+    .await
+    {
+        Ok(response) => response,
+        Err(denial) => denial.into_response(),
+    }
+}
+
+async fn issue_tree_inner(
+    state: &AppState,
+    headers: &HeaderMap,
+    slug: &str,
+    project_id_raw: &str,
+    issue_id: &Uuid,
+    recursive_raw: Option<&str>,
+) -> Result<Response, Denial> {
+    let pre = preamble(state, headers, slug).await?;
+    let project_id = rewrite_project_id(&pre.pool, slug, project_id_raw).await?;
+    let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
+    require_entity_gate(
+        &pre.pool,
+        &workspace_id,
+        slug,
+        &pre.actor.id,
+        &project_id,
+        V1WorkItemsRoute::Tree,
+        "GET",
+    )
+    .await?;
+    // `check_throttles` (after the gate, before the timezone and the body);
+    // an allowed request's headers go on every response the body returns.
+    let rate = super::throttle::check(state, &pre.pool, headers)
+        .await
+        .map_err(|denied| Denial::Throttled(denied.retry_after))?;
+    let mut response = match issue_tree_body(&pre, slug, &project_id, issue_id, recursive_raw).await
+    {
+        Ok(response) => response,
+        Err(denial) => denial.into_response(),
+    };
+    if let Some(rate) = rate {
+        rate.apply(&mut response);
+    }
+    Ok(response)
+}
+
+async fn issue_tree_body(
+    pre: &Preamble,
+    slug: &str,
+    project_id: &Uuid,
+    issue_id: &Uuid,
+    recursive_raw: Option<&str>,
+) -> Result<Response, Denial> {
+    let _tz = activate_timezone(pre.actor.timezone.as_deref())?;
+    let Some(recursive) = operations::issue_tree::parse_recursive(recursive_raw) else {
+        return Err(Denial::BadError(
+            "recursive must be true or false".to_owned(),
+        ));
+    };
+    let out = operations::issue_tree::issue_tree(
+        &pre.pool,
+        slug,
+        &pre.actor.id,
+        project_id,
+        issue_id,
+        recursive,
+    )
+    .await?;
     let body = serde_json::to_string(&out).map_err(|_| Denial::ServerError)?;
     Ok(json_response(StatusCode::OK, body))
 }
