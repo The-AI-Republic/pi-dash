@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { render, screen } from "@testing-library/react";
+import { ApiError } from "@pidash/api-client";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -12,6 +13,7 @@ import {
   MAINTENANCE_SUPPORT_HREF,
   MaintenanceScreen,
   maintenanceIllustration,
+  unreachableDesktopServer,
 } from "./MaintenanceScreen.js";
 import { THEME_PALETTE_STORAGE_KEY } from "../../core/theme/index.js";
 
@@ -79,5 +81,23 @@ describe("MaintenanceScreen", () => {
     document.documentElement.setAttribute("data-theme", "sepia");
     render(<MaintenanceScreen />);
     expect(document.querySelector("[data-maintenance-illustration]")).toHaveAttribute("src", MAINTENANCE_ARM_LIGHT);
+  });
+
+  it("names the unreachable server with a retry route instead of the maintenance text", () => {
+    render(<MaintenanceScreen unreachableServer="api.pidash.example.test" />);
+    expect(
+      screen.getByRole("heading", { name: "Pi Dash could not reach api.pidash.example.test" })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/system proxy settings/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByText(/Check the container logs/)).not.toBeInTheDocument();
+  });
+});
+
+describe("unreachableDesktopServer", () => {
+  it("keeps the maintenance message in browsers, even with no HTTP response", () => {
+    const network = new ApiError({ status: 0, code: "network", message: "Network request failed" });
+    expect(unreachableDesktopServer(network)).toBeUndefined();
+    expect(unreachableDesktopServer(new Error("boom"))).toBeUndefined();
   });
 });
