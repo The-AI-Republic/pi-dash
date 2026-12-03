@@ -1,8 +1,8 @@
 # Local dev: Rust services + web_new dev server (NEWPIDASH-382).
 #
 # Up: `docker compose -f docker-compose-local.yml up -d` (after ./setup.sh).
-# Only infra (db/redis/minio), the interim Django migrator, the Rust api +
-# worker and the web_new vite dev server run here. There is no Django dev
+# Only infra (db/redis/minio), the Rust migrator, api + worker and the
+# web_new vite dev server run here. There is no Django dev
 # server, no beat-worker and no RabbitMQ: the old stack is frozen.
 #
 # Rust iteration: the api/worker services run the baked release image, so a
@@ -89,22 +89,19 @@ services:
       - "5432:5432"
 
   migrator:
-    # Interim (NEWPIDASH-380): Django `manage.py migrate`, the only Python
-    # container; exits after migrating. TODO(NEWPIDASH-380): swap for the
-    # native `pidash-api migrate up` image and entrypoint.
+    # Native Rust `pidash-api migrate up` (NEWPIDASH-380); exits after
+    # migrating.
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile.dev
+      context: .
+      dockerfile: ./rust-api/Dockerfile.api
       args:
         DOCKER_BUILDKIT: 1
     restart: "no"
     networks:
       - dev_env
-    volumes:
-      - ./apps/api:/code
-    command: ./bin/docker-entrypoint-migrator.sh --settings=pi_dash.settings.local
+    command: ./bin/docker-entrypoint-migrator.sh
     env_file:
-      - ./apps/api/.env
+      - ./rust-api/.env
     depends_on:
       - pi-dash-db
       - pi-dash-redis

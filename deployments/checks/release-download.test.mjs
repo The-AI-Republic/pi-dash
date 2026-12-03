@@ -47,14 +47,15 @@ const REPO = "The-AI-Republic/pi-dash";
 const TAG = "v1.2.3";
 const PLATFORM_ID = `https://github.com/${REPO}/.github/workflows/build-branch.yml@refs/heads/main`;
 const RUNNER_ID = `https://github.com/${REPO}/.github/workflows/release.yml@refs/heads/main`;
+// The images a release publishes (build-branch.yml's matrix plus the AIO
+// image): the active system, and pi-dash-backend, the frozen Django
+// fallback release (NEWPIDASH-379), which no self-host install runs.
 const IMAGES = [
-  "pi-dash-admin",
   "pi-dash-aio-community",
+  "pi-dash-api",
   "pi-dash-backend",
-  "pi-dash-frontend",
   "pi-dash-live",
   "pi-dash-proxy",
-  "pi-dash-space",
   "pi-dash-web-new",
 ];
 
@@ -308,9 +309,9 @@ describe("setup.sh installs only a verified, explicitly tagged platform release"
     assert.equal(s.compose, signed, "the installed compose file is not the signed file");
     assert.match(s.env, new RegExp(`^APP_RELEASE=${TAG.replaceAll(".", "\\.")}$`, "m"));
     for (const [svc, name] of [
-      ["web", "pi-dash-frontend"],
-      ["api", "pi-dash-backend"],
-      ["worker", "pi-dash-backend"],
+      ["api", "pi-dash-api"],
+      ["worker", "pi-dash-api"],
+      ["migrator", "pi-dash-api"],
       ["proxy", "pi-dash-proxy"],
       ["web_new", "pi-dash-web-new"],
       ["live", "pi-dash-live"],
@@ -546,7 +547,7 @@ describe("swarm.sh", () => {
     assert.equal(readFileSync(join(app, "docker-compose.yml"), "utf8"), signed);
     assert.match(
       readFileSync(join(app, "docker-compose.images.yaml"), "utf8"),
-      /image: docker\.io\/airepublic\/pi-dash-backend@sha256:/
+      /image: docker\.io\/airepublic\/pi-dash-api@sha256:/
     );
     assert.match(r.out, /-c \S+\/docker-compose\.yml -c \S+\/docker-compose\.images\.yaml/);
   });

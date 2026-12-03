@@ -4,29 +4,30 @@
 # See the LICENSE file for details.
 #
 # Container health check. Healthy only when the database answers, every
-# migration is applied, the cache answers and the API serves HTTP. Supervisor
-# starts the migrator first but does not wait for it to finish, so process
-# state alone cannot say the instance is ready. Each run checks afresh, so the
-# container turns healthy as soon as a failed migration is fixed and rerun.
+# migration is applied and the API serves HTTP. start.sh migrates before
+# supervisord starts, but process state alone cannot say the instance is
+# ready. Each run checks afresh, so the container turns healthy as soon as a
+# failed migration is fixed and rerun.
+#
+# The checks are the Rust API's own (NEWPIDASH-383): `pidash-api migrate
+# check` is the read-only probe the api entrypoint gates on (NEWPIDASH-380),
+# and /healthz is what `serve` answers once it is up.
 set -e
 
 # start.sh has written the final settings here; load them the same way it does.
 cd /app
 export $(grep -v '^#' pi_dash.env | xargs)
 
-cd /app/backend
 set +e
-output=$(python manage.py check_readiness --http "http://localhost:3004/" 2>&1)
+output=$(pidash-api migrate check 2>&1)
 status=$?
 set -e
-if [ $status -ne 0 ] && grep -q "Unknown command" <<< "$output"; then
-    # A backend image older than check_readiness (the Dockerfile's default
-    # PI_DASH_VERSION can be one): same migration and HTTP checks, stock tools.
-    python manage.py migrate --check > /dev/null 2>&1 || { echo "not ready: unapplied migrations"; exit 1; }
-    python -c "import urllib.request; urllib.request.urlopen('http://localhost:3004/', timeout=5)" > /dev/null 2>&1 \
-        || { echo "not ready: API is not answering HTTP"; exit 1; }
-    echo "ready"
-    exit 0
+if [ $status -ne 0 ]; then
+    echo "not ready: $(tail -n 1 <<< "$output")"
+    exit 1
 fi
-echo "$output"
-exit $status
+if ! curl -fsS -o /dev/null --max-time 5 "http://localhost:3004/healthz"; then
+    echo "not ready: API is not answering HTTP"
+    exit 1
+fi
+echo "ready"
