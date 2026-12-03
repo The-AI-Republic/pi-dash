@@ -62,7 +62,8 @@ describe("prerender", () => {
   it("renders the content bodies with their pinned destinations", () => {
     const docs = renderMarketingPage("/docs");
     expect(docs.markup).toContain("pidash auth login");
-    expect(docs.markup).toContain("releases/latest/download");
+    expect(docs.markup).toContain("releases/download/pidash-v");
+    expect(docs.markup).not.toContain("releases/latest");
     expect(docs.markup).toContain("pidash-x86_64-pc-windows-msvc.msi");
 
     const downloads = renderMarketingPage("/downloads");
