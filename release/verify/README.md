@@ -126,4 +126,12 @@ exact bytes (keyless, with the job's `id-token: write`), runs this verifier
 against the candidate, and only then creates the tag and publishes. The
 bundle is the only file added after the scan.
 
+`release-download.sh` is the download and verify step the community
+`setup.sh` and `swarm.sh` share. Each script fetches it from its own release
+tag and sources it only if it matches the SHA-256 the release stamped into
+the script, the same way it pins `release_manifest.py` and the `Dockerfile`.
+A change to that file changes the digest stamped into the next release's
+scripts, so it is made once, here.
+
 Tests: `python3 -I -m unittest discover -s release/verify/tests`.
+`release-download.sh`: `node --test deployments/checks/release-download.test.mjs`.
