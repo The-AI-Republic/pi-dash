@@ -427,6 +427,10 @@ test(
       expect(await driver.modulesListCardFavoriteVisible(longName)).toBe(true);
       expect(await driver.modulesListCardQuickMenuVisible(longName)).toBe(true);
     });
+
+    await test.step("quick menu trigger reaches full opacity on card hover", async () => {
+      expect(await driver.modulesListCardQuickMenuOpacityOnHover(longName)).toBe("1");
+    });
   }
 );
 

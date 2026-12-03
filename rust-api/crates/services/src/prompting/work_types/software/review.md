@@ -1,21 +1,12 @@
 ---
 key: software.review
-title: Software review guidance
+title: Reviewing software
 customizable: overridable
 ---
+### Software
 
-## Reviewing software deliverables (work type: software)
+The work product is usually a {{ repo.code_review_term }}; the workpad links it. Read its existing reviewer comments{% if repo.provider == "github" %} (`gh`){% endif %} and post your findings there. Small fixes may be pushed to its branch. A design document is reviewed, and fixed, where it lives.
 
-Software work products come in these review kinds — prefer them over GENERIC when they match:
+Review the branch synced with its base: `git fetch origin`, check out the branch, `git merge origin/<base>` (the {{ repo.code_review_term }}'s base, else `{{ repo.base_branch or "the default branch" }}`), run the repository's checks, and push the merge if it is not a no-op. Merge, never rebase, never force-push. If the merge cannot be resolved with confidence, abort it and send the issue back to In Progress saying what changed upstream. If the base has moved since an earlier verdict, review again.
 
-- **CODE** — the issue produced a {{ repo.code_review_term }} (look for a `pr_url` in done_payload, or a feature branch ahead of the base branch).
-- **DESIGN** — the issue produced a design / planning document (look for paths under `.ai_design/`, paths in `done_payload.design_doc_paths`, or markdown artifacts referenced as outputs).
-- **DESIGN_THEN_CODE** — both a design doc AND a {{ repo.code_review_term }} exist. Review the design first, then the code.
-
-Surfaces and fix rules per kind (steps 3–5 of the review cycle):
-
-- **CODE**: existing reviewer comments live on the {{ repo.code_review_term }} — read them there{% if repo.provider == "github" %} (use the `gh` CLI){% endif %}, and comment your validated findings there too. Fixing is permitted: edit, commit, push to the {{ repo.code_review_term }} branch, and resolve the corresponding comment thread.
-- **DESIGN**: comment inline on the doc, or post a structured comment on the pidash issue if the doc has no comment surface. Fixing is permitted: edit the doc and resolve / strike the inline comment.
-- **DESIGN_THEN_CODE**: design comments first, then {{ repo.code_review_term }} comments; both fix rules above apply.
-
-For software, "waiting on an external process" in the review outcome means waiting on CI checks or on a merge or update of the {{ repo.code_review_term }}: leave the issue In Review and yield `waiting_on_external`.
+Waiting on checks or on a merge is `waiting_on_external`.

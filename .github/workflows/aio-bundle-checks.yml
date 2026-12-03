@@ -1,0 +1,66 @@
+# Copyright (c) Pi Dash contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+# The AIO compose bundle (deployments/aio/community): its shape, start.sh's
+# env rewrite, and a browser upload and signed download against real MinIO
+# behind the shipped AIO proxy routes, over loopback and a forwarded port.
+name: aio-bundle-checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "deployments/aio/**"
+      - "apps/proxy/Caddyfile.aio.ce"
+      - "apps/api/pi_dash/settings/storage.py"
+      - "apps/api/pi_dash/authentication/adapter/base.py"
+      - "apps/api/pi_dash/bgtasks/export_task.py"
+      - "apps/api/pi_dash/aio_compose_bundle"
+      - ".github/workflows/aio-bundle-checks.yml"
+  push:
+    branches: [main]
+    paths:
+      - "deployments/aio/**"
+      - "apps/proxy/Caddyfile.aio.ce"
+      - "apps/api/pi_dash/settings/storage.py"
+      - "apps/api/pi_dash/authentication/adapter/base.py"
+      - "apps/api/pi_dash/bgtasks/export_task.py"
+      - "apps/api/pi_dash/aio_compose_bundle"
+      - ".github/workflows/aio-bundle-checks.yml"
+  workflow_dispatch:
+    inputs:
+      aio_release:
+        description: "Also boot airepublic/pi-dash-aio-community:<tag> (empty: proxy routes only)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  aio-bundle:
+    name: AIO bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12.x"
+          cache: pip
+          cache-dependency-path: |
+            apps/api/requirements/base.txt
+            apps/api/requirements/test.txt
+      - name: Install the backend's requirements
+        run: pip install -r apps/api/requirements/test.txt PyYAML==6.0.2
+      - name: Bundle, proxy route and start.sh checks
+        run: python -m unittest discover -s deployments/aio/community/tests -p 'test_*.py' -v
+      - name: Compose file resolves
+        run: |
+          set -euo pipefail
+          APP_RELEASE=check SECRET_KEY=x LIVE_SERVER_SECRET_KEY=x POSTGRES_PASSWORD=x \
+            RABBITMQ_PASSWORD=x AWS_SECRET_ACCESS_KEY=x \
+            docker compose -f deployments/aio/community/docker-compose.yml config --quiet
+      - name: Upload and signed download against real MinIO
+        env:
+          AIO_E2E_RELEASE: ${{ inputs.aio_release }}
+        run: bash deployments/aio/community/tests/e2e.sh

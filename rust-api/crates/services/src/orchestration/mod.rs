@@ -42,7 +42,7 @@
 //! assistant `actual_relation` / `inverse_relation` helpers, plus
 //! `py_strip` for `strip()` parity; [`clock`] additionally reuses the L1
 //! event/decision/outcome/phase types, `prompting::recipes::kind_for`, the
-//! `db::tasks_ticker` row helpers and `db::dispatch::AgentRunStatus` (the
+//! `db::tasks_ticker` row helpers and `db::agent_runs::AgentRunStatus` (the
 //! only intra-crate calls here; no D-11 edge).
 //!
 //! Fixture ids replayed by the unit tests: FX-ORCH-03
@@ -98,24 +98,23 @@ pub use creation::{
     parent_done_payload, parent_for_next_run, phase_kind_for_issue, pinned_runner_for,
     render_first_turn, resolve_pod_for_issue, resolve_pod_select, run_config_for_issue,
     run_insert_returning_sql, run_lock_sql, run_select_sql, select_parent_for_next_run,
-    stamp_handoff_marker, tick_value, user_id_for_run, ActorRequest, AdmissionError,
-    ContinuationRequest, CreateDispatchRequest, CreationError, CreationSeam, ExecutionError,
-    ExecutionFields, ExecutionRequest, FinalizeAgentRunSeam, HandoffCreateRequest, IssueView,
-    LockedIssue, NewAgentRun, ParentCandidate, PodView, ProjectView, RenderBundle, RenderedTurn,
-    RunRenderRef, RunView, RunnerSelectRow, RunnerView, StateView, TickerBudget,
-    ASSIGNED_POD_SELECT_SQL, BUNDLE_ANCESTOR_HOP_SQL, BUNDLE_ASSIGNEES_SQL, BUNDLE_CHILDREN_SQL,
-    BUNDLE_CODE_REVIEWS_SQL, BUNDLE_COMMENTS_SQL, BUNDLE_DONE_PAYLOAD_SQL, BUNDLE_LABELS_SQL,
-    BUNDLE_OVERRIDES_SQL, BUNDLE_PARENT_COLS_SQL, BUNDLE_PARENT_DESCRIPTION_SQL,
-    BUNDLE_PRIOR_RUN_COUNT_SQL, BUNDLE_PROJECT_IDENTIFIER_SQL, BUNDLE_PROJECT_STATES_SQL,
-    BUNDLE_RELATIONS_SQL, BUNDLE_RELATION_TARGETS_SQL, BUNDLE_REMOTE_SQL, BUNDLE_SEQUENCE_SQL,
-    BUNDLE_TICKER_SQL, BUNDLE_WORKSPACE_SQL, DEFAULT_POD_SELECT_SQL,
-    ERROR_CODE_PROMPT_BUILD_FAILED, ISSUE_LOCK_SQL, ISSUE_SELECT_SQL, OWNER_UNASSIGNED,
-    PROJECT_MOVE_HANDOFF_CONFIG_KEY, PROJECT_SELECT_SQL, PROMPT_UPDATE_SQL, REASON_CREATED,
-    REASON_RENDER_FAILED, RUNNER_SELECT_SQL, RUNNER_STATUS_OFFLINE, RUNNER_STATUS_REVOKED,
-    RUN_CONFIG_UPDATE_SQL, RUN_INSERT_SQL, RUN_VIEW_COLUMNS, STATE_SELECT_SQL, STATUS_QUEUED,
-    SUPPRESSED_ISSUE_MOVED_AGAIN, TERMINAL_EVENT_EXISTS_SQL, TERMINAL_EVENT_INSERT_SQL,
-    TERMINAL_EVENT_SEQ_SQL, TICKER_RESUME_SELECT_SQL, USER_FLAGS_SELECT_SQL,
-    WORK_ITEM_ID_SELECT_SQL,
+    stamp_handoff_marker, stamp_run_context, tick_value, user_id_for_run, workpad_sha256,
+    ActorRequest, AdmissionError, ContinuationRequest, CreateDispatchRequest, CreationError,
+    CreationSeam, ExecutionError, ExecutionFields, ExecutionRequest, FinalizeAgentRunSeam,
+    HandoffCreateRequest, IssueView, LockedIssue, NewAgentRun, ParentCandidate, PodView,
+    ProjectView, RenderBundle, RenderedTurn, RunRenderRef, RunView, RunnerSelectRow, RunnerView,
+    StateView, TickerBudget, ASSIGNED_POD_SELECT_SQL, BUNDLE_ANCESTOR_HOP_SQL,
+    BUNDLE_ASSIGNEES_SQL, BUNDLE_CHILDREN_SQL, BUNDLE_CODE_REVIEWS_SQL, BUNDLE_COMMENTS_SQL,
+    BUNDLE_DONE_PAYLOAD_SQL, BUNDLE_LABELS_SQL, BUNDLE_OVERRIDES_SQL, BUNDLE_PARENT_COLS_SQL,
+    BUNDLE_PARENT_DESCRIPTION_SQL, BUNDLE_PRIOR_RUN_COUNT_SQL, BUNDLE_PROJECT_IDENTIFIER_SQL,
+    BUNDLE_PROJECT_STATES_SQL, BUNDLE_RELATIONS_SQL, BUNDLE_RELATION_TARGETS_SQL,
+    BUNDLE_REMOTE_SQL, BUNDLE_SEQUENCE_SQL, BUNDLE_TICKER_SQL, BUNDLE_WORKSPACE_SQL,
+    DEFAULT_POD_SELECT_SQL, ERROR_CODE_PROMPT_BUILD_FAILED, ISSUE_LOCK_SQL, ISSUE_SELECT_SQL,
+    OWNER_UNASSIGNED, PROJECT_MOVE_HANDOFF_CONFIG_KEY, PROJECT_SELECT_SQL, PROMPT_UPDATE_SQL,
+    REASON_CREATED, REASON_RENDER_FAILED, RUNNER_SELECT_SQL, RUNNER_STATUS_OFFLINE,
+    RUNNER_STATUS_REVOKED, RUN_CONFIG_UPDATE_SQL, RUN_INSERT_SQL, RUN_VIEW_COLUMNS,
+    STATE_SELECT_SQL, STATUS_QUEUED, SUPPRESSED_ISSUE_MOVED_AGAIN, TICKER_RESUME_SELECT_SQL,
+    USER_FLAGS_SELECT_SQL, WORK_ITEM_ID_SELECT_SQL,
 };
 
 pub use blockers::{

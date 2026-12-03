@@ -6,6 +6,8 @@
 
 import hashlib
 
+from _harness.diffs import expect, is_rust
+
 
 def test_slug_check_requires_slug(admin_api):
     res = admin_api.get("/api/instances/workspace-slug-check/")
@@ -83,9 +85,7 @@ def test_create_workspace(admin_api, world):
 
 
 def test_create_workspace_seeds_builtin_schedulers(admin_api, world):
-    # PIDASHCONV-886: the Workspace post_save receiver
-    # (scheduler/signals.py) seeds the builtin catalog on every create,
-    # stamping created_by from the requesting user.
+    # NEWPIDASH-256: builtin catalog empty → no rows seeded.
     res = admin_api.post(
         "/api/instances/workspaces/", json={"name": "Seeded", "slug": "seeded"}
     )
@@ -97,31 +97,7 @@ def test_create_workspace_seeds_builtin_schedulers(admin_api, world):
             " from schedulers where workspace_id = %s order by slug;",
             (res.json()["id"],),
         ).fetchall()
-    assert [r[0] for r in rows] == ["fable-security-audit", "security-audit"]
-    want = {
-        "security-audit": (
-            "Security Audit",
-            "Scans the project for common security vulnerabilities and files"
-            " Pi Dash issues for any new findings.",
-            "6cba8b5a8c04221b8dfdc4a23a8de31c60abe14ec6e1483d7e814a39ff35376f",
-        ),
-        "fable-security-audit": (
-            "Claude Mythos/Fable System Security Audit",
-            "Comprehensive Fable-powered audit: scans the project for security"
-            " vulnerabilities and correctness bugs and files Pi Dash issues for"
-            " new findings.",
-            "63a696e7115b1724dd72b30ef575e76e4603a14c482aacdb48bef5f89f3b5b36",
-        ),
-    }
-    for slug, name, description, prompt, source, is_enabled, color, created_by, updated_by, deleted_at in rows:
-        assert (name, description) == want[slug][:2]
-        assert hashlib.sha256(prompt.encode()).hexdigest() == want[slug][2]
-        assert source == "builtin"
-        assert is_enabled is True
-        assert color == "#3b82f6"
-        assert str(created_by) == world["admin"]["id"]
-        assert updated_by is None
-        assert deleted_at is None
+    assert rows == []
 
 
 def test_create_workspace_requires_name_and_slug(admin_api):
@@ -162,3 +138,23 @@ def test_create_workspace_slug_held_by_soft_deleted_row_returns_409(admin_api, w
     res = admin_api.post("/api/instances/workspaces/", json={"name": "x", "slug": "acme"})
     assert res.status_code == 409
     assert res.json() == {"slug": "The workspace with the slug already exists"}
+
+
+def test_list_workspaces_extreme_cursor_returns_empty_page(admin_api, world):
+    # NEWPIDASH-374 (DIFF-74): cursor=10:9223372036854775807:0 overflowed
+    # a signed multiply in the Rust DB layer (panic in debug, 500 in
+    # release). Django computes the unbounded offset in Python but
+    # Postgres rejects the out-of-range bigint OFFSET, so Django also
+    # answers 500; the frozen old system keeps that. Rust saturates to
+    # the empty page past the end (NEWPIDASH-345 kernel semantics).
+    world["db"].make_workspace("Acme", "acme", world["admin"]["id"])
+    res = admin_api.get(
+        "/api/instances/workspaces/",
+        params={"per_page": 10, "cursor": "10:9223372036854775807:0"},
+    )
+    assert res.status_code == expect("DIFF-74", django=500, rust=200), res.text[:500]
+    if is_rust():
+        body = res.json()
+        assert body["results"] == []
+        assert body["count"] == 0
+        assert body["next_page_results"] is False

@@ -183,6 +183,37 @@ class Seed:
                     "DELETE FROM user_recent_visits WHERE workspace_id = ANY(%s)",
                     (workspaces,),
                 )
+                # A worker next to the backend (Celery on Django, pidash-api
+                # worker on Rust) lands activity/subscriber/notification rows
+                # for the suite's own writes after the suite ran. Their
+                # issue FKs are non-cascading (IssueActivity is DO_NOTHING),
+                # so they must go before DELETE FROM issues or teardown
+                # fails with an issue_activities FK violation. Leaf tables
+                # first: activities reference issue_comments too.
+                cur.execute(
+                    "DELETE FROM issue_activities WHERE issue_id IN "
+                    "(SELECT id FROM issues WHERE workspace_id = ANY(%s))",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM issue_mentions WHERE issue_id IN "
+                    "(SELECT id FROM issues WHERE workspace_id = ANY(%s))",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM issue_subscribers WHERE issue_id IN "
+                    "(SELECT id FROM issues WHERE workspace_id = ANY(%s))",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM intake_issues WHERE issue_id IN "
+                    "(SELECT id FROM issues WHERE workspace_id = ANY(%s))",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM notifications WHERE workspace_id = ANY(%s)",
+                    (workspaces,),
+                )
                 cur.execute(
                     "DELETE FROM issue_comments WHERE workspace_id = ANY(%s)",
                     (workspaces,),
@@ -951,6 +982,8 @@ def create_project(
 ) -> dict:
     pid = new_id()
     now = now_iso()
+    # default_work_type: Project.save() writes "general" for a project
+    # with no repo_url (and "software" with one); this seed has none.
     conn.execute(
         """INSERT INTO projects (id, name, description, network, identifier,
             workspace_id, cycle_view, module_view, issue_views_view, page_view,
@@ -966,7 +999,7 @@ def create_project(
         VALUES (%s,%s,'Seeded for contract tests',1,%s,%s,
             true,true,true,true,true,30,30,'{}',
             true,true,false,'UTC',true,'','main',60,10,true,false,
-            60,'local_runner','fail_to_backlog',60,%s,%s,%s)""",
+            60,'local_runner','fail_to_backlog',60,%s,%s,%s,'general')""",
         (pid, name, identifier, workspace_id, now, now, created_by_id),
     )
     return {"id": pid, "identifier": identifier}
@@ -1210,7 +1243,7 @@ class Seeder:
                 agent_default_interval_seconds, agent_default_max_ticks,
                 agent_review_default_interval_seconds, agent_test_default_interval_seconds,
                 agent_ticking_enabled, default_agent_executor,
-                dedicated_runner_lost_action,
+                dedicated_runner_lost_action, default_work_type,
                 created_at, updated_at)
                VALUES (%s,%s,'',2,%s,%s,
                        false,false,false,true,false,
@@ -1218,7 +1251,7 @@ class Seeder:
                        false,true,
                        0,0,'{}','UTC','','main',
                        10800,10,10800,10800,
-                       true,'local_runner','fail_to_backlog',
+                       true,'local_runner','fail_to_backlog','software',
                        now(),now())""",
             (
                 project_id,
@@ -2360,13 +2393,13 @@ class Seeder:
                 required_capabilities, thread_id, agent_metadata, tool_plan,
                 usage, dispatch_attempts, error_details, failure_reason,
                 llm_model,
-                cancel_reason, phase_kind, pin_kind,
+                cancel_reason, phase_kind, pin_kind, work_type,
                 created_at)
                VALUES (%s,%s,%s,%s,%s,%s,
                        %s,'','direct','local_runner','{}',
                        '[]','{}','{}','{}',
                        '{}',0,'{}','','',
-                       '','','locality',
+                       '','','locality','',
                        now())""",
             (run_id, workspace_id, owner_id, owner_id, pod_id, runner_id, status),
         )

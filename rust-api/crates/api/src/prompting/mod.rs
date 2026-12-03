@@ -129,6 +129,7 @@ use pidash_db::entity::{
     issue_labels, issues, labels, projects, prompt_section_override, scheduler_bindings,
     schedulers, states, users, workspaces,
 };
+use pidash_services::orchestration::creation;
 use pidash_services::prompting::{composer, context, recipes, registry, validation, work_types};
 
 /// `views.py:59`: numeric `WorkspaceMember.role` for the admin role.
@@ -2176,6 +2177,14 @@ async fn load_issue_context(
 
     let (parent, lineage) = parent_and_lineage(pool, &ancestors).await?;
 
+    // `_FakeRun` (`views.py:65-72`): a fresh id, so the stage history
+    // excludes nothing.
+    let preview_run_id = uuid::Uuid::new_v4();
+    let stages =
+        creation::load_stage_inputs(&orm(pool), issue.project_id, issue.id, preview_run_id)
+            .await
+            .map_err(|_| Denial::ServerError)?;
+
     let input = context::IssueContextInput {
         issue_id: issue.id.to_string(),
         project_identifier: project.identifier.clone(),
@@ -2205,7 +2214,8 @@ async fn load_issue_context(
         relations,
         // `_FakeRun` (`views.py:65-72`): a fresh id with no trigger,
         // `local_runner` executor, and an empty tool plan.
-        run_id: uuid::Uuid::new_v4().to_string(),
+        run_id: preview_run_id.to_string(),
+        rendered_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         run_template_name: template_name_for(state.as_ref()),
         attempt: context::compute_attempt(prior_runs),
         trigger: None,
@@ -2219,6 +2229,8 @@ async fn load_issue_context(
         comments_section: context::comments_section(&comments),
         parent_done_payload,
         workpad_body: issue.workpad.clone().unwrap_or_default(),
+        agent_stages: stages.agent_stages,
+        stage_history: context::stage_history(&stages.stage_history),
     };
     let mut context_value = context::build_context(&input);
     // Honor the requested kind even if it differs from the issue's
@@ -2256,6 +2268,7 @@ struct ProjectRow {
     description: Option<String>,
     repo_url: Option<String>,
     base_branch: Option<String>,
+    settings: Value,
     pool: i64,
     interval_impl: i64,
     interval_review: i64,
@@ -2290,6 +2303,7 @@ async fn load_project(pool: &sqlx::PgPool, project_id: &uuid::Uuid) -> Result<Pr
         } else {
             Some(m.base_branch)
         },
+        settings: serde_json::to_value(&m.settings).map_err(|_| Denial::ServerError)?,
         pool: i64::from(m.agent_default_max_ticks),
         interval_impl: i64::from(m.agent_default_interval_seconds),
         interval_review: i64::from(m.agent_review_default_interval_seconds),
@@ -2763,9 +2777,20 @@ async fn load_repo(
     project: &ProjectRow,
     work_branch: Option<&str>,
 ) -> Result<Value, Denial> {
+    // Every agent-facing repo read goes through the merged read
+    // (NEWPIDASH-409), never through the columns directly. No actor is
+    // at hand here, so the temporary copy cannot trigger; the project
+    // serializers still perform it (TEMPORARY, NEWPIDASH-416).
+    let stored = pidash_services::domain::project_repos::repos_from_stored(&project.settings);
+    let merged = pidash_services::domain::project_repos::merged_repos_in_memory(
+        &stored,
+        project.repo_url.as_deref().unwrap_or(""),
+        project.base_branch.as_deref().unwrap_or(""),
+    );
     let project_view = context::ProjectRepoView {
         url: project.repo_url.clone(),
         base_branch: project.base_branch.clone(),
+        repos: pidash_services::domain::project_repos::render_repos(&merged),
     };
     let proj_uuid = project
         .id
@@ -3207,6 +3232,7 @@ async fn load_scheduler_context(
         scheduler_description,
         // `_FakeRun`: fresh id, `local_runner` executor, empty tool plan.
         run_id: uuid::Uuid::new_v4().to_string(),
+        rendered_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         executor_kind: "local_runner".to_owned(),
         available_tools: Value::Null,
         unavailable_capabilities: Value::Null,

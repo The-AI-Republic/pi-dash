@@ -402,6 +402,12 @@ pub enum Denial {
     BadFilter(String, String),
     /// 502, truncated request-body read (the shared bad-gateway shape).
     TruncatedBody,
+    /// 403, `{"error": ..., "reason": "not_issue_runner"}` (NEWPIDASH-261:
+    /// a human who may not move the issue's state under the project's
+    /// `issue_run_policy`).
+    NotIssueRunner,
+    /// 409, archived project (NEWPIDASH-236, pre-rendered body).
+    ProjectArchived(String),
     /// 500, generic branch.
     ServerError,
 }
@@ -441,6 +447,11 @@ impl Denial {
                 StatusCode::BAD_GATEWAY,
                 crate::edge::BAD_GATEWAY_BODY.to_owned(),
             ),
+            Denial::NotIssueRunner => (
+                StatusCode::FORBIDDEN,
+                pidash_services::domain::project_settings::not_issue_runner_body(),
+            ),
+            Denial::ProjectArchived(body) => (StatusCode::CONFLICT, body.clone()),
             Denial::ServerError => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 SERVER_ERROR_BODY.to_owned(),
@@ -496,6 +507,14 @@ pub async fn resolve_gate(
     let user_id = actor_user_id(extension).ok_or(Denial::Unauthorized)?;
     let project_id = resolve_project_id(pool, slug, project_raw).await?;
     allow_project(pool, slug, &project_id, &user_id).await?;
+    if let Some(info) = crate::project_archived::archived_by_id(pool, project_id)
+        .await
+        .map_err(|_| Denial::ServerError)?
+    {
+        return Err(Denial::ProjectArchived(
+            crate::project_archived::archived_body(&info),
+        ));
+    }
     let tenant = tenant_context(pool, &project_id, &user_id).await?;
     Ok(Gate {
         user_id,
@@ -1850,6 +1869,7 @@ async fn list_issues_inner(
             &key,
             per_page,
             cursor,
+            false,
         )
         .await;
     }
@@ -1987,6 +2007,9 @@ pub(crate) async fn grouped_response(
     key: &list_engine::OrderExpr,
     per_page: i64,
     cursor: crate::paginator::Cursor,
+    // True for the archive list: group totals count archived rows
+    // (`archived_at IS NOT NULL`) instead of live rows (DIFF-58).
+    count_archived: bool,
 ) -> HandlerResult {
     use crate::paginator::{
         grouped_max_hits, grouped_window, next_cursor, prev_cursor, process_grouped_results,
@@ -2030,9 +2053,11 @@ pub(crate) async fn grouped_response(
     let window_empty = page.is_empty();
     let window_len = page.len();
     // Totals over the filtered set with the intake/archived/draft count filter.
-    let group_totals =
-        list_engine::fetch_group_totals(&context.pool, &list_engine::group_totals(set, group_by)?)
-            .await?;
+    let group_totals = list_engine::fetch_group_totals(
+        &context.pool,
+        &list_engine::group_totals(set, group_by, count_archived)?,
+    )
+    .await?;
     if !window_empty && group_totals.is_empty() {
         // `...order_by("-count")[0]` on an empty group list: IndexError.
         return Err(Denial::ServerError);
@@ -2067,7 +2092,7 @@ pub(crate) async fn grouped_response(
         Some(sub) => {
             let sub_pairs = list_engine::fetch_sub_totals(
                 &context.pool,
-                &list_engine::sub_totals(set, group_by, sub)?,
+                &list_engine::sub_totals(set, group_by, sub, count_archived)?,
             )
             .await?;
             let (group_totals_map, sub_totals_map) = sub_total_dicts(&group_totals, &sub_pairs);

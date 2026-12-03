@@ -328,6 +328,33 @@ def apply_assign_rejected_busy(
     apply_run_resume_unavailable(runner, run_id, locked_run=locked_run)
 
 
+def apply_agent_auth_missing(
+    runner: Runner,
+    run_id: UUID | str,
+    *,
+    locked_run: Optional[AgentRun] = None,
+    detail: str = "",
+) -> None:
+    """Re-queue an Assign the runner NACKed because agent credentials are missing.
+
+    The runner reports ``reason=agent_auth_missing`` before ``Accept`` when
+    the agent's credentials are missing (for Muse: neither ``META_API_KEY``
+    nor a non-empty ``~/.config/muse/auth.json``; for Claude: no
+    ``ANTHROPIC_API_KEY`` nor saved login, etc.), so the agent never starts
+    and the run does not burn the issue's tick budget. Same DB effect as
+    :func:`apply_assign_rejected_busy` (BUSY flip + requeue) so the pod drain
+    cannot instantly re-assign it to the same credential-less runner, but
+    with a distinct wire name for telemetry. Also posts the failure comment
+    with agent/runner/machine/fix so a credential-less pod is not silent.
+
+    Must be called inside ``transaction.atomic()``.
+    """
+    Runner.objects.filter(pk=runner.pk).update(status=RunnerStatus.BUSY)
+    apply_run_resume_unavailable(runner, run_id, locked_run=locked_run)
+    if detail:
+        _post_failure_comment(run_id, detail)
+
+
 # Detail-string prefixes for failures that aren't actionable by the user
 # (the runner restarted, the cloud watchdog reaped a stalled cluster of
 # runs, etc.). These get a DB row update and nothing else — surfacing a
@@ -547,7 +574,12 @@ def finalize_run_terminal(
             error_detail, runner_reason=str(runner_failure_reason or "")
         ).value
     if new_status == AgentRunStatus.FAILED and error_detail:
-        error_detail = enrich_run_error(error_detail, runner=runner, model=model)
+        error_detail = enrich_run_error(
+            error_detail,
+            runner=runner,
+            model=model,
+            failure_reason=updates.get("failure_reason", ""),
+        )
         updates["error"] = error_detail[:16000]
     if new_status == AgentRunStatus.REFUSED:
         # A safety-classifier decline. Record the category (always set, so the
