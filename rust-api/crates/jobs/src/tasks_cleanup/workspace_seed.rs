@@ -78,7 +78,7 @@ use pidash_services::app_project::ser_project::next_work_item_sequence;
 use pidash_services::orchestration::creation::{state_name_group, CreationError};
 use pidash_services::orchestration::entries::PreflightSeam;
 use pidash_services::tasks_cleanup::workspace_seed as logic;
-use pidash_types::orchestration::{is_ticking_state, StateRef};
+use pidash_types::orchestration::{phase_config_for, StateRef};
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set};
 
@@ -518,12 +518,14 @@ pub trait SeedStore {
     ) -> impl std::future::Future<Output = Result<uuid::Uuid, String>> + Send;
 }
 
-/// Input for one [`run`]: the seed-data directory (`settings.SEED_DIR /
-/// "data"`), the target workspace, the run clock (`timezone.now()`), fresh
-/// bot secrets, and the resolved project-executor default.
+/// Input for one [`run`]: the seed-data directory (`Some` exactly when
+/// `SEED_DIR` is set — the worker override, joined flat; `None` serves the
+/// embedded catalog), the target workspace, the run clock
+/// (`timezone.now()`), fresh bot secrets, and the resolved
+/// project-executor default.
 #[derive(Debug, Clone)]
 pub struct RunInput {
-    pub seed_data_dir: PathBuf,
+    pub seed_data_dir: Option<PathBuf>,
     pub workspace_id: uuid::Uuid,
     pub now: DateTime<Utc>,
     /// `uuid.uuid4().hex` for `make_password` (`:530`).
@@ -538,9 +540,13 @@ pub struct RunInput {
 impl RunInput {
     /// Build the per-run input exactly like the task does: fresh secrets
     /// plus the executor default.
-    pub fn now_for(seed_data_dir: &Path, workspace_id: uuid::Uuid, now: DateTime<Utc>) -> Self {
+    pub fn now_for(
+        seed_data_dir: Option<&Path>,
+        workspace_id: uuid::Uuid,
+        now: DateTime<Utc>,
+    ) -> Self {
         Self {
-            seed_data_dir: seed_data_dir.to_owned(),
+            seed_data_dir: seed_data_dir.map(Path::to_owned),
             workspace_id,
             now,
             password_hex: uuid::Uuid::new_v4().simple().to_string(),
@@ -636,7 +642,7 @@ pub async fn run<S: SeedStore>(store: &S, input: &RunInput) -> Result<SeedReport
     // Projects + members (`:543`, `create_project_and_member :71-173`).
     let members = store.workspace_members(workspace_id).await?;
     let mut project_map: HashMap<i64, uuid::Uuid> = HashMap::new();
-    if let Some(rows) = logic::read_seed_file(&input.seed_data_dir, "projects.json") {
+    if let Some(rows) = logic::read_seed_file(input.seed_data_dir.as_deref(), "projects.json") {
         let identifier = logic::normalize_identifier(&logic::project_identifier(&workspace.name));
         for mut row in rows {
             let row = row
@@ -702,7 +708,7 @@ pub async fn run<S: SeedStore>(store: &S, input: &RunInput) -> Result<SeedReport
 
     // States (`:546`, `:176-208`).
     let mut state_map: HashMap<i64, uuid::Uuid> = HashMap::new();
-    if let Some(rows) = logic::read_seed_file(&input.seed_data_dir, "states.json") {
+    if let Some(rows) = logic::read_seed_file(input.seed_data_dir.as_deref(), "states.json") {
         for value in rows {
             let mut row = value.as_object().cloned().unwrap_or_default();
             let seed_id = row
@@ -739,7 +745,7 @@ pub async fn run<S: SeedStore>(store: &S, input: &RunInput) -> Result<SeedReport
 
     // Labels (`:549`, `:211-242`).
     let mut label_map: HashMap<i64, uuid::Uuid> = HashMap::new();
-    if let Some(rows) = logic::read_seed_file(&input.seed_data_dir, "labels.json") {
+    if let Some(rows) = logic::read_seed_file(input.seed_data_dir.as_deref(), "labels.json") {
         for value in rows {
             let mut row = value.as_object().cloned().unwrap_or_default();
             let seed_id = row
@@ -773,7 +779,7 @@ pub async fn run<S: SeedStore>(store: &S, input: &RunInput) -> Result<SeedReport
 
     // Cycles (`:552`, `:391-439`).
     let mut cycle_map: HashMap<i64, uuid::Uuid> = HashMap::new();
-    if let Some(rows) = logic::read_seed_file(&input.seed_data_dir, "cycles.json") {
+    if let Some(rows) = logic::read_seed_file(input.seed_data_dir.as_deref(), "cycles.json") {
         for value in rows {
             let mut row = value.as_object().cloned().unwrap_or_default();
             let seed_id = row
@@ -830,7 +836,7 @@ pub async fn run<S: SeedStore>(store: &S, input: &RunInput) -> Result<SeedReport
 
     // Modules (`:555`, `:442-474`).
     let mut module_map: HashMap<i64, uuid::Uuid> = HashMap::new();
-    if let Some(rows) = logic::read_seed_file(&input.seed_data_dir, "modules.json") {
+    if let Some(rows) = logic::read_seed_file(input.seed_data_dir.as_deref(), "modules.json") {
         for (index, value) in rows.into_iter().enumerate() {
             let mut row = value.as_object().cloned().unwrap_or_default();
             let seed_id = row
@@ -868,7 +874,7 @@ pub async fn run<S: SeedStore>(store: &S, input: &RunInput) -> Result<SeedReport
     }
 
     // Issues (`:558`, `:245-342`).
-    if let Some(rows) = logic::read_seed_file(&input.seed_data_dir, "issues.json") {
+    if let Some(rows) = logic::read_seed_file(input.seed_data_dir.as_deref(), "issues.json") {
         for value in rows {
             let row = value.as_object().cloned().unwrap_or_default();
             let (warnings, planned) = logic::plan_issue_seed(&row);
@@ -1007,7 +1013,7 @@ pub async fn run<S: SeedStore>(store: &S, input: &RunInput) -> Result<SeedReport
     }
 
     // Views (`:561`, `:477-500`).
-    if let Some(rows) = logic::read_seed_file(&input.seed_data_dir, "views.json") {
+    if let Some(rows) = logic::read_seed_file(input.seed_data_dir.as_deref(), "views.json") {
         for value in rows {
             let row = value.as_object().cloned().unwrap_or_default();
             let (project_seed_id, rest) = logic::plan_view_seed(&row);
@@ -1090,7 +1096,7 @@ pub async fn run<S: SeedStore>(store: &S, input: &RunInput) -> Result<SeedReport
     }
 
     // Pages (`:564`, `:345-388`).
-    if let Some(rows) = logic::read_seed_file(&input.seed_data_dir, "pages.json") {
+    if let Some(rows) = logic::read_seed_file(input.seed_data_dir.as_deref(), "pages.json") {
         for value in rows {
             let mut row = value.as_object().cloned().unwrap_or_default();
             let _seed_id = row
@@ -1225,15 +1231,13 @@ fn page_view_props() -> Value {
 /// Postgres [`SeedStore`]: the exact Django query shapes. Timestamps are
 /// one clock (`RunInput::now`) the way `auto_now_add`/`auto_now` stamp
 /// statement time; uuids are v4 like the model default. The dispatch
-/// inputs (`cloud`, `managed`, `toolsets`, `assistant_seam`) feed the
+/// inputs (`managed`, `assistant_seam`) feed the
 /// per-issue post-save fire ([`SeedStore::drive_seed_transition`]) —
 /// the `LiveFireTickSeam` field shape, worker-installed.
 pub struct PgSeedStore {
     pool: sqlx::PgPool,
     now: DateTime<Utc>,
-    cloud: pidash_db::config::CloudAgentSettings,
-    managed: pidash_db::config::ManagedRunnerSettings,
-    toolsets: std::sync::Arc<dyn pidash_services::extensions::CloudAgentToolsetsSeam>,
+    managed: pidash_db::config::PidashAgentSettings,
     assistant_seam: std::sync::Arc<dyn pidash_services::extensions::AssistantModelSeam>,
 }
 
@@ -1241,17 +1245,13 @@ impl PgSeedStore {
     pub fn new(
         pool: sqlx::PgPool,
         now: DateTime<Utc>,
-        cloud: pidash_db::config::CloudAgentSettings,
-        managed: pidash_db::config::ManagedRunnerSettings,
-        toolsets: std::sync::Arc<dyn pidash_services::extensions::CloudAgentToolsetsSeam>,
+        managed: pidash_db::config::PidashAgentSettings,
         assistant_seam: std::sync::Arc<dyn pidash_services::extensions::AssistantModelSeam>,
     ) -> Self {
         Self {
             pool,
             now,
-            cloud,
             managed,
-            toolsets,
             assistant_seam,
         }
     }
@@ -1359,12 +1359,13 @@ impl SeedStore for PgSeedStore {
     }
 
     async fn max_state_sequence(&self, project_id: uuid::Uuid) -> Result<Option<f64>, String> {
-        // `StateManager`: triage excluded.
+        // `StateManager`: triage and hidden states excluded.
         let db = self.db();
         states::Entity::find()
             .filter(states::Column::ProjectId.eq(project_id))
             .filter(states::Column::DeletedAt.is_null())
             .filter(states::Column::Group.ne("triage".to_owned()))
+            .filter(states::Column::IsHidden.eq(false))
             .select_only()
             .column_as(Expr::col(states::Column::Sequence).max(), "max_sequence")
             .into_tuple::<Option<f64>>()
@@ -1877,13 +1878,11 @@ impl SeedStore for PgSeedStore {
         state_id: uuid::Uuid,
         now: DateTime<Utc>,
     ) -> Result<(), String> {
-        use crate::admission::RedisAdmissionCache;
         use crate::orchestration::live_inputs::{
             creator_universe, fetch_presence, gate_fn, gate_verdicts, profile_fn, JobsMatcher,
         };
         use crate::orchestration::{LiveCreationStore, StoreDeps};
-        use pidash_db::dispatch::status::AgentRunTrigger;
-        use pidash_services::dispatch::consume_admission_token;
+        use pidash_db::agent_runs::status::AgentRunTrigger;
         use pidash_services::orchestration::creation::{
             resolve_fallback_creator, resolve_pod_for_issue,
         };
@@ -1904,20 +1903,12 @@ impl SeedStore for PgSeedStore {
                 .map_err(Self::db_err)?,
         );
         let verdicts = std::sync::Arc::new(gate_verdicts(&self.assistant_seam, &presence).await);
-        let cloud = self.cloud.clone();
-        let managed = self.managed.clone();
-        let toolsets = self.toolsets.clone();
-        let now_unix_secs = now.timestamp();
         // Built fresh per store (probe, drive and bounce take owned
         // deps; the driver consults preflight at most once per drive).
         let make_deps = || StoreDeps {
-            cloud: cloud.clone(),
-            managed: managed.clone(),
-            cache: RedisAdmissionCache::from_env(),
+            managed: self.managed.clone(),
             has_usable_llm_config: gate_fn(verdicts.clone()),
-            toolsets: toolsets.clone(),
             llm_profile: profile_fn(presence.clone()),
-            now_unix_secs,
         };
         // `fire_state_transition` (`signals.py:74-107`): prior state
         // None (a create has no pre-save row), the seeded state, the
@@ -1972,7 +1963,7 @@ impl SeedStore for PgSeedStore {
             group: &seeded_group,
             name: &seeded_name,
         };
-        let seed_ticking = is_ticking_state(Some(&seeded_ref));
+        let seed_ticking = phase_config_for(Some(&seeded_ref)).is_some();
         let mut tx = pidash_db::tx::Transaction::begin(&self.pool)
             .await
             .map_err(Self::db_err)?;
@@ -2033,7 +2024,7 @@ impl SeedStore for PgSeedStore {
             // recovered; the savepoint rollback erases the probe's
             // writes, and its log lines are dropped (the re-run emits
             // the real bounce's lines once).
-            let (tx_back, _, _, _, _, _) = probe_store.into_parts();
+            let (tx_back, _, _, _) = probe_store.into_parts();
             tx = tx_back;
             match probed {
                 Ok(triple) => {
@@ -2067,8 +2058,7 @@ impl SeedStore for PgSeedStore {
             consulted: false,
         };
         let outcome = fire_state_transition(&mut drive_store, &mut stub, &request).await;
-        let (tx, pool, cache, mut dispatches, mut deferred, mut terminal_effects) =
-            drive_store.into_parts();
+        let (tx, pool, mut dispatches, mut terminal_effects) = drive_store.into_parts();
         // Only a state-*lookup* storage failure propagates (Python's
         // `try` wraps the handler call alone, `signals.py:89-98`): the
         // probe, the re-run and their `resolve_*` reads are handler
@@ -2079,7 +2069,7 @@ impl SeedStore for PgSeedStore {
         // Only a consulted stub owes the re-run: early returns
         // (parked, queued, no creator/pod, race lost) consult
         // nothing, and Python bounces on none of them.
-        let (tx, dispatches, deferred, terminal_effects) = if !proceed && stub.consulted {
+        let (tx, dispatches, terminal_effects) = if !proceed && stub.consulted {
             // The re-run IS the real bounce when it still says so
             // (same services fn, same tx, post-reconcile state);
             // when eligibility flipped concurrently it proceeds and
@@ -2131,13 +2121,12 @@ impl SeedStore for PgSeedStore {
                 Ok(())
             }
             .await;
-            let (tx, _, _, redispatches, redeferred, reterminal) = bounce_store.into_parts();
+            let (tx, _, redispatches, reterminal) = bounce_store.into_parts();
             match rerun_outcome {
                 Ok(()) => {
                     dispatches.extend(redispatches);
-                    deferred.extend(redeferred);
                     terminal_effects.extend(reterminal);
-                    (tx, dispatches, deferred, terminal_effects)
+                    (tx, dispatches, terminal_effects)
                 }
                 Err(error) => {
                     // The drive's writes go with the bounce's: roll the
@@ -2155,7 +2144,7 @@ impl SeedStore for PgSeedStore {
                 }
             }
         } else {
-            (tx, dispatches, deferred, terminal_effects)
+            (tx, dispatches, terminal_effects)
         };
         match outcome {
             FireOutcome::NoTransition => {
@@ -2180,7 +2169,7 @@ impl SeedStore for PgSeedStore {
                 // dispatch never fails the save.
                 for run_id in dispatches {
                     if let Err(error) =
-                        crate::dispatch::dispatch_agent_run(pool, &cloud, run_id, now).await
+                        crate::run_dispatch::dispatch_agent_run(pool, run_id, now).await
                     {
                         tracing::error!(
                             %error,
@@ -2189,9 +2178,6 @@ impl SeedStore for PgSeedStore {
                             "workspace_seed: post-commit dispatch failed; the save stands",
                         );
                     }
-                }
-                for consume in &deferred {
-                    consume_admission_token(&cache, consume);
                 }
                 if !terminal_effects.is_empty() {
                     // Python's transition never finalizes a run:
@@ -2526,21 +2512,19 @@ pub fn delay_message(workspace_id: uuid::Uuid) -> TaskMessage {
 /// (contract `test_task_options_parity` pins the empty option set).
 /// The dispatch inputs feed the per-issue post-save fire
 /// ([`SeedStore::drive_seed_transition`]).
+/// `seed_data_dir` is `Some` exactly when `SEED_DIR` is set (the disk
+/// override); `None` seeds from the embedded catalog.
 pub fn register_workspace_seed(
     registry: &mut Registry,
     pool: sqlx::PgPool,
-    seed_data_dir: PathBuf,
-    cloud: pidash_db::config::CloudAgentSettings,
-    managed: pidash_db::config::ManagedRunnerSettings,
-    toolsets: std::sync::Arc<dyn pidash_services::extensions::CloudAgentToolsetsSeam>,
+    seed_data_dir: Option<PathBuf>,
+    managed: pidash_db::config::PidashAgentSettings,
     assistant_seam: std::sync::Arc<dyn pidash_services::extensions::AssistantModelSeam>,
 ) {
     let handler: Handler = Arc::new(move |job: crate::queue::JobRow| {
         let pool = pool.clone();
         let seed_data_dir = seed_data_dir.clone();
-        let cloud = cloud.clone();
         let managed = managed.clone();
-        let toolsets = toolsets.clone();
         let assistant_seam = assistant_seam.clone();
         Box::pin(async move {
             let workspace_id: uuid::Uuid = job
@@ -2551,8 +2535,8 @@ pub fn register_workspace_seed(
                 .and_then(|s| uuid::Uuid::parse_str(s).ok())
                 .ok_or_else(|| "workspace_seed: args[0] must be a workspace uuid".to_owned())?;
             let now = Utc::now();
-            let store = PgSeedStore::new(pool, now, cloud, managed, toolsets, assistant_seam);
-            let input = RunInput::now_for(&seed_data_dir, workspace_id, now);
+            let store = PgSeedStore::new(pool, now, managed, assistant_seam);
+            let input = RunInput::now_for(seed_data_dir.as_deref(), workspace_id, now);
             match run(&store, &input).await {
                 Ok(report) => {
                     tracing::info!(
@@ -2966,7 +2950,7 @@ mod tests {
 
     fn input_for(dir: &Path, ws: uuid::Uuid) -> RunInput {
         RunInput {
-            seed_data_dir: dir.to_owned(),
+            seed_data_dir: Some(dir.to_owned()),
             workspace_id: ws,
             now: chrono::DateTime::from_timestamp(1_789_000_000, 0).unwrap(),
             password_hex: "00".repeat(16),
@@ -3052,6 +3036,46 @@ mod tests {
         assert_eq!(minted[0], uuid::Uuid::from_u128(1)); // bot
         assert_eq!(minted[2], uuid::Uuid::from_u128(3)); // project
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// `None` (`SEED_DIR` unset) seeds the full embedded catalog: every one
+    /// of the 8 files lands, with the row counts the embedded files carry —
+    /// so a worker started with no `./seeds` directory seeds exactly what
+    /// the files carry instead of an empty workspace.
+    #[tokio::test]
+    async fn none_seed_dir_runs_full_embedded_catalog() {
+        fn rows(filename: &str) -> Vec<Value> {
+            let text = pidash_services::ops::seeds::embedded(filename).expect("catalog name");
+            serde_json::from_slice(text.as_bytes()).expect("embedded parses")
+        }
+        let ws = uuid::Uuid::from_u128(902);
+        let store = FakeStore::with_workspace("Acme Workspace");
+        let input = RunInput {
+            seed_data_dir: None,
+            workspace_id: ws,
+            now: chrono::DateTime::from_timestamp(1_789_000_000, 0).unwrap(),
+            password_hex: "00".repeat(16),
+            password_salt: "s".repeat(22),
+            default_agent_executor: "local_runner".to_owned(),
+        };
+        let report = run(&store, &input).await.expect("embedded seed runs");
+        assert_eq!(report.projects, rows("projects.json").len());
+        assert_eq!(report.states, rows("states.json").len());
+        assert_eq!(report.labels, rows("labels.json").len());
+        assert_eq!(report.cycles, rows("cycles.json").len());
+        assert_eq!(report.modules, rows("modules.json").len());
+        assert_eq!(report.issues, rows("issues.json").len());
+        assert_eq!(report.views, rows("views.json").len());
+        assert_eq!(report.pages, rows("pages.json").len());
+        assert!(report.projects > 0, "embedded catalog seeds something");
+        let expected_links = rows("pages.json")
+            .iter()
+            .filter(|row| {
+                row.get("project_id").is_some_and(|id| !id.is_null())
+                    && row.get("type").and_then(Value::as_str) == Some("PROJECT")
+            })
+            .count();
+        assert_eq!(report.project_pages, expected_links);
     }
 
     #[tokio::test]
@@ -3207,6 +3231,7 @@ mod tests {
             .filter(states::Column::ProjectId.eq(proj))
             .filter(states::Column::DeletedAt.is_null())
             .filter(states::Column::Group.ne("triage".to_owned()))
+            .filter(states::Column::IsHidden.eq(false))
             .select_only()
             .column_as(Expr::col(states::Column::Sequence).max(), "max_sequence")
             .build(DbBackend::Postgres)
@@ -3215,6 +3240,10 @@ mod tests {
         assert!(
             sql.contains("\"group\" <>"),
             "StateManager excludes triage: {sql}"
+        );
+        assert!(
+            sql.contains("\"is_hidden\" = FALSE"),
+            "StateManager excludes hidden states: {sql}"
         );
     }
 

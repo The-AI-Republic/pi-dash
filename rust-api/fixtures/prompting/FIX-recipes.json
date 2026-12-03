@@ -2,12 +2,7 @@
   "bugs": [],
   "data": {
     "recipes": {
-      "all_kinds": [
-        "coding-task",
-        "review",
-        "test",
-        "scheduler"
-      ],
+      "all_kinds": ["coding-task", "review", "test", "scheduler"],
       "cloud_recipe_for_unknown": {
         "error": "RecipeNotFound: no Cloud Agent recipe for kind 'nope'",
         "ok": false
@@ -73,76 +68,72 @@
         "work_kind_coding": "coding"
       },
       "local_recipe_lengths": {
-        "coding-task": 17,
-        "review": 11,
-        "scheduler": 6,
-        "test": 11
+        "coding-task": 14,
+        "review": 10,
+        "test": 10,
+        "scheduler": 7
       },
       "local_recipes": {
         "coding-task": [
+          "this-run",
           "intro",
           {
             "slot": "context"
           },
           "relationships",
-          "session-framing",
+          "run-framing",
           "pidash-cli",
-          "task-lifecycle",
+          "lifecycle",
           "default-posture",
           "autonomy",
-          "state-routing",
           "analyze-and-scope",
-          "workpad-setup",
+          "workpad",
           {
             "slot": "execute"
           },
           "implementation",
-          "blocking",
-          "guardrails",
-          "workpad-template",
-          "ending-run"
+          "blocking"
         ],
         "review": [
+          "this-run",
           "review-intro",
           {
             "slot": "context"
           },
-          "session-framing",
+          "run-framing",
           "pidash-cli",
-          "task-lifecycle",
-          "workpad-context",
-          "review-cycle",
+          "lifecycle",
+          "workpad",
+          "review",
           {
             "slot": "review"
           },
-          "blocking",
-          "guardrails",
-          "ending-run"
+          "blocking"
+        ],
+        "test": [
+          "this-run",
+          "test-intro",
+          {
+            "slot": "context"
+          },
+          "run-framing",
+          "pidash-cli",
+          "lifecycle",
+          "workpad",
+          "test",
+          {
+            "slot": "test"
+          },
+          "blocking"
         ],
         "scheduler": [
+          "this-run",
           "scheduler-intro",
           "session-framing",
           "pidash-cli",
           "scheduler-task",
           "guardrails",
           "scheduler-ending"
-        ],
-        "test": [
-          "test-intro",
-          {
-            "slot": "context"
-          },
-          "session-framing",
-          "pidash-cli",
-          "task-lifecycle",
-          "workpad-context",
-          "test-cycle",
-          {
-            "slot": "test"
-          },
-          "blocking",
-          "guardrails",
-          "ending-run"
         ]
       },
       "managed_is_alias_of_local": true,
@@ -160,72 +151,65 @@
         "expanded": {
           "coding-task": {
             "general": [
+              "this-run",
               "intro",
               "relationships",
-              "session-framing",
+              "run-framing",
               "pidash-cli",
-              "task-lifecycle",
+              "lifecycle",
               "default-posture",
               "autonomy",
-              "state-routing",
               "analyze-and-scope",
-              "workpad-setup",
+              "workpad",
               "general.execute",
               "implementation",
-              "blocking",
-              "guardrails",
-              "workpad-template",
-              "ending-run"
+              "blocking"
             ],
             "software": [
+              "this-run",
               "intro",
               "software.context",
               "relationships",
-              "session-framing",
+              "run-framing",
               "pidash-cli",
-              "task-lifecycle",
+              "lifecycle",
               "default-posture",
               "autonomy",
-              "state-routing",
               "analyze-and-scope",
-              "workpad-setup",
+              "workpad",
               "software.execute",
               "implementation",
-              "blocking",
-              "guardrails",
-              "workpad-template",
-              "ending-run"
+              "blocking"
             ]
           },
           "review": {
             "general": [
+              "this-run",
               "review-intro",
-              "session-framing",
+              "run-framing",
               "pidash-cli",
-              "task-lifecycle",
-              "workpad-context",
-              "review-cycle",
+              "lifecycle",
+              "workpad",
+              "review",
               "general.review",
-              "blocking",
-              "guardrails",
-              "ending-run"
+              "blocking"
             ],
             "software": [
+              "this-run",
               "review-intro",
               "software.context",
-              "session-framing",
+              "run-framing",
               "pidash-cli",
-              "task-lifecycle",
-              "workpad-context",
-              "review-cycle",
+              "lifecycle",
+              "workpad",
+              "review",
               "software.review",
-              "blocking",
-              "guardrails",
-              "ending-run"
+              "blocking"
             ]
           },
           "scheduler": {
             "general": [
+              "this-run",
               "scheduler-intro",
               "session-framing",
               "pidash-cli",
@@ -234,6 +218,7 @@
               "scheduler-ending"
             ],
             "software": [
+              "this-run",
               "scheduler-intro",
               "session-framing",
               "pidash-cli",
@@ -244,42 +229,32 @@
           },
           "test": {
             "general": [
+              "this-run",
               "test-intro",
-              "session-framing",
+              "run-framing",
               "pidash-cli",
-              "task-lifecycle",
-              "workpad-context",
-              "test-cycle",
+              "lifecycle",
+              "workpad",
+              "test",
               "general.test",
-              "blocking",
-              "guardrails",
-              "ending-run"
+              "blocking"
             ],
             "software": [
+              "this-run",
               "test-intro",
               "software.context",
-              "session-framing",
+              "run-framing",
               "pidash-cli",
-              "task-lifecycle",
-              "workpad-context",
-              "test-cycle",
+              "lifecycle",
+              "workpad",
+              "test",
               "software.test",
-              "blocking",
-              "guardrails",
-              "ending-run"
+              "blocking"
             ]
           }
         },
-        "keys": [
-          "general",
-          "software"
-        ],
-        "slot_names": [
-          "context",
-          "execute",
-          "review",
-          "test"
-        ],
+        "keys": ["general", "software"],
+        "slot_names": ["context", "execute", "review", "test"],
         "types": {
           "general": {
             "description": "Any kind of task; deliverables are documents, project pages, or answers recorded on the issue.",
@@ -305,9 +280,10 @@
     }
   },
   "fixture_id": "FIX-recipes",
-  "how_produced": "executed against the real Python under pi_dash.settings.test (Django 4.2): pure units with no DB; DB-backed units against scratch database pidash_prompt_fx (migrated from this tree). Throwaway generators: /tmp/fxP_nodb.py, /tmp/fxP_nodb2.py, /tmp/fxP_db1.py, /tmp/fxP_db2.py (+ /tmp/fxP_setup.py world). PIDASHCONV-1058 re-sync: content-derived fields regenerated from origin/main@3267ceb9 via /tmp/fx1058_gen.py (registry.py + recipes.py loaded by path; stdlib-only, no Django). PDASHOSS01-234 re-sync: content-derived fields + work types regenerated from the work-type branch @28421e56e via fx234_gen.py (registry.py + recipes.py + work_types.py imported without Django).",
+  "how_produced": "executed against the real Python under pi_dash.settings.test (Django 4.2): pure units with no DB; DB-backed units against scratch database pidash_prompt_fx (migrated from this tree). Throwaway generators: /tmp/fxP_nodb.py, /tmp/fxP_nodb2.py, /tmp/fxP_db1.py, /tmp/fxP_db2.py (+ /tmp/fxP_setup.py world). PIDASHCONV-1058 re-sync: content-derived fields regenerated from origin/main@3267ceb9 via /tmp/fx1058_gen.py (registry.py + recipes.py loaded by path; stdlib-only, no Django). PDASHOSS01-234 re-sync: content-derived fields + work types regenerated from the work-type branch @28421e56e via fx234_gen.py (registry.py + recipes.py + work_types.py imported without Django). LEAN-WORKFLOW-C (design .ai_design/lean_agent_workflow/design.md, D13/\u00a710.2): re-based on the Rust implementation; these entries NO LONGER MIRROR Django. Content-derived fields regenerated from the Rust section files and recipes.rs.",
   "notes": [
-    "MANAGED_RECIPES is dict(RECIPES) (equal copy, not alias); recipe_for('direct') raises RecipeNotFound (cloud kinds unreachable here); recipe errors read 'no recipe for kind %r' / 'no Cloud Agent recipe for kind %r'."
+    "MANAGED_RECIPES is dict(RECIPES) (equal copy, not alias); recipe_for('direct') raises RecipeNotFound (cloud kinds unreachable here); recipe errors read 'no recipe for kind %r' / 'no Cloud Agent recipe for kind %r'.",
+    "LEAN-WORKFLOW-C (design .ai_design/lean_agent_workflow/design.md, D13/\u00a710.2): re-based on the Rust implementation; these entries NO LONGER MIRROR Django. Content-derived fields regenerated from the Rust section files and recipes.rs."
   ],
   "ported_from": "28421e56e",
   "trace": [

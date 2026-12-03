@@ -2,6 +2,8 @@
 name = "pidash-services"
 version = "0.1.0"
 edition = "2021"
+license.workspace = true
+authors.workspace = true
 
 [dependencies]
 pidash-types = { path = "../types" }
@@ -51,6 +53,9 @@ zxcvbn = "3"
 rand = "0.9"
 hmac = "0.13"
 sha2 = "0.11"
+# Desktop handoff challenge compare: constant-time (same locked subtle 2.x
+# as pidash-auth, no lock churn).
+subtle = "2"
 # D-36 scheduler serializers: ZoneInfo-membership check for binding tzid
 # validation (same locked chrono-tz 0.10.x as pidash-api, no lock churn).
 chrono-tz = "0.10"

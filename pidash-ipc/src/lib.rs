@@ -16,6 +16,8 @@
 
 pub mod client;
 pub mod dto;
+#[cfg(windows)]
+pub mod job;
 pub mod pipe_id;
 pub mod protocol;
 #[cfg(windows)]

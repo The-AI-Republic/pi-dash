@@ -281,6 +281,7 @@ import type {
   WsSettingsApiTokenBackup,
   WsSettingsApiTokenRow,
   SettingsGeneralField,
+  SettingsGeneralRepoRow,
   CommentActivityTraffic,
 } from "./parity-driver";
 
@@ -24800,6 +24801,67 @@ export class WebDriver implements ParityDriver {
     await expect.poll(() => this.archivesPeekParam(), { timeout: WebDriver.WAIT_MS }).toBeNull();
   }
 
+  /** The peek header `…` trigger on the archived issues tab. */
+  private archivesIssuePeekMenuTrigger() {
+    const portalTrigger = this.page
+      .locator("#full-screen-portal")
+      .locator('button:has(svg.lucide-ellipsis), button[aria-haspopup="menu"]')
+      .first();
+    const dockedTrigger = this.archivesIssuePeekDockedPanel()
+      .locator('button:has(svg.lucide-ellipsis), button[aria-haspopup="menu"]')
+      .first();
+    return { portalTrigger, dockedTrigger };
+  }
+
+  async archivesPeekQuickActionNames(): Promise<string[]> {
+    const { portalTrigger, dockedTrigger } = this.archivesIssuePeekMenuTrigger();
+    const trigger = (await portalTrigger.count()) > 0 ? portalTrigger : dockedTrigger;
+    await trigger.click({ timeout: WebDriver.WAIT_MS });
+    await this.page.getByRole("menuitem").first().waitFor({ state: "visible", timeout: WebDriver.WAIT_MS });
+    const entries = await this.archivesRowMenuEntries();
+    await this.page.keyboard.press("Escape").catch(() => undefined);
+    return entries;
+  }
+
+  async archivesPeekChoose(entry: string): Promise<void> {
+    const { portalTrigger, dockedTrigger } = this.archivesIssuePeekMenuTrigger();
+    const trigger = (await portalTrigger.count()) > 0 ? portalTrigger : dockedTrigger;
+    await trigger.click({ timeout: WebDriver.WAIT_MS });
+    const item = this.page.getByRole("menuitem").filter({ hasText: entry }).first();
+    await item.waitFor({ timeout: WebDriver.WAIT_MS });
+    await item.click({ timeout: WebDriver.WAIT_MS });
+  }
+
+  async archivesPeekCopyLink(): Promise<void> {
+    // The archived peek header copy control is the same unnamed icon
+    // button as the live peek (header.tsx serves both; the archived
+    // header only hides subscribe and retargets the link to the archived
+    // address). Scope to whichever container holds the peek header — the
+    // portal, else the docked panel — the same split the peek menu
+    // trigger uses. The layout toggle nests an inner plain button holding
+    // the mode icon, which matches the same shape, so skip any candidate
+    // inside the listbox toggle.
+    await this.page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    const { portalTrigger } = this.archivesIssuePeekMenuTrigger();
+    const header =
+      (await portalTrigger.count()) > 0
+        ? this.page.locator("#full-screen-portal")
+        : this.archivesIssuePeekDockedPanel();
+    const candidates = header.locator("button:not([aria-haspopup]):has(svg:not([class*='lucide']))");
+    const count = await candidates.count();
+    for (let i = 0; i < count; i++) {
+      const candidate = candidates.nth(i);
+      const nested = await candidate
+        .evaluate((node) => node.closest('[aria-haspopup="listbox"]') !== null)
+        .catch(() => true);
+      if (!nested) {
+        await candidate.click({ timeout: WebDriver.WAIT_MS });
+        return;
+      }
+    }
+    throw new Error("[parity] no archived peek copy-link control.");
+  }
+
   async archivesDetailBannerText(): Promise<string | null> {
     // Page-wide: the detail page carries no tab strip, so the content
     // helper does not resolve there; the banner text is distinctive.
@@ -39097,6 +39159,21 @@ export class WebDriver implements ParityDriver {
       }
     }
     return false;
+  }
+
+  async modulesListCardQuickMenuOpacityOnHover(name: string): Promise<string> {
+    // The old card always shows its trigger; hovering first keeps the read
+    // symmetric with the hover-revealed new card.
+    await this.modulesListBoardCardLink(name).first().hover({ timeout: WebDriver.WAIT_MS });
+    const overlay = this.modulesListCardOverlay(name);
+    const buttons = overlay.locator("button");
+    const total = await buttons.count();
+    for (let i = 0; i < total; i++) {
+      if ((await buttons.nth(i).locator("svg.lucide-star").count()) === 0) {
+        return ((await buttons.nth(i).evaluate((node) => getComputedStyle(node as Element).opacity)) ?? "").trim();
+      }
+    }
+    throw new Error(`[parity] card quick menu trigger never rendered for ${JSON.stringify(name)}.`);
   }
 
   async modulesListCardClickBody(name: string): Promise<void> {
@@ -56244,6 +56321,42 @@ export class WebDriver implements ParityDriver {
     const bound = this.generalForm().getByRole("button", { name: "Bound", exact: true });
     if ((await bound.count()) > 0 && (await bound.first().isDisabled())) return "bound";
     return "bind";
+  }
+
+  /**
+   * The old app renders a single repository URL field, never a list
+   * (NEWPIDASH-413): the repos-list scenarios run web_new-only, so these
+   * stay inert here and only satisfy the shared driver contract.
+   */
+  async settingsGeneralReposRows(): Promise<SettingsGeneralRepoRow[]> {
+    return [];
+  }
+  async settingsGeneralReposEmptyVisible(): Promise<boolean> {
+    return false;
+  }
+  async settingsGeneralReposAddDisabled(): Promise<boolean> {
+    return true;
+  }
+  async settingsGeneralReposAdd(_url: string, _branch: string): Promise<void> {
+    throw new Error("[parity] the old app has no repository list");
+  }
+  async settingsGeneralReposEdit(_index: number, _url: string, _branch: string): Promise<void> {
+    throw new Error("[parity] the old app has no repository list");
+  }
+  async settingsGeneralReposRemove(_index: number): Promise<void> {
+    throw new Error("[parity] the old app has no repository list");
+  }
+  async settingsGeneralReposRowError(): Promise<string> {
+    return "";
+  }
+  async settingsGeneralReposFormError(): Promise<string> {
+    return "";
+  }
+  async settingsGeneralReposCancelForm(): Promise<void> {
+    return undefined;
+  }
+  async settingsGeneralReposEchoWrites(): Promise<void> {
+    return undefined;
   }
 
   async settingsGeneralBind(): Promise<void> {

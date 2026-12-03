@@ -69,6 +69,9 @@ impl OverrideValidationError {
 /// (`validation.py:42-220`). `kind` lands in `run.kind`, as in Python.
 fn issue_sample(kind: &str, populated: bool) -> serde_json::Value {
     if populated {
+        // The populated sample carries an agent's finishing comment too,
+        // so the size-budget test sees a realistic thread.
+        let comments_section = "### Comment 1 — Human: Sample at 2026-01-01\n\nHello.\n\n### Comment 2 — AI Agent: Sample at 2026-01-01\nAgent run: 00000000-0000-0000-0000-000000000003\n\nOpened https://example.com/pr/1 with the sample change.";
         serde_json::json!({
             "issue": {
                 "id": "00000000-0000-0000-0000-000000000001",
@@ -86,6 +89,7 @@ fn issue_sample(kind: &str, populated: bool) -> serde_json::Value {
                     {"name": "In Progress", "group": "started", "description": "Active"},
                     {"name": "In Review", "group": "review", "description": "Awaiting human review"},
                     {"name": "In Test", "group": "test", "description": "Testing / QA"},
+                    {"name": "AI Completed", "group": "completed", "description": "Finished by the agent"},
                     {"name": "Done", "group": "completed", "description": "Finished"},
                 ],
             },
@@ -100,6 +104,13 @@ fn issue_sample(kind: &str, populated: bool) -> serde_json::Value {
             "repo": {
                 "url": "https://example.com/repo.git",
                 "base_branch": "main",
+                "repos": [
+                    {
+                        "url": "https://example.com/repo.git",
+                        "provider": "other",
+                        "base_branch": "main",
+                    },
+                ],
                 "work_branch": "pi-dash/sample-1",
                 "provider": "github",
                 "provider_display_name": "GitHub",
@@ -161,6 +172,7 @@ fn issue_sample(kind: &str, populated: bool) -> serde_json::Value {
                 "turn_number": 1,
                 "trigger": "tick",
                 "executor_kind": "local_runner",
+                "rendered_at": "2026-01-01T00:00:00Z",
             },
             "available_tools": [],
             "unavailable_capabilities": [],
@@ -184,9 +196,21 @@ fn issue_sample(kind: &str, populated: bool) -> serde_json::Value {
                 "interval_seconds": 10800,
                 "interval_human": "3 hours",
             },
-            "comments_section": "### Comment 1 — Human: Sample at 2026-01-01\n\nHello.",
+            "comments_section": comments_section,
             "parent_done_payload": "{\n  \"pr_url\": \"https://example.com/pr/1\"\n}",
-            "workpad_body": "### Phase\n- investigating",
+            "workpad_body": "### Keep in mind\n- PR https://example.com/pr/1, branch `sample-1`; check with `make test`.\n- Open: the empty-input path is untested.\n- The sample service needs `SAMPLE_ENV=dev` locally.\n\n### Log\n- 2026-01-01 in progress: opened the sample PR.",
+            "stages": {
+                "agent_decides": true,
+                "review": true,
+                "test": true,
+                "path": ["In Progress", "In Review", "In Test", "AI Completed"],
+                "current_runs_automatically": true,
+                "current_stage_switched_off": false,
+                "final_state": "AI Completed",
+            },
+            // Removed by the unified workpad (U2); always empty until cleanup.
+            "handoff": "",
+            "stage_history": "- 2026-01-01 In Progress: done — opened the sample PR",
         })
     } else {
         // Minimal: every key present, all optionals empty/`None`
@@ -212,6 +236,7 @@ fn issue_sample(kind: &str, populated: bool) -> serde_json::Value {
             "repo": {
                 "url": null,
                 "base_branch": null,
+                "repos": [],
                 "work_branch": null,
                 "provider": null,
                 "provider_display_name": "Git provider",
@@ -236,6 +261,7 @@ fn issue_sample(kind: &str, populated: bool) -> serde_json::Value {
                 "turn_number": 1,
                 "trigger": "state_transition",
                 "executor_kind": "local_runner",
+                "rendered_at": "2026-01-01T00:00:00Z",
             },
             "available_tools": [],
             "unavailable_capabilities": [],
@@ -246,6 +272,17 @@ fn issue_sample(kind: &str, populated: bool) -> serde_json::Value {
             "comments_section": "(no comments on this issue yet)",
             "parent_done_payload": "(no parent run done payload available)",
             "workpad_body": "",
+            "stages": {
+                "agent_decides": false,
+                "review": false,
+                "test": false,
+                "path": [],
+                "current_runs_automatically": false,
+                "current_stage_switched_off": false,
+                "final_state": null,
+            },
+            "handoff": "",
+            "stage_history": "",
         })
     }
 }
@@ -273,6 +310,7 @@ fn scheduler_sample(populated: bool) -> serde_json::Value {
                 "attempt": 1,
                 "turn_number": 1,
                 "executor_kind": "local_runner",
+                "rendered_at": "2026-01-01T00:00:00Z",
             },
             "available_tools": [],
             "unavailable_capabilities": [],
@@ -296,6 +334,7 @@ fn scheduler_sample(populated: bool) -> serde_json::Value {
                 "attempt": 1,
                 "turn_number": 1,
                 "executor_kind": "local_runner",
+                "rendered_at": "2026-01-01T00:00:00Z",
             },
             "available_tools": [],
             "unavailable_capabilities": [],
@@ -323,11 +362,10 @@ pub fn sample_contexts(kind: &str) -> Vec<serde_json::Value> {
 ///
 /// Recipes carry work-type slots, so membership depends on the work type: a
 /// core section appears for every work type, a work-type section
-/// (`software.execute`) only where its work type fills the slot. Cloud
-/// recipes have no slots and contribute one entry per matching kind (the
-/// work type is irrelevant there and recorded as the default). Order:
-/// local recipes, then managed (an alias — contributes nothing new), then
-/// Cloud; work types key-sorted; each combination deduplicated in order.
+/// (`software.execute`) only where its work type fills the slot. Order:
+/// local recipes, then managed (an alias — contributes nothing new); work
+/// types key-sorted; each combination deduplicated in order. (The cloud
+/// recipes went with the retired cloud plane in P3 step B.)
 pub fn compositions_for_section(section_key: &str) -> Vec<(&'static str, &'static str)> {
     let mut combos: Vec<(&'static str, &'static str)> = Vec::new();
     for table in [recipes::RECIPES, recipes::MANAGED_RECIPES] {
@@ -343,12 +381,6 @@ pub fn compositions_for_section(section_key: &str) -> Vec<(&'static str, &'stati
                     combos.push(combo);
                 }
             }
-        }
-    }
-    for (kind, keys) in recipes::CLOUD_RECIPES {
-        let combo = (*kind, work_types::DEFAULT_WORK_TYPE);
-        if keys.contains(&section_key) && !combos.contains(&combo) {
-            combos.push(combo);
         }
     }
     combos
@@ -575,17 +607,8 @@ mod tests {
             .map(|k| k.as_str().expect("kind").to_owned())
             .collect();
         assert_eq!(kinds, expected);
-        let kinds: Vec<String> = kinds_for_section("cloud-intro")
-            .iter()
-            .map(|k| k.to_string())
-            .collect();
-        let expected: Vec<String> = data["kinds_for_cloud_intro"]
-            .as_array()
-            .expect("array")
-            .iter()
-            .map(|k| k.as_str().expect("kind").to_owned())
-            .collect();
-        assert_eq!(kinds, expected);
+        // P3 step B: the cloud intro check died with the cloud
+        // recipes (a deleted section key yields no kinds).
         assert!(kinds_for_section("definitely-not-a-registry-key").is_empty());
         assert_eq!(
             kinds_for_section("no-such-key").len(),

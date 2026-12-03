@@ -1,0 +1,185 @@
+# Copyright (c) Pi Dash contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+#
+# Pi Dash all-in-one with every dependency on this machine: PostgreSQL,
+# Valkey, RabbitMQ and MinIO run next to the AIO image on a private
+# network, with their data in named volumes. Only the AIO proxy is
+# published, on host loopback, at the canonical origin
+# http://${DOMAIN_NAME:-localhost}:${PI_DASH_HTTP_PORT:-8080}. From another
+# machine, reach it through an SSH forward to the same port:
+#   ssh -L 8080:127.0.0.1:8080 <host>
+# and open that origin; http://127.0.0.1:<port> redirects to it.
+#
+# Uploads: the API signs browser URLs path-style for the canonical origin,
+# the proxy forwards /<bucket> and /<bucket>/* there to MinIO unchanged, and
+# server-side calls use MinIO's internal URL.
+#
+# Required in .env next to this file (or the environment): APP_RELEASE,
+# SECRET_KEY, LIVE_SERVER_SECRET_KEY, POSTGRES_PASSWORD, RABBITMQ_PASSWORD,
+# AWS_SECRET_ACCESS_KEY. Generate secrets with: openssl rand -hex 32
+# POSTGRES_PASSWORD, RABBITMQ_PASSWORD, AWS_ACCESS_KEY_ID and
+# AWS_SECRET_ACCESS_KEY must be URL-safe (letters, digits, '-', '_'; hex is):
+# they go unencoded into DATABASE_URL, AMQP_URL and the bucket bootstrap's mc
+# URL, where '@', ':' or '/' would break them.
+#
+# APP_RELEASE must be an AIO image built with this bundle: the first
+# supported release is the first one cut after the bundle landed (none is
+# published yet). Older images force USE_MINIO=0 and lack the bucket routes;
+# pi-dash-aio-check refuses them before aio starts.
+#
+# Run: docker compose -f deployments/aio/community/docker-compose.yml up -d
+name: pi-dash-aio
+
+x-minio-image: &minio-image
+  # pgsty/silo: maintained fork of the MinIO server (MinIO no longer
+  # publishes pullable images). `mc` is the bundled client. Pinned by tag
+  # and multi-arch digest; never float on latest.
+  image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
+
+x-aio-image: &aio-image
+  image: airepublic/pi-dash-aio-community:${APP_RELEASE:?set APP_RELEASE to a published release tag}
+
+services:
+  # One-shot: the chosen image must carry the bundle contract (see the
+  # Dockerfile); an older release stops here with a clear error.
+  pi-dash-aio-check:
+    <<: *aio-image
+    restart: "no"
+    environment:
+      APP_RELEASE: ${APP_RELEASE:?set APP_RELEASE to a published release tag}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ "$$(cat /app/compose-bundle 2>/dev/null)" != "1" ]; then
+          echo "airepublic/pi-dash-aio-community:$$APP_RELEASE predates this compose bundle (no /app/compose-bundle), so it cannot serve the bundled MinIO. Set APP_RELEASE to the first supported release or newer (see deployments/aio/community/README.md)." >&2
+          exit 1
+        fi
+
+  aio:
+    <<: *aio-image
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PI_DASH_HTTP_PORT:-8080}:80"
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME:-localhost}
+      WEB_URL: http://${DOMAIN_NAME:-localhost}:${PI_DASH_HTTP_PORT:-8080}
+      SITE_ADDRESS: ":80"
+      # Django refuses any other Host header, so the API only ever signs
+      # browser URLs for the canonical host. localhost stays allowed for the
+      # services inside the image that call the API on localhost:3004.
+      ALLOWED_HOSTS: ${DOMAIN_NAME:-localhost},localhost
+      # A browser on http://127.0.0.1:<port> (the published address) is
+      # redirected to WEB_URL by the proxy instead of getting 400.
+      REDIRECT_LOOPBACK_IP: "1"
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set; generate with openssl rand -hex 32}
+      LIVE_SERVER_SECRET_KEY: ${LIVE_SERVER_SECRET_KEY:?LIVE_SERVER_SECRET_KEY must be set; generate with openssl rand -hex 32}
+      DATABASE_URL: postgresql://pi_dash:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@pi-dash-db:5432/pi_dash
+      REDIS_URL: redis://pi-dash-redis:6379/
+      AMQP_URL: amqp://pi_dash:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}@pi-dash-mq:5672/pi_dash
+      USE_MINIO: "1"
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-pi-dash-aio}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?AWS_SECRET_ACCESS_KEY must be set; it is also the MinIO root password}
+      AWS_S3_BUCKET_NAME: ${AWS_S3_BUCKET_NAME:-uploads}
+      # Internal endpoint for server-side calls; browsers never see it.
+      AWS_S3_ENDPOINT_URL: http://pi-dash-minio:9000
+      # The proxy's upstream for the bucket routes on the canonical origin.
+      MINIO_UPSTREAM: pi-dash-minio:9000
+      FILE_SIZE_LIMIT: ${FILE_SIZE_LIMIT:-5242880}
+    volumes:
+      - aio_logs:/app/logs
+    depends_on:
+      pi-dash-aio-check:
+        condition: service_completed_successfully
+      pi-dash-db:
+        condition: service_healthy
+      pi-dash-redis:
+        condition: service_healthy
+      pi-dash-mq:
+        condition: service_healthy
+      pi-dash-bucket:
+        condition: service_completed_successfully
+
+  pi-dash-db:
+    image: postgres:15.7-alpine
+    restart: unless-stopped
+    command: postgres -c 'max_connections=1000'
+    environment:
+      POSTGRES_USER: pi_dash
+      POSTGRES_DB: pi_dash
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pi_dash -d pi_dash"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  pi-dash-redis:
+    image: valkey/valkey:7.2.11-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - redisdata:/data
+
+  pi-dash-mq:
+    image: rabbitmq:3.13.6-management-alpine
+    restart: unless-stopped
+    # RabbitMQ keys its state in rabbitmq_data by node name, which comes
+    # from the hostname; a fixed one lets a recreated container reopen it.
+    hostname: pi-dash-mq
+    environment:
+      RABBITMQ_DEFAULT_USER: pi_dash
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
+      RABBITMQ_DEFAULT_VHOST: pi_dash
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+
+  pi-dash-minio:
+    <<: *minio-image
+    restart: unless-stopped
+    command: ["server", "/export"]
+    environment:
+      MINIO_ROOT_USER: ${AWS_ACCESS_KEY_ID:-pi-dash-aio}
+      MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY:?AWS_SECRET_ACCESS_KEY must be set; it is also the MinIO root password}
+    volumes:
+      - uploads:/export
+
+  # Creates the private bucket once MinIO answers, then exits; safe to
+  # re-run. Credentials reach mc through its environment, not arguments.
+  pi-dash-bucket:
+    <<: *minio-image
+    restart: on-failure
+    depends_on:
+      - pi-dash-minio
+    environment:
+      BUCKET: ${AWS_S3_BUCKET_NAME:-uploads}
+      MC_HOST_local: http://${AWS_ACCESS_KEY_ID:-pi-dash-aio}:${AWS_SECRET_ACCESS_KEY:?AWS_SECRET_ACCESS_KEY must be set}@pi-dash-minio:9000
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        tries=0
+        until mc ls local > /dev/null 2>&1; do
+          tries=$$((tries + 1))
+          if [ "$$tries" -ge 60 ]; then echo "MinIO did not answer"; exit 1; fi
+          sleep 1
+        done
+        mc mb -p "local/$$BUCKET"
+
+volumes:
+  aio_logs:
+  pgdata:
+  redisdata:
+  rabbitmq_data:
+  uploads:

@@ -29,16 +29,8 @@
     "decide",
     "resume_ack"
   ],
-  "valid_types_machine": [
-    "config_push",
-    "create_runner",
-    "ping",
-    "welcome"
-  ],
-  "offline_reject_machine": [
-    "config_push",
-    "create_runner"
-  ],
+  "valid_types_machine": ["config_push", "create_runner", "ping", "reconfigure_runner", "welcome"],
+  "offline_reject_machine": ["config_push", "create_runner", "reconfigure_runner"],
   "serialize": {
     "explicit_mid": {
       "mid": "mid-fixed-1",
@@ -130,6 +122,14 @@
       "prompt": "do the thing",
       "repo_url": "https://example.com/r.git",
       "repo_ref": "main",
+      "repos": [
+        {
+          "id": "11111111-1111-1111-1111-111111111111",
+          "url": "https://example.com/r.git",
+          "provider": "other",
+          "base_branch": "main"
+        }
+      ],
       "git_work_branch": "pi-dash/x",
       "expected_codex_model": "claude-4",
       "approval_policy_overrides": {
@@ -145,6 +145,7 @@
       "prompt",
       "repo_url",
       "repo_ref",
+      "repos",
       "git_work_branch",
       "expected_codex_model",
       "approval_policy_overrides",
@@ -161,6 +162,7 @@
       "prompt": "",
       "repo_url": null,
       "repo_ref": null,
+      "repos": [],
       "git_work_branch": null,
       "expected_codex_model": null,
       "approval_policy_overrides": null,
@@ -226,10 +228,7 @@
       },
       {
         "cmd": "expire",
-        "args": [
-          "'runner_offline_stream:7b1bf059-c24d-4a55-ae1a-20b8b05a160b'",
-          "86400"
-        ],
+        "args": ["'runner_offline_stream:7b1bf059-c24d-4a55-ae1a-20b8b05a160b'", "86400"],
         "kwargs": {},
         "result": "True"
       },
@@ -247,10 +246,7 @@
       },
       {
         "cmd": "expire",
-        "args": [
-          "'runner_offline_stream:7b1bf059-c24d-4a55-ae1a-20b8b05a160b'",
-          "86400"
-        ],
+        "args": ["'runner_offline_stream:7b1bf059-c24d-4a55-ae1a-20b8b05a160b'", "86400"],
         "kwargs": {},
         "result": "True"
       },
@@ -268,10 +264,7 @@
       },
       {
         "cmd": "expire",
-        "args": [
-          "'runner_offline_stream:7b1bf059-c24d-4a55-ae1a-20b8b05a160b'",
-          "86400"
-        ],
+        "args": ["'runner_offline_stream:7b1bf059-c24d-4a55-ae1a-20b8b05a160b'", "86400"],
         "kwargs": {},
         "result": "True"
       },
@@ -289,10 +282,7 @@
       },
       {
         "cmd": "expire",
-        "args": [
-          "'runner_offline_stream:7b1bf059-c24d-4a55-ae1a-20b8b05a160b'",
-          "86400"
-        ],
+        "args": ["'runner_offline_stream:7b1bf059-c24d-4a55-ae1a-20b8b05a160b'", "86400"],
         "kwargs": {},
         "result": "True"
       }
@@ -360,9 +350,7 @@
     "redis": [
       {
         "cmd": "delete",
-        "args": [
-          "'session_pel_drained:028337e1-72e4-4f0e-98ec-bd2be4890179'"
-        ],
+        "args": ["'session_pel_drained:028337e1-72e4-4f0e-98ec-bd2be4890179'"],
         "kwargs": {},
         "result": "0"
       },

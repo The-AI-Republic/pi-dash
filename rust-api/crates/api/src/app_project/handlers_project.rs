@@ -1191,6 +1191,8 @@ struct ProjectRow {
     dedicated_runner_lost_action: String,
     default_work_type: String,
     members_can_edit_states: bool,
+    /// `projects.settings` (NEWPIDASH-278), raw stored blob.
+    settings: Value,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     created_by_id: Option<uuid::Uuid>,
@@ -1247,6 +1249,8 @@ struct ProjectRowOrm {
     dedicated_runner_lost_action: String,
     default_work_type: String,
     members_can_edit_states: bool,
+    /// `projects.settings` (NEWPIDASH-278), raw stored blob.
+    settings: Value,
     created_at: sea_orm::prelude::DateTimeWithTimeZone,
     updated_at: sea_orm::prelude::DateTimeWithTimeZone,
     created_by_id: Option<uuid::Uuid>,
@@ -1303,6 +1307,7 @@ fn project_row_from(orm: ProjectRowOrm) -> ProjectRow {
         dedicated_runner_lost_action: orm.dedicated_runner_lost_action,
         default_work_type: orm.default_work_type,
         members_can_edit_states: orm.members_can_edit_states,
+        settings: orm.settings,
         created_at: orm.created_at.with_timezone(&Utc),
         updated_at: orm.updated_at.with_timezone(&Utc),
         created_by_id: orm.created_by_id,
@@ -1384,6 +1389,7 @@ fn project_full_select(user_id: &uuid::Uuid, slug: &str) -> sea_orm::Select<proj
         proj_entity::Column::DedicatedRunnerLostAction,
         proj_entity::Column::DefaultWorkType,
         proj_entity::Column::MembersCanEditStates,
+        proj_entity::Column::Settings,
         proj_entity::Column::CreatedAt,
         proj_entity::Column::UpdatedAt,
         proj_entity::Column::CreatedById,
@@ -1755,7 +1761,7 @@ enum ManagedPaused {
 /// Managed-runner EXISTS (`ENROLLED_MANAGED_RUNNERS_EXISTS_SQL` /
 /// `ONLINE_MANAGED_RUNNER_SQL` / `ENROLLED_PAUSED_MANAGED_RUNNERS_EXISTS_SQL`):
 /// a desktop-bundled runner owned by the caller on the project's pod.
-async fn managed_runner_exists(
+async fn pidash_agent_exists(
     db: &sea_orm::DatabaseConnection,
     paused: ManagedPaused,
     online: bool,
@@ -1806,12 +1812,12 @@ async fn managed_runner_exists(
 /// presence bit. Python re-reads the key config per project row; the
 /// verdict cannot change mid-request, so it is read once.
 struct ExecutorUser {
-    flags: pidash_services::dispatch::policy::UserFlags,
+    flags: pidash_services::run_creation::executor_policy::UserFlags,
     llm_has_key: bool,
 }
 
 async fn executor_user(pool: &sqlx::PgPool, user_id: &uuid::Uuid) -> Result<ExecutorUser, Denial> {
-    use pidash_services::dispatch::policy::UserFlags;
+    use pidash_services::run_creation::executor_policy::UserFlags;
     // `resolve_actor` guarantees an authenticated, active row; only the
     // bot bit is still unknown.
     let db = sea_conn(pool);
@@ -1845,7 +1851,7 @@ async fn executor_user(pool: &sqlx::PgPool, user_id: &uuid::Uuid) -> Result<Exec
 /// L1 `project_executor_options`): the cloud leg consults the
 /// `has_usable_llm_config` EE seam only on configured instances; the local
 /// leg is the runners EXISTS; the managed leg is L4's
-/// `managed_runner_availability` with the EE profile seam.
+/// `pidash_agent_availability` with the EE profile seam.
 ///
 /// `viewer` is `None` for renders without request context (the PATCH
 /// `current_instance` dump: `ProjectSerializer(project)` at `base.py:342`
@@ -1860,9 +1866,13 @@ async fn executor_options(
     project_id: &uuid::Uuid,
     workspace_id: &uuid::Uuid,
     viewer: Option<(&uuid::Uuid, &ExecutorUser)>,
-) -> Result<[pidash_services::dispatch::policy::ExecutorOption; 3], Denial> {
-    use pidash_services::dispatch::admission::{managed_runner_availability, HEARTBEAT_GRACE_SECS};
-    use pidash_services::dispatch::policy::{local_runner_available_exists, local_runner_exists};
+) -> Result<[pidash_services::run_creation::executor_policy::ExecutorOption; 3], Denial> {
+    use pidash_services::run_creation::executor_policy::{
+        local_runner_available_exists, local_runner_exists,
+    };
+    use pidash_services::run_creation::pidash_agent_availability::{
+        pidash_agent_availability, HEARTBEAT_GRACE_SECS,
+    };
     // `agent_execution.py:112-121`: the unpaused leg always runs; the
     // online-incl-paused leg runs only when nothing is available (the
     // `elif` distinguishes "paused" from "none"). SeaORM (no raw SQL).
@@ -1893,12 +1903,12 @@ async fn executor_options(
                 .await;
             let seam_profile = state
                 .assistant_seam()
-                .agent_model_profile(*user_id, user.llm_has_key)
+                .pidash_agent_profile(*user_id, user.llm_has_key)
                 .await;
             (
                 Some(&user.flags),
                 llm_usable,
-                pidash_services::dispatch::admission::LlmProfile {
+                pidash_services::run_creation::pidash_agent_availability::LlmProfile {
                     available: seam_profile.available,
                     reason_code: seam_profile.reason_code,
                 },
@@ -1907,7 +1917,7 @@ async fn executor_options(
         None => (
             None,
             false,
-            pidash_services::dispatch::admission::LlmProfile {
+            pidash_services::run_creation::pidash_agent_availability::LlmProfile {
                 available: false,
                 reason_code: String::new(),
             },
@@ -1915,11 +1925,11 @@ async fn executor_options(
     };
     let managed = match viewer {
         Some((user_id, _))
-            if pidash_services::dispatch::policy::managed_runner_is_enabled(
-                &settings.managed_runner,
+            if pidash_services::run_creation::executor_policy::pidash_agent_is_enabled(
+                &settings.pidash_agent,
             ) =>
         {
-            let enrolled = managed_runner_exists(
+            let enrolled = pidash_agent_exists(
                 &sea_db,
                 ManagedPaused::Any,
                 false,
@@ -1932,7 +1942,7 @@ async fn executor_options(
             // `HEARTBEAT_GRACE` (`runner/services/matcher.py:44`): online
             // while the last heartbeat is within 90 seconds.
             let cutoff = Utc::now() - chrono::Duration::seconds(HEARTBEAT_GRACE_SECS);
-            let online = managed_runner_exists(
+            let online = pidash_agent_exists(
                 &sea_db,
                 ManagedPaused::NotPaused,
                 true,
@@ -1946,7 +1956,7 @@ async fn executor_options(
             // only when a runner is enrolled but none is online.
             let mut paused = false;
             if enrolled && !online {
-                paused = managed_runner_exists(
+                paused = pidash_agent_exists(
                     &sea_db,
                     ManagedPaused::Paused,
                     false,
@@ -1957,8 +1967,8 @@ async fn executor_options(
                 )
                 .await?;
             }
-            managed_runner_availability(
-                &settings.managed_runner,
+            pidash_agent_availability(
+                &settings.pidash_agent,
                 flags,
                 || llm_profile,
                 enrolled,
@@ -1966,8 +1976,8 @@ async fn executor_options(
                 paused,
             )
         }
-        _ => managed_runner_availability(
-            &settings.managed_runner,
+        _ => pidash_agent_availability(
+            &settings.pidash_agent,
             flags,
             || llm_profile,
             false,
@@ -1977,7 +1987,6 @@ async fn executor_options(
     };
     Ok(
         pidash_services::app_project::ser_project::project_executor_options(
-            &settings.cloud_agent,
             flags.copied(),
             flags.is_some(),
             || llm_usable,
@@ -1992,6 +2001,30 @@ async fn executor_options(
 /// from its `get_queryset` row: members prefetch, next sequence, executor
 /// options and cover URL resolve per row exactly as the serializer method
 /// fields do.
+/// Merged `repos` for one project row (NEWPIDASH-409):
+/// `settings.repos` merged with the legacy columns, triggering the
+/// temporary copy when the legacy repo is otherwise unlisted. Any
+/// reader triggers it, so this runs on every full project render.
+async fn merged_row_repos(
+    pool: &sqlx::PgPool,
+    row: &ProjectRow,
+    actor_id: &uuid::Uuid,
+) -> Result<Vec<pidash_services::domain::project_repos::RenderedRepo>, Denial> {
+    use pidash_services::domain::project_repos as repos;
+    let stored = repos::repos_from_stored(&row.settings);
+    let merged = repos::merged_project_repos(
+        pool,
+        row.id,
+        &stored,
+        &row.repo_url,
+        *actor_id,
+        utc_now_micros(),
+    )
+    .await
+    .map_err(|_| Denial::ServerError)?;
+    Ok(repos::render_repos(&merged))
+}
+
 async fn render_list_row(
     pool: &sqlx::PgPool,
     state: &AppState,
@@ -2020,6 +2053,10 @@ async fn render_list_row(
     let cover_url =
         cover_image_url(pool, row.cover_image_asset_id, row.cover_image.as_deref()).await?;
     let timezone = actor.timezone;
+    // NEWPIDASH-278: validated settings with defaults filled in.
+    let settings = pidash_services::domain::project_settings::parse_row_settings(&row.settings)
+        .map(|parsed| pidash_services::domain::project_settings::render(&parsed.settings))
+        .map_err(|_| Denial::ServerError)?;
     let read = ProjectListRead {
         id: row.id.to_string(),
         is_favorite: Some(row.is_favorite),
@@ -2067,6 +2104,7 @@ async fn render_list_row(
         external_id: row.external_id.clone(),
         repo_url: row.repo_url.clone(),
         base_branch: row.base_branch.clone(),
+        repos: merged_row_repos(pool, row, &actor.id).await?,
         agent_default_interval_seconds: i64::from(row.agent_default_interval_seconds),
         agent_default_max_ticks: i64::from(row.agent_default_max_ticks),
         agent_review_default_interval_seconds: i64::from(row.agent_review_default_interval_seconds),
@@ -2078,6 +2116,7 @@ async fn render_list_row(
         agent_executor_options: options.to_vec(),
         next_work_item_sequence: sequence,
         members_can_edit_states: row.members_can_edit_states,
+        settings,
     };
     serde_json::to_string(&read).map_err(|_| Denial::ServerError)
 }
@@ -2140,6 +2179,10 @@ async fn render_current_instance(
     let detail = workspace_detail(pool, &row.workspace_id).await?;
     let options = executor_options(pool, state, &row.id, &row.workspace_id, None).await?;
     let timezone = actor.timezone;
+    // NEWPIDASH-278: validated settings with defaults filled in.
+    let settings = pidash_services::domain::project_settings::parse_row_settings(&row.settings)
+        .map(|parsed| pidash_services::domain::project_settings::render(&parsed.settings))
+        .map_err(|_| Denial::ServerError)?;
     let read = ProjectRead {
         id: row.id.to_string(),
         workspace_detail: detail,
@@ -2183,6 +2226,7 @@ async fn render_current_instance(
         external_id: row.external_id.clone(),
         repo_url: row.repo_url.clone(),
         base_branch: row.base_branch.clone(),
+        repos: merged_row_repos(pool, &row, &actor.id).await?,
         agent_default_interval_seconds: i64::from(row.agent_default_interval_seconds),
         agent_default_max_ticks: i64::from(row.agent_default_max_ticks),
         agent_review_default_interval_seconds: i64::from(row.agent_review_default_interval_seconds),
@@ -2192,6 +2236,7 @@ async fn render_current_instance(
         dedicated_runner_lost_action: row.dedicated_runner_lost_action.clone(),
         default_work_type: row.default_work_type.clone(),
         members_can_edit_states: row.members_can_edit_states,
+        settings,
     };
     let value = serde_json::to_value(&read).map_err(|_| Denial::ServerError)?;
     Ok(cpython_dumps(&value))
@@ -3595,7 +3640,8 @@ fn classify_fk_input(value: &Value) -> Result<uuid::Uuid, String> {
 /// One FK existence probe: `PrimaryKeyRelatedField` looks the value up in
 /// the target's default manager; a miss answers `Invalid pk …`. `sql`
 /// carries the manager's filters (soft-deleted rows excluded, except the
-/// stock-manager `users` table; triage excluded for `default_state`).
+/// stock-manager `users` table; triage and hidden states excluded for
+/// `default_state`).
 async fn validate_fk(
     pool: &sqlx::PgPool,
     value: &Value,
@@ -3635,6 +3681,7 @@ async fn validate_fk(
             .column(pidash_db::entity::states::Column::Id)
             .filter(pidash_db::entity::states::Column::DeletedAt.is_null())
             .filter(pidash_db::entity::states::Column::Group.ne("triage"))
+            .filter(pidash_db::entity::states::Column::IsHidden.eq(false))
             .into_tuple::<uuid::Uuid>()
             .one(&db),
         "workspaces" => ws_entity::Entity::find_by_id(id)
@@ -4348,7 +4395,7 @@ fn run_serializer_validate(
     // (deprecated choices become local_runner) — no gate remains.
     // Unknown values pass through to the choice validation (400).
     if let Some(inner) = &validated.default_agent_executor {
-        if let Some(normalized) = pidash_types::dispatch::normalize_executor_write(inner) {
+        if let Some(normalized) = pidash_types::agent_runs::normalize_executor_write(inner) {
             validated.default_agent_executor = Some(normalized.value().to_owned());
         }
     }
@@ -4649,6 +4696,7 @@ async fn insert_project(
     workspace_tz: &str,
     actor_id: &uuid::Uuid,
     now: DateTime<Utc>,
+    create_settings: Option<&Value>,
 ) -> Result<uuid::Uuid, Denial> {
     use pidash_db::app_project::models::project as m;
     let has_default = proj_entity::Entity::find()
@@ -4673,7 +4721,10 @@ async fn insert_project(
         Some(executor) => executor.to_owned(),
         None => {
             let candidate = state.settings().default_agent_executor.clone();
-            if ["local_runner", "cloud_agent", "managed_runner"].contains(&candidate.as_str()) {
+            // P1 (agent naming convention): `DEFAULT_AGENT_EXECUTOR=cloud_agent`
+            // no longer creates a cloud-default project — it falls through
+            // to `local_runner`.
+            if ["local_runner", "managed_runner"].contains(&candidate.as_str()) {
                 candidate
             } else {
                 "local_runner".to_owned()
@@ -4701,12 +4752,17 @@ async fn insert_project(
     // default *before* the insert — the partial unique index forbids two
     // live defaults even momentarily.
     // `Project.save()` on create: a blank `default_work_type` resolves from
-    // the repo binding (PDASHOSS01-234).
+    // the repo binding (PDASHOSS01-234); NEWPIDASH-409 counts a
+    // non-empty `settings.repos` the same as a `repo_url`.
     let default_work_type = match validated.default_work_type.as_deref() {
         Some(work_type) if !work_type.is_empty() => work_type,
-        _ => pidash_services::prompting::work_types::default_for_new_project(
-            validated.repo_url.as_deref(),
-        ),
+        _ => {
+            let has_repo = pidash_services::domain::project_repos::create_request_has_repo(
+                validated.repo_url.as_deref(),
+                create_settings,
+            );
+            pidash_services::prompting::work_types::default_for_new_project(has_repo)
+        }
     };
     let logo_props = validated
         .logo_props
@@ -4786,6 +4842,19 @@ async fn insert_project(
     )
     .await
     .map_err(db_denial)?;
+    // NEWPIDASH-409: a validated create-time settings bag is stored
+    // right after the row (the creator owns the initial settings).
+    if let Some(settings) = create_settings {
+        pidash_services::domain::project_settings::apply_settings_merge(
+            &sea_conn(pool),
+            settings,
+            now,
+            *actor_id,
+            id,
+        )
+        .await
+        .map_err(|_| Denial::ServerError)?;
+    }
     Ok(id)
 }
 
@@ -4897,11 +4966,11 @@ async fn insert_member(
     Ok(())
 }
 
-/// `State.objects.bulk_create([... DEFAULT_STATES ...])` (`base.py:283-293`):
-/// explicit name/color/sequence/group/default plus project/workspace and
-/// `created_by`; everything else is Django field defaults (`description`
-/// `slug` `""`, `is_triage` false, nullables NULL, `updated_by` NULL —
-/// `bulk_create` calls no `save()`), stamps at `now`.
+/// `State.objects.bulk_create([... DEFAULT_STATES ...])` (`base.py:282-296`):
+/// explicit name/color/sequence/group/default/is_hidden plus
+/// project/workspace and `created_by`; everything else is Django field
+/// defaults (`description`/`slug` `""`, `is_triage` false, nullables NULL,
+/// `updated_by` NULL — `bulk_create` calls no `save()`), stamps at `now`.
 async fn insert_default_states(
     pool: &sqlx::PgPool,
     project_id: &uuid::Uuid,
@@ -4911,7 +4980,7 @@ async fn insert_default_states(
 ) -> Result<(), Denial> {
     use pidash_db::app_project::models::state::DEFAULT_STATES;
     use pidash_services::domain::projects::states as project_states;
-    for &(name, color, sequence, group, default) in DEFAULT_STATES.iter() {
+    for &(name, color, sequence, group, default, is_hidden) in DEFAULT_STATES.iter() {
         project_states::add_default(
             &pidash_db::pool::sea_orm_connection(pool),
             &project_states::NewDefaultState {
@@ -4922,6 +4991,7 @@ async fn insert_default_states(
                 sequence,
                 group,
                 default,
+                is_hidden,
                 created_by: *actor_id,
                 now,
             },
@@ -5095,10 +5165,9 @@ async fn apply_update(
         members_can_edit_states: validated
             .members_can_edit_states
             .unwrap_or(instance.members_can_edit_states),
-        default_work_type: validated
-            .default_work_type
-            .as_deref()
-            .unwrap_or(&instance.default_work_type),
+        // Only a supplied work type is written: falling back to the
+        // pre-tx read would overwrite a concurrent v1 write.
+        default_work_type: validated.default_work_type.as_deref(),
         workspace_id: validated.workspace.unwrap_or(instance.workspace_id),
         deleted_at: validated.deleted_at.unwrap_or(None),
         updated_at: now,
@@ -6144,6 +6213,23 @@ async fn project_create(
         Err(Ok((status, body))) => return Err(Denial::Raw(status, body)),
         Err(Err(denial)) => return Err(denial),
     }
+    // NEWPIDASH-409: create accepts a settings bag (Django stores it;
+    // Rust type-checks it with the PATCH rules but no role gate — the
+    // creator owns the initial settings), so the create dialog's repo
+    // list lands in one round trip.
+    let create_settings = match data.get("settings") {
+        None => None,
+        Some(fragment) => {
+            match pidash_services::domain::project_settings::validate_update(fragment) {
+                Ok(merge) => Some(merge),
+                Err(error) => {
+                    let status =
+                        StatusCode::from_u16(error.status()).unwrap_or(StatusCode::BAD_REQUEST);
+                    return Err(Denial::Raw(status, error.body()));
+                }
+            }
+        }
+    };
     let now = utc_now_micros();
     let project_id = insert_project(
         &pool,
@@ -6153,6 +6239,7 @@ async fn project_create(
         &workspace_tz,
         &actor.id,
         now,
+        create_settings.as_ref(),
     )
     .await?;
     let identifier = pidash_db::app_project::models::project::normalize_identifier(
@@ -6217,7 +6304,7 @@ async fn project_put(
             OBJECT_LIST_NOT_FOUND_BODY.to_owned(),
         ))?;
     let data = parse_body(&body)?;
-    let validated = match validate_project_input(
+    let mut validated = match validate_project_input(
         &pool,
         &data,
         ValidateMode::Full,
@@ -6236,8 +6323,38 @@ async fn project_put(
         Err(Ok(errors)) => return Err(Denial::Raw(StatusCode::BAD_REQUEST, errors)),
         Err(Err(denial)) => return Err(denial),
     }
+    // NEWPIDASH-409: a full update carrying `repo_url`/`base_branch`
+    // updates the matching `settings.repos` entry (or removes it when
+    // the URL is emptied), so the next merged read cannot duplicate
+    // or resurrect it. PUT ignores the `settings` key itself.
+    let repo_plan = plan_repo_sync_for_update(
+        &instance.settings,
+        &instance.repo_url,
+        &instance.base_branch,
+        None,
+        validated.repo_url.as_deref(),
+        validated.base_branch.as_deref(),
+    )?;
+    if let Some(url) = repo_plan.repo_url {
+        validated.repo_url = Some(url);
+    }
+    if let Some(branch) = repo_plan.base_branch {
+        validated.base_branch = Some(branch);
+    }
     let now = utc_now_micros();
     apply_update(&pool, &validated, &instance, &actor.id, now).await?;
+    if let Some(fragment) = repo_plan.repos_fragment {
+        let merge = serde_json::json!({"repos": fragment});
+        pidash_services::domain::project_settings::apply_settings_merge(
+            &sea_conn(&pool),
+            &merge,
+            now,
+            actor.id,
+            project_id,
+        )
+        .await
+        .map_err(|_| Denial::ServerError)?;
+    }
     let project = fetch_project_row_opts(&pool, &project_id, &actor.id, &slug, false, false)
         .await?
         .ok_or(Denial::ServerError)?;
@@ -6289,6 +6406,40 @@ fn resolve_patch_intake(data: &Map<String, Value>, stored: bool) -> Value {
 /// (`intake_view` preferred, `inbox_view` fallback — NEWPIDASH-263,
 /// DIFF-30), partial validation, the default-intake ensure, and the
 /// re-fetch + `model_activity` 200.
+/// NEWPIDASH-409 column/list sync for a project write: the settings
+/// fragment's `repos` list is authoritative for membership while a
+/// legacy `repo_url`/`base_branch` change updates the matching entry,
+/// refusing the write when it would duplicate another entry. The
+/// duplicate refusal answers the `repo_url` field body.
+fn plan_repo_sync_for_update(
+    instance_settings: &Value,
+    instance_repo_url: &str,
+    instance_base_branch: &str,
+    fragment_repos: Option<&Value>,
+    new_repo_url: Option<&str>,
+    new_base_branch: Option<&str>,
+) -> Result<pidash_services::domain::project_repos::RepoSyncPlan, Denial> {
+    use pidash_services::domain::project_repos as repos;
+    match repos::plan_repo_sync(
+        instance_settings,
+        instance_repo_url,
+        instance_base_branch,
+        fragment_repos,
+        new_repo_url,
+        new_base_branch,
+    ) {
+        Ok(plan) => Ok(plan),
+        Err(repos::RepoSyncError::DuplicateLegacyUrl) => Err(Denial::Raw(
+            StatusCode::BAD_REQUEST,
+            pidash_services::app_project::ser_project::field_error_body(
+                "repo_url",
+                "This repository is already in the project's repository list.",
+            ),
+        )),
+        Err(repos::RepoSyncError::InvalidFragment) => Err(Denial::ServerError),
+    }
+}
+
 async fn project_patch(
     State(state): State<AppState>,
     extension: Option<axum::Extension<SessionHandle>>,
@@ -6310,8 +6461,9 @@ async fn project_patch(
     }
     let (workspace_id, _) = workspace_or_404(&pool, &slug).await?;
     // Bare `.get(pk)` — no workspace, no archived filter (a miss is the
-    // `ObjectDoesNotExist` branch, not the view 404).
-    let instance = fetch_project_row(&pool, &project_id, &actor.id, &slug)
+    // `ObjectDoesNotExist` branch, not the view 404). The row itself is
+    // re-read after the before-render below.
+    fetch_project_row(&pool, &project_id, &actor.id, &slug)
         .await?
         .ok_or(Denial::ObjectNotFound)?;
     // `request.data` is touched (`:341`) before the archived check
@@ -6320,6 +6472,12 @@ async fn project_patch(
     let data = parse_get_body(&body)?;
     let current_instance =
         render_current_instance(&pool, &state, &project_id, &actor, &slug).await?;
+    // NEWPIDASH-409: that render may copy a legacy-only repo into
+    // `settings.repos`; re-read so the repo sync below plans against the
+    // stored list (else a `repo_url` change keeps the old repo too).
+    let instance = fetch_project_row(&pool, &project_id, &actor.id, &slug)
+        .await?
+        .ok_or(Denial::ObjectNotFound)?;
     if instance.archived_at.is_some() {
         return Err(Denial::Raw(
             StatusCode::BAD_REQUEST,
@@ -6355,8 +6513,68 @@ async fn project_patch(
         Err(Ok((status, body))) => return Err(Denial::Raw(status, body)),
         Err(Err(denial)) => return Err(denial),
     }
+    // NEWPIDASH-278: nested `settings` partial update. Not a DRF
+    // field — Django had no settings key — so `validate_project_input`
+    // ignores it and it is handled here: per-key permission (403),
+    // strict validation (400), then the atomic merge after the
+    // column writes below.
+    let mut settings_merge = match data.get("settings") {
+        None => None,
+        Some(fragment) => {
+            let project_role = i32::from(membership.project_role.unwrap_or(ROLE_GUEST as i16));
+            let workspace_role = i32::from(membership.workspace_role.unwrap_or(ROLE_GUEST as i16));
+            match pidash_services::domain::project_settings::authorize_and_validate(
+                fragment,
+                project_role,
+                workspace_role,
+            ) {
+                Ok(merge) => Some(merge),
+                Err(error) => {
+                    let status =
+                        StatusCode::from_u16(error.status()).unwrap_or(StatusCode::BAD_REQUEST);
+                    return Err(Denial::Raw(status, error.body()));
+                }
+            }
+        }
+    };
+    // NEWPIDASH-409: the `repos` fragment is authoritative for list
+    // membership while a legacy `repo_url`/`base_branch` change updates
+    // the matching entry; the columns follow a rename or clear on
+    // remove (double delete).
+    let repo_plan = plan_repo_sync_for_update(
+        &instance.settings,
+        &instance.repo_url,
+        &instance.base_branch,
+        settings_merge.as_ref().and_then(|merge| merge.get("repos")),
+        validated.repo_url.as_deref(),
+        validated.base_branch.as_deref(),
+    )?;
+    if let Some(url) = repo_plan.repo_url {
+        validated.repo_url = Some(url);
+    }
+    if let Some(branch) = repo_plan.base_branch {
+        validated.base_branch = Some(branch);
+    }
+    if let Some(fragment) = repo_plan.repos_fragment {
+        settings_merge
+            .get_or_insert_with(|| Value::Object(Map::new()))
+            .as_object_mut()
+            .expect("settings merge is an object")
+            .insert("repos".to_owned(), fragment);
+    }
     let now = utc_now_micros();
     apply_update(&pool, &validated, &instance, &actor.id, now).await?;
+    if let Some(merge) = &settings_merge {
+        pidash_services::domain::project_settings::apply_settings_merge(
+            &sea_conn(&pool),
+            merge,
+            now,
+            actor.id,
+            project_id,
+        )
+        .await
+        .map_err(|_| Denial::ServerError)?;
+    }
     // Python order (`base.py:356-367`): the intake ensure runs BEFORE the
     // scoped re-fetch, using the post-save in-memory name (DRF `update()`
     // setattr's the instance before `save()`, so that is the validated
@@ -6488,7 +6706,8 @@ async fn project_destroy(
 /// (`ProjectArchiveUnarchiveEndpoint.post`, `base.py:435-442`): stamp
 /// `archived_at`, soft-delete the workspace's favorites for the project
 /// (any entity type — the filter has none), and answer the Python-`str`
-/// timestamp.
+/// timestamp. NEWPIDASH-239: the same transaction also sets
+/// `enabled = false` on every live scheduler binding of the project.
 async fn archive_post(
     State(state): State<AppState>,
     extension: Option<axum::Extension<SessionHandle>>,
@@ -6505,6 +6724,17 @@ async fn archive_post(
         membership.workspace_role,
         membership.project_role,
     )?;
+    // Snapshot the workspace ids before the transaction so the favorites
+    // clear can use the snapshot the old order read after the stamp; the
+    // ids do not change inside the archive transaction.
+    let workspace_ids = ws_entity::Entity::find()
+        .select_only()
+        .column(ws_entity::Column::Id)
+        .filter(ws_entity::Column::Slug.eq(slug.clone()))
+        .into_tuple::<uuid::Uuid>()
+        .all(&sea_conn(&pool))
+        .await
+        .map_err(orm_denial)?;
     let row = proj_entity::Entity::find_by_id(project_id)
         .select_only()
         .column(proj_entity::Column::Id)
@@ -6517,35 +6747,39 @@ async fn archive_post(
         .map_err(orm_denial)?;
     row.ok_or(Denial::ObjectNotFound)?;
     let now = utc_now_micros();
+    let mut tx = pool.begin().await.map_err(db_denial)?;
     pidash_services::domain::projects::archive(
-        &pidash_db::pool::sea_orm_connection(&pool),
+        &pidash_db::orm_tx::TxConn::new(&mut tx),
         project_id,
         now,
         actor.id,
     )
     .await
     .map_err(db_denial)?;
-    let db = sea_conn(&pool);
+    pidash_services::domain::projects::disable_project_bindings(
+        &pidash_db::orm_tx::TxConn::new(&mut tx),
+        project_id,
+        now,
+        actor.id,
+    )
+    .await
+    .map_err(db_denial)?;
     let now_ts: sea_orm::prelude::DateTimeWithTimeZone = now.into();
-    let workspace_ids = ws_entity::Entity::find()
-        .select_only()
-        .column(ws_entity::Column::Id)
-        .filter(ws_entity::Column::Slug.eq(slug))
-        .into_tuple::<uuid::Uuid>()
-        .all(&db)
-        .await
-        .map_err(orm_denial)?;
-    pidash_db::entity::user_favorites::Entity::update_many()
-        .col_expr(
-            pidash_db::entity::user_favorites::Column::DeletedAt,
-            sea_orm::sea_query::Expr::value(now_ts),
-        )
-        .filter(pidash_db::entity::user_favorites::Column::ProjectId.eq(project_id))
-        .filter(pidash_db::entity::user_favorites::Column::DeletedAt.is_null())
-        .filter(pidash_db::entity::user_favorites::Column::WorkspaceId.is_in(workspace_ids))
-        .exec(&db)
-        .await
-        .map_err(orm_denial)?;
+    {
+        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        pidash_db::entity::user_favorites::Entity::update_many()
+            .col_expr(
+                pidash_db::entity::user_favorites::Column::DeletedAt,
+                sea_orm::sea_query::Expr::value(now_ts),
+            )
+            .filter(pidash_db::entity::user_favorites::Column::ProjectId.eq(project_id))
+            .filter(pidash_db::entity::user_favorites::Column::DeletedAt.is_null())
+            .filter(pidash_db::entity::user_favorites::Column::WorkspaceId.is_in(workspace_ids))
+            .exec(&conn)
+            .await
+            .map_err(orm_denial)?;
+    }
+    tx.commit().await.map_err(db_denial)?;
     Ok(json_ok(format!(
         "{{\"archived_at\":{}}}",
         json_string(&django_str_datetime(&now))
@@ -7760,10 +7994,10 @@ mod live_tests {
     use std::sync::Arc;
 
     use super::*;
-    use pidash_services::dispatch::policy::UserFlags;
     use pidash_services::extensions::{
-        AgentModelProfile, AssistantModelSeam, SeamFuture, TitleError, TitleRequest,
+        AssistantModelSeam, PidashAgentProfile, SeamFuture, TitleError, TitleRequest,
     };
+    use pidash_services::run_creation::executor_policy::UserFlags;
 
     /// Overlay-shaped seam: a keyless viewer still counts as configured,
     /// and the desktop profile lane is available.
@@ -7780,20 +8014,21 @@ mod live_tests {
             Box::pin(async move { true })
         }
 
-        fn agent_model_profile(
+        fn pidash_agent_profile(
             &self,
             user_id: uuid::Uuid,
             has_api_key: bool,
-        ) -> SeamFuture<'_, AgentModelProfile> {
+        ) -> SeamFuture<'_, PidashAgentProfile> {
             let _ = (user_id, has_api_key);
             Box::pin(async move {
-                AgentModelProfile {
+                PidashAgentProfile {
                     available: true,
                     lane: "openhub".to_owned(),
                     base_url: "https://gateway.example.com".to_owned(),
                     model: "hub-default".to_owned(),
                     reason_code: String::new(),
                     top_up_url: String::new(),
+                    context_window: None,
                 }
             })
         }
@@ -7825,8 +8060,7 @@ mod live_tests {
 
     fn live_state(seam: Option<Arc<dyn AssistantModelSeam>>) -> AppState {
         let mut settings = pidash_db::config::Settings::test_defaults();
-        settings.cloud_agent.enabled = true;
-        settings.managed_runner.enabled = true;
+        settings.pidash_agent.enabled = true;
         let mut state = AppState::with_settings("test", settings);
         if let Some(seam) = seam {
             state = state.with_assistant_seam(seam);
