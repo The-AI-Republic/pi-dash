@@ -62,16 +62,16 @@ Per `runner/README.md`, every runner release is manually QA'd:
 
 ## Quality gates summary
 
-| Gate              | Command                                             | When it runs                                              |
-| ----------------- | --------------------------------------------------- | --------------------------------------------------------- |
-| TS format         | `oxfmt`                                             | Pre-commit (lint-staged) + `pnpm check:format`            |
-| TS lint           | `oxlint --fix --deny-warnings`                      | Pre-commit + `pnpm check:lint` (`web_new` gates in [05](./05-frontend-architecture.md)) |
-| TS types          | `tsc --noEmit`                                      | `pnpm check:types` (per-package)                          |
-| TS unit           | `vitest`                                            | `pnpm test` / per-package                                 |
-| Rust fmt/clippy   | `cargo fmt --all --check`, `cargo clippy -- -D warnings` | Manual, per affected crate                             |
-| Rust unit         | `cargo test -p <crate>`                             | Manual, narrowest filter                                  |
-| Contract (Rust)   | `pytest <domain>` (`BASE_URL` → Rust binary)        | Manual, cases covering the change                         |
-| Contract (oracle) | `pytest <domain>` (`BASE_URL` → Django)             | Manual, same cases — proves the pinned behaviour is real  |
+| Gate              | Command                                                  | When it runs                                                                            |
+| ----------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| TS format         | `oxfmt`                                                  | Pre-commit (lint-staged) + `pnpm check:format`                                          |
+| TS lint           | `oxlint --fix --deny-warnings`                           | Pre-commit + `pnpm check:lint` (`web_new` gates in [05](./05-frontend-architecture.md)) |
+| TS types          | `tsc --noEmit`                                           | `pnpm check:types` (per-package)                                                        |
+| TS unit           | `vitest`                                                 | `pnpm test` / per-package                                                               |
+| Rust fmt/clippy   | `cargo fmt --all --check`, `cargo clippy -- -D warnings` | Manual, per affected crate                                                              |
+| Rust unit         | `cargo test -p <crate>`                                  | Manual, narrowest filter                                                                |
+| Contract (Rust)   | `pytest <domain>` (`BASE_URL` → Rust binary)             | Manual, cases covering the change                                                       |
+| Contract (oracle) | `pytest <domain>` (`BASE_URL` → Django)                  | Manual, same cases — proves the pinned behaviour is real                                |
 
 Everything is run in CI on PRs — the `--deny-warnings` and `-D warnings` settings make sure no warning slips through unreviewed.
 

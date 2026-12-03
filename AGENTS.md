@@ -10,6 +10,7 @@ This repo is a polyglot monorepo. The active system is the Rust API plus the new
 - **Desktop app:** `desktop/` (Tauri host in `desktop/src-tauri/`), pairing with `apps/web_new/` in desktop mode.
 
 Frozen fallback (do not change, do not build on): the Django backend in `apps/api/` (Python, excluded from the pnpm workspace), the legacy frontends `apps/web/`, `apps/admin/`, `apps/space/`, the old `@pi-dash/*` packages (`packages/*` other than `kit`, `api-client` and shared config packages the new frontend already uses), and `desktop-overlay/`.
+
 - **Desktop app:** `desktop/` (Tauri host in `desktop/src-tauri/`), pairing with `apps/web_new/` in desktop mode.
 
 ## Agent vocabulary

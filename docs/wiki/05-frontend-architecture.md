@@ -4,9 +4,9 @@ The browser side of Pi Dash is the new React frontend in **`apps/web_new/`**, bu
 
 ## The current apps
 
-| App       | Folder          | Port              | Role                                                                                                  |
-| --------- | --------------- | ----------------- | ----------------------------------------------------------------------------------------------------- |
-| `web_new` | `apps/web_new/` | 3010 (dev)        | The product UI — work items, cycles, modules, views, pages, analytics, incl. `/god-mode/` admin      |
+| App       | Folder          | Port              | Role                                                                                                                           |
+| --------- | --------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `web_new` | `apps/web_new/` | 3010 (dev)        | The product UI — work items, cycles, modules, views, pages, analytics, incl. `/god-mode/` admin                                |
 | `live`    | `apps/live/`    | 3100 (per `.env`) | **Backend service**, not a React app — Hocuspocus/Yjs realtime collaboration server (see [10](./10-realtime-collaboration.md)) |
 
 `web_new` ships two targets from one codebase: `build:web` (browser, prerendered) and `build:desktop` (Tauri). Coexistence with the legacy UI is generated from `apps/web_new/migrated-routes.json` into the Caddy config (`coexistence:generate` / `check:coexistence`) — see [12 — Deployment](./12-deployment.md).
@@ -69,14 +69,14 @@ Both tools are Rust-based, replacing ESLint + Prettier. `eslint-disable` comment
 
 **`web_new` gates** (all must pass; never weaken or skip them):
 
-| Check                 | What it guards                                              |
-| --------------------- | ----------------------------------------------------------- |
-| `lint` (`--deny-warnings`) | Zero-warning OxLint                                    |
-| `check:boundaries`    | No imports from the frozen legacy frontend into the new one |
-| `check:headers`       | License headers                                             |
-| `check:deps`          | Dependency hygiene                                          |
-| `check:similarity`    | No ported/translated legacy code (`check-similarity.mjs`)   |
-| `typecheck`           | Strict `tsc --noEmit`                                       |
+| Check                      | What it guards                                              |
+| -------------------------- | ----------------------------------------------------------- |
+| `lint` (`--deny-warnings`) | Zero-warning OxLint                                         |
+| `check:boundaries`         | No imports from the frozen legacy frontend into the new one |
+| `check:headers`            | License headers                                             |
+| `check:deps`               | Dependency hygiene                                          |
+| `check:similarity`         | No ported/translated legacy code (`check-similarity.mjs`)   |
+| `typecheck`                | Strict `tsc --noEmit`                                       |
 
 See [13 — Development workflow](./13-development-workflow.md) for the full toolchain.
 

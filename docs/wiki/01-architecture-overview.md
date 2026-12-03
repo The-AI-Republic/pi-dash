@@ -60,11 +60,11 @@ Pi Dash is agent-agnostic. The runner ships first-class support for **Claude Cod
 
 When a change spans more than one layer, you almost always cross one of these:
 
-| Seam                                                         | Files                                                            | Versioned?                                                             |
-| ------------------------------------------------------------ | ---------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| **REST API** (browser ↔ Rust API)                          | `rust-api/crates/api/` routers + `packages/api-client/`          | No (internal, deploy together)                                         |
-| **Realtime WebSocket** (live editor)                         | `apps/live/` (Yjs/Hocuspocus), session validated by the Rust API | No (internal, deploy together)                                         |
-| **Runner ↔ cloud protocol**                                  | `runner/src/cloud/protocol.rs`, `rust-api/` runner handlers      | **Yes** — wire version pinned, see [08](./08-cloud-runner-protocol.md) |
+| Seam                                 | Files                                                            | Versioned?                                                             |
+| ------------------------------------ | ---------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| **REST API** (browser ↔ Rust API)    | `rust-api/crates/api/` routers + `packages/api-client/`          | No (internal, deploy together)                                         |
+| **Realtime WebSocket** (live editor) | `apps/live/` (Yjs/Hocuspocus), session validated by the Rust API | No (internal, deploy together)                                         |
+| **Runner ↔ cloud protocol**          | `runner/src/cloud/protocol.rs`, `rust-api/` runner handlers      | **Yes** — wire version pinned, see [08](./08-cloud-runner-protocol.md) |
 
 Internal REST is allowed to change freely because the web frontend and the API ship together. The runner protocol is the one external contract — it gates auto-update behavior. Bump deliberately.
 
