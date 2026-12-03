@@ -61,13 +61,13 @@ Pi Dash is agent-agnostic — bring your own coding agent. Today the runner ship
 
 ### 1. Pi Dash Platform (self-hosted)
 
+The platform is the Rust API (`rust-api/`, which also runs the background worker and the database migrator), the React web app (`apps/web_new/`, which also serves instance admin and public spaces) and the realtime server (`apps/live/`), behind a Caddy proxy. Background jobs queue in Postgres, so there is no message broker. The Django backend and the old frontends are frozen and are not part of any install.
+
 #### Requirements
 
-- Docker Engine installed and running
-- Node.js version 22+ [LTS version](https://nodejs.org/en/about/previous-releases)
-- Python version 3.12+
-- Postgres version v15+
-- Valkey v7+ (or Redis 7+, drop-in compatible)
+- Docker Engine with Compose v2, installed and running
+- Node.js version 22+ [LTS version](https://nodejs.org/en/about/previous-releases) (`setup.sh` installs the workspace packages)
+- Postgres v15+, Valkey v7+ (or Redis 7+) and MinIO are started by the Compose files; nothing else to install
 - **Memory**: Minimum **12 GB RAM** recommended
   > Running the project on a system with only 8 GB RAM may lead to setup failures or memory crashes (especially during Docker container build/start or dependency install). Use cloud environments like GitHub Codespaces or upgrade local RAM if possible.
 
@@ -87,29 +87,27 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
-`setup.sh` copies every `.env.example` to its `.env` counterpart (the repo root plus `apps/web`, `apps/api`, `apps/space`, `apps/admin`, `apps/live`), generates a unique Django `SECRET_KEY` and appends it to `apps/api/.env`, then runs `pnpm install`. For the default loopback-dev setup you do not need to edit any `.env` file manually — the `.env.example` defaults (localhost URLs, `pi-dash` database credentials, a local MinIO endpoint, etc.) work out of the box. Edit them only if you're binding to a non-default host/port or wiring in external services.
+`setup.sh` creates `.env` (Postgres, Valkey, MinIO and proxy ports), `rust-api/.env` (the Rust API, worker, migrator and live) and `apps/live/.env` from their `.env.example` files, never overwriting a file that exists. It generates `SECRET_KEY`, `LIVE_SERVER_SECRET_KEY` and `ASSISTANT_ENCRYPTION_KEY` once and keeps them on re-runs. Then it builds the Rust image and runs the database migrator (`pidash-api migrate up`); if the migration fails, setup stops and nothing is started. Last, it runs `pnpm install`. The defaults work for a loopback install on port 80. To use another port, set `LISTEN_HTTP_PORT` in `.env` and the same origin in `WEB_URL` and `CORS_ALLOWED_ORIGINS` in `rust-api/.env` (for example `http://localhost:8080`).
 
-3. Start the containers
-
-```bash
-docker compose -f docker-compose-local.yml up
-```
-
-4. Start web apps:
+3. Start the stack
 
 ```bash
-pnpm dev
+docker compose up -d
 ```
 
-5. Open your browser to http://localhost:3001/god-mode/ and register yourself as instance admin
-6. Open your browser to http://localhost:3000 and log in using the same credentials
+This builds and starts `web_new`, the Rust `api` and `worker`, `live`, the `proxy`, Postgres, Valkey and MinIO. `api` and `worker` start only after the migrator has completed. To upgrade after pulling new code, run `docker compose run --rm migrator && docker compose up -d --build`.
+
+4. Open your browser to http://localhost/god-mode/ and register yourself as instance admin
+5. Open your browser to http://localhost and log in using the same credentials
+
+For development with hot reload (`docker-compose-local.yml`: the Rust API on port 8000 and the `web_new` dev server on port 3010), see [Getting Started Locally](./docs/wiki/04-getting-started.md).
 
 #### Production deployment
 
 For real self-hosted deployments (not local development), pick the path that matches how much you want to manage yourself:
 
-- **[All-in-One Docker image](./deployments/aio/community/README.md)** — one container that bundles every Pi Dash service, managed by `supervisord` internally. Simplest path: a single `docker run` command. Best for demos, homelab setups, evaluation, and small teams. External Postgres / Redis / RabbitMQ / S3-compatible storage are still required.
-- **[Docker Compose / Swarm self-hosting](./deployments/cli/community/README.md)** — the full microservices stack (6 service containers + database + queue + storage). More configuration, but gives you independent scaling and rolling updates per service. Recommended for anything beyond evaluation.
+- **[All-in-One Docker image](./deployments/aio/community/README.md)** — one container that bundles every Pi Dash service, managed by `supervisord` internally. Simplest path: the compose bundle next to it (with its own Postgres, Valkey and MinIO) or a single `docker run` against your own Postgres, Valkey and S3-compatible storage. Best for demos, homelab setups, evaluation, and small teams.
+- **[Docker Compose / Swarm self-hosting](./deployments/cli/community/README.md)** — the full microservices stack (`web_new`, the Rust API, worker and migrator, `live`, the Caddy proxy, plus database, cache and storage). More configuration, but gives you independent scaling and rolling updates per service. Recommended for anything beyond evaluation.
 - **Kubernetes / Helm** — Helm chart publishing is planned but not yet shipped; see [`deployments/kubernetes/community/README.md`](./deployments/kubernetes/community/README.md).
 
 ### 2. Pi Dash CLI & Runner Daemon
