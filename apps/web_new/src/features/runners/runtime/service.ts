@@ -284,8 +284,9 @@ export function discoveryProblem(discovery: DaemonDiscovery | null, appCloudUrl?
  * reports (desktop_unified_signin §4, §6.3): the engine has no sign-in of
  * its own, so `never`, `signed_out`, `expiring` and `expired` are all
  * signed in or renewed silently while the app is signed in. `revoked`
- * still needs an interactive sign-in — which the app never offers — so the
- * daemon reports the engine unavailable instead of the app asking.
+ * still needs an interactive sign-in — which only the "This computer"
+ * section's fix-it button offers (PIDESKAPP-225) — so the silent path
+ * leaves a revoked engine alone and the daemon reports it unavailable.
  */
 export type PidashAgentAction = "renew_silently" | "none";
 
