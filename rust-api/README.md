@@ -591,10 +591,6 @@ setting on this image today.
 
 ### Follow-ups (out of scope, quarantine)
 
-- `deployments/{aio,cli,kubernetes,swarm}/`: point roles at this image
-  (NEWPIDASH-382/383 own the compose/installer shape; the migrator is
-  native since NEWPIDASH-380, so their interim Django migrator container
-  switches to `pidash-api migrate up`).
 - `requirements/*.txt`: drop the 3 unused deps plus croniter
   (post-switchover).
 - Worker seed join: `services::tasks_cleanup::workspace_seed` joins
