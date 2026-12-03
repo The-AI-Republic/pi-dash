@@ -160,12 +160,11 @@ services:
         condition: service_started
 
   migrator:
-    # Interim (NEWPIDASH-380): the exiting migrator runs Django
-    # `manage.py migrate` from the backend image, which each release still
-    # publishes for this step only (signed and pinned like the others).
-    # TODO(NEWPIDASH-380): swap this for the native `pidash-api migrate up`
-    # image and entrypoint.
-    image: airepublic/pi-dash-backend:${APP_RELEASE:-stable}
+    # The native Rust migrator (`pidash-api migrate up`, NEWPIDASH-380) from
+    # the api image; it exits after migrating. An install migrated by the
+    # old Django stack is adopted in place: the migrator imports its
+    # django_migrations history.
+    image: airepublic/pi-dash-api:${APP_RELEASE:-stable}
     command: ./bin/docker-entrypoint-migrator.sh
     deploy:
       replicas: 1

@@ -79,18 +79,14 @@ export LC_ALL=C
 export LC_CTYPE=C
 echo -e "${YELLOW}Setting up environment files...${NC}"
 
-# One env file for the Rust stack and live, plus the infra root file and
-# the interim Django migrator file. The old web/space/admin env files are
-# gone with the frozen frontends: setup no longer creates them.
+# One env file for the Rust stack and live, plus the infra root file. The
+# old web/space/admin and Django env files are gone with the frozen stack:
+# setup no longer creates them (the migrator is native Rust, NEWPIDASH-380).
 success=true
 
 copy_env_file "./.env.example" "./.env" || success=false
 copy_env_file "./rust-api/.env.example" "./rust-api/.env" || success=false
 copy_env_file "./apps/live/.env.example" "./apps/live/.env" || success=false
-# Interim (NEWPIDASH-380): the compose migrator still runs Django
-# `manage.py migrate`, so it needs the Django env file. TODO(NEWPIDASH-380):
-# drop this once the native `pidash-api migrate up` migrator lands.
-copy_env_file "./apps/api/.env.example" "./apps/api/.env" || success=false
 
 # Generate stable secrets (kept across re-runs by ensure_secret).
 echo -e "\n${YELLOW}Generating secrets...${NC}"
@@ -113,18 +109,7 @@ if [ -z "$ASSISTANT_ENCRYPTION_KEY" ]; then
 fi
 
 if [ "$success" = true ]; then
-    # SECRET_KEY is shared: Rust sessions/keyring and the interim Django
-    # migrator must agree (upgraded databases keep Django-encrypted fields).
     ensure_secret "./rust-api/.env" "SECRET_KEY" "change-me-generate-with-setup-sh" "$SECRET_KEY" || success=false
-    if [ -f "./apps/api/.env" ]; then
-        if grep -q "^SECRET_KEY=" "./apps/api/.env"; then
-            echo -e "${GREEN}✓${NC} Kept existing SECRET_KEY in apps/api/.env"
-        else
-            echo "SECRET_KEY=\"$SECRET_KEY\"" >> ./apps/api/.env \
-                && echo -e "${GREEN}✓${NC} Added SECRET_KEY to apps/api/.env" \
-                || success=false
-        fi
-    fi
     ensure_secret "./rust-api/.env" "ASSISTANT_ENCRYPTION_KEY" "change-me-generate-with-setup-sh" "$ASSISTANT_ENCRYPTION_KEY" || success=false
     # LIVE_SERVER_SECRET_KEY is shared by compose live and host `pnpm dev`.
     ensure_secret "./rust-api/.env" "LIVE_SERVER_SECRET_KEY" "change-me-generate-with-setup-sh" "$LIVE_SERVER_SECRET_KEY" || success=false

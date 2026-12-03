@@ -21,7 +21,7 @@ FAILURES=0
 # Behaviour is read from files in $STUB_STATE:
 #   migrator_exit   exit code the migrator container finished with
 #   migrator_status container status reported by inspect (default "exited")
-#   ready           "yes" makes `pidash-api ops check_migrations` succeed,
+#   ready           "yes" makes `pidash-api migrate check` succeed,
 #                   anything else fails
 #   ready_after     succeed from the Nth readiness call on (overrides ready)
 #   http            "no" makes the /healthz probe fail (default: it answers)
@@ -51,7 +51,7 @@ case "$1" in
   exec)
     case "$*" in
       *healthz*) [ "$(read_state http yes)" = yes ]; exit $? ;;
-      *check_migrations*) ;;
+      *"migrate check"*) ;;
       *) exit 0 ;;
     esac
     n=$(( $(read_state ready_calls 0) + 1 ))
@@ -59,7 +59,7 @@ case "$1" in
     after=$(read_state ready_after 0)
     if [ "$after" -gt 0 ] && [ "$n" -ge "$after" ]; then echo ready; exit 0; fi
     if [ "$(read_state ready no)" = yes ]; then echo ready; exit 0; fi
-    echo "Error: migrations pending: db.0999_broken" >&2
+    echo "Error: Database migrations are pending: db/0999_broken. Run the release migrator before starting the API." >&2
     exit 1 ;;
 esac
 exit 0
@@ -131,7 +131,7 @@ setup_case
 echo 0 > "$STUB_STATE/migrator_exit"
 echo no > "$STUB_STATE/ready"
 out=$(start_services); code=$?
-expect "readiness timeout is a failure, not a warning" 1 "$code" "$out" "db.0999_broken"
+expect "readiness timeout is a failure, not a warning" 1 "$code" "$out" "db/0999_broken"
 
 # 4. Fixed: rerunning start after the fault is cleared reports ready.
 setup_case

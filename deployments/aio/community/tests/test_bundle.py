@@ -143,34 +143,16 @@ class AioReleaseCompatibilityTest(unittest.TestCase):
         depends = self.services["aio"]["depends_on"]
         self.assertEqual(depends["pi-dash-aio-check"]["condition"], "service_completed_successfully")
 
-    def run_marker_step(self, backend_marker):
-        # The Dockerfile step that writes the contract, run against a fake
-        # copied backend: the contract follows the backend's own capability
-        # file, not the wrapper being rebuilt with an older PI_DASH_VERSION.
+    def test_image_declares_the_contract(self):
+        # The image carries the bundle's routes and the Rust API (no
+        # backend capability file any more: NEWPIDASH-383).
         dockerfile = (BUNDLE / "Dockerfile").read_text()
         steps = [line for line in dockerfile.splitlines() if line.startswith("RUN ") and "/app/compose-bundle" in line]
-        self.assertEqual(len(steps), 1, steps)
-        with tempfile.TemporaryDirectory() as tmp:
-            backend = Path(tmp) / "backend" / "pi_dash"
-            backend.mkdir(parents=True)
-            if backend_marker is not None:
-                (backend / "aio_compose_bundle").write_text(backend_marker)
-            out = Path(tmp) / "compose-bundle"
-            script = steps[0][4:].replace("/app/backend", str(backend.parent)).replace("/app/compose-bundle", str(out))
-            result = subprocess.run(["sh", "-c", script], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            return out.read_text() if out.exists() else None
-
-    def test_image_declares_the_contract_only_for_a_capable_backend(self):
-        self.assertEqual(self.run_marker_step("1\n"), "1\n")
-        self.assertIsNone(self.run_marker_step(None))
-        self.assertIsNone(self.run_marker_step("0\n"))
-
-    def test_backend_ships_its_capability_file(self):
-        # Dockerfile.api copies pi_dash/ to /code, which the AIO image copies
-        # to /app/backend.
-        self.assertEqual((ROOT / "apps/api/pi_dash/aio_compose_bundle").read_text(), "1\n")
-        self.assertIn("COPY pi_dash pi_dash/", (ROOT / "apps/api/Dockerfile.api").read_text())
+        self.assertEqual(steps, ["RUN echo 1 > /app/compose-bundle"])
+        # No Python runtime or Django tree is copied in.
+        instructions = [line.lower() for line in dockerfile.splitlines() if re.match(r"(FROM|COPY|RUN) ", line)]
+        for word in ("python", "backend", "manage.py"):
+            self.assertFalse([line for line in instructions if word in line], word)
 
     def run_check(self, marker):
         # The check exactly as Compose hands it to /bin/sh ($$ is a literal $).
@@ -407,19 +389,11 @@ class WorkflowTest(unittest.TestCase):
     def test_token_is_read_only(self):
         self.assertEqual(self.workflow["permissions"], {"contents": "read"})
 
-    def test_runs_when_a_backend_file_the_bundle_relies_on_changes(self):
+    def test_runs_when_the_api_storage_code_changes(self):
         # PyYAML reads the bare `on:` key as True.
         triggers = self.workflow[True]
         for event in ("pull_request", "push"):
-            paths = triggers[event]["paths"]
-            for path in (
-                "apps/api/pi_dash/settings/storage.py",
-                "apps/api/pi_dash/authentication/adapter/base.py",
-                "apps/api/pi_dash/bgtasks/export_task.py",
-                "apps/api/pi_dash/aio_compose_bundle",
-            ):
-                self.assertIn(path, paths, f"{event}: {path}")
-
+            self.assertIn("rust-api/crates/storage/**", triggers[event]["paths"], event)
 
 if __name__ == "__main__":
     unittest.main()

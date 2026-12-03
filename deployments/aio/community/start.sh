@@ -182,11 +182,11 @@ update_env_file(){
 
 # Migration is an install/upgrade step that runs once, before any service
 # starts: if it fails, the container exits nonzero and starts nothing.
-# Interim (NEWPIDASH-380): this shells to Django `manage.py migrate`.
-# TODO(NEWPIDASH-380): swap for the native `pidash-api migrate up`.
+# The native Rust migrator (NEWPIDASH-380): no Python. A database migrated
+# by the old Django stack is adopted in place.
 run_migrations(){
     echo "Running database migrations..."
-    if python /app/backend/manage.py migrate; then
+    if pidash-api ops wait_for_db && pidash-api migrate up; then
         echo "✅ Migrations completed"
     else
         echo ""
@@ -201,10 +201,10 @@ main(){
     check_pre_requisites
     update_env_file
 
-    run_migrations
-
-    # load pi_dash.env as exported variables
+    # load pi_dash.env as exported variables (the migrator reads them too)
     export $(grep -v '^#' pi_dash.env | xargs)
+
+    run_migrations
 
     /usr/bin/supervisord -c /etc/supervisor/conf.d/supervisor.conf
 }

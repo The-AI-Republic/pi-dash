@@ -9,9 +9,9 @@
 # ready. Each run checks afresh, so the container turns healthy as soon as a
 # failed migration is fixed and rerun.
 #
-# The checks are the Rust API's own (NEWPIDASH-383): `pidash-api ops
-# check_migrations` is the read-only probe the api entrypoint gates on
-# (NEWPIDASH-378), and /healthz is what `serve` answers once it is up.
+# The checks are the Rust API's own (NEWPIDASH-383): `pidash-api migrate
+# check` is the read-only probe the api entrypoint gates on (NEWPIDASH-380),
+# and /healthz is what `serve` answers once it is up.
 set -e
 
 # start.sh has written the final settings here; load them the same way it does.
@@ -19,7 +19,7 @@ cd /app
 export $(grep -v '^#' pi_dash.env | xargs)
 
 set +e
-output=$(pidash-api ops check_migrations 2>&1)
+output=$(pidash-api migrate check 2>&1)
 status=$?
 set -e
 if [ $status -ne 0 ]; then
