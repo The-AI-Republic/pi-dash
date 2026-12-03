@@ -194,9 +194,10 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [branch_build_setup]
     # Release-only: mismatches are found when the old system is released,
-    # not on every branch build. `publish` accepts a skipped gate on
-    # non-release builds (its `if` checks the result explicitly).
-    if: ${{ needs.branch_build_setup.outputs.build_release == 'true' }}
+    # not on every branch build. The job itself always runs and only its
+    # steps are release-gated, so on a non-release build it succeeds with
+    # every step skipped and `publish` can require plain success (the
+    # publication gate policy forbids `||` in the publisher's `if:`).
     services:
       postgres:
         image: postgres:16
@@ -211,12 +212,15 @@ jobs:
       WEB_URL: http://127.0.0.1:8123
       APP_BASE_URL: http://127.0.0.1:8123
       REDIS_URL: redis://127.0.0.1:6379/9
+      SCHEMA_GATE: ${{ needs.branch_build_setup.outputs.build_release }}
     steps:
       - uses: actions/checkout@v6
+        if: ${{ env.SCHEMA_GATE == 'true' }}
         with:
           ref: ${{ needs.branch_build_setup.outputs.sha }}
 
       - name: Set up Python
+        if: ${{ env.SCHEMA_GATE == 'true' }}
         uses: actions/setup-python@v6
         with:
           python-version: "3.12.10"
@@ -225,24 +229,28 @@ jobs:
             apps/api/requirements/production.txt
             rust-api/contract-tests/requirements.txt
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust-api
+      # rustup ships on the hosted runner image; no third-party action
+      # (the publication gate policy requires SHA-pinned actions).
+      - name: Install Rust toolchain
+        if: ${{ env.SCHEMA_GATE == 'true' }}
+        run: rustup toolchain install stable --profile minimal && rustup default stable
 
       - name: Install Django dependencies
+        if: ${{ env.SCHEMA_GATE == 'true' }}
         run: pip install -r apps/api/requirements/production.txt
 
       - name: Install contract-test dependencies
+        if: ${{ env.SCHEMA_GATE == 'true' }}
         working-directory: rust-api/contract-tests
         run: pip install -r requirements.txt
 
       - name: Build pidash-api migrator
+        if: ${{ env.SCHEMA_GATE == 'true' }}
         working-directory: rust-api
         run: cargo build --bin pidash-api
 
       - name: Migrate the Django reference database
+        if: ${{ env.SCHEMA_GATE == 'true' }}
         working-directory: apps/api
         env:
           DATABASE_URL: postgresql://postgres:release-schema-check@localhost:5432/pidash_django_release
@@ -251,11 +259,13 @@ jobs:
           python manage.py migrate --no-input
 
       - name: Migrate the Rust database
+        if: ${{ env.SCHEMA_GATE == 'true' }}
         env:
           MIGRATOR_DATABASE_URL: postgresql://postgres:release-schema-check@localhost:5432/pidash_release_schema
         run: ./rust-api/target/debug/pidash-api migrate up
 
       - name: Fail the release on any schema difference
+        if: ${{ env.SCHEMA_GATE == 'true' }}
         run: |
           python rust-api/contract-tests/migrations/compare_schema.py \
             rust-release "postgresql://postgres:release-schema-check@localhost:5432/pidash_release_schema" \
@@ -564,7 +574,7 @@ jobs:
     concurrency:
       group: release-publisher
       cancel-in-progress: false
-    if: ${{ !cancelled() && needs.branch_build_scan.result == 'success' && (needs.django_schema_gate.result == 'success' || needs.django_schema_gate.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.branch_build_scan.result == 'success' && needs.django_schema_gate.result == 'success' }}
     needs:
       - branch_build_setup
       - branch_build_scan
