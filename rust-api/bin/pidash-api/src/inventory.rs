@@ -2109,6 +2109,16 @@ mod tests {
         // Deliberately unregistered: restore (BUG-DEL-2) is not a Django
         // task at all, so it is not in the table either.
         assert!(!registry.owns(tasks_cleanup::RESTORE_TASK_NAME));
+        // Retired with the legacy github_sync poller (PDASHOSS01-358):
+        // neither the table nor the registry may carry them again.
+        for retired in [
+            "pi_dash.bgtasks.github_sync_task.post_completion_comment",
+            "pi_dash.bgtasks.github_sync_task.sync_all_repos",
+            "pi_dash.bgtasks.github_sync_task.sync_one_repo",
+        ] {
+            assert!(!table_rust.contains(retired), "table still lists {retired}");
+            assert!(!registry.owns(retired), "registry still owns {retired}");
+        }
     }
 
     /// The schedule serializer: spot-check set shapes (full content is

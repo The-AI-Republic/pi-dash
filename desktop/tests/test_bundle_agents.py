@@ -11,11 +11,13 @@ import json
 from pathlib import Path
 import tarfile
 import tempfile
+import sys
 import unittest
 from unittest.mock import patch
 import zipfile
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts/bundle_agents.py"
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "desktop/scripts/bundle_agents.py"
 SPEC = importlib.util.spec_from_file_location("bundle_agents", SCRIPT)
 bundle = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(bundle)
@@ -82,18 +84,20 @@ class BundleAgentTests(unittest.TestCase):
                 downloads = []
                 lipo_calls = []
 
-                def download(repo, tag, archive, pinned=None):
-                    downloads.append((repo, tag, archive))
-                    self.assertIsNone(pinned)
-                    for architecture in bundle.targets(target):
-                        for expected_repo, expected_archive, member, _ in bundle.assets(
-                            architecture
-                        ):
-                            if (repo, archive) == (expected_repo, expected_archive):
-                                return archive_bytes(
-                                    archive, {f"package/{member}": architecture.encode()}
-                                )
-                    raise AssertionError(archive)
+                def verified(tag, archives, cosign="cosign"):
+                    self.assertEqual(tag, "pidash-v0.1.2")
+                    payloads = {}
+                    for archive in archives:
+                        downloads.append(archive)
+                        for architecture in bundle.targets(target):
+                            for _, expected, member, _ in bundle.assets(architecture):
+                                if archive == expected:
+                                    payloads[archive] = archive_bytes(
+                                        archive, {f"package/{member}": architecture.encode()}
+                                    )
+                        if archive not in payloads:
+                            raise AssertionError(archive)
+                    return payloads
 
                 def lipo(command, check):
                     lipo_calls.append(command)
@@ -109,10 +113,10 @@ class BundleAgentTests(unittest.TestCase):
                         self.assertEqual(command[2:], ["-verify_arch", "arm64", "x86_64"])
 
                 with (
-                    patch.object(bundle, "download", side_effect=download),
+                    patch.object(bundle, "verified_runner_archives", side_effect=verified),
                     patch.object(bundle.subprocess, "run", side_effect=lipo),
                 ):
-                    bundle.stage(target, "pidash-test", directory)
+                    bundle.stage(target, "pidash-v0.1.2", directory)
                 suffix = ".exe" if "windows" in target else ""
                 self.assertEqual(
                     {p.name for p in Path(directory).iterdir()},
@@ -163,6 +167,125 @@ class BundleAgentTests(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 bundle.download("repo/agent", "v1", "agent.tar.gz", pinned="sha256:" + "0" * 64)
+
+
+
+# The signed-manifest fixtures (a stand-in cosign that accepts a bundle only
+# when it holds the SHA-256 of the exact manifest bytes) come from the
+# release verifier's own tests, so both test the same contract.
+sys.path.insert(0, str(ROOT / "release/verify/tests"))
+import test_release_manifest as fixtures  # noqa: E402
+
+LINUX = "x86_64-unknown-linux-gnu"
+LINUX_ARCHIVE = f"pidash-{LINUX}.tar.xz"
+TAG = "pidash-v0.1.2"
+
+
+class SignedRunnerReleaseTests(fixtures.Base):
+    """The desktop bundle stages only bytes the signed runner manifest names,
+    from the exact tag it was asked for, and stages nothing otherwise."""
+
+    def setUp(self):
+        super().setUp()
+        self.output = self.root / "bin"
+        self.downloads = []
+
+    def release(self, family="runner", tag=TAG, files=None, images=None):
+        files = files or {LINUX_ARCHIVE: archive_bytes(LINUX_ARCHIVE, {"pkg/pidash": b"signed pidash"})}
+        if family == "platform" and images is None:
+            images = {"api": "sha256:" + "a" * 64}
+        return fixtures.Release(self.root, family, tag, files, images=images)
+
+    def fake_gh(self, rel):
+        real_run = bundle.subprocess.run
+
+        def run(command, *args, **kwargs):
+            # The verifier's own cosign call goes through the same module.
+            if command[0] != "gh":
+                return real_run(command, *args, **kwargs)
+            self.assertTrue(kwargs.get("check"))
+            self.assertEqual(command[:3], ["gh", "release", "download"])
+            self.downloads.append(command)
+            target = Path(command[command.index("--dir") + 1])
+            patterns = [command[i + 1] for i, a in enumerate(command) if a == "--pattern"]
+            # Like gh: a pattern that matches no asset fails the whole call.
+            if any(not (rel.dir / name).exists() for name in patterns):
+                raise bundle.subprocess.CalledProcessError(1, command)
+            for name in patterns:
+                (target / name).write_bytes((rel.dir / name).read_bytes())
+
+        return run
+
+    def stage(self, rel, tag=TAG, target=LINUX):
+        with patch.object(bundle.subprocess, "run", side_effect=self.fake_gh(rel)):
+            bundle.stage(target, tag, self.output, cosign=str(self.cosign))
+
+    def assert_refused(self, rel, tag=TAG, target=LINUX):
+        with self.assertRaises(ValueError) as caught:
+            self.stage(rel, tag, target)
+        self.assertFalse(self.output.exists(), "nothing may be staged")
+        return str(caught.exception)
+
+    def test_a_signed_runner_release_is_staged_from_the_verified_bytes(self):
+        rel = self.release()
+        self.stage(rel)
+        self.assertEqual((self.output / "pidash").read_bytes(), b"signed pidash")
+        (command,) = self.downloads
+        self.assertEqual(command[3], TAG)
+        self.assertEqual(command[command.index("--repo") + 1], "The-AI-Republic/pi-dash")
+        patterns = {command[i + 1] for i, a in enumerate(command) if a == "--pattern"}
+        self.assertEqual(patterns, {LINUX_ARCHIVE, "release-manifest.json", "release-manifest.json.sigstore.json"})
+        (call,) = self.cosign_calls()
+        identity = call[call.index("--certificate-identity") + 1]
+        self.assertEqual(
+            identity,
+            "https://github.com/The-AI-Republic/pi-dash/.github/workflows/release.yml@refs/heads/main",
+        )
+
+    def test_an_unsigned_release_is_refused(self):
+        rel = self.release()
+        rel.bundle.unlink()
+        message = self.assert_refused(rel)
+        self.assertIn("could not download", message)
+        self.assertIn("release-manifest.json.sigstore.json", message)
+
+    def test_a_bad_signature_is_refused(self):
+        rel = self.release()
+        rel.bundle.write_text("0" * 64 + "\n")
+        self.assertIn("signature", self.assert_refused(rel))
+
+    def test_a_platform_manifest_is_refused(self):
+        # A mixed release: the platform family's manifest beside runner assets.
+        rel = self.release(family="platform", tag="v1.4.0")
+        self.assert_refused(rel)
+
+    def test_a_manifest_for_another_runner_tag_is_refused(self):
+        rel = self.release(tag="pidash-v0.1.1")
+        self.assertIn("wrong tag", self.assert_refused(rel))
+
+    def test_an_archive_changed_after_signing_is_refused(self):
+        rel = self.release()
+        (rel.dir / LINUX_ARCHIVE).write_bytes(archive_bytes(LINUX_ARCHIVE, {"pkg/pidash": b"swapped"}))
+        self.assertIn("digest mismatch", self.assert_refused(rel))
+
+    def test_an_archive_the_manifest_does_not_list_is_refused(self):
+        rel = self.release(files={"pidash-installer.sh": b"#!/bin/sh\n"})
+        (rel.dir / LINUX_ARCHIVE).write_bytes(archive_bytes(LINUX_ARCHIVE, {"pkg/pidash": b"unsigned"}))
+        self.assertIn("not in the signed manifest", self.assert_refused(rel))
+
+    def test_every_mac_slice_is_verified_before_anything_is_staged(self):
+        arm = "pidash-aarch64-apple-darwin.tar.xz"
+        rel = self.release(files={arm: archive_bytes(arm, {"pkg/pidash": b"arm"})})
+        # The x86_64 slice is present but unsigned: neither slice is staged.
+        (rel.dir / "pidash-x86_64-apple-darwin.tar.xz").write_bytes(b"unsigned")
+        self.assert_refused(rel, target="universal-apple-darwin")
+
+    def test_only_an_explicit_runner_tag_is_accepted(self):
+        rel = self.release()
+        for tag in ("latest", "", "v1.4.0", "pidash-latest", "main"):
+            with self.subTest(tag=tag):
+                self.assertIn("runner release tag", self.assert_refused(rel, tag=tag))
+        self.assertEqual(self.downloads, [], "a bad tag is refused before any download")
 
 
 if __name__ == "__main__":

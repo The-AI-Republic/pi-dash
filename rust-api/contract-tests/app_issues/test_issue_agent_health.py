@@ -67,7 +67,7 @@ def _seed_world(cur, seed):
         " agent_metadata, tool_plan, usage, dispatch_attempts,"
         " error_details, failure_reason, llm_model, cancel_reason, phase_kind, pin_kind, created_at)"
         " VALUES (%s,%s,%s,%s,%s,%s,%s,'running','','direct',"
-        "'local_runner','{}','[]','{}','{}','{}','{}',0,'{}','', '', '', 'locality',"
+        "'local_runner','{}','[]','{}','{}','{}','{}',0,'{}','','','','','locality',"
         "%s)",
         (run_id, ws, admin, admin, pod_id, runner_id, issue, NOW),
     )
@@ -125,6 +125,30 @@ def test_issue_detail_live_state_watchdog_keys(clients, seed, db_conn):
         assert live["agent_health"] == "healthy"
         assert live["agent_last_activity_at"].startswith("2026-10-20T01:02:03")
         assert live["last_event_at"].startswith("2026-10-21T04:05:06")
+    finally:
+        with db_conn.cursor() as cur:
+            _cleanup_world(cur, world, seed["issue1"])
+
+
+def test_issue_detail_latest_run_nulls_live_state_when_it_is_active(
+    clients, seed, db_conn
+):
+    """The latest run is also the active run, and the runner reports live
+    state for it: ``get_agent_status`` fills ``active_run.live_state`` and
+    sends ``latest_run.live_state`` as an explicit null (PDASHOSS01-424).
+    """
+    admin = clients["admin"]
+    with db_conn.cursor() as cur:
+        world = _seed_world(cur, seed)
+    try:
+        resp = admin.get(f"/api/workspaces/{seed['ws_slug']}/work-items/IS-1/")
+        assert resp.status_code == 200, resp.text
+        status = resp.json()["agent_status"]
+        active, latest = status["active_run"], status["latest_run"]
+        assert active["id"] == latest["id"] == world["run"]
+        assert active["live_state"]["observed_run_id"] == world["run"]
+        assert "live_state" in latest
+        assert latest["live_state"] is None
     finally:
         with db_conn.cursor() as cur:
             _cleanup_world(cur, world, seed["issue1"])

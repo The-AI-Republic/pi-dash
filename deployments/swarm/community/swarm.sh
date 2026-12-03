@@ -8,8 +8,6 @@ export APP_RELEASE="stable"
 export DOCKERHUB_USER=airepublic
 
 export GH_REPO=The-AI-Republic/pi-dash
-export RELEASE_DOWNLOAD_URL="https://github.com/$GH_REPO/releases/download"
-export FALLBACK_DOWNLOAD_URL="https://raw.githubusercontent.com/$GH_REPO/$BRANCH/deployments/cli/community"
 
 OS_NAME=$(uname)
 
@@ -36,15 +34,183 @@ Project management tool from the future
 EOF
 }
 
-function checkLatestRelease(){
-    echo "Checking for the latest release..." >&2
-    local latest_release=$(curl -s https://api.github.com/repos/$GH_REPO/releases/latest |  grep -o '"tag_name": "[^"]*"' | sed 's/"tag_name": "//;s/"//g')
-    if [ -z "$latest_release" ]; then
-        echo "Failed to check for the latest release. Exiting..." >&2
-        exit 1
+# >>> verified release download >>>
+# Kept identical in setup.sh and swarm.sh (deployments/checks/release-download.test.mjs
+# compares them). The release workflow stamps the three values below
+# (deployments/cli/community/pin_release.py), so a published script installs
+# exactly its own platform release and runs only the release verifier it was
+# published with. Nothing is installed until the signed release manifest,
+# the assets and the image digests have been checked; there is no
+# "latest release" lookup and no fallback to files from a branch.
+PI_DASH_RELEASE_TAG="@PI_DASH_RELEASE_TAG@"
+PI_DASH_VERIFIER_SHA256="@PI_DASH_SHA256:release/verify/release_manifest.py@"
+PI_DASH_VERIFIER_DOCKERFILE_SHA256="@PI_DASH_SHA256:release/verify/Dockerfile@"
+PI_DASH_RELEASE_ASSETS="docker-compose.yml variables.env"
+PI_DASH_IMAGES_FILE=docker-compose.images.yaml
+
+# Print the stamped release tag, or explain how to get a stamped script.
+function releaseTag() {
+    if [[ ! $PI_DASH_RELEASE_TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+)?$ ]] ||
+       [[ ! $PI_DASH_VERIFIER_SHA256 =~ ^[0-9a-f]{64}$ ]] ||
+       [[ ! $PI_DASH_VERIFIER_DOCKERFILE_SHA256 =~ ^[0-9a-f]{64}$ ]]; then
+        local self
+        self=$(basename "$0")
+        case "$self" in setup.sh|swarm.sh) ;; *) self=setup.sh ;; esac
+        echo "This copy of $self is not from a Pi Dash release, so it does not know which release to install ❌" >&2
+        echo "Download it from the release you want (a vX.Y.Z tag, not pidash-v...):" >&2
+        echo "   https://github.com/$GH_REPO/releases/download/vX.Y.Z/$self" >&2
+        echo "Releases: https://github.com/$GH_REPO/releases" >&2
+        return 1
+    fi
+    echo "$PI_DASH_RELEASE_TAG"
+}
+
+function releaseSha256() {
+    if command -v sha256sum > /dev/null 2>&1; then
+        sha256sum "$1" | cut -d' ' -f1
+    else
+        shasum -a 256 "$1" | cut -d' ' -f1
+    fi
+}
+
+function releaseFetch() {
+    curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$2" "$1"
+}
+
+# fetchVerifiedRelease DIR: download the stamped release into DIR/release and
+# verify it; on success write the signed image references to DIR/images.txt.
+# Uses a local cosign and python3 when both are on PATH, otherwise the
+# verifier container built from the digest-checked release/verify files
+# (PI_DASH_VERIFY_WITH=local|container forces one).
+function fetchVerifiedRelease() {
+    local stage=$1 tag name out
+    tag=$(releaseTag) || return 1
+    mkdir -p "$stage/release" "$stage/verifier" || return 1
+
+    echo "Downloading Pi Dash $tag..." >&2
+    for name in release-manifest.json release-manifest.json.sigstore.json $PI_DASH_RELEASE_ASSETS; do
+        if ! releaseFetch "https://github.com/$GH_REPO/releases/download/$tag/$name" "$stage/release/$name"; then
+            echo "Could not download $name from release $tag ❌" >&2
+            return 1
+        fi
+    done
+    for name in release_manifest.py Dockerfile; do
+        if ! releaseFetch "https://raw.githubusercontent.com/$GH_REPO/$tag/release/verify/$name" "$stage/verifier/$name"; then
+            echo "Could not download the release verifier ($name) for $tag ❌" >&2
+            return 1
+        fi
+    done
+    if [ "$(releaseSha256 "$stage/verifier/release_manifest.py")" != "$PI_DASH_VERIFIER_SHA256" ] ||
+       [ "$(releaseSha256 "$stage/verifier/Dockerfile")" != "$PI_DASH_VERIFIER_DOCKERFILE_SHA256" ]; then
+        echo "The release verifier for $tag is not the one this script was published with ❌" >&2
+        return 1
     fi
 
-    echo $latest_release    
+    local args=(--family platform --tag "$tag" --repository "$GH_REPO" --print-images)
+    for name in $PI_DASH_RELEASE_ASSETS; do
+        args+=(--asset "$name")
+    done
+    local mode=${PI_DASH_VERIFY_WITH:-}
+    if [ -z "$mode" ]; then
+        if command -v cosign > /dev/null 2>&1 && command -v python3 > /dev/null 2>&1; then
+            mode=local
+        else
+            mode=container
+        fi
+    fi
+    echo "Verifying the signature and digests of Pi Dash $tag ($mode verifier)..." >&2
+    case "$mode" in
+        local)
+            out=$(python3 -I "$stage/verifier/release_manifest.py" verify "${args[@]}" "$stage/release") || return 1
+            ;;
+        container)
+            if ! docker build -q -t "pi-dash-release-verify:$tag" "$stage/verifier" > /dev/null; then
+                echo "Could not build the release verifier image ❌" >&2
+                return 1
+            fi
+            # The verifier runs as an unprivileged user; it only reads.
+            chmod -R a+rX "$stage/release" || return 1
+            out=$(docker run --rm -v "$stage/release:/release:ro" "pi-dash-release-verify:$tag" "${args[@]}" /release) || return 1
+            ;;
+        *)
+            echo "PI_DASH_VERIFY_WITH must be local or container ❌" >&2
+            return 1
+            ;;
+    esac
+    printf '%s\n' "$out" | grep -E '^[A-Za-z0-9.-]+(/[A-Za-z0-9._-]+)+@sha256:[0-9a-f]{64}$' > "$stage/images.txt"
+    if [ ! -s "$stage/images.txt" ]; then
+        echo "The signed manifest of $tag lists no images ❌" >&2
+        return 1
+    fi
+    echo "Pi Dash $tag verifies ✅" >&2
+}
+
+# stageVerifiedRelease: download and verify into a new directory under the
+# install directory and print its path; on failure remove it.
+function stageVerifiedRelease() {
+    local stage
+    mkdir -p "$PI_DASH_INSTALL_DIR" || return 1
+    stage=$(mktemp -d "$PI_DASH_INSTALL_DIR/.release.XXXXXX") || return 1
+    if ! fetchVerifiedRelease "$stage"; then
+        rm -rf "$stage"
+        echo "Pi Dash ${PI_DASH_RELEASE_TAG} does not verify, so nothing was installed or changed ❌" >&2
+        return 1
+    fi
+    echo "$stage"
+}
+
+# writeImagesOverride COMPOSE IMAGES OUT: a compose override that pins every
+# Pi Dash service image in COMPOSE to its signed digest from IMAGES. Fails if
+# COMPOSE names a Pi Dash image the manifest does not sign.
+function writeImagesOverride() {
+    local compose=$1 images=$2 out=$3 svc image name ref line missing=""
+    {
+        echo "# Written by setup.sh or swarm.sh from the signed release manifest of Pi Dash ${PI_DASH_RELEASE_TAG}:"
+        echo "# each Pi Dash image is pulled by its signed digest. Do not edit."
+        echo "services:"
+        while read -r svc image; do
+            image=${image//\"/}
+            image=${image//\'/}
+            image=${image#docker.io/}
+            case "$image" in airepublic/*) ;; *) continue ;; esac
+            name=${image#airepublic/}
+            name=${name%%[:@]*}
+            ref=""
+            while IFS= read -r line; do
+                # docker.io/airepublic/<name>@sha256:...
+                if [ "${line%@*}" = "${line%/*}/$name" ]; then
+                    ref=$line
+                    break
+                fi
+            done < "$images"
+            if [ -z "$ref" ]; then
+                missing+=" $svc ($image)"
+                continue
+            fi
+            printf '  %s:\n    image: %s\n' "$svc" "$ref"
+        done < <(awk '
+            /^services:[[:space:]]*$/ { s = 1; next }
+            /^[^[:space:]#]/ { s = 0 }
+            s && /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ { svc = $1; sub(/:$/, "", svc) }
+            s && /^    image:/ { print svc, $2 }
+        ' "$compose")
+    } > "$out" || return 1
+    if [ -n "$missing" ]; then
+        rm -f "$out"
+        echo "The signed manifest has no digest for:$missing ❌" >&2
+        return 1
+    fi
+}
+# <<< verified release download <<<
+
+# The stack's compose files: the release's file, plus the signed image
+# digests when the install has them.
+function stackFiles() {
+    local files="-c $DOCKER_FILE_PATH"
+    if [ -f "$PI_DASH_INSTALL_DIR/$PI_DASH_IMAGES_FILE" ]; then
+        files+=" -c $PI_DASH_INSTALL_DIR/$PI_DASH_IMAGES_FILE"
+    fi
+    echo "$files"
 }
 
 # Function to read stack name from env file
@@ -182,60 +348,32 @@ function ensureGeneratedSecret() {
     fi
 }
 
+# download [STAGE]: install the configuration of the release this script was
+# published for, verified first (or already verified into STAGE). The compose
+# file and variables.env are the exact signed bytes; the image digests go
+# into a compose override. A release that does not verify changes nothing.
 function download() {
+    local tag stage=${1:-}
     cd $SCRIPT_DIR || exit 1
+    tag=$(releaseTag) || exit 1
+    if [ -z "$stage" ]; then
+        stage=$(stageVerifiedRelease) || exit 1
+    fi
+    local rel=$stage/release
+    if ! writeImagesOverride "$rel/docker-compose.yml" "$stage/images.txt" "$stage/$PI_DASH_IMAGES_FILE"; then
+        rm -rf "$stage"
+        echo "Pi Dash $tag does not verify, so nothing was installed or changed ❌" >&2
+        exit 1
+    fi
+    export APP_RELEASE=$tag
     TS=$(date +%s)
-    if [ -f "$PI_DASH_INSTALL_DIR/docker-compose.yml" ]; then
-        mv $PI_DASH_INSTALL_DIR/docker-compose.yml $PI_DASH_INSTALL_DIR/archive/$TS.docker-compose.yml
+    if [ -f "$DOCKER_FILE_PATH" ]; then
+        mv "$DOCKER_FILE_PATH" "$PI_DASH_INSTALL_DIR/archive/$TS.docker-compose.yml" || exit 1
     fi
-
-    echo $RELEASE_DOWNLOAD_URL
-    echo $FALLBACK_DOWNLOAD_URL
-    echo $APP_RELEASE
-
-    RESPONSE=$(curl -H 'Cache-Control: no-cache, no-store' -s -w "HTTPSTATUS:%{http_code}" "$RELEASE_DOWNLOAD_URL/$APP_RELEASE/docker-compose.yml?$(date +%s)")
-    BODY=$(echo "$RESPONSE" | sed -e 's/HTTPSTATUS\:.*//g')
-    STATUS=$(echo "$RESPONSE" | tr -d '\n' | sed -e 's/.*HTTPSTATUS://')
-
-    if [ "$STATUS" -eq 200 ]; then
-        echo "$BODY" > $PI_DASH_INSTALL_DIR/docker-compose.yml
-    else
-        # Fallback to download from the raw github url
-        RESPONSE=$(curl -H 'Cache-Control: no-cache, no-store' -s -w "HTTPSTATUS:%{http_code}" "$FALLBACK_DOWNLOAD_URL/docker-compose.yml?$(date +%s)")
-        BODY=$(echo "$RESPONSE" | sed -e 's/HTTPSTATUS\:.*//g')
-        STATUS=$(echo "$RESPONSE" | tr -d '\n' | sed -e 's/.*HTTPSTATUS://')
-
-        if [ "$STATUS" -eq 200 ]; then
-            echo "$BODY" > $PI_DASH_INSTALL_DIR/docker-compose.yml
-        else
-            echo "Failed to download docker-compose.yml. HTTP Status: $STATUS"
-            echo "URL: $RELEASE_DOWNLOAD_URL/$APP_RELEASE/docker-compose.yml"
-            mv $PI_DASH_INSTALL_DIR/archive/$TS.docker-compose.yml $PI_DASH_INSTALL_DIR/docker-compose.yml
-            exit 1
-        fi
-    fi
-
-    RESPONSE=$(curl -H 'Cache-Control: no-cache, no-store' -s -w "HTTPSTATUS:%{http_code}" "$RELEASE_DOWNLOAD_URL/$APP_RELEASE/variables.env?$(date +%s)")
-    BODY=$(echo "$RESPONSE" | sed -e 's/HTTPSTATUS\:.*//g')
-    STATUS=$(echo "$RESPONSE" | tr -d '\n' | sed -e 's/.*HTTPSTATUS://')
-
-    if [ "$STATUS" -eq 200 ]; then
-        echo "$BODY" > $PI_DASH_INSTALL_DIR/variables-upgrade.env
-    else
-        # Fallback to download from the raw github url
-        RESPONSE=$(curl -H 'Cache-Control: no-cache, no-store' -s -w "HTTPSTATUS:%{http_code}" "$FALLBACK_DOWNLOAD_URL/variables.env?$(date +%s)")
-        BODY=$(echo "$RESPONSE" | sed -e 's/HTTPSTATUS\:.*//g')
-        STATUS=$(echo "$RESPONSE" | tr -d '\n' | sed -e 's/.*HTTPSTATUS://')
-
-        if [ "$STATUS" -eq 200 ]; then
-            echo "$BODY" > $PI_DASH_INSTALL_DIR/variables-upgrade.env
-        else
-            echo "Failed to download variables.env. HTTP Status: $STATUS"
-            echo "URL: $RELEASE_DOWNLOAD_URL/$APP_RELEASE/variables.env"
-            mv $PI_DASH_INSTALL_DIR/archive/$TS.docker-compose.yml $PI_DASH_INSTALL_DIR/docker-compose.yml
-            exit 1
-        fi
-    fi
+    cp "$rel/docker-compose.yml" "$DOCKER_FILE_PATH" || exit 1
+    mv -f "$stage/$PI_DASH_IMAGES_FILE" "$PI_DASH_INSTALL_DIR/$PI_DASH_IMAGES_FILE" || exit 1
+    cp "$rel/variables.env" "$PI_DASH_INSTALL_DIR/variables-upgrade.env" || exit 1
+    rm -rf "$stage"
 
     if [ -f "$DOCKER_ENV_PATH" ];
     then
@@ -261,7 +399,6 @@ function deployStack() {
     if [ ! -f "$DOCKER_FILE_PATH" ] || [ ! -f "$DOCKER_ENV_PATH" ]; then
         echo "Configuration files not found"
         echo "Downloading it now......"
-        APP_RELEASE=$(checkLatestRelease)
         download
     fi
     if [ -z "$stack_name" ]; then
@@ -278,7 +415,7 @@ function deployStack() {
     fi
 
     # Deploy the stack
-    docker stack deploy -c $DOCKER_FILE_PATH $stack_name
+    docker stack deploy $(stackFiles) $stack_name
 
     echo "Waiting for services to be deployed..."
     sleep 10
@@ -368,6 +505,9 @@ function redeployStack() {
     deployStack
 }
 
+# upgrade: move the stack to the release this script was published for. To
+# upgrade to a newer release, download that release's swarm.sh. The new
+# release is verified before the stack is touched.
 function upgrade() {
 
     echo "Checking status of ${stack_name} stack..."
@@ -375,23 +515,25 @@ function upgrade() {
         echo "Stack name not found"
         exit 1
     fi
-    
-    local latest_release=$(checkLatestRelease)
+
+    local tag stage
+    tag=$(releaseTag) || exit 1
 
     echo ""
     echo "Current release: $APP_RELEASE"
 
-    if [ "$latest_release" == "$APP_RELEASE" ]; then
+    if [ "$tag" == "$APP_RELEASE" ]; then
         echo ""
-        echo "You are already using the latest release"
+        echo "This swarm.sh installs $tag, which you already run."
+        echo "To upgrade, download swarm.sh from a newer release: https://github.com/$GH_REPO/releases"
         exit 0
     fi
 
-    echo "Latest release: $latest_release"
+    echo "This swarm.sh installs: $tag"
     echo ""
 
     # Check for confirmation to upgrade
-    echo "Do you want to upgrade to the latest release ($latest_release)?"
+    echo "Do you want to upgrade to $tag?"
     read -p "Continue? [y/N]: " confirm
 
     if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
@@ -399,7 +541,7 @@ function upgrade() {
         exit 0
     fi
 
-    export APP_RELEASE=$latest_release
+    stage=$(stageVerifiedRelease) || exit 1
 
     # check if stack exists
     echo "Upgrading ${stack_name} stack..."
@@ -409,7 +551,7 @@ function upgrade() {
         cp "$DOCKER_ENV_PATH" "${DOCKER_ENV_PATH}.bak"
     fi
 
-    download
+    download "$stage"
     redeployStack
 }
 
@@ -647,6 +789,9 @@ if [ -f "$DOCKER_ENV_PATH" ]; then
 fi
 
 
-# Main execution
-print_header
-askForAction "$@"
+# Main execution. Tests source this file for its functions without running
+# the menu.
+if [ "${SWARM_SH_SOURCE_ONLY:-}" != "1" ]; then
+    print_header
+    askForAction "$@"
+fi
