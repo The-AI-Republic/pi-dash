@@ -1,12 +1,13 @@
 [package]
 name = "pi-dash-desktop"
-version = "0.3.3"
+version = "0.3.4"
 description = "Pi Dash desktop app (Tauri v2)"
 edition = "2024"
 rust-version = "1.93"
 publish = false
 repository = "https://github.com/The-AI-Republic/pi-dash"
 license = "AGPL-3.0-only"
+authors = ["AI Republic, Inc. and contributors"]
 
 [[bin]]
 name = "pi-dash-desktop"
@@ -35,6 +36,10 @@ serde_json = "1"
 reqwest = { version = "0.13", default-features = false, features = ["cookies", "rustls-no-provider", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 uuid = { version = "1", features = ["v4", "serde"] }
+# SHA-256 of the handoff verifier (desktop_unified_signin §5).
+sha2 = "0.10"
+# Wall-clock timestamps for the sign-in reconciliation record (§6.2).
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 rusqlite = { version = "0.40", features = ["bundled"] }
 # The standard daemon's directories, resolved exactly as the `pidash` CLI
 # resolves them (`ProjectDirs("so", "pidash", "pidash")`), so the app finds
@@ -46,6 +51,15 @@ toml = "0.9"
 # to answer. Tauri already runs on tokio — this only names the timer we use,
 # plus `select!`/`Notify` for canceling native API requests.
 tokio = { version = "1", default-features = false, features = ["time", "macros", "sync"] }
+
+# The OS proxy settings, read directly for the bypass list that reqwest's
+# `system-proxy` drops (see `system_proxy`). Both crates are already in the
+# tree through reqwest.
+[target.'cfg(target_os = "macos")'.dependencies]
+system-configuration = "0.7"
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.5"
 
 [target.'cfg(unix)'.dependencies]
 # `access(2)`: whether the app may update the installed CLI in place.

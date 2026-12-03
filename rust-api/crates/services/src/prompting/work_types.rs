@@ -294,9 +294,11 @@ pub fn effective_work_type(
 }
 
 /// The default work type a newly created project gets when none was given
-/// (`Project.save`): `software` when a repo is bound, `general` otherwise.
-pub fn default_for_new_project(repo_url: Option<&str>) -> &'static str {
-    if repo_url.is_some_and(|url| !url.is_empty()) {
+/// (`Project.save`, NEWPIDASH-409): `software` when the create request
+/// carries any repo (a `repo_url` or a non-empty `settings.repos`),
+/// `general` otherwise.
+pub fn default_for_new_project(has_repo: bool) -> &'static str {
+    if has_repo {
         WORK_TYPE_SOFTWARE
     } else {
         WORK_TYPE_GENERAL
@@ -350,7 +352,10 @@ mod tests {
     fn expand_fills_slots_per_work_type() {
         let recipe = recipes::recipe_for(recipes::KIND_CODING_TASK, None).expect("recipe");
         let software = expand(recipe, "software").expect("expands");
-        assert_eq!(software[1], "software.context");
+        // `this-run` opens every recipe (NEWPIDASH-325), so the context
+        // slot fill moved from index 1 to index 2.
+        assert_eq!(software[0], "this-run");
+        assert_eq!(software[2], "software.context");
         assert!(software.contains(&"software.execute"));
         let general = expand(recipe, "general").expect("expands");
         // No context slot for general: the entry is dropped, not left empty.
@@ -404,8 +409,7 @@ mod tests {
 
     #[test]
     fn new_project_default() {
-        assert_eq!(default_for_new_project(Some("https://x/y.git")), "software");
-        assert_eq!(default_for_new_project(Some("")), "general");
-        assert_eq!(default_for_new_project(None), "general");
+        assert_eq!(default_for_new_project(true), "software");
+        assert_eq!(default_for_new_project(false), "general");
     }
 }

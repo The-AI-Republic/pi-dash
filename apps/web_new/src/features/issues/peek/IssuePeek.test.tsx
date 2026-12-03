@@ -39,6 +39,7 @@ const CHILD = "523e4567-e89b-12d3-a456-426614174005";
 const UUID = "123e4567-e89b-12d3-a456-426614174000";
 const ADA = "823e4567-e89b-12d3-a456-426614174007";
 const STATE = "423e4567-e89b-12d3-a456-426614174003";
+const PROGRESS = "b23e4567-e89b-12d3-a456-42661417400e";
 const ESTIMATE_PROJECT_SYSTEM = "c13e4567-e89b-12d3-a456-42661417400f";
 const ESTIMATE_POINT_ONE = "c23e4567-e89b-12d3-a456-426614174010";
 const ESTIMATE_POINT_TWO = "c33e4567-e89b-12d3-a456-426614174011";
@@ -439,7 +440,23 @@ function renderPeek(extras: PeekExtras = {}): PeekHarness {
       return answer(200, JSON.stringify(EMPTY_VERSIONS));
     }
     if (url.includes("/states/")) {
-      return answer(200, JSON.stringify([STATE_ROW]));
+      return answer(
+        200,
+        JSON.stringify([
+          STATE_ROW,
+          {
+            id: PROGRESS,
+            project_id: PROJECT,
+            workspace_id: UUID,
+            name: "In Progress",
+            color: "#d9912b",
+            group: "started",
+            default: false,
+            description: "",
+            sequence: 1,
+          },
+        ])
+      );
     }
     if (url.includes(`/projects/${PROJECT}/estimates/`)) {
       if (extras.estimates !== true) return answer(200, "[]");
@@ -789,6 +806,19 @@ describe("IssuePeek loaded", () => {
     });
   });
 
+  it("shows the state-aware run row first in Properties instead of the widget strip", async () => {
+    renderPeek({ details: {}, creator: true });
+    const widgets = await screen.findByTestId("issue-detail-widgets");
+    expect(within(widgets).queryByTestId("issue-run-ai")).not.toBeInTheDocument();
+    const properties = await screen.findByRole("region", { name: "Properties" });
+    const groups = within(properties).getAllByRole("group");
+    const first = groups[0] as HTMLElement;
+    expect(first).toHaveTextContent("Agent run");
+    // The fixture issue sits in Done, so the row offers rework back to In Progress.
+    const rework = await within(first).findByRole("button", { name: "Rework" });
+    await waitFor(() => expect(rework).toBeEnabled());
+  });
+
   it("routes the action row Attach entry to the attachment picker", async () => {
     renderPeek({ details: {} });
     const widgets = await screen.findByTestId("issue-detail-widgets");
@@ -810,6 +840,22 @@ describe("IssuePeek loaded", () => {
       expect(writes.some((write) => write.method === "POST" && write.url.endsWith("/subscribe/"))).toBe(true);
     });
     expect(await screen.findByRole("button", { name: "Unsubscribe" })).toBeInTheDocument();
+  });
+
+  it("refreshes comments and activity with the detail (ISS-164)", async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderPeek({ details: {} });
+    // The agent-status poll rides this shared refresh, so a comment posted
+    // while a run is active joins the feed without a reload.
+    await screen.findByRole("button", { name: "Subscribe" });
+    const spy = vi.spyOn(queryClient, "invalidateQueries");
+    await user.click(screen.getByRole("button", { name: "Subscribe" }));
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledWith({ queryKey: issueKeys.comments(SLUG, PROJECT, ISSUE) });
+    });
+    expect(spy).toHaveBeenCalledWith({ queryKey: issueKeys.activity(SLUG, PROJECT, ISSUE) });
+    expect(spy).toHaveBeenCalledWith({ queryKey: issueKeys.detail(SLUG, ISSUE) });
+    spy.mockRestore();
   });
 });
 

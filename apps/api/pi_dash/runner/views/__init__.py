@@ -29,7 +29,6 @@ from .engine import (
 )
 from .machines import (
     DaemonDevMachineEndpoint,
-    DevMachineEngineSignOutEndpoint,
     DevMachineMergeEndpoint,
     DevMachineReplaceCandidatesEndpoint,
 )
@@ -69,6 +68,7 @@ from .runners import (
     RunnerDetailEndpoint,
     RunnerListEndpoint,
     RunnerPauseEndpoint,
+    RunnerSampleEndpoint,
     RunnerResumeEndpoint,
     RunnerRevokeEndpoint,
 )
@@ -97,7 +97,6 @@ from .sessions import (
 
 __all__ = [
     "DaemonDevMachineEndpoint",
-    "DevMachineEngineSignOutEndpoint",
     "DevMachineMergeEndpoint",
     "DevMachineReplaceCandidatesEndpoint",
     "EngineCredentialRevokeEndpoint",
@@ -143,6 +142,7 @@ __all__ = [
     "RunnerDetailEndpoint",
     "RunnerListEndpoint",
     "RunnerPauseEndpoint",
+    "RunnerSampleEndpoint",
     "RunnerResumeEndpoint",
     "AgentReTickEndpoint",
     "AgentRunCancelEndpoint",

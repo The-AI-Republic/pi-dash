@@ -18,9 +18,9 @@ image download set a 10s per-request timeout. On a stalled S3/MinIO the
 server-side PUT at ``mod.rs:268``, HEAD at ``:334`` and DELETE at ``:488``
 (and the Gitea copies at ``:1283/:1310/:1442`` and Google copies at
 ``:1154-1460``) hang the OAuth callback indefinitely, so sign-in never
-completes. On the MinIO branch both sides sign the public request host
-(``S3Storage(request)``, ``is_server=False``), so a hung reverse proxy is
-enough to stall every sign-up.
+completes. On the MinIO branch both sides sign the internal endpoint
+(``S3Storage(request, is_server=True)``), so a hung MinIO is enough to
+stall every sign-up.
 
 Fix: the shared ``auth_oauth/mod.rs::avatar_s3_client()`` builds a client
 with ``connect_timeout(60s)`` + ``read_timeout(60s)`` (the
@@ -50,10 +50,9 @@ Harness: this module has two layers.
    its bound); after the fix it falls back at ~60s on Rust. Django passes
    before and after (boto3 bounded, ~5x60s retries, observed ~313s — the
    drive timeout is backend-specific). This test needs the backend booted with
-   ``AWS_S3_ENDPOINT_URL`` pointed at the BlackHole (``USE_MINIO`` unset —
-   in MinIO mode both backends sign the public request host, so the PUT
-   would hit the server itself, not the endpoint) or booted so the S3 PUT
-   hits the BlackHole via the public host — it skips with a clear reason
+   ``AWS_S3_ENDPOINT_URL`` pointed at the BlackHole (with or without
+   ``USE_MINIO``: in MinIO mode both backends also sign that internal
+   endpoint) — it skips with a clear reason
    when no stall is observed, so a non-stall CI leg does not hang.
 
 No real provider is contacted: the GitLab token/userinfo stub is loopback

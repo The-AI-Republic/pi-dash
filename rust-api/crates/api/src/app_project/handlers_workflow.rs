@@ -28,18 +28,27 @@
 //!   + the `Bad` row in `bulk_list`). Fixed by NEWPIDASH-274, DIFF-23:
 //!     Rust validates points first and inserts estimate + points in one
 //!     transaction, so a refusal stores nothing.
-//! * Bulk `partial_update` looks the estimate up unscoped
+//! * Bulk `partial_update` looked the estimate up unscoped
 //!   (`Estimate.objects.get(pk=estimate_id)`, `:116`) — a UUID from any
-//!   project renames it — while the points filter stays scoped.
+//!   project renamed it — while the points filter stayed scoped. Fixed
+//!   by NEWPIDASH-370, DIFF-73: the lookup is scoped to the URL's
+//!   workspace slug + project id, or the 404.
 //! * `EstimatePointEndpoint.create` requires *truthy* key and value
 //!   (`:157`): `key=0` is rejected with 400 even though the model
-//!   default is 0 (fixture `point_create_zero_key_400`).
+//!   default is 0 (fixture `point_create_zero_key_400`). Fixed by
+//!   NEWPIDASH-370, DIFF-73: the estimate must also exist live in the
+//!   URL's project and workspace, or the 404 — Django's unchecked
+//!   `estimate_id` injected a point into any estimate.
 //! * Point destroy runs `issues.update(estimate_point_id=new)` *inside*
 //!   the per-issue loop (`:198-210`), re-evaluated each iteration, and
 //!   enqueues the first `issue_activity` before the update that would
 //!   reject a garbage id.
-//! * Point destroy on a missing point raises `AttributeError`
-//!   (`old_estimate_point.key` on `None`, `:236`) → 500, not 404.
+//! * Point destroy looked the old point up by id alone (`:231-242`),
+//!   so any point could be deleted through any estimate path. Fixed by
+//!   NEWPIDASH-370, DIFF-73: the old point must belong to the URL's
+//!   estimate, project and workspace, or the 404 — which also answers a
+//!   missing point, where Django raises `AttributeError`
+//!   (`old_estimate_point.key` on `None`, `:236`) into a 500 (PB-0587).
 //! * `mark_as_default` checks nothing: a missing `pk` still clears the
 //!   old default and answers 204.
 //! * State create with a valid `order` key raises `TypeError` (the
@@ -823,8 +832,10 @@ fn validate_bool(value: &Value) -> Result<bool, String> {
 /// DRF `re_decimal = re.compile(r'\.0*\s*$')` substitution, then
 /// `int(…)`: strings over 1000 chars → the size error; bools, floats
 /// with a fraction, and non-numerics → invalid. Values outside `i64`
-/// (Python ints are unbounded) surface as [`IntValue::TooBig`], which
-/// dies at the column like Python's `DataError` 500.
+/// (Python ints are unbounded) surface as [`IntValue::TooBig`]; on a
+/// serializer path the field's min/max validators reject it (400),
+/// while raw-ORM paths (no serializer) die at the column like
+/// Python's `DataError` 500.
 #[derive(Debug)]
 enum IntValue {
     Value(i64),
@@ -856,8 +867,9 @@ fn validate_int(value: &Value) -> Result<IntValue, String> {
     match trimmed.parse::<i64>() {
         Ok(int) => Ok(IntValue::Value(int)),
         Err(_) => {
-            // `i128` still parses what `i64` cannot: Python would accept
-            // it and die at the column (`DataError` 500).
+            // `i128` still parses what `i64` cannot. Python would
+            // accept the int; the caller decides whether the field's
+            // min/max validators (400) or the column (500) rejects it.
             if trimmed.parse::<i128>().is_ok() {
                 Ok(IntValue::TooBig)
             } else {
@@ -959,6 +971,28 @@ fn key_min_error() -> String {
     "Ensure this value is greater than or equal to 0.".to_owned()
 }
 
+/// `MaxValueValidator(2147483647)` on the point key (contributed by
+/// `IntegerField` itself): DRF renders the `max_value` message. The
+/// `int4` upper bound is a serializer 400, not a column `DataError` 500
+/// (NEWPIDASH-289); the lower tail still fails `MinValueValidator(0)`
+/// first, so no `>= -2147483648` message ever surfaces for this field.
+fn key_max_error() -> String {
+    "Ensure this value is less than or equal to 2147483647.".to_owned()
+}
+
+/// Whether an out-of-`i64` integer spelling (`IntValue::TooBig`) is
+/// negative. The unbounded-int tail keeps its sign only in the raw text
+/// (`IntValue::TooBig` carries none): negative failures take the field's
+/// `min_value` message, positive ones the `max_value` message (Python
+/// parses the full int, then the validators run).
+fn is_negative_int_spelling(raw: &Value) -> bool {
+    match raw {
+        Value::Number(number) => number.to_string().starts_with('-'),
+        Value::String(text) => text.trim_start().starts_with('-'),
+        _ => false,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // States
 // ---------------------------------------------------------------------------
@@ -1000,7 +1034,8 @@ async fn state_row_by_id(pool: &sqlx::PgPool, id: uuid::Uuid) -> Result<StateRow
         .ok_or(Denial::ServerError)
 }
 
-/// The live, non-triage state row for `(pk)` in `(slug, project_id)`.
+/// The live, non-triage, non-hidden state row for `(pk)` in
+/// `(slug, project_id)`.
 async fn scoped_state_row(
     pool: &sqlx::PgPool,
     pk: uuid::Uuid,
@@ -1011,6 +1046,7 @@ async fn scoped_state_row(
         .join(JoinType::InnerJoin, st_entity::Relation::Workspaces.def())
         .filter(st_entity::Column::DeletedAt.is_null())
         .filter(st_entity::Column::Group.ne("triage"))
+        .filter(st_entity::Column::IsHidden.eq(false))
         .filter(st_entity::Column::Id.eq(pk))
         .filter(st_entity::Column::ProjectId.eq(project_id))
         .filter(ws_entity::Column::Slug.eq(slug))
@@ -1070,6 +1106,7 @@ async fn state_list(
         )
         .filter(st_entity::Column::DeletedAt.is_null())
         .filter(st_entity::Column::Group.ne("triage"))
+        .filter(st_entity::Column::IsHidden.eq(false))
         .filter(ws_entity::Column::Slug.eq(slug))
         .filter(st_entity::Column::ProjectId.eq(project_id))
         .filter(pm_entity::Column::MemberId.eq(actor.id))
@@ -1181,6 +1218,7 @@ async fn state_retrieve(
         )
         .filter(st_entity::Column::DeletedAt.is_null())
         .filter(st_entity::Column::Group.ne("triage"))
+        .filter(st_entity::Column::IsHidden.eq(false))
         .filter(ws_entity::Column::Slug.eq(slug))
         .filter(st_entity::Column::ProjectId.eq(project_id))
         .filter(st_entity::Column::Id.eq(pk))
@@ -1356,8 +1394,8 @@ async fn state_create(
         .map_err(orm_denial)?;
     let workspace_id = workspace.ok_or(Denial::ObjectNotFound)?;
     // `State.save`: `sequence = max(sibling) + 15000` over the default
-    // (triage-excluding) manager; an explicit sequence is overwritten
-    // when siblings exist.
+    // (triage- and hidden-excluding) manager; an explicit sequence is
+    // overwritten when siblings exist.
     let max_sibling = st_entity::Entity::find()
         .select_only()
         .column_as(
@@ -1367,6 +1405,7 @@ async fn state_create(
         .filter(st_entity::Column::ProjectId.eq(project_id))
         .filter(st_entity::Column::DeletedAt.is_null())
         .filter(st_entity::Column::Group.ne("triage"))
+        .filter(st_entity::Column::IsHidden.eq(false))
         .into_model::<StateMaxSequence>()
         .one(&db)
         .await
@@ -1393,6 +1432,7 @@ async fn state_create(
             sequence,
             group: &group,
             is_triage: false,
+            is_hidden: false,
             default,
             external_source: None,
             external_id: None,
@@ -1591,6 +1631,7 @@ async fn state_destroy(
         .join(JoinType::InnerJoin, st_entity::Relation::Workspaces.def())
         .filter(st_entity::Column::DeletedAt.is_null())
         .filter(st_entity::Column::Group.ne("triage"))
+        .filter(st_entity::Column::IsHidden.eq(false))
         .filter(st_entity::Column::IsTriage.eq(false))
         .filter(st_entity::Column::Id.eq(pk))
         .filter(st_entity::Column::ProjectId.eq(project_id))
@@ -2172,18 +2213,29 @@ struct BulkPointInput {
 fn validate_bulk_point(item: &Map<String, Value>) -> Result<BulkPointInput, Value> {
     let mut errors = Map::new();
     let mut key: Option<i64> = None;
-    let mut too_big = false;
-    // `key`: optional int, `MinValueValidator(0)`, default 0.
+    // `key`: optional int, `MinValueValidator(0)` + `MaxValueValidator`
+    // (`int4` upper bound), default 0. Both bounds are serializer 400s
+    // (NEWPIDASH-289), never a column `DataError` 500.
     if let Some(raw) = item.get("key") {
         match validate_int(raw) {
             Ok(IntValue::Value(int)) => {
                 if int < 0 {
                     push_field_error(&mut errors, "key", key_min_error());
+                } else if int > 2_147_483_647 {
+                    push_field_error(&mut errors, "key", key_max_error());
                 } else {
                     key = Some(int);
                 }
             }
-            Ok(IntValue::TooBig) => too_big = true,
+            Ok(IntValue::TooBig) => {
+                // Unbounded int: Python parses it, then the field's
+                // min/max validators reject it (400), by sign.
+                if is_negative_int_spelling(raw) {
+                    push_field_error(&mut errors, "key", key_min_error());
+                } else {
+                    push_field_error(&mut errors, "key", key_max_error());
+                }
+            }
             Err(message) => push_field_error(&mut errors, "key", message),
         }
     }
@@ -2211,11 +2263,6 @@ fn validate_bulk_point(item: &Map<String, Value>) -> Result<BulkPointInput, Valu
     // but the helper runs faithfully.
     if let Some(errors) = ser::estimate_point_validate(false, value.as_deref()) {
         return Err(errors);
-    }
-    if too_big {
-        // Python accepts the unbounded int and dies at the column
-        // (`DataError` 500) — the same 500, without the insert.
-        return Err(Value::String("too-big".to_owned()));
     }
     Ok(BulkPointInput {
         // Raw-dict construction (`estimate/base.py:86-88`): `key` via
@@ -2369,12 +2416,6 @@ async fn bulk_create(
                 item_errors.push(Value::Object(Map::new()));
                 validated.push(input);
             }
-            Err(Value::String(marker)) if marker == "too-big" => {
-                // Unbounded-int key: Python dies at the column (500).
-                // DIFF-23: validation runs before any insert, so no
-                // estimate row persists (Django leaves one behind).
-                return Err(Denial::ServerError);
-            }
             Err(errors) => {
                 item_errors.push(errors);
                 failed = true;
@@ -2387,12 +2428,9 @@ async fn bulk_create(
             Value::Array(item_errors).to_string(),
         ));
     }
-    // `key` is validated to `i64`; pre-check the `int4` range so an
-    // out-of-range tail answers the 500 before any insert (DIFF-23:
-    // Django answers 500 after the estimate row already persists).
-    for input in &validated {
-        i32::try_from(input.key).map_err(|_| Denial::ServerError)?;
-    }
+    // `key` is validated to `0..=i32::MAX` by `validate_bulk_point`, so
+    // the `int4` conversion below cannot fail (NEWPIDASH-289: both
+    // tails are serializer 400s, not column `DataError` 500s).
     let estimate_id = uuid::Uuid::new_v4();
     let now = utc_now_micros();
     use sea_orm::ActiveValue::Set;
@@ -2423,8 +2461,8 @@ async fn bulk_create(
     for chunk in validated.chunks(10) {
         let mut models: Vec<ep_entity::ActiveModel> = Vec::with_capacity(chunk.len());
         for input in chunk {
-            // `key` is validated to `i64`; the `int4` column rejects the
-            // out-of-range tail exactly like Django's `DataError` 500.
+            // `key` is validated to `0..=i32::MAX` (NEWPIDASH-289), so
+            // this conversion cannot fail.
             let key = i32::try_from(input.key).map_err(|_| Denial::ServerError)?;
             models.push(ep_entity::ActiveModel {
                 id: Set(uuid::Uuid::new_v4()),
@@ -2563,7 +2601,9 @@ fn bulk_patch_points_gate(points: Option<&Value>) -> PatchPoints<'_> {
 
 /// `BulkEstimatePointEndpoint.partial_update`
 /// (`estimate/base.py:108-144`): empty/missing points → the required
-/// 400; the estimate lookup is *unscoped* (live-only); a truthy
+/// 400; the estimate lookup is scoped to the URL's workspace slug +
+/// project id (NEWPIDASH-370, DIFF-73: Django's unscoped pk lookup let
+/// any project member rename/retype any estimate) or the 404; a truthy
 /// `estimate` dict renames/ retypes (no choices validation, `None`
 /// violates `NOT NULL` → the `IntegrityError` 400); matched points get
 /// `key`/`value` from the raw payload; answers the read shape.
@@ -2597,11 +2637,16 @@ async fn bulk_partial_update(
         PatchPoints::IteratesNonDicts => None,
     };
     let estimate_id = parse_uuid_or_invalid(&estimate_raw)?;
-    // Unscoped lookup (pinned bug): live-only, any project.
+    // Scoped live lookup (NEWPIDASH-370, DIFF-73): the estimate must
+    // belong to the URL's project in the URL's workspace, like
+    // `bulk_destroy` — a foreign (or missing) id is the 404.
     let row = est_entity::Entity::find_by_id(estimate_id)
         .select_only()
         .column(est_entity::Column::Id)
+        .join(JoinType::InnerJoin, est_entity::Relation::Workspaces.def())
         .filter(est_entity::Column::DeletedAt.is_null())
+        .filter(ws_entity::Column::Slug.eq(slug.clone()))
+        .filter(est_entity::Column::ProjectId.eq(project_id))
         .into_tuple::<uuid::Uuid>()
         .one(&sea_conn(&pool))
         .await
@@ -2864,8 +2909,10 @@ async fn bulk_destroy(
 /// (NEWPIDASH-275, DIFF-32: Django never runs the serializer here, so an
 /// overlong value is stored with 200 while bulk-create and point-update
 /// answer 400; Rust enforces the same cap and answers the identical
-/// `non_field_errors` 400, storing nothing). No estimate-existence
-/// check (the FK decides → the `IntegrityError` 400).
+/// `non_field_errors` 400, storing nothing). The estimate must exist
+/// live in the URL's project and workspace (NEWPIDASH-370, DIFF-73:
+/// Django's unchecked `estimate_id` injected a point into any estimate)
+/// or the 404 — the FK never decides.
 async fn point_create(
     State(state): State<AppState>,
     Path((slug, project_raw, estimate_raw)): Path<(String, String, String)>,
@@ -2894,6 +2941,22 @@ async fn point_create(
             KEY_VALUE_REQUIRED_BODY.to_owned(),
         ));
     }
+    // Scoped live-estimate check (NEWPIDASH-370, DIFF-73): the estimate
+    // must belong to the URL's project in the URL's workspace, like
+    // `bulk_destroy` — a foreign (or missing) id is the 404, so no
+    // point is injected into another project's estimate.
+    let estimate_row = est_entity::Entity::find_by_id(estimate_id)
+        .select_only()
+        .column(est_entity::Column::Id)
+        .join(JoinType::InnerJoin, est_entity::Relation::Workspaces.def())
+        .filter(est_entity::Column::DeletedAt.is_null())
+        .filter(ws_entity::Column::Slug.eq(slug))
+        .filter(est_entity::Column::ProjectId.eq(project_id))
+        .into_tuple::<uuid::Uuid>()
+        .one(&sea_conn(&pool))
+        .await
+        .map_err(orm_denial)?;
+    estimate_row.ok_or(Denial::ObjectNotFound)?;
     // Raw ORM coercions (no serializer): `key` via `int()`, `value` via
     // `str()`. Both are truthy here, so `None`/empty are excluded.
     let key = orm_int(data.get("key").unwrap_or(&Value::Null)).map_err(|_| Denial::ServerError)?;
@@ -2977,23 +3040,32 @@ struct PointPatch {
 
 /// Validate one point `partial_update` payload through
 /// `EstimatePointSerializer` (`estimate.py:20-32`): partial, so only
-/// present keys validate — `key` int ≥ 0, `value` ≤255 non-blank,
-/// `description` blank-ok — in model order (`key`, `description`,
-/// `value`). Audit keys ignored (see module docs).
-fn validate_point_patch(data: &Map<String, Value>) -> (PointPatch, Map<String, Value>, bool) {
+/// present keys validate — `key` int in `0..=i32::MAX`, `value` ≤255
+/// non-blank, `description` blank-ok — in model order (`key`,
+/// `description`, `value`). Audit keys ignored (see module docs).
+fn validate_point_patch(data: &Map<String, Value>) -> (PointPatch, Map<String, Value>) {
     let mut errors = Map::new();
     let mut patch = PointPatch::default();
-    let mut too_big = false;
     if let Some(raw) = data.get("key") {
         match validate_int(raw) {
             Ok(IntValue::Value(int)) => {
                 if int < 0 {
                     push_field_error(&mut errors, "key", key_min_error());
+                } else if int > 2_147_483_647 {
+                    push_field_error(&mut errors, "key", key_max_error());
                 } else {
                     patch.key = Some(int);
                 }
             }
-            Ok(IntValue::TooBig) => too_big = true,
+            Ok(IntValue::TooBig) => {
+                // Unbounded int: the field's min/max validators reject
+                // it (400), by sign (NEWPIDASH-289).
+                if is_negative_int_spelling(raw) {
+                    push_field_error(&mut errors, "key", key_min_error());
+                } else {
+                    push_field_error(&mut errors, "key", key_max_error());
+                }
+            }
             Err(message) => push_field_error(&mut errors, "key", message),
         }
     }
@@ -3009,7 +3081,7 @@ fn validate_point_patch(data: &Map<String, Value>) -> (PointPatch, Map<String, V
             Err(message) => push_field_error(&mut errors, "value", message),
         }
     }
-    (patch, errors, too_big)
+    (patch, errors)
 }
 
 /// `EstimatePointEndpoint.partial_update` (`estimate/base.py:170-183`):
@@ -3067,7 +3139,7 @@ async fn point_partial_update(
         .0
         .as_object()
         .ok_or_else(|| Denial::Raw(StatusCode::BAD_REQUEST, invalid_data_body(&body.0)))?;
-    let (patch, errors, too_big) = validate_point_patch(data);
+    let (patch, errors) = validate_point_patch(data);
     if !errors.is_empty() {
         return Ok(json_response(
             StatusCode::BAD_REQUEST,
@@ -3081,14 +3153,12 @@ async fn point_partial_update(
     if let Some(errors) = ser::estimate_point_validate(attrs_empty, patch.value.as_deref()) {
         return Ok(json_response(StatusCode::BAD_REQUEST, errors.to_string()));
     }
-    if too_big {
-        // Unbounded-int key: Python dies at the column (`DataError` 500).
-        return Err(Denial::ServerError);
-    }
     let now = utc_now_micros();
     // `COALESCE($x, column)`: `None` keeps the stored value.
     let mut update = ep_entity::Entity::update_many();
     if let Some(key) = patch.key {
+        // Validated to `0..=i32::MAX` (NEWPIDASH-289), so this
+        // conversion cannot fail.
         let key = i32::try_from(key).map_err(|_| Denial::ServerError)?;
         update = update.col_expr(ep_entity::Column::Key, sea_orm::sea_query::Expr::value(key));
     }
@@ -3148,8 +3218,11 @@ async fn point_partial_update(
 /// per-issue activity loop (each issue emits, then — on the
 /// `new_estimate_id` branch only — the whole queryset updates, inside
 /// the loop), then the key-decrement over higher keys, the soft delete,
-/// and the 200 decremented-points array. A missing point is the 500
-/// (`AttributeError` on `None.key`), not a 404.
+/// and the 200 decremented-points array. The old point must belong to
+/// the URL's estimate, project and workspace (NEWPIDASH-370, DIFF-73:
+/// Django's id-only lookup deleted any point) or the 404 — which also
+/// answers a missing point, where Django raises `AttributeError`
+/// (`None.key`) into a 500 (PB-0587).
 async fn point_destroy(
     State(state): State<AppState>,
     Path((slug, project_raw, estimate_raw, point_raw)): Path<(String, String, String, String)>,
@@ -3247,16 +3320,22 @@ async fn point_destroy(
             .map_err(db_denial)?;
         }
     }
-    // `old_estimate_point` (live-only, unscoped): missing → the 500.
+    // `old_estimate_point` scoped (NEWPIDASH-370, DIFF-73): live-only
+    // and bound to the URL's estimate, project and workspace — a
+    // foreign (or missing) id is the 404, not Django's 500.
     let old = ep_entity::Entity::find_by_id(point_id)
         .select_only()
         .column(ep_entity::Column::Key)
+        .join(JoinType::InnerJoin, ep_entity::Relation::Workspaces.def())
         .filter(ep_entity::Column::DeletedAt.is_null())
+        .filter(ep_entity::Column::EstimateId.eq(estimate_id))
+        .filter(ep_entity::Column::ProjectId.eq(project_id))
+        .filter(ws_entity::Column::Slug.eq(slug.clone()))
         .into_tuple::<i32>()
         .one(&sea_conn(&pool))
         .await
         .map_err(orm_denial)?;
-    let old_key = old.ok_or(Denial::ServerError)?;
+    let old_key = old.ok_or(Denial::ObjectNotFound)?;
     // The decremented set (`:234-240`, `bulk_update(["key"])` — no
     // `updated_at` touch): exactly the rows with `key > old_key`,
     // captured by id BEFORE the decrement — a non-deleted row sharing
@@ -3764,6 +3843,53 @@ mod tests {
             failed.to_string(),
             r#"{"key":["Ensure this value is greater than or equal to 0."]}"#
         );
+        // Above the int4 max → the max-value message, not a 500
+        // (NEWPIDASH-289; probe-run against Django 4.2.30).
+        let failed = validate_bulk_point(&object(&[
+            ("key", json!(2_147_483_648_i64)),
+            ("value", json!("v")),
+        ]))
+        .expect_err("max value");
+        assert_eq!(
+            failed.to_string(),
+            r#"{"key":["Ensure this value is less than or equal to 2147483647."]}"#
+        );
+        // The numeric-string spelling takes the same max rejection.
+        let failed = validate_bulk_point(&object(&[
+            ("key", json!("2147483648")),
+            ("value", json!("v")),
+        ]))
+        .expect_err("max value string");
+        assert_eq!(
+            failed.to_string(),
+            r#"{"key":["Ensure this value is less than or equal to 2147483647."]}"#
+        );
+        // Unbounded ints fail by sign: +huge → max, -huge → min.
+        let failed = validate_bulk_point(&object(&[
+            ("key", json!("99999999999999999999999")),
+            ("value", json!("v")),
+        ]))
+        .expect_err("huge positive");
+        assert_eq!(
+            failed.to_string(),
+            r#"{"key":["Ensure this value is less than or equal to 2147483647."]}"#
+        );
+        let failed = validate_bulk_point(&object(&[
+            ("key", json!("-99999999999999999999999")),
+            ("value", json!("v")),
+        ]))
+        .expect_err("huge negative");
+        assert_eq!(
+            failed.to_string(),
+            r#"{"key":["Ensure this value is greater than or equal to 0."]}"#
+        );
+        // At the max → valid.
+        let input = validate_bulk_point(&object(&[
+            ("key", json!(2_147_483_647)),
+            ("value", json!("v")),
+        ]))
+        .expect("at max");
+        assert_eq!(input.key, 2_147_483_647);
         // Valid item: raw (unstripped) value stored, defaults applied.
         let input = validate_bulk_point(&object(&[("value", json!("  v  "))])).expect("valid");
         assert_eq!(input.key, 0);
@@ -3877,7 +4003,7 @@ mod tests {
     #[test]
     fn point_patch_empty_dict_demands_points() {
         // Partial `{}` → `validate({})` → the required-points 400.
-        let (patch, errors, _) = validate_point_patch(&object(&[]));
+        let (patch, errors) = validate_point_patch(&object(&[]));
         assert!(errors.is_empty());
         let empty = patch.key.is_none() && patch.value.is_none() && patch.description.is_none();
         let failed = ser::estimate_point_validate(empty, None).expect("required");
@@ -3885,6 +4011,32 @@ mod tests {
             failed.to_string(),
             r#"{"non_field_errors":["Estimate points are required"]}"#
         );
+        // Above the int4 max → the max-value 400 object, not a 500
+        // (NEWPIDASH-289, same serializer premise as bulk create).
+        let (patch, errors) = validate_point_patch(&object(&[("key", json!(2_147_483_648_i64))]));
+        assert!(patch.key.is_none());
+        assert_eq!(
+            Value::Object(errors).to_string(),
+            r#"{"key":["Ensure this value is less than or equal to 2147483647."]}"#
+        );
+        let (patch, errors) =
+            validate_point_patch(&object(&[("key", json!("99999999999999999999999"))]));
+        assert!(patch.key.is_none());
+        assert_eq!(
+            Value::Object(errors).to_string(),
+            r#"{"key":["Ensure this value is less than or equal to 2147483647."]}"#
+        );
+        let (patch, errors) =
+            validate_point_patch(&object(&[("key", json!("-99999999999999999999999"))]));
+        assert!(patch.key.is_none());
+        assert_eq!(
+            Value::Object(errors).to_string(),
+            r#"{"key":["Ensure this value is greater than or equal to 0."]}"#
+        );
+        // At the max → the patch carries the key.
+        let (patch, errors) = validate_point_patch(&object(&[("key", json!(2_147_483_647))]));
+        assert!(errors.is_empty());
+        assert_eq!(patch.key, Some(2_147_483_647));
     }
 
     #[test]

@@ -73,11 +73,15 @@ pub enum RunFailureReason {
     AgentEmptyOutput,
     AgentProcessFailure,
     AgentUnknown,
+    /// The engine never came up: the startup handshake did not arrive
+    /// within the runner's startup budget, so the run produced nothing.
+    /// Reported by the runner as `agent_start_timeout` (NEWPIDASH-420).
+    AgentStartTimeout,
 }
 
 impl RunFailureReason {
     /// Every member in `TextChoices` declaration order.
-    pub const ALL: [RunFailureReason; 22] = [
+    pub const ALL: [RunFailureReason; 23] = [
         RunFailureReason::WorkspaceSetup,
         RunFailureReason::GitAuth,
         RunFailureReason::Network,
@@ -100,6 +104,7 @@ impl RunFailureReason {
         RunFailureReason::AgentEmptyOutput,
         RunFailureReason::AgentProcessFailure,
         RunFailureReason::AgentUnknown,
+        RunFailureReason::AgentStartTimeout,
     ];
 
     /// The stored wire value.
@@ -129,6 +134,7 @@ impl RunFailureReason {
             RunFailureReason::AgentEmptyOutput => "agent_error.empty_or_unparseable_output",
             RunFailureReason::AgentProcessFailure => "agent_error.process_failure",
             RunFailureReason::AgentUnknown => "agent_error.unknown",
+            RunFailureReason::AgentStartTimeout => "agent_start_timeout",
         }
     }
 
@@ -157,6 +163,7 @@ impl RunFailureReason {
             RunFailureReason::AgentEmptyOutput => "Empty or unparseable agent output",
             RunFailureReason::AgentProcessFailure => "Agent process failed",
             RunFailureReason::AgentUnknown => "Unclassified agent error",
+            RunFailureReason::AgentStartTimeout => "Engine start timed out",
         }
     }
 
@@ -216,7 +223,8 @@ pub fn policy_for(reason: &str) -> FailurePolicy {
             | RunFailureReason::RunnerOffline
             | RunFailureReason::DaemonRestart
             | RunFailureReason::AssignRejectedBusy
-            | RunFailureReason::AgentProviderNetwork,
+            | RunFailureReason::AgentProviderNetwork
+            | RunFailureReason::AgentStartTimeout,
         ) => FailurePolicy::RetryFree,
         Some(
             RunFailureReason::WorkspaceSetup
@@ -276,6 +284,7 @@ fn runner_reason_map(key: &str) -> Option<RunFailureReason> {
         "timeout" => RunFailureReason::Timeout,
         "daemon_restart" => RunFailureReason::DaemonRestart,
         "assign_rejected_busy" => RunFailureReason::AssignRejectedBusy,
+        "agent_start_timeout" => RunFailureReason::AgentStartTimeout,
         "resume_unavailable" => RunFailureReason::Internal,
         "cancelled" => RunFailureReason::Internal,
         _ => return None,
@@ -301,12 +310,16 @@ fn error_code_map(key: &str) -> Option<RunFailureReason> {
 }
 
 /// `_INFRA_TEXT_PREFIXES` (`failure.py`), in tuple order: cloud-written
-/// detail prefixes (matched on the lowercased detail).
-const INFRA_TEXT_PREFIXES: [(&str, RunFailureReason); 6] = [
+/// detail prefixes (matched on the lowercased detail). NEWPIDASH-253
+/// (DIFF-42) adds the plain-words reap prefix alongside the legacy one;
+/// both map to RunnerOffline so rows written before/after the rewording
+/// classify the same.
+const INFRA_TEXT_PREFIXES: [(&str, RunFailureReason); 7] = [
     ("daemon shutdown requested", RunFailureReason::DaemonRestart),
     ("agent stalled: no events for >", RunFailureReason::Timeout),
     ("no agent frames for", RunFailureReason::Timeout),
     ("reaped by heartbeat", RunFailureReason::RunnerOffline),
+    ("run reaped:", RunFailureReason::RunnerOffline),
     ("cloud agent worker was lost", RunFailureReason::Timeout),
     (
         "pi dash agent never came online",
@@ -473,6 +486,18 @@ fn fold_for_rules(detail: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// Whether `text` matches the provider-quota text rule
+/// (`_AGENT_TEXT_RULES[AGENT_PROVIDER_QUOTA].search`), with the same
+/// `İ`/`ı` folding as the classifier. Used by the quota diagnostics
+/// (PDASHOSS01-435) to pick the provider's own message out of a detail.
+pub fn matches_quota_text(text: &str) -> bool {
+    let haystack = fold_for_rules(text);
+    agent_text_rules()
+        .iter()
+        .find(|(reason, _)| *reason == RunFailureReason::AgentProviderQuota)
+        .is_some_and(|(_, pattern)| pattern.is_match(&haystack))
+}
+
 /// `_classify_agent_text` (`failure.py`).
 fn classify_agent_text(detail: &str) -> RunFailureReason {
     let haystack = fold_for_rules(detail);
@@ -628,6 +653,66 @@ mod tests {
         assert_eq!(
             classify("İnvalid credentials", "agent_crash", ""),
             RunFailureReason::AgentProviderAuth
+        );
+    }
+
+    #[test]
+    fn plain_words_reap_classifies_as_runner_offline() {
+        // NEWPIDASH-253 (DIFF-42): the plain-words reap detail classifies
+        // the same as the legacy `reaped by heartbeat: ...` text.
+        assert_eq!(
+            classify(
+                "run reaped: the runner daemon restarted and no longer knows this run (runner reported in_flight_run=(none) but cloud had this run marked busy)",
+                "",
+                "",
+            ),
+            RunFailureReason::RunnerOffline
+        );
+        assert_eq!(
+            classify(
+                "reaped by heartbeat: runner reported in_flight_run=(none) but cloud had this run marked busy",
+                "",
+                "",
+            ),
+            RunFailureReason::RunnerOffline
+        );
+        // The daemon-shutdown trigger text still classifies as such.
+        assert_eq!(
+            classify(
+                "daemon shutdown requested (SIGTERM; previous exit: oom-kill)",
+                "",
+                "",
+            ),
+            RunFailureReason::DaemonRestart
+        );
+    }
+
+    #[test]
+    fn engine_start_timeout_is_a_free_retry_with_backstop() {
+        // NEWPIDASH-420: a run that hits the startup deadline never reached
+        // the agent, so it retries free instead of spending a tick.
+        assert_eq!(
+            classify(
+                "timed out waiting for muse exec's run.lifecycle.started record: deadline has elapsed",
+                "agent_start_timeout",
+                "",
+            ),
+            RunFailureReason::AgentStartTimeout
+        );
+        // Case/whitespace-tolerant like every other runner reason.
+        assert_eq!(
+            classify("", "  AGENT_START_TIMEOUT  ", ""),
+            RunFailureReason::AgentStartTimeout
+        );
+        assert_eq!(
+            policy_for(RunFailureReason::AgentStartTimeout.value()),
+            FailurePolicy::RetryFree
+        );
+        // A runner that is really broken still falls back to the normal
+        // clock: free retries are capped, then the backstop takes over.
+        assert_eq!(
+            repeated_failure_limit_for(RunFailureReason::AgentStartTimeout.value()),
+            FREE_RETRY_MAX_ATTEMPTS + 1
         );
     }
 
