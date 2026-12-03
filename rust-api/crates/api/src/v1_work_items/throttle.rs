@@ -276,7 +276,18 @@ pub fn evaluate(read: CacheRead, requests: u32, window_secs: u64, now: f64) -> S
     // overwrite Django's entry nor report a remaining count.
     let known = match read {
         CacheRead::Missing => Some(Vec::new()),
-        CacheRead::Value(raw) => decode_pickled_history(&raw),
+        CacheRead::Value(raw) => {
+            let decoded = decode_pickled_history(&raw);
+            if decoded.is_none() {
+                // Without this line an unreadable entry would skip the
+                // token's quota with nothing in the logs to say so.
+                tracing::debug!(
+                    bytes = raw.len(),
+                    "v1 throttle: cache value undecodable; failing open"
+                );
+            }
+            decoded
+        }
         CacheRead::Failed => None,
     };
     let Some(history) = known else {
@@ -362,7 +373,10 @@ pub async fn check(
             CacheRead::Failed
         }
     };
-    match evaluate(read, requests, window_secs, now) {
+    // The span puts the quota scope on `evaluate`'s undecodable-value line.
+    let step = tracing::debug_span!("v1_throttle", scope)
+        .in_scope(|| evaluate(read, requests, window_secs, now));
+    match step {
         Step::Deny(throttled) => Err(throttled),
         Step::Allow { recache, headers } => {
             if let Some(bytes) = recache {
@@ -539,6 +553,70 @@ mod tests {
                 headers: None,
             }
         );
+    }
+
+    /// Run `f` with a thread-local DEBUG subscriber and return what it logged.
+    fn debug_logs(f: impl FnOnce()) -> String {
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Clone)]
+        struct Buf(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Buf {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().expect("log buffer").extend_from_slice(data);
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let buf = Buf(Arc::new(Mutex::new(Vec::new())));
+        let writer = buf.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, f);
+        let out = buf.0.lock().expect("log buffer").clone();
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
+    // PDASHOSS01-460: an undecodable entry used to fail open silently, so an
+    // operator could not tell from the logs that Rust was skipping a token's
+    // quota. It now leaves a debug line, like the read-error branch.
+    #[test]
+    fn unreadable_entry_is_logged() {
+        let logs = debug_logs(|| {
+            evaluate(
+                CacheRead::Value(b"\x80\x05junk".to_vec()),
+                120,
+                60,
+                1_700_000_000.0,
+            );
+        });
+        assert!(logs.contains("DEBUG"), "no debug line: {logs:?}");
+        assert!(
+            logs.contains("v1 throttle: cache value undecodable; failing open"),
+            "unexpected log: {logs:?}"
+        );
+        assert!(logs.contains("bytes=6"), "byte length missing: {logs:?}");
+    }
+
+    #[test]
+    fn decodable_and_missing_entries_log_nothing() {
+        let now = 1_700_000_000.0;
+        let logs = debug_logs(|| {
+            evaluate(CacheRead::Missing, 120, 60, now);
+            evaluate(
+                CacheRead::Value(encode_pickled_history(&[now - 1.0])),
+                120,
+                60,
+                now,
+            );
+        });
+        assert_eq!(logs, "");
     }
 
     #[test]
