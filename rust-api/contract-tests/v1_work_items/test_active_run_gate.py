@@ -1,56 +1,63 @@
 """Unit tests for the DIFF-44 transition gate. Needs no backend.
 
-The gate must not look at the response: once the Django half of
-PDASHOSS01-407 is in the checkout, a Django read without ``active_run`` has
-to fail the contract cases, not select the legacy expectation.
+The gate must not infer Django's support from anything a Django change could
+remove together with the block (the response, the serializer source). The
+legacy expectation is taken only when the CI job says so explicitly with
+``PIDASH_CONTRACT_DJANGO_ACTIVE_RUN=0``; by default the block is required.
 """
+
+from pathlib import Path
 
 from _harness import diffs
 
 from . import conftest
 from .conftest import django_lacks_active_run
 
+WORKFLOW = (
+    Path(__file__).resolve().parents[3]
+    / ".github"
+    / "workflows"
+    / "rust-api-contract-tests-v1-work-items.yml"
+)
 
-def _serializer(tmp_path, text):
-    path = tmp_path / "issue.py"
-    path.write_text(text)
-    return path
 
-
-def test_django_with_support_in_checkout_requires_the_block(monkeypatch, tmp_path):
+def test_django_requires_the_block_by_default(monkeypatch):
     monkeypatch.setenv(diffs.BACKEND_ENV_VAR, "django")
     monkeypatch.delenv(conftest.DJANGO_ACTIVE_RUN_ENV, raising=False)
-    path = _serializer(tmp_path, "ACTIVE_RUN_CONTEXT = 'active_run_viewer'\n")
-    monkeypatch.setattr(conftest, "DJANGO_ISSUE_SERIALIZER", path)
     assert django_lacks_active_run() is False
 
 
-def test_django_without_support_in_checkout_pins_the_absence(monkeypatch, tmp_path):
+def test_gate_does_not_read_the_django_source(monkeypatch):
+    # A Django change that drops both the block and any marker in the
+    # serializer must still fail the contract cases.
     monkeypatch.setenv(diffs.BACKEND_ENV_VAR, "django")
     monkeypatch.delenv(conftest.DJANGO_ACTIVE_RUN_ENV, raising=False)
-    path = _serializer(tmp_path, "class IssueSerializer: ...\n")
-    monkeypatch.setattr(conftest, "DJANGO_ISSUE_SERIALIZER", path)
-    assert django_lacks_active_run() is True
-
-
-def test_unreadable_serializer_requires_the_block(monkeypatch, tmp_path):
-    monkeypatch.setenv(diffs.BACKEND_ENV_VAR, "django")
-    monkeypatch.delenv(conftest.DJANGO_ACTIVE_RUN_ENV, raising=False)
-    monkeypatch.setattr(conftest, "DJANGO_ISSUE_SERIALIZER", tmp_path / "missing.py")
+    assert not hasattr(conftest, "DJANGO_ISSUE_SERIALIZER")
     assert django_lacks_active_run() is False
 
 
-def test_explicit_flag_overrides_the_checkout(monkeypatch, tmp_path):
+def test_unrecognised_flag_value_requires_the_block(monkeypatch):
     monkeypatch.setenv(diffs.BACKEND_ENV_VAR, "django")
-    path = _serializer(tmp_path, "class IssueSerializer: ...\n")
-    monkeypatch.setattr(conftest, "DJANGO_ISSUE_SERIALIZER", path)
+    monkeypatch.setenv(conftest.DJANGO_ACTIVE_RUN_ENV, "maybe")
+    assert django_lacks_active_run() is False
+
+
+def test_explicit_flag_selects_the_expectation(monkeypatch):
+    monkeypatch.setenv(diffs.BACKEND_ENV_VAR, "django")
     monkeypatch.setenv(conftest.DJANGO_ACTIVE_RUN_ENV, "1")
     assert django_lacks_active_run() is False
     monkeypatch.setenv(conftest.DJANGO_ACTIVE_RUN_ENV, "0")
     assert django_lacks_active_run() is True
 
 
-def test_rust_never_takes_the_legacy_path(monkeypatch, tmp_path):
+def test_rust_never_takes_the_legacy_path(monkeypatch):
     monkeypatch.setenv(diffs.BACKEND_ENV_VAR, "rust")
     monkeypatch.setenv(conftest.DJANGO_ACTIVE_RUN_ENV, "0")
     assert django_lacks_active_run() is False
+
+
+def test_ci_job_states_the_django_expectation_explicitly():
+    # The pre-#3493 Django job opts out by name; deleting this line once the
+    # Django half is on main makes the job require the block.
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert f'{conftest.DJANGO_ACTIVE_RUN_ENV}: "0"' in text

@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import os
 import uuid
-from pathlib import Path
 
 import httpx
 import pytest
@@ -146,34 +145,21 @@ def issue_url(world, issue_id=None):
 
 # DIFF-44 transition for PDASHOSS01-407 (see ``django_lacks_active_run``).
 DJANGO_ACTIVE_RUN_ENV = "PIDASH_CONTRACT_DJANGO_ACTIVE_RUN"
-DJANGO_ISSUE_SERIALIZER = (
-    Path(__file__).resolve().parents[3] / "apps" / "api" / "pi_dash" / "api" / "serializers" / "issue.py"
-)
-_DJANGO_ACTIVE_RUN_MARKER = "ACTIVE_RUN_CONTEXT"
 
 
 def django_lacks_active_run() -> bool:
     """DIFF-44 transition for PDASHOSS01-407's two PRs.
 
     The Django half of the single-issue ``active_run`` block ships in the
-    Old-system PR, the Rust half and these expectations in the New-system PR;
-    either can reach main first. CI boots Django from this same checkout, so
-    the checkout's Django source decides: until its issue serializer carries
-    the block (``ACTIVE_RUN_CONTEXT``), the cases pin Django's old absence of
-    the key. The response is never consulted, so once Django supports the
-    block a read that drops it fails. ``PIDASH_CONTRACT_DJANGO_ACTIVE_RUN=1|0``
-    overrides the check for a Django served from another checkout. An
-    unreadable serializer means the block is required. Never true on Rust.
+    Old-system PR (#3493), the Rust half and these expectations in the
+    New-system PR. Nothing Django could drop along with the block (the
+    response, the serializer source) selects the legacy expectation: only an
+    explicit ``PIDASH_CONTRACT_DJANGO_ACTIVE_RUN=0`` on the CI job does, and
+    then the cases assert the key is absent. Unset (or any other value) means
+    the block is required, so once the job's opt-out line is deleted a Django
+    read that drops the key fails. Never true on Rust.
     """
     if not is_django():
         return False
-    override = os.environ.get(DJANGO_ACTIVE_RUN_ENV, "").strip().lower()
-    if override in {"1", "true", "yes"}:
-        return False
-    if override in {"0", "false", "no"}:
-        return True
-    try:
-        source = DJANGO_ISSUE_SERIALIZER.read_text(encoding="utf-8")
-    except OSError:
-        return False
-    return _DJANGO_ACTIVE_RUN_MARKER not in source
+    flag = os.environ.get(DJANGO_ACTIVE_RUN_ENV, "").strip().lower()
+    return flag in {"0", "false", "no"}
