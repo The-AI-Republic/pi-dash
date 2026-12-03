@@ -1,9 +1,4 @@
 ARG PI_DASH_VERSION=v0.27.1
-# Interim (NEWPIDASH-380): the exiting migrator runs Django `manage.py
-# migrate` from the last published Django image. The backend image is no
-# longer published per-release (NEWPIDASH-382), so this tag does not move.
-# TODO(NEWPIDASH-380): drop it once `pidash-api migrate up` lands.
-ARG BACKEND_VERSION=stable
 FROM --platform=$BUILDPLATFORM tonistiigi/binfmt AS binfmt
 
 # Caddy must run on this image's glibc runner, but the published proxy image
@@ -24,7 +19,10 @@ FROM python:3.12.10-slim-bookworm AS python
 FROM airepublic/pi-dash-api:${PI_DASH_VERSION} AS api-img
 FROM airepublic/pi-dash-web-new:${PI_DASH_VERSION} AS web-new-img
 FROM airepublic/pi-dash-live:${PI_DASH_VERSION} AS live-img
-FROM airepublic/pi-dash-backend:${BACKEND_VERSION} AS backend-img
+# Interim (NEWPIDASH-380): the exiting migrator runs Django `manage.py
+# migrate`; each release still builds the backend image for this step only.
+# TODO(NEWPIDASH-380): drop it once `pidash-api migrate up` lands.
+FROM airepublic/pi-dash-backend:${PI_DASH_VERSION} AS backend-img
 
 # The Django packages the interim migrator imports, installed on Debian.
 # The pins come from the frozen backend image's own requirements, so the
@@ -86,16 +84,30 @@ COPY --from=backend-img /code/templates ./backend/templates
 COPY --from=backend-img /code/bin ./backend/bin
 
 COPY start.sh /app/start.sh
+COPY healthcheck.sh /app/healthcheck.sh
 COPY dist/pi_dash.env /app/pi_dash.env
 COPY supervisor.conf /etc/supervisor/conf.d/supervisor.conf
+
+# Contract with docker-compose.yml in this directory (its pi-dash-aio-check
+# service): this image serves the bundle's MinIO routes and canonical origin.
+# Images without the file predate the bundle and are refused there. The
+# contract is taken from the copied backend's capability file (it sends
+# server-side storage calls to the internal endpoint), so a wrapper rebuilt on
+# an older PI_DASH_VERSION is refused too.
+RUN if [ "$(cat /app/backend/pi_dash/aio_compose_bundle 2>/dev/null)" = "1" ]; then echo 1 > /app/compose-bundle; else echo "backend predates the AIO compose bundle: /app/compose-bundle not written" >&2; fi
 
 RUN mkdir -p /app/logs/access && \
     mkdir -p /app/logs/error && \
     mkdir -p /app/data && \
-    chmod +x /app/start.sh
+    chmod +x /app/start.sh /app/healthcheck.sh
 
 VOLUME ['/app/data', '/app/logs']
 
 EXPOSE 80 443
 
-CMD ["/app/start.sh"]
+# Healthy only once migrations are applied and the services answer; a failed
+# migration keeps the container unhealthy until it is fixed.
+HEALTHCHECK --interval=30s --timeout=30s --start-period=5m --retries=3 \
+    CMD ["/app/healthcheck.sh"]
+
+CMD ["/app/start.sh"] 

@@ -22,7 +22,8 @@ the daemon up when there is none. Builds to `.AppImage` / `.deb` on Linux,
   starts, stops or re-roots the one there is.
 - **Set-up.** With no daemon, the app asks before setting one up (the
   service is required; declining sets nothing up): it installs the CLI it
-  carries into the official location (the network installer on Windows),
+  carries into the official location (it never downloads one: a build with
+  no bundled CLI says so and points at the runner's verified installer),
   signs it in with a device grant it approves with its own session, runs
   `pidash install` with the user's login-shell `PATH` and `pidash start`, and
   `pidash engine install` when the engine is missing (`src-tauri/src/setup.rs`).
@@ -71,7 +72,9 @@ is here.
 desktop/
   src-tauri/          the Rust app (window, deep links, updater, daemon client)
   scripts/            dev-prep.sh (bundle the SPA), prepare-agent.sh (stage the
-                      bundled CLI locally), bundle_agents.py (release staging)
+                      bundled CLI locally), bundle_agents.py (release staging:
+                      `--runner-tag pidash-vX.Y.Z`, verifies that release's
+                      signed manifest with cosign before staging anything)
   tests/              packaging tests
 apps/web_new/         the frontend this app ships (built for the desktop target)
 ```

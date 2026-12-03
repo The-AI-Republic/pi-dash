@@ -12,6 +12,7 @@ from lxml import html
 from django.db import IntegrityError
 
 #  Third party imports
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 # Module imports
@@ -106,6 +107,13 @@ def normalize_description_input(data):
     return data, True
 
 
+class IssueStateDetailSerializer(serializers.Serializer):
+    """Schema of ``IssueSerializer.state_detail``: the state's name and group."""
+
+    name = serializers.CharField()
+    group = serializers.CharField()
+
+
 class IssueSerializer(BaseSerializer):
     """
     Comprehensive work item serializer with full relationship management.
@@ -163,6 +171,14 @@ class IssueSerializer(BaseSerializer):
     # Null on list rows (no per-row query); computed on single-item
     # payloads only (see ``get_dispatch_wait``).
     dispatch_wait = serializers.SerializerMethodField()
+
+    # The state's name and group next to the bare ``state`` UUID
+    # (PDASHOSS01-404), so list readers (``pidash issue list --fields
+    # state_detail``) can tell a done child from an open one without a
+    # second call to the states endpoint. ``state`` is ``select_related``
+    # on the list and detail querysets, so this adds no per-row query.
+    # ``null`` when the issue has no state.
+    state_detail = serializers.SerializerMethodField()
 
     class Meta:
         model = Issue
@@ -532,6 +548,15 @@ class IssueSerializer(BaseSerializer):
 
             runner = Runner.objects.filter(pk=obj.assigned_runner_id).first()
         return assigned_runner_detail(runner)
+
+    # Typed for OpenAPI: an untyped method field would be documented as a
+    # string, but the value is ``{name, group}`` or ``null``.
+    @extend_schema_field(IssueStateDetailSerializer(allow_null=True))
+    def get_state_detail(self, obj):
+        state = obj.state if obj.state_id else None
+        if state is None:
+            return None
+        return {"name": state.name, "group": state.group}
 
     def get_dispatch_wait(self, obj):
         if isinstance(self.parent, serializers.ListSerializer):

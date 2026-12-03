@@ -6,6 +6,7 @@ export {
   asString,
   CREATE_WORKSPACE_PATH,
   decidePageGate,
+  isAdminConsolePath,
   isOnboardedProfile,
   isSessionRejection,
   loadGateInputs,

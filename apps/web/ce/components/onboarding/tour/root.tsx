@@ -10,7 +10,7 @@ import { observer } from "mobx-react";
 import { Button } from "@pi-dash/propel/button";
 import { CloseIcon } from "@pi-dash/propel/icons";
 // assets
-// TODO(onboarding): replace these reused Plane-era screenshots with Pi Dash-native captures
+// TODO(onboarding): replace these legacy pre-fork screenshots with Pi Dash-native captures
 // (runner CLI, runner chat, workpad) once design provides them.
 import CyclesTour from "@/app/assets/onboarding/cycles.webp?url";
 import IssuesTour from "@/app/assets/onboarding/issues.webp?url";

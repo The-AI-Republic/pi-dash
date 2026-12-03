@@ -16,6 +16,8 @@ pub mod managed;
 pub mod pidash_agent_cmd;
 // `pub` so the CLI contract tests can drive the label subcommands directly.
 pub mod label;
+// `pub` so the CLI contract tests can drive `member list` directly.
+pub mod member;
 // `pub` so the CLI contract tests can drive the page subcommands directly.
 pub mod page;
 mod project;
@@ -31,7 +33,7 @@ pub mod runner;
 pub mod runner_ops;
 mod scheduler;
 mod start;
-mod state;
+pub mod state;
 mod status;
 mod stop;
 mod tui;
@@ -84,6 +86,7 @@ const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("ai", Operator),
     ("issue", Agent),
     ("label", Agent),
+    ("member", Agent),
     ("comment", Agent),
     ("page", Agent),
     ("state", Agent),
@@ -125,6 +128,7 @@ fn command_name(cmd: &Command) -> &'static str {
         Command::Issue(_) => "issue",
         Command::Docs(_) => "docs",
         Command::Label(_) => "label",
+        Command::Member(_) => "member",
         Command::Comment(_) => "comment",
         Command::Page(_) => "page",
         Command::State(_) => "state",
@@ -376,6 +380,10 @@ pub enum Command {
     /// `delete`). Attaching a label to a work item lives on `pidash issue`.
     Label(label::LabelArgs),
 
+    /// List a project's members (`member list`), to resolve a person's name
+    /// to the UUID `pidash issue --assignee` also accepts.
+    Member(member::MemberArgs),
+
     /// List, post, or edit work-item comments.
     Comment(comment::CommentArgs),
 
@@ -424,6 +432,12 @@ pub async fn run(cli: Cli) -> Result<()> {
     let paths = crate::util::paths::Paths::resolve(cli.config_dir.clone(), cli.data_dir.clone())?;
     tracing::debug!(?paths, "resolved runner paths");
 
+    // One-shot commands exit quietly when their stdout reader goes away
+    // (`pidash … | head`). The daemon keeps the default panic behaviour.
+    if quiet_on_broken_pipe(cli.command.as_ref()) {
+        crate::util::broken_pipe::install();
+    }
+
     let Some(command) = cli.command else {
         return run_default(&paths).await;
     };
@@ -465,6 +479,7 @@ pub async fn run(cli: Cli) -> Result<()> {
         Command::Issue(args) => run_crud(issue::run(args, &paths).await),
         Command::Docs(args) => run_crud(docs::run(args)),
         Command::Label(args) => run_crud(label::run(args, &paths).await),
+        Command::Member(args) => run_crud(member::run(args, &paths).await),
         Command::Comment(args) => run_crud(comment::run(args, &paths).await),
         Command::Page(args) => run_crud(page::run(args, &paths).await),
         Command::State(args) => run_crud(state::run(args, &paths).await),
@@ -502,7 +517,10 @@ async fn run_default(paths: &crate::util::paths::Paths) -> Result<()> {
     if in_agent_run() && !operator_bypassed() {
         print!("{}", agent_help());
     } else {
-        Cli::command().print_help()?;
+        // `print_help` writes through a fallible writer rather than
+        // `println!`, so a closed stdout comes back as an error the panic
+        // hook never sees; exit the same quiet way.
+        crate::util::broken_pipe::exit_on_broken_pipe(Cli::command().print_help())?;
         println!();
     }
     Ok(())
@@ -513,6 +531,45 @@ fn run_crud(code: i32) -> Result<()> {
         Ok(())
     } else {
         std::process::exit(code);
+    }
+}
+
+/// Whether `command` gets the broken-pipe hook (see `util::broken_pipe`).
+/// Everything except the long-running daemon (`pidash __run`), whose
+/// behaviour on a broken socket or child pipe must not change. The
+/// short-lived Pi Dash Agent helper (`pidash __engine`) is covered too: if
+/// the agent stops reading its stdout, it exits 141 instead of panicking.
+fn quiet_on_broken_pipe(command: Option<&Command>) -> bool {
+    !matches!(command, Some(Command::Run(_)))
+}
+
+#[cfg(test)]
+mod broken_pipe_scope_tests {
+    use super::*;
+
+    fn command(argv: &[&str]) -> Option<Command> {
+        Cli::try_parse_from(argv).expect("parse argv").command
+    }
+
+    #[test]
+    fn one_shot_commands_exit_quietly_on_broken_pipe() {
+        for argv in [
+            &["pidash", "comment", "list", "ENG-1"][..],
+            &["pidash", "issue", "get", "ENG-1"][..],
+            &["pidash", "workspace", "me"][..],
+            &["pidash", "status"][..],
+            &["pidash", "__engine", "model-token"][..],
+            &["pidash"][..],
+        ] {
+            assert!(quiet_on_broken_pipe(command(argv).as_ref()), "{argv:?}");
+        }
+    }
+
+    #[test]
+    fn daemon_keeps_default_panic_behaviour() {
+        assert!(!quiet_on_broken_pipe(
+            command(&["pidash", "__run"]).as_ref()
+        ));
     }
 }
 
@@ -584,6 +641,7 @@ mod tests {
             "context",
             "issue",
             "label",
+            "member",
             "comment",
             "page",
             "state",

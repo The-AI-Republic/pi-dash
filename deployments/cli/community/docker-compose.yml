@@ -61,8 +61,8 @@ x-app-env: &app-env
 
 x-rust-cutover-flags: &rust-cutover-flags
   # Rust-only edge interim (NEWPIDASH-381): explicit 1s plus a dead upstream.
-  # Redundant under 381's defaults but harmless, so a rollback needs no
-  # compose change. The upstream is the discard port on loopback: nothing
+  # Required until 381's Rust-only default ships (pi-dash #3460), then
+  # redundant but harmless. The upstream is the discard port on loopback: nothing
   # listens there, and it is never contacted while every flag below is 1.
   # (Copied from the root docker-compose.yml; keep the two in step.)
   PIDASH_RUST_WEB: "1"
@@ -114,9 +114,17 @@ services:
       # `serve` is single-process async: no gunicorn, scale with replicas.
       # PORT 8000 is what the proxy dials (apps/proxy/Caddyfile.ce).
       PORT: "8000"
+    # Migration runs once before the app starts: api and worker start only
+    # after the migrator completes successfully, and its failure fails `up`
+    # with nothing else started. (Swarm ignores depends_on; swarm.sh waits
+    # for the migrator itself.)
     depends_on:
-      - pi-dash-db
-      - pi-dash-redis
+      migrator:
+        condition: service_completed_successfully
+      pi-dash-db:
+        condition: service_started
+      pi-dash-redis:
+        condition: service_started
     # No curl/wget/Python in the Rust image (rust-api/Dockerfile.api), so
     # the probe is bash's /dev/tcp against /healthz (serve answers
     # {"status":"ok",...} there).
@@ -142,23 +150,29 @@ services:
     environment:
       <<: [*app-env, *db-env, *redis-env, *minio-env, *aws-s3-env, *proxy-env, *rust-cutover-flags]
     depends_on:
-      - api
-      - pi-dash-db
-      - pi-dash-redis
+      migrator:
+        condition: service_completed_successfully
+      api:
+        condition: service_started
+      pi-dash-db:
+        condition: service_started
+      pi-dash-redis:
+        condition: service_started
 
   migrator:
     # Interim (NEWPIDASH-380): the exiting migrator runs Django
-    # `manage.py migrate`. The backend image is no longer published
-    # per-release (NEWPIDASH-382), so this pins the last Django build via
-    # MIGRATOR_RELEASE (default `stable`); a custom local build sets it to
-    # the local release in install.sh. TODO(NEWPIDASH-380): swap this for
-    # the native `pidash-api migrate up` image and entrypoint.
-    image: ${DOCKERHUB_USER:-airepublic}/pi-dash-backend:${MIGRATOR_RELEASE:-stable}
+    # `manage.py migrate` from the backend image, which each release still
+    # publishes for this step only (signed and pinned like the others).
+    # TODO(NEWPIDASH-380): swap this for the native `pidash-api migrate up`
+    # image and entrypoint.
+    image: airepublic/pi-dash-backend:${APP_RELEASE:-stable}
     command: ./bin/docker-entrypoint-migrator.sh
     deploy:
       replicas: 1
+      # Runs once. A failed migration must stop the start, not retry: with
+      # a restart policy, `up` would wait on it forever.
       restart_policy:
-        condition: on-failure
+        condition: none
     environment:
       <<: [*app-env, *db-env, *redis-env, *minio-env, *aws-s3-env, *proxy-env]
     depends_on:
@@ -189,7 +203,14 @@ services:
 
   # Comment this if you using any external s3 compatible storage
   pi-dash-minio:
-    image: minio/minio:latest
+    # MinIO stopped publishing minio/minio (Docker Hub) and quay.io now
+    # refuses anonymous pulls. pgsty/silo is PGSTY's maintained fork of the
+    # same server (formerly pgsty/minio): same S3 API, root user and on-disk
+    # layout, so existing upload volumes keep working. Its entrypoint maps
+    # `server ...` to `silo server ...`; `mc` links to `mcli`. Pinned by tag
+    # and multi-arch digest at or after the SN-2026-020 fix; see the
+    # community README before re-pinning, never float on latest.
+    image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
     command: server /export --console-address ":9090"
     deploy:
       replicas: 1
