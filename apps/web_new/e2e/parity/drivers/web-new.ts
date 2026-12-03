@@ -25303,13 +25303,13 @@ export class WebNewDriver implements ParityDriver {
   // --- Settings toggle and flag gate (NEWFRONT-806, MOD-036) ---
 
   /**
-   * Open one project's Modules feature tab and settle on whichever body it
-   * shows: the modules switch (admin standing) or the settings shell's
-   * not-authorized body. Both counts are stable, so a direct address never
-   * leaves the caller reading a half-mounted screen.
+   * Open the project's merged Features page and settle on whichever body
+   * it shows: the modules switch (admin standing) or the settings
+   * shell's not-authorized body. Both counts are stable, so a direct
+   * address never leaves the caller reading a half-mounted screen.
    */
   async modulesXOpenSettingsModules(workspaceSlug: string, projectId: string): Promise<void> {
-    const path = `/${workspaceSlug}/settings/projects/${projectId}/features/modules`;
+    const path = `/${workspaceSlug}/settings/projects/${projectId}/features`;
     await this.page.goto(path, {
       waitUntil: "domcontentloaded",
       timeout: 120_000,
@@ -38729,9 +38729,10 @@ export class WebNewDriver implements ParityDriver {
   }
 
   // --- Project-settings feature flags oracle (NEWFRONT-393, PSET-043..047,
-  // --- PSET-061 slice). The dedicated tabs mount the settings shell
-  // --- around one switch that reads the loaded project; the switch PATCHes
-  // --- one boolean and the answered row repaints the project navigation.
+  // --- PSET-061 slice). The merged Features page mounts the settings shell
+  // --- around five switches that read the loaded project; each switch
+  // --- PATCHes one boolean and the answered row repaints the project
+  // --- navigation. The tab names which switch the oracle settles on.
   private static readonly projectFeaturesSwitchLabel = {
     views: "Enable views",
     cycles: "Enable cycles",
@@ -38740,8 +38741,11 @@ export class WebNewDriver implements ParityDriver {
     pages: "Enable pages",
   } as const;
 
+  private projectFeaturesTab: keyof typeof WebNewDriver.projectFeaturesSwitchLabel = "views";
+
   private projectFeatureSwitch(): Locator {
-    return this.page.getByRole("switch").first();
+    const label = WebNewDriver.projectFeaturesSwitchLabel[this.projectFeaturesTab];
+    return this.page.getByRole("switch", { name: label, exact: true }).first();
   }
 
   async projectFeaturesOpenTab(
@@ -38749,9 +38753,10 @@ export class WebNewDriver implements ParityDriver {
     projectId: string,
     tab: "views" | "cycles" | "intake" | "modules" | "pages"
   ): Promise<void> {
+    this.projectFeaturesTab = tab;
     const label = WebNewDriver.projectFeaturesSwitchLabel[tab];
     for (let round = 0; round < 2; round++) {
-      await this.page.goto(`/${workspaceSlug}/settings/projects/${projectId}/features/${tab}`);
+      await this.page.goto(`/${workspaceSlug}/settings/projects/${projectId}/features`);
       await this.page.waitForLoadState("domcontentloaded");
       const settled = await Promise.race([
         this.page

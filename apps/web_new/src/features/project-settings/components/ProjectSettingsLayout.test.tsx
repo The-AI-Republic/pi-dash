@@ -115,8 +115,9 @@ describe("currentSectionLabel", () => {
   it("names the tab owning the address, its sub-address, or nothing", () => {
     expect(currentSectionLabel(`${ROOT}/`, "acme", PID)).toBe("General");
     expect(currentSectionLabel(`${ROOT}/members`, "acme", PID)).toBe("Members");
-    expect(currentSectionLabel(`${ROOT}/features/cycles`, "acme", PID)).toBe("Cycles");
-    expect(currentSectionLabel(`${ROOT}/features/cycles/abc`, "acme", PID)).toBe("Cycles");
+    expect(currentSectionLabel(`${ROOT}/features`, "acme", PID)).toBe("Features");
+    expect(currentSectionLabel(`${ROOT}/features/cycles`, "acme", PID)).toBe("Features");
+    expect(currentSectionLabel(`${ROOT}/features/cycles/abc`, "acme", PID)).toBe("Features");
     expect(currentSectionLabel(`${ROOT}/nope`, "acme", PID)).toBeUndefined();
     expect(currentSectionLabel("/elsewhere", "acme", PID)).toBe("General");
   });

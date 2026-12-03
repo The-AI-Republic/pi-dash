@@ -51,17 +51,13 @@ function labels(role: number | null): string[] {
 }
 
 describe("selectSettingsNav", () => {
-  it("shows admins all fourteen tabs in four groups", () => {
+  it("shows admins all ten tabs in four groups", () => {
     const groups = selectSettingsNav(ROLE_ADMIN);
     expect(groups.map((group) => group.label)).toEqual(["General", "Features", "Work structure", "Execution"]);
     expect(labels(ROLE_ADMIN)).toEqual([
       "General",
       "Members",
-      "Cycles",
-      "Modules",
-      "Views",
-      "Pages",
-      "Intake",
+      "Features",
       "States",
       "Labels",
       "Estimates",
@@ -128,8 +124,20 @@ describe("addresses", () => {
     expect(findTabBySuffix("")?.key).toBe("general");
     expect(findTabBySuffix("/")?.key).toBe("general");
     expect(findTabBySuffix("/members/")?.key).toBe("members");
-    expect(findTabBySuffix("/features/cycles")?.key).toBe("cycles");
-    expect(findTabBySuffix("/features")?.key).toBeUndefined();
+    expect(findTabBySuffix("/features")?.key).toBe("features");
+    expect(findTabBySuffix("/features/")?.key).toBe("features");
+  });
+
+  it("no longer resolves the retired per-feature suffixes", () => {
+    for (const suffix of [
+      "/features/cycles",
+      "/features/modules",
+      "/features/views",
+      "/features/pages",
+      "/features/intake",
+    ]) {
+      expect(findTabBySuffix(suffix)).toBeUndefined();
+    }
   });
 
   it("resolve both slash forms and reject foreign or unknown addresses", () => {
@@ -147,8 +155,11 @@ describe("addresses", () => {
     expect(resolveSettingsAddress(`/${WS}/settings/projects/${PID}/members/`, WS)).toMatchObject({
       tab: { key: "members" },
     });
-    expect(resolveSettingsAddress(`/${WS}/settings/projects/${PID}/features/views/`, WS)).toMatchObject({
-      tab: { key: "views" },
+    expect(resolveSettingsAddress(`/${WS}/settings/projects/${PID}/features/`, WS)).toMatchObject({
+      tab: { key: "features" },
+    });
+    expect(resolveSettingsAddress(`/${WS}/settings/projects/${PID}/features`, WS)).toMatchObject({
+      tab: { key: "features" },
     });
     expect(resolveSettingsAddress(`/${WS}/settings/projects/${PID}//members`, WS)).toMatchObject({
       tab: { key: "members" },
@@ -169,15 +180,15 @@ describe("addresses", () => {
   it("mark both slash forms active, including nested tabs", () => {
     const general = findTabByKey("general");
     const members = findTabByKey("members");
-    const cycles = findTabByKey("cycles");
-    if (general === undefined || members === undefined || cycles === undefined)
+    const features = findTabByKey("features");
+    if (general === undefined || members === undefined || features === undefined)
       throw new Error("registry lost a core tab");
     expect(isTabActive(`/${WS}/settings/projects/${PID}/`, WS, PID, general)).toBe(true);
     expect(isTabActive(`/${WS}/settings/projects/${PID}`, WS, PID, general)).toBe(true);
     expect(isTabActive(`/${WS}/settings/projects/${PID}/members/`, WS, PID, members)).toBe(true);
     expect(isTabActive(`/${WS}/settings/projects/${PID}/members`, WS, PID, members)).toBe(true);
-    expect(isTabActive(`/${WS}/settings/projects/${PID}/features/cycles/`, WS, PID, cycles)).toBe(true);
-    expect(isTabActive(`/${WS}/settings/projects/${PID}/features/cycles`, WS, PID, cycles)).toBe(true);
+    expect(isTabActive(`/${WS}/settings/projects/${PID}/features/`, WS, PID, features)).toBe(true);
+    expect(isTabActive(`/${WS}/settings/projects/${PID}/features`, WS, PID, features)).toBe(true);
   });
 
   it("does not mark a sub-address or an unknown path as its tab", () => {
@@ -231,7 +242,7 @@ describe("decidePageGate", () => {
   });
 
   it("keeps the remaining tabs admin-only", () => {
-    for (const key of ["cycles", "modules", "views", "pages", "intake", "estimates", "automations", "schedulers"]) {
+    for (const key of ["features", "estimates", "automations", "schedulers"]) {
       expect(gate(key, ROLE_GUEST)).toBe("denied");
       expect(gate(key, ROLE_MEMBER)).toBe("denied");
       expect(gate(key, ROLE_ADMIN)).toBe("allowed");

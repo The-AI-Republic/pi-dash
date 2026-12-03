@@ -83,6 +83,15 @@ export const PROJECT_FEATURE_LIST: readonly ProjectFeatureDef[] = PROJECT_FEATUR
   (key) => PROJECT_FEATURES[key]
 );
 
+/**
+ * Anchor id of one feature row on the merged Features page. The retired
+ * per-feature addresses forward here with this fragment, so bookmarks and
+ * deep links keep working.
+ */
+export function projectFeatureAnchor(key: ProjectFeatureKey): string {
+  return `feature-${key}`;
+}
+
 /** Whether the project row carries the flag switched on. */
 export function isFeatureEnabled(
   project: Partial<Record<ProjectFeatureFlag, boolean>> | undefined,

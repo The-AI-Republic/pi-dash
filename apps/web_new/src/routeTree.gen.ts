@@ -150,6 +150,7 @@ import { Route as WsGatedProjectsProjectIdRunnersDetailRunnerIdRouteImport } fro
 import { Route as WsGatedProjectsProjectIdRunnersRunsIndexRouteImport } from './routes/$ws/_gated/projects/$projectId/runners/runs.index'
 import { Route as WsGatedProjectsProjectIdRunnersRunsIdRouteImport } from './routes/$ws/_gated/projects/$projectId/runners/runs.$id'
 import { Route as WsGatedProjectsProjectIdViewsViewIdIndexRouteImport } from './routes/$ws/_gated/projects/$projectId/views/$viewId/index'
+import { Route as WsGatedSettingsProjectsProjectIdFeaturesIndexRouteImport } from './routes/$ws/_gated/settings/projects/$projectId/features/index'
 import { Route as WsGatedSettingsProjectsProjectIdFeaturesCyclesRouteImport } from './routes/$ws/_gated/settings/projects/$projectId/features/cycles'
 import { Route as WsGatedSettingsProjectsProjectIdFeaturesIntakeRouteImport } from './routes/$ws/_gated/settings/projects/$projectId/features/intake'
 import { Route as WsGatedSettingsProjectsProjectIdFeaturesModulesRouteImport } from './routes/$ws/_gated/settings/projects/$projectId/features/modules'
@@ -941,6 +942,12 @@ const WsGatedProjectsProjectIdViewsViewIdIndexRoute =
     path: '/views/$viewId/',
     getParentRoute: () => WsGatedProjectsProjectIdRouteRoute,
   } as any)
+const WsGatedSettingsProjectsProjectIdFeaturesIndexRoute =
+  WsGatedSettingsProjectsProjectIdFeaturesIndexRouteImport.update({
+    id: '/settings/projects/$projectId/features/',
+    path: '/settings/projects/$projectId/features/',
+    getParentRoute: () => WsGatedRouteRoute,
+  } as any)
 const WsGatedSettingsProjectsProjectIdFeaturesCyclesRoute =
   WsGatedSettingsProjectsProjectIdFeaturesCyclesRouteImport.update({
     id: '/settings/projects/$projectId/features/cycles',
@@ -1116,6 +1123,7 @@ export interface FileRoutesByFullPath {
   '/$ws/projects/$projectId/archives/modules/': typeof WsGatedProjectsProjectIdArchivesModulesIndexRoute
   '/$ws/projects/$projectId/runners/runs/': typeof WsGatedProjectsProjectIdRunnersRunsIndexRoute
   '/$ws/projects/$projectId/views/$viewId/': typeof WsGatedProjectsProjectIdViewsViewIdIndexRoute
+  '/$ws/settings/projects/$projectId/features/': typeof WsGatedSettingsProjectsProjectIdFeaturesIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -1247,6 +1255,7 @@ export interface FileRoutesByTo {
   '/$ws/projects/$projectId/archives/modules': typeof WsGatedProjectsProjectIdArchivesModulesIndexRoute
   '/$ws/projects/$projectId/runners/runs': typeof WsGatedProjectsProjectIdRunnersRunsIndexRoute
   '/$ws/projects/$projectId/views/$viewId': typeof WsGatedProjectsProjectIdViewsViewIdIndexRoute
+  '/$ws/settings/projects/$projectId/features': typeof WsGatedSettingsProjectsProjectIdFeaturesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -1396,6 +1405,7 @@ export interface FileRoutesById {
   '/$ws/_gated/projects/$projectId/archives/modules/': typeof WsGatedProjectsProjectIdArchivesModulesIndexRoute
   '/$ws/_gated/projects/$projectId/runners/runs/': typeof WsGatedProjectsProjectIdRunnersRunsIndexRoute
   '/$ws/_gated/projects/$projectId/views/$viewId/': typeof WsGatedProjectsProjectIdViewsViewIdIndexRoute
+  '/$ws/_gated/settings/projects/$projectId/features/': typeof WsGatedSettingsProjectsProjectIdFeaturesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -1543,6 +1553,7 @@ export interface FileRouteTypes {
     | '/$ws/projects/$projectId/archives/modules/'
     | '/$ws/projects/$projectId/runners/runs/'
     | '/$ws/projects/$projectId/views/$viewId/'
+    | '/$ws/settings/projects/$projectId/features/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -1674,6 +1685,7 @@ export interface FileRouteTypes {
     | '/$ws/projects/$projectId/archives/modules'
     | '/$ws/projects/$projectId/runners/runs'
     | '/$ws/projects/$projectId/views/$viewId'
+    | '/$ws/settings/projects/$projectId/features'
   id:
     | '__root__'
     | '/'
@@ -1822,6 +1834,7 @@ export interface FileRouteTypes {
     | '/$ws/_gated/projects/$projectId/archives/modules/'
     | '/$ws/_gated/projects/$projectId/runners/runs/'
     | '/$ws/_gated/projects/$projectId/views/$viewId/'
+    | '/$ws/_gated/settings/projects/$projectId/features/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -2840,6 +2853,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WsGatedProjectsProjectIdViewsViewIdIndexRouteImport
       parentRoute: typeof WsGatedProjectsProjectIdRouteRoute
     }
+    '/$ws/_gated/settings/projects/$projectId/features/': {
+      id: '/$ws/_gated/settings/projects/$projectId/features/'
+      path: '/settings/projects/$projectId/features'
+      fullPath: '/$ws/settings/projects/$projectId/features/'
+      preLoaderRoute: typeof WsGatedSettingsProjectsProjectIdFeaturesIndexRouteImport
+      parentRoute: typeof WsGatedRouteRoute
+    }
     '/$ws/_gated/settings/projects/$projectId/features/cycles': {
       id: '/$ws/_gated/settings/projects/$projectId/features/cycles'
       path: '/settings/projects/$projectId/features/cycles'
@@ -3163,6 +3183,7 @@ interface WsGatedRouteRouteChildren {
   WsGatedSettingsProjectsProjectIdFeaturesModulesRoute: typeof WsGatedSettingsProjectsProjectIdFeaturesModulesRoute
   WsGatedSettingsProjectsProjectIdFeaturesPagesRoute: typeof WsGatedSettingsProjectsProjectIdFeaturesPagesRoute
   WsGatedSettingsProjectsProjectIdFeaturesViewsRoute: typeof WsGatedSettingsProjectsProjectIdFeaturesViewsRoute
+  WsGatedSettingsProjectsProjectIdFeaturesIndexRoute: typeof WsGatedSettingsProjectsProjectIdFeaturesIndexRoute
 }
 
 const WsGatedRouteRouteChildren: WsGatedRouteRouteChildren = {
@@ -3222,6 +3243,8 @@ const WsGatedRouteRouteChildren: WsGatedRouteRouteChildren = {
     WsGatedSettingsProjectsProjectIdFeaturesPagesRoute,
   WsGatedSettingsProjectsProjectIdFeaturesViewsRoute:
     WsGatedSettingsProjectsProjectIdFeaturesViewsRoute,
+  WsGatedSettingsProjectsProjectIdFeaturesIndexRoute:
+    WsGatedSettingsProjectsProjectIdFeaturesIndexRoute,
 }
 
 const WsGatedRouteRouteWithChildren = WsGatedRouteRoute._addFileChildren(
