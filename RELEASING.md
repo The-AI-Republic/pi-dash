@@ -14,7 +14,14 @@ starts any workflow.
 | Component                                          | Tag prefix         | Workflow (`workflow_dispatch`)                         | Builds                                                                                                                                                                    |
 | -------------------------------------------------- | ------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Runner CLI** (the `pidash` command)              | `pidash-v<semver>` | `.github/workflows/release.yml` (cargo-dist)           | Cross-platform binaries (macOS arm64, Linux arm64/x86_64), Homebrew formula, GitHub Release with installer scripts                                                        |
-| **Pi Dash platform** (the 6 service Docker images) | `v<semver>`        | `.github/workflows/build-branch.yml` (Branch Build CE) | Multi-arch Docker images pushed to `airepublic/pi-dash-{frontend,backend,space,admin,live,proxy}`, GitHub Release with `setup.sh` + `docker-compose.yml` for self-hosters |
+| **Pi Dash platform** (the 5 service Docker images) | `v<semver>`        | `.github/workflows/build-branch.yml` (Branch Build CE) | Multi-arch Docker images pushed to `airepublic/pi-dash-{web-new,api,live,proxy,backend}` (plus `pi-dash-aio-community` when `aio_build` is set), GitHub Release with `setup.sh` + `docker-compose.yml` for self-hosters |
+
+The active system is `pi-dash-web-new`, `pi-dash-api` (the Rust API, worker
+and migrator, one image) and `pi-dash-live`, behind `pi-dash-proxy`.
+`pi-dash-backend` is the frozen Django fallback (NEWPIDASH-379): it is still
+released, gated by the `django_schema_gate` job, but no self-host install
+runs it. The old frontends (`pi-dash-frontend`, `pi-dash-space`,
+`pi-dash-admin`) are no longer built.
 
 Versions are independent. The runner is currently `0.1.x`; the platform
 follows `package.json` (`1.x.x`). Don't try to align them — each component
@@ -157,10 +164,9 @@ For platform releases (cargo-dist runner releases already work):
      `airepublic/*` repos
    - Set at: <https://github.com/The-AI-Republic/pi-dash/settings/environments>
 
-2. **The 6 Docker Hub repos must exist** under the `airepublic` namespace:
-   `pi-dash-frontend`, `pi-dash-backend`, `pi-dash-space`, `pi-dash-admin`,
-   `pi-dash-live`, `pi-dash-proxy`. Use `scripts/register-dockerhub-repos.sh`
-   if you need to recreate any.
+2. **The Docker Hub repos must exist** under the `airepublic` namespace:
+   `pi-dash-web-new`, `pi-dash-api`, `pi-dash-live`, `pi-dash-proxy` and
+   `pi-dash-backend`, plus `pi-dash-aio-community` for AIO builds.
 
 ## Smoke-testing the platform pipeline before tagging
 
@@ -189,9 +195,9 @@ Docker Hub:
 
 ```bash
 # Re-tag the previous version's manifest as :latest
-docker buildx imagetools create -t airepublic/pi-dash-frontend:latest \
-  airepublic/pi-dash-frontend:v1.3.0
-# Repeat for each of the 6 images.
+docker buildx imagetools create -t airepublic/pi-dash-api:latest \
+  airepublic/pi-dash-api:v1.3.0
+# Repeat for each of the 5 images (and pi-dash-aio-community if released).
 ```
 
 GitHub Release: edit the release page, mark as draft, or delete entirely.
