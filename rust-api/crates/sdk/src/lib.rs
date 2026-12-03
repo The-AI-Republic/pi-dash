@@ -229,9 +229,12 @@ pub mod read {
     pub use pidash_services::read::render_actor_detail;
     pub use pidash_services::read::render_comment;
     pub use pidash_services::read::render_comment_reaction_row;
+    pub use pidash_services::read::render_current_instance;
     pub use pidash_services::read::render_decoded;
+    pub use pidash_services::read::render_decoded_with_run;
     pub use pidash_services::read::render_state;
     pub use pidash_services::read::render_write_response;
+    pub use pidash_services::read::render_write_response_as;
     pub use pidash_services::read::requested_names;
     pub use pidash_services::read::resolve_workpad_state;
     pub use pidash_services::read::search_issues;
@@ -251,6 +254,8 @@ pub mod read {
     pub use pidash_services::domain::issue_assignment::dedicated_refusal_body_by_id;
     pub use pidash_services::domain::issue_assignment::fetch_active_dispatch_run;
     pub use pidash_services::domain::issue_assignment::RunWaitInputs;
+    pub use pidash_services::read::ActiveRunOptions;
+    pub use pidash_services::read::ActiveRunRender;
     pub use pidash_services::read::ActorDetailView;
     pub use pidash_services::read::AssetRow;
     pub use pidash_services::read::BlockerRows;

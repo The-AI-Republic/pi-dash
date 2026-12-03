@@ -67,7 +67,7 @@ use super::handlers_actions::{
 };
 use super::handlers_core::{
     app_origin, drain_outcome_pod, fetch_issue_for_write, fetch_project_for_write, now_utc,
-    render_write_response, require_gate,
+    render_current_instance, require_gate,
 };
 use super::perms::{run_belongs_to, V1WorkItemsRoute, RUN_ID_HEADER};
 
@@ -717,7 +717,7 @@ async fn finish_inner(
             Err(denial) => return Ok(denial.into_response()),
         };
         let current_rendered =
-            match render_write_response(&pre.pool, &current, &tz, web_base.as_deref()).await {
+            match render_current_instance(&pre.pool, &current, &tz, web_base.as_deref()).await {
                 Ok(rendered) => rendered,
                 Err(denial) => return Ok(denial.into_response()),
             };
