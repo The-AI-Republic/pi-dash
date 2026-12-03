@@ -641,6 +641,133 @@ mod tests {
         }
     }
 
+    /// A loopback Redis stand-in: every `GET` returns `value`, anything
+    /// else (`CLIENT SETINFO` on connect, a `SET`) gets `+OK`. Returns the
+    /// URL and the command names it received, in order.
+    async fn redis_stub(
+        value: &'static [u8],
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        /// One RESP array of bulk strings off the front of `buf`, if whole.
+        fn command(buf: &[u8]) -> Option<(Vec<Vec<u8>>, usize)> {
+            fn line(buf: &[u8], at: usize) -> Option<(&[u8], usize)> {
+                let end = buf[at..].windows(2).position(|w| w == b"\r\n")? + at;
+                Some((&buf[at..end], end + 2))
+            }
+            let (head, mut at) = line(buf, 0)?;
+            let count: usize = std::str::from_utf8(head.strip_prefix(b"*")?)
+                .ok()?
+                .parse()
+                .ok()?;
+            let mut args = Vec::with_capacity(count);
+            for _ in 0..count {
+                let (len, next) = line(buf, at)?;
+                let len: usize = std::str::from_utf8(len.strip_prefix(b"$")?)
+                    .ok()?
+                    .parse()
+                    .ok()?;
+                let end = next + len;
+                if buf.len() < end + 2 {
+                    return None;
+                }
+                args.push(buf[next..end].to_vec());
+                at = end + 2;
+            }
+            Some((args, at))
+        }
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind stub");
+        let url = format!("redis://{}/", listener.local_addr().expect("stub addr"));
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let log = log.clone();
+                tokio::spawn(async move {
+                    let mut pending = Vec::new();
+                    let mut chunk = [0u8; 1024];
+                    while let Ok(n) = socket.read(&mut chunk).await {
+                        if n == 0 {
+                            return;
+                        }
+                        pending.extend_from_slice(&chunk[..n]);
+                        while let Some((args, used)) = command(&pending) {
+                            pending.drain(..used);
+                            let name = String::from_utf8_lossy(&args[0]).to_ascii_uppercase();
+                            let reply = if name == "GET" {
+                                let mut bulk = format!("${}\r\n", value.len()).into_bytes();
+                                bulk.extend_from_slice(value);
+                                bulk.extend_from_slice(b"\r\n");
+                                bulk
+                            } else {
+                                b"+OK\r\n".to_vec()
+                            };
+                            log.lock().expect("stub log").push(name);
+                            if socket.write_all(&reply).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        (url, seen)
+    }
+
+    // PDASHOSS01-464: the scope test above proves `evaluate_in_scope`, not
+    // that `check` uses it. This drives `check` end to end against a Redis
+    // stub holding an undecodable value, so a `check` that went back to bare
+    // `evaluate` (no span, no scope on the line) fails here. The database
+    // is unreachable, so the service-token lookup fails and the `api_key`
+    // quota applies, as in production.
+    #[test]
+    fn check_logs_undecodable_entry_with_the_quota_scope() {
+        let mut commands = Vec::new();
+        let logs = debug_logs(|| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime");
+            runtime.block_on(async {
+                let (url, seen) = redis_stub(b"\x80\x05junk").await;
+                let state = AppState::new("test")
+                    .with_redis(pidash_db::redis::RedisHandle::from_url(&url).expect("stub url"));
+                let pool = sqlx::postgres::PgPoolOptions::new()
+                    .acquire_timeout(std::time::Duration::from_millis(500))
+                    .connect_lazy("postgresql://127.0.0.1:1/throttle_probe")
+                    .expect("lazy pool");
+                let mut headers = HeaderMap::new();
+                headers.insert(
+                    pidash_auth::token::API_KEY_HEADER,
+                    HeaderValue::from_static("pidash_api_probe"),
+                );
+                // Fail open: allowed, no headers (the history is unknown).
+                assert_eq!(check(&state, &pool, &headers).await, Ok(None));
+                commands = seen.lock().expect("stub log").clone();
+            });
+        });
+        assert!(
+            commands.iter().any(|name| name == "GET"),
+            "check never read the cache: {commands:?}"
+        );
+        assert!(
+            !commands.iter().any(|name| name == "SET"),
+            "check overwrote Django's entry: {commands:?}"
+        );
+        let line = logs
+            .lines()
+            .find(|line| line.contains("v1 throttle: cache value undecodable; failing open"))
+            .unwrap_or_else(|| panic!("no undecodable-value line: {logs:?}"));
+        assert!(
+            line.contains("v1_throttle{scope=\"api_key\"}"),
+            "quota scope missing from the line: {line:?}"
+        );
+        assert!(line.contains("bytes=6"), "byte length missing: {line:?}");
+    }
+
     #[test]
     fn decodable_and_missing_entries_log_nothing() {
         let now = 1_700_000_000.0;
