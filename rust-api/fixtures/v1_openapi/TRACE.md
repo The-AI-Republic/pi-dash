@@ -100,6 +100,14 @@ djangorestframework 3.15.2, Django 4.2.30.
   210 operations): its essentials are copied verbatim from a live
   `?format=json` capture of that branch's Django. The rendering
   bytes/sha256 recorded above are still from the NEWPIDASH-60 capture.
+  PDASHOSS01-457 re-verified the whole `operations` map against a fresh
+  live `GET /api/schema/?format=json` from Django on main 6d5efb4d1
+  (`pi_dash.settings.test`, `ENABLE_DRF_SPECTACULAR=1`, scratch DB): all 138
+  paths and 212 operations, including the two desktop-handoff operations,
+  are parsed-equal to the fixture, so no value changed. The check is now
+  permanent: `rust-api/contract-tests/v1_openapi/test_doc_essentials.py`
+  asserts the served operation set and each operation's essentials equal
+  this fixture, on both backends.
 
 ## FX-OPENAPI-05 handler behaviour goldens
 
