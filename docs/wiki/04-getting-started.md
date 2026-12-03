@@ -47,7 +47,7 @@ docker compose -f docker-compose-local.yml up -d
 This starts Postgres, Valkey, MinIO, the Rust `migrator`, `api` (port 8000) and `worker`, and the `web_new` Vite dev server on **`http://localhost:3010`**. The dev container mounts the repo, so frontend edits hot-reload; it proxies `/api` and `/auth` to the API.
 
 - **Rust changes:** the dev `api` / `worker` run the built image, so rebuild with `docker compose -f docker-compose-local.yml build api worker`, or stop them and run the binary on the host for a tight loop (`cd rust-api && cargo run -p pidash-api-bin -- serve`, `... worker`) against the dev Postgres and Valkey. See [`rust-api/README.md`](../../rust-api/README.md).
-- **Frontend on the host instead of the container:** `pnpm --filter web_new dev` (port 3010).
+- **Frontend on the host instead of the container:** stop the dev `web_new` service first (`docker compose -f docker-compose-local.yml stop web_new`; both use port 3010), then run `pnpm --filter web_new dev`.
 - **Live editing:** the dev stack has no `live` service and the dev server does not proxy `/live`, so collaborative page editing needs the full stack above.
 
 ### Ports
