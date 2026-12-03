@@ -20,8 +20,10 @@ import type {
   CliSetupApi,
   CliStatus,
   DaemonDiscovery,
+  DaemonEngineSettings,
   DaemonHello,
   DaemonPidashAgentRunner,
+  DaemonPidashAgentStatus,
   DaemonLocalRunner,
   DeepLinkApi,
   DesktopNotices,
@@ -630,6 +632,16 @@ const desktopAgentRuntime: AgentRuntimeApi = {
       project: input.project,
       workingDir: input.workingDir || null,
     }),
+  engineStatus: () => invokeNative<DaemonPidashAgentStatus>("daemon_engine_status"),
+  engineSettings: () => invokeNative<DaemonEngineSettings>("daemon_engine_settings_get"),
+  setEngineSettings: (input: { taskRoot: string | null }) =>
+    invokeNative<DaemonEngineSettings>("daemon_engine_settings_set", { taskRoot: input.taskRoot }),
+  pickFolder: async (defaultPath?: string | undefined) => {
+    const picked = await invokeNative<string | string[] | null>("plugin:dialog|open", {
+      options: { directory: true, multiple: false, ...(defaultPath ? { defaultPath } : {}) },
+    });
+    return typeof picked === "string" ? picked : null;
+  },
   installService: () => invokeNative("daemon_install_service"),
   ensurePidashAgent: () => invokeNative("daemon_ensure_engine"),
   pidashAgentLogin: (deviceCode: string) => invokeNative("pidash_cli_engine_login", { deviceCode }),

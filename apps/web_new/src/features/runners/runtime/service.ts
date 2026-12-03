@@ -26,6 +26,7 @@
 
 import {
   approveDeviceCode,
+  getCloudCsrfToken,
   getPidashAgentProfile,
   getIssue,
   getProject,
@@ -66,6 +67,49 @@ export const RECONNECT_MIN_INTERVAL_MS = 30_000;
 
 export const PIDASH_AGENT_STILL_CONNECTING_TEXT =
   "The Pi Dash Agent on this computer has not connected yet. Try Run again shortly.";
+
+/** The in-app address of the AI Dev Machines page for a workspace. */
+export function devMachinesPath(workspaceSlug: string): string {
+  return `/${workspaceSlug}/ai-dev-machines`;
+}
+
+/** Name of the "This computer" section as the refusal messages cite it. */
+export const THIS_COMPUTER_SECTION_NAME = "This computer in AI Dev Machines";
+
+/**
+ * Local chat cannot proceed until the person turns the Pi Dash Agent on (or
+ * reconnects it) from the "This computer" section. Carries the workspace so
+ * the chat transcript can point straight at it.
+ */
+export class PidashAgentNotReadyError extends Error {
+  readonly workspaceSlug: string;
+
+  constructor(workspaceSlug: string, message: string) {
+    super(message);
+    this.name = "PidashAgentNotReadyError";
+    this.workspaceSlug = workspaceSlug;
+  }
+}
+
+/** Refusal when the engine was never turned on and the silent sign-in failed. */
+export function pidashAgentTurnOnMessage(): string {
+  return `Turn on the Pi Dash Agent from ${THIS_COMPUTER_SECTION_NAME} to chat with it.`;
+}
+
+/** Refusal when the engine is signed out and the silent sign-in failed. */
+export function pidashAgentReconnectMessage(): string {
+  return `The Pi Dash Agent is signed out. Reconnect it from ${THIS_COMPUTER_SECTION_NAME}.`;
+}
+
+/**
+ * The transcript note for a setup refusal: the reason plus the section's
+ * address, so the conversation history itself points at the fix. Chat
+ * bubbles render system notes as plain text, so this is a written-out
+ * path rather than a link.
+ */
+export function setupRefusalNote(error: PidashAgentNotReadyError): string {
+  return `${error.message}\nAI Dev Machines: ${devMachinesPath(error.workspaceSlug)}`;
+}
 
 /** The daemon reports the engine unavailable; carries its reason code. */
 export class PidashAgentUnavailableError extends Error {
@@ -285,19 +329,47 @@ async function rediscover(runtime: AgentRuntimeApi): Promise<DaemonDiscovery | n
 }
 
 /** Start an engine-only grant and approve it with the app's session. */
-async function approvePidashAgentGrant(client: ApiClient, interactive: boolean): Promise<string> {
-  const grant = await startDeviceGrant(client, { scope: "engine" });
-  await approveDeviceCode(client, grant.user_code, { interactive });
+async function approvePidashAgentGrant(
+  client: ApiClient,
+  interactive: boolean,
+  csrfToken?: string | undefined
+): Promise<string> {
+  const grant = await startDeviceGrant(client, {
+    scope: "engine",
+    ...(csrfToken === undefined ? {} : { csrfToken }),
+  });
+  await approveDeviceCode(client, grant.user_code, {
+    interactive,
+    ...(csrfToken === undefined ? {} : { csrfToken }),
+  });
   return grant.device_code;
 }
 
 async function signInPidashAgent(
   deps: { client: ApiClient; runtime: AgentRuntimeApi },
-  interactive: boolean
+  interactive: boolean,
+  csrfToken?: string | undefined
 ): Promise<void> {
-  const deviceCode = await approvePidashAgentGrant(deps.client, interactive);
+  const deviceCode = await approvePidashAgentGrant(deps.client, interactive, csrfToken);
   await deps.runtime.pidashAgentLogin(deviceCode);
   await rediscover(deps.runtime);
+}
+
+/**
+ * Turn the Pi Dash Agent on (or reconnect it) with an explicit approval the
+ * person asked for — the "This computer" section's fix-it button. Unlike the
+ * silent renewal, the interactive approval also signs a signed-out or revoked
+ * engine back in. On a cloud desktop build the CSRF token comes from
+ * `/api/auth/get-csrf-token/`, the endpoint the cloud proxies.
+ */
+export async function signInPidashAgentExplicitly(input: {
+  client: ApiClient;
+  runtime: AgentRuntimeApi;
+  cloud?: boolean | undefined;
+}): Promise<void> {
+  const { client, runtime, cloud } = input;
+  const csrfToken = cloud === true ? (await getCloudCsrfToken(client)).csrf_token : undefined;
+  await signInPidashAgent({ client, runtime }, true, csrfToken);
 }
 
 /**
@@ -524,12 +596,29 @@ export async function ensureChatRuntime(input: { workspaceSlug: string } & Runti
   const { runtime, workspaceSlug } = input;
   if (!runtime) return;
   await ensureDaemon(workspaceSlug, input);
-  await renewPidashAgentIfAllowed(input);
+  const renewed = await renewPidashAgentIfAllowed(input);
   const hello = compatibleHello();
   if (!hello)
     throw new Error(
       discoveryProblem(state.discovery, state.identity?.cloudUrl) ?? "Pi Dash is not set up on this computer."
     );
+  const signIn = pidashAgentSignInState(hello);
+  if (!renewed && (signIn === "never" || signIn === "signed_out") && hello.engine !== "available") {
+    // The silent sign-in did not land (or is backing off): re-read the
+    // daemon before refusing, so a stale "never" never blocks a chat the
+    // engine could take. What remains is a dead end without the fix —
+    // point at the "This computer" section that offers it.
+    const fresh = compatibleHello(await rediscover(runtime)) ?? hello;
+    const freshSignIn = pidashAgentSignInState(fresh);
+    if ((freshSignIn === "never" || freshSignIn === "signed_out") && fresh.engine !== "available") {
+      throw new PidashAgentNotReadyError(
+        workspaceSlug,
+        freshSignIn === "never" ? pidashAgentTurnOnMessage() : pidashAgentReconnectMessage()
+      );
+    }
+    assertPidashAgentUsable(fresh);
+    return;
+  }
   assertPidashAgentUsable(hello);
 }
 
