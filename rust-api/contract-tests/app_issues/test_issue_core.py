@@ -23,12 +23,12 @@ RETRIEVE_KEYS = {
     "estimate_point", "priority", "complexity_score", "start_date",
     "target_date", "sequence_id", "project_id", "parent_id", "cycle_id",
     "type_id", "is_epic",
-    "assigned_pod_id", "agent_executor", "module_ids", "label_ids",
+    "assigned_pod_id", "assigned_runner_id", "agent_executor", "module_ids", "label_ids",
     "assignee_ids", "sub_issues_count", "created_at", "updated_at",
     "created_by", "updated_by", "attachment_count", "link_count",
     "is_draft", "archived_at", "is_synced", "description_html",
     "is_subscribed", "agent_ticker", "agent_status", "relations_summary",
-    "has_open_blockers",
+    "has_open_blockers", "assigned_runner_detail",
 }
 
 
@@ -91,6 +91,51 @@ def test_crud_list_group_by_mismatch(clients, seed):
     assert resp.json() == {
         "error": "Group by and sub group by cannot have same parameters"
     }
+
+
+def test_grouped_m2m_none_bucket_keeps_relation_less_issues(clients, seed):
+    # NEWPIDASH-131: grouping by an m2m key keeps issues with no
+    # relation row under the "None" bucket (Django's LEFT JOIN); the
+    # Rust INNER JOIN dropped them from results and total_count.
+    admin = clients["admin"]
+    ws, pid = seed["ws_slug"], seed["project"]
+    created = []
+    try:
+        for name in ("NEWPIDASH-131 probe A", "NEWPIDASH-131 probe B"):
+            resp = admin.post(f"{_base(ws, pid)}/issues/", json={"name": name})
+            assert resp.status_code == 201, resp.text
+            created.append(resp.json()["id"])
+        cases = (
+            ("assignees__id", "assignee_ids", seed["member"]),
+            ("labels__id", "label_ids", seed["label1"]),
+        )
+        for group_by, list_key, bucket_id in cases:
+            resp = admin.get(
+                f"{_base(ws, pid)}/issues/", params={"group_by": group_by}
+            )
+            assert resp.status_code == 200, resp.text
+            body = resp.json()
+            assert body["grouped_by"] == group_by
+            # Seed I1/I2/I3 + the two probes = 5 visible issues.
+            assert body["total_count"] == 5, body
+            groups = body["results"]
+            none = groups["None"]
+            none_ids = {row["id"] for row in none["results"]}
+            assert none_ids == {seed["issue2"], seed["issue3"], *created}, (
+                group_by, none_ids,
+            )
+            assert none["total_results"] == 4
+            for row in none["results"]:
+                assert row[list_key] == []
+                assert row[group_by] is None
+            bucket = groups[bucket_id]
+            assert [row["id"] for row in bucket["results"]] == [seed["issue1"]]
+            assert bucket["total_results"] == 1
+    finally:
+        for issue_id in created:
+            assert admin.delete(
+                f"{_base(ws, pid)}/issues/{issue_id}/"
+            ).status_code == 204
 
 
 def test_create_minimal(clients, seed):
@@ -639,3 +684,54 @@ def test_grouped_fanout_deduplicated(clients, seed, db_conn):
             cur.execute("DELETE FROM issue_labels WHERE issue_id = %s", (fanout_id,))
             cur.execute("DELETE FROM issue_subscribers WHERE issue_id = %s", (fanout_id,))
             cur.execute("DELETE FROM issues WHERE id = %s", (fanout_id,))
+
+
+def test_hidden_state_keeps_grouped_bucket(clients, seed, db_conn):
+    """NEWPIDASH-417 (DIFF-70): state-grouped views keep a bucket for a
+    hidden state while it has issues.
+
+    The bucket keys intentionally diverge: Django seeds buckets from the
+    state list only, so Todo issues vanish from its grouped views; the
+    new system unions in hidden states referenced by the filtered set.
+    """
+    import uuid
+
+    from _harness.diffs import expect, is_rust
+
+    admin = clients["admin"]
+    ws, pid = seed["ws_slug"], seed["project"]
+    hidden = str(uuid.uuid4())
+    with db_conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO states (created_at, updated_at, id, name, description,"
+            " color, slug, project_id, workspace_id, sequence, \"group\","
+            " \"default\", is_triage, is_hidden)"
+            " VALUES (now(), now(), %s, 'IS Hidden', '', '#000000',"
+            " 'is-hidden', %s, %s, 26000, 'unstarted', false, false, true)",
+            (hidden, pid, seed["ws"]),
+        )
+    db_conn.commit()
+    created = admin.post(
+        f"{_base(ws, pid)}/issues/", json={"name": "Hidden probe"}).json()
+    iid = created["id"]
+    try:
+        with db_conn.cursor() as cur:
+            cur.execute(
+                "UPDATE issues SET state_id = %s WHERE id = %s", (hidden, iid))
+        db_conn.commit()
+        resp = admin.get(
+            f"{_base(ws, pid)}/issues/", params={"group_by": "state_id"})
+        assert resp.status_code == 200, resp.text
+        buckets = resp.json()["results"]
+        assert (hidden in buckets) == expect(
+            "DIFF-70", django=False, rust=True)
+        if is_rust():
+            assert [row["id"] for row in buckets[hidden]["results"]] == [iid]
+            assert buckets[hidden]["total_results"] == 1
+    finally:
+        with db_conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM issue_sequences WHERE issue_id = %s", (iid,))
+            cur.execute("DELETE FROM issues WHERE id = %s", (iid,))
+            cur.execute("DELETE FROM states WHERE id = %s", (hidden,))
+        db_conn.commit()

@@ -1650,6 +1650,8 @@ def test_rust_workspace_seed_before_after(db_conn):
     # bot audit, first-project default, workspace timezone.
     assert _seed_count(db_conn, "projects") == before_projects + 1
     assert project["name"] == workspace["name"]
+    # No repo bound: `save()` resolves the blank work type (PDASHOSS01-234).
+    assert project["default_work_type"] == "general"
     expected_identifier = "".join(
         ch for ch in workspace["name"] if ch.isalnum()
     )[:5].upper()
@@ -2015,6 +2017,8 @@ def test_rust_dummy_data_before_after(db_conn):
     assert project["is_default"] is True
     assert project["intake_view"] is True
     assert project["default_agent_executor"] == "local_runner"
+    # No repo bound: `save()` resolves the blank work type (PDASHOSS01-234).
+    assert project["default_work_type"] == "general"
     assert project["timezone"] == workspace["timezone"]
     assert project["created_by_id"] is None
     assert project["updated_by_id"] is None
@@ -2103,7 +2107,7 @@ def _rust_asset_row(conn, asset_id):
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             'SELECT id, asset, is_uploaded, storage_metadata,'
-            ' created_by_id, updated_by_id FROM "file_assets"'
+            ' created_by_id, updated_by_id, updated_at FROM "file_assets"'
             " WHERE id = %s::uuid AND deleted_at IS NULL",
             (str(asset_id),),
         )
@@ -2353,6 +2357,59 @@ def test_rust_metadata_task_stores_head_dict(db_conn):
     assert meta["ContentType"] == "application/octet-stream"
     assert meta["ETag"], "missing ETag"
     assert meta["LastModified"].endswith("+00:00"), meta["LastModified"]
+
+
+def test_rust_metadata_task_leaves_updated_at_unchanged(db_conn):
+    """Rust replay of test_metadata_task_leaves_updated_at_unchanged.
+
+    Same seeds, same payload, same assertions through ``rust_queue``:
+    ``storage_metadata`` is written while ``updated_at`` stays at the
+    seeded value. Red while the Rust save also stamps ``updated_at``
+    (PIDASHCONV-1731); Django's ``save(update_fields=[...])`` never
+    touches it.
+    """
+    tag = uuid.uuid4().hex[:8]
+    chain = seed_helpers.issue_chain(db_conn, f"rmeta1731-{tag}")
+    ws_id = str(chain["workspace"]["id"])
+    bucket = s3_helpers.contract_bucket()
+    s3_helpers.s3_setup_bucket(bucket)
+    body = b"1731-metadata-updated-at-probe!"
+    key = f"{ws_id}/rmeta1731-{tag}.png"
+    s3_helpers.s3_put_key(bucket, key, body)
+    assert s3_helpers.s3_key_exists(bucket, key)
+    seeded_updated_at = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    asset = insert_row(
+        db_conn,
+        "file_assets",
+        {
+            "asset": key,
+            "attributes": {"name": f"rmeta1731-{tag}.png", "type": "png", "size": len(body)},
+            "size": float(len(body)),
+            "workspace_id": ws_id,
+            "project_id": str(chain["project"]["id"]),
+            "created_by_id": str(chain["owner"]["id"]),
+            "entity_type": "PAGE_DESCRIPTION",
+            "is_uploaded": True,
+            "is_deleted": False,
+            "is_archived": False,
+            "storage_metadata": {},
+            "updated_at": seeded_updated_at.isoformat(),
+        },
+    )
+    asset_id = str(asset["id"])
+    assert _rust_asset_row(db_conn, asset_id)["updated_at"] == seeded_updated_at
+    rust_queue.publish(_RUST_METADATA_TASK, kwargs={"asset_id": asset_id})
+    assert wait_for(
+        lambda: (_rust_asset_row(db_conn, asset_id) or {}).get("storage_metadata") != {},
+        what="rust metadata task saved storage_metadata",
+    )
+    row = _rust_asset_row(db_conn, asset_id)
+    assert row["storage_metadata"] is not None and row["storage_metadata"] != {}, (
+        "storage_metadata was not written"
+    )
+    assert row["updated_at"] == seeded_updated_at, (
+        f"updated_at moved from {seeded_updated_at} to {row['updated_at']}"
+    )
 
 
 def _assert_rust_soft_delete_acked(conn, celery_id: str, model_name: str) -> None:

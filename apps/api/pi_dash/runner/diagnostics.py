@@ -146,12 +146,20 @@ def _runner_location(runner: Any = None) -> str:
     return "dev machine"
 
 
-def enrich_run_error(error: str, *, runner: Any = None, model: Any = None) -> str:
-    """Add operator guidance before persisting known agent failures."""
+def enrich_run_error(error: str, *, runner: Any = None, model: Any = None, failure_reason: str = "") -> str:
+    """Add operator guidance before persisting known agent failures.
+
+    ``failure_reason`` is the canonical reason the write path just stored;
+    a provider-quota failure gets a header naming the provider, the runner,
+    the reset time and the provider's own message (PDASHOSS01-435).
+    """
 
     detail = (error or "").strip()
     if not detail or _ENRICHED_RAW_ERROR_MARKER in detail:
         return detail
+
+    if str(failure_reason or "").strip() == _QUOTA_REASON:
+        return _enrich_quota_error(detail, runner=runner, model=model)
 
     diagnostic = classify_run_error(detail)
     if diagnostic is None or diagnostic["kind"] != "agent_authentication":
@@ -170,15 +178,365 @@ def enrich_run_error(error: str, *, runner: Any = None, model: Any = None) -> st
     )
 
 
-def classify_run_error(error: str) -> dict[str, Any] | None:
+# -- Provider-quota context (PDASHOSS01-435) --------------------------------
+#
+# A quota failure must say which provider account ran out, on which runner,
+# and when the limit resets, so an operator (or an automation) can route the
+# retry to a runner that still has quota. The write path stores that as a
+# header above the raw error (``_enrich_quota_error``); the read path parses
+# it back into ``error_diagnostic["quota"]``, falling back to extracting the
+# provider message and reset time from an un-enriched error (older rows).
+
+_QUOTA_REASON = "agent_error.provider_quota_limit"
+_QUOTA_HEADER_PREFIX = "Provider quota limit:"
+_QUOTA_FIELD_PROVIDER = "Provider: "
+_QUOTA_FIELD_RUNNER = "Runner: "
+_QUOTA_FIELD_RESETS = "Resets at: "
+_QUOTA_FIELD_MESSAGE = "Provider message: "
+_QUOTA_UNKNOWN = "unknown"
+_QUOTA_NOT_REPORTED = "not reported"
+_QUOTA_MESSAGE_MAX_CHARS = 500
+#: Line prefixes the runner's failure-detail assembly puts in front of the
+#: provider's text (``supervisor.rs::assemble_failure_detail``), stripped in
+#: this order so the message reads as the provider wrote it.
+_QUOTA_LINE_PREFIXES = (
+    "Core error:",
+    "watchdog:",
+    "diagnostic signal:",
+    "stderr JSON error:",
+    "stderr:",
+)
+
+_RESET_EPOCH_RE = re.compile(r"usage limit reached\|([0-9]{9,11})", re.IGNORECASE)
+_RESET_JSON_NUM_RE = re.compile(r'"resets_?at"\s*:\s*([0-9]{9,11})', re.IGNORECASE)
+_RESET_JSON_STR_RE = re.compile(r'"resets_?at"\s*:\s*"([^"\n]{1,64})"', re.IGNORECASE)
+_RESET_TRY_AGAIN_RE = re.compile(r"\btry again (at|in)\s+([^\n;|]{1,120})", re.IGNORECASE)
+_RESET_RESETS_RE = re.compile(r"\bresets?\s+(?:(at|on|in)\s+)?([^\n;|]{1,120})", re.IGNORECASE)
+
+
+def _epoch_iso(raw: str) -> str:
+    from datetime import datetime, timezone
+
+    return datetime.fromtimestamp(int(raw), tz=timezone.utc).isoformat()
+
+
+def _clean_reset_text(value: str) -> str:
+    cut = value.find(". ")
+    if cut >= 0:
+        value = value[:cut]
+    return value.strip().rstrip(".").strip()
+
+
+def extract_quota_reset(detail: str) -> str | None:
+    """The limit's reset time as the provider reported it, ``None`` when it
+    reported none. Epoch values become ISO-8601 UTC; wording such as
+    ``3:05 PM`` or ``in 4 days`` is kept verbatim (relative to the failure).
+    Rules are tried in order and the first one that matches wins."""
+
+    text = str(detail or "")
+    for pattern in (_RESET_EPOCH_RE, _RESET_JSON_NUM_RE):
+        match = pattern.search(text)
+        if match:
+            return _epoch_iso(match.group(1))
+    match = _RESET_JSON_STR_RE.search(text)
+    if match:
+        value = match.group(1).strip()
+        if value:
+            return value
+    for pattern in (_RESET_TRY_AGAIN_RE, _RESET_RESETS_RE):
+        match = pattern.search(text)
+        if not match:
+            continue
+        value = _clean_reset_text(match.group(2))
+        if not value:
+            continue
+        if (match.group(1) or "").lower() == "in":
+            return f"in {value}"
+        return value
+    return None
+
+
+def _quota_text_pattern():
+    from pi_dash.runner.failure import RunFailureReason, _AGENT_TEXT_RULES
+
+    for reason, pattern in _AGENT_TEXT_RULES:
+        if reason == RunFailureReason.AGENT_PROVIDER_QUOTA:
+            return pattern
+    raise LookupError("quota text rule missing")
+
+
+def extract_quota_message(detail: str) -> str | None:
+    """The provider's own quota message: the first line of ``detail`` the
+    quota classifier rule matches, with the runner's assembly prefixes
+    removed. ``None`` when no line says anything quota-like."""
+
+    pattern = _quota_text_pattern()
+    for line in str(detail or "").splitlines():
+        cleaned = line.strip()
+        if cleaned.startswith("- "):
+            cleaned = cleaned[2:].strip()
+        for prefix in _QUOTA_LINE_PREFIXES:
+            if cleaned.startswith(prefix):
+                cleaned = cleaned[len(prefix) :].strip()
+        if cleaned and pattern.search(cleaned):
+            return cleaned[:_QUOTA_MESSAGE_MAX_CHARS]
+    return None
+
+
+def _single_line(value: str) -> str:
+    return " ".join(str(value or "").split())
+
+
+def _enrich_quota_error(detail: str, *, runner: Any = None, model: Any = None) -> str:
+    provider = infer_agent_label(runner=runner, error=detail, model=model)
+    runner_name = _single_line(getattr(runner, "name", "") or "")
+    resets_at = extract_quota_reset(detail)
+    message = extract_quota_message(detail)
+
+    subject = provider or "the AI agent"
+    if runner_name:
+        subject = f'{subject} on runner "{runner_name}"'
+    reset_clause = f"resets at {resets_at}" if resets_at else "reset time not reported"
+    return (
+        f"{_QUOTA_HEADER_PREFIX} {subject}; {reset_clause}.\n"
+        f"{_QUOTA_FIELD_PROVIDER}{provider or _QUOTA_UNKNOWN}\n"
+        f"{_QUOTA_FIELD_RUNNER}{runner_name or _QUOTA_UNKNOWN}\n"
+        f"{_QUOTA_FIELD_RESETS}{resets_at or _QUOTA_NOT_REPORTED}\n"
+        f"{_QUOTA_FIELD_MESSAGE}{message or _QUOTA_NOT_REPORTED}\n\n"
+        f"{_ENRICHED_RAW_ERROR_MARKER}\n"
+        f"{detail}"
+    )
+
+
+def quota_context(detail: str) -> dict[str, str | None]:
+    """``error_diagnostic["quota"]``: provider, runner, reset time and the
+    provider's message for a quota failure. Read from the enriched header
+    when the write path stored one, otherwise extracted from the raw text
+    (provider and runner are then unknown)."""
+
+    text = str(detail or "")
+    if text.startswith(_QUOTA_HEADER_PREFIX) and _ENRICHED_RAW_ERROR_MARKER in text:
+        header = text.split(_ENRICHED_RAW_ERROR_MARKER, 1)[0]
+        fields: dict[str, str] = {}
+        for line in header.splitlines():
+            for prefix in (_QUOTA_FIELD_PROVIDER, _QUOTA_FIELD_RUNNER, _QUOTA_FIELD_RESETS, _QUOTA_FIELD_MESSAGE):
+                if line.startswith(prefix) and prefix not in fields:
+                    fields[prefix] = line[len(prefix) :].strip()
+
+        def _value(prefix: str, missing: str) -> str | None:
+            value = fields.get(prefix, "")
+            return None if not value or value == missing else value
+
+        return {
+            "provider": _value(_QUOTA_FIELD_PROVIDER, _QUOTA_UNKNOWN),
+            "runner_name": _value(_QUOTA_FIELD_RUNNER, _QUOTA_UNKNOWN),
+            "resets_at": _value(_QUOTA_FIELD_RESETS, _QUOTA_NOT_REPORTED),
+            "provider_message": _value(_QUOTA_FIELD_MESSAGE, _QUOTA_NOT_REPORTED),
+        }
+    return {
+        "provider": None,
+        "runner_name": None,
+        "resets_at": extract_quota_reset(text),
+        "provider_message": extract_quota_message(text),
+    }
+
+
+def _quota_action(context: dict[str, str | None]) -> str:
+    provider = context.get("provider")
+    runner_name = context.get("runner_name")
+    resets_at = context.get("resets_at")
+    subject = f"The {provider} account" if provider else "The provider account"
+    if runner_name:
+        subject = f'{subject} on runner "{runner_name}"'
+    reset_clause = f" (resets {resets_at})" if resets_at else ""
+    return f"{subject} is out of quota or credits{reset_clause}. Add credits or raise the limit, then re-run."
+
+
+# Display routing for the stored canonical taxonomy
+# (``pi_dash.runner.failure.RunFailureReason``): reason → (kind, source,
+# source_label, action). ``kind`` keeps the pre-taxonomy token where one
+# existed (``agent_authentication``, ``agent_model_access``,
+# ``runner_lifecycle``, ``agent_stalled``) so existing UI switches keep
+# matching; new reasons introduce new tokens, which the UI renders via its
+# raw-token fallback. Deriving this from the stored reason is what keeps
+# the display and the ticker policy from drifting (PDASHOSS01-183).
+_REASON_DISPLAY: dict[str, tuple[str, str, str, str]] = {
+    "workspace_setup": (
+        "workspace_setup",
+        "pidash_runner",
+        "Pi Dash runner",
+        "Fix the runner machine's workspace / repository clone configuration, then re-run.",
+    ),
+    "git_auth": (
+        "git_auth",
+        "pidash_runner",
+        "Pi Dash runner",
+        "Fix the runner machine's git credentials for this repository, then re-run.",
+    ),
+    "network": (
+        "runner_network",
+        "pidash_runner",
+        "Pi Dash runner",
+        "Retried automatically — check the runner machine's network if it persists.",
+    ),
+    "runner_offline": (
+        "runner_lifecycle",
+        "pidash_runner",
+        "Pi Dash runner",
+        "Check runner service status and restart the runner if it should still accept work.",
+    ),
+    "daemon_restart": (
+        "runner_lifecycle",
+        "pidash_runner",
+        "Pi Dash runner",
+        "The runner daemon restarted; the next run picks the work back up.",
+    ),
+    "assign_rejected_busy": (
+        "runner_lifecycle",
+        "pidash_runner",
+        "Pi Dash runner",
+        "Retried automatically — the runner was still finishing its previous run.",
+    ),
+    "timeout": (
+        "agent_stalled",
+        "agent",
+        "Agent CLI",
+        "Inspect the runner machine for a stuck agent process or long-running tool call.",
+    ),
+    "max_turns": (
+        "max_turns",
+        "agent",
+        "Agent CLI",
+        "The agent hit its turn budget; re-run to continue, or split the task.",
+    ),
+    "internal": ("internal", "pidash_cloud", "Pi Dash cloud", ""),
+    "agent_error.provider_auth_or_access": (
+        "agent_authentication",
+        "agent",
+        "Agent CLI",
+        "",  # action is composed with the inferred agent label below
+    ),
+    "agent_error.provider_quota_limit": (
+        "agent_quota",
+        "agent",
+        "Agent CLI",
+        "The provider account is out of quota or credits. Add credits or raise the limit, then re-run.",
+    ),
+    "agent_error.provider_capacity_or_rate_limit": (
+        "agent_rate_limit",
+        "agent",
+        "Agent CLI",
+        "The provider is rate-limiting or at capacity; this usually clears on its own. Re-run later.",
+    ),
+    "agent_error.provider_server_error": (
+        "provider_server_error",
+        "agent",
+        "Agent CLI",
+        "Provider-side server error; re-run later.",
+    ),
+    "agent_error.provider_network": (
+        "provider_network",
+        "agent",
+        "Agent CLI",
+        "Retried automatically — check the runner machine's network if it persists.",
+    ),
+    "agent_error.context_overflow": (
+        "agent_context_overflow",
+        "agent",
+        "Agent CLI",
+        "The session outgrew the model's context window; the next run starts a fresh session automatically.",
+    ),
+    "agent_error.model_not_found_or_unavailable": (
+        "agent_model_access",
+        "agent",
+        "Agent CLI",
+        "Choose a model the agent account can access, then retry the run.",
+    ),
+    "agent_error.missing_executable": (
+        "agent_missing_executable",
+        "agent",
+        "Agent CLI",
+        "Install the agent CLI on the runner machine (or fix its PATH), then restart the Pi Dash runner.",
+    ),
+    "agent_error.missing_config": (
+        "agent_missing_config",
+        "agent",
+        "Agent CLI",
+        "Fix the agent CLI's configuration (API key / config file) on the runner machine, then re-run.",
+    ),
+    "agent_error.unsupported_version": (
+        "agent_unsupported_version",
+        "agent",
+        "Agent CLI",
+        "Update the agent CLI on the runner machine to a supported version, then re-run.",
+    ),
+    "agent_error.empty_or_unparseable_output": (
+        "agent_output",
+        "agent",
+        "Agent CLI",
+        "The agent produced no parseable output; re-run. If it persists, inspect the agent CLI on the runner machine.",
+    ),
+    "agent_error.process_failure": (
+        "agent_crash",
+        "agent",
+        "Agent CLI",
+        "Inspect the run's error detail / stderr tail on the runner machine.",
+    ),
+    "agent_error.unknown": ("unknown", "unknown", "Unknown", ""),
+}
+
+
+def _diagnostic_from_reason(reason: str, detail: str) -> dict[str, Any] | None:
+    display = _REASON_DISPLAY.get(reason)
+    if display is None:
+        return None
+    kind, source, source_label, action = display
+    summary = _first_non_empty_line(detail)
+    agent_label = _agent_label_from_enriched_error(detail)
+    if kind == "agent_authentication":
+        action_agent = agent_label or "the agent CLI"
+        action = f"Re-authenticate {action_agent} on the runner machine, then restart the Pi Dash runner."
+    if source == "agent" and agent_label:
+        source_label = agent_label
+    quota = None
+    if reason == _QUOTA_REASON:
+        quota = quota_context(detail)
+        action = _quota_action(quota)
+        if quota["provider"]:
+            source_label = quota["provider"]
+    diagnostic = {
+        "source": source,
+        "source_label": source_label,
+        "kind": kind,
+        "summary": summary,
+        "action": action,
+        "failure_reason": reason,
+    }
+    if quota is not None:
+        diagnostic["quota"] = quota
+    return diagnostic
+
+
+def classify_run_error(error: str, failure_reason: str = "") -> dict[str, Any] | None:
     """Return a compact diagnostic for a stored run error.
 
     ``source`` answers the operator question "did Pi Dash fail, or did the
     spawned agent fail?" while ``kind`` is a stable-ish category the UI can
     render without brittle text matching.
+
+    When the run carries a stored ``failure_reason`` (every run failed
+    since PDASHOSS01-183, plus the backfill), the diagnostic is derived
+    from it — the same value the ticker policy reads — so display and
+    policy cannot drift. The text rules below remain as the fallback for
+    rows without one.
     """
 
     detail = (error or "").strip()
+    reason = str(failure_reason or "").strip()
+    if reason:
+        diagnostic = _diagnostic_from_reason(reason, detail)
+        if diagnostic is not None:
+            return diagnostic
     if not detail:
         return None
 

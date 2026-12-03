@@ -69,7 +69,6 @@ from pi_dash.api.serializers import (
 from pi_dash.app.permissions import (
     ProjectEntityPermission,
     ProjectLitePermission,
-    ProjectMemberPermission,
 )
 from pi_dash.bgtasks.issue_activities_task import issue_activity
 from pi_dash.db.models import (
@@ -806,6 +805,26 @@ class IssueDetailAPIEndpoint(BaseAPIView):
             from pi_dash.orchestration.signals import MOVED_BY_RUN_ATTR
 
             setattr(issue, MOVED_BY_RUN_ATTR, moved_by_run)
+        # The work type is locked once the issue enters a ticking stage
+        # (started / review / test): only a human may change it, so the review
+        # and test passes always match what was built (PDASHOSS01-234). A
+        # patch attributed to an agent run that tries to *change* it is
+        # rejected; sending the current value back is a no-op, not an error.
+        # The lock keys on the *explicit* run-id header, not the headerless
+        # inference above: the inference exists so a pre-``PIDASH_RUN_ID``
+        # binary's stage moves still count as agent moves, but a human
+        # patching from their own shell (no header) while their run is active
+        # on the issue must not be locked out — and every binary that knows
+        # ``--work-type`` also sends the header.
+        header_run_id = (request.headers.get(RUN_ID_HEADER) or "").strip()
+        if moved_by_run is not None and header_run_id and "work_type" in request.data:
+            new_work_type = request.data.get("work_type") or None
+            state_group = getattr(getattr(issue, "state", None), "group", "")
+            if new_work_type != (issue.work_type or None) and state_group in ("started", "review", "test"):
+                return Response(
+                    {"error": "work_type is locked while the issue is being worked; only a human can change it"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
         current_instance = json.dumps(IssueSerializer(issue).data, cls=DjangoJSONEncoder)
         # See ``post``: activity tracking must see the converted HTML.
         data, from_markdown = normalize_description_input(request.data)
@@ -1298,6 +1317,14 @@ class AgentRunYieldAPIEndpoint(BaseAPIView):
     must be active and belong to this workspace; the caller must be a
     workspace member (the agent's CLI token resolves to the runner owner).
     See ``.ai_design/ticking_relevance/design.md`` §7.
+
+    A run with no work item yields too (PDASHOSS01-276): a scheduler run is
+    project-scoped (``work_item`` NULL, ``scheduler_binding`` set), and its
+    agent ends on the same command. The outcome is recorded on the run the
+    same way; ``run_kind`` in the response says which sort of run it was
+    (``issue`` | ``scheduler`` | ``direct``). Such a run has no ticking
+    clock, so ``stop_ticking`` is accepted but not stored — it never
+    disables the schedule — and the response's ``detail`` says so.
     """
 
     permission_classes = [IsAuthenticated]
@@ -1330,7 +1357,7 @@ class AgentRunYieldAPIEndpoint(BaseAPIView):
             .filter(pk=run_id, workspace__slug=slug)
             .first()
         )
-        if run is None or run.work_item_id is None:
+        if run is None:
             return Response({"error": "run not found"}, status=status.HTTP_404_NOT_FOUND)
         if not is_workspace_member(request.user, run.workspace_id):
             return Response({"error": "run not found"}, status=status.HTTP_404_NOT_FOUND)
@@ -1346,20 +1373,31 @@ class AgentRunYieldAPIEndpoint(BaseAPIView):
         payload["yielded_at"] = timezone.now().isoformat()
         if isinstance(note, str) and note.strip():
             payload["note"] = note.strip()[:2000]
-        if stop_ticking is not None:
+        # Only an issue run has a ticker for ``stop_ticking`` to stop.
+        has_clock = run.work_item_id is not None
+        if stop_ticking is not None and has_clock:
             payload["stop_ticking"] = stop_ticking
         run.done_payload = payload
         run.save(update_fields=["done_payload"])
-        return Response(
-            {
-                "ok": True,
-                "run_id": str(run.id),
-                "work_item_id": str(run.work_item_id),
-                "outcome": outcome,
-                "stop_ticking": bool(stop_ticking),
-            },
-            status=status.HTTP_200_OK,
-        )
+        body = {
+            "ok": True,
+            "run_id": str(run.id),
+            "work_item_id": str(run.work_item_id) if has_clock else None,
+            "outcome": outcome,
+            "stop_ticking": bool(stop_ticking) and has_clock,
+            "run_kind": "issue",
+        }
+        if not has_clock:
+            if run.scheduler_binding_id is not None:
+                body["run_kind"] = "scheduler"
+                body["scheduler_binding_id"] = str(run.scheduler_binding_id)
+                subject = "scheduled runs have"
+            else:
+                body["run_kind"] = "direct"
+                subject = "a run without a work item has"
+            if stop_ticking:
+                body["detail"] = f"outcome recorded; {subject} no ticking clock, so stop_ticking was ignored"
+        return Response(body, status=status.HTTP_200_OK)
 
 
 class LabelListCreateAPIEndpoint(BaseAPIView):
@@ -1367,7 +1405,9 @@ class LabelListCreateAPIEndpoint(BaseAPIView):
 
     serializer_class = LabelSerializer
     model = Label
-    permission_classes = [ProjectMemberPermission]
+    # Labels are project entities: create must check the caller's *project*
+    # role like update/delete do, not the workspace role (PDASHOSS01-239).
+    permission_classes = [ProjectEntityPermission]
     use_read_replica = True
 
     def get_queryset(self):
@@ -1493,7 +1533,7 @@ class LabelDetailAPIEndpoint(LabelListCreateAPIEndpoint):
 
     serializer_class = LabelSerializer
     model = Label
-    permission_classes = [ProjectMemberPermission]
+    permission_classes = [ProjectEntityPermission]
     use_read_replica = True
 
     @label_docs(
@@ -1615,6 +1655,7 @@ class IssueLinkListCreateAPIEndpoint(BaseAPIView):
                 project__project_projectmember__is_active=True,
             )
             .filter(project__archived_at__isnull=True)
+            .select_related("issue", "issue__state")
             .order_by(self.kwargs.get("order_by", "-created_at"))
             .distinct()
         )
@@ -1720,6 +1761,7 @@ class IssueLinkDetailAPIEndpoint(BaseAPIView):
                 project__project_projectmember__is_active=True,
             )
             .filter(project__archived_at__isnull=True)
+            .select_related("issue", "issue__state")
             .order_by(self.kwargs.get("order_by", "-created_at"))
             .distinct()
         )
@@ -1863,7 +1905,7 @@ class IssueCommentListCreateAPIEndpoint(BaseAPIView):
                 project__project_projectmember__is_active=True,
             )
             .filter(project__archived_at__isnull=True)
-            .select_related("workspace", "project", "issue", "actor")
+            .select_related("workspace", "project", "issue", "issue__state", "actor")
             .annotate(
                 is_member=Exists(
                     ProjectMember.objects.filter(
@@ -2019,7 +2061,7 @@ class IssueCommentDetailAPIEndpoint(BaseAPIView):
                 project__project_projectmember__is_active=True,
             )
             .filter(project__archived_at__isnull=True)
-            .select_related("workspace", "project", "issue", "actor")
+            .select_related("workspace", "project", "issue", "issue__state", "actor")
             .annotate(
                 is_member=Exists(
                     ProjectMember.objects.filter(
@@ -2212,7 +2254,7 @@ class IssueActivityListAPIEndpoint(BaseAPIView):
                 project__project_projectmember__is_active=True,
             )
             .filter(project__archived_at__isnull=True)
-            .select_related("actor", "workspace", "issue", "project")
+            .select_related("actor", "workspace", "issue", "issue__state", "project")
         ).order_by(request.GET.get("order_by", "created_at"))
 
         return self.paginate(
@@ -2268,7 +2310,7 @@ class IssueActivityDetailAPIEndpoint(BaseAPIView):
                     project__project_projectmember__is_active=True,
                 )
                 .filter(project__archived_at__isnull=True)
-                .select_related("actor", "workspace", "issue", "project")
+                .select_related("actor", "workspace", "issue", "issue__state", "project")
             )
             .order_by(request.GET.get("order_by", "created_at"))
             .first()
@@ -3302,6 +3344,39 @@ class IssueRelationUnrelateAPIEndpoint(_IssueRelationAgentBase):
         from pi_dash.orchestration import relations
 
         return self._write(request, slug, project_id, issue_id, relations.unrelate)
+
+
+class IssueTreeAPIEndpoint(_IssueRelationAgentBase):
+    """A work item's children with a state-group rollup (PDASHOSS01-405)."""
+
+    model = Issue
+    use_read_replica = True
+
+    @work_item_docs(
+        operation_id="get_work_item_tree",
+        summary="Get a work item's children with a progress rollup",
+        description="The work item plus its children (every descendant with `recursive=true`) and a rollup: `total`, `done` (completed or cancelled), `open`, and counts `by_state_group`. Each child carries `id, identifier, name, state, state_group, priority, parent, depth, assignees, active_run`. Children in projects the caller is not a member of are omitted.",  # noqa E501
+        parameters=[ISSUE_ID_PARAMETER],
+        responses={
+            200: OpenApiResponse(description="Work item tree with rollup"),
+            400: INVALID_REQUEST_RESPONSE,
+            404: ISSUE_NOT_FOUND_RESPONSE,
+        },
+    )
+    def get(self, request, slug, project_id, issue_id):
+        from pi_dash.orchestration.issue_tree import issue_tree
+
+        raw = (request.query_params.get("recursive") or "false").strip().lower()
+        if raw not in ("true", "false", "1", "0"):
+            return Response(
+                {"error": "recursive must be true or false"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        issue = self._source(slug, project_id, issue_id)
+        return Response(
+            issue_tree(issue, self._visible(request, slug), recursive=raw in ("true", "1")),
+            status=status.HTTP_200_OK,
+        )
 
 
 class IssueWorkpadAPIEndpoint(BaseAPIView):

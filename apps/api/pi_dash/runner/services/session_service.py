@@ -81,6 +81,16 @@ def _merge_dev_metadata(current: Any, body: Dict[str, Any]) -> Dict[str, Any]:
             else:
                 metadata.pop("codex_version", None)
 
+    # ``sample_policy`` is the version of the first-run sample launch policy
+    # the daemon applies to an assignment carrying ``sample``. Every Hello of
+    # such a daemon sends it, so an omitted or malformed value clears it: a
+    # downgraded daemon must not keep the flag.
+    sample_policy = body.get("sample_policy")
+    if type(sample_policy) is int and sample_policy > 0:
+        metadata["sample_policy"] = sample_policy
+    else:
+        metadata.pop("sample_policy", None)
+
     if "working_dir" not in body:
         return metadata
 
@@ -150,6 +160,23 @@ def apply_hello(runner: Runner, body: Dict[str, Any]) -> None:
     # push back, so they are excluded on this path only. The poll path keeps
     # the default: an alive daemon that lost such a run is still reaped.
     reap_stale_busy_runs(runner, body, exclude_redeliverable=True)
+
+    # Reconcile a stale BUSY against reality (PDASHOSS01-231): a daemon
+    # restart mid-run can leave the row BUSY with nothing in flight (the
+    # shutdown drain failed the run, but nothing released the runner), and
+    # the matcher then skips it forever — runs pinned to it queue while the
+    # rest of the pod idles. When the reopening daemon reports no in-flight
+    # run and no BUSY_STATUSES row remains, flip back to ONLINE. Dispatch
+    # itself still waits for the session's first poll (its ``use_zero``
+    # drain trigger): a session-open alone is not proof the daemon polls.
+    if not body.get("in_flight_run"):
+        from pi_dash.runner.services.matcher import release_runner_if_idle
+
+        if release_runner_if_idle(runner.id):
+            logger.info(
+                "session open released stale busy runner %s back to online",
+                runner.id,
+            )
 
 
 def reap_stale_busy_runs(runner: Runner, body: Dict[str, Any], *, exclude_redeliverable: bool = False) -> None:

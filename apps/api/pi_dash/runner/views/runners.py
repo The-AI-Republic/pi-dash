@@ -346,6 +346,11 @@ class RunnerListEndpoint(APIView):
     (a project may own several pods), which is how the project-scoped AI
     Workers panel filters this list.
 
+    ``?project=<uuid>`` alone is enough — like the pod list endpoint, the
+    project wins and its workspace is used, so the old web's Runs-on picker
+    works without a ``workspace`` param. ``?workspace=`` alone still scopes
+    to the whole workspace; neither is 400.
+
     Optional ``?assignable_for=<issue-id | "new">`` (design §7.4) adds the
     per-row eligibility read: ``assignable``, ``not_assignable_code``,
     ``is_busy`` and ``queue_depth``.
@@ -355,10 +360,24 @@ class RunnerListEndpoint(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        project_id = request.query_params.get("project")
         workspace_id = request.query_params.get("workspace")
-        if not workspace_id:
+        if project_id:
+            from pi_dash.db.models.project import Project
+
+            project = Project.objects.filter(pk=project_id).first()
+            if project is None:
+                return Response(
+                    {"error": "project not found"},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            # ``project`` wins: the workspace used is the project's
+            # workspace, so a mismatched ``workspace`` param cannot widen
+            # what is visible.
+            workspace_id = project.workspace_id
+        elif not workspace_id:
             return Response(
-                {"error": "workspace is required"},
+                {"error": "project or workspace is required"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         if not is_workspace_member(request.user, workspace_id):
@@ -376,7 +395,6 @@ class RunnerListEndpoint(APIView):
             qs = qs.filter(pod_id=pod_id)
         # Built-in engine runners are listed like any other runner, labelled
         # by machine (built_engine_as_runner §11); lists stay owner-only.
-        project_id = request.query_params.get("project")
         if project_id:
             qs = qs.filter(pod__project_id=project_id)
         context = {"request": request}
@@ -708,3 +726,43 @@ class RunnerResumeEndpoint(APIView):
                 runner.save(update_fields=["paused_at", "paused_by", "updated_at"])
                 transaction.on_commit(lambda rid=runner.pk: drain_for_runner_by_id(rid))
         return _serialize_toggled_runner(runner.pk)
+
+
+class RunnerSampleEndpoint(APIView):
+    """``POST /api/runners/<runner_id>/sample/`` — run the first-run sample
+    ticket on this runner (PDASHOSS01-395).
+
+    Gives the runner's project its one sample issue, pinned to this runner,
+    and one run on it. A repeated start on this runner returns its run in
+    flight, or its run that already passed, with ``created: false`` and 200;
+    a new run answers 201. A run in flight on another runner answers 409
+    ``sample_running_elsewhere``. The runner checks the output itself; a verified result is posted on
+    the issue and the issue moves to Done.
+    """
+
+    authentication_classes = [BaseSessionAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, runner_id):
+        from pi_dash.runner.serializers import AgentRunSerializer
+        from pi_dash.runner.services.sample import SampleStartError, start_sample
+
+        try:
+            started = start_sample(request.user, runner_id)
+        except SampleStartError as exc:
+            return Response({"error": exc.message, "code": exc.code}, status=exc.status)
+        issue = started.issue
+        run = AgentRun.objects.get(pk=started.run.pk)
+        return Response(
+            {
+                "created": started.created,
+                "issue": {
+                    "id": str(issue.pk),
+                    "project_id": str(issue.project_id),
+                    "sequence_id": issue.sequence_id,
+                    "name": issue.name,
+                },
+                "run": AgentRunSerializer(run).data,
+            },
+            status=status.HTTP_201_CREATED if started.created else status.HTTP_200_OK,
+        )

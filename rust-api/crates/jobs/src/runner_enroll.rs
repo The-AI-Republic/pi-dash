@@ -71,7 +71,7 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::config::RunnerSettings;
+use pidash_db::config::{PidashAgentSettings, RunnerSettings};
 use pidash_db::runner_sessions::machine_outbox;
 use pidash_db::runner_sessions::machine_outbox::MachineOutboxError;
 use pidash_db::runner_sessions::outbox as runner_outbox;
@@ -84,7 +84,6 @@ use pidash_services::runner_runs::LifecycleEffect;
 use pidash_services::runner_sessions::live_drains;
 use pidash_services::runner_sessions::pubsub as pubsub_svc;
 use pidash_services::runner_sessions::pubsub::PubsubStore;
-use pidash_types::dispatch::AgentExecutorKind;
 use pidash_types::runner_runs::AgentRunStatus;
 use pidash_types::runner_sessions::{remove_runner_frame, revoke_frame};
 
@@ -334,6 +333,108 @@ where
 }
 
 // ---------------------------------------------------------------------------
+// AppState-free bounce/recreate (PIDASHCONV-1723, overlay revoke path)
+// ---------------------------------------------------------------------------
+
+/// Build the minimal [`StoreDeps`](crate::orchestration::StoreDeps) for
+/// the revoke post-commit effects: the pool's cloud/managed settings and
+/// the no-LLM / unavailable-profile closures. No [`AppState`] needed — the
+/// overlay platform consumer (`platform/access.rs`) has only
+/// [`EventContext`](crate::runner_enroll::RevokeCtx) fields and calls the
+/// helpers below with error-logged isolation, exactly Django's
+/// `on_commit` sweep.
+#[allow(clippy::type_complexity)]
+pub fn overlay_store_deps(
+    managed: &PidashAgentSettings,
+) -> crate::orchestration::StoreDeps<
+    fn(Uuid) -> bool,
+    fn(Option<Uuid>) -> pidash_services::run_creation::LlmProfile,
+> {
+    fn no_llm(_: Uuid) -> bool {
+        false
+    }
+    fn no_profile(_: Option<Uuid>) -> pidash_services::run_creation::LlmProfile {
+        pidash_services::run_creation::LlmProfile {
+            available: false,
+            reason_code: "revoke-no-profile".to_owned(),
+        }
+    }
+    crate::orchestration::StoreDeps {
+        managed: managed.clone(),
+        has_usable_llm_config: no_llm,
+        llm_profile: no_profile,
+    }
+}
+
+/// Bounce a ticking issue to Backlog for the §13.1 revoke lost-runner
+/// rule — the AppState-free entry the overlay's `fire_revoke_bundle`
+/// bounce callback calls. Delegates to
+/// [`bounce_issue_no_eligible_runner`](crate::orchestration::bounce_issue_no_eligible_runner)
+/// with `overlay_store_deps`.
+#[allow(clippy::too_many_arguments)]
+pub async fn bounce_issue_for_revoke(
+    pool: &PgPool,
+    managed: &PidashAgentSettings,
+    now: DateTime<Utc>,
+    jitter_secs: f64,
+    issue_id: Uuid,
+    triggered_by: &str,
+    reason: &str,
+    reason_name: &str,
+) -> Result<
+    crate::orchestration::DispatchOutcome<pidash_services::orchestration::dispatch::BounceOutcome>,
+    crate::orchestration::DispatchJobsError,
+> {
+    let deps = overlay_store_deps(managed);
+    crate::orchestration::bounce_issue_no_eligible_runner(
+        pool,
+        deps,
+        now,
+        jitter_secs,
+        issue_id,
+        triggered_by,
+        reason,
+        reason_name,
+    )
+    .await
+}
+
+/// Recreate a `fall_back` run in the default pod for the §13.1 revoke
+/// lost-runner rule — the AppState-free entry the overlay's
+/// `fire_revoke_bundle` recreate callback calls. Builds the
+/// `CreateDispatchRequest` for the default pod and delegates to
+/// [`create_and_dispatch_run`](crate::orchestration::create_and_dispatch_run)
+/// with `overlay_store_deps`.
+#[allow(clippy::too_many_arguments)]
+pub async fn recreate_issue_for_revoke(
+    pool: &PgPool,
+    managed: &PidashAgentSettings,
+    now: DateTime<Utc>,
+    issue_id: Uuid,
+    pod_id: Uuid,
+    trigger: &str,
+    creator: Option<Uuid>,
+) -> Result<
+    crate::orchestration::creation_jobs::CreationOutcome<
+        pidash_types::orchestration::TransitionOutcome,
+    >,
+    crate::orchestration::creation_jobs::CreationJobsError,
+> {
+    let deps = overlay_store_deps(managed);
+    let req = pidash_services::orchestration::creation::CreateDispatchRequest {
+        issue_id,
+        parent: None,
+        creator_id: creator.unwrap_or(Uuid::nil()),
+        pod_id,
+        pod_once: false,
+        fresh_session: false,
+        trigger: trigger.to_owned(),
+        now,
+    };
+    crate::orchestration::create_and_dispatch_run(pool, deps, &req).await
+}
+
+// ---------------------------------------------------------------------------
 // Canonical pool store
 // ---------------------------------------------------------------------------
 
@@ -473,7 +574,7 @@ impl RevokeStore for PoolRevokeStore<'_, '_, '_> {
         // First-writer-wins lock with the expected-runner predicate; a
         // miss is `Ok(())` — Python ignores the `False`.
         let conn = TxConn::new(self.tx);
-        let Some(locked) = revoke::lock_run_for_finalize(&conn, run_id, Some(runner_id), None)
+        let Some(_locked) = revoke::lock_run_for_finalize(&conn, run_id, Some(runner_id), None)
             .await
             .map_err(store_err)?
         else {
@@ -482,17 +583,6 @@ impl RevokeStore for PoolRevokeStore<'_, '_, '_> {
         revoke::execute_revoke_finalize_update(&conn, &values, run_id, now_micros())
             .await
             .map_err(store_err)?;
-        if locked.executor_kind == AgentExecutorKind::CloudAgent.value() {
-            revoke::append_terminal_event_once(
-                &conn,
-                run_id,
-                AgentRunStatus::Cancelled,
-                &finalize_kernel::finalize_error_code(&values),
-                now_micros(),
-            )
-            .await
-            .map_err(store_err)?;
-        }
         // D-15's terminal-effects `on_commit` (registered in-tx, fires
         // first post-commit).
         self.effects.extend(
@@ -752,15 +842,20 @@ impl delete_svc::RunnerDeleteStore for PoolRevokeStore<'_, '_, '_> {
         machine_id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<(), RevokeError> {
-        pidash_services::domain::engine_credential::revoke_engine_credential(
-            &pidash_db::orm_tx::TxConn::new(self.tx),
-            machine_id,
-            "machine_removed",
-            now,
-        )
-        .await
-        .map_err(store_err)
-        .map(|_| ())
+        let (_revoked, _effects) =
+            pidash_services::domain::pidash_agent_credential::revoke_pidash_agent_credential(
+                &pidash_db::orm_tx::TxConn::new(self.tx),
+                machine_id,
+                "machine_removed",
+                now,
+            )
+            .await
+            .map_err(store_err)?;
+        // The job's transaction will drain pods via its own post-commit
+        // bundle; the pin release already happened in-tx. Effects are
+        // intentionally dropped here — the machine is being deleted, so
+        // pod drains are covered by the delete bundle, not the engine pause.
+        Ok(())
     }
 
     async fn lock_machine_runners(
@@ -907,11 +1002,11 @@ impl delete_svc::RunnerDeleteStore for PoolRevokeStore<'_, '_, '_> {
             .map_err(store_err)
     }
 
-    async fn delete_machine_engine_credentials(
+    async fn delete_machine_pidash_agent_credentials(
         &mut self,
         machine_id: Uuid,
     ) -> Result<(), RevokeError> {
-        delete_svc::delete_machine_engine_credentials(&TxConn::new(self.tx), machine_id)
+        delete_svc::delete_machine_pidash_agent_credentials(&TxConn::new(self.tx), machine_id)
             .await
             .map_err(store_err)
     }
@@ -1015,6 +1110,7 @@ mod tests {
                 access_token_ttl_secs: 900,
                 offline_threshold_secs: 90,
                 offline_pin_release_secs: 60,
+                pin_auto_release_secs: 600,
                 offline_run_fail_secs: 300,
                 offline_stream_ttl_secs: 86400,
                 offline_stream_maxlen: 1000,

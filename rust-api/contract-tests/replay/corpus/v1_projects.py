@@ -14,6 +14,7 @@ project-members aliases), test_states.py (states), test_invites.py
 from psycopg.rows import dict_row
 
 from ..session import Request, Session
+from ._settings import SETTINGS_DEFAULTS_JOB_PINS, SETTINGS_DEFAULTS_PIN
 
 # Fixed ids seeded by _seed_extras (addressed via static_context).
 NEWCOMER_ID = "dddddddd-0000-4000-8000-000000000001"
@@ -113,7 +114,18 @@ SESSIONS = (
         # via random.choice (api/serializers/project.py:177-185),
         # ignoring input (logo_props is not a declared field): minted
         # per backend, so the column compares blanked.
-        generated_columns={"projects": ["logo_props"]},
+        # django_content_type.model also blanks (NEWPIDASH-229): the
+        # create captures logo_name per backend, and when the Rust
+        # roll hits a seeded model name ("cycle") the capture
+        # substitution rewrites that seeded cell on one side only —
+        # a capture collision, not a product divergence. Blanking the
+        # column covers every roll (a cell pin cannot: its dj/rs
+        # values would have to differ).
+        # Rust renders the settings defaults into the project webhook's
+        # before-image too (DIFF-51; see _settings.py).
+        payload_value_diffs=SETTINGS_DEFAULTS_JOB_PINS,
+        generated_columns={"projects": ["logo_props"],
+                           "django_content_type": ["model"]},
         # NOTE (rebase): PIDASHCONV-870/892/893/894/895/896 all landed;
         # their exact pins tripped stale and were removed; this session
         # now compares the v1 create seeding and DELETE enqueues fully.
@@ -136,6 +148,7 @@ SESSIONS = (
                          "logo_name": "logo_props/icon/name",
                          "logo_color": "logo_props/icon/color"},
                 expect_status=201,
+                known_body_diffs=[SETTINGS_DEFAULTS_PIN],
             ),
             Request(
                 "POST", _V1P + "/",
@@ -166,6 +179,7 @@ SESSIONS = (
                 route="/api/v1/workspaces/{slug}/projects/{pk}/",
                 json={"description": "patched via replay"},
                 auth="api_key", expect_status=200,
+                known_body_diffs=[SETTINGS_DEFAULTS_PIN],
             ),
             Request(
                 "POST", _V1P + "/{proj_a}/archive/",
