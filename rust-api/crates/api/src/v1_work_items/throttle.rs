@@ -27,8 +27,11 @@
 //! pickled `list` of `float` timestamps, newest first; this module reads
 //! and writes exactly that ([`decode_pickled_history`] /
 //! [`encode_pickled_history`], protocol 4 like Python's
-//! `pickle.DEFAULT_PROTOCOL`). A missing client fails open with no headers;
-//! a failed read, an unreadable value, or a failed re-cache fails open (the
+//! `pickle.DEFAULT_PROTOCOL`). A missing client fails open with no headers.
+//! A failed read or a value this codec cannot decode also fails open with
+//! no headers, and the entry is left as it is: overwriting it with a
+//! one-item history would reset Django's quota for the token on both
+//! servers (PDASHOSS01-454). A failed re-cache fails open with headers (the
 //! merged assistant/prompting precedent). The key holds the raw token, as
 //! in Django, so it is never logged.
 
@@ -139,7 +142,7 @@ pub fn encode_pickled_history(history: &[f64]) -> Vec<u8> {
 
 /// `pickle.loads` for the one shape a DRF throttle history takes: a flat
 /// list of numbers (any protocol 2-5 framing and memo opcodes). Anything
-/// else is unreadable (`None`), which the caller treats as an empty history.
+/// else is unreadable (`None`), which [`evaluate`] lets through untouched.
 pub fn decode_pickled_history(raw: &[u8]) -> Option<Vec<f64>> {
     fn take<'a>(raw: &'a [u8], at: &mut usize, n: usize) -> Option<&'a [u8]> {
         let bytes = raw.get(*at..at.checked_add(n)?)?;
@@ -269,9 +272,18 @@ pub enum Step {
 
 /// One throttle pass over a cache read, with no I/O.
 pub fn evaluate(read: CacheRead, requests: u32, window_secs: u64, now: f64) -> Step {
-    let history = match read {
-        CacheRead::Value(raw) => decode_pickled_history(&raw).unwrap_or_default(),
-        CacheRead::Missing | CacheRead::Failed => Vec::new(),
+    // `None`: the current history is unknown, so this pass must neither
+    // overwrite Django's entry nor report a remaining count.
+    let known = match read {
+        CacheRead::Missing => Some(Vec::new()),
+        CacheRead::Value(raw) => decode_pickled_history(&raw),
+        CacheRead::Failed => None,
+    };
+    let Some(history) = known else {
+        return Step::Allow {
+            recache: None,
+            headers: None,
+        };
     };
     match decide(&history, requests, window_secs, now) {
         Verdict::Deny { retry_after } => Step::Deny(Throttled { retry_after }),
