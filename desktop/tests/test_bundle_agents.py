@@ -120,10 +120,36 @@ class BundleAgentTests(unittest.TestCase):
                 suffix = ".exe" if "windows" in target else ""
                 self.assertEqual(
                     {p.name for p in Path(directory).iterdir()},
-                    {f"pidash{suffix}"},
+                    {f"pidash{suffix}", "pidash.version"},
                 )
                 self.assertEqual(len(downloads), 2 if target.startswith("universal") else 1)
                 self.assertEqual(len(lipo_calls), 2 if target.startswith("universal") else 0)
+
+    def test_runner_tag_names_the_bundled_version(self):
+        self.assertEqual(bundle.runner_version("pidash-v0.1.2"), "0.1.2")
+        self.assertEqual(bundle.runner_version("pidash-v0.1.23-rc.7"), "0.1.23-rc.7")
+        for bad in ("latest", "", "v0.1.2", "pidash-latest", "pidash-v", "main"):
+            with self.subTest(tag=bad):
+                with self.assertRaises(ValueError):
+                    bundle.runner_version(bad)
+
+    def test_stage_records_the_bundled_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def verified(tag, archives, cosign="cosign"):
+                self.assertEqual(tag, "pidash-v0.1.23-rc.7")
+                return {
+                    archive: archive_bytes(archive, {f"package/pidash": b"cli"})
+                    for archive in archives
+                }
+
+            with (
+                patch.object(bundle, "verified_runner_archives", side_effect=verified),
+                patch.object(bundle.subprocess, "run"),
+            ):
+                bundle.stage("x86_64-unknown-linux-gnu", "pidash-v0.1.23-rc.7", directory)
+            self.assertEqual(
+                (Path(directory) / "pidash.version").read_text(), "0.1.23-rc.7\n"
+            )
 
     def test_missing_or_ambiguous_executables_are_refused(self):
         for archive in ("test.tar.gz", "test.zip"):
@@ -230,6 +256,7 @@ class SignedRunnerReleaseTests(fixtures.Base):
         rel = self.release()
         self.stage(rel)
         self.assertEqual((self.output / "pidash").read_bytes(), b"signed pidash")
+        self.assertEqual((self.output / "pidash.version").read_text(), "0.1.2\n")
         (command,) = self.downloads
         self.assertEqual(command[3], TAG)
         self.assertEqual(command[command.index("--repo") + 1], "The-AI-Republic/pi-dash")
