@@ -790,6 +790,14 @@ describe("PSET-008 repository bind (hidden)", () => {
     expect(screen.getByTestId("general-repos-add")).toBeInTheDocument();
     expect(calls.some((call) => call.url === `https://api.test${BIND_PATH}`)).toBe(false);
   });
+
+  it("keeps repo_url out of the normal save payload", async () => {
+    const { calls } = await renderLoaded();
+    fireEvent.change(field("Project name"), { target: { value: "Renamed" } });
+    save();
+    await waitFor(() => expect(patchCalls(calls)).toHaveLength(1));
+    expect(patchBodyAt(calls)["repo_url"]).toBeUndefined();
+  });
 });
 
 describe("PSET-009 execution policy", () => {

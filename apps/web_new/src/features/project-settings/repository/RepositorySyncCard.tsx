@@ -26,7 +26,7 @@ export const REPOSITORY_LAST_ERROR_PREFIX = "Last error:";
 export const REPOSITORY_SYNC_LABEL = "Sync issues with this repository";
 export const REPOSITORY_UNBIND_LABEL = "Unbind";
 export const REPOSITORY_GUIDANCE_BODY =
-  "No repository is bound to this project. Binding a repository isn’t available yet; once one is bound, sync can be switched on from this page.";
+  "Repositories listed in General settings aren’t bound for sync. Binding a repository isn’t available yet; once one is bound, sync can be switched on from this page.";
 
 const PROVIDER_LABELS: Record<string, string> = {
   github: "GitHub",
