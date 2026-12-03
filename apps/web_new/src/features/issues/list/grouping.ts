@@ -29,7 +29,7 @@ export interface IssueGroupSection {
   rows: IssueListItem[];
   /** The group's full count, not just this page. */
   total: number;
-  /** Grouping value for quick-add/create prefill, when there is one. */
+  /** Grouping value for create prefill, when there is one. */
   value: string | null;
 }
 
@@ -83,34 +83,6 @@ const STATE_GROUP_TITLES: Record<string, string> = {
 /** Grouping dimensions whose sections cannot create work items. */
 export function creationDisabledForGroup(dimension: string | null): boolean {
   return dimension === "created_by";
-}
-
-/** Inputs behind the inline quick-add gate (ISS-011). */
-export interface QuickAddGateInput {
-  canEdit: boolean;
-  completedCycle: boolean;
-  /** Completed module contexts are read-only too. */
-  completedModule?: boolean | undefined;
-  /** The entity's view opts into inline creation. */
-  enableQuickAdd: boolean;
-  /** Edition workflow rule reason; OSS never supplies one. */
-  workflowBlockedReason?: string | undefined;
-  groupBy: string | null;
-}
-
-/**
- * Why inline quick-add is unavailable, or undefined when it is offered.
- * Permission and completed-cycle reasons win over edition and grouping
- * rules so the reader sees the most fundamental constraint first.
- */
-export function quickAddDisabledReason(input: QuickAddGateInput): string | undefined {
-  if (!input.canEdit) return "New work items are read-only for you";
-  if (input.completedCycle) return "This cycle is complete";
-  if (input.completedModule ?? false) return "This module is complete";
-  if (!input.enableQuickAdd) return "Quick add is off in this view";
-  if (input.workflowBlockedReason !== undefined) return input.workflowBlockedReason;
-  if (creationDisabledForGroup(input.groupBy)) return "Creation is off in this grouping";
-  return undefined;
 }
 
 function isNoneKey(key: string): boolean {
@@ -283,7 +255,7 @@ export function sectionNextCursor(section: IssueGroupSection, pageSize: number):
   return `${pageSize}:${Math.floor(section.rows.length / pageSize)}:0`;
 }
 
-/** A section's grouping value for quick-add/create payloads. */
+/** A section's grouping value for create payloads. */
 export function sectionPrefill(
   dimension: string | null,
   section: IssueGroupSection

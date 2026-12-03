@@ -1003,7 +1003,11 @@ describe("project issues screen", () => {
     renderScreen({}, 1, [issueRow()], {
       project: { archived_at: "2026-01-01T00:00:00Z", member_role: 20 },
     });
-    expect(await screen.findByTestId("quick-add-disabled")).toHaveTextContent("New work items are read-only for you");
+    // The list quick-add is removed (PDASHOSS01-452): neither the bar
+    // nor its disabled variant renders, and the header Add stays hidden.
+    expect(await screen.findByText("All work items")).toBeInTheDocument();
+    expect(screen.queryByTestId("quick-add")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("quick-add-disabled")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New work item" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add to All work items" })).not.toBeInTheDocument();
   });
