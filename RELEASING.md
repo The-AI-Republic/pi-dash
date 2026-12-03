@@ -11,10 +11,10 @@ starts any workflow.
 
 ## Tag scheme
 
-| Component                                          | Tag prefix           | Workflow (`workflow_dispatch`)                         | Builds                                                                                                                                                                    |
-| -------------------------------------------------- | -------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Runner CLI** (the `pidash` command)              | `pidash-v<semver>`   | `.github/workflows/release.yml` (cargo-dist)           | Cross-platform binaries (macOS arm64, Linux arm64/x86_64), Homebrew formula, GitHub Release with installer scripts                                                        |
-| **Pi Dash platform** (the 6 service Docker images) | `v<semver>`          | `.github/workflows/build-branch.yml` (Branch Build CE) | Multi-arch Docker images pushed to `airepublic/pi-dash-{frontend,backend,space,admin,live,proxy}`, GitHub Release with `setup.sh` + `docker-compose.yml` for self-hosters |
+| Component                                          | Tag prefix         | Workflow (`workflow_dispatch`)                         | Builds                                                                                                                                                                    |
+| -------------------------------------------------- | ------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Runner CLI** (the `pidash` command)              | `pidash-v<semver>` | `.github/workflows/release.yml` (cargo-dist)           | Cross-platform binaries (macOS arm64, Linux arm64/x86_64), Homebrew formula, GitHub Release with installer scripts                                                        |
+| **Pi Dash platform** (the 6 service Docker images) | `v<semver>`        | `.github/workflows/build-branch.yml` (Branch Build CE) | Multi-arch Docker images pushed to `airepublic/pi-dash-{frontend,backend,space,admin,live,proxy}`, GitHub Release with `setup.sh` + `docker-compose.yml` for self-hosters |
 
 Versions are independent. The runner is currently `0.1.x`; the platform
 follows `package.json` (`1.x.x`). Don't try to align them — each component
@@ -124,6 +124,9 @@ publication gate's one-time setup below is in place.
 
 Suffix the version with anything starting with `-` followed by a letter,
 for example `-f tag=pidash-v0.1.2-rc.1` or `-f releaseVersion=v1.4.0-beta.2`.
+A platform `releaseVersion` is published unchanged as the git and Docker tag,
+so the suffix may use only letters, digits, `.` and `-` (no `+` build
+metadata); anything else fails the release instead of being rewritten.
 
 Both pipelines treat any `-<alpha>` suffix as a prerelease — the GitHub
 Release is marked as a prerelease, and Docker images skip the `:stable` /
