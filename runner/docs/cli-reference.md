@@ -98,10 +98,14 @@ total_count, next_cursor, prev_cursor, next_page_results, results:
   `identifier` (`PROJ-123`) — the key to use in comments and as the
   identifier argument of later issue commands. `--output id` prints only
   the identifier and a newline, for scripts. The identifier comes from the
-  created item's `url`, or, without one, from reading its project after the
-  create; if neither works, the JSON omits `identifier` and `--output id`
-  exits 5 naming the created item (do not retry it). An unknown project
-  exits 4 and creates nothing.
+  created item's `url`, or, when a successful create response has none,
+  from reading its project after the create; if neither works, the JSON
+  omits `identifier` and `--output id` exits 7 naming the created item:
+  the write is committed, do not retry it. An unknown project exits 4 and
+  creates nothing. If the create POST itself fails (for example exit 5 on
+  an HTTP 5xx), the item may still have been created: check with
+  `issue list` or `issue search` before retrying, or the retry can create
+  a duplicate.
 - `pidash issue patch <identifier> --state <state-name>` — move another
   issue to a different state. The name is case-insensitive; the CLI
   resolves it to a UUID for you. You can also pass a state UUID directly.
