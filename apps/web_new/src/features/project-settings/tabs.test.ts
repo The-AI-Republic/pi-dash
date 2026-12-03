@@ -51,7 +51,7 @@ function labels(role: number | null): string[] {
 }
 
 describe("selectSettingsNav", () => {
-  it("shows admins all fourteen tabs in four groups", () => {
+  it("shows admins all thirteen tabs in four groups", () => {
     const groups = selectSettingsNav(ROLE_ADMIN);
     expect(groups.map((group) => group.label)).toEqual(["General", "Features", "Work structure", "Execution"]);
     expect(labels(ROLE_ADMIN)).toEqual([
@@ -66,7 +66,6 @@ describe("selectSettingsNav", () => {
       "Labels",
       "Estimates",
       "Automations",
-      "Repository",
       "Schedulers",
       "AI Workers",
     ]);
@@ -123,7 +122,7 @@ describe("addresses", () => {
   });
 
   it("find tabs by key and suffix", () => {
-    expect(findTabByKey("github")?.label).toBe("Repository");
+    expect(findTabByKey("github" as never)).toBeUndefined();
     expect(findTabByKey("nope" as never)).toBeUndefined();
     expect(findTabBySuffix("")?.key).toBe("general");
     expect(findTabBySuffix("/")?.key).toBe("general");
@@ -157,6 +156,7 @@ describe("addresses", () => {
     expect(resolveSettingsAddress(`/${WS}/settings/projects/`, WS)).toBeUndefined();
     expect(resolveSettingsAddress(`/${WS}/settings/projects//members`, WS)).toBeUndefined();
     expect(resolveSettingsAddress(`/${WS}/settings/projects/${PID}/nope`, WS)).toBeUndefined();
+    expect(resolveSettingsAddress(`/${WS}/settings/projects/${PID}/github`, WS)).toBeUndefined();
     expect(resolveSettingsAddress(`/other/settings/projects/${PID}/members`, WS)).toBeUndefined();
   });
 
@@ -192,7 +192,7 @@ describe("addresses", () => {
     expect(findVisibleTab("nope" as never, ROLE_ADMIN)).toBeUndefined();
     expect(findVisibleTab("states", ROLE_MEMBER)?.label).toBe("States");
     expect(findVisibleTab("states", ROLE_GUEST)).toBeUndefined();
-    expect(findVisibleTab("github", ROLE_MEMBER)).toBeUndefined();
+    expect(findVisibleTab("automations", ROLE_MEMBER)).toBeUndefined();
     expect(findVisibleTab("general", ROLE_GUEST)?.label).toBe("General");
   });
 });
@@ -221,8 +221,8 @@ describe("decidePageGate", () => {
     expect(gate("members", ROLE_ADMIN)).toBe("allowed");
   });
 
-  it("admits members to states, labels and the wider repository page", () => {
-    for (const key of ["states", "labels", "github", "ai_workers"]) {
+  it("admits members to states, labels and ai workers", () => {
+    for (const key of ["states", "labels", "ai_workers"]) {
       expect(gate(key, ROLE_GUEST)).toBe("denied");
       expect(gate(key, ROLE_MEMBER)).toBe("allowed");
       expect(gate(key, ROLE_ADMIN)).toBe("allowed");

@@ -360,7 +360,7 @@ describe("ProjectSettingsShell", () => {
 });
 
 describe("ProjectSettingsTabGate", () => {
-  function renderGate(tabKey: "members" | "github" = "members"): void {
+  function renderGate(tabKey: "members" | "ai_workers" = "members"): void {
     render(
       <ProjectSettingsShell workspaceSlug="acme" projectId={PID}>
         <ProjectSettingsTabGate tabKey={tabKey}>
@@ -385,12 +385,12 @@ describe("ProjectSettingsTabGate", () => {
     expect(screen.getByText("tab body")).toBeInTheDocument();
   });
 
-  it("denies the wider repository page to guests and admits members", () => {
+  it("denies the member-standing ai workers page to guests and admits members", () => {
     seed({ role: ROLE_GUEST, workspaceRole: ROLE_GUEST });
     const denied = render(
       <ProjectSettingsShell workspaceSlug="acme" projectId={PID}>
-        <ProjectSettingsTabGate tabKey="github">
-          <p>repo body</p>
+        <ProjectSettingsTabGate tabKey="ai_workers">
+          <p>workers body</p>
         </ProjectSettingsTabGate>
       </ProjectSettingsShell>
     );
@@ -400,12 +400,12 @@ describe("ProjectSettingsTabGate", () => {
     seed({ role: ROLE_MEMBER, workspaceRole: ROLE_MEMBER });
     render(
       <ProjectSettingsShell workspaceSlug="acme" projectId={PID}>
-        <ProjectSettingsTabGate tabKey="github">
-          <p>repo body</p>
+        <ProjectSettingsTabGate tabKey="ai_workers">
+          <p>workers body</p>
         </ProjectSettingsTabGate>
       </ProjectSettingsShell>
     );
-    expect(screen.getByText("repo body")).toBeInTheDocument();
+    expect(screen.getByText("workers body")).toBeInTheDocument();
   });
 
   it("renders unknown keys through", () => {
