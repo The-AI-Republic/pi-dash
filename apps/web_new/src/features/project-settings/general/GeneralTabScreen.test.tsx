@@ -43,22 +43,14 @@ vi.mock("../components/ProjectSettingsLayout.js", async (importOriginal) => ({
 
 import { generalKeys } from "./api/queries.js";
 import { authKeys } from "../../auth/index.js";
+import { PROJECT_SAVED_MESSAGE, PROJECT_SAVED_TITLE, REPOS_SAVED_MESSAGE, REPOS_SAVED_TITLE } from "./api/mutations.js";
 import {
-  PROJECT_SAVED_MESSAGE,
-  PROJECT_SAVED_TITLE,
-  REPO_BIND_FAILED_TITLE,
-  REPO_BOUND_TITLE,
-} from "./api/mutations.js";
-import {
-  BASE_BRANCH_CHARS_MESSAGE,
   BUDGET_REQUIRED_MESSAGE,
   DESCRIPTION_PLACEHOLDER,
   IDENTIFIER_CHECK_FAILED_MESSAGE,
   IDENTIFIER_TAKEN_MESSAGE,
   IDENTIFIER_UNAVAILABLE_MESSAGE,
   NAME_REQUIRED_MESSAGE,
-  REPO_EMPTY_MESSAGE,
-  REPO_EMPTY_TITLE,
 } from "./rules.js";
 import { ProjectSettingsGeneralTab } from "./GeneralTabScreen.js";
 
@@ -297,7 +289,6 @@ async function renderLoaded(options: StubOptions = {}): Promise<{ calls: Call[];
   const { calls } = stubApi(options);
   const queryClient = renderTab();
   await waitFor(() => expect(screen.getByTestId("project-settings-general")).toBeInTheDocument());
-  await waitFor(() => expect(queryClient.getQueryData(generalKeys.repository("acme", UUID))).toBeDefined());
   return { calls, queryClient };
 }
 
@@ -347,8 +338,10 @@ describe("PSET-005 read view", () => {
       "placeholder",
       DESCRIPTION_PLACEHOLDER
     );
-    expect(field("Base branch")).toHaveValue("develop");
-    expect(field("Repository URL")).toHaveValue("");
+    // Branches live per row now; a project with no repository renders the
+    // empty list state.
+    expect(screen.queryByRole("textbox", { name: "Base branch" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("general-repos-empty")).toBeInTheDocument();
     expect(screen.getByTestId("general-visibility")).toHaveTextContent("Public");
     expect(screen.getByTestId("general-timezone")).toHaveTextContent("Europe/Lisbon");
     expect(screen.getByTestId("general-execution-target-note")).toHaveTextContent("runs on runners");
@@ -399,12 +392,13 @@ describe("PSET-006 save and validation", () => {
     expect(field("Short code")).toHaveValue("AB12CD");
   });
 
-  it("rejects a base branch outside the character set", async () => {
+  it("never carries a repository branch on the general save", async () => {
     const { calls } = await renderLoaded();
-    fireEvent.change(field("Base branch"), { target: { value: "feature branch" } });
+    fireEvent.change(field("Project name"), { target: { value: "Website relaunch v2" } });
     save();
-    expect(await screen.findByText(BASE_BRANCH_CHARS_MESSAGE)).toBeInTheDocument();
-    expect(patchCalls(calls)).toHaveLength(0);
+    await waitFor(() => expect(patchCalls(calls)).toHaveLength(1));
+    expect("base_branch" in patchBodyAt(calls)).toBe(false);
+    expect("repo_url" in patchBodyAt(calls)).toBe(false);
   });
 
   it("maps a write-time identifier collision onto its field", async () => {
@@ -537,11 +531,9 @@ describe("PSET-006 save and validation", () => {
     expect(field("Project name")).toBeDisabled();
     expect(field("Short code")).toBeDisabled();
     expect(screen.getByRole("textbox", { name: "Description" })).toBeDisabled();
-    expect(field("Base branch")).toBeDisabled();
-    expect(field("Repository URL")).toBeDisabled();
+    expect(screen.getByTestId("general-repos-add")).toBeDisabled();
     expect(screen.getByTestId("general-visibility-trigger")).toBeDisabled();
     expect(screen.getByTestId("general-ticking")).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByTestId("general-repo-bind")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Update project" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("general-emblem-open")).not.toBeInTheDocument();
     expect(screen.queryByText(/archive|delete project/i)).not.toBeInTheDocument();
@@ -551,6 +543,88 @@ describe("PSET-006 save and validation", () => {
     harness.role = role;
     await renderLoaded();
     expect(field("Project name")).toBeDisabled();
+  });
+});
+
+describe("repository list", () => {
+  const ENTRY = {
+    id: "323e4567-e89b-12d3-a456-426614174002",
+    url: "https://github.com/acme/site",
+    provider: "github",
+    base_branch: "",
+  };
+
+  it("shows a legacy-only repository as one row with the repo-default caption", async () => {
+    await renderLoaded({ row: () => projectRow({ repo_url: ENTRY.url, base_branch: "" }) });
+    const rows = screen.getAllByTestId("general-repos-row");
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0] as HTMLElement).getByTestId("general-repos-row-url")).toHaveTextContent(ENTRY.url);
+    expect(within(rows[0] as HTMLElement).getByTestId("general-repos-row-provider")).toHaveTextContent("GitHub");
+    expect(within(rows[0] as HTMLElement).getByTestId("general-repos-row-branch")).toHaveTextContent("repo default");
+  });
+
+  it("shows each stored entry with its own branch", async () => {
+    const stored = { ...ENTRY, base_branch: "trunk" };
+    await renderLoaded({
+      row: () =>
+        projectRow({ repo_url: ENTRY.url, base_branch: "trunk", repos: [stored], settings: { repos: [stored] } }),
+    });
+    const rows = screen.getAllByTestId("general-repos-row");
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0] as HTMLElement).getByTestId("general-repos-row-branch")).toHaveTextContent("trunk");
+  });
+
+  it("adds a repository through the settings PATCH and confirms", async () => {
+    const user = userEvent.setup();
+    const { calls } = await renderLoaded({ row: () => projectRow({ repo_url: "", base_branch: "" }) });
+    await user.click(screen.getByTestId("general-repos-add"));
+    fireEvent.change(screen.getByTestId("general-repos-new-url"), {
+      target: { value: "https://github.com/acme/new" },
+    });
+    await user.click(screen.getByTestId("general-repos-new-confirm"));
+    await waitFor(() => expect(patchCalls(calls)).toHaveLength(1));
+    const body = patchBodyAt(calls) as { settings: { repos: Array<Record<string, unknown>> } };
+    expect(body.settings.repos).toHaveLength(1);
+    expect(body.settings.repos[0]).toMatchObject({
+      url: "https://github.com/acme/new",
+      provider: "github",
+      base_branch: null,
+    });
+    expect(notify.success).toHaveBeenCalledWith(REPOS_SAVED_TITLE, REPOS_SAVED_MESSAGE);
+  });
+
+  it("removes a row through the settings PATCH and shows the empty list", async () => {
+    const user = userEvent.setup();
+    const { calls } = await renderLoaded({
+      row: () => projectRow({ repo_url: ENTRY.url, base_branch: "", repos: [ENTRY], settings: { repos: [ENTRY] } }),
+      patchRows: [projectRow({ repo_url: "", base_branch: "", repos: [], settings: { repos: [] } })],
+    });
+    await user.click(screen.getByTestId("general-repos-remove"));
+    await waitFor(() => expect(patchCalls(calls)).toHaveLength(1));
+    expect(patchBodyAt(calls)).toEqual({ settings: { repos: [] } });
+    expect(notify.success).toHaveBeenCalledWith(REPOS_SAVED_TITLE, REPOS_SAVED_MESSAGE);
+    await waitFor(() => expect(screen.getByTestId("general-repos-empty")).toBeInTheDocument());
+  });
+
+  it("maps a refused write onto its row", async () => {
+    const user = userEvent.setup();
+    const stored = { ...ENTRY, base_branch: "trunk" };
+    await renderLoaded({
+      row: () =>
+        projectRow({ repo_url: ENTRY.url, base_branch: "trunk", repos: [stored], settings: { repos: [stored] } }),
+      patchStatus: 400,
+      patchBody: {
+        settings: [
+          "invalid value for repos: entry 0 base_branch: Branch name may contain only letters, numbers, and . _ / -",
+        ],
+      },
+    });
+    await user.click(screen.getByTestId("general-repos-edit"));
+    fireEvent.change(screen.getByTestId("general-repos-edit-url"), {
+      target: { value: "https://github.com/acme/renamed" },
+    });
+    await user.click(screen.getByTestId("general-repos-edit-confirm"));
+    expect(await screen.findByTestId("general-repos-edit-error")).toHaveTextContent("Branch name may contain");
   });
 });
 
@@ -707,66 +781,22 @@ describe("PSET-007 emblem", () => {
   });
 });
 
-describe("PSET-008 repository bind", () => {
-  it("keeps the URL out of the normal save payload", async () => {
+describe("PSET-008 repository bind (hidden)", () => {
+  it("renders no legacy repository URL field or bind control: the list is the only repository surface", async () => {
     const { calls } = await renderLoaded();
-    fireEvent.change(field("Repository URL"), { target: { value: "https://github.com/acme/site" } });
-    save();
-    await waitFor(() => expect(patchCalls(calls)).toHaveLength(1));
-    expect(patchBodyAt(calls)["repo_url"]).toBeUndefined();
-  });
-
-  it("refuses an empty bind with a notice and no request", async () => {
-    const { calls } = await renderLoaded();
-    fireEvent.change(field("Repository URL"), { target: { value: "   " } });
-    fireEvent.click(screen.getByTestId("general-repo-bind"));
-    expect(notify.error).toHaveBeenCalledWith(REPO_EMPTY_TITLE, REPO_EMPTY_MESSAGE);
+    expect(screen.queryByRole("textbox", { name: "Repository URL" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("general-repo-bind")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("general-repo-bound")).not.toBeInTheDocument();
+    expect(screen.getByTestId("general-repos-add")).toBeInTheDocument();
     expect(calls.some((call) => call.url === `https://api.test${BIND_PATH}`)).toBe(false);
   });
 
-  it("binds, writes the canonical clone URL back and reads as bound after the refetch", async () => {
+  it("keeps repo_url out of the normal save payload", async () => {
     const { calls } = await renderLoaded();
-    fireEvent.change(field("Repository URL"), { target: { value: " github.com/acme/site " } });
-    fireEvent.click(screen.getByTestId("general-repo-bind"));
-    await waitFor(() => expect(screen.getByTestId("general-repo-bound")).toBeInTheDocument());
-    expect(calls.find((call) => call.url === `https://api.test${BIND_PATH}`)?.body).toEqual({
-      repo_url: "github.com/acme/site",
-    });
-    // The server stores the clone URL (`…/site.git`), so the written-back
-    // value keeps the suffix even though the web URL drops it.
-    expect(patchBodyAt(calls)).toEqual({ repo_url: "https://github.com/acme/site.git" });
-    expect(field("Repository URL")).toHaveValue("https://github.com/acme/site.git");
-    expect(screen.getByTestId("general-repo-bound")).toBeDisabled();
-    expect(notify.success).toHaveBeenCalledWith(REPO_BOUND_TITLE, expect.any(String));
-  });
-
-  it("shows the bound pill only on an exact match with the stored clone URL", async () => {
-    await renderLoaded({
-      bound: bindingRow(),
-      row: () => projectRow({ repo_url: "https://github.com/acme/site.git" }),
-    });
-    expect(screen.getByTestId("general-repo-bound")).toBeDisabled();
-    fireEvent.change(field("Repository URL"), { target: { value: "https://github.com/acme/other" } });
-    expect(screen.getByTestId("general-repo-bind")).toBeInTheDocument();
-    // The web URL without the suffix is not the stored value.
-    fireEvent.change(field("Repository URL"), { target: { value: "https://github.com/acme/site" } });
-    expect(screen.getByTestId("general-repo-bind")).toBeInTheDocument();
-    fireEvent.change(field("Repository URL"), { target: { value: "https://github.com/acme/site.git" } });
-    expect(screen.getByTestId("general-repo-bound")).toBeDisabled();
-  });
-
-  it("surfaces a bind refusal and keeps the bind control", async () => {
-    const { calls } = await renderLoaded({ bindStatus: 409 });
-    fireEvent.change(field("Repository URL"), { target: { value: "https://github.com/acme/site" } });
-    fireEvent.click(screen.getByTestId("general-repo-bind"));
-    await waitFor(() => expect(notify.error).toHaveBeenCalledWith(REPO_BIND_FAILED_TITLE, expect.any(String)));
-    expect(patchCalls(calls)).toHaveLength(0);
-    expect(screen.getByTestId("general-repo-bind")).toBeEnabled();
-  });
-
-  it("caps the repository URL input at 512 characters", async () => {
-    await renderLoaded();
-    expect(field("Repository URL")).toHaveAttribute("maxLength", "512");
+    fireEvent.change(field("Project name"), { target: { value: "Renamed" } });
+    save();
+    await waitFor(() => expect(patchCalls(calls)).toHaveLength(1));
+    expect(patchBodyAt(calls)["repo_url"]).toBeUndefined();
   });
 });
 

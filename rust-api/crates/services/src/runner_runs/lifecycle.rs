@@ -35,8 +35,8 @@ use pidash_db::app_pages::strip::{django_strip_tags, ml_strip_tags};
 use pidash_db::entity as orm;
 use pidash_db::runner_runs::agent_run;
 use pidash_types::runner_runs::{
-    classify_failure, classify_run_error_for_reason, enrich_run_error, merge_usage, AgentRunStatus,
-    RefusalCategory, RunFailureReason, RunnerInfo,
+    classify_failure, classify_run_error_for_reason, enrich_run_error_for_reason, merge_usage,
+    AgentRunStatus, RefusalCategory, RunFailureReason, RunnerInfo,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -756,7 +756,12 @@ pub fn plan_terminal_updates(
         } else {
             String::new()
         };
-        let enriched = enrich_run_error(Some(detail), inputs.runner, Some(&model_owned));
+        let enriched = enrich_run_error_for_reason(
+            Some(detail),
+            inputs.runner,
+            Some(&model_owned),
+            updates.failure_reason.as_deref(),
+        );
         updates.error = Some(truncate_chars(&enriched, RUN_ERROR_MAX_CHARS));
     }
     if inputs.status == AgentRunStatus::Refused {
@@ -2537,6 +2542,62 @@ mod tests {
         assert_eq!(data["issue"]["identifier"], "PROJ");
         assert_eq!(data["issue"]["sequence_id"], 7);
         assert_eq!(data["agent_run"]["failure_reason"], "timeout");
+    }
+
+    #[test]
+    fn terminal_failed_quota_names_provider_runner_and_reset() {
+        // PDASHOSS01-435: the stored error (and so the run record's
+        // `error_diagnostic.quota` and the failure comment) names the
+        // provider account, the runner and the reset time.
+        let detail = json!(
+            "Core error: You've hit your usage limit. Upgrade to Pro or try again at 3:05 PM.\n\nError trace:\n- watchdog: agent reported failure"
+        );
+        let reason = json!("agent_crash");
+        let null = Value::Null;
+        let caps = json!(["agent:codex"]);
+        let runner = RunnerInfo {
+            name: Some("mini-codex-01"),
+            host_label: Some(""),
+            capabilities: Some(&caps),
+            dev_machine: None,
+        };
+        let mut inputs =
+            terminal_inputs(AgentRunStatus::Failed, &null, &detail, &null, &null, &null);
+        inputs.runner_failure_reason = &reason;
+        inputs.runner = Some(&runner);
+        let updates = plan_terminal_updates(&inputs).expect("plans");
+        assert_eq!(
+            updates.failure_reason.as_deref(),
+            Some("agent_error.provider_quota_limit")
+        );
+        let error = updates.error.expect("error written");
+        assert!(error.starts_with(
+            "Provider quota limit: Codex on runner \"mini-codex-01\"; resets at 3:05 PM.\nProvider: Codex\nRunner: mini-codex-01\nResets at: 3:05 PM\nProvider message: You've hit your usage limit."
+        ));
+        let diagnostic =
+            classify_run_error_for_reason(Some(&error), updates.failure_reason.as_deref())
+                .expect("classifies");
+        let quota = diagnostic.quota.expect("quota context");
+        assert_eq!(quota.provider.as_deref(), Some("Codex"));
+        assert_eq!(quota.runner_name.as_deref(), Some("mini-codex-01"));
+        assert_eq!(quota.resets_at.as_deref(), Some("3:05 PM"));
+        assert_eq!(
+            diagnostic.action,
+            "The Codex account on runner \"mini-codex-01\" is out of quota or credits (resets 3:05 PM). Add credits or raise the limit, then re-run."
+        );
+
+        // No reset time reported: provider and runner are still named.
+        let detail = json!("API Error: 402 Your credit balance is too low");
+        inputs.error_detail = &detail;
+        let updates = plan_terminal_updates(&inputs).expect("plans");
+        let error = updates.error.expect("error written");
+        assert!(error.contains("Provider: Codex\nRunner: mini-codex-01\nResets at: not reported\n"));
+        let quota = classify_run_error_for_reason(Some(&error), updates.failure_reason.as_deref())
+            .and_then(|d| d.quota)
+            .expect("quota context");
+        assert_eq!(quota.resets_at, None);
+        assert_eq!(quota.provider.as_deref(), Some("Codex"));
+        assert_eq!(quota.runner_name.as_deref(), Some("mini-codex-01"));
     }
 
     #[test]

@@ -3,9 +3,11 @@
 //! - `pidash engine install` places this release's `engine/<version>/`
 //!   directory next to `pidash`. The cargo-dist shell and PowerShell
 //!   installers only install executables onto `PATH` and drop the rest of
-//!   the archive, so the `install.sh` / `install.ps1` wrappers run this right
-//!   after them (see `crate::pidash_agent::install`). The MSI places the engine
-//!   itself.
+//!   the archive, so the `install.sh` / `install.ps1` wrappers run
+//!   `pidash engine install --from <dir> --install-dir <dir>` from the new
+//!   pidash first: it verifies the release they downloaded and installs its
+//!   engine, and only then do they install pidash from the same bytes (see
+//!   `crate::pidash_agent::install`). The MSI places the engine itself.
 //! - `pidash engine path` prints where the daemon would find the engine.
 //! - `pidash engine pause` / `resume` set the per-machine "Pause the built-in
 //!   engine" switch on the server (`DevMachine.engine_paused_by_owner`,
@@ -13,6 +15,8 @@
 //! - `pidash engine status` prints the daemon's machine-level engine state.
 //! - `pidash __engine model-token` (hidden) is the engine's command-backed
 //!   auth helper: it asks the daemon for the model token it holds in memory.
+
+use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
@@ -30,7 +34,8 @@ pub struct PidashAgentArgs {
 #[derive(Debug, Subcommand)]
 pub enum PidashAgentCommand {
     /// Install the Pi Dash Agent of this pidash release next to pidash
-    /// (downloads this release's archive and verifies its checksum).
+    /// (downloads this release's archive and verifies it against the
+    /// release's signed manifest).
     Install(InstallArgs),
     /// Print the engine binary the daemon would use, and exit non-zero if
     /// there is none.
@@ -70,6 +75,17 @@ pub struct InstallArgs {
     /// (e.g. `0.1.30`).
     #[arg(long, value_name = "VERSION")]
     pub release: Option<String>,
+    /// Install from a release already downloaded into DIR (its
+    /// release-manifest.json, the manifest's Sigstore bundle and this
+    /// platform's archive) instead of downloading it. It is verified the
+    /// same way. `install.sh` and `install.ps1` use this before they install
+    /// pidash itself.
+    #[arg(long, value_name = "DIR")]
+    pub from: Option<PathBuf>,
+    /// Install for the pidash that lives (or will live) in DIR instead of
+    /// this executable. Only with `--from`.
+    #[arg(long, value_name = "DIR", requires = "from")]
+    pub install_dir: Option<PathBuf>,
 }
 
 pub async fn run(args: PidashAgentArgs, paths: &Paths) -> Result<()> {
@@ -240,6 +256,9 @@ fn describe_pause(st: &crate::ipc::protocol::EngineStatusInfo) -> String {
 
 async fn install(args: InstallArgs) -> Result<()> {
     let release = args.release.as_deref().unwrap_or(RUNNER_VERSION);
+    if let Some(dir) = &args.from {
+        return install_downloaded(dir, release, args.install_dir.as_deref()).await;
+    }
     let root = pidash_agent::install::install_root_for_current_exe()?;
     // This release's engine version is known without downloading anything.
     if release == RUNNER_VERSION {
@@ -258,6 +277,36 @@ async fn install(args: InstallArgs) -> Result<()> {
         root.display()
     );
     let outcome = pidash_agent::install::install_release(release, &root)
+        .await
+        .context("installing the Pi Dash Agent")?;
+    for v in &outcome.installed {
+        println!("installed engine {v}");
+    }
+    for v in &outcome.already_present {
+        println!("engine {v} is already installed");
+    }
+    Ok(())
+}
+
+/// `pidash engine install --from <dir> [--install-dir <dir>]`: verify the
+/// downloaded release, always (no "already installed" shortcut: the install
+/// wrappers rely on this check before they install pidash), then install its
+/// Pi Dash Agent.
+async fn install_downloaded(
+    dir: &std::path::Path,
+    release: &str,
+    install_dir: Option<&std::path::Path>,
+) -> Result<()> {
+    let root = match install_dir {
+        Some(bin_dir) => pidash_agent::locate::install_root(bin_dir, cfg!(windows)),
+        None => pidash_agent::install::install_root_for_current_exe()?,
+    };
+    println!(
+        "verifying pidash v{release} from {} and installing its Pi Dash Agent into {}",
+        dir.display(),
+        root.display()
+    );
+    let outcome = pidash_agent::install::install_release_dir(dir, release, &root)
         .await
         .context("installing the Pi Dash Agent")?;
     for v in &outcome.installed {

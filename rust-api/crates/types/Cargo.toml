@@ -2,6 +2,8 @@
 name = "pidash-types"
 version = "0.1.0"
 edition = "2021"
+license.workspace = true
+authors.workspace = true
 
 [dependencies]
 pidash-compat = { path = "../compat" }
