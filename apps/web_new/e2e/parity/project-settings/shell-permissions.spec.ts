@@ -72,11 +72,28 @@ const ADMIN_ITEMS = [
 
 /**
  * The new app additionally ships the new-app-first AI Workers tab last
- * (PSET-064, NEWFRONT-387); members see it too (visibleTo member), so
- * their sidebar gains both the entry and its Execution group.
+ * (PSET-064, NEWFRONT-387) and the Issue Execution tab first in the
+ * Execution group (PSET-009); members and guests see the latter too
+ * (visibleTo everyone), so their sidebars gain the entry as well.
  */
-const ADMIN_ITEMS_NEW = [...ADMIN_ITEMS, "AI Workers"];
-const MEMBER_ITEMS_NEW = ["General", "Members", "States", "Labels", "AI Workers"];
+const ADMIN_ITEMS_NEW = [
+  "General",
+  "Members",
+  "Cycles",
+  "Modules",
+  "Views",
+  "Pages",
+  "Intake",
+  "States",
+  "Labels",
+  "Estimates",
+  "Issue Execution",
+  "Automations",
+  "Repository",
+  "Schedulers",
+  "AI Workers",
+];
+const MEMBER_ITEMS_NEW = ["General", "Members", "States", "Labels", "Issue Execution", "AI Workers"];
 const MEMBER_GROUPS_NEW = ["General", "Work structure", "Execution"];
 
 /** Seeded guest identity (project guest, role 5); throws when the seed lacks it. */
@@ -301,10 +318,12 @@ test(
     const member = await provisionMember(seed, session, "nf388-member");
     await serverAddProjectMembers(seed.workspaceSlug, seed.projectId, [{ memberId: member.userId, role: 15 }], session);
     try {
-      await test.step("guests see general plus members, and are refused beyond general", async () => {
+      await test.step("guests see general, members and issue execution, and are refused beyond them", async () => {
         await driver.rulesEnsureSignedIn(guest.email, guest.password, seed.workspaceSlug);
         await driver.settingsShellOpen(seed.workspaceSlug, seed.projectId, "");
-        expect(await driver.settingsShellItems()).toEqual(["General", "Members"]);
+        expect(await driver.settingsShellItems()).toEqual(
+          driver.target === "web_new" ? ["General", "Members", "Issue Execution"] : ["General", "Members"]
+        );
         expect(await driver.settingsShellGeneralFormVisible()).toBe(true);
         await driver.settingsShellOpen(seed.workspaceSlug, seed.projectId, "/members");
         expect(await driver.settingsShellDeniedVisible()).toBe(true);
@@ -433,8 +452,9 @@ test(
         "/features/pages",
         "/features/intake",
       ];
-      // The new-app-first AI Workers tab joins the matrix on web_new only.
-      if (driver.target === "web_new") hrefs.push("/ai-workers");
+      // The new-app-first AI Workers tab joins the matrix on web_new only,
+      // as does the Issue Execution tab moved from General.
+      if (driver.target === "web_new") hrefs.push("/issue-execution", "/ai-workers");
       for (const href of hrefs) {
         await driver.settingsShellOpen(seed.workspaceSlug, seed.projectId, href);
         expect(await driver.settingsShellDeniedVisible()).toBe(false);

@@ -2,11 +2,12 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// General tab (parity/specs/project-settings-general.md §PSET-005–009): the
+// General tab (parity/specs/project-settings-general.md §PSET-005–008): the
 // read view and its skeleton, the admin save with field rules, the live
 // availability precheck and both write-time conflicts, the inert non-admin
-// form, the out-of-band repository bind, the execution policy math and the
-// two emblem surfaces (mark picker and user-asset upload).
+// form, the out-of-band repository bind and the two emblem surfaces (mark
+// picker and user-asset upload). The execution policy lives on the Issue
+// Execution tab (PSET-009).
 // The app client is a call-recording stub; auth and toasts are mocked so a
 // case pins one outcome at a time.
 
@@ -45,7 +46,6 @@ import { generalKeys } from "./api/queries.js";
 import { authKeys } from "../../auth/index.js";
 import { PROJECT_SAVED_MESSAGE, PROJECT_SAVED_TITLE, REPOS_SAVED_MESSAGE, REPOS_SAVED_TITLE } from "./api/mutations.js";
 import {
-  BUDGET_REQUIRED_MESSAGE,
   DESCRIPTION_PLACEHOLDER,
   IDENTIFIER_CHECK_FAILED_MESSAGE,
   IDENTIFIER_TAKEN_MESSAGE,
@@ -344,15 +344,7 @@ describe("PSET-005 read view", () => {
     expect(screen.getByTestId("general-repos-empty")).toBeInTheDocument();
     expect(screen.getByTestId("general-visibility")).toHaveTextContent("Public");
     expect(screen.getByTestId("general-timezone")).toHaveTextContent("Europe/Lisbon");
-    expect(screen.getByTestId("general-execution-target-note")).toHaveTextContent("runs on runners");
-    expect(screen.getByRole("spinbutton", { name: "Run budget per work item" })).toHaveValue(7);
-    expect(screen.getByTestId("general-cadence")).toHaveTextContent("6 hours");
     expect(screen.queryByTestId("general-banner")?.className).not.toMatch(/cover/);
-  });
-
-  it("marks the custom cadence when the stored rhythm is out of band", async () => {
-    await renderLoaded({ row: () => projectRow({ agent_default_interval_seconds: 5_400 }) });
-    expect(screen.getByTestId("general-cadence")).toHaveTextContent("Custom");
   });
 
   it("draws a blank row as untitled with no stamp", async () => {
@@ -533,7 +525,6 @@ describe("PSET-006 save and validation", () => {
     expect(screen.getByRole("textbox", { name: "Description" })).toBeDisabled();
     expect(screen.getByTestId("general-repos-add")).toBeDisabled();
     expect(screen.getByTestId("general-visibility-trigger")).toBeDisabled();
-    expect(screen.getByTestId("general-ticking")).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByRole("button", { name: "Update project" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("general-emblem-open")).not.toBeInTheDocument();
     expect(screen.queryByText(/archive|delete project/i)).not.toBeInTheDocument();
@@ -800,93 +791,31 @@ describe("PSET-008 repository bind (hidden)", () => {
   });
 });
 
-describe("PSET-009 execution policy", () => {
-  it("offers no executor choice and never writes one", async () => {
-    const { calls } = await renderLoaded();
-    expect(screen.queryByTestId("general-executor-trigger")).not.toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: "Cloud agent" })).not.toBeInTheDocument();
-    fireEvent.change(field("Project name"), { target: { value: "Renamed" } });
-    save();
-    await waitFor(() => expect(patchCalls(calls)).toHaveLength(1));
-    expect("default_agent_executor" in patchBodyAt(calls)).toBe(false);
-  });
-
-  it("leaves the policy visible but inert while automated runs are off", async () => {
+describe("execution policy lives on the Issue Execution tab", () => {
+  it("shows no execution controls here", async () => {
     await renderLoaded();
-    fireEvent.click(screen.getByTestId("general-ticking"));
-    expect(screen.getByTestId("general-ticking")).toHaveAttribute("aria-checked", "false");
-    const budget = screen.getByRole("spinbutton", { name: "Run budget per work item" });
-    expect(budget).toBeDisabled();
-    expect(screen.getByTestId("general-cadence-trigger")).toBeDisabled();
-    expect(screen.getByTestId("general-nocap")).toBeDisabled();
-    expect(budget).toHaveValue(7);
+    expect(screen.queryByTestId("general-execution")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("general-execution-target-note")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("general-ticking")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("general-executor-trigger")).not.toBeInTheDocument();
+    expect(screen.queryByRole("spinbutton", { name: "Run budget per work item" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("general-nocap")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("general-cadence-trigger")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("general-stages")).not.toBeInTheDocument();
   });
 
-  it("refuses a cleared budget while ticking, with a field error", async () => {
-    const { calls } = await renderLoaded();
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Run budget per work item" }), { target: { value: "" } });
-    save();
-    expect(await screen.findByText(BUDGET_REQUIRED_MESSAGE)).toBeInTheDocument();
-    expect(patchCalls(calls)).toHaveLength(0);
-  });
-
-  it("remembers the capped value across a no-cap tick", async () => {
-    const budget = () => screen.getByRole("spinbutton", { name: "Run budget per work item" }) as HTMLInputElement;
-    const { calls } = await renderLoaded();
-    fireEvent.change(budget(), { target: { value: "12" } });
-    fireEvent.click(screen.getByTestId("general-nocap"));
-    expect(budget()).toHaveValue(null);
-    fireEvent.click(screen.getByTestId("general-nocap"));
-    expect(budget()).toHaveValue(12);
-    fireEvent.change(budget(), { target: { value: "3" } });
-    save();
-    await waitFor(() => expect(patchCalls(calls)).toHaveLength(1));
-    expect(patchBodyAt(calls).agent_default_max_ticks).toBe(3);
-  });
-
-  it("writes the no-cap sentinel", async () => {
-    const { calls } = await renderLoaded();
-    fireEvent.click(screen.getByTestId("general-nocap"));
-    save();
-    await waitFor(() => expect(patchCalls(calls)).toHaveLength(1));
-    expect(patchBodyAt(calls).agent_default_max_ticks).toBe(-1);
-  });
-
-  it("keeps the typed budget across a no-cap save so unticking restores it", async () => {
-    const budget = () => screen.getByRole("spinbutton", { name: "Run budget per work item" }) as HTMLInputElement;
-    const { calls } = await renderLoaded();
-    fireEvent.change(budget(), { target: { value: "7" } });
-    fireEvent.click(screen.getByTestId("general-nocap"));
-    expect(budget()).toHaveValue(null);
-    save();
-    await waitFor(() => expect(patchCalls(calls)).toHaveLength(1));
-    expect(patchBodyAt(calls).agent_default_max_ticks).toBe(-1);
-    await waitFor(() => expect(screen.getByTestId("general-nocap")).toBeChecked());
-    fireEvent.click(screen.getByTestId("general-nocap"));
-    expect(budget()).toHaveValue(7);
-  });
-
-  it("writes a picked cadence to every stage", async () => {
-    const user = userEvent.setup();
-    const { calls } = await renderLoaded();
-    await user.click(screen.getByTestId("general-cadence-trigger"));
-    await user.click(screen.getByRole("option", { name: "6 hours" }));
-    save();
-    await waitFor(() => expect(patchCalls(calls)).toHaveLength(1));
-    expect(patchBodyAt(calls)).toMatchObject({
-      agent_default_interval_seconds: 21_600,
-      agent_review_default_interval_seconds: 21_600,
-      agent_test_default_interval_seconds: 21_600,
-    });
-  });
-
-  it("leaves per-stage rhythms alone on an unrelated save", async () => {
+  it("leaves run settings alone on a save", async () => {
     const { calls } = await renderLoaded();
     fireEvent.change(field("Project name"), { target: { value: "Renamed" } });
     save();
     await waitFor(() => expect(patchCalls(calls)).toHaveLength(1));
-    expect(patchBodyAt(calls)["agent_default_interval_seconds"]).toBeUndefined();
-    expect(patchBodyAt(calls)["agent_review_default_interval_seconds"]).toBeUndefined();
-    expect(patchBodyAt(calls)["agent_test_default_interval_seconds"]).toBeUndefined();
+    const body = patchBodyAt(calls);
+    expect("default_agent_executor" in body).toBe(false);
+    expect(body["agent_ticking_enabled"]).toBeUndefined();
+    expect(body["agent_default_max_ticks"]).toBeUndefined();
+    expect(body["agent_default_interval_seconds"]).toBeUndefined();
+    expect(body["agent_review_default_interval_seconds"]).toBeUndefined();
+    expect(body["agent_test_default_interval_seconds"]).toBeUndefined();
+    expect(body["settings"]).toBeUndefined();
   });
 });

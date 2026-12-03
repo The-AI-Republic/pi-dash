@@ -10,7 +10,12 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { CADENCE_OPTIONS, CUSTOM_CADENCE_VALUE, generalFormFrom, type GeneralFormValues } from "../rules.js";
+import {
+  CADENCE_OPTIONS,
+  CUSTOM_CADENCE_VALUE,
+  issueExecutionFormFrom,
+  type IssueExecutionFormValues,
+} from "../rules.js";
 import type { ProjectSettingsDetail } from "@pidash/api-client";
 import { cadenceChoices, ExecutionSection } from "./ExecutionSection.js";
 
@@ -35,13 +40,13 @@ function stored(overrides: Partial<ProjectSettingsDetail> = {}): ProjectSettings
 }
 
 function setup(
-  overrides: Partial<Parameters<typeof ExecutionSection>[0]> & { form?: Partial<GeneralFormValues> } = {}
+  overrides: Partial<Parameters<typeof ExecutionSection>[0]> & { form?: Partial<IssueExecutionFormValues> } = {}
 ) {
   const { form, ...rest } = overrides;
   const onChange = vi.fn();
   render(
     <ExecutionSection
-      values={{ ...generalFormFrom(stored()), ...form }}
+      values={{ ...issueExecutionFormFrom(stored()), ...form }}
       errors={{}}
       disabled={false}
       onChange={onChange}

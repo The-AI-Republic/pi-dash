@@ -111,6 +111,8 @@ export type { EmblemEmoji, EmblemEmojiGroup, EmblemIcon } from "./general/emblem
 export { markEmblem } from "./general/rules.js";
 export { GeneralSkeleton, ProjectSettingsGeneralTab, SAVE_LABEL, SAVING_LABEL } from "./general/GeneralTabScreen.js";
 export type { GeneralTabProps } from "./general/GeneralTabScreen.js";
+export { IssueExecutionSkeleton, ProjectSettingsIssueExecutionTab } from "./issue-execution/IssueExecutionTabScreen.js";
+export type { IssueExecutionTabProps } from "./issue-execution/IssueExecutionTabScreen.js";
 export { RepositoriesSection } from "./general/components/RepositoriesSection.js";
 export type { RepoRow, ReposServerErrors } from "./general/rules.js";
 export {
