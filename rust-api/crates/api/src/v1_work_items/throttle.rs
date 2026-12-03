@@ -276,7 +276,18 @@ pub fn evaluate(read: CacheRead, requests: u32, window_secs: u64, now: f64) -> S
     // overwrite Django's entry nor report a remaining count.
     let known = match read {
         CacheRead::Missing => Some(Vec::new()),
-        CacheRead::Value(raw) => decode_pickled_history(&raw),
+        CacheRead::Value(raw) => {
+            let decoded = decode_pickled_history(&raw);
+            if decoded.is_none() {
+                // Without this line an unreadable entry would skip the
+                // token's quota with nothing in the logs to say so.
+                tracing::debug!(
+                    bytes = raw.len(),
+                    "v1 throttle: cache value undecodable; failing open"
+                );
+            }
+            decoded
+        }
         CacheRead::Failed => None,
     };
     let Some(history) = known else {
@@ -362,7 +373,10 @@ pub async fn check(
             CacheRead::Failed
         }
     };
-    match evaluate(read, requests, window_secs, now) {
+    // The span puts the quota scope on `evaluate`'s undecodable-value line.
+    let step = tracing::debug_span!("v1_throttle", scope)
+        .in_scope(|| evaluate(read, requests, window_secs, now));
+    match step {
         Step::Deny(throttled) => Err(throttled),
         Step::Allow { recache, headers } => {
             if let Some(bytes) = recache {
