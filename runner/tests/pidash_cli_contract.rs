@@ -3056,6 +3056,65 @@ async fn state_list_unknown_project_names_the_project() {
     }
 }
 
+/// A project target is one URL path segment (PDASHOSS01-409): a path,
+/// query or fragment delimiter in it must not reach another endpoint. The
+/// fake answers project detail with metadata, so an unencoded target such
+/// as `ENG/?` would "succeed" with the wrong document.
+#[tokio::test]
+async fn state_list_project_target_stays_one_path_segment() {
+    for (target, encoded) in [
+        ("ENG/?", "ENG%2F%3F"),
+        ("ENG/#", "ENG%2F%23"),
+        ("ENG?x=1", "ENG%3Fx%3D1"),
+        ("ENG/../OPS", "ENG%2F..%2FOPS"),
+        ("ENG%2F", "ENG%252F"),
+    ] {
+        for (positional, flag) in [(Some(target), None), (None, Some(target))] {
+            let fake = start_fake(Box::new(|req| {
+                if req.path == "/api/v1/workspaces/acme/projects/ENG/" {
+                    CannedResponse::ok(r#"{"id":"p1","identifier":"ENG"}"#)
+                } else {
+                    states_fake_handler()(req)
+                }
+            }))
+            .await;
+            let client = client(&fake);
+            let resp = pidash::cli::state::list_states(&client, positional, flag, None, None).await;
+            let paths: Vec<String> = fake
+                .recorded
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|r| r.path.clone())
+                .collect();
+            assert_eq!(
+                paths,
+                vec![format!(
+                    "/api/v1/workspaces/acme/projects/{encoded}/states/"
+                )],
+                "target {target:?}"
+            );
+            let err = resp.expect_err("a delimiter-bearing target is not a known project");
+            assert_eq!(err.exit_code, EXIT_NOT_FOUND);
+            assert_eq!(err.message, format!("project '{target}' not found"));
+        }
+    }
+}
+
+/// `.` and `..` are dot segments: URL normalization removes them even
+/// when percent-encoded, so they are rejected before any request.
+#[tokio::test]
+async fn state_list_rejects_dot_segment_project_targets() {
+    for target in [".", ".."] {
+        for (positional, flag) in [(Some(target), None), (None, Some(target))] {
+            let (resp, paths) = state_list(positional, flag).await;
+            let err = resp.expect_err("dot segment target fails");
+            assert_eq!(err.exit_code, EXIT_INVALID, "target {target:?}");
+            assert!(paths.is_empty(), "no request for {target:?}: {paths:?}");
+        }
+    }
+}
+
 const MISSING_UUID: &str = "00000000-0000-4000-8000-000000000000";
 const MISSING_UUID_COMPACT: &str = "00000000000040008000000000000000";
 const SECRET_UUID: &str = "22222222-2222-4222-8222-222222222222";
