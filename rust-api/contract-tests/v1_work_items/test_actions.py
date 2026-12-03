@@ -126,6 +126,7 @@ def test_issue_detail_carries_active_run(api, world, seeder):
         response = api.get(url)
         assert response.status_code == 200, response.text
         if django_lacks_active_run():
+            assert "active_run" not in response.json()
             continue
         block = response.json()["active_run"]
         assert list(block) == ACTIVE_RUN_KEYS
@@ -158,6 +159,7 @@ def test_issue_detail_active_run_names_its_branch(api, world, seeder):
     assert response.status_code == 200, response.text
     detail = response.json()
     if django_lacks_active_run():
+        assert "active_run" not in detail
         return
     assert detail["active_run"]["id"] == run["id"]
     assert detail["active_run"]["branch"] == "feat/pinned"
@@ -190,6 +192,7 @@ def test_issue_detail_idle_active_run_is_null(api, world):
         assert response.status_code == 200, response.text
         body = response.json()
         if django_lacks_active_run():
+            assert "active_run" not in body
             continue
         assert "active_run" in body, read
         assert body["active_run"] is None
@@ -215,6 +218,7 @@ def test_issue_detail_unstarted_run_reports_its_dispatch_pin(api, world, seeder)
         )
         body = api.get(url).json()
         if django_lacks_active_run():
+            assert "active_run" not in body
             return
         block = body["active_run"]
         assert block["id"] == run["id"]
@@ -266,6 +270,7 @@ def test_issue_detail_hides_runner_metadata_from_non_owners(api, world, seeder):
         )
         body = api.get(url).json()
         if django_lacks_active_run():
+            assert "active_run" not in body
             return
         block = body["active_run"]
         assert list(block) == ACTIVE_RUN_KEYS
