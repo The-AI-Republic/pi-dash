@@ -14,7 +14,13 @@
 //! * macOS: `sysctl(KERN_PROC_PID)` / `sysctl(KERN_PROC_PGRP)`. Both
 //!   return `kinfo_proc`, so one source gives every start time
 //!   (`p_starttime`, microseconds) and a comparison is always exact. The
-//!   group listing includes zombies.
+//!   group listing includes zombies. Known limit: macOS has no fork
+//!   counter, so [`group_members_settled`] cannot rule out a member that
+//!   forked and exited while the kernel built the list.
+//! * Linux empty-group verdicts use [`group_members_settled`], which keeps
+//!   reading newly listed pids until no process was created while it ran.
+//!   Known limit: it relies on cyclic pid allocation, which a privileged
+//!   checkpoint/restore (`clone3` `set_tid`) can bypass.
 //! * Elsewhere: nothing is readable, so every proof fails and callers do
 //!   not signal.
 
@@ -30,6 +36,8 @@ pub struct ProcInfo {
     /// Exited but not reaped yet (Linux `Z`/`X`, macOS `SZOMB`). Still holds
     /// its pid and group membership, but can never run again. A process
     /// that is still exiting is not a zombie: one of its threads may run.
+    /// On Linux a process whose leader thread exited (`Z`) is a zombie only
+    /// once none of its threads can run.
     pub zombie: bool,
     /// Short command name, for logs only.
     pub name: String,
@@ -72,6 +80,90 @@ pub fn parse_linux_stat(stat: &[u8]) -> Option<(char, i32, u64, String)> {
     let pgid = fields.get(2)?.parse().ok()?;
     let start = fields.get(19)?.parse().ok()?;
     Some((state, pgid, start, comm))
+}
+
+/// [`group_members`], but an `Ok` result was not raced by process
+/// creation (PDASHOSS01-420). A plain Linux scan lists `/proc` before it
+/// reads any entry, so a member that forks and exits in between hides its
+/// child; use this before concluding a group is empty. On Linux newly
+/// listed pids are read until the kernel's fork counter (`processes` in
+/// `/proc/stat`) did not move while a round ran ([`settled_group`]); it
+/// fails with `Interrupted` when the counter keeps moving. macOS returns
+/// [`group_members`] as is (no fork counter; a known limit).
+pub fn group_members_settled(pgid: i32) -> std::io::Result<Vec<ProcInfo>> {
+    if pgid <= 0 {
+        return Ok(Vec::new());
+    }
+    imp::group_members_settled(pgid)
+}
+
+/// How many rounds [`settled_group`] runs while processes keep being
+/// created.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const SETTLE_ROUNDS: usize = 32;
+
+/// The members of `pgid`, from a scan no process creation raced. `list`
+/// lists the pids in `/proc`, `read` reads one (`Ok(None)`: gone), `forks`
+/// reads the kernel's fork counter.
+///
+/// Each round reads the fork counter around its reads; when it did not
+/// move, no process was created while they ran, so every process alive at
+/// the end was listed and read. When it moved, the next round lists
+/// `/proc` again and reads only the pids it has not read yet, plus those
+/// that read as gone (their pid may now belong to a new process): a pid
+/// read alive cannot be handed to a new process within the scan, since
+/// Linux allocates pids cyclically. Fails with `Interrupted` when the
+/// counter moved in every round.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn settled_group(
+    pgid: i32,
+    mut forks: impl FnMut() -> std::io::Result<u64>,
+    mut list: impl FnMut() -> std::io::Result<Vec<i32>>,
+    read: impl Fn(i32) -> std::io::Result<Option<ProcInfo>>,
+) -> std::io::Result<Vec<ProcInfo>> {
+    use std::collections::HashSet;
+    let mut before = forks()?;
+    let mut to_read = list()?;
+    let mut listed: HashSet<i32> = to_read.iter().copied().collect();
+    let mut members: Vec<ProcInfo> = Vec::new();
+    for _ in 0..SETTLE_ROUNDS {
+        let mut gone = HashSet::new();
+        for pid in to_read {
+            match read(pid)? {
+                Some(p) => {
+                    members.retain(|m| m.pid != p.pid);
+                    if p.pgid == pgid {
+                        members.push(p);
+                    }
+                }
+                None => {
+                    members.retain(|m| m.pid != pid);
+                    gone.insert(pid);
+                }
+            }
+        }
+        let after = forks()?;
+        if after == before {
+            return Ok(members);
+        }
+        before = after;
+        to_read = list()?
+            .into_iter()
+            .filter(|pid| listed.insert(*pid) || gone.contains(pid))
+            .collect();
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Interrupted,
+        "processes kept being created during the group scan",
+    ))
+}
+
+/// The `processes` line of `/proc/stat`: forks since boot, never reset.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_total_forks(stat: &str) -> Option<u64> {
+    stat.lines()
+        .find_map(|l| l.strip_prefix("processes "))
+        .and_then(|n| n.trim().parse().ok())
 }
 
 /// How many times a list fetch is retried when the list outgrew the buffer
@@ -121,7 +213,7 @@ fn macos_exited_or_exiting(p_stat: u32, _p_flag: i32) -> bool {
 
 #[cfg(target_os = "linux")]
 mod imp {
-    use super::{ProcInfo, parse_linux_stat};
+    use super::{ProcInfo, parse_linux_stat, parse_total_forks, settled_group};
 
     pub fn info(pid: i32) -> Option<ProcInfo> {
         let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
@@ -130,8 +222,30 @@ mod imp {
             pid,
             pgid,
             start,
-            zombie: matches!(state, 'Z' | 'X'),
+            zombie: exited(state) && !has_live_thread(pid),
             name,
+        })
+    }
+
+    fn exited(state: char) -> bool {
+        matches!(state, 'Z' | 'X')
+    }
+
+    /// Whether any thread of `pid` can still run (PDASHOSS01-420). The stat
+    /// of a process whose leader thread exited reads `Z` while its other
+    /// threads keep running, and the top-level `/proc` listing does not
+    /// show those threads, so a `Z` leader is only dead once every thread
+    /// is. A task list or thread that cannot be read counts as live:
+    /// wrongly calling a process dead could report its group empty.
+    fn has_live_thread(pid: i32) -> bool {
+        let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
+            return true;
+        };
+        tasks.flatten().any(|t| {
+            std::fs::read(t.path().join("stat"))
+                .ok()
+                .and_then(|s| parse_linux_stat(&s))
+                .is_none_or(|(state, ..)| !exited(state))
         })
     }
 
@@ -139,11 +253,31 @@ mod imp {
     /// cannot be read is skipped: it exited during the scan, or it is not
     /// ours to inspect.
     pub fn group_members(pgid: i32) -> std::io::Result<Vec<ProcInfo>> {
-        let rd = std::fs::read_dir("/proc")?;
-        Ok(rd
-            .filter_map(|e| e.ok()?.file_name().to_str()?.parse::<i32>().ok())
+        Ok(list_pids()?
+            .into_iter()
             .filter_map(info)
             .filter(|p| p.pgid == pgid)
+            .collect())
+    }
+
+    /// [`group_members`]'s reads, repeated until no fork raced them. An
+    /// entry that cannot be read counts as gone, as in [`group_members`].
+    pub fn group_members_settled(pgid: i32) -> std::io::Result<Vec<ProcInfo>> {
+        settled_group(pgid, total_forks, list_pids, |pid| Ok(info(pid)))
+    }
+
+    fn total_forks() -> std::io::Result<u64> {
+        parse_total_forks(&std::fs::read_to_string("/proc/stat")?).ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "no processes line in /proc/stat",
+            )
+        })
+    }
+
+    fn list_pids() -> std::io::Result<Vec<i32>> {
+        Ok(std::fs::read_dir("/proc")?
+            .filter_map(|e| e.ok()?.file_name().to_str()?.parse::<i32>().ok())
             .collect())
     }
 }
@@ -321,6 +455,12 @@ mod imp {
             .filter(|p| p.pgid == pgid)
             .collect())
     }
+
+    /// One `sysctl` call fills the whole list; macOS exposes no fork
+    /// counter to settle it against (a known limit, see the module doc).
+    pub fn group_members_settled(pgid: i32) -> std::io::Result<Vec<ProcInfo>> {
+        group_members(pgid)
+    }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -336,6 +476,10 @@ mod imp {
             std::io::ErrorKind::Unsupported,
             "process inspection is not available on this platform",
         ))
+    }
+
+    pub fn group_members_settled(pgid: i32) -> std::io::Result<Vec<ProcInfo>> {
+        group_members(pgid)
     }
 }
 
@@ -392,6 +536,150 @@ mod tests {
         let seen = seen.expect("a non-UTF-8 name must not hide the process");
         assert!(listed, "group listing lost the process");
         assert!(seen.start > 0);
+    }
+
+    /// PDASHOSS01-420 (review of #3497): a Linux thread-group leader that
+    /// has exited shows `Z` in `/proc/<pid>/stat` while its other threads
+    /// still run. Such a process is alive and must not be reported as a
+    /// zombie, or its group could be judged empty and never signalled.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_exited_leader_with_running_threads_is_not_a_zombie() {
+        use std::io::BufRead;
+        use std::os::unix::process::CommandExt;
+        let script = "import threading, time, ctypes\n\
+                      threading.Thread(target=lambda: time.sleep(300)).start()\n\
+                      print('ready', flush=True)\n\
+                      ctypes.CDLL(None).pthread_exit(None)\n";
+        let Ok(mut child) = std::process::Command::new("python3")
+            .args(["-c", script])
+            .stdout(std::process::Stdio::piped())
+            .process_group(0)
+            .spawn()
+        else {
+            eprintln!("python3 not available; skipping");
+            return;
+        };
+        let pid = child.id() as i32;
+        let mut line = String::new();
+        std::io::BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        // Wait until the leader thread itself has exited.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while std::fs::read(format!("/proc/{pid}/stat"))
+            .ok()
+            .and_then(|s| parse_linux_stat(&s))
+            .is_none_or(|(state, ..)| state != 'Z')
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let seen = info(pid);
+        let listed = group_members(pid).unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        let seen = seen.expect("process readable");
+        assert!(!seen.zombie, "a process with a running thread is alive");
+        assert!(
+            listed.iter().any(|p| p.pid == pid && !p.zombie),
+            "{listed:?}"
+        );
+    }
+
+    #[test]
+    fn a_child_hidden_by_a_racing_fork_is_found_by_the_settled_scan() {
+        // PDASHOSS01-420 (review of #3497): /proc is listed before any
+        // entry is read. Member 5 forked 9 and exited in between, so the
+        // first round reads 5 as gone and never sees 9. The fork counter
+        // moved, so the next round lists /proc again and reads only the
+        // new pid.
+        let counter = std::cell::Cell::new(100u64);
+        let lists = std::cell::Cell::new(0);
+        let reads = std::cell::RefCell::new(Vec::new());
+        let got = settled_group(
+            1,
+            || Ok(counter.get()),
+            || {
+                lists.set(lists.get() + 1);
+                Ok(if lists.get() == 1 {
+                    vec![1, 5, 7]
+                } else {
+                    vec![1, 7, 9]
+                })
+            },
+            |pid| {
+                reads.borrow_mut().push(pid);
+                Ok(match pid {
+                    1 => Some(info_in(1, 1)),
+                    5 => {
+                        counter.set(101); // 5 forked 9, then exited
+                        None
+                    }
+                    7 => Some(info_in(7, 3)),
+                    9 => Some(info_in(9, 1)),
+                    _ => None,
+                })
+            },
+        )
+        .unwrap();
+        assert_eq!(got.iter().map(|p| p.pid).collect::<Vec<_>>(), vec![1, 9]);
+        assert_eq!(
+            *reads.borrow(),
+            vec![1, 5, 7, 9],
+            "only new pids are re-read"
+        );
+        // A pid read as gone is read again when it is listed again (reused).
+        let counter = std::cell::Cell::new(0u64);
+        let got = settled_group(
+            1,
+            || Ok(counter.get()),
+            || Ok(vec![5]),
+            |pid| {
+                counter.set(counter.get() + 1);
+                Ok((counter.get() > 1).then(|| info_in(pid, 1)))
+            },
+        )
+        .unwrap();
+        assert_eq!(got, vec![info_in(5, 1)]);
+        // A counter that moves in every round never yields a result.
+        let counter = std::cell::Cell::new(0u64);
+        let err = settled_group(
+            1,
+            || {
+                counter.set(counter.get() + 1);
+                Ok(counter.get())
+            },
+            || Ok(vec![1]),
+            |pid| Ok(Some(info_in(pid, 1))),
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::Interrupted);
+    }
+
+    fn info_in(pid: i32, pgid: i32) -> ProcInfo {
+        ProcInfo {
+            pid,
+            pgid,
+            start: 1,
+            zombie: false,
+            name: format!("p{pid}"),
+        }
+    }
+
+    #[test]
+    fn the_fork_counter_is_read_from_proc_stat() {
+        let stat = "cpu  1 2 3\nctxt 99\nbtime 1700000000\nprocesses 123456\nprocs_running 2\n";
+        assert_eq!(parse_total_forks(stat), Some(123_456));
+        assert_eq!(parse_total_forks("cpu 1\n"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_settled_scan_lists_a_live_group() {
+        let me = info(std::process::id() as i32).unwrap();
+        let got = group_members_settled(me.pgid).unwrap();
+        assert!(got.iter().any(|p| p.pid == me.pid), "{got:?}");
     }
 
     /// The hand-written `kinfo_proc` layout must put `p_starttime` where
