@@ -176,6 +176,25 @@ impl RedisHandle {
         connection.get(key).await
     }
 
+    /// `SET key value EX expiry_secs` with a binary value (a value Django's
+    /// cache reads back, e.g. a pickled throttle history).
+    pub async fn set_ex_bytes(
+        &self,
+        key: &str,
+        value: &[u8],
+        expiry_secs: u64,
+    ) -> Result<(), redis::RedisError> {
+        let mut connection = self.client.get_multiplexed_async_connection().await?;
+        connection.set_ex::<_, _, ()>(key, value, expiry_secs).await
+    }
+
+    /// `GET key` as raw bytes (`None` for a missing key), for values that
+    /// are not UTF-8 (Django-pickled cache entries).
+    pub async fn get_bytes(&self, key: &str) -> Result<Option<Vec<u8>>, redis::RedisError> {
+        let mut connection = self.client.get_multiplexed_async_connection().await?;
+        connection.get(key).await
+    }
+
     /// `KEYS pattern` + `DEL` (cache invalidation,
     /// `pi_dash/utils/cache.py:54-75` with `multiple=True`).
     ///

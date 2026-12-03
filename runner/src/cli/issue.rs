@@ -1421,8 +1421,9 @@ pub(super) fn build_query_string(params: &[(&str, String)]) -> String {
 }
 
 /// Percent-encode bytes outside the unreserved set (RFC 3986 §2.3) for use in
-/// query-string values. Inline so we don't add a dep just for this one site.
-fn percent_encode_value(v: &str) -> String {
+/// query-string values, or as one URL path segment (`/`, `?`, `#` and `%`
+/// are all encoded). Inline so we don't add a dep just for this one site.
+pub(super) fn percent_encode_value(v: &str) -> String {
     let mut out = String::with_capacity(v.len());
     for b in v.bytes() {
         match b {
