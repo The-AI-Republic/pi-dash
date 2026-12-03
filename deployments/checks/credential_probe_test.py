@@ -50,7 +50,7 @@ def cli_error(text):
     return 'Error: Db("Connection Error: ' + text.replace('"', '\\"') + '")'
 
 
-FAILED_PASSWORD = cli_error('error returned from database: password authentication failed for user "pi-dash"')
+AUTH_REJECTED = cli_error('error returned from database: password authentication failed for user "pi-dash"')
 REFUSED = cli_error("error communicating with database: Connection refused (os error 111)")
 
 
@@ -89,7 +89,7 @@ class CredentialProbeTest(unittest.TestCase):
         self.assertEqual(calls, ["migrate status"])
 
     def test_refused_password_is_a_mismatch_with_the_servers_reason(self):
-        _, lines, _ = self.run_probe([f"1\t{FAILED_PASSWORD}"])
+        _, lines, _ = self.run_probe([f"1\t{AUTH_REJECTED}"])
         self.assertEqual(lines, [["credential-check", "MISMATCH", "PostgreSQL",
                                   'password authentication failed for user "pi-dash"']])
 

@@ -13,6 +13,8 @@ on:
       - "deployments/aio/**"
       - "apps/proxy/Caddyfile.aio.ce"
       - "rust-api/crates/storage/**"
+      # tests/storage_roundtrip.py signs with the frozen Django storage code.
+      - "apps/api/pi_dash/settings/storage.py"
       - ".github/workflows/aio-bundle-checks.yml"
   push:
     branches: [main]
@@ -20,6 +22,8 @@ on:
       - "deployments/aio/**"
       - "apps/proxy/Caddyfile.aio.ce"
       - "rust-api/crates/storage/**"
+      # tests/storage_roundtrip.py signs with the frozen Django storage code.
+      - "apps/api/pi_dash/settings/storage.py"
       - ".github/workflows/aio-bundle-checks.yml"
   workflow_dispatch:
     inputs:
@@ -40,8 +44,13 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12.x"
+          cache: pip
+          cache-dependency-path: |
+            apps/api/requirements/base.txt
+            apps/api/requirements/test.txt
+      # tests/storage_roundtrip.py (e2e.sh) signs with the Django storage code.
       - name: Install the test requirements
-        run: pip install PyYAML==6.0.2
+        run: pip install -r apps/api/requirements/test.txt PyYAML==6.0.2
       - name: Bundle, proxy route and start.sh checks
         run: python -m unittest discover -s deployments/aio/community/tests -p 'test_*.py' -v
       - name: Compose file resolves
