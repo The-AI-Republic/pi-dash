@@ -79,12 +79,12 @@ The hosted Cloud overlay lives in a separate repo. Its release tags are **date-b
 
 ## Versioning summary
 
-| Component                       | Scheme                                               | Where tag lives                   |
-| ------------------------------- | ---------------------------------------------------- | --------------------------------- |
-| Runner (`pidash`)               | SemVer with `pidash-v` prefix (e.g. `pidash-v0.1.4`) | This repo                         |
-| Runner wire protocol            | Integer (currently `4`)                              | `runner/src/cloud/protocol.rs`    |
-| Platform (`web_new` + Rust API) | SemVer, root `package.json`                          | This repo                         |
-| Cloud overlay                   | Date tags `vYYYY.M.D`                                | `private-pi-dash` (separate repo) |
+| Component               | Scheme                                               | Where tag lives                   |
+| ----------------------- | ---------------------------------------------------- | --------------------------------- |
+| Runner (`pidash`)       | SemVer with `pidash-v` prefix (e.g. `pidash-v0.1.4`) | This repo                         |
+| Runner wire protocol    | Integer (currently `4`)                              | `runner/src/cloud/protocol.rs`    |
+| Platform (`web_new` + Rust API) | SemVer, root `package.json`                    | This repo                         |
+| Cloud overlay           | Date tags `vYYYY.M.D`                                | `private-pi-dash` (separate repo) |
 
 ## Where to read next
 

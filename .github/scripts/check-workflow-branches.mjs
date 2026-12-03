@@ -96,7 +96,7 @@ export function checkDir(dir) {
   return readdirSync(dir)
     .filter((f) => /\.ya?ml$/.test(f))
     .toSorted()
-    .flatMap((f) => findBannedBranches(readFileSync(join(dir, f), "utf8")).map((h) => (Object.assign({file:f}, h))));
+    .flatMap((f) => findBannedBranches(readFileSync(join(dir, f), "utf8")).map((h) => ({ file: f, ...h })));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
