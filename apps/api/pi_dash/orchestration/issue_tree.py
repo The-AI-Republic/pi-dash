@@ -34,8 +34,10 @@ Shape::
   rows ``member_project_issues`` yields. A hidden child's subtree is cut
   off with it, even where a grandchild would be visible.
 - At most :data:`NODE_LIMIT` children are listed and walked; past that
-  ``truncated`` is true and the rollup covers only the listed ones. A parent
-  cycle in the data cannot loop: each item is visited once.
+  ``truncated`` is true and the rollup covers only the listed ones. The walk
+  stops expanding once it has the listed rows plus one, so a wide tree costs
+  no more than the cap. A parent cycle in the data cannot loop: each item is
+  visited once.
 """
 
 from __future__ import annotations
@@ -85,32 +87,59 @@ def _descendants(issue: Issue, visible, *, recursive: bool):
     whether the :data:`NODE_LIMIT` cut them short.
 
     One recursive query instead of one query per level, so a deep chain
-    costs a single round trip. Only rows in ``visible`` are followed: a
-    hidden child stops the walk below it. The source is never re-entered,
-    which is the only way a parent cycle can be reached from it (every
-    item has one parent), and depth is capped at ``NODE_LIMIT + 1``: a
-    deeper row cannot rank inside the first ``NODE_LIMIT + 1`` rows, since
-    each level above it contributes at least one row. Ordering by depth
-    first keeps the earlier level-by-level result: every shallower level is
-    listed in full before the cut falls inside one level, by sequence_id.
+    costs a single round trip. The walk goes breadth-first, one level per
+    step: each step holds that level's ids as an array ordered by
+    ``(sequence_id, id)`` and takes only as many as the budget of
+    ``NODE_LIMIT + 1`` rows (the extra one detects truncation) still allows.
+    It stops once the budget is full, so a wide level is never expanded
+    below the cut and the work stays bounded by the budget, not by the size
+    of the tree. Only the listed items' children are read at the next level:
+    a level is cut only once the budget is spent, so this lists the same
+    rows as ranking every descendant by ``(depth, sequence_id, id)``.
+
+    Only rows in ``visible`` are followed: a hidden child stops the walk
+    below it. The source is never re-entered, which is the only way a parent
+    cycle can be reached from it (every item has one parent).
     """
     from django.db import connections
 
     pool_sql, pool_params = visible.order_by().values("id").query.sql_with_params()
     table = connections[visible.db].ops.quote_name(Issue._meta.db_table)
+    budget = NODE_LIMIT + 1
     sql = f"""
-        WITH RECURSIVE tree (id, depth) AS (
-            SELECT i.id, 1 FROM {table} i
-            WHERE i.parent_id = %s AND i.id <> %s AND i.id IN ({pool_sql})
+        WITH RECURSIVE level (ids, depth, prior) AS (
+            SELECT ARRAY(
+                SELECT i.id FROM {table} i
+                WHERE i.parent_id = %s AND i.id <> %s AND i.id IN ({pool_sql})
+                ORDER BY i.sequence_id, i.id
+                LIMIT %s
+            ), 1, 0
           UNION ALL
-            SELECT i.id, t.depth + 1 FROM {table} i JOIN tree t ON i.parent_id = t.id
-            WHERE %s AND t.depth <= %s AND i.id <> %s AND i.id IN ({pool_sql})
+            SELECT ARRAY(
+                SELECT i.id FROM {table} i
+                WHERE i.parent_id = ANY(l.ids) AND i.id <> %s AND i.id IN ({pool_sql})
+                ORDER BY i.sequence_id, i.id
+                LIMIT %s - l.prior - cardinality(l.ids)
+            ), l.depth + 1, l.prior + cardinality(l.ids)
+            FROM level l
+            WHERE %s AND cardinality(l.ids) > 0 AND l.prior + cardinality(l.ids) < %s
         )
-        SELECT t.id FROM tree t JOIN {table} i ON i.id = t.id
-        ORDER BY t.depth, i.sequence_id, i.id
+        SELECT n.id FROM level l JOIN {table} n ON n.id = ANY(l.ids)
+        ORDER BY l.depth, n.sequence_id, n.id
         LIMIT %s
     """  # noqa: S608 - only the quoted table name and Django-compiled SQL are interpolated
-    params = [issue.id, issue.id, *pool_params, recursive, NODE_LIMIT, issue.id, *pool_params, NODE_LIMIT + 1]
+    params = [
+        issue.id,
+        issue.id,
+        *pool_params,
+        budget,
+        issue.id,
+        *pool_params,
+        budget,
+        recursive,
+        budget,
+        budget,
+    ]
     with connections[visible.db].cursor() as cursor:
         cursor.execute(sql, params)
         ids = [row[0] for row in cursor.fetchall()]

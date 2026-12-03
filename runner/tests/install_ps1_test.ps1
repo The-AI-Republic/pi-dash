@@ -255,6 +255,31 @@ function Test-DriveRootPathUpdate {
     }
 }
 
+# Windows PowerShell 5.1 on an older .NET Framework defaults to SSL 3 and
+# TLS 1.0, which GitHub refuses, so its downloads fail with a bare "could not
+# download". The wrapper must add TLS 1.2 to what the session already allows
+# before it downloads anything, without taking away a protocol (TLS 1.3 where
+# present), and must leave the OS default (SystemDefault, 0) alone. The child
+# presets the session's protocols, runs the wrapper like `irm | iex` against
+# an unreachable mirror (so it gets as far as downloading) and reports them.
+function Test-TlsCase([string] $shell, [string] $name, [string] $preset, [scriptblock] $check) {
+    $release = New-FakeRelease $installerOk
+    Set-CaseEnv $unreachable 0 ''
+    $cmd = @"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]($preset)
+try { Get-Content -Raw -LiteralPath '$($release.Wrapper)' | Invoke-Expression } catch { Write-Host "UNCAUGHT: `$_" }
+Write-Host "SESSION-TLS <`$([int][Net.ServicePointManager]::SecurityProtocol)>"
+"@
+    $r = Invoke-Child $shell $cmd
+    if ($r.Output -notmatch 'SESSION-TLS <(-?\d+)>') {
+        Assert-Case "$name / protocols reported" $false $r.Output
+        return
+    }
+    $after = [int]$Matches[1]
+    Assert-Case "$name / reached the download" ($r.Output -match 'Could not download') $r.Output
+    Assert-Case "$name / protocols after the run ($after)" (& $check $after) $r.Output
+}
+
 # -Release: a release from New-FakeRelease (its wrapper is what runs, unless
 # -Wrapper names another). -Tamper runs on the release after stamping.
 # -ExpectUntouched: an older pidash.exe is installed first and must be left
@@ -336,6 +361,11 @@ function Test-IexCase([string] $shell, [string] $name, [string] $installerBody, 
         Test-IexCase $shell 'installer fails' $installerFails 0 1 @('fake-installer: boom', 'The pidash installer failed', 'Pi Dash Agent for') `
             -RejectText @('Nothing was installed')
         Test-IexCase $shell 'download fails' $installerOk 0 1 @('Could not download', 'Nothing was installed') -ReleaseBase $unreachable
+        # TLS 1.2 is added for the downloads (3072 = Tls12, 192 = Tls,
+        # 48 = Ssl3, 0 = SystemDefault).
+        Test-TlsCase $shell 'old .NET default (TLS 1.0 only) gains TLS 1.2' '192' { param($p) $p -eq (192 -bor 3072) }
+        Test-TlsCase $shell 'TLS 1.2 already allowed is left as it was' '3072' { param($p) $p -eq 3072 }
+        Test-TlsCase $shell 'OS default is left to the OS' '0' { param($p) $p -eq 0 }
         # Like install.sh, the download seam takes https or a local directory,
         # never plain http or a network share.
         Test-IexCase $shell 'plain http mirror refused' $installerOk 0 1 @('PIDASH_RELEASE_DOWNLOAD_URL', 'Nothing was installed') `
