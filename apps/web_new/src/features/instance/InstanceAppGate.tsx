@@ -15,6 +15,7 @@
 import { Spinner } from "@pidash/kit";
 import * as React from "react";
 
+import { unreachableDesktopServer } from "./MaintenanceScreen.js";
 import { useAppInstanceBootstrap } from "./queries.js";
 import { decideAppInstanceGate } from "./status.js";
 import { markInstanceBootScheme } from "./theme.js";
@@ -75,7 +76,7 @@ function StartupGate({ children }: InstanceAppGateProps): React.ReactElement {
   if (branch === "maintenance") {
     return (
       <React.Suspense fallback={<BootLoader />}>
-        <LazyMaintenanceScreen />
+        <LazyMaintenanceScreen unreachableServer={unreachableDesktopServer(bootstrap.error)} />
       </React.Suspense>
     );
   }

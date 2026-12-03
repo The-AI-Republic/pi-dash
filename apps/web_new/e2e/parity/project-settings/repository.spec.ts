@@ -34,6 +34,10 @@ test(
   specTitle(["PSET-008"], "repository row stays out of the normal save and rejects empty binds"),
   { tag: specTags(["PSET-008"]) },
   async ({ driver, seed }) => {
+    test.skip(
+      driver.target === "web_new",
+      "web_new hides the legacy repository URL + Bind row until binding works (NEWPIDASH-413 follow-up)"
+    );
     const tag = `NF389 repo ${Date.now()}`;
     const session = await signInSession(seed.email, seed.password);
     const projectId = await serverCreateProjectWithFlags(
@@ -75,6 +79,10 @@ test(
   specTitle(["PSET-008"], "bug: the provider-missing bind refusal reloads the tab instead of surfacing (NEWFRONT-395)"),
   { tag: specTags(["PSET-008"]) },
   async ({ driver, seed }) => {
+    test.skip(
+      driver.target === "web_new",
+      "web_new hides the legacy repository URL + Bind row until binding works (NEWPIDASH-413 follow-up)"
+    );
     const tag = `NF389 bindfail ${Date.now()}`;
     const session = await signInSession(seed.email, seed.password);
     const projectId = await serverCreateProjectWithFlags(

@@ -11,8 +11,13 @@ members = [
     "crates/storage",
     "crates/ops",
     "crates/sdk",
+    "crates/migration",
     "bin/pidash-api",
 ]
+
+[workspace.package]
+license = "AGPL-3.0-only"
+authors = ["AI Republic, Inc. and contributors"]
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

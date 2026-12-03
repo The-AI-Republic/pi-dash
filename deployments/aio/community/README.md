@@ -182,6 +182,16 @@ The container runs multiple services managed by Supervisor. Check service status
 docker exec -it <container-name> supervisorctl status
 ```
 
+The image's Docker health check reports `healthy` only when the database
+answers, every migration is applied, the cache answers and the API serves
+requests. A failed migration keeps the container `unhealthy`; it turns
+`healthy` on the next check after the cause is fixed. To see why it is not
+ready:
+
+```bash
+docker exec <container-name> /app/healthcheck.sh
+```
+
 ### Common Issues
 
 1. **Database Connection Failed**: Ensure PostgreSQL is accessible and credentials are correct

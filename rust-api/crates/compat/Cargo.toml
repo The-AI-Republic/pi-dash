@@ -2,6 +2,8 @@
 name = "pidash-compat"
 version = "0.1.0"
 edition = "2021"
+license.workspace = true
+authors.workspace = true
 
 [dependencies]
 # OVL-04 (PIDASHCONV-1542): the public home of the Python/DRF parity
