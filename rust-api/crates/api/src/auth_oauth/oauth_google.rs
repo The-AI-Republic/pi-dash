@@ -1147,8 +1147,9 @@ pub async fn sync_user_data(
 /// shared signer, HEAD metadata, `FileAsset` row. ANY failure returns
 /// `None` so the caller falls back to the provider URL
 /// (`except Exception: log_exception; return None`). `storage` /
-/// `scheme` / `host` mirror the `S3Storage(request)` server-side call the
-/// avatar flow makes (`base.py:198`, `is_server=False`). `max_bytes` is
+/// `scheme` / `host` mirror the `S3Storage(request, is_server=True)`
+/// server-side call the avatar flow makes (`base.py:187`; MinIO mode signs
+/// the internal endpoint). `max_bytes` is
 /// `settings.DATA_UPLOAD_MAX_MEMORY_SIZE`.
 #[allow(clippy::too_many_arguments)]
 pub async fn download_and_upload_avatar(
@@ -1162,6 +1163,14 @@ pub async fn download_and_upload_avatar(
     max_bytes: u64,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Option<uuid::Uuid> {
+    // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
+    // the browser-facing Host, which the server may not reach.
+    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let (storage, scheme, host) = (
+        &server.storage,
+        server.scheme.as_str(),
+        server.host.as_str(),
+    );
     if avatar_url.is_empty() {
         return None;
     }
@@ -1343,6 +1352,14 @@ pub async fn head_storage_metadata(
     object_key: &str,
     now: &chrono::DateTime<chrono::Utc>,
 ) -> Option<serde_json::Value> {
+    // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
+    // the browser-facing Host, which the server may not reach.
+    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let (storage, scheme, host) = (
+        &server.storage,
+        server.scheme.as_str(),
+        server.host.as_str(),
+    );
     let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
     let date_stamp = now.format("%Y%m%d").to_string();
     let resolved = pidash_storage::resolve_storage_credentials(storage)
@@ -1485,6 +1502,14 @@ pub async fn delete_old_avatar(
     avatar_asset_id: Option<uuid::Uuid>,
     now: chrono::DateTime<chrono::Utc>,
 ) {
+    // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
+    // the browser-facing Host, which the server may not reach.
+    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let (storage, scheme, host) = (
+        &server.storage,
+        server.scheme.as_str(),
+        server.host.as_str(),
+    );
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let Some(asset_id) = avatar_asset_id else {
         return;
@@ -2178,8 +2203,8 @@ pub async fn authenticate_google(
         .build()
         .map_err(|_| CallbackError::Internal)?;
     let s3_client = super::avatar_s3_client();
-    // `request.scheme` for the server-side S3 calls (`S3Storage(request)`,
-    // `base.py:198` — `is_server=False` signs the public host).
+    // `request.scheme` for the server-side S3 calls (`S3Storage(request,
+    // is_server=True)`, `base.py:187`; unused for MinIO's internal endpoint).
     let scheme = if ctx.secure { "https" } else { "http" };
     let token_response =
         fetch_user_token(&client, code, &client_id, &client_secret, &callback_uri).await?;
@@ -2896,7 +2921,7 @@ mod tests {
                     .await
                     .expect("connect to scratch DATABASE_URL");
                 let _guard = SCHEMA_LOCK.lock().await;
-                pidash_jobs::queue::ensure_schema(&pool)
+                pidash_jobs::queue::ensure_schema(&pidash_db::sea_orm_connection(&pool))
                     .await
                     .expect("queue schema");
                 Some(pool)

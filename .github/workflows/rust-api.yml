@@ -40,7 +40,15 @@ jobs:
             exit 0
           fi
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE=$(git merge-base "${{ github.event.pull_request.base.sha }}" "$SHA")
+            # github.sha is the test merge of the PR head into main's current
+            # tip, and that tip is its first parent. The payload's base.sha is
+            # not refreshed when main moves, so diffing from it would blame the
+            # PR for every main commit merged since (PDASHOSS01-423).
+            if [ "$#" -eq 3 ]; then
+              BASE="$2"
+            else
+              BASE=$(git merge-base "${{ github.event.pull_request.base.sha }}" "$SHA")
+            fi
           else
             BASE="${{ github.event.before }}"
           fi
@@ -58,7 +66,9 @@ jobs:
           # (NEWPIDASH-320), so it rides with runner/ by the repo's own tests.
           # apps/proxy/ Caddyfiles ride with rust-api PRs that change a URL the
           # proxy must serve (NEWPIDASH-376 serves /static/logos/* from web_new).
-          BAD=$(echo "$CHANGED" | grep -v -e '^rust-api/' -e '^runner/' -e '^pidash-ipc/' -e '^skill/' -e '^apps/web_new/' -e '^apps/proxy/' -e '^packages/api-client/' -e '^\.github/workflows/rust-api.*\.yml$' -e '^Cargo\.toml$' -e '^Cargo\.lock$' -e '^\.ai_design/validation/' -e '^\.ai_design/dev_machine_run_queue/' -e '^\.ai_design/new_frontend_implementation/parity/' -e '^$' || true)
+          # packages/kit/ is part of the new frontend (AGENTS.md), like apps/web_new/ and
+          # packages/api-client/: a new-system PR may touch it next to rust-api/.
+          BAD=$(echo "$CHANGED" | grep -v -e '^rust-api/' -e '^runner/' -e '^pidash-ipc/' -e '^skill/' -e '^apps/web_new/' -e '^apps/proxy/' -e '^packages/api-client/' -e '^packages/kit/' -e '^\.github/workflows/rust-api.*\.yml$' -e '^Cargo\.toml$' -e '^Cargo\.lock$' -e '^\.ai_design/validation/' -e '^\.ai_design/dev_machine_run_queue/' -e '^\.ai_design/new_frontend_implementation/parity/' -e '^$' || true)
           if [ -n "$BAD" ]; then
             echo "::error::Files outside rust-api/ and the allowlist:"
             echo "$BAD"

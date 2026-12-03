@@ -80,6 +80,7 @@ describe("adminSegmentLabel", () => {
       gitea: "Gitea",
       workspace: "Workspace",
       create: "Create",
+      setup: "Setup checklist",
     });
   });
 

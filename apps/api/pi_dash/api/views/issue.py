@@ -1648,16 +1648,16 @@ class LabelDetailAPIEndpoint(LabelListCreateAPIEndpoint):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class IssueLinkListCreateAPIEndpoint(BaseAPIView):
-    """Work Item Link List and Create Endpoint"""
+class IssueLinkQuerysetMixin:
+    """Read queryset shared by the work item link list and detail endpoints.
 
-    serializer_class = IssueLinkSerializer
-    model = IssueLink
-    permission_classes = [ProjectEntityPermission]
-    use_read_replica = True
+    Kept in one place so the scoping and the conditional ``expand=issue``
+    join cannot drift apart between the two endpoints. ``patch``/``delete``
+    look the link up themselves and do not use it.
+    """
 
     def get_queryset(self):
-        return (
+        queryset = (
             IssueLink.objects.filter(workspace__slug=self.kwargs.get("slug"))
             .filter(project_id=self.kwargs.get("project_id"))
             .filter(issue_id=self.kwargs.get("issue_id"))
@@ -1666,10 +1666,24 @@ class IssueLinkListCreateAPIEndpoint(BaseAPIView):
                 project__project_projectmember__is_active=True,
             )
             .filter(project__archived_at__isnull=True)
-            .select_related("issue", "issue__state")
             .order_by(self.kwargs.get("order_by", "-created_at"))
             .distinct()
         )
+        # Without ``expand=issue`` a link renders only the issue UUID, so
+        # join the work item (and its state, for ``state_detail``) only when
+        # the response expands it.
+        if "issue" in (self.expand or []):
+            queryset = queryset.select_related("issue", "issue__state")
+        return queryset
+
+
+class IssueLinkListCreateAPIEndpoint(IssueLinkQuerysetMixin, BaseAPIView):
+    """Work Item Link List and Create Endpoint"""
+
+    serializer_class = IssueLinkSerializer
+    model = IssueLink
+    permission_classes = [ProjectEntityPermission]
+    use_read_replica = True
 
     @issue_link_docs(
         operation_id="list_work_item_links",
@@ -1753,7 +1767,7 @@ class IssueLinkListCreateAPIEndpoint(BaseAPIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
-class IssueLinkDetailAPIEndpoint(BaseAPIView):
+class IssueLinkDetailAPIEndpoint(IssueLinkQuerysetMixin, BaseAPIView):
     """Issue Link Detail Endpoint"""
 
     permission_classes = [ProjectEntityPermission]
@@ -1761,21 +1775,6 @@ class IssueLinkDetailAPIEndpoint(BaseAPIView):
     model = IssueLink
     serializer_class = IssueLinkSerializer
     use_read_replica = True
-
-    def get_queryset(self):
-        return (
-            IssueLink.objects.filter(workspace__slug=self.kwargs.get("slug"))
-            .filter(project_id=self.kwargs.get("project_id"))
-            .filter(issue_id=self.kwargs.get("issue_id"))
-            .filter(
-                project__project_projectmember__member=self.request.user,
-                project__project_projectmember__is_active=True,
-            )
-            .filter(project__archived_at__isnull=True)
-            .select_related("issue", "issue__state")
-            .order_by(self.kwargs.get("order_by", "-created_at"))
-            .distinct()
-        )
 
     @issue_link_docs(
         operation_id="retrieve_work_item_link",

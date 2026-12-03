@@ -18,6 +18,8 @@ on:
       - "pidash-ipc/**"
       # Windows IPC server arm, checked on the Windows leg below.
       - "runner/src/ipc/**"
+      # The release verifier bundle_agents.py runs, and its test fixtures.
+      - "release/verify/**"
       - ".github/workflows/pull-request-test-desktop.yml"
   # Post-merge validation, same reasoning as the runner workflow: PR checks
   # don't re-run when the base moves.
@@ -32,6 +34,7 @@ on:
       - "pidash-ipc/**"
       # Windows IPC server arm, checked on the Windows leg below.
       - "runner/src/ipc/**"
+      - "release/verify/**"
       - ".github/workflows/pull-request-test-desktop.yml"
 
 concurrency:

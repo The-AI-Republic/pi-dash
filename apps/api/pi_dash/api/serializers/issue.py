@@ -13,6 +13,7 @@ from lxml import html
 from django.db import IntegrityError
 
 #  Third party imports
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 # Module imports
@@ -105,6 +106,13 @@ def normalize_description_input(data):
     except ValueError as exc:
         raise serializers.ValidationError({"description_markdown": str(exc)})
     return data, True
+
+
+class IssueStateDetailSerializer(serializers.Serializer):
+    """Schema of ``IssueSerializer.state_detail``: the state's name and group."""
+
+    name = serializers.CharField()
+    group = serializers.CharField()
 
 
 class IssueSerializer(BaseSerializer):
@@ -551,6 +559,9 @@ class IssueSerializer(BaseSerializer):
             runner = Runner.objects.filter(pk=obj.assigned_runner_id).first()
         return assigned_runner_detail(runner)
 
+    # Typed for OpenAPI: an untyped method field would be documented as a
+    # string, but the value is ``{name, group}`` or ``null``.
+    @extend_schema_field(IssueStateDetailSerializer(allow_null=True))
     def get_state_detail(self, obj):
         state = obj.state if obj.state_id else None
         if state is None:

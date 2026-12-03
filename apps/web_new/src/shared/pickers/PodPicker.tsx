@@ -218,7 +218,11 @@ export function PodPicker({
     }
     const podName = selectTriggerPodName(value, targets);
     return (
-      <Button variant={variant}>
+      // The wait-note/save-error wrapper below stops the sidebar row's
+      // direct-child full-width/left-align styling from reaching the
+      // trigger, so the default trigger carries it itself. Chips and the
+      // icon-only trigger keep their own sizing.
+      <Button variant={variant} className="w-full justify-start">
         {glyph === null ? null : (
           <span aria-hidden="true" className="inline-flex shrink-0 items-center">
             {glyph}
