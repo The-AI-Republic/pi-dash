@@ -5,13 +5,11 @@
 # There is no web, admin, space, beat-worker or RabbitMQ service: the old
 # frontends and the Django/Celery stack are frozen and never run here.
 #
-# Migrator interim (NEWPIDASH-380): the migrator below runs Django
-# `python manage.py migrate` from the apps/api image. It is the only Python
-# container, and it exits after migrating. TODO(NEWPIDASH-380): swap it for
-# the native `pidash-api migrate up` image and entrypoint, and drop the
-# apps/api build. api and worker never wait for migrations: their
-# entrypoints run the read-only `ops check_migrations` (NEWPIDASH-378) and
-# exit nonzero at once when the schema is not current.
+# Migrator: the native Rust `pidash-api migrate up` (NEWPIDASH-380) from the
+# same image as api and worker; it exits after migrating. No Python runs
+# here. api and worker never wait for migrations: their entrypoints run the
+# read-only `pidash-api migrate check` and exit nonzero at once when the
+# schema is not current.
 #
 # Migration order: api and worker start only after the migrator completes
 # successfully, and setup.sh (plus the documented upgrade command) runs
@@ -108,13 +106,13 @@ services:
   migrator:
     container_name: pi-dash-migrator
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile.api
+      context: .
+      dockerfile: ./rust-api/Dockerfile.api
       args:
         DOCKER_BUILDKIT: 1
     command: ./bin/docker-entrypoint-migrator.sh
     env_file:
-      - ./apps/api/.env
+      - ./rust-api/.env
     depends_on:
       pi-dash-db:
         condition: service_healthy

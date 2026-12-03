@@ -167,7 +167,7 @@ describe("buildAioLines", () => {
     // A bundle web_new does not have falls through to the old app's
     // static root below, instead of a 404 or web_new's index.html.
     assert.deepEqual(buildAioAssetLines(), [
-      "    # web_new's bundles (/assets/) and public files (apps/web_new/public/): web_new first, then the old app.",
+      "    # web_new's bundles (/assets/) and public files (apps/web_new/public/): served as files, web manifests typed.",
       "    @web_new_static {",
       "        path /assets/*",
       "        file {",

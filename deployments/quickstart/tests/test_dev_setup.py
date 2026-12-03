@@ -24,7 +24,7 @@ class DevSetupRerunTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="pidash-setup-"))
         # The env examples setup.sh copies (NEWPIDASH-382): root, the Rust
-        # stack, live, and the interim Django migrator's apps/api.
+        # stack and live. apps/api's is there to prove it is not copied.
         placeholder = "change-me-generate-with-setup-sh"
         examples = {
             ".env.example": "EXAMPLE_root=1\n",
@@ -56,14 +56,16 @@ class DevSetupRerunTest(unittest.TestCase):
 
     def test_rerun_keeps_env_and_secret_key(self):
         self.assertEqual(self.run_setup().returncode, 0)
-        api_env = self.tmp / "apps" / "api" / ".env"
-        api_env.write_text(api_env.read_text() + "MY_EDIT=1\n")
-        before = api_env.read_text()
+        rust_env = self.tmp / "rust-api" / ".env"
+        rust_env.write_text(rust_env.read_text() + "MY_EDIT=1\n")
+        before = rust_env.read_text()
         r = self.run_setup()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(api_env.read_text(), before)
+        self.assertEqual(rust_env.read_text(), before)
         self.assertEqual(len(re.findall(r"^SECRET_KEY=", before, re.M)), 1)
         self.assertNotIn(re.search(r'SECRET_KEY="?(\w+)', before).group(1), r.stdout + r.stderr)
+        # The Django env file is gone with the native migrator.
+        self.assertFalse((self.tmp / "apps" / "api" / ".env").exists())
 
     def test_rerun_keeps_generated_secrets(self):
         self.assertEqual(self.run_setup().returncode, 0)
