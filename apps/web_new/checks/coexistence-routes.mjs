@@ -6,8 +6,8 @@
 // everything else to web_new too (NEWPIDASH-382 — the old app is frozen
 // and unserved), on one origin (so the session cookie is shared — no
 // origin or cookie change is involved). The single source of truth is
-// apps/web_new/migrated-routes.json. The AIO Caddyfile keeps its own
-// catch-all (it serves the old bundle from disk; NEWPIDASH-383 owns it).
+// apps/web_new/migrated-routes.json. The AIO catch-all serves web_new from
+// disk too (NEWPIDASH-383).
 //
 // Entry grammar (one entry per route):
 //   /a/b           literal path; serves it and its subtree (unchanged)
@@ -55,7 +55,7 @@ const AIO_ANCHOR = "    handle_path /* {";
 
 const EMPTY_NOTE = "(none — the list is empty, so every path routes to web_new via the catch-all)";
 const ASSET_NOTE =
-  "web_new's bundles (/assets/) and public files (apps/web_new/public/): web_new first, then the old app.";
+  "web_new's bundles (/assets/) and public files (apps/web_new/public/): served as files, web manifests typed.";
 
 const VARIABLE_SEGMENT = /^\{([A-Za-z][A-Za-z0-9]*)\}$/;
 const RESERVED_ENTRY = /^[a-z0-9][a-z0-9-]*$/;

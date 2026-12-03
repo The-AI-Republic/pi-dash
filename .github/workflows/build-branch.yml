@@ -292,9 +292,9 @@ jobs:
           - image: pi-dash-api
             context: .
             dockerfile: ./rust-api/Dockerfile.api
-          # Interim: only the self-host `migrator` runs this image (Django
-          # `manage.py migrate`, exits). TODO(NEWPIDASH-380): drop it once the
-          # native `pidash-api migrate up` migrator replaces the step.
+          # The frozen Django fallback release (NEWPIDASH-379; schema-gated
+          # by django_schema_gate). No self-host install runs it: their
+          # migrator is the Rust `pidash-api migrate up`.
           - image: pi-dash-backend
             context: ./apps/api
             dockerfile: ./apps/api/Dockerfile.api
