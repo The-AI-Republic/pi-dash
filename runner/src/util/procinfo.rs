@@ -121,9 +121,32 @@ thread_local! {
 /// thread, after it lists `/proc` and before it reads any entry (tests
 /// only, PDASHOSS01-471): lets a test race the real scan with real process
 /// creation at the exact window a racing fork would hit.
+///
+/// The hook stays armed only while the returned guard lives: dropping it
+/// (also on a panic) discards a hook no scan consumed, so it cannot fire
+/// in a later test on the same thread (PDASHOSS01-472).
 #[cfg(all(test, target_os = "linux"))]
-pub fn after_next_listing(hook: impl FnOnce() + 'static) {
+pub fn after_next_listing(hook: impl FnOnce() + 'static) -> ListingHook {
     AFTER_LISTING.with(|h| *h.borrow_mut() = Some(Box::new(hook)));
+    ListingHook(())
+}
+
+/// Keeps the hook from [`after_next_listing`] armed; disarms it on drop.
+#[cfg(all(test, target_os = "linux"))]
+#[must_use = "the listing hook is disarmed as soon as this guard drops"]
+pub struct ListingHook(());
+
+#[cfg(all(test, target_os = "linux"))]
+impl Drop for ListingHook {
+    fn drop(&mut self) {
+        // Take the hook out before dropping it, so the slot is not borrowed
+        // while whatever it captured is dropped.
+        let unused = AFTER_LISTING
+            .try_with(|h| h.borrow_mut().take())
+            .ok()
+            .flatten();
+        drop(unused);
+    }
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -525,6 +548,33 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PDASHOSS01-472 (review of #3662): a listing hook armed by a test
+    /// whose scan never runs must not outlive the test. The thread-local
+    /// slot would otherwise keep the hook (and anything it captured) and
+    /// fire it inside a later scan on the same thread.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_listing_hook_is_disarmed_when_its_guard_drops() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        let fired = Rc::new(Cell::new(false));
+        {
+            let flag = Rc::clone(&fired);
+            let _armed = after_next_listing(move || flag.set(true));
+            // No scan runs while the hook is armed.
+        }
+        assert_eq!(Rc::strong_count(&fired), 1, "the dropped hook is freed");
+        group_members(std::process::id() as i32).expect("scan /proc");
+        assert!(!fired.get(), "a disarmed hook must not fire later");
+
+        // While the guard lives, the hook still runs inside the next scan.
+        let flag = Rc::clone(&fired);
+        let _armed = after_next_listing(move || flag.set(true));
+        group_members(std::process::id() as i32).expect("scan /proc");
+        assert!(fired.get(), "an armed hook runs inside the next scan");
+    }
 
     #[test]
     fn linux_stat_parses_fields_after_a_tricky_comm() {

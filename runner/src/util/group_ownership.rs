@@ -543,11 +543,11 @@ mod tests {
         let race = |listed: Child| {
             let late: Rc<RefCell<Option<Child>>> = Rc::default();
             let slot = Rc::clone(&late);
-            procinfo::after_next_listing(move || {
+            let armed = procinfo::after_next_listing(move || {
                 end(listed);
                 *slot.borrow_mut() = Some(member());
             });
-            late
+            (armed, late)
         };
         let take = |late: &Rc<RefCell<Option<Child>>>| {
             late.borrow_mut()
@@ -556,7 +556,7 @@ mod tests {
         };
 
         // The real first scan on its own is fooled by the race.
-        let late = race(member());
+        let (_armed, late) = race(member());
         let first = owner.observe_with(procinfo::group_members, procinfo::info);
         let missed = take(&late);
         let missed_pid = missed.id() as i32;
@@ -567,7 +567,7 @@ mod tests {
 
         // `observe()` under the same race: the first scan says empty, so the
         // real settled scan runs, finds the late member and proves it.
-        let late = race(member());
+        let (_armed, late) = race(member());
         let before = procinfo::settled_scans();
         let proof = owner.observe();
         let settled = procinfo::settled_scans() - before;
