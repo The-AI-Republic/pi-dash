@@ -91,10 +91,24 @@ pub fn parse_linux_stat(stat: &[u8]) -> Option<(char, i32, u64, String)> {
 /// fails with `Interrupted` when the counter keeps moving. macOS returns
 /// [`group_members`] as is (no fork counter; a known limit).
 pub fn group_members_settled(pgid: i32) -> std::io::Result<Vec<ProcInfo>> {
+    #[cfg(test)]
+    SETTLED_SCANS.with(|n| n.set(n.get() + 1));
     if pgid <= 0 {
         return Ok(Vec::new());
     }
     imp::group_members_settled(pgid)
+}
+
+#[cfg(test)]
+thread_local! {
+    static SETTLED_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times [`group_members_settled`] ran on this thread (tests
+/// only): lets a test prove a real caller took its verdict from it.
+#[cfg(test)]
+pub fn settled_scans() -> usize {
+    SETTLED_SCANS.with(std::cell::Cell::get)
 }
 
 /// How many rounds [`settled_group`] runs while processes keep being
@@ -266,7 +280,7 @@ mod imp {
         settled_group(pgid, total_forks, list_pids, |pid| Ok(info(pid)))
     }
 
-    fn total_forks() -> std::io::Result<u64> {
+    pub(super) fn total_forks() -> std::io::Result<u64> {
         parse_total_forks(&std::fs::read_to_string("/proc/stat")?).ok_or_else(|| {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
@@ -275,7 +289,7 @@ mod imp {
         })
     }
 
-    fn list_pids() -> std::io::Result<Vec<i32>> {
+    pub(super) fn list_pids() -> std::io::Result<Vec<i32>> {
         Ok(std::fs::read_dir("/proc")?
             .filter_map(|e| e.ok()?.file_name().to_str()?.parse::<i32>().ok())
             .collect())
@@ -680,6 +694,72 @@ mod tests {
         let me = info(std::process::id() as i32).unwrap();
         let got = group_members_settled(me.pgid).unwrap();
         assert!(got.iter().any(|p| p.pid == me.pid), "{got:?}");
+    }
+
+    /// PDASHOSS01-468 (review of #3654): the real kernel race the settled
+    /// scan exists for. The group's only member is listed, then forks a
+    /// child into the group and exits before it is read. A single pass
+    /// would call the group empty; the real fork counter moved, so the
+    /// settled scan lists `/proc` again and finds the child.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_settled_scan_finds_a_child_forked_after_the_listing() {
+        use std::os::unix::process::CommandExt;
+        let sleep = || {
+            let mut c = std::process::Command::new("sleep");
+            c.arg("300");
+            c
+        };
+        let leader = sleep().process_group(0).spawn().unwrap();
+        let pgid = leader.id() as i32;
+        let leader = std::cell::RefCell::new(Some(leader));
+        let child = std::cell::RefCell::new(None::<std::process::Child>);
+        let lists = std::cell::Cell::new(0);
+        let got = settled_group(
+            pgid,
+            imp::total_forks,
+            || {
+                let listed = imp::list_pids();
+                lists.set(lists.get() + 1);
+                if lists.get() == 1 {
+                    // After the listing: the member forks, then exits.
+                    *child.borrow_mut() = Some(sleep().process_group(pgid).spawn().unwrap());
+                    if let Some(mut l) = leader.borrow_mut().take() {
+                        let _ = l.kill();
+                        let _ = l.wait();
+                    }
+                }
+                listed
+            },
+            |pid| Ok(imp::info(pid)),
+        );
+        if let Some(mut l) = leader.into_inner() {
+            let _ = l.kill();
+            let _ = l.wait();
+        }
+        let mut child = child.into_inner().expect("child spawned");
+        let cpid = child.id() as i32;
+        let _ = child.kill();
+        let _ = child.wait();
+        let got = got.expect("settled");
+        assert_eq!(got.iter().map(|p| p.pid).collect::<Vec<_>>(), vec![cpid]);
+        assert!(lists.get() >= 2, "the listing must be repeated");
+    }
+
+    /// A group whose members all exited reads empty from the settled scan.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_settled_scan_reads_a_finished_group_as_empty() {
+        use std::os::unix::process::CommandExt;
+        let mut c = std::process::Command::new("sleep")
+            .arg("300")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let pgid = c.id() as i32;
+        let _ = c.kill();
+        let _ = c.wait();
+        assert_eq!(group_members_settled(pgid).unwrap(), Vec::new());
     }
 
     /// The hand-written `kinfo_proc` layout must put `p_starttime` where
