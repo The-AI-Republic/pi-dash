@@ -135,5 +135,5 @@ def test_fail_creates_agent_user_and_posts_comment(
     assert comment["actor_id"] == bot["id"]
     assert comment["speaker_type"] == "system"
     assert str(comment["speaker_agent_run_id"]) == fail_world["run_id"]
-    assert "Run failed." in comment["comment_html"]
+    assert "Run failed — Unclassified agent error." in comment["comment_html"]
     assert "boom" in comment["comment_html"]
