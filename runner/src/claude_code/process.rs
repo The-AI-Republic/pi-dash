@@ -71,7 +71,9 @@ impl ClaudeProcess {
     }
 
     /// The `claude` arguments for `args` (everything after the binary).
-    fn argv<'a>(args: &SpawnArgs<'a>) -> Vec<&'a str> {
+    /// Public so the real-CLI sample test (`tests/sample_claude_real.rs`)
+    /// launches with exactly these flags.
+    pub fn argv<'a>(args: &SpawnArgs<'a>) -> Vec<&'a str> {
         let mut argv: Vec<&str> = vec![
             "--print",
             "--verbose",
