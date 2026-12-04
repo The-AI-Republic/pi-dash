@@ -199,11 +199,12 @@ def test_preview_defaults_to_the_issues_effective_work_type(
     r = api.post(url, headers=write_a, json=payload)
     assert r.status_code == 200, r.text
     assert r.json()["work_type"] == "software"
-    # An unknown stored key falls through to the project default.
+    # An unknown stored key falls back to DEFAULT_WORK_TYPE (software), not
+    # to the project default (`work_types.py` effective_work_type).
     _set(seed, "issues", "work_type", "retired-type", issue_a)
     r = api.post(url, headers=write_a, json=payload)
     assert r.status_code == 200, r.text
-    assert r.json()["work_type"] == "general"
+    assert r.json()["work_type"] == "software"
     # Blank project default with no override: the `general` safety net.
     _set(seed, "issues", "work_type", None, issue_a)
     _set(seed, "projects", "default_work_type", "", project_a)
