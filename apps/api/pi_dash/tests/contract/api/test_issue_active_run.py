@@ -18,13 +18,16 @@ from datetime import datetime, timezone as dt_timezone
 from unittest import mock
 
 import pytest
+from django.db import connections, router
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from rest_framework import status
 
 from pi_dash.db.models import ProjectMember, User, WorkspaceMember
 from pi_dash.db.models.issue import Issue
 from pi_dash.db.models.state import State
 from pi_dash.runner.models import AgentRun, AgentRunStatus, Pod, Runner, RunnerStatus
+from pi_dash.utils.core.dbrouters import ReadReplicaRouter
 
 ACTIVE_RUN_KEYS = [
     "id",
@@ -211,19 +214,50 @@ class TestIssueActiveRun:
         assert rows and all("active_run" not in row for row in rows)
 
 
+class _MirroredReplicaRouter(ReadReplicaRouter):
+    """``ReadReplicaRouter`` with the replica mirroring the primary.
+
+    It records every model whose read it routes, then answers ``default``
+    so the query still succeeds. A query pinned with ``.using("default")``
+    never asks the router; one that drops the pin would have gone to the
+    replica in production and shows up in ``routed_reads``."""
+
+    routed_reads: list = []
+
+    def db_for_read(self, model, **hints):
+        decided = super().db_for_read(model, **hints)
+        type(self).routed_reads.append((model, decided))
+        return "default"
+
+
 @pytest.mark.django_db
 def test_active_run_reads_the_primary_under_replica_routing(issue, pod, runner, create_user):
     """The ownership check must not lag behind the primary: with replica
     routing on, the run, its runner and the branch inputs still come from
-    ``default``."""
+    ``default``. The router mirrors the replica onto the primary, so the
+    returned values alone cannot tell the two apart; the test checks which
+    alias each read used (PDASHOSS01-466)."""
     from pi_dash.api.serializers.issue import active_run_summary
 
     issue.git_work_branch = "pi-dash/def-1"
     issue.save(update_fields=["git_work_branch"])
     run = _run(issue, pod, create_user, AgentRunStatus.RUNNING, runner=runner)
+    _MirroredReplicaRouter.routed_reads = []
+    router_path = f"{__name__}._MirroredReplicaRouter"
     with mock.patch("pi_dash.utils.core.dbrouters.should_use_read_replica", return_value=True):
-        with override_settings(DATABASE_ROUTERS=["pi_dash.utils.core.dbrouters.ReadReplicaRouter"]):
-            summary = active_run_summary(issue, viewer=create_user)
+        with override_settings(DATABASE_ROUTERS=[router_path]):
+            # The spy itself: an unpinned read is routed to the replica.
+            assert router.db_for_read(AgentRun) == "default"
+            assert _MirroredReplicaRouter.routed_reads == [(AgentRun, "replica")]
+            _MirroredReplicaRouter.routed_reads = []
+            with CaptureQueriesContext(connections["default"]) as on_primary:
+                summary = active_run_summary(issue, viewer=create_user)
+
     assert summary["id"] == str(run.id)
     assert summary["branch"] == "pi-dash/def-1"
     assert summary["runner_last_heartbeat_at"] == "2026-11-27T16:59:30+00:00"
+    replica_reads = [model for model, decided in _MirroredReplicaRouter.routed_reads if decided == "replica"]
+    assert replica_reads == []
+    primary_sql = " ".join(q["sql"] for q in on_primary.captured_queries)
+    for model in (AgentRun, Runner, Issue):
+        assert f'FROM "{model._meta.db_table}"' in primary_sql, model
