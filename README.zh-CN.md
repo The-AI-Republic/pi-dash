@@ -61,13 +61,13 @@ Pi Dash 与智能体无关——你可以使用自己的编码智能体。目前
 
 ### 1. Pi Dash 平台（自托管）
 
+Pi Dash 平台由 Rust API（`rust-api/`，同时运行后台 worker 和数据库迁移器）、React Web 应用（`apps/web_new/`，同时提供实例管理和公开空间）以及实时协作服务（`apps/live/`）组成，前面是一个 Caddy 代理。后台任务在 Postgres 中排队，因此不需要消息代理。Django 后端和旧前端已冻结，不属于任何安装方式。
+
 #### 环境要求
 
-- 已安装并正在运行的 Docker Engine
-- Node.js 22+ 版本（[LTS 版本](https://nodejs.org/en/about/previous-releases)）
-- Python 3.12+ 版本
-- Postgres v15+ 版本
-- Valkey v7+（或 Redis 7+，可直接替换兼容）
+- 已安装并正在运行的 Docker Engine（含 Compose v2）
+- Node.js 22+ 版本（[LTS 版本](https://nodejs.org/en/about/previous-releases)）（`setup.sh` 会安装工作区依赖）
+- Postgres v15+、Valkey v7+（或 Redis 7+）和 MinIO 由 Compose 文件启动，无需另行安装
 - **内存**：建议至少 **12 GB RAM**
   > 在仅有 8 GB RAM 的系统上运行本项目可能导致安装失败或内存崩溃（尤其是在 Docker 容器构建/启动或安装依赖期间）。如有可能，请使用 GitHub Codespaces 等云端环境，或升级本地内存。
 
@@ -87,29 +87,27 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
-`setup.sh` 会把每个 `.env.example` 复制为对应的 `.env`（包括仓库根目录以及 `apps/web`、`apps/api`、`apps/space`、`apps/admin`、`apps/live`），生成唯一的 Django `SECRET_KEY` 并追加到 `apps/api/.env`，然后运行 `pnpm install`。对于默认的本地回环开发配置，你无需手动编辑任何 `.env` 文件——`.env.example` 中的默认值（localhost URL、`pi-dash` 数据库凭据、本地 MinIO 端点等）开箱即用。只有在你需要绑定到非默认主机/端口或接入外部服务时，才需要修改它们。
+`setup.sh` 会根据各自的 `.env.example` 创建 `.env`（Postgres、Valkey、MinIO 和代理端口）、`rust-api/.env`（Rust API、worker、迁移器和 live）以及 `apps/live/.env`，已存在的文件不会被覆盖。它只生成一次 `SECRET_KEY`、`LIVE_SERVER_SECRET_KEY` 和 `ASSISTANT_ENCRYPTION_KEY`，重新运行时保持不变。随后它构建 Rust 镜像并运行数据库迁移器（`pidash-api migrate up`）；如果迁移失败，setup 会停止，不会启动任何服务。最后运行 `pnpm install`。默认配置适用于 80 端口上的本机安装。如需使用其他端口，请在 `.env` 中设置 `LISTEN_HTTP_PORT`，并在 `rust-api/.env` 的 `WEB_URL` 和 `CORS_ALLOWED_ORIGINS` 中填写相同的地址（例如 `http://localhost:8080`）。
 
-3. 启动容器
-
-```bash
-docker compose -f docker-compose-local.yml up
-```
-
-4. 启动 Web 应用：
+3. 启动服务
 
 ```bash
-pnpm dev
+docker compose up -d
 ```
 
-5. 在浏览器中打开 http://localhost:3001/god-mode/ ，将自己注册为实例管理员
-6. 在浏览器中打开 http://localhost:3000 ，使用相同的凭据登录
+这会构建并启动 `web_new`、Rust 的 `api` 和 `worker`、`live`、`proxy`、Postgres、Valkey 和 MinIO。`api` 和 `worker` 只会在迁移器完成后启动。拉取新代码后升级，请运行 `docker compose run --rm migrator && docker compose up -d --build`。
+
+4. 在浏览器中打开 http://localhost/god-mode/ ，将自己注册为实例管理员
+5. 在浏览器中打开 http://localhost ，使用相同的凭据登录
+
+如需支持热重载的开发环境（`docker-compose-local.yml`：Rust API 位于 8000 端口，`web_new` 开发服务器位于 3010 端口），请参阅 [本地入门指南](./docs/wiki/04-getting-started.md)。
 
 #### 生产环境部署
 
 对于真正的自托管部署（而非本地开发），请根据你希望自行管理的程度选择对应方案：
 
-- **[All-in-One Docker 镜像](./deployments/aio/community/README.md)** —— 单个容器打包了所有 Pi Dash 服务，内部由 `supervisord` 管理。最简单的方式：一条 `docker run` 命令。适合演示、homelab 环境、评估以及小型团队。仍需外部的 Postgres / Redis / RabbitMQ / 兼容 S3 的存储。
-- **[Docker Compose / Swarm 自托管](./deployments/cli/community/README.md)** —— 完整的微服务栈（6 个服务容器 + 数据库 + 队列 + 存储）。配置更多，但能为每个服务提供独立扩缩容和滚动更新。除评估场景外，推荐使用此方案。
+- **[All-in-One Docker 镜像](./deployments/aio/community/README.md)** —— 单个容器打包了所有 Pi Dash 服务，内部由 `supervisord` 管理。最简单的方式：使用同目录下的 compose 套件（自带 Postgres、Valkey 和 MinIO），或用一条 `docker run` 命令连接你自己的 Postgres、Valkey 和兼容 S3 的存储。适合演示、homelab 环境、评估以及小型团队。
+- **[Docker Compose / Swarm 自托管](./deployments/cli/community/README.md)** —— 完整的微服务栈（`web_new`、Rust API、worker 和迁移器、`live`、Caddy 代理，以及数据库、缓存和存储）。配置更多，但能为每个服务提供独立扩缩容和滚动更新。除评估场景外，推荐使用此方案。
 - **Kubernetes / Helm** —— Helm chart 的发布已在计划中，但尚未推出；详见 [`deployments/kubernetes/community/README.md`](./deployments/kubernetes/community/README.md)。
 
 ### 2. Pi Dash CLI 与 Runner 守护进程

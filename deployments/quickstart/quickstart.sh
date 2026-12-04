@@ -37,13 +37,17 @@ LOCK="$INSTALL_DIR/.lock"
 TAKEOVER_DIR="$INSTALL_DIR/.lock.takeover"
 
 # Keys whose values are secret: generated once, never rewritten, redacted.
-SECRET_KEYS=(SECRET_KEY LIVE_SERVER_SECRET_KEY POSTGRES_PASSWORD RABBITMQ_PASSWORD
+# (No RabbitMQ keys: the active system has no message broker, NEWPIDASH-383.
+# An older install's RABBITMQ_*/AMQP_URL lines are kept as they are, unused.)
+SECRET_KEYS=(SECRET_KEY LIVE_SERVER_SECRET_KEY POSTGRES_PASSWORD
   AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY)
+# The AI assistant's BYOK encryption key: a Fernet key (urlsafe base64 of 32
+# random bytes), not hex, so it is generated and checked on its own.
+FERNET_KEY=ASSISTANT_ENCRYPTION_KEY
 # Other keys the quickstart writes when they are missing. An existing value is
 # kept; only the listen ports (and URLs still on their default) follow --port.
-SETTING_KEYS=(POSTGRES_USER POSTGRES_DB PGDATABASE DATABASE_URL RABBITMQ_USER
-  RABBITMQ_VHOST AMQP_URL USE_MINIO APP_DOMAIN WEB_URL CORS_ALLOWED_ORIGINS
-  LISTEN_HTTP_PORT LISTEN_HTTPS_PORT DEBUG)
+SETTING_KEYS=(POSTGRES_USER POSTGRES_DB PGDATABASE DATABASE_URL USE_MINIO
+  APP_DOMAIN WEB_URL CORS_ALLOWED_ORIGINS LISTEN_HTTP_PORT LISTEN_HTTPS_PORT DEBUG)
 
 HTTP_PORT=""
 HTTPS_PORT=""
@@ -100,7 +104,7 @@ compose() { docker compose -p "$PROJECT" -f "$COMPOSE_FILE" --env-file "$ENV_FIL
 # Replace secret values (read from the env file, never from argv) and signed
 # URL parameters with [redacted].
 redact() {
-  awk -v secret_keys="${SECRET_KEYS[*]} DATABASE_URL AMQP_URL" '
+  awk -v secret_keys="${SECRET_KEYS[*]} $FERNET_KEY RABBITMQ_PASSWORD DATABASE_URL AMQP_URL" '
     BEGIN { n = split(secret_keys, k, " "); for (i = 1; i <= n; i++) want[k[i]] = 1 }
     FILENAME == ARGV[1] {
       p = index($0, "=")
@@ -252,6 +256,15 @@ new_secret() {
   printf '%s' "$value"
 }
 
+FERNET_RE='^[A-Za-z0-9_-]{43}=$'
+
+new_fernet_key() {
+  local value
+  value="$(head -c 32 /dev/urandom | base64 | tr '+/' '-_')"
+  [[ "$value" =~ $FERNET_RE ]] || die "could not read the OS random source."
+  printf '%s' "$value"
+}
+
 # Keep every stored secret; generate only missing ones. A stored value that is
 # not plain alphanumeric is refused rather than replaced: replacing it would
 # lock the existing database and storage volumes out.
@@ -264,9 +277,8 @@ project_volumes() {
 # The value written for a key that is missing from the env file.
 default_value() {
   case "$1" in
-    POSTGRES_USER|POSTGRES_DB|PGDATABASE|RABBITMQ_USER|RABBITMQ_VHOST) echo "pi-dash" ;;
+    POSTGRES_USER|POSTGRES_DB|PGDATABASE) echo "pi-dash" ;;
     DATABASE_URL) echo "postgresql://pi-dash:$2@pi-dash-db/pi-dash" ;;
-    AMQP_URL) echo "amqp://pi-dash:$3@pi-dash-mq:5672/pi-dash" ;;
     USE_MINIO) echo 1 ;;
     APP_DOMAIN) echo localhost ;;
     WEB_URL|CORS_ALLOWED_ORIGINS) echo "http://localhost:$HTTP_PORT" ;;
@@ -279,7 +291,7 @@ default_value() {
 # Rewrite the env file atomically: every existing line is kept as it is, except
 # the listen ports and URLs still on their old default; missing keys are added.
 write_env_file() {
-  local key value line pg="" mq="" volumes_checked=0 seen=" "
+  local key value line pg="" volumes_checked=0 seen=" "
   local secret=()
   for key in "${SECRET_KEYS[@]}"; do
     if value="$(env_get "$key")"; then
@@ -293,8 +305,16 @@ write_env_file() {
     fi
     secret+=("$key=$value")
     [ "$key" = POSTGRES_PASSWORD ] && pg="$value"
-    [ "$key" = RABBITMQ_PASSWORD ] && mq="$value"
   done
+  # Encrypted assistant keys in the database need the stored key, so it is
+  # never replaced; a missing one is generated (no volume guard: without it
+  # nothing was ever encrypted).
+  if value="$(env_get "$FERNET_KEY")" && [ -n "$value" ]; then
+    [[ "$value" =~ $FERNET_RE ]] || die "stored $FERNET_KEY in $ENV_FILE is not a Fernet key; fix or remove that line and re-run."
+  else
+    value="$(new_fernet_key)"
+  fi
+  secret+=("$FERNET_KEY=$value")
 
   TMP_FILE="$(mktemp "$INSTALL_DIR/.pidash.env.XXXXXX")"
   {
@@ -319,7 +339,7 @@ write_env_file() {
       case "$seen" in *" ${line%%=*} "*) ;; *) printf '%s\n' "$line" ;; esac
     done
     for key in "${SETTING_KEYS[@]}"; do
-      case "$seen" in *" $key "*) ;; *) echo "$key=$(default_value "$key" "$pg" "$mq")" ;; esac
+      case "$seen" in *" $key "*) ;; *) echo "$key=$(default_value "$key" "$pg")" ;; esac
     done
   } > "$TMP_FILE"
   chmod 600 "$TMP_FILE"

@@ -278,7 +278,7 @@ describe("ProjectViewsListScreen", () => {
     renderScreen();
     await waitFor(() => expect(screen.getByRole("button", { name: "Manage features" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Manage features" }));
-    expect(routerHarness.navigate).toHaveBeenCalledWith({ to: `/acme/settings/projects/${PROJECT_ID}/features/views` });
+    expect(routerHarness.navigate).toHaveBeenCalledWith({ to: `/acme/settings/projects/${PROJECT_ID}/features` });
   });
 
   it("disables the shortcut for members and guests", async () => {

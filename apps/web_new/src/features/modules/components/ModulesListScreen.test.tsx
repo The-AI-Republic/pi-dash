@@ -326,7 +326,7 @@ describe("ModulesListScreen", () => {
     expect(harness.modulesCalls).toBe(0);
     fireEvent.click(screen.getByRole("button", { name: "Manage features" }));
     expect(routerHarness.navigate).toHaveBeenCalledWith({
-      to: `/acme/settings/projects/${MODULES_PROJECT_ID}/features/modules`,
+      to: `/acme/settings/projects/${MODULES_PROJECT_ID}/features`,
     });
   });
 

@@ -9,7 +9,10 @@
 // world-map.svg. Only the destinations, counts and pinned names are
 // fixed by the oracle (hero actions /login, /downloads, /docs; closing
 // action /login; the repository, terms and privacy leave the app; the
-// stable release URLs; the pricing tier names and prices).
+// release URLs, except that the CLI ones point at the pinned runner
+// release rather than releases/latest; the pricing tier names and prices).
+
+import { RUNNER_RELEASE_BASE } from "../../shared/lib/runnerRelease.js";
 
 /** Public repository the open-source panel and frame link to. */
 export const REPOSITORY_URL = "https://github.com/The-AI-Republic/pi-dash";
@@ -254,16 +257,15 @@ export interface DocsCommand {
   command: string;
 }
 
-/** Per-OS installer one-liners (both reference the stable release-download address). */
+/** Per-OS installer one-liners (both reference the pinned runner release). */
 export const DOCS_INSTALL_COMMANDS: readonly DocsCommand[] = [
   {
     label: "macOS and Linux",
-    command:
-      "curl --proto '=https' --tlsv1.2 -LsSf \\\n  https://github.com/The-AI-Republic/pi-dash/releases/latest/download/install.sh | sh",
+    command: `curl --proto '=https' --tlsv1.2 -LsSf \\\n  ${RUNNER_RELEASE_BASE}/install.sh | sh`,
   },
   {
     label: "Windows (PowerShell)",
-    command: "irm https://github.com/The-AI-Republic/pi-dash/releases/latest/download/install.ps1 | iex",
+    command: `irm ${RUNNER_RELEASE_BASE}/install.ps1 | iex`,
   },
 ];
 
@@ -316,8 +318,7 @@ export const DOCS_TRUST_NOTES: readonly { title: string; body: string }[] = [
 export const DESKTOP_RELEASE_BASE = "https://pidash-desktop-releases.s3.us-west-2.amazonaws.com/downloads/latest";
 
 /** Standalone Windows CLI installer (CLOUD-006 MSI alternative, CLOUD-008 CLI card). */
-export const CLI_MSI_URL =
-  "https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-x86_64-pc-windows-msvc.msi";
+export const CLI_MSI_URL = `${RUNNER_RELEASE_BASE}/pidash-x86_64-pc-windows-msvc.msi`;
 
 export interface DownloadFormat {
   label: string;

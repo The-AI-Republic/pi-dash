@@ -117,7 +117,7 @@ describe("CyclesListScreen", () => {
     expect(action).toBeEnabled();
     fireEvent.click(action);
     expect(routerHarness.navigate).toHaveBeenCalledWith({
-      to: `/acme/settings/projects/${CYCLES_PROJECT_ID}/features/cycles`,
+      to: `/acme/settings/projects/${CYCLES_PROJECT_ID}/features`,
     });
     expect(harness.cyclesCalls).toBe(0);
   });

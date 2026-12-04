@@ -93,7 +93,7 @@ export const MODULE_ENTRIES: readonly ModuleEntry[] = Object.freeze([
     path: "/{ws}/projects/{projectId}/archives/modules?peekModule={moduleId}",
     peekKey: true,
   },
-  { id: "settings-switch", path: "/{ws}/settings/projects/{projectId}/features/modules", peekKey: false },
+  { id: "settings-switch", path: "/{ws}/settings/projects/{projectId}/features", peekKey: false },
 ]);
 
 /** The module endpoints an entry may fetch; anything else is off-budget. */

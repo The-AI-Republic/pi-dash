@@ -54,10 +54,7 @@ SCRIPTS = [
 ]
 
 WAIT = "pidash-api ops wait_for_db"
-# NEWPIDASH-378: entrypoints run the fail-fast `check_migrations` where the
-# Python fleet waited. The golden steps below still name the wait (they pin
-# the Python boot); each replay maps its wait step to this check evidence.
-CHECK_MIG = "pidash-api ops check_migrations"
+CHECK = "pidash-api migrate check"
 REGISTER = 'pidash-api ops instance register-instance "$MACHINE_SIGNATURE"'
 CONFIGURE = "pidash-api ops instance configure-instance"
 BUCKET = "pidash-api ops create_bucket"
@@ -67,7 +64,7 @@ CACHE = "pidash-api ops clear_cache"
 EXPECTED_COMMANDS = {
     "api": [
         WAIT,
-        CHECK_MIG,
+        CHECK,
         REGISTER,
         CONFIGURE,
         BUCKET,
@@ -76,7 +73,7 @@ EXPECTED_COMMANDS = {
     ],
     "api-local": [
         WAIT,
-        CHECK_MIG,
+        CHECK,
         REGISTER,
         CONFIGURE,
         BUCKET,
@@ -85,13 +82,13 @@ EXPECTED_COMMANDS = {
     ],
     "worker": [
         WAIT,
-        CHECK_MIG,
+        CHECK,
         'exec pidash-api worker "${worker_args[@]}"',
     ],
-    "worker-local": [WAIT, CHECK_MIG, "exec pidash-api worker"],
-    "beat": [WAIT, CHECK_MIG, "pidash-api worker"],
-    "beat-local": [WAIT, CHECK_MIG, "exec pidash-api worker"],
-    "migrator": [WAIT, "python manage.py migrate $1"],
+    "worker-local": [WAIT, CHECK, "exec pidash-api worker"],
+    "beat": [WAIT, CHECK, "pidash-api worker"],
+    "beat-local": [WAIT, CHECK, "exec pidash-api worker"],
+    "migrator": [WAIT, "pidash-api migrate up"],
 }
 
 # Subcommand prefixes the scripts may invoke (binary name stripped).
@@ -99,8 +96,8 @@ EXPECTED_COMMANDS = {
 # and each must answer --help with exit 0.
 HELP_PREFIXES = [
     ("ops", "wait_for_db"),
-    ("ops", "wait_for_migrations"),
-    ("ops", "check_migrations"),
+    ("migrate", "check"),
+    ("migrate", "up"),
     ("ops", "instance", "register-instance"),
     ("ops", "instance", "configure-instance"),
     ("ops", "create_bucket"),
@@ -317,7 +314,7 @@ def test_replay_api():
         "api",
         [
             ("wait_for_db (:3)", [("cmd", WAIT)]),
-            ("wait_for_migrations (:5)", [("cmd", CHECK_MIG)]),
+            ("wait_for_migrations (:5)", [("cmd", CHECK)]),
             ("machine signature", [("verbatim_py", _signature_span())]),
             ('register_instance "$MACHINE_SIGNATURE"', [("cmd", REGISTER)]),
             ("configure_instance (:27)", [("cmd", CONFIGURE)]),
@@ -337,7 +334,7 @@ def test_replay_api_local():
                 "same wait/signature/register/configure/bucket/cache steps",
                 [
                     ("cmd", WAIT),
-                    ("cmd", CHECK_MIG),
+                    ("cmd", CHECK),
                     ("verbatim_py", _signature_span()),
                     ("cmd", REGISTER),
                     ("cmd", CONFIGURE),
@@ -371,7 +368,7 @@ def test_replay_worker():
         "worker",
         [
             ("wait_for_db (:4)", [("cmd", WAIT)]),
-            ("wait_for_migrations (:6)", [("cmd", CHECK_MIG)]),
+            ("wait_for_migrations (:6)", [("cmd", CHECK)]),
             ("concurrency resolution", [("verbatim_py", _worker_math())]),
             ("exec celery", [("cmd", EXPECTED_COMMANDS["worker"][-1])]),
         ],
@@ -389,7 +386,7 @@ def test_replay_worker_local():
         "worker-local",
         [
             ("wait_for_db (:4)", [("cmd", WAIT)]),
-            ("wait_for_migrations (:5)", [("cmd", CHECK_MIG)]),
+            ("wait_for_migrations (:5)", [("cmd", CHECK)]),
             (
                 "exec watchmedo auto-restart",
                 [
@@ -406,7 +403,7 @@ def test_replay_beat():
         "beat",
         [
             ("wait_for_db (:4)", [("cmd", WAIT)]),
-            ("wait_for_migrations (:6)", [("cmd", CHECK_MIG)]),
+            ("wait_for_migrations (:6)", [("cmd", CHECK)]),
             ("celery -A pi_dash beat -l info (:8", [("cmd", "pidash-api worker")]),
         ],
     )
@@ -417,7 +414,7 @@ def test_replay_beat_local():
         "beat-local",
         [
             ("wait_for_db (:4)", [("cmd", WAIT)]),
-            ("wait_for_migrations (:5)", [("cmd", CHECK_MIG)]),
+            ("wait_for_migrations (:5)", [("cmd", CHECK)]),
             (
                 "exec watchmedo auto-restart",
                 [
@@ -434,10 +431,10 @@ def test_replay_migrator():
         "migrator",
         [
             ("wait_for_db $1 (:4)", [("cmd", WAIT), ("absent", "wait_for_db $1")]),
-            ("migrate $1 (:6)", [("cmd", "python manage.py migrate $1")]),
+            ("migrate $1 (:6)", [("cmd", "pidash-api migrate up")]),
         ],
     )
-    assert "migrate stays Django" in read_script("migrator")
+    assert "native Rust migrator" in read_script("migrator")
 
 
 @pytest.mark.parametrize("name", ["api", "api-local"])
@@ -470,13 +467,12 @@ def test_beat_has_no_exec():
 
 
 @pytest.mark.parametrize("name", SCRIPTS)
-def test_no_django_commands_outside_migrator(name):
+def test_no_django_commands(name):
+    # NEWPIDASH-380: no entrypoint shells to Python anymore, migrator
+    # included — the schema is owned by the native Rust migrator.
     code = "\n".join(code_lines(read_script(name)))
-    if name == "migrator":
-        assert code.count("python manage.py") == 1  # migrate only
-    else:
-        assert "python manage.py" not in code
-        assert "manage.py" not in code
+    assert "python manage.py" not in code
+    assert "manage.py" not in code
 
 
 @pytest.mark.parametrize("name", SCRIPTS)

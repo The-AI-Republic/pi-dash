@@ -350,6 +350,10 @@ pub struct AttachBody {
     /// The configured reasoning effort (Codex / Claude Code / Muse Code);
     /// `""` is the agent's default.
     pub reasoning_effort: String,
+    /// The sample launch policy version this runner applies
+    /// ([`crate::sample::SAMPLE_POLICY_VERSION`]). The cloud starts a
+    /// sample only on a runner that reports it. Older clouds ignore it.
+    pub sample_policy: u32,
 }
 
 // ---------------------------------------------------------------------------
@@ -3042,6 +3046,7 @@ mod tests {
             agent_kind: AgentKind::default(),
             model: String::new(),
             reasoning_effort: String::new(),
+            sample_policy: crate::sample::SAMPLE_POLICY_VERSION,
         }
     }
 
@@ -3100,6 +3105,7 @@ mod tests {
             "agent_kind",
             "model",
             "reasoning_effort",
+            "sample_policy",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -3108,6 +3114,15 @@ mod tests {
             keys, expected,
             "AttachBody serialised key set drifted: {keys:?}"
         );
+    }
+
+    #[test]
+    fn attach_body_reports_the_sample_policy() {
+        // Contract with `session_service._merge_dev_metadata`: the cloud
+        // keeps `sample_policy` only while every session open sends it, and
+        // refuses to start a sample on a runner without it.
+        let v = serde_json::to_value(sample_attach_body()).unwrap();
+        assert_eq!(v["sample_policy"], serde_json::json!(1));
     }
 
     #[test]
@@ -3444,6 +3459,7 @@ mod reconnect_loop_tests {
                 agent_kind: AgentKind::default(),
                 model: String::new(),
                 reasoning_effort: String::new(),
+                sample_policy: crate::sample::SAMPLE_POLICY_VERSION,
             },
         )
         .with_state(state.clone())

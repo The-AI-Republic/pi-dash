@@ -699,6 +699,12 @@ impl RunnerPorts for SessionPorts<'_> {
     fn redis_client(&self) -> Option<&redis::Client> {
         self.live.redis_client()
     }
+
+    fn issue_transition_hook(
+        &self,
+    ) -> std::sync::Arc<dyn pidash_services::domain::transition::IssueTransitionHook> {
+        self.live.issue_transition_hook()
+    }
 }
 
 // ---------------------------------------------------------------------------

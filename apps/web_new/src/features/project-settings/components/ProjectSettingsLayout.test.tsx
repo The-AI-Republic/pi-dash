@@ -115,8 +115,9 @@ describe("currentSectionLabel", () => {
   it("names the tab owning the address, its sub-address, or nothing", () => {
     expect(currentSectionLabel(`${ROOT}/`, "acme", PID)).toBe("General");
     expect(currentSectionLabel(`${ROOT}/members`, "acme", PID)).toBe("Members");
-    expect(currentSectionLabel(`${ROOT}/features/cycles`, "acme", PID)).toBe("Cycles");
-    expect(currentSectionLabel(`${ROOT}/features/cycles/abc`, "acme", PID)).toBe("Cycles");
+    expect(currentSectionLabel(`${ROOT}/features`, "acme", PID)).toBe("Features");
+    expect(currentSectionLabel(`${ROOT}/features/cycles`, "acme", PID)).toBe("Features");
+    expect(currentSectionLabel(`${ROOT}/features/cycles/abc`, "acme", PID)).toBe("Features");
     expect(currentSectionLabel(`${ROOT}/nope`, "acme", PID)).toBeUndefined();
     expect(currentSectionLabel("/elsewhere", "acme", PID)).toBe("General");
   });
@@ -360,7 +361,7 @@ describe("ProjectSettingsShell", () => {
 });
 
 describe("ProjectSettingsTabGate", () => {
-  function renderGate(tabKey: "members" | "github" = "members"): void {
+  function renderGate(tabKey: "members" | "ai_workers" = "members"): void {
     render(
       <ProjectSettingsShell workspaceSlug="acme" projectId={PID}>
         <ProjectSettingsTabGate tabKey={tabKey}>
@@ -385,12 +386,12 @@ describe("ProjectSettingsTabGate", () => {
     expect(screen.getByText("tab body")).toBeInTheDocument();
   });
 
-  it("denies the wider repository page to guests and admits members", () => {
+  it("denies the member-standing ai workers page to guests and admits members", () => {
     seed({ role: ROLE_GUEST, workspaceRole: ROLE_GUEST });
     const denied = render(
       <ProjectSettingsShell workspaceSlug="acme" projectId={PID}>
-        <ProjectSettingsTabGate tabKey="github">
-          <p>repo body</p>
+        <ProjectSettingsTabGate tabKey="ai_workers">
+          <p>workers body</p>
         </ProjectSettingsTabGate>
       </ProjectSettingsShell>
     );
@@ -400,12 +401,12 @@ describe("ProjectSettingsTabGate", () => {
     seed({ role: ROLE_MEMBER, workspaceRole: ROLE_MEMBER });
     render(
       <ProjectSettingsShell workspaceSlug="acme" projectId={PID}>
-        <ProjectSettingsTabGate tabKey="github">
-          <p>repo body</p>
+        <ProjectSettingsTabGate tabKey="ai_workers">
+          <p>workers body</p>
         </ProjectSettingsTabGate>
       </ProjectSettingsShell>
     );
-    expect(screen.getByText("repo body")).toBeInTheDocument();
+    expect(screen.getByText("workers body")).toBeInTheDocument();
   });
 
   it("renders unknown keys through", () => {

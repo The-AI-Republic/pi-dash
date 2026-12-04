@@ -69,7 +69,7 @@ import { ProjectSettingsScreen } from "./ProjectSettingsScreen.js";
 
 const PID = "223e4567-e89b-12d3-a456-426614174001";
 
-function renderScreen(props: { pageHeader?: boolean; tabKey?: "members" | "github" | "estimates" }): void {
+function renderScreen(props: { pageHeader?: boolean; tabKey?: "members" | "ai_workers" | "estimates" }): void {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ProjectSettingsScreen

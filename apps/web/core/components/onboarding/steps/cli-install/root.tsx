@@ -12,6 +12,7 @@ import { Tabs } from "@pi-dash/propel/tabs";
 import { TOAST_TYPE, setToast } from "@pi-dash/propel/toast";
 import { EOnboardingSteps } from "@pi-dash/types";
 // hooks
+import { RUNNER_RELEASE_BASE } from "@/constants/runner-release";
 import { usePlatformOS } from "@/hooks/use-platform-os";
 // local components
 import { CommonOnboardingHeader } from "../common";
@@ -31,8 +32,6 @@ type TInstallCommand = {
   hint?: string;
 };
 
-const RELEASE_BASE = "https://github.com/The-AI-Republic/pi-dash/releases/latest/download";
-
 /**
  * These point at the `install.sh` / `install.ps1` *wrappers*, not the
  * `pidash-installer.*` scripts underneath them. The wrappers install the
@@ -46,7 +45,7 @@ const PLATFORMS: Record<TPlatformKey, { label: string; commands: TInstallCommand
       {
         id: "unix-sh",
         shell: "Terminal",
-        command: `curl --proto '=https' --tlsv1.2 -LsSf ${RELEASE_BASE}/install.sh | sh`,
+        command: `curl --proto '=https' --tlsv1.2 -LsSf ${RUNNER_RELEASE_BASE}/install.sh | sh`,
       },
     ],
   },
@@ -56,13 +55,13 @@ const PLATFORMS: Record<TPlatformKey, { label: string; commands: TInstallCommand
       {
         id: "windows-powershell",
         shell: "PowerShell",
-        command: `irm ${RELEASE_BASE}/install.ps1 | iex`,
+        command: `irm ${RUNNER_RELEASE_BASE}/install.ps1 | iex`,
       },
       {
         id: "windows-cmd",
         shell: "Command Prompt",
         hint: "Using Command Prompt instead?",
-        command: `powershell -c "irm ${RELEASE_BASE}/install.ps1 | iex"`,
+        command: `powershell -c "irm ${RUNNER_RELEASE_BASE}/install.ps1 | iex"`,
       },
     ],
   },
