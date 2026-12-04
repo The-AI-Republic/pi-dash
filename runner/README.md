@@ -53,7 +53,24 @@ powershell -c "irm https://github.com/The-AI-Republic/pi-dash/releases/download/
 | Git Bash / MSYS2 / Cygwin | Supported — `install.sh` maps `MINGW*`/`MSYS*`/`CYGWIN*` to the Windows build (it needs `unzip`) and accepts the resulting `pidash.exe`.                                                                       |
 | WSL                       | Installs the **Linux** build, which can only drive agents inside the WSL distro. `install.sh` warns about this. If your coding agents are installed on the Windows side, use the PowerShell one-liner instead. |
 
-The installer will prompt for your Pi Dash cloud URL, walk you through device-code approval in the browser, and offer to register this host as a runner — for the typical dev-laptop case, that's the entire setup.
+The installer walks you through device-code approval in the browser and offers to register this host as a runner — for the typical dev-laptop case, that's the entire setup. The browser opens the server's approval page without the code; type the code the terminal shows. A sign-in whose approval page is not on the server you are signing in to stops before anything opens.
+
+### Self-hosted Pi Dash
+
+Tell the wrapper your server with `PIDASH_URL`, and pin the release (see below) so the runner you install is the one you chose:
+
+```bash
+curl --proto '=https' --tlsv1.2 -LsSf \
+  https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.0/install.sh \
+  | PIDASH_URL=https://pidash.example.com sh
+```
+
+```powershell
+$env:PIDASH_URL = 'https://pidash.example.com'
+irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.0/install.ps1 | iex
+```
+
+The wrappers never choose a server themselves. With `PIDASH_URL` they run `pidash auth login --url <PIDASH_URL>`; without it, `pidash auth login` keeps the server this computer is already bound to, or names the server it is about to use so you can cancel. A computer already bound to a different server is refused unless you run `pidash auth login --url <URL> --force` yourself.
 
 ### Installing a specific version (pinning / prereleases)
 
