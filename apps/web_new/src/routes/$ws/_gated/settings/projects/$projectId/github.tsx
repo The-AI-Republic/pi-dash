@@ -1,25 +1,16 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// Repository tab leaf (PSET-004/PSET-050–052): the page gate admits
-// members although the sidebar hides the entry; the card disables its
-// admin controls for them.
+// Retired Repository tab address (NEWPIDASH-442): the Repository settings
+// page is gone, so the old /github address forwards to the project's
+// General settings page instead of returning a 404.
 
-import { createFileRoute } from "@tanstack/react-router";
-import * as React from "react";
-
-import { ProjectSettingsScreen } from "../../../../../../features/project-settings/components/ProjectSettingsScreen.js";
-import { RepositoryTab } from "../../../../../../features/project-settings/repository/RepositoryTab.js";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/$ws/_gated/settings/projects/$projectId/github")({
-  component: SettingsRouteComponent,
+  beforeLoad: ({ params }) => {
+    throw redirect({
+      href: `/${params.ws}/settings/projects/${params.projectId}/`,
+    });
+  },
 });
-
-function SettingsRouteComponent(): React.ReactElement {
-  const { ws, projectId } = Route.useParams();
-  return (
-    <ProjectSettingsScreen workspaceSlug={ws} projectId={projectId} tabKey="github">
-      <RepositoryTab />
-    </ProjectSettingsScreen>
-  );
-}

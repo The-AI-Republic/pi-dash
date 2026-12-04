@@ -775,10 +775,27 @@ class BranchImageTags(unittest.TestCase):
             with self.subTest(branch=branch):
                 self.assertEqual(self._run(line, TARGET_BRANCH=branch), tag)
 
-    def test_release_version_sanitizer_is_unchanged(self):
-        line = self._line("FLAT_RELEASE_VERSION")
-        self.assertEqual(self._run(line, RELEASE_VERSION="v1.2.3"), "v1.2.3")
-        self.assertEqual(self._run(line, RELEASE_VERSION="v1.2.3;x"), "v1.2.3x")
+    def test_release_version_is_validated_not_rewritten(self):
+        """A release publishes the version it checked; an unusable one fails instead of being renamed."""
+        import subprocess
+
+        text = (REPO / ".github/workflows/build-branch.yml").read_text()
+        self.assertNotIn("FLAT_RELEASE_VERSION", text)
+        self.assertRegex(text, r"(?m)^\s*RELVERSION=\$RELEASE_VERSION\s*$")
+        regex_line = next(line.strip() for line in text.splitlines() if line.strip().startswith("semver_regex="))
+        for version, ok in (
+            ("v1.2.3", True),
+            ("v1.2.3-beta.2", True),
+            ("v1.2.3+12", False),
+            ("v1.2.3;x", False),
+            ("platform-v1.2.3", False),
+        ):
+            with self.subTest(version=version):
+                rc = subprocess.run(
+                    ["bash", "-c", f'{regex_line}; [[ "$V" =~ $semver_regex ]]'],
+                    env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "V": version},
+                ).returncode
+                self.assertEqual(rc == 0, ok)
 
 
 class UnknownCompression(unittest.TestCase):

@@ -27,9 +27,9 @@
 	}
 
     # Opt-in (the compose bundle): the port is published on 127.0.0.1, but
-    # the API only accepts the canonical host, so send that address to
-    # WEB_URL rather than answer 400. Reads only: a 302 would turn a POST
-    # into a body-less GET, so a write there gets Django's 400 instead.
+    # browsers must use the canonical host the API signs URLs for, so send
+    # that address to WEB_URL. Reads only: a 302 would turn a POST into a
+    # body-less GET, so a write there is not redirected.
     @loopback_ip {
         method GET HEAD
         host 127.0.0.1
@@ -43,10 +43,9 @@
     handle /live/* {
         reverse_proxy localhost:3005
     }
-	handle /ws/runner/* {
-        reverse_proxy localhost:3004
-    }
-	handle /api/* {
+    # No /ws/runner/* route: it was Django Channels-only, and the Rust API
+    # serves no such path (matches apps/proxy/Caddyfile.ce, NEWPIDASH-382).
+    handle /api/* {
         reverse_proxy localhost:3004
     }
 
@@ -507,7 +506,7 @@
         try_files {path} {path}/ /index.html
         file_server
     }
-    # web_new's bundles (/assets/) and public files (apps/web_new/public/): web_new first, then the old app.
+    # web_new's bundles (/assets/) and public files (apps/web_new/public/): served as files, web manifests typed.
     @web_new_static {
         path /assets/* /apple-touch-icon.svg /empty-state/* /icon-contrast.svg /icon.svg /illustrations/* /logos/* /manifest.desktop.webmanifest /manifest.webmanifest /social-card.svg /static/* /world-map.svg
         file {
@@ -528,7 +527,7 @@
         reverse_proxy localhost:3004
     }
     handle_path /* {
-        root * /app/web
+        root * /app/web_new
         try_files {path} {path}/ /index.html
         file_server
     }

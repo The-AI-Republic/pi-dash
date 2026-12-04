@@ -18,10 +18,9 @@ export function retiredInboxHref(workspaceSlug: string, projectId: string): stri
 }
 
 /**
- * The project's intake feature leaf in settings (INT-002). The shortcut
- * lands on the rendered leaf, not the bare `…/features` index, which has
- * no page of its own.
+ * The project's merged Features page in settings (INT-002). The shortcut
+ * lands on the page that renders the intake switch among the five.
  */
 export function intakeFeatureSettingsHref(workspaceSlug: string, projectId: string): string {
-  return `/${workspaceSlug}/settings/projects/${projectId}/features/intake`;
+  return `/${workspaceSlug}/settings/projects/${projectId}/features`;
 }

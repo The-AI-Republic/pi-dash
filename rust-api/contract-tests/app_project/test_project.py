@@ -6,7 +6,7 @@ response key set. Value assertions only where the test controls the value.
 
 from psycopg.rows import dict_row
 
-from _harness.diffs import expect
+from _harness.diffs import expect, is_rust
 
 from .conftest import assert_keys
 
@@ -35,6 +35,10 @@ DETAIL_KEYS = [
     "project_lead", "repo_url", "settings", "sort_order", "timezone", "updated_at",
     "updated_by", "workspace",
 ]
+if is_rust():
+    # DIFF-75 (NEWPIDASH-409): the merged `settings.repos` + legacy
+    # columns list. Django renders no `repos` key.
+    DETAIL_KEYS = DETAIL_KEYS + ["repos"]
 
 INVITE_KEYS = [
     "accepted", "created_at", "created_by", "deleted_at", "email", "id",

@@ -26,6 +26,7 @@ AGENT_STAGES_DEFAULT = {"mode": "auto", "review": True, "test": True}
 RUST_DEFAULT_SETTINGS = {
     "issue_run_policy": "creator_and_assignees",
     "agent_stages": AGENT_STAGES_DEFAULT,
+    "repos": [],
 }
 
 

@@ -356,7 +356,10 @@ mod tests {
         );
         let doc: serde_json::Value = serde_json::from_slice(&body).expect("json parses");
         assert_eq!(doc["openapi"], "3.0.3");
-        assert_eq!(doc["paths"].as_object().expect("paths").len(), 135);
+        assert_eq!(
+            doc["paths"].as_object().expect("paths").len(),
+            pidash_services::v1_openapi::routes::ROUTE_COUNT
+        );
         assert_eq!(doc["info"]["title"], "The Pi Dash REST API");
     }
 

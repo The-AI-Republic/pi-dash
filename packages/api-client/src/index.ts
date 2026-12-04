@@ -150,6 +150,7 @@ export {
   ProjectDetail,
   ProjectDetails,
   ProjectDetailsList,
+  ProjectRepo,
   ProjectRoleMap,
   ProjectSettings,
   ProjectUserProperties,
@@ -157,6 +158,7 @@ export {
   getMyProjectRoles,
   getProject,
   getProjectUserProperties,
+  projectReposOrDefault,
   getWorkspaceUserProperties,
   listProjectDetails,
   updateProjectUserProperties,
@@ -1188,8 +1190,6 @@ export {
   ProjectRepositoryUnbound,
   bindProjectRepository,
   getProjectRepository,
-  setProjectRepositorySync,
-  unbindProjectRepository,
 } from "./contracts/project-repository.js";
 export type { RepositoryBindInput } from "./contracts/project-repository.js";
 export {
@@ -1338,6 +1338,10 @@ export {
   resumeRunner,
   reconfigureRunner,
   revokeRunner,
+  RunnerSampleIssue,
+  RunnerSampleResult,
+  RunnerSampleStart,
+  startRunnerSample,
   updateRunner,
 } from "./contracts/runners.js";
 export type {
