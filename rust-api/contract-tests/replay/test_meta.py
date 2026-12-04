@@ -22,8 +22,10 @@ from .corpus import reasons
 from .corpus import world as world_seed
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-QUEUE_RS = REPO_ROOT / "crates" / "jobs" / "src" / "queue.rs"
-SCHEDULE_RS = REPO_ROOT / "crates" / "jobs" / "src" / "schedule.rs"
+# The queue and schedule DDL moved into the native migrator with
+# NEWPIDASH-380 (rust-api/crates/migration/src/ensure.rs).
+QUEUE_RS = REPO_ROOT / "crates" / "migration" / "src" / "ensure.rs"
+SCHEDULE_RS = QUEUE_RS
 SHADOW_RS = REPO_ROOT / "crates" / "api" / "src" / "edge_shadow.rs"
 
 FAKE_WORLD = {
