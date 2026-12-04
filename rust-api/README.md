@@ -518,7 +518,7 @@ exec lines became `serve` / `worker`:
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `docker-entrypoint-api.sh`          | wait_for_db → migrate check → machine signature → register-instance → configure-instance → create_bucket → clear_cache → `serve --bind 0.0.0.0:${PORT:-8000}` |
 | `docker-entrypoint-api-local.sh`    | same boot + `DJANGO_SETTINGS_MODULE` default → `serve --bind 0.0.0.0:8000`                                                                                    |
-| `docker-entrypoint-worker.sh`       | wait_for_db → migrate check → min(nproc,8) concurrency → `worker "${worker_args[@]}"` (--concurrency, --queue)                                                  |
+| `docker-entrypoint-worker.sh`       | wait_for_db → migrate check → min(nproc,8) concurrency → `worker "${worker_args[@]}"` (--concurrency, --queue)                                                |
 | `docker-entrypoint-worker-local.sh` | wait_for_db → migrate check → `worker`                                                                                                                        |
 | `docker-entrypoint-beat.sh`         | wait_for_db → migrate check → `worker` (no `exec`, like Python)                                                                                               |
 | `docker-entrypoint-beat-local.sh`   | wait_for_db → migrate check → `worker`                                                                                                                        |
@@ -542,30 +542,30 @@ drops `$1` (no arguments).
 
 Every variable the image sets or the scripts and boot path consume:
 
-| Variable                        | Default                                | Consumed by                   | Notes                                                        |
-| ------------------------------- | -------------------------------------- | ----------------------------- | ------------------------------------------------------------ |
-| `PORT`                          | `8000`                                 | api entrypoint                | `--bind 0.0.0.0:${PORT:-8000}`; serve alone defaults to 8080 |
-| `CELERY_WORKER_CONCURRENCY`     | min(nproc, 8)                          | worker entrypoint             | job budget; Rust multiplexes over a shared 10-conn pool      |
-| `WORKER_QUEUE`                  | `celery`                               | worker entrypoint             | queue label; agent worker sets `cloud_agent`                 |
-| `WORKER_NO_SCHEDULER`           | (unset)                                | worker entrypoint             | set `1`/`true` to disable scheduler (agent worker pool)      |
-| `DJANGO_SETTINGS_MODULE`        | `pi_dash.settings.local`               | api-local entrypoint          | legacy; no Rust effect; kept for shape parity                |
-| `MACHINE_SIGNATURE`             | (set by api entrypoints)               | register-instance             | sha256 of hostname, mac, cpu, mem, disk                      |
-| `DATABASE_URL`                  | (required)                             | serve, worker, ops            | TCP postgres URL; replica: see below                         |
-| `DATABASE_READ_REPLICA_URL`     | (unset)                                | settings key only             | read by Settings; pool wiring not yet connected              |
-| `SECRET_KEY`                    | (ephemeral if unset)                   | serve, ops                    | session validation plus Fernet; keep stable across restarts  |
-| `REDIS_URL`                     | (unset)                                | serve (degraded), clear_cache | throttle and signal cache; clear_cache full-clears           |
-| `AWS_REGION`                    | `AWS_DEFAULT_REGION`, then `us-east-1` | create and update bucket      | region chain; set-wins even when empty                       |
-| `AWS_DEFAULT_REGION`            | (unset)                                | create and update bucket      | second in the region chain                                   |
-| `AWS_ACCESS_KEY_ID`             | (unset)                                | create and update bucket      | S3 credentials                                               |
-| `AWS_SECRET_ACCESS_KEY`         | (unset)                                | create and update bucket      | S3 credentials                                               |
-| `AWS_S3_ENDPOINT_URL`           | (unset)                                | create and update bucket      | S3-compatible endpoint (MinIO, LocalStack)                   |
-| `AWS_S3_BUCKET_NAME`            | (unset)                                | create and update bucket      | default bucket                                               |
+| Variable                        | Default                                | Consumed by                   | Notes                                                                       |
+| ------------------------------- | -------------------------------------- | ----------------------------- | --------------------------------------------------------------------------- |
+| `PORT`                          | `8000`                                 | api entrypoint                | `--bind 0.0.0.0:${PORT:-8000}`; serve alone defaults to 8080                |
+| `CELERY_WORKER_CONCURRENCY`     | min(nproc, 8)                          | worker entrypoint             | job budget; Rust multiplexes over a shared 10-conn pool                     |
+| `WORKER_QUEUE`                  | `celery`                               | worker entrypoint             | queue label; agent worker sets `cloud_agent`                                |
+| `WORKER_NO_SCHEDULER`           | (unset)                                | worker entrypoint             | set `1`/`true` to disable scheduler (agent worker pool)                     |
+| `DJANGO_SETTINGS_MODULE`        | `pi_dash.settings.local`               | api-local entrypoint          | legacy; no Rust effect; kept for shape parity                               |
+| `MACHINE_SIGNATURE`             | (set by api entrypoints)               | register-instance             | sha256 of hostname, mac, cpu, mem, disk                                     |
+| `DATABASE_URL`                  | (required)                             | serve, worker, ops            | TCP postgres URL; replica: see below                                        |
+| `DATABASE_READ_REPLICA_URL`     | (unset)                                | settings key only             | read by Settings; pool wiring not yet connected                             |
+| `SECRET_KEY`                    | (ephemeral if unset)                   | serve, ops                    | session validation plus Fernet; keep stable across restarts                 |
+| `REDIS_URL`                     | (unset)                                | serve (degraded), clear_cache | throttle and signal cache; clear_cache full-clears                          |
+| `AWS_REGION`                    | `AWS_DEFAULT_REGION`, then `us-east-1` | create and update bucket      | region chain; set-wins even when empty                                      |
+| `AWS_DEFAULT_REGION`            | (unset)                                | create and update bucket      | second in the region chain                                                  |
+| `AWS_ACCESS_KEY_ID`             | (unset)                                | create and update bucket      | S3 credentials                                                              |
+| `AWS_SECRET_ACCESS_KEY`         | (unset)                                | create and update bucket      | S3 credentials                                                              |
+| `AWS_S3_ENDPOINT_URL`           | (unset)                                | create and update bucket      | S3-compatible endpoint (MinIO, LocalStack)                                  |
+| `AWS_S3_BUCKET_NAME`            | (unset)                                | create and update bucket      | default bucket                                                              |
 | `SEED_DIR`                      | (unset)                                | worker seed path, 811 loader  | unset: worker seeds the embedded catalog; set: override reads that dir flat |
-| `PIDASH_RELEASES_URL`           | GitHub releases API                    | register-instance             | override for the latest-release probe (tests)                |
-| `INSTANCE_CHANGELOG_URL`        | (Dockerfile default)                   | settings                      | preserved from the Python image                              |
-| `PYTHONDONTWRITEBYTECODE`       | `1`                                    | (none)                        | preserved key; no interpreter in this image                  |
-| `PYTHONUNBUFFERED`              | `1`                                    | (none)                        | preserved key; no interpreter in this image                  |
-| `PIP_DISABLE_PIP_VERSION_CHECK` | `1`                                    | (none)                        | preserved key; no interpreter in this image                  |
+| `PIDASH_RELEASES_URL`           | GitHub releases API                    | register-instance             | override for the latest-release probe (tests)                               |
+| `INSTANCE_CHANGELOG_URL`        | (Dockerfile default)                   | settings                      | preserved from the Python image                                             |
+| `PYTHONDONTWRITEBYTECODE`       | `1`                                    | (none)                        | preserved key; no interpreter in this image                                 |
+| `PYTHONUNBUFFERED`              | `1`                                    | (none)                        | preserved key; no interpreter in this image                                 |
+| `PIP_DISABLE_PIP_VERSION_CHECK` | `1`                                    | (none)                        | preserved key; no interpreter in this image                                 |
 
 Cutover flags (`PIDASH_DJANGO_UPSTREAM`, `PIDASH_RUST_*`) live in
 [Cutover edge](#cutover-edge-f-02) — production sets every `PIDASH_RUST_*`
@@ -591,10 +591,6 @@ setting on this image today.
 
 ### Follow-ups (out of scope, quarantine)
 
-- `deployments/{aio,cli,kubernetes,swarm}/`: point roles at this image
-  (NEWPIDASH-382/383 own the compose/installer shape; the migrator is
-  native since NEWPIDASH-380, so their interim Django migrator container
-  switches to `pidash-api migrate up`).
 - `requirements/*.txt`: drop the 3 unused deps plus croniter
   (post-switchover).
 - Worker seed join: `services::tasks_cleanup::workspace_seed` joins

@@ -50305,7 +50305,7 @@ export class WebNewDriver implements ParityDriver {
     let installRefsReleaseDownload = false;
     for (let index = 0; index < codeBlocks; index++) {
       const text = (await blocks.nth(index).innerText()) ?? "";
-      if (text.includes("releases/latest/download")) installRefsReleaseDownload = true;
+      if (text.includes("releases/download/pidash-v")) installRefsReleaseDownload = true;
     }
     const msi = main.locator('a[href$=".msi"]').first();
     const msiHref = (await msi.count()) > 0 ? ((await msi.getAttribute("href")) ?? null) : null;
@@ -53423,6 +53423,45 @@ export class WebNewDriver implements ParityDriver {
   }
   async aiWorkersSkeletonVisible(): Promise<boolean> {
     return (await this.page.getByTestId("project-settings-ai-workers-skeleton").count()) > 0;
+  }
+
+  // --- Project settings Issue Execution (PSET-009). The automated-run
+  // --- policy form; the run controls moved here from the General tab, so
+  // --- the page owns its open and save while the control selectors (kept
+  // --- stable across the move) stay shared with the General surface.
+
+  private issueExecutionForm(): Locator {
+    return this.page.getByRole("form", { name: "Issue Execution settings" });
+  }
+
+  async issueExecutionOpen(workspaceSlug: string, projectId: string): Promise<void> {
+    await this.page.goto(`/${workspaceSlug}/settings/projects/${projectId}/issue-execution`);
+    await this.page.waitForLoadState("domcontentloaded");
+    // Settles on the policy form or either denial view; callers assert
+    // which one they got.
+    const settle = (target: { waitFor: (options: { timeout: number }) => Promise<boolean> }): Promise<boolean> =>
+      target.waitFor({ timeout: 60_000 }).then(
+        () => true,
+        () => false
+      );
+    const settled = await Promise.race([
+      settle(this.issueExecutionForm()),
+      settle(this.page.getByRole("heading", { name: /not authorized/i }).first()),
+      settle(this.page.getByRole("heading", { name: /don.t have access/i }).first()),
+    ]);
+    if (!settled) throw new Error("[parity] Issue Execution settled on neither the form nor the denial view.");
+  }
+  async issueExecutionSave(): Promise<void> {
+    const submit = this.issueExecutionForm().getByRole("button", { name: /^(Save changes|Saving)$/ });
+    await submit.click({ timeout: WebNewDriver.WAIT_MS });
+    // A save that starts flips the button to its loading label; a save
+    // blocked by client-side validation never does. Either way this
+    // resolves once the button is back at rest (or never left it).
+    await this.issueExecutionForm()
+      .getByRole("button", { name: "Saving" })
+      .waitFor({ state: "hidden", timeout: 30_000 })
+      .catch(() => {});
+    await this.page.waitForTimeout(500);
   }
 
   // --- Nested pages (D17, PAGE-084-090). Real selectors and real server

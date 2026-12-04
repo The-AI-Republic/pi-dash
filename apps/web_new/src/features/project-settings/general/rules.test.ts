@@ -1,9 +1,9 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// General-tab rules (parity/specs/project-settings-general.md §PSET-005–009):
-// prefill, the short-code and budget shapers, client validation, the write
-// payload, conflict parsing, emblem values and the executor/bound states.
+// General-tab rules (parity/specs/project-settings-general.md §PSET-005–008):
+// prefill, the short-code shaper, client validation, the write payload,
+// conflict parsing, emblem values and the repository/bound states.
 
 import { ApiError } from "@pidash/api-client";
 import { describe, expect, it } from "vitest";
@@ -11,16 +11,8 @@ import { describe, expect, it } from "vitest";
 import type { ProjectSettingsDetail } from "@pidash/api-client";
 import {
   BASE_BRANCH_CHARS_MESSAGE,
-  budgetOnSave,
   buildGeneralPayload,
-  cadenceSeconds,
   canonicalRepositoryUrl,
-  cadenceLabel,
-  CADENCE_OPTIONS,
-  cappedBudgetOf,
-  CUSTOM_CADENCE_LABEL,
-  CUSTOM_CADENCE_VALUE,
-  DEFAULT_MAX_TICKS,
   EMBLEM_MAX_BYTES,
   EMBLEM_SIZE_MESSAGE,
   EMBLEM_TYPE_MESSAGE,
@@ -35,7 +27,6 @@ import {
   IDENTIFIER_TOO_LONG_MESSAGE,
   IDENTIFIER_UNAVAILABLE_MESSAGE,
   identifierUnavailable,
-  INFINITE_MAX_TICKS,
   markEmblem,
   unifiedEmoji,
   NAME_REQUIRED_MESSAGE,
@@ -55,11 +46,7 @@ import {
   repoIdentityKey,
   repoRowsValid,
   saveFailureMessage,
-  selectCadence,
-  shapeBudget,
   shapeIdentifier,
-  stagesChanged,
-  stagesFrom,
   uploadedEmblem,
   validateGeneralFields,
   validateRepoRows,
@@ -149,11 +136,6 @@ describe("generalFormFrom", () => {
       network: 2,
       timezone: "Europe/Lisbon",
       repoUrl: "https://github.com/acme/site",
-      ticking: true,
-      budget: "7",
-      noCap: false,
-      lastCappedBudget: "7",
-      cadence: "21600",
     });
     // Servers that predate the list answer no repos key: the stored
     // legacy URL still renders as the one row.
@@ -167,65 +149,15 @@ describe("generalFormFrom", () => {
     expect(form.logoProps).toEqual(STORED.logo_props);
   });
 
-  it("reads an uncapped row as blank with no remembered cap", () => {
-    const form = generalFormFrom({ ...STORED, agent_default_max_ticks: -1, agent_default_interval_seconds: 999 });
-    expect(form.budget).toBe("");
-    expect(form.noCap).toBe(true);
-    expect(form.lastCappedBudget).toBe(String(DEFAULT_MAX_TICKS));
-    expect(form.cadence).toBe(CUSTOM_CADENCE_VALUE);
-  });
-
-  it("normalizes visibility and a custom cadence", () => {
-    const form = generalFormFrom({
-      ...STORED,
-      network: 5,
-      default_agent_executor: "",
-      agent_default_interval_seconds: 14_400,
-    });
+  it("normalizes visibility", () => {
+    const form = generalFormFrom({ ...STORED, network: 5, default_agent_executor: "" });
     expect(form.network).toBe(0);
-    expect(form.cadence).toBe(CUSTOM_CADENCE_VALUE);
-  });
-});
-
-describe("cappedBudgetOf", () => {
-  it("keeps a real cap and treats a zero or sentinel as uncapped", () => {
-    expect(cappedBudgetOf({ agent_default_max_ticks: 3 })).toBe(3);
-    expect(cappedBudgetOf({ agent_default_max_ticks: 0 })).toBeNull();
-    expect(cappedBudgetOf({ agent_default_max_ticks: INFINITE_MAX_TICKS })).toBeNull();
   });
 });
 
 describe("reseatGeneralForm", () => {
-  it("keeps the typed cap when the saved row is uncapped", () => {
-    const saved = { ...STORED, agent_default_max_ticks: INFINITE_MAX_TICKS };
-    const form = reseatGeneralForm(saved, { lastCappedBudget: "7" });
-    expect(form.noCap).toBe(true);
-    expect(form.budget).toBe("");
-    expect(form.lastCappedBudget).toBe("7");
-  });
-
-  it("takes the saved cap and falls back for a blank or unusable memory", () => {
-    expect(reseatGeneralForm({ ...STORED, agent_default_max_ticks: 4 }, { lastCappedBudget: "9" })).toMatchObject({
-      budget: "4",
-      noCap: false,
-      lastCappedBudget: "4",
-    });
-    const saved = { ...STORED, agent_default_max_ticks: INFINITE_MAX_TICKS };
-    expect(reseatGeneralForm(saved, { lastCappedBudget: " " }).lastCappedBudget).toBe(String(DEFAULT_MAX_TICKS));
-    expect(reseatGeneralForm(saved, { lastCappedBudget: "0" }).lastCappedBudget).toBe(String(DEFAULT_MAX_TICKS));
-  });
-});
-
-describe("cadence", () => {
-  it("selects a preset only for its exact stored seconds", () => {
-    for (const option of CADENCE_OPTIONS) expect(selectCadence(option.seconds)).toBe(String(option.seconds));
-    expect(selectCadence(5_400)).toBe(CUSTOM_CADENCE_VALUE);
-  });
-
-  it("labels a preset and marks anything else custom", () => {
-    expect(cadenceLabel("21600")).toBe("6 hours");
-    expect(cadenceLabel(CUSTOM_CADENCE_VALUE)).toBe(CUSTOM_CADENCE_LABEL);
-    expect(cadenceLabel("5400")).toBe(CUSTOM_CADENCE_LABEL);
+  it("re-reads the saved row", () => {
+    expect(reseatGeneralForm({ ...STORED, name: "Renamed" })).toMatchObject({ name: "Renamed" });
   });
 });
 
@@ -238,13 +170,6 @@ describe("shapeIdentifier", () => {
 
   it("keeps non-Latin letters and digits", () => {
     expect(shapeIdentifier("проект-1")).toBe("ПРОЕКТ1");
-  });
-});
-
-describe("shapeBudget", () => {
-  it("keeps digits only and leaves an empty field empty", () => {
-    expect(shapeBudget("12a3.5")).toBe("1235");
-    expect(shapeBudget("")).toBe("");
   });
 });
 
@@ -266,85 +191,11 @@ describe("validateGeneralFields", () => {
       identifier: IDENTIFIER_TOO_LONG_MESSAGE,
     });
   });
-
-  it("requires a whole budget of at least one while ticking", () => {
-    expect(validateGeneralFields(values({ budget: "" }))).toEqual({ budget: expect.any(String) });
-    expect(validateGeneralFields(values({ budget: "0" }))).toEqual({ budget: expect.any(String) });
-    expect(validateGeneralFields(values({ budget: "1" }))).toEqual({});
-  });
-
-  it("validates nothing about the policy while automated runs are off", () => {
-    expect(validateGeneralFields(values({ ticking: false, budget: "", noCap: false }))).toEqual({});
-    expect(validateGeneralFields(values({ noCap: true, budget: "" }))).toEqual({});
-  });
-});
-
-describe("budgetOnSave", () => {
-  it("writes the sentinel for no cap, the typed cap, or the default", () => {
-    expect(budgetOnSave(values({ noCap: true }))).toBe(INFINITE_MAX_TICKS);
-    expect(budgetOnSave(values({ budget: "12" }))).toBe(12);
-    expect(budgetOnSave(values({ budget: "" }))).toBe(DEFAULT_MAX_TICKS);
-    expect(budgetOnSave(values({ budget: "0" }))).toBe(1);
-  });
-});
-
-describe("stages", () => {
-  it("reads a missing key as Auto with both stages on", () => {
-    expect(stagesFrom(undefined)).toEqual({ stagesMode: "auto", reviewStage: true, testStage: true });
-    expect(stagesFrom({})).toEqual({ stagesMode: "auto", reviewStage: true, testStage: true });
-    expect(generalFormFrom(STORED)).toMatchObject({ stagesMode: "auto", reviewStage: true, testStage: true });
-  });
-
-  it("reads each stored shape onto the form", () => {
-    expect(stagesFrom({ agent_stages: { mode: "custom", review: false, test: true } })).toEqual({
-      stagesMode: "custom",
-      reviewStage: false,
-      testStage: true,
-    });
-    expect(stagesFrom({ agent_stages: { mode: "custom" } })).toEqual({
-      stagesMode: "custom",
-      reviewStage: true,
-      testStage: true,
-    });
-    // Auto keeps the stored toggles so they reappear under Customize.
-    expect(stagesFrom({ agent_stages: { mode: "auto", review: false, test: false } })).toEqual({
-      stagesMode: "auto",
-      reviewStage: false,
-      testStage: false,
-    });
-  });
-
-  it("detects a change against the stored setting", () => {
-    expect(stagesChanged(values(), STORED)).toBe(false);
-    expect(stagesChanged(values({ stagesMode: "custom" }), STORED)).toBe(true);
-    expect(stagesChanged(values({ testStage: false }), STORED)).toBe(true);
-  });
-
-  it("writes the whole key only when the stage setting changed", () => {
-    expect(buildGeneralPayload({ values: values(), cadenceDirty: false }).settings).toBeUndefined();
-    expect(
-      buildGeneralPayload({ values: values({ stagesMode: "auto" }), cadenceDirty: false, stagesDirty: true }).settings
-    ).toEqual({ agent_stages: { mode: "auto", review: true, test: true } });
-    expect(
-      buildGeneralPayload({
-        values: values({ stagesMode: "custom", reviewStage: false, testStage: true }),
-        cadenceDirty: false,
-        stagesDirty: true,
-      }).settings
-    ).toEqual({ agent_stages: { mode: "custom", review: false, test: true } });
-    expect(
-      buildGeneralPayload({
-        values: values({ stagesMode: "custom", reviewStage: false, testStage: false }),
-        cadenceDirty: false,
-        stagesDirty: true,
-      }).settings
-    ).toEqual({ agent_stages: { mode: "custom", review: false, test: false } });
-  });
 });
 
 describe("buildGeneralPayload", () => {
-  it("carries the editable fields but never the repository URL or branch", () => {
-    const payload = buildGeneralPayload({ values: values({ name: "New name" }), cadenceDirty: false });
+  it("carries the editable fields but never the repository URL, branch or run settings", () => {
+    const payload = buildGeneralPayload({ values: values({ name: "New name" }) });
     expect(payload).toEqual({
       name: "New name",
       identifier: "WEB",
@@ -352,48 +203,19 @@ describe("buildGeneralPayload", () => {
       network: 2,
       timezone: "Europe/Lisbon",
       logo_props: STORED.logo_props,
-      agent_ticking_enabled: true,
-      agent_default_max_ticks: 7,
     });
     expect("repo_url" in payload).toBe(false);
     // Branches ride the repos list now; the general save carries none.
     expect("base_branch" in payload).toBe(false);
     // Runner is the only executor: the tab never writes one.
     expect("default_agent_executor" in payload).toBe(false);
-  });
-
-  it("leaves per-stage cadence out unless the picker moved", () => {
-    const clean = buildGeneralPayload({ values: values(), cadenceDirty: false });
-    expect(clean.agent_default_interval_seconds).toBeUndefined();
-    expect(clean.agent_review_default_interval_seconds).toBeUndefined();
-    expect(clean.agent_test_default_interval_seconds).toBeUndefined();
-  });
-
-  it("writes a picked cadence to every ticking stage", () => {
-    const payload = buildGeneralPayload({ values: values({ cadence: "1800" }), cadenceDirty: true });
-    expect(payload.agent_default_interval_seconds).toBe(1_800);
-    expect(payload.agent_review_default_interval_seconds).toBe(1_800);
-    expect(payload.agent_test_default_interval_seconds).toBe(1_800);
-  });
-
-  it("writes no stage columns for the custom marker, and reads presets as seconds", () => {
-    const payload = buildGeneralPayload({ values: values({ cadence: CUSTOM_CADENCE_VALUE }), cadenceDirty: true });
+    // Run settings ride the Issue Execution save instead.
+    expect("agent_ticking_enabled" in payload).toBe(false);
+    expect("agent_default_max_ticks" in payload).toBe(false);
     expect("agent_default_interval_seconds" in payload).toBe(false);
     expect("agent_review_default_interval_seconds" in payload).toBe(false);
     expect("agent_test_default_interval_seconds" in payload).toBe(false);
-    expect(cadenceSeconds("21600")).toBe(21_600);
-    expect(cadenceSeconds(CUSTOM_CADENCE_VALUE)).toBeNull();
-    expect(cadenceSeconds("not-a-number")).toBeNull();
-    expect(cadenceSeconds("0")).toBeNull();
-  });
-
-  it("writes the no-cap sentinel and the switched-off ticking flag", () => {
-    const payload = buildGeneralPayload({
-      values: values({ noCap: true, budget: "", ticking: false }),
-      cadenceDirty: false,
-    });
-    expect(payload.agent_default_max_ticks).toBe(INFINITE_MAX_TICKS);
-    expect(payload.agent_ticking_enabled).toBe(false);
+    expect("settings" in payload).toBe(false);
   });
 });
 

@@ -21,10 +21,10 @@ FAILURES=0
 # Behaviour is read from files in $STUB_STATE:
 #   migrator_exit   exit code the migrator container finished with
 #   migrator_status container status reported by inspect (default "exited")
-#   ready           "yes" makes check_readiness succeed, anything else fails
+#   ready           "yes" makes `pidash-api migrate check` succeed,
+#                   anything else fails
 #   ready_after     succeed from the Nth readiness call on (overrides ready)
-#   legacy          "yes" makes the image predate check_readiness; then
-#   legacy_migrate  is the exit code of `manage.py migrate --check`
+#   http            "no" makes the /healthz probe fail (default: it answers)
 make_stub() {
     local bin="$1"
     mkdir -p "$bin"
@@ -49,19 +49,17 @@ case "$1" in
     exit 0 ;;
   ps) echo "api-id pi-dash-app-api-1"; exit 0 ;;
   exec)
-    if [ "$(read_state legacy no)" = yes ]; then
-      case "$*" in
-        *check_readiness*) echo "Unknown command: 'check_readiness'" >&2; exit 1 ;;
-        *"migrate --check"*) exit "$(read_state legacy_migrate 0)" ;;
-        *) exit 0 ;;
-      esac
-    fi
+    case "$*" in
+      *healthz*) [ "$(read_state http yes)" = yes ]; exit $? ;;
+      *"migrate check"*) ;;
+      *) exit 0 ;;
+    esac
     n=$(( $(read_state ready_calls 0) + 1 ))
     echo "$n" > "$state/ready_calls"
     after=$(read_state ready_after 0)
     if [ "$after" -gt 0 ] && [ "$n" -ge "$after" ]; then echo ready; exit 0; fi
     if [ "$(read_state ready no)" = yes ]; then echo ready; exit 0; fi
-    echo "CommandError: not ready: 1 unapplied migration(s): db.0999_broken" >&2
+    echo "Error: Database migrations are pending: db/0999_broken. Run the release migrator before starting the API." >&2
     exit 1 ;;
 esac
 exit 0
@@ -133,7 +131,7 @@ setup_case
 echo 0 > "$STUB_STATE/migrator_exit"
 echo no > "$STUB_STATE/ready"
 out=$(start_services); code=$?
-expect "readiness timeout is a failure, not a warning" 1 "$code" "$out" "db.0999_broken"
+expect "readiness timeout is a failure, not a warning" 1 "$code" "$out" "db/0999_broken"
 
 # 4. Fixed: rerunning start after the fault is cleared reports ready.
 setup_case
@@ -153,17 +151,13 @@ echo 3 > "$STUB_STATE/ready_after"
 out=$(start_services); code=$?
 expect "becomes ready within the wait" 0 "$code" "$out"
 
-# 6. An image without check_readiness still gates on unapplied migrations.
+# 6. Fully migrated but the API never answers /healthz: not ready.
 setup_case
-echo yes > "$STUB_STATE/legacy"
-echo 1 > "$STUB_STATE/legacy_migrate"
+echo 0 > "$STUB_STATE/migrator_exit"
+echo yes > "$STUB_STATE/ready"
+echo no > "$STUB_STATE/http"
 out=$(start_services); code=$?
-expect "older image with unapplied migrations is not ready" 1 "$code" "$out" "unapplied migrations"
-setup_case
-echo yes > "$STUB_STATE/legacy"
-echo 0 > "$STUB_STATE/legacy_migrate"
-out=$(start_services); code=$?
-expect "older image, fully migrated, is ready" 0 "$code" "$out"
+expect "migrated but not serving HTTP is not ready" 1 "$code" "$out" "not answering HTTP"
 
 if [ "$FAILURES" -gt 0 ]; then
     echo "$FAILURES failure(s)"

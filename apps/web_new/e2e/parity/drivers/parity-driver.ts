@@ -9584,6 +9584,14 @@ export interface SpaceBoardStability {
   aiWorkersRuleDisabled(): Promise<boolean>;
   /** Whether the loading skeleton shows. */
   aiWorkersSkeletonVisible(): Promise<boolean>;
+
+  // --- Project settings Issue Execution (PSET-009). New-app first after
+  // --- the move from General: the old app has no such tab, so the web
+  // --- driver throws.
+  /** Open the Issue Execution tab; settles on the form or a denial view. */
+  issueExecutionOpen(workspaceSlug: string, projectId: string): Promise<void>;
+  /** Save the Issue Execution form and settle. */
+  issueExecutionSave(): Promise<void>;
 }
 
 /** One Apps catalog card (NEWFRONT-439, CLOUD-028). */

@@ -93,8 +93,11 @@ describe("ProjectSettingsSidebar", () => {
     expect(screen.getAllByRole("link")).toHaveLength(11);
     expect(screen.getByTestId("project-settings-tab-features")).toHaveTextContent("Features");
     expect(screen.getByTestId("project-settings-tab-features")).toHaveAttribute("href", `${ROOT}/features/`);
-    expect(screen.getByTestId("project-settings-tab-github")).toHaveTextContent("Repository");
-    expect(screen.getByTestId("project-settings-tab-github")).toHaveAttribute("href", `${ROOT}/github/`);
+    expect(screen.getByTestId("project-settings-tab-issue_execution")).toHaveTextContent("Issue Execution");
+    expect(screen.getByTestId("project-settings-tab-issue_execution")).toHaveAttribute(
+      "href",
+      `${ROOT}/issue-execution/`
+    );
     expect(screen.getByTestId("project-settings-tab-ai_workers")).toHaveTextContent("AI Workers");
     expect(screen.getByTestId("project-settings-tab-ai_workers")).toHaveAttribute("href", `${ROOT}/ai-workers/`);
   });
@@ -121,6 +124,7 @@ describe("ProjectSettingsSidebar", () => {
   it("filters groups for members and guests", () => {
     const member = renderSidebar(ROLE_MEMBER, `${ROOT}/states/`);
     expect(screen.getByTestId("project-settings-tab-states")).toBeInTheDocument();
+    expect(screen.getByTestId("project-settings-tab-issue_execution")).toBeInTheDocument();
     expect(screen.queryByTestId("project-settings-tab-features")).not.toBeInTheDocument();
     expect(screen.queryByTestId("project-settings-group-features")).not.toBeInTheDocument();
     expect(screen.getByText("Member")).toBeInTheDocument();
@@ -128,6 +132,7 @@ describe("ProjectSettingsSidebar", () => {
 
     renderSidebar(ROLE_GUEST, `${ROOT}/`);
     expect(screen.getByTestId("project-settings-tab-members")).toBeInTheDocument();
+    expect(screen.getByTestId("project-settings-tab-issue_execution")).toBeInTheDocument();
     expect(screen.queryByTestId("project-settings-tab-states")).not.toBeInTheDocument();
     expect(screen.queryByTestId("project-settings-group-work-structure")).not.toBeInTheDocument();
     expect(screen.getByText("Guest")).toBeInTheDocument();
