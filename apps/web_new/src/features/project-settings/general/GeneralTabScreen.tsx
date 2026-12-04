@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project-settings General tab (parity/specs/project-settings-general.md;
-// PSET-005–009). One form reads the project row behind a skeleton, dims and
+// PSET-005–008). One form reads the project row behind a skeleton, dims and
 // disables itself for non-admins, validates per field, asks the identifier
 // availability endpoint only when the short code changed, maps write-time
 // conflicts onto their fields, and keeps the repository list and emblem
@@ -21,7 +21,6 @@ import { useTimezones, filterTimezoneOptions, selectTimezoneOptions } from "../.
 import { useProjectSettings } from "../components/ProjectSettingsLayout.js";
 import { EmblemPicker } from "./components/EmblemPicker.js";
 import { EmblemUploadDialog } from "./components/EmblemUploadDialog.js";
-import { ExecutionSection } from "./components/ExecutionSection.js";
 import { GeneralDetailsFields } from "./components/GeneralDetailsFields.js";
 import { GeneralDangerZone } from "./components/GeneralDangerZone.js";
 import { GeneralIdentity } from "./components/GeneralIdentity.js";
@@ -46,7 +45,6 @@ import {
   reseatGeneralForm,
   saveFailureMessage,
   shapeIdentifier,
-  stagesChanged,
   uploadedEmblem,
   validateGeneralFields,
   type GeneralFieldErrors,
@@ -74,7 +72,6 @@ function GeneralTabBody({
   const [values, setValues] = React.useState<GeneralFormValues>(() => generalFormFrom(stored));
   const queryClient = useQueryClient();
   const [errors, setErrors] = React.useState<GeneralFieldErrors>({});
-  const [cadenceDirty, setCadenceDirty] = React.useState(false);
   // True while submit waits on a fresh availability answer.
   const [checkingIdentifier, setCheckingIdentifier] = React.useState(false);
   // True from submit until the write settles, including the availability
@@ -100,7 +97,7 @@ function GeneralTabBody({
   React.useEffect(() => {
     if (lastStored.current === stored || save.isPending) return;
     lastStored.current = stored;
-    setValues((current) => reseatGeneralForm(stored, current));
+    setValues(reseatGeneralForm(stored));
   }, [stored, save.isPending]);
 
   const identifierChanged = values.identifier.toUpperCase() !== stored.identifier.toUpperCase();
@@ -130,7 +127,6 @@ function GeneralTabBody({
 
   const update = React.useCallback((patch: Partial<GeneralFormValues>): void => {
     const next = patch.identifier === undefined ? patch : { ...patch, identifier: shapeIdentifier(patch.identifier) };
-    if (next.cadence !== undefined) setCadenceDirty(true);
     setValues((current) => ({ ...current, ...next }));
     setErrors((current) => {
       const remaining = { ...current };
@@ -181,23 +177,20 @@ function GeneralTabBody({
           return;
         }
       }
-      await save
-        .mutateAsync(buildGeneralPayload({ values, cadenceDirty, stagesDirty: stagesChanged(values, stored) }))
-        .then(
-          (saved) => {
-            lastStored.current = saved;
-            setValues((current) => reseatGeneralForm(saved, current));
-            if (cadenceDirty) setCadenceDirty(true);
-          },
-          (error: unknown) => {
-            const conflict = generalConflictError(error);
-            if (conflict !== null) {
-              setErrors((current) => ({ ...current, [conflict.field]: conflict.message }));
-              return;
-            }
-            notifyError(PROJECT_SAVE_FAILED_TITLE, saveFailureMessage(error));
+      await save.mutateAsync(buildGeneralPayload({ values })).then(
+        (saved) => {
+          lastStored.current = saved;
+          setValues(reseatGeneralForm(saved));
+        },
+        (error: unknown) => {
+          const conflict = generalConflictError(error);
+          if (conflict !== null) {
+            setErrors((current) => ({ ...current, [conflict.field]: conflict.message }));
+            return;
           }
-        );
+          notifyError(PROJECT_SAVE_FAILED_TITLE, saveFailureMessage(error));
+        }
+      );
     } finally {
       setCheckingIdentifier(false);
       setSubmitting(false);
@@ -252,7 +245,6 @@ function GeneralTabBody({
         serverErrors={reposErrors}
         onCommit={commitRepos}
       />
-      <ExecutionSection values={values} errors={errors} disabled={!canEdit} onChange={update} />
       {canEdit ? (
         <GeneralDangerZone workspaceSlug={workspaceSlug} projectId={projectId} projectName={stored.name} />
       ) : null}

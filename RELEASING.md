@@ -11,9 +11,9 @@ starts any workflow.
 
 ## Tag scheme
 
-| Component                                          | Tag prefix         | Workflow (`workflow_dispatch`)                         | Builds                                                                                                                                                                    |
-| -------------------------------------------------- | ------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Runner CLI** (the `pidash` command)              | `pidash-v<semver>` | `.github/workflows/release.yml` (cargo-dist)           | Cross-platform binaries (macOS arm64, Linux arm64/x86_64), Homebrew formula, GitHub Release with installer scripts                                                        |
+| Component                                          | Tag prefix         | Workflow (`workflow_dispatch`)                         | Builds                                                                                                                                                                                                                  |
+| -------------------------------------------------- | ------------------ | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Runner CLI** (the `pidash` command)              | `pidash-v<semver>` | `.github/workflows/release.yml` (cargo-dist)           | Cross-platform binaries (macOS arm64, Linux arm64/x86_64), Homebrew formula, GitHub Release with installer scripts                                                                                                      |
 | **Pi Dash platform** (the 5 service Docker images) | `v<semver>`        | `.github/workflows/build-branch.yml` (Branch Build CE) | Multi-arch Docker images pushed to `airepublic/pi-dash-{web-new,api,live,proxy,backend}` (plus `pi-dash-aio-community` when `aio_build` is set), GitHub Release with `setup.sh` + `docker-compose.yml` for self-hosters |
 
 The active system is `pi-dash-web-new`, `pi-dash-api` (the Rust API, worker

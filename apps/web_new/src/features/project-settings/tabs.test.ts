@@ -51,7 +51,7 @@ function labels(role: number | null): string[] {
 }
 
 describe("selectSettingsNav", () => {
-  it("shows admins all thirteen tabs in four groups", () => {
+  it("shows admins all fourteen tabs in four groups", () => {
     const groups = selectSettingsNav(ROLE_ADMIN);
     expect(groups.map((group) => group.label)).toEqual(["General", "Features", "Work structure", "Execution"]);
     expect(labels(ROLE_ADMIN)).toEqual([
@@ -65,24 +65,25 @@ describe("selectSettingsNav", () => {
       "States",
       "Labels",
       "Estimates",
+      "Issue Execution",
       "Automations",
       "Schedulers",
       "AI Workers",
     ]);
   });
 
-  it("shows members general, work structure and AI workers", () => {
+  it("shows members general, work structure, issue execution and AI workers", () => {
     expect(selectSettingsNav(ROLE_MEMBER).map((group) => group.label)).toEqual([
       "General",
       "Work structure",
       "Execution",
     ]);
-    expect(labels(ROLE_MEMBER)).toEqual(["General", "Members", "States", "Labels", "AI Workers"]);
+    expect(labels(ROLE_MEMBER)).toEqual(["General", "Members", "States", "Labels", "Issue Execution", "AI Workers"]);
   });
 
-  it("shows guests general and members, with the general group only", () => {
-    expect(selectSettingsNav(ROLE_GUEST).map((group) => group.key)).toEqual(["general"]);
-    expect(labels(ROLE_GUEST)).toEqual(["General", "Members"]);
+  it("shows guests general, members and issue execution", () => {
+    expect(selectSettingsNav(ROLE_GUEST).map((group) => group.key)).toEqual(["general", "execution"]);
+    expect(labels(ROLE_GUEST)).toEqual(["General", "Members", "Issue Execution"]);
   });
 
   it("hides everything for outsiders", () => {
@@ -128,6 +129,8 @@ describe("addresses", () => {
     expect(findTabBySuffix("/")?.key).toBe("general");
     expect(findTabBySuffix("/members/")?.key).toBe("members");
     expect(findTabBySuffix("/features/cycles")?.key).toBe("cycles");
+    expect(findTabBySuffix("/issue-execution")?.key).toBe("issue_execution");
+    expect(findTabBySuffix("/issue-execution/")?.key).toBe("issue_execution");
     expect(findTabBySuffix("/features")?.key).toBeUndefined();
   });
 
@@ -194,6 +197,8 @@ describe("addresses", () => {
     expect(findVisibleTab("states", ROLE_GUEST)).toBeUndefined();
     expect(findVisibleTab("automations", ROLE_MEMBER)).toBeUndefined();
     expect(findVisibleTab("general", ROLE_GUEST)?.label).toBe("General");
+    expect(findVisibleTab("issue_execution", ROLE_GUEST)?.label).toBe("Issue Execution");
+    expect(findVisibleTab("issue_execution", ROLE_MEMBER)?.label).toBe("Issue Execution");
   });
 });
 
@@ -209,10 +214,12 @@ describe("decidePageGate", () => {
     expect(gate("general", 0)).toBe("denied");
   });
 
-  it("never refuses General", () => {
-    expect(gate("general", ROLE_GUEST)).toBe("allowed");
-    expect(gate("general", ROLE_MEMBER)).toBe("allowed");
-    expect(gate("general", ROLE_ADMIN)).toBe("allowed");
+  it("never refuses General or Issue Execution", () => {
+    for (const key of ["general", "issue_execution"]) {
+      expect(gate(key, ROLE_GUEST)).toBe("allowed");
+      expect(gate(key, ROLE_MEMBER)).toBe("allowed");
+      expect(gate(key, ROLE_ADMIN)).toBe("allowed");
+    }
   });
 
   it("keeps members stricter than their entry for guests", () => {

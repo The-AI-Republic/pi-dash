@@ -114,16 +114,22 @@ test(
       expect(networkLabel).not.toBe("");
       expect(await driver.settingsGeneralNetworkText()).toContain(networkLabel);
       expect(await driver.settingsGeneralTimezoneText()).toContain(String(record["timezone"] ?? ""));
-      // Runner is the only executor (built-in engine design §6): the tab
-      // offers no default execution target; the default pod decides.
-      expect(await driver.settingsGeneralExecutorPresent()).toBe(false);
-      expect(await driver.settingsGeneralBudgetValue()).toBe(String(record["agent_default_max_ticks"] ?? ""));
-      const cadenceSeconds = Number(record["agent_default_interval_seconds"] ?? 10800);
-      const cadenceText = await driver.settingsGeneralCadenceText();
-      if (CADENCE_LABELS[cadenceSeconds] !== undefined) {
-        expect(cadenceText).toBe(CADENCE_LABELS[cadenceSeconds]);
+      if (driver.target === "web_new") {
+        // The run policy moved to the Issue Execution tab, so General
+        // shows no execution controls; the sidebar carries the new tab.
+        expect(await driver.settingsShellItems()).toContain("Issue Execution");
       } else {
-        expect(cadenceText).toContain("Custom");
+        // Runner is the only executor (built-in engine design §6): the tab
+        // offers no default execution target; the default pod decides.
+        expect(await driver.settingsGeneralExecutorPresent()).toBe(false);
+        expect(await driver.settingsGeneralBudgetValue()).toBe(String(record["agent_default_max_ticks"] ?? ""));
+        const cadenceSeconds = Number(record["agent_default_interval_seconds"] ?? 10800);
+        const cadenceText = await driver.settingsGeneralCadenceText();
+        if (CADENCE_LABELS[cadenceSeconds] !== undefined) {
+          expect(cadenceText).toBe(CADENCE_LABELS[cadenceSeconds]);
+        } else {
+          expect(cadenceText).toContain("Custom");
+        }
       }
     });
   }

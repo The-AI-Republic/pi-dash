@@ -31,6 +31,7 @@ export type ProjectSettingsTabKey =
   | "states"
   | "labels"
   | "estimates"
+  | "issue_execution"
   | "automations"
   | "schedulers"
   | "ai_workers";
@@ -64,6 +65,13 @@ export const PROJECT_SETTINGS_TABS: readonly ProjectSettingsTabDef[] = [
   { key: "states", label: "States", suffix: "/states", group: "work-structure", visibleTo: "member" },
   { key: "labels", label: "Labels", suffix: "/labels", group: "work-structure", visibleTo: "member" },
   { key: "estimates", label: "Estimates", suffix: "/estimates", group: "work-structure", visibleTo: "admin" },
+  {
+    key: "issue_execution",
+    label: "Issue Execution",
+    suffix: "/issue-execution",
+    group: "execution",
+    visibleTo: "everyone",
+  },
   { key: "automations", label: "Automations", suffix: "/automations", group: "execution", visibleTo: "admin" },
   { key: "schedulers", label: "Schedulers", suffix: "/schedulers", group: "execution", visibleTo: "admin" },
   { key: "ai_workers", label: "AI Workers", suffix: "/ai-workers", group: "execution", visibleTo: "member" },
@@ -209,13 +217,14 @@ export type ProjectSettingsPageGate = "allowed" | "denied";
 /**
  * Page gate for one tab, driven by the project role alone (PSET-004; the
  * oracle pins the Members page refusing a project guest even when that
- * person administers the workspace). Only General never refuses; the
- * Members page is stricter than its sidebar entry.
+ * person administers the workspace). General and Issue Execution never
+ * refuse; the Members page is stricter than its sidebar entry.
  */
 export function decidePageGate(tab: ProjectSettingsTabDef, role: ProjectRole): ProjectSettingsPageGate {
   if (role === null || role < ROLE_GUEST) return "denied";
   switch (tab.key) {
     case "general":
+    case "issue_execution":
       return "allowed";
     case "members":
       return isMemberStanding(role) ? "allowed" : "denied";

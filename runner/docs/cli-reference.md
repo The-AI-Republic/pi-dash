@@ -53,7 +53,7 @@ state, state_group}`) plus `has_open_blockers` (true while any
   `runner_last_heartbeat_at` are `null` unless you may view that runner.
 - `pidash issue busy <identifier>` — check whether an agent run owns the
   issue's branch **before you push to it**. Prints `{issue, busy,
-  owned_by_caller, branch, active_run, advice}`. `busy` is `true` while
+owned_by_caller, branch, active_run, advice}`. `busy` is `true` while
   another agent run is active on the issue (from `queued` on);
   `owned_by_caller` is `true` when that run is your own (`PIDASH_RUN_ID`),
   and then `busy` is `false`. Any non-null `active_run` counts as busy,

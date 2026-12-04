@@ -52,14 +52,14 @@ This starts Postgres, Valkey, MinIO, the Rust `migrator`, `api` (port 8000) and 
 
 ### Ports
 
-| Service      | Full stack (`docker-compose.yml`)  | Dev stack (`docker-compose-local.yml`) |
-| ------------ | ---------------------------------- | -------------------------------------- |
-| `web_new`    | behind the proxy on `:80`          | **3010** (Vite dev server)             |
-| `api`        | behind the proxy (`/api`, `/auth`) | **8000**                               |
-| `live`       | behind the proxy (`/live`)         | not started                            |
-| Postgres     | internal                           | 5432                                   |
-| Valkey       | internal                           | 6379                                   |
-| MinIO        | internal                           | 9000 (API), 9090 (console)             |
+| Service   | Full stack (`docker-compose.yml`)  | Dev stack (`docker-compose-local.yml`) |
+| --------- | ---------------------------------- | -------------------------------------- |
+| `web_new` | behind the proxy on `:80`          | **3010** (Vite dev server)             |
+| `api`     | behind the proxy (`/api`, `/auth`) | **8000**                               |
+| `live`    | behind the proxy (`/live`)         | not started                            |
+| Postgres  | internal                           | 5432                                   |
+| Valkey    | internal                           | 6379                                   |
+| MinIO     | internal                           | 9000 (API), 9090 (console)             |
 
 ## First-run flow
 

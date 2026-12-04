@@ -60670,6 +60670,19 @@ export class WebDriver implements ParityDriver {
     this.aiWorkersMissing();
   }
 
+  // --- Project settings Issue Execution (PSET-009). The old app keeps the
+  // --- run policy on its own settings page: no such tab exists there, so
+  // --- every method throws.
+  private issueExecutionMissing(): never {
+    throw new Error("[parity] the old app has no Issue Execution tab (moved from General on web_new).");
+  }
+  async issueExecutionOpen(_workspaceSlug: string, _projectId: string): Promise<void> {
+    this.issueExecutionMissing();
+  }
+  async issueExecutionSave(): Promise<void> {
+    this.issueExecutionMissing();
+  }
+
   // --- Nested pages (D17, PAGE-084-090). The old app cannot show nested
   // --- pages, so every method throws its D17 notice; the spec's skip
   // --- guard keeps these unreachable on the oracle leg.

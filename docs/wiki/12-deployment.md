@@ -66,9 +66,9 @@ Caddy handles TLS termination automatically (Let's Encrypt). It is **not** part 
 
 ## docker-compose files at the repo root
 
-| File                       | Purpose                                                                                                                                                       |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docker-compose.yml`       | The full stack built from this checkout (web_new, api, worker, migrator, live, proxy + Postgres, Valkey, MinIO). `./setup.sh` runs its migrator; then `docker compose up -d`. |
+| File                       | Purpose                                                                                                                                                                                                        |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker-compose.yml`       | The full stack built from this checkout (web_new, api, worker, migrator, live, proxy + Postgres, Valkey, MinIO). `./setup.sh` runs its migrator; then `docker compose up -d`.                                  |
 | `docker-compose-local.yml` | **Local dev** — Postgres + Valkey + MinIO, the Rust migrator, api (port 8000) and worker, and the `web_new` Vite dev server on port 3010 with hot reload. See [04 — Getting started](./04-getting-started.md). |
 
 ## Cloud overlay (`private-pi-dash`)
