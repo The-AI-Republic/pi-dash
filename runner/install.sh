@@ -35,6 +35,17 @@
 # There is no fallback: any failure stops the install and leaves an already
 # installed pidash as it was.
 #
+# Self-hosted Pi Dash: name your server, and sign-in goes there:
+#   curl --proto '=https' --tlsv1.2 -LsSf \
+#     https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v<version>/install.sh \
+#     | PIDASH_URL=https://pidash.example.com sh
+#
+# The wrapper never picks a server itself. With PIDASH_URL it passes exactly
+# that address to `pidash auth login --url`; without it, `pidash auth login`
+# keeps a server this computer is already bound to, and otherwise says which
+# one it is about to use. A computer bound to a different server is refused
+# by `pidash auth login` (the wrapper never adds `--force`).
+#
 # Test seam: PIDASH_RELEASE_DOWNLOAD_URL overrides where releases are
 # downloaded from (a mirror; `<base>/<tag>/<asset>`), over https or from a
 # local directory (file://); plain http is still refused. The stamped digests
@@ -50,6 +61,7 @@ if [ -n "${PIDASH_RELEASE_DOWNLOAD_URL:-}" ]; then
   CURL_PROTO='=https,file'
 fi
 RELEASE_URL="${RELEASES%/}/$RELEASE_TAG"
+SERVER_URL="${PIDASH_URL:-}"
 
 fail() {
   echo "" >&2
@@ -298,6 +310,9 @@ echo ""
 # "No such device or address". Probe openability by actually trying to
 # read from /dev/tty in a subshell.
 if (: </dev/tty) 2>/dev/null; then
+  if [ -n "$SERVER_URL" ]; then
+    exec "$PIDASH_BIN" auth login --url "$SERVER_URL" < /dev/tty
+  fi
   exec "$PIDASH_BIN" auth login < /dev/tty
 fi
 
@@ -305,6 +320,11 @@ fi
 # auth — there's no one to approve the device code. Point at the
 # headless path instead.
 echo "No terminal detected — skipping auto-auth."
-echo "Run \`pidash auth login --no-browser\`, approve the printed URL from"
-echo "another browser, then run \`pidash runner add --project <PROJECT>\`."
-echo "(Self-hosted Pi Dash? Add \`--url <YOUR-URL>\` to the login command.)"
+if [ -n "$SERVER_URL" ]; then
+  echo "Run \`pidash auth login --no-browser --url $SERVER_URL\`, approve the printed URL from"
+  echo "another browser, then run \`pidash runner add --project <PROJECT>\`."
+else
+  echo "Run \`pidash auth login --no-browser\`, approve the printed URL from"
+  echo "another browser, then run \`pidash runner add --project <PROJECT>\`."
+  echo "(Self-hosted Pi Dash? Add \`--url <YOUR-URL>\` to the login command.)"
+fi
