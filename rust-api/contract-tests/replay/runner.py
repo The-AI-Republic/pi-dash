@@ -620,6 +620,7 @@ class Runner:
             req.skip_body,
             req.body_contains,
             req.known_body_aliases,
+            req.known_status,
         )
         if error is not None:
             raise Divergence(f"{label}: {error}")

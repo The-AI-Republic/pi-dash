@@ -570,8 +570,17 @@ def compare_response(
     skip_body: bool = False,
     body_contains: list | None = None,
     known_body_aliases: list | None = None,
+    known_status: tuple | None = None,
 ) -> str | None:
     """Compare status, content-type, location/cookies, and body.
+
+    ``known_status`` ((fix_issue, dj_status, rs_status)) pins a
+    documented per-side status divergence: each side must answer
+    exactly its pinned status, which replaces only the status
+    equality compare; content-type, location, cookies and
+    ``body_contains`` still run as usual (test_meta requires
+    skip_body, body_contains and a content-type known_headers pin
+    alongside it).
 
     ``known_headers`` ([(header, fix_issue, dj_value, rs_value)]) pins
     exact per-side header values (None = must be absent); pinned
@@ -593,7 +602,21 @@ def compare_response(
     """
     from .session import ABSENT, render_template
 
-    if dj_resp.status_code != rs_resp.status_code:
+    if known_status is not None:
+        issue, dj_want, rs_want = known_status
+        if dj_resp.status_code != dj_want:
+            return (
+                f"known-status pin ({issue}): Django answered "
+                f"{dj_resp.status_code}, pin expects {dj_want}\n"
+                f"django body: {dj_resp.text[:2000]}"
+            )
+        if rs_resp.status_code != rs_want:
+            return (
+                f"known-status pin ({issue}): Rust answered "
+                f"{rs_resp.status_code}, pin expects {rs_want}\n"
+                f"rust body: {rs_resp.text[:2000]}"
+            )
+    elif dj_resp.status_code != rs_resp.status_code:
         return (
             f"status differs: django={dj_resp.status_code} "
             f"rust={rs_resp.status_code}\n"

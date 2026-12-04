@@ -102,6 +102,33 @@ def _placeholders(node) -> set[str]:
     return found
 
 
+def _check_known_status(label: str, req) -> None:
+    """A status pin's shape, plus the pins that keep its response checked.
+
+    The bodies of a status split differ in kind, so the pin is only
+    coherent with skip_body (+ presence pins).
+    """
+    if req.known_status is None:
+        return
+    entry = req.known_status
+    assert (
+        isinstance(entry, (list, tuple))
+        and len(entry) == 3
+        and re.fullmatch(r"(PIDASHCONV|NEWPIDASH|PDASHOSS01)-\d+", entry[0])
+        and isinstance(entry[1], int)
+        and isinstance(entry[2], int)
+        and entry[1] != entry[2]
+        and req.expect_status in (None, entry[1])
+    ), f"{label}: bad known status {entry!r}"
+    assert req.skip_body, f"{label}: known_status needs skip_body"
+    # skip_body skips both the body and the content-type compare; these
+    # pins are all that still check the response under a status split.
+    assert req.body_contains, f"{label}: known_status needs body_contains"
+    assert any(
+        str(h[0]).lower() == "content-type" for h in req.known_headers or []
+    ), f"{label}: known_status needs a known_headers content-type pin"
+
+
 def test_corpus_manifests_valid():
     names = [s.name for s in ALL_SESSIONS]
     assert len(names) == len(set(names)), "duplicate session names"
@@ -339,6 +366,7 @@ def test_corpus_manifests_valid():
                     and entry[0] != entry[1]
                     and re.fullmatch(r"(PIDASHCONV|NEWPIDASH|PDASHOSS01)-\d+", entry[2])
                 ), f"{label}: bad known body alias {entry!r}"
+            _check_known_status(label, req)
             for entry in req.body_contains or []:
                 assert (
                     isinstance(entry, (list, tuple))
@@ -1278,6 +1306,79 @@ def test_skip_body_skips_scaffolding_but_enforces_contains():
     ok = _fake_response(200, b"{}", {"content-type": "application/json"})
     error = compare.compare_response(ok, rs, ctx, skip_body=True, body_contains=pins)
     assert error is not None and "status differs" in error
+
+
+def test_known_status_manifest_requires_body_and_media_type_pins():
+    """A status pin without its body or content-type pin is refused.
+
+    compare_response skips the body compare under skip_body and replaces
+    the status compare with the pin, so the body_contains pins and the
+    known_headers Content-Type pin are all that still check the response.
+    """
+    import pytest
+
+    from .session import Request
+
+    full = dict(
+        known_status=("NEWPIDASH-259", 500, 200),
+        known_headers=[("content-type", "NEWPIDASH-259", "text/html", "application/json")],
+        skip_body=True,
+        body_contains=[("<title>RunnerOfflineError", '"status":"closed"')],
+    )
+    _check_known_status("ok", Request("POST", "/x/", **full))
+    broken = {
+        "skip_body": dict(full, skip_body=False),
+        "body_contains": dict(full, body_contains=[]),
+        "known_headers": dict(full, known_headers=[]),
+        "other header only": dict(
+            full, known_headers=[("location", "NEWPIDASH-259", None, "/y/")]
+        ),
+    }
+    for name, kwargs in broken.items():
+        with pytest.raises(AssertionError):
+            _check_known_status(name, Request("POST", "/x/", **kwargs))
+
+
+def test_known_status_pin_passes_exact_and_fails_on_change():
+    """A status pin excuses one documented divergence, never another."""
+    from . import compare
+
+    ctx = compare.CompareContext()
+    dj = _fake_response(
+        500,
+        b"<html><title>RunnerOfflineError at /x</title></html>",
+        {"content-type": "text/html; charset=utf-8"},
+    )
+    rs = _fake_response(
+        200, b'{"status":"closed"}', {"content-type": "application/json"}
+    )
+    pins = [("<title>RunnerOfflineError", '"status":"closed"')]
+    # Unpinned, the status gap fails.
+    error = compare.compare_response(dj, rs, ctx, skip_body=True, body_contains=pins)
+    assert error is not None and "status differs" in error
+    status = ("NEWPIDASH-259", 500, 200)
+    assert (
+        compare.compare_response(
+            dj, rs, ctx, skip_body=True, body_contains=pins, known_status=status
+        )
+        is None
+    )
+    # Django fixed (answers 200 too): the pin fails loudly.
+    fixed = _fake_response(
+        200, b'{"status":"closed"}', {"content-type": "application/json"}
+    )
+    error = compare.compare_response(
+        fixed, rs, ctx, skip_body=True, body_contains=pins, known_status=status
+    )
+    assert error is not None and "Django answered 200" in error
+    # Rust regressed to a 500: the pin fails loudly.
+    broken = _fake_response(
+        500, b'{"error":"Something went wrong"}', {"content-type": "application/json"}
+    )
+    error = compare.compare_response(
+        dj, broken, ctx, skip_body=True, body_contains=pins, known_status=status
+    )
+    assert error is not None and "Rust answered 500" in error
 
 
 def test_db_jsonb_nested_timestamps_blank_but_null_still_compares():
