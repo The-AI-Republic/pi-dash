@@ -267,11 +267,11 @@ function pageDouble(options: PageOptions = {}) {
 }
 
 describe("WebNewDriver feature tabs", () => {
-  it("opens the tab and settles on its named switch", async () => {
+  it("opens the merged page and settles on its named switch", async () => {
     const stub = pageDouble({ switchLabel: "Enable views" });
     const driver = new WebNewDriver(stub.page);
     await driver.projectFeaturesOpenTab("acme", "p1", "views");
-    expect(stub.pageObject.goto).toHaveBeenCalledWith("/acme/settings/projects/p1/features/views");
+    expect(stub.pageObject.goto).toHaveBeenCalledWith("/acme/settings/projects/p1/features");
   });
 
   it("settles on the denial view when the tab refuses the caller", async () => {
@@ -292,10 +292,19 @@ describe("WebNewDriver feature tabs", () => {
   it("reads the switch state, disabled flag and toggles while waiting for the write", async () => {
     const stub = pageDouble({ switchLabel: "Enable intake", switchOn: true, switchDisabled: true });
     const driver = new WebNewDriver(stub.page);
+    await driver.projectFeaturesOpenTab("acme", "p1", "intake");
     await expect(driver.projectFeaturesSwitchOn()).resolves.toBe(true);
     await expect(driver.projectFeaturesSwitchDisabled()).resolves.toBe(true);
     await driver.projectFeaturesToggle();
     expect(stub.pageObject.waitForResponse).toHaveBeenCalled();
+  });
+
+  it("scopes switch reads to the opened tab on the merged page", async () => {
+    const stub = pageDouble({ switchLabel: "Enable pages", switchOn: false });
+    const driver = new WebNewDriver(stub.page);
+    await driver.projectFeaturesOpenTab("acme", "p1", "pages");
+    await expect(driver.projectFeaturesSwitchOn()).resolves.toBe(false);
+    expect(stub.page.getByRole).toHaveBeenCalledWith("switch", { name: "Enable pages", exact: true });
   });
 
   it("reads an absent switch as off and enabled", async () => {

@@ -74,22 +74,19 @@ const ADMIN_ITEMS = [
  * The new app additionally ships the new-app-first AI Workers tab last
  * (PSET-064, NEWFRONT-387) and the Issue Execution tab first in the
  * Execution group (PSET-009); members and guests see the latter too
- * (visibleTo everyone), so their sidebars gain the entry as well.
+ * (visibleTo everyone), so their sidebars gain the entry as well. It also
+ * merges the five feature switches onto one Features page, so the five
+ * per-feature entries collapse into one.
  */
 const ADMIN_ITEMS_NEW = [
   "General",
   "Members",
-  "Cycles",
-  "Modules",
-  "Views",
-  "Pages",
-  "Intake",
+  "Features",
   "States",
   "Labels",
   "Estimates",
   "Issue Execution",
   "Automations",
-  "Repository",
   "Schedulers",
   "AI Workers",
 ];
@@ -340,7 +337,11 @@ test(
         expect(await driver.settingsShellItems()).toEqual(
           driver.target === "web_new" ? MEMBER_ITEMS_NEW : ["General", "Members", "States", "Labels"]
         );
-        for (const href of ["/estimates", "/automations", "/schedulers", "/features/cycles"]) {
+        const adminHrefs =
+          driver.target === "web_new"
+            ? ["/estimates", "/automations", "/schedulers", "/features"]
+            : ["/estimates", "/automations", "/schedulers", "/features/cycles"];
+        for (const href of adminHrefs) {
           await driver.settingsShellOpen(seed.workspaceSlug, seed.projectId, href);
           expect(await driver.settingsShellDeniedVisible()).toBe(true);
         }
@@ -437,6 +438,12 @@ test(
     await test.step("every tab renders with no edition gate", async () => {
       await driver.settingsShellOpen(seed.workspaceSlug, seed.projectId, "");
       expect(await driver.settingsShellItems()).toEqual(driver.target === "web_new" ? ADMIN_ITEMS_NEW : ADMIN_ITEMS);
+      // The new app merges the five feature switches onto one Features
+      // page; the old app keeps one page per feature.
+      const featureHrefs =
+        driver.target === "web_new"
+          ? ["/features"]
+          : ["/features/cycles", "/features/modules", "/features/views", "/features/pages", "/features/intake"];
       const hrefs = [
         "",
         "/members",
@@ -446,11 +453,7 @@ test(
         "/automations",
         "/github",
         "/schedulers",
-        "/features/cycles",
-        "/features/modules",
-        "/features/views",
-        "/features/pages",
-        "/features/intake",
+        ...featureHrefs,
       ];
       // The new-app-first AI Workers tab joins the matrix on web_new only,
       // as does the Issue Execution tab moved from General.

@@ -17,6 +17,7 @@ export type { FeaturePatch, UpdateFeatureInput } from "./api/featureQueries.js";
 export {
   isFeatureEnabled,
   nextFeatureValue,
+  projectFeatureAnchor,
   PROJECT_FEATURES,
   PROJECT_FEATURE_KEYS,
   PROJECT_FEATURE_LIST,
@@ -24,3 +25,4 @@ export {
 export type { ProjectFeatureDef, ProjectFeatureFlag, ProjectFeatureKey } from "./lib/registry.js";
 export { ProjectFeatureSettings } from "./components/ProjectFeatureSettings.js";
 export type { ProjectFeatureSettingsProps } from "./components/ProjectFeatureSettings.js";
+export { ProjectFeaturesSettingsList } from "./components/ProjectFeaturesSettingsList.js";

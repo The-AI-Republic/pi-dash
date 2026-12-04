@@ -23,11 +23,7 @@ export const PROJECT_SETTINGS_GROUP_LABELS: Record<ProjectSettingsGroup, string>
 export type ProjectSettingsTabKey =
   | "general"
   | "members"
-  | "cycles"
-  | "modules"
-  | "views"
-  | "pages"
-  | "intake"
+  | "features"
   | "states"
   | "labels"
   | "estimates"
@@ -57,11 +53,7 @@ export interface ProjectSettingsTabDef {
 export const PROJECT_SETTINGS_TABS: readonly ProjectSettingsTabDef[] = [
   { key: "general", label: "General", suffix: "", group: "general", visibleTo: "everyone" },
   { key: "members", label: "Members", suffix: "/members", group: "general", visibleTo: "everyone" },
-  { key: "cycles", label: "Cycles", suffix: "/features/cycles", group: "features", visibleTo: "admin" },
-  { key: "modules", label: "Modules", suffix: "/features/modules", group: "features", visibleTo: "admin" },
-  { key: "views", label: "Views", suffix: "/features/views", group: "features", visibleTo: "admin" },
-  { key: "pages", label: "Pages", suffix: "/features/pages", group: "features", visibleTo: "admin" },
-  { key: "intake", label: "Intake", suffix: "/features/intake", group: "features", visibleTo: "admin" },
+  { key: "features", label: "Features", suffix: "/features", group: "features", visibleTo: "admin" },
   { key: "states", label: "States", suffix: "/states", group: "work-structure", visibleTo: "member" },
   { key: "labels", label: "Labels", suffix: "/labels", group: "work-structure", visibleTo: "member" },
   { key: "estimates", label: "Estimates", suffix: "/estimates", group: "work-structure", visibleTo: "admin" },

@@ -88,7 +88,11 @@ describe("ProjectSettingsSidebar", () => {
       expect(screen.getByTestId(`project-settings-group-label-${key}`)).toHaveTextContent(label);
     }
     expect(screen.getByTestId("project-settings-group-work-structure")).toHaveTextContent("States");
-    expect(screen.getAllByRole("link")).toHaveLength(15);
+    // Ten tabs plus the back-to-project link; the five per-feature
+    // entries collapsed into the one Features tab.
+    expect(screen.getAllByRole("link")).toHaveLength(11);
+    expect(screen.getByTestId("project-settings-tab-features")).toHaveTextContent("Features");
+    expect(screen.getByTestId("project-settings-tab-features")).toHaveAttribute("href", `${ROOT}/features/`);
     expect(screen.getByTestId("project-settings-tab-issue_execution")).toHaveTextContent("Issue Execution");
     expect(screen.getByTestId("project-settings-tab-issue_execution")).toHaveAttribute(
       "href",
@@ -121,7 +125,7 @@ describe("ProjectSettingsSidebar", () => {
     const member = renderSidebar(ROLE_MEMBER, `${ROOT}/states/`);
     expect(screen.getByTestId("project-settings-tab-states")).toBeInTheDocument();
     expect(screen.getByTestId("project-settings-tab-issue_execution")).toBeInTheDocument();
-    expect(screen.queryByTestId("project-settings-tab-cycles")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("project-settings-tab-features")).not.toBeInTheDocument();
     expect(screen.queryByTestId("project-settings-group-features")).not.toBeInTheDocument();
     expect(screen.getByText("Member")).toBeInTheDocument();
     member.unmount();
