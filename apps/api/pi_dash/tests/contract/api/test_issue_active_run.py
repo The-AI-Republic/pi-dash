@@ -261,3 +261,13 @@ def test_active_run_reads_the_primary_under_replica_routing(issue, pod, runner, 
     primary_sql = " ".join(q["sql"] for q in on_primary.captured_queries)
     for model in (AgentRun, Runner, Issue):
         assert f'FROM "{model._meta.db_table}"' in primary_sql, model
+
+
+def test_replica_spy_records_reads_per_instance():
+    """Each spy keeps its own record, so a test that fails between routing a
+    read and checking it cannot leak that read into a later test
+    (PDASHOSS01-469)."""
+    first, second = _MirroredReplicaRouter(), _MirroredReplicaRouter()
+    first.db_for_read(AgentRun)
+    assert len(first.routed_reads) == 1
+    assert second.routed_reads == []
