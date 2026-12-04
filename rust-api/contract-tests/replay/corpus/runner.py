@@ -37,9 +37,18 @@ from __future__ import annotations
 
 import os
 
-from ..session import Request, Session
+from ..session import ABSENT, Request, Session
 from ._csrf import csrf as _csrf
 from ._csrf import prime as _prime
+
+# DIFF-38 (NEWPIDASH-241, dev-machine run queue): Rust's session open
+# answers the negotiated capabilities in ``welcome`` and stamps each
+# redelivered assignment's protocol (0 legacy, the only one Django
+# mints); Django renders neither key. Old daemons ignore both.
+_SESSION_OPEN_PINS = [
+    ("welcome/capabilities", "NEWPIDASH-241", ABSENT, ["machine_run_queue_v1"]),
+    ("redeliver/assignment_protocol", "NEWPIDASH-241", ABSENT, 0),
+]
 
 DAEMON = "/api/v1/runner"
 _MISSING = "00000000-0000-0000-0000-000000000000"
@@ -707,6 +716,16 @@ SESSIONS = (
                 # server_time is minted per open (the redelivered
                 # entries above it still compare exactly).
                 body_blank_paths=["welcome/server_time"],
+                known_body_diffs=_SESSION_OPEN_PINS,
+                # DIFF-38: a session open alone does not refresh the
+                # runner's heartbeat on Rust (the 180s reaper protection
+                # needs a real heartbeat); Django stamps it on open.
+                known_cell_diffs=[
+                    (
+                        "runner", "NEWPIDASH-241", {"name": "rp-roff"},
+                        "last_heartbeat_at", "<replay-volatile>", None,
+                    ),
+                ],
             ),
             # NOTE: no first-poll 200 leg. Django's poll views share
             # one module-global async Redis client; under the dev
@@ -724,6 +743,7 @@ SESSIONS = (
                 json={}, headers=dict(_MT), auth="anonymous", expect_status=201,
                 capture={"sess2": "session_id"},
                 body_blank_paths=["welcome/server_time"],
+                known_body_diffs=_SESSION_OPEN_PINS,
             ),
             Request(
                 "POST", f"{DAEMON}/runners/{{roff}}/sessions/{{sess1}}/poll",

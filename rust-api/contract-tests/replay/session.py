@@ -23,8 +23,17 @@ from dataclasses import dataclass, field
 # Pin value meaning "this side must NOT have the key" in known_body_diffs:
 # a key one backend adds that the other never renders (a documented
 # new-system field). The other side must hold its pinned value exactly;
-# the key then drops out of the diff on both sides.
-ABSENT = "<replay-absent>"
+# the key then drops out of the diff on both sides. A distinct object
+# compared by identity, so no JSON value (string or otherwise) can
+# collide with it.
+class _Absent:
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "ABSENT"
+
+
+ABSENT = _Absent()
 
 
 @dataclass(frozen=True)

@@ -15,6 +15,7 @@ import string
 from pathlib import Path
 
 from . import effects
+from .compare import _pin_equal
 from . import snapshot as snapshot_mod
 from .corpus import ALL_SESSIONS
 from .corpus import reasons
@@ -185,7 +186,7 @@ def test_corpus_manifests_valid():
                 and entry[2]
                 and re.fullmatch(r"[a-z_]+", entry[3])
                 and entry[3] not in entry[2]
-                and entry[4] != entry[5]
+                and not _pin_equal(entry[4], entry[5])
             ), f"{sess.name}: bad known cell diff {entry!r}"
         for task, refs in (sess.payload_row_refs or {}).items():
             assert isinstance(refs, (list, tuple)), f"{sess.name}: bad row refs for {task}"
@@ -353,7 +354,7 @@ def test_corpus_manifests_valid():
                     and isinstance(entry[0], str)
                     and re.fullmatch(r"[^/ ]+(/([^/ ]+))*", entry[0])
                     and re.fullmatch(r"(PIDASHCONV|NEWPIDASH|PDASHOSS01)-\d+", entry[1])
-                    and entry[2] != entry[3]
+                    and not _pin_equal(entry[2], entry[3])
                 ), f"{label}: bad known body diff {entry!r}"
             for entry in req.known_body_aliases or []:
                 assert (
@@ -1130,6 +1131,138 @@ def test_known_body_pin_absent_side_is_exact():
     assert compare.compare_response(dj, renamed, ctx, known_body=pin) is not None
 
 
+def test_known_body_absent_pins_on_array_indices_are_order_free():
+    """Several ABSENT pins on one array check the original indices."""
+    import json
+
+    from . import compare
+    from .session import ABSENT
+
+    def resp(body):
+        return _fake_response(
+            200, json.dumps(body).encode(), {"content-type": "application/json"}
+        )
+
+    ctx = compare.CompareContext()
+    dj = resp([0])
+    rs = resp([0, "a", "b"])
+    pins = [
+        ("1", "NEWPIDASH-241", ABSENT, "a"),
+        ("2", "NEWPIDASH-241", ABSENT, "b"),
+    ]
+    assert compare.compare_response(dj, rs, ctx, known_body=pins) is None
+    assert compare.compare_response(dj, rs, ctx, known_body=pins[::-1]) is None
+    # Every pin still checks its own original entry.
+    wrong = resp([0, "a", "c"])
+    error = compare.compare_response(dj, wrong, ctx, known_body=pins)
+    assert error is not None and "Rust body changed" in error
+
+
+def test_known_body_absent_deletes_resolve_on_the_original_body():
+    """ABSENT deletes resolve against the received body, not the pointer text.
+
+    Negative indices and non-ASCII digit keys name the same entries the
+    pin check read; deleting them must not leave one behind or raise.
+    """
+    import json
+
+    from . import compare
+    from .session import ABSENT
+
+    def resp(body):
+        return _fake_response(
+            200, json.dumps(body).encode(), {"content-type": "application/json"}
+        )
+
+    ctx = compare.CompareContext()
+    pins = [
+        ("-3", "NEWPIDASH-241", ABSENT, "a"),
+        ("1", "NEWPIDASH-241", ABSENT, "b"),
+        ("-1", "NEWPIDASH-241", ABSENT, "c"),
+    ]
+    assert compare.compare_response(resp([]), resp(["a", "b", "c"]), ctx, known_body=pins) is None
+    assert (
+        compare.compare_response(resp([]), resp(["a", "b", "c"]), ctx, known_body=pins[::-1])
+        is None
+    )
+    # An object key spelt with a superscript digit is a key, not an index.
+    key_pin = [("\u00b2", "NEWPIDASH-241", ABSENT, 1)]
+    assert compare.compare_response(resp({}), resp({"\u00b2": 1}), ctx, known_body=key_pin) is None
+
+
+def test_body_directives_resolve_on_the_original_body():
+    """Aliases and blank paths resolve before any ABSENT entry is deleted.
+
+    Deleting Rust's extra entry first would shift ``1/new`` to index 0
+    and report a false regression on a matching pair.
+    """
+    import json
+
+    from . import compare
+    from .session import ABSENT
+
+    def resp(body):
+        return _fake_response(
+            200, json.dumps(body).encode(), {"content-type": "application/json"}
+        )
+
+    ctx = compare.CompareContext()
+    dj = resp([{"old": 1, "at": "x"}])
+    rs = resp(["extra", {"new": 1, "at": "x"}])
+    pins = [("-2", "NEWPIDASH-241", ABSENT, "extra")]
+    aliases = [("0/old", "1/new", "NEWPIDASH-241", 1)]
+    assert (
+        compare.compare_response(dj, rs, ctx, known_body=pins, known_body_aliases=aliases)
+        is None
+    )
+    # An alias still checks its own original entry on each side.
+    wrong = resp(["extra", {"new": 2, "at": "x"}])
+    error = compare.compare_response(dj, wrong, ctx, known_body=pins, known_body_aliases=aliases)
+    assert error is not None and "Rust changed" in error
+    # A blank path resolves on the received bodies too: Rust's index 0
+    # is the string "extra", so ``0/at`` must not reach the entry the
+    # ABSENT delete would shift into its place.
+    error = compare.compare_response(
+        dj, rs, ctx, known_body=pins, known_body_aliases=aliases, blank_paths=["0/at"]
+    )
+    assert error is not None and "missing on rust" in error
+
+
+def test_manifest_pin_sides_differ_by_type():
+    """The manifest check uses the comparator's type-strict equality.
+
+    Django ``false`` against Rust ``0`` is a real divergence the
+    comparator can tell apart, so a pin for it is not "both sides equal".
+    """
+    assert not _pin_equal(False, 0)
+    assert not _pin_equal(0, 0.0)
+    assert _pin_equal("x", "x")
+
+
+def test_known_body_absent_is_not_a_json_string():
+    """A pin of the sentinel's spelling is an ordinary string pin."""
+    import json
+
+    from . import compare
+    from .session import ABSENT
+
+    def resp(body):
+        return _fake_response(
+            200, json.dumps(body).encode(), {"content-type": "application/json"}
+        )
+
+    ctx = compare.CompareContext()
+    text = "<replay-absent>"
+    dj = resp({"k": text})
+    rs = resp({"k": "other"})
+    pin = [("k", "NEWPIDASH-241", text, "other")]
+    assert compare.compare_response(dj, rs, ctx, known_body=pin) is None
+    # A missing key does not satisfy a string pin.
+    error = compare.compare_response(resp({}), rs, ctx, known_body=pin)
+    assert error is not None and "Django body changed" in error
+    assert not isinstance(ABSENT, str)
+
+
 def test_known_job_shapes_share_task_and_consume_one_each():
     """Two same-task shape pins each excuse exactly one job per side."""
     from . import compare
@@ -1238,6 +1371,86 @@ def test_known_cell_diff_blanks_exact_and_fails_on_change():
     assert other_norm["issues"][0]["description_stripped"] is None
     assert effects.VOLATILE_PLACEHOLDER in dj_norm["issues"][0].values()
 
+
+def test_known_cell_diff_fails_when_the_null_side_gets_a_timestamp():
+    """A pinned NULL timestamp must stay NULL, not normalise into the blank."""
+    from . import compare
+
+    pin = [("runner", "NEWPIDASH-241", {"name": "rp-roff"}, "last_heartbeat_at",
+            "<replay-volatile>", None)]
+    stamp = "2026-11-29T00:00:00+00:00"
+    dj = {"runner": [{"name": "rp-roff", "last_heartbeat_at": stamp}]}
+    rs_ok = {"runner": [{"name": "rp-roff", "last_heartbeat_at": None}]}
+    rs_bad = {"runner": [{"name": "rp-roff", "last_heartbeat_at": stamp}]}
+
+    def norm(snap, side):
+        ctx = compare.CompareContext(
+            cell_diffs=pin, timestamp_columns={"runner": ("last_heartbeat_at",)}
+        )
+        return compare.normalise_snapshot(snap, side, ctx)
+
+    assert compare.compare_db(norm(dj, "django"), norm(rs_ok, "rust")) == []
+    assert compare.compare_db(norm(dj, "django"), norm(rs_bad, "rust")) != []
+    # Django dropping its stamp is loud too.
+    assert compare.compare_db(norm(rs_ok, "django"), norm(rs_ok, "rust")) != []
+
+
+def test_pins_keep_booleans_apart_from_numbers():
+    """A pinned 0 refuses false (and 1 refuses true), in body and cell pins."""
+    import json
+
+    from . import compare
+
+    ctx = compare.CompareContext()
+
+    def resp(value):
+        return _fake_response(
+            201, json.dumps({"assignment_protocol": value}).encode(),
+            {"content-type": "application/json"},
+        )
+
+    pin = [("assignment_protocol", "NEWPIDASH-241", 0, 0)]
+    assert compare.compare_response(resp(0), resp(0), ctx, known_body=pin) is None
+    error = compare.compare_response(resp(0), resp(False), ctx, known_body=pin)
+    assert error is not None and "Rust body changed" in error
+    pin1 = [("assignment_protocol", "NEWPIDASH-241", 1, 1)]
+    assert compare.compare_response(resp(True), resp(1), ctx, known_body=pin1) is not None
+    cell = [("runner", "NEWPIDASH-241", {"name": "r"}, "flag", 0, 0)]
+    dj = compare.normalise_snapshot({"runner": [{"name": "r", "flag": 0}]}, "django",
+                                    compare.CompareContext(cell_diffs=cell))
+    rs = compare.normalise_snapshot({"runner": [{"name": "r", "flag": False}]}, "rust",
+                                    compare.CompareContext(cell_diffs=cell))
+    assert compare.compare_db(dj, rs) != []
+
+
+
+def test_pins_keep_integers_apart_from_floats():
+    """A pinned 0 refuses 0.0 (the daemon decodes it as an integer)."""
+    import json
+
+    from . import compare
+
+    ctx = compare.CompareContext()
+
+    def resp(raw: bytes):
+        return _fake_response(201, raw, {"content-type": "application/json"})
+
+    pin = [("assignment_protocol", "NEWPIDASH-241", 0, 0)]
+    int_body = json.dumps({"assignment_protocol": 0}).encode()
+    float_body = b'{"assignment_protocol": 0.0}'
+    assert compare.compare_response(resp(int_body), resp(int_body), ctx, known_body=pin) is None
+    error = compare.compare_response(resp(int_body), resp(float_body), ctx, known_body=pin)
+    assert error is not None and "Rust body changed" in error
+    # A float pin still matches a float.
+    fpin = [("ratio", "NEWPIDASH-241", 0.5, 0.5)]
+    half = b'{"ratio": 0.5}'
+    assert compare.compare_response(resp(half), resp(half), ctx, known_body=fpin) is None
+    cell = [("runner", "NEWPIDASH-241", {"name": "r"}, "flag", 0, 0)]
+    dj = compare.normalise_snapshot({"runner": [{"name": "r", "flag": 0}]}, "django",
+                                    compare.CompareContext(cell_diffs=cell))
+    rs = compare.normalise_snapshot({"runner": [{"name": "r", "flag": 0.0}]}, "rust",
+                                    compare.CompareContext(cell_diffs=cell))
+    assert compare.compare_db(dj, rs) != []
 
 def test_body_blank_paths_blank_presence_and_fail_on_missing():
     """Blank paths excuse volatile subtrees but never dropped fields."""
