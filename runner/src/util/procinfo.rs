@@ -111,6 +111,28 @@ pub fn settled_scans() -> usize {
     SETTLED_SCANS.with(std::cell::Cell::get)
 }
 
+#[cfg(all(test, target_os = "linux"))]
+thread_local! {
+    static AFTER_LISTING: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `hook` once, inside the next Linux [`group_members`] call on this
+/// thread, after it lists `/proc` and before it reads any entry (tests
+/// only, PDASHOSS01-471): lets a test race the real scan with real process
+/// creation at the exact window a racing fork would hit.
+#[cfg(all(test, target_os = "linux"))]
+pub fn after_next_listing(hook: impl FnOnce() + 'static) {
+    AFTER_LISTING.with(|h| *h.borrow_mut() = Some(Box::new(hook)));
+}
+
+#[cfg(all(test, target_os = "linux"))]
+fn run_after_listing() {
+    if let Some(hook) = AFTER_LISTING.with(|h| h.borrow_mut().take()) {
+        hook();
+    }
+}
+
 /// How many rounds [`settled_group`] runs while processes keep being
 /// created.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -267,7 +289,10 @@ mod imp {
     /// cannot be read is skipped: it exited during the scan, or it is not
     /// ours to inspect.
     pub fn group_members(pgid: i32) -> std::io::Result<Vec<ProcInfo>> {
-        Ok(list_pids()?
+        let pids = list_pids()?;
+        #[cfg(test)]
+        super::run_after_listing();
+        Ok(pids
             .into_iter()
             .filter_map(info)
             .filter(|p| p.pgid == pgid)

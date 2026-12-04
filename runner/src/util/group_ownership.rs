@@ -489,14 +489,8 @@ mod tests {
         assert_eq!(pids(&owner.observe()), vec![cpid]);
         assert_eq!(scans(), before, "a non-empty scan needs no settling");
 
-        // A first scan that raced the member's creation and missed it: the
-        // real settled scan finds it, so the group is not called empty.
-        let proof = owner.observe_settling_with(
-            |_| Ok(Vec::new()),
-            procinfo::group_members_settled,
-            procinfo::info,
-        );
-        assert_eq!(pids(&proof), vec![cpid]);
+        // A first scan that raced the member's creation: see
+        // `observe_finds_a_member_created_while_the_real_first_scan_ran`.
 
         // The member exited but is not reaped: a zombie needs no signal, so
         // the group is empty again, confirmed by a settled scan.
@@ -515,6 +509,82 @@ mod tests {
 
         // Reaped: still empty.
         assert_eq!(owner.observe(), Proof::Empty);
+    }
+
+    /// PDASHOSS01-471 (review of #3659): a real kernel race, end to end.
+    /// While the real first scan runs (after it lists `/proc`, before it
+    /// reads the entries), a listed member exits and a new member is
+    /// created, as when a member forks and exits. The first scan alone
+    /// misses the new member and calls the group empty; [`GroupOwner::observe`]
+    /// does not, because its real settled scan finds the member.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn observe_finds_a_member_created_while_the_real_first_scan_ran() {
+        use std::cell::RefCell;
+        use std::os::unix::process::CommandExt;
+        use std::process::{Child, Command};
+        use std::rc::Rc;
+
+        let mut owner = GroupOwner::new_anchored().expect("anchored group");
+        let pgid = owner.pgid();
+        let member = move || {
+            Command::new("sleep")
+                .arg("300")
+                .process_group(pgid)
+                .spawn()
+                .expect("spawn a member")
+        };
+        let end = |mut c: Child| {
+            let _ = c.kill();
+            let _ = c.wait();
+        };
+        // Arm the next real first scan: once it has listed `/proc`, the
+        // listed member exits (reaped) and a new, unlisted member starts.
+        let race = |listed: Child| {
+            let late: Rc<RefCell<Option<Child>>> = Rc::default();
+            let slot = Rc::clone(&late);
+            procinfo::after_next_listing(move || {
+                end(listed);
+                *slot.borrow_mut() = Some(member());
+            });
+            late
+        };
+        let take = |late: &Rc<RefCell<Option<Child>>>| {
+            late.borrow_mut()
+                .take()
+                .expect("the race must run inside the first scan")
+        };
+
+        // The real first scan on its own is fooled by the race.
+        let late = race(member());
+        let first = owner.observe_with(procinfo::group_members, procinfo::info);
+        let missed = take(&late);
+        let missed_pid = missed.id() as i32;
+        let still_running = procinfo::info(missed_pid).is_some_and(|p| !p.zombie);
+        end(missed);
+        assert!(still_running, "the late member was running during the scan");
+        assert_eq!(first, Proof::Empty, "a raced plain scan misses the member");
+
+        // `observe()` under the same race: the first scan says empty, so the
+        // real settled scan runs, finds the late member and proves it.
+        let late = race(member());
+        let before = procinfo::settled_scans();
+        let proof = owner.observe();
+        let settled = procinfo::settled_scans() - before;
+        let found = take(&late);
+        let found_pid = found.id() as i32;
+        end(found);
+        match proof {
+            Proof::Ours(live) => {
+                assert_eq!(
+                    live.iter().map(|p| p.pid).collect::<Vec<_>>(),
+                    vec![found_pid]
+                );
+            }
+            other => panic!("the late member must be proven ours: {other:?}"),
+        }
+        assert_eq!(settled, 1, "the raced first scan must have said empty");
+        assert!(owner.knows_pid(found_pid), "a proven member is remembered");
     }
 
     #[test]
