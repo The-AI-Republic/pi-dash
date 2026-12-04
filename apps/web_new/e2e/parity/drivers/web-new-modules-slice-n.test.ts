@@ -148,10 +148,10 @@ const SWITCH = "page role(switch,Enable modules)";
 const DENIED = "page testid(project-settings-denied)";
 
 describe("modulesXOpenSettingsModules (MOD-036)", () => {
-  it("opens the tab and settles on the switch", async () => {
+  it("opens the merged page and settles on the switch", async () => {
     const fake = new FakePage({ [SWITCH]: { count: 1, visible: true } });
     await new WebNewDriver(fake.asPage()).modulesXOpenSettingsModules("acme", "p1");
-    expect(fake.calls).toContain("goto:/acme/settings/projects/p1/features/modules");
+    expect(fake.calls).toContain("goto:/acme/settings/projects/p1/features");
     expect(fake.calls).toContain("waitForLoadState");
   });
 

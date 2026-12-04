@@ -3,8 +3,14 @@
 # See the LICENSE file for details.
 # Performance budget CI (NEWFRONT-21). Runs the two runtime checks from the
 # Quality gates page against the production bundles: desktop warm start
-# (<= 500 ms) and 2,000-row scroll (no frame > 50 ms). Self-contained: the
-# specs mock every API call, so this needs browsers but no backend.
+# and 2,000-row scroll (no frame > 50 ms). Self-contained: the specs mock
+# every API call, so this needs browsers but no backend.
+#
+# Hosted runners are shared hardware, so the warm start is judged on the
+# median of several reloads, a CI-calibrated ceiling and the ratio to cold
+# starts timed in the same job (e2e/perf/budget.ts, PDASHOSS01-447). The
+# strict 500 ms Quality gates budget runs with PERF_STRICT=1: dispatch this
+# workflow with `strict` and a dedicated perf runner's label.
 name: web-new-perf
 
 on:
@@ -26,6 +32,16 @@ on:
       - ".ai_design/new_frontend_implementation/parity/**"
       - ".github/workflows/web-new*.yml"
       - "pnpm-lock.yaml"
+  workflow_dispatch:
+    inputs:
+      strict:
+        description: "Hold the warm start to the strict 500 ms budget (dedicated perf runner)"
+        type: boolean
+        default: false
+      runner:
+        description: "Runner label (a dedicated perf runner for strict runs)"
+        type: string
+        default: ubuntu-latest
 
 concurrency:
   group: web-new-perf-${{ github.ref }}
@@ -37,7 +53,7 @@ env:
 jobs:
   perf:
     name: performance budgets
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -51,3 +67,5 @@ jobs:
       - run: pnpm --filter @pidash/api-client build
       - run: pnpm --filter web_new build
       - run: pnpm --filter web_new test:perf
+        env:
+          PERF_STRICT: ${{ inputs.strict && '1' || '0' }}

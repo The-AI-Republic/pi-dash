@@ -298,7 +298,7 @@ describe("PagesListScreen", () => {
     expect(screen.queryByTestId("pages-list-tabs")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Manage features" }));
     expect(routerHarness.navigate).toHaveBeenCalledWith({
-      to: `/acme/settings/projects/${PAGES_PROJECT_ID}/features/pages`,
+      to: `/acme/settings/projects/${PAGES_PROJECT_ID}/features`,
     });
     expect(harness.pagesCalls).toBe(0);
   });

@@ -10,9 +10,9 @@ Pi Dash has two independent release streams:
 ### Tooling
 
 - `cargo-dist` — orchestrates the build matrix and packaging. Config in `dist-workspace.toml`.
-- `.github/workflows/release.yml` — the GitHub Actions workflow triggered by SemVer tags.
-- `runner/install.sh` / `runner/install.ps1` — opinionated wrapper installers (do auto-auth after install).
-- The bare cargo-dist installers (`pidash-installer.sh`, `pidash-installer.ps1`, MSI) are also published — used by CI / base images that want to install without auto-auth.
+- `.github/workflows/release.yml` — the GitHub Actions workflow, started by hand with the tag to create and a commit on `main`; it goes through the publication gate (`.github/publication-gate/README.md`).
+- `runner/install.sh` / `runner/install.ps1` — opinionated wrapper installers (do auto-auth after install). The release workflow stamps each with its tag and the SHA-256 of the assets it installs (`runner/scripts/pin_install_wrappers.py`); the copies in the source tree refuse to run. They verify the archive against those digests, have the new `pidash` verify the signed manifest and the Pi Dash Agent payload (`pidash engine install --from`), and only then run the cargo-dist installer on the verified local copy.
+- The bare cargo-dist installers (`pidash-installer.sh`, `pidash-installer.ps1`, MSI) are also published. The 0.22 shell and PowerShell installers do not check the archive they download, so the wrappers are the supported entry points (they skip auto-auth when there is no terminal).
 
 ### Build matrix
 
@@ -29,12 +29,15 @@ Plus shell, PowerShell, and MSI installer scripts.
 ### Tag & ship
 
 ```bash
-# In runner/Cargo.toml, bump version to X.Y.Z, commit.
-git tag pidash-vX.Y.Z          # tag prefix matters — workflow filters on it
-git push origin pidash-vX.Y.Z
+# Bump runner/Cargo.toml to X.Y.Z and merge that to main, then:
+gh workflow run Release --ref main -f tag=pidash-vX.Y.Z -f sha="$(git rev-parse origin/main)"
 ```
 
-The workflow builds, signs, and publishes to GitHub Releases.
+The workflow builds, finishes and scans the candidate. After a release owner approves the `release-publisher` environment, the publisher creates the tag and publishes the scanned files to GitHub Releases. Do not push release tags yourself: the tag ruleset refuses them, and no workflow starts on a tag push.
+
+### Verifying a release
+
+Every runner and platform release carries `release-manifest.json` and its Sigstore bundle, signed by that family's release workflow on `main`. `release/verify/README.md` explains how to check a download, with a container or with cosign alone.
 
 ### Prereleases
 

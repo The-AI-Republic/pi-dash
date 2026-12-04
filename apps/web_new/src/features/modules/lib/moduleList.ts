@@ -28,13 +28,11 @@ export function moduleDetailHref(workspaceSlug: string, projectId: string, modul
 }
 
 /**
- * Manage-features shortcut target (§2.2): the project's modules feature
- * leaf in settings. The bare `…/features` address has no page of its own
- * (bug NEWFRONT-247, shared with the views and cycles gates), so the
- * shortcut goes to the rendered leaf, where the modules switch lives.
+ * Manage-features shortcut target (§2.2): the merged Features page in
+ * settings, where the modules switch lives among the five.
  */
 export function modulesFeatureHref(workspaceSlug: string, projectId: string): string {
-  return `/${workspaceSlug}/settings/projects/${projectId}/features/modules`;
+  return `/${workspaceSlug}/settings/projects/${projectId}/features`;
 }
 
 /** The one body the modules list renders (BY ROW OWNERSHIP). */

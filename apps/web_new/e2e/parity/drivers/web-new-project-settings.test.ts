@@ -267,11 +267,11 @@ function pageDouble(options: PageOptions = {}) {
 }
 
 describe("WebNewDriver feature tabs", () => {
-  it("opens the tab and settles on its named switch", async () => {
+  it("opens the merged page and settles on its named switch", async () => {
     const stub = pageDouble({ switchLabel: "Enable views" });
     const driver = new WebNewDriver(stub.page);
     await driver.projectFeaturesOpenTab("acme", "p1", "views");
-    expect(stub.pageObject.goto).toHaveBeenCalledWith("/acme/settings/projects/p1/features/views");
+    expect(stub.pageObject.goto).toHaveBeenCalledWith("/acme/settings/projects/p1/features");
   });
 
   it("settles on the denial view when the tab refuses the caller", async () => {
@@ -292,10 +292,19 @@ describe("WebNewDriver feature tabs", () => {
   it("reads the switch state, disabled flag and toggles while waiting for the write", async () => {
     const stub = pageDouble({ switchLabel: "Enable intake", switchOn: true, switchDisabled: true });
     const driver = new WebNewDriver(stub.page);
+    await driver.projectFeaturesOpenTab("acme", "p1", "intake");
     await expect(driver.projectFeaturesSwitchOn()).resolves.toBe(true);
     await expect(driver.projectFeaturesSwitchDisabled()).resolves.toBe(true);
     await driver.projectFeaturesToggle();
     expect(stub.pageObject.waitForResponse).toHaveBeenCalled();
+  });
+
+  it("scopes switch reads to the opened tab on the merged page", async () => {
+    const stub = pageDouble({ switchLabel: "Enable pages", switchOn: false });
+    const driver = new WebNewDriver(stub.page);
+    await driver.projectFeaturesOpenTab("acme", "p1", "pages");
+    await expect(driver.projectFeaturesSwitchOn()).resolves.toBe(false);
+    expect(stub.page.getByRole).toHaveBeenCalledWith("switch", { name: "Enable pages", exact: true });
   });
 
   it("reads an absent switch as off and enabled", async () => {
@@ -2366,5 +2375,135 @@ describe("WebNewDriver description placeholders", () => {
     await expect(new WebNewDriver(stub.page).settingsGeneralDescriptionPlaceholder()).resolves.toBe(
       "Project Context (Will be shown to AI agents)"
     );
+  });
+});
+
+describe("WebNewDriver repository list", () => {
+  function reposRowDouble(url: string, provider: string, branch: string, error?: string): GeneralFakeLocator {
+    return new GeneralFakeLocator(
+      {},
+      {
+        testId: (testId) => {
+          if (testId === "general-repos-row-url") return new GeneralFakeLocator({ text: ` ${url} ` });
+          if (testId === "general-repos-row-provider") return new GeneralFakeLocator({ text: provider });
+          if (testId === "general-repos-row-branch") return new GeneralFakeLocator({ text: branch });
+          if (testId === "general-repos-edit" || testId === "general-repos-remove") {
+            return new GeneralFakeLocator();
+          }
+          if (testId === "general-repos-row-error") {
+            return error === undefined ? generalAbsent() : new GeneralFakeLocator({ text: error });
+          }
+          return generalAbsent();
+        },
+      }
+    );
+  }
+
+  it("reads the rows, the empty state and the add control", async () => {
+    const stub = generalSettingsPageDouble({
+      testId: (testId) => {
+        if (testId === "general-repos-row") {
+          return new GeneralFakeLocator({
+            items: [
+              reposRowDouble("https://github.com/acme/site", "GitHub", "develop"),
+              reposRowDouble("git@git.test:acme/other.git", "Other", "repo default"),
+            ],
+          });
+        }
+        if (testId === "general-repos-empty") return new GeneralFakeLocator();
+        if (testId === "general-repos-add") return new GeneralFakeLocator({ disabled: false });
+        return generalAbsent();
+      },
+    });
+    const driver = new WebNewDriver(stub.page);
+    await expect(driver.settingsGeneralReposRows()).resolves.toEqual([
+      { url: "https://github.com/acme/site", provider: "GitHub", branch: "develop" },
+      { url: "git@git.test:acme/other.git", provider: "Other", branch: "repo default" },
+    ]);
+    await expect(driver.settingsGeneralReposEmptyVisible()).resolves.toBe(true);
+    await expect(driver.settingsGeneralReposAddDisabled()).resolves.toBe(false);
+
+    const bare = generalSettingsPageDouble();
+    await expect(new WebNewDriver(bare.page).settingsGeneralReposRows()).resolves.toEqual([]);
+    await expect(new WebNewDriver(bare.page).settingsGeneralReposEmptyVisible()).resolves.toBe(false);
+  });
+
+  it("adds through the form and settles on the write", async () => {
+    const urlInput = new GeneralFakeLocator();
+    const branchInput = new GeneralFakeLocator();
+    const stub = generalSettingsPageDouble({
+      testId: (testId) => {
+        if (testId === "general-repos-add") return new GeneralFakeLocator();
+        if (testId === "general-repos-new-url") return urlInput;
+        if (testId === "general-repos-new-branch") return branchInput;
+        if (testId === "general-repos-new-confirm") return new GeneralFakeLocator();
+        return generalAbsent();
+      },
+      locator: () => generalAbsent(),
+    });
+    await new WebNewDriver(stub.page).settingsGeneralReposAdd("https://github.com/acme/new", "trunk");
+    expect(urlInput.fill).toHaveBeenCalledWith("https://github.com/acme/new", expect.anything());
+    expect(branchInput.fill).toHaveBeenCalledWith("trunk", expect.anything());
+    expect(stub.pageObject.waitForResponse).toHaveBeenCalled();
+  });
+
+  it("settles a refused confirm on the form error without a write", async () => {
+    const stub = generalSettingsPageDouble({
+      response: "reject",
+      testId: (testId) => {
+        if (testId === "general-repos-add") return new GeneralFakeLocator();
+        if (testId === "general-repos-new-url") return new GeneralFakeLocator();
+        if (testId === "general-repos-new-branch") return new GeneralFakeLocator();
+        if (testId === "general-repos-new-confirm") return new GeneralFakeLocator();
+        return generalAbsent();
+      },
+      locator: (selector) =>
+        selector === "#general-repos-new-url-error"
+          ? new GeneralFakeLocator({ text: "This repository is already in the list." })
+          : generalAbsent(),
+    });
+    const driver = new WebNewDriver(stub.page);
+    await driver.settingsGeneralReposAdd("git@github.com:acme/site.git", "");
+    await expect(driver.settingsGeneralReposFormError()).resolves.toBe("This repository is already in the list.");
+  });
+
+  it("edits and removes through the row controls", async () => {
+    const urlInput = new GeneralFakeLocator();
+    const stub = generalSettingsPageDouble({
+      testId: (testId) => {
+        if (testId === "general-repos-row") {
+          return new GeneralFakeLocator({ items: [reposRowDouble("https://github.com/acme/site", "GitHub", "main")] });
+        }
+        if (testId === "general-repos-edit-url") return urlInput;
+        if (testId === "general-repos-edit-branch") return new GeneralFakeLocator();
+        if (testId === "general-repos-edit-confirm") return new GeneralFakeLocator();
+        if (testId === "general-repos-form-cancel") return new GeneralFakeLocator();
+        return generalAbsent();
+      },
+      locator: () => generalAbsent(),
+    });
+    const driver = new WebNewDriver(stub.page);
+    await driver.settingsGeneralReposEdit(0, "https://github.com/acme/renamed", "");
+    expect(urlInput.fill).toHaveBeenCalledWith("https://github.com/acme/renamed", expect.anything());
+    await driver.settingsGeneralReposRemove(0);
+    await driver.settingsGeneralReposCancelForm();
+    expect(stub.pageObject.waitForResponse).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads the row error or empty when the slot is absent", async () => {
+    const stub = generalSettingsPageDouble({
+      testId: (testId) =>
+        testId === "general-repos-row"
+          ? new GeneralFakeLocator({ items: [reposRowDouble("https://github.com/acme/site", "GitHub", "main", "dup")] })
+          : generalAbsent(),
+    });
+    await expect(new WebNewDriver(stub.page).settingsGeneralReposRowError(0)).resolves.toBe("dup");
+    await expect(new WebNewDriver(generalSettingsPageDouble().page).settingsGeneralReposRowError(0)).resolves.toBe("");
+  });
+
+  it("installs the echo route for project-row writes", async () => {
+    const stub = generalSettingsPageDouble();
+    await new WebNewDriver(stub.page).settingsGeneralReposEchoWrites();
+    expect(stub.pageObject.route).toHaveBeenCalledTimes(1);
   });
 });

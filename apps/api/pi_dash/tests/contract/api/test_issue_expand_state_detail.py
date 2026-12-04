@@ -132,3 +132,39 @@ def test_intake_list_expand_issue_loads_state_with_the_page(api_key_client, work
         assert row["issue"]["state_detail"] == {"name": "Shipped", "group": "completed"}
     state_lookups = [q["sql"] for q in ctx.captured_queries if _STATE_LOOKUP.match(q["sql"])]
     assert state_lookups == []
+
+
+# The page query joins the work item table (``INNER/LEFT OUTER JOIN "issues"``).
+_ISSUE_JOIN = re.compile(r'JOIN "issues"', re.IGNORECASE)
+
+
+def _link_page_queries(ctx):
+    return [q["sql"] for q in ctx.captured_queries if re.search(r'FROM "issue_links"', q["sql"], re.IGNORECASE)]
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("detail", [False, True], ids=["list", "detail"])
+def test_link_reads_join_the_issue_only_when_expanded(api_key_client, workspace, proj, issue, create_user, detail):
+    """Without ``expand=issue`` a link renders only the issue UUID, so the
+    link query must not join (and select) the whole work item row."""
+    _seed_links(issue, create_user)
+    url = f"{_base(workspace, proj, issue)}/links/"
+    if detail:
+        url += f"{IssueLink.objects.filter(issue=issue).first().id}/"
+
+    with CaptureQueriesContext(connection) as ctx:
+        response = api_key_client.get(url)
+    assert response.status_code == status.HTTP_200_OK
+    row = response.data["results"][0] if not detail else response.data
+    assert row["issue"] == issue.id
+    link_queries = _link_page_queries(ctx)
+    assert link_queries
+    assert not any(_ISSUE_JOIN.search(sql) for sql in link_queries)
+
+    with CaptureQueriesContext(connection) as ctx:
+        response = api_key_client.get(url, {"expand": "issue"})
+    assert response.status_code == status.HTTP_200_OK
+    row = response.data["results"][0] if not detail else response.data
+    assert row["issue"]["state_detail"] == {"name": "Shipped", "group": "completed"}
+    assert any(_ISSUE_JOIN.search(sql) for sql in _link_page_queries(ctx))
+    assert [q["sql"] for q in ctx.captured_queries if _STATE_LOOKUP.match(q["sql"])] == []

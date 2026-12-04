@@ -413,9 +413,15 @@ SeaORM 1.1 (`~1.1.20`, design `.ai_design/rust_orm/design.md` D1) has an
 entity for every OSS table (all but `django_*`, `auth_*` and the overlay's
 `cloud_*`); reads and writes migrate onto them
 (`.ai_design/rust_orm/reads.md`). The entities live at `crates/db/src/entity/`;
-Rust owns the schema — new tables and columns arrive through Rust
-migrations (NEWPIDASH-379), never through a Django model change, and
-`makemigrations` is never part of a schema change.
+Rust owns the schema (NEWPIDASH-379) — new tables and columns arrive through
+Rust migrations, never through a Django model change, and `makemigrations`
+is never part of a schema change. `pidash-api migrate` (`crates/migration/`)
+applies the baseline snapshot plus forward migrations written natively in
+Rust. The baseline stamps the full `django_migrations` history (so a
+fallback Django still sees a fully migrated database); native forward
+migrations record only the migrator's own history. The two pre-decision
+Django-authored tail changes (`db/0184`, NEWPIDASH-417; `runner/0044`,
+NEWPIDASH-372) are carried as ports that import their Django rows.
 
 One pool, two handles (D5): the `DatabaseConnection` wraps the existing
 primary sqlx pool and opens no connections of its own. The binary builds
@@ -508,61 +514,58 @@ One image, seven entrypoints (role = container `command`). Every
 (`ops instance <cmd>` for the nested group); the old `gunicorn`/`celery`
 exec lines became `serve` / `worker`:
 
-| Entrypoint                          | Boot steps                                                                                                                                                       |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docker-entrypoint-api.sh`          | wait_for_db → check_migrations → machine signature → register-instance → configure-instance → create_bucket → clear_cache → `serve --bind 0.0.0.0:${PORT:-8000}` |
-| `docker-entrypoint-api-local.sh`    | same boot + `DJANGO_SETTINGS_MODULE` default → `serve --bind 0.0.0.0:8000`                                                                                       |
-| `docker-entrypoint-worker.sh`       | check → min(nproc,8) concurrency → `worker "${worker_args[@]}"` (--concurrency, --queue)                                                                         |
-| `docker-entrypoint-worker-local.sh` | check → `worker`                                                                                                                                                 |
-| `docker-entrypoint-beat.sh`         | check → `worker` (no `exec`, like Python)                                                                                                                        |
-| `docker-entrypoint-beat-local.sh`   | check → `worker`                                                                                                                                                 |
-| `docker-entrypoint-migrator.sh`     | wait_for_db → `python manage.py migrate $1` (stays Django)                                                                                                       |
+| Entrypoint                          | Boot steps                                                                                                                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker-entrypoint-api.sh`          | wait_for_db → migrate check → machine signature → register-instance → configure-instance → create_bucket → clear_cache → `serve --bind 0.0.0.0:${PORT:-8000}` |
+| `docker-entrypoint-api-local.sh`    | same boot + `DJANGO_SETTINGS_MODULE` default → `serve --bind 0.0.0.0:8000`                                                                                    |
+| `docker-entrypoint-worker.sh`       | wait_for_db → migrate check → min(nproc,8) concurrency → `worker "${worker_args[@]}"` (--concurrency, --queue)                                                |
+| `docker-entrypoint-worker-local.sh` | wait_for_db → migrate check → `worker`                                                                                                                        |
+| `docker-entrypoint-beat.sh`         | wait_for_db → migrate check → `worker` (no `exec`, like Python)                                                                                               |
+| `docker-entrypoint-beat-local.sh`   | wait_for_db → migrate check → `worker`                                                                                                                        |
+| `docker-entrypoint-migrator.sh`     | wait_for_db → `pidash-api migrate up` (native Rust, no Python)                                                                                                |
 
 Deltas from the old Python boot (each documented at the script line):
-collectstatic dropped (API-only container); entrypoints run the fail-fast
-`check_migrations` where Python waited on `wait_for_migrations`
-(NEWPIDASH-378: a pending schema fails the container under `set -e`
-instead of hanging it; the wait command stays ported but no entrypoint
-calls it); database migration is an install step that runs once before any
-service starts — the migrator runs `python manage.py migrate` from the
-Django image, is the only Python container, and exits after migrating
-(temporary until NEWPIDASH-380 lands the native Rust migrator; TODO in the
-compose files points at it); `serve` is single-process async with no
+collectstatic dropped (API-only container); the migrator is the native Rust
+command `pidash-api migrate up` (the schema owner since NEWPIDASH-380) and
+runs in the Rust image with no Python; database migration is an install step
+that runs once before any service starts, and entrypoints gate startup on
+the read-only `migrate check` (it replaces NEWPIDASH-378's
+`check_migrations`: a pending schema fails the container under `set -e`
+instead of hanging it); `serve` is single-process async with no
 worker-class or max-requests equivalent (scale with replicas); watchmedo /
 uvicorn --reload dropped in -local scripts (`cargo watch` outside the
 image); beat roles run the full worker (no scheduler-only mode — the
-scheduler lock keeps worker + beat from double-scheduling); the
-migrator's `wait_for_db $1` drops `$1` (Django ignores it, clap rejects
-it).
+scheduler lock keeps worker + beat from double-scheduling); the migrator
+drops `$1` (no arguments).
 
 ### Environment
 
 Every variable the image sets or the scripts and boot path consume:
 
-| Variable                        | Default                                | Consumed by                   | Notes                                                        |
-| ------------------------------- | -------------------------------------- | ----------------------------- | ------------------------------------------------------------ |
-| `PORT`                          | `8000`                                 | api entrypoint                | `--bind 0.0.0.0:${PORT:-8000}`; serve alone defaults to 8080 |
-| `CELERY_WORKER_CONCURRENCY`     | min(nproc, 8)                          | worker entrypoint             | job budget; Rust multiplexes over a shared 10-conn pool      |
-| `WORKER_QUEUE`                  | `celery`                               | worker entrypoint             | queue label; agent worker sets `cloud_agent`                 |
-| `WORKER_NO_SCHEDULER`           | (unset)                                | worker entrypoint             | set `1`/`true` to disable scheduler (agent worker pool)      |
-| `DJANGO_SETTINGS_MODULE`        | `pi_dash.settings.local`               | api-local entrypoint          | legacy; no Rust effect; kept for shape parity                |
-| `MACHINE_SIGNATURE`             | (set by api entrypoints)               | register-instance             | sha256 of hostname, mac, cpu, mem, disk                      |
-| `DATABASE_URL`                  | (required)                             | serve, worker, ops            | TCP postgres URL; replica: see below                         |
-| `DATABASE_READ_REPLICA_URL`     | (unset)                                | settings key only             | read by Settings; pool wiring not yet connected              |
-| `SECRET_KEY`                    | (ephemeral if unset)                   | serve, ops                    | session validation plus Fernet; keep stable across restarts  |
-| `REDIS_URL`                     | (unset)                                | serve (degraded), clear_cache | throttle and signal cache; clear_cache full-clears           |
-| `AWS_REGION`                    | `AWS_DEFAULT_REGION`, then `us-east-1` | create and update bucket      | region chain; set-wins even when empty                       |
-| `AWS_DEFAULT_REGION`            | (unset)                                | create and update bucket      | second in the region chain                                   |
-| `AWS_ACCESS_KEY_ID`             | (unset)                                | create and update bucket      | S3 credentials                                               |
-| `AWS_SECRET_ACCESS_KEY`         | (unset)                                | create and update bucket      | S3 credentials                                               |
-| `AWS_S3_ENDPOINT_URL`           | (unset)                                | create and update bucket      | S3-compatible endpoint (MinIO, LocalStack)                   |
-| `AWS_S3_BUCKET_NAME`            | (unset)                                | create and update bucket      | default bucket                                               |
+| Variable                        | Default                                | Consumed by                   | Notes                                                                       |
+| ------------------------------- | -------------------------------------- | ----------------------------- | --------------------------------------------------------------------------- |
+| `PORT`                          | `8000`                                 | api entrypoint                | `--bind 0.0.0.0:${PORT:-8000}`; serve alone defaults to 8080                |
+| `CELERY_WORKER_CONCURRENCY`     | min(nproc, 8)                          | worker entrypoint             | job budget; Rust multiplexes over a shared 10-conn pool                     |
+| `WORKER_QUEUE`                  | `celery`                               | worker entrypoint             | queue label; agent worker sets `cloud_agent`                                |
+| `WORKER_NO_SCHEDULER`           | (unset)                                | worker entrypoint             | set `1`/`true` to disable scheduler (agent worker pool)                     |
+| `DJANGO_SETTINGS_MODULE`        | `pi_dash.settings.local`               | api-local entrypoint          | legacy; no Rust effect; kept for shape parity                               |
+| `MACHINE_SIGNATURE`             | (set by api entrypoints)               | register-instance             | sha256 of hostname, mac, cpu, mem, disk                                     |
+| `DATABASE_URL`                  | (required)                             | serve, worker, ops            | TCP postgres URL; replica: see below                                        |
+| `DATABASE_READ_REPLICA_URL`     | (unset)                                | settings key only             | read by Settings; pool wiring not yet connected                             |
+| `SECRET_KEY`                    | (ephemeral if unset)                   | serve, ops                    | session validation plus Fernet; keep stable across restarts                 |
+| `REDIS_URL`                     | (unset)                                | serve (degraded), clear_cache | throttle and signal cache; clear_cache full-clears                          |
+| `AWS_REGION`                    | `AWS_DEFAULT_REGION`, then `us-east-1` | create and update bucket      | region chain; set-wins even when empty                                      |
+| `AWS_DEFAULT_REGION`            | (unset)                                | create and update bucket      | second in the region chain                                                  |
+| `AWS_ACCESS_KEY_ID`             | (unset)                                | create and update bucket      | S3 credentials                                                              |
+| `AWS_SECRET_ACCESS_KEY`         | (unset)                                | create and update bucket      | S3 credentials                                                              |
+| `AWS_S3_ENDPOINT_URL`           | (unset)                                | create and update bucket      | S3-compatible endpoint (MinIO, LocalStack)                                  |
+| `AWS_S3_BUCKET_NAME`            | (unset)                                | create and update bucket      | default bucket                                                              |
 | `SEED_DIR`                      | (unset)                                | worker seed path, 811 loader  | unset: worker seeds the embedded catalog; set: override reads that dir flat |
-| `PIDASH_RELEASES_URL`           | GitHub releases API                    | register-instance             | override for the latest-release probe (tests)                |
-| `INSTANCE_CHANGELOG_URL`        | (Dockerfile default)                   | settings                      | preserved from the Python image                              |
-| `PYTHONDONTWRITEBYTECODE`       | `1`                                    | (none)                        | preserved key; no interpreter in this image                  |
-| `PYTHONUNBUFFERED`              | `1`                                    | (none)                        | preserved key; no interpreter in this image                  |
-| `PIP_DISABLE_PIP_VERSION_CHECK` | `1`                                    | (none)                        | preserved key; no interpreter in this image                  |
+| `PIDASH_RELEASES_URL`           | GitHub releases API                    | register-instance             | override for the latest-release probe (tests)                               |
+| `INSTANCE_CHANGELOG_URL`        | (Dockerfile default)                   | settings                      | preserved from the Python image                                             |
+| `PYTHONDONTWRITEBYTECODE`       | `1`                                    | (none)                        | preserved key; no interpreter in this image                                 |
+| `PYTHONUNBUFFERED`              | `1`                                    | (none)                        | preserved key; no interpreter in this image                                 |
+| `PIP_DISABLE_PIP_VERSION_CHECK` | `1`                                    | (none)                        | preserved key; no interpreter in this image                                 |
 
 Cutover flags (`PIDASH_DJANGO_UPSTREAM`, `PIDASH_RUST_*`) live in
 [Cutover edge](#cutover-edge-f-02) — production sets every `PIDASH_RUST_*`
@@ -588,9 +591,6 @@ setting on this image today.
 
 ### Follow-ups (out of scope, quarantine)
 
-- `deployments/{aio,cli,kubernetes,swarm}/`: point roles at this image
-  (NEWPIDASH-382/383 own the compose/installer shape; the migrator keeps
-  the exited Django container until NEWPIDASH-380 ports migrate).
 - `requirements/*.txt`: drop the 3 unused deps plus croniter
   (post-switchover).
 - Worker seed join: `services::tasks_cleanup::workspace_seed` joins

@@ -278,6 +278,7 @@ import type {
   WsSettingsApiTokenBackup,
   WsSettingsApiTokenRow,
   SettingsGeneralField,
+  SettingsGeneralRepoRow,
   CommentActivityTraffic,
   ModulesXPaletteMenuItem,
 } from "./parity-driver";
@@ -25302,13 +25303,13 @@ export class WebNewDriver implements ParityDriver {
   // --- Settings toggle and flag gate (NEWFRONT-806, MOD-036) ---
 
   /**
-   * Open one project's Modules feature tab and settle on whichever body it
-   * shows: the modules switch (admin standing) or the settings shell's
-   * not-authorized body. Both counts are stable, so a direct address never
-   * leaves the caller reading a half-mounted screen.
+   * Open the project's merged Features page and settle on whichever body
+   * it shows: the modules switch (admin standing) or the settings
+   * shell's not-authorized body. Both counts are stable, so a direct
+   * address never leaves the caller reading a half-mounted screen.
    */
   async modulesXOpenSettingsModules(workspaceSlug: string, projectId: string): Promise<void> {
-    const path = `/${workspaceSlug}/settings/projects/${projectId}/features/modules`;
+    const path = `/${workspaceSlug}/settings/projects/${projectId}/features`;
     await this.page.goto(path, {
       waitUntil: "domcontentloaded",
       timeout: 120_000,
@@ -38728,9 +38729,10 @@ export class WebNewDriver implements ParityDriver {
   }
 
   // --- Project-settings feature flags oracle (NEWFRONT-393, PSET-043..047,
-  // --- PSET-061 slice). The dedicated tabs mount the settings shell
-  // --- around one switch that reads the loaded project; the switch PATCHes
-  // --- one boolean and the answered row repaints the project navigation.
+  // --- PSET-061 slice). The merged Features page mounts the settings shell
+  // --- around five switches that read the loaded project; each switch
+  // --- PATCHes one boolean and the answered row repaints the project
+  // --- navigation. The tab names which switch the oracle settles on.
   private static readonly projectFeaturesSwitchLabel = {
     views: "Enable views",
     cycles: "Enable cycles",
@@ -38739,8 +38741,11 @@ export class WebNewDriver implements ParityDriver {
     pages: "Enable pages",
   } as const;
 
+  private projectFeaturesTab: keyof typeof WebNewDriver.projectFeaturesSwitchLabel = "views";
+
   private projectFeatureSwitch(): Locator {
-    return this.page.getByRole("switch").first();
+    const label = WebNewDriver.projectFeaturesSwitchLabel[this.projectFeaturesTab];
+    return this.page.getByRole("switch", { name: label, exact: true }).first();
   }
 
   async projectFeaturesOpenTab(
@@ -38748,9 +38753,10 @@ export class WebNewDriver implements ParityDriver {
     projectId: string,
     tab: "views" | "cycles" | "intake" | "modules" | "pages"
   ): Promise<void> {
+    this.projectFeaturesTab = tab;
     const label = WebNewDriver.projectFeaturesSwitchLabel[tab];
     for (let round = 0; round < 2; round++) {
-      await this.page.goto(`/${workspaceSlug}/settings/projects/${projectId}/features/${tab}`);
+      await this.page.goto(`/${workspaceSlug}/settings/projects/${projectId}/features`);
       await this.page.waitForLoadState("domcontentloaded");
       const settled = await Promise.race([
         this.page
@@ -50300,7 +50306,7 @@ export class WebNewDriver implements ParityDriver {
     let installRefsReleaseDownload = false;
     for (let index = 0; index < codeBlocks; index++) {
       const text = (await blocks.nth(index).innerText()) ?? "";
-      if (text.includes("releases/latest/download")) installRefsReleaseDownload = true;
+      if (text.includes("releases/download/pidash-v")) installRefsReleaseDownload = true;
     }
     const msi = main.locator('a[href$=".msi"]').first();
     const msiHref = (await msi.count()) > 0 ? ((await msi.getAttribute("href")) ?? null) : null;
@@ -52175,6 +52181,178 @@ export class WebNewDriver implements ParityDriver {
       )
       .not.toBe("waiting");
   }
+  async settingsGeneralReposRows(): Promise<SettingsGeneralRepoRow[]> {
+    const rows = this.page.getByTestId("general-repos-row");
+    const count = await rows.count();
+    const out: SettingsGeneralRepoRow[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const row = rows.nth(index);
+      out.push({
+        url: ((await row.getByTestId("general-repos-row-url").innerText()) ?? "").trim(),
+        provider: ((await row.getByTestId("general-repos-row-provider").innerText()) ?? "").trim(),
+        branch: ((await row.getByTestId("general-repos-row-branch").innerText()) ?? "").trim(),
+      });
+    }
+    return out;
+  }
+  async settingsGeneralReposEmptyVisible(): Promise<boolean> {
+    return (await this.page.getByTestId("general-repos-empty").count()) > 0;
+  }
+  async settingsGeneralReposAddDisabled(): Promise<boolean> {
+    const add = this.page.getByTestId("general-repos-add");
+    await add.waitFor({ state: "attached", timeout: WebNewDriver.WAIT_MS });
+    return await add.isDisabled();
+  }
+  /**
+   * Echo every project-row repos PATCH back with the written list merged
+   * on top (NEWPIDASH-413): the parity stack's Django backend stores the
+   * settings bag raw and never renders a merged list, so the scenarios
+   * answer their own writes and stay backend-agnostic. The tab re-reads
+   * the row after every write, so re-reads replay the last write for
+   * that project row; every other read passes through untouched.
+   */
+  async settingsGeneralReposEchoWrites(): Promise<void> {
+    const writtenByRow = new Map<string, unknown>();
+    const withRepos = (row: { settings?: Record<string, unknown>; repos?: unknown }, written: unknown) => {
+      row.settings = { ...(row.settings ?? {}), repos: written };
+      row.repos = written;
+      return row;
+    };
+    await this.page.route(
+      (url) => url.pathname.match(/\/api\/workspaces\/[^/]+\/projects\/[^/]+\/$/) !== null,
+      async (route) => {
+        const request = route.request();
+        const key = new URL(request.url()).pathname;
+        if (request.method() === "PATCH") {
+          const response = await route.fetch();
+          const row = (await response.json()) as {
+            settings?: Record<string, unknown>;
+            repos?: unknown;
+          };
+          const written = (request.postDataJSON() as { settings?: { repos?: unknown } } | null)?.settings?.repos;
+          if (written !== undefined) {
+            writtenByRow.set(key, written);
+            withRepos(row, written);
+          }
+          await route.fulfill({ response, json: row });
+          return;
+        }
+        const replay = request.method() === "GET" ? writtenByRow.get(key) : undefined;
+        if (replay === undefined) {
+          await route.fallback();
+          return;
+        }
+        // The tab can abandon this re-read (remount aborts the fetch and
+        // disposes the upstream answer); fall back untouched in that case
+        // rather than failing the row — the settled re-read replays.
+        try {
+          const response = await route.fetch();
+          const row = (await response.json()) as {
+            settings?: Record<string, unknown>;
+            repos?: unknown;
+          };
+          await route.fulfill({ response, json: withRepos(row, replay) });
+        } catch {
+          await route.fallback();
+        }
+      }
+    );
+  }
+  /**
+   * Every inline error the open add or edit form can show: kit input
+   * alerts render as `#{inputId}-error`, while row-level and provider
+   * errors carry testids on the section itself.
+   */
+  private static readonly REPOS_FORM_ERROR_SELECTORS = [
+    '[data-testid="general-repos-new-error"]',
+    '[data-testid="general-repos-edit-error"]',
+    '[data-testid="general-repos-new-provider-error"]',
+    '[data-testid="general-repos-edit-provider-error"]',
+    "#general-repos-new-url-error",
+    "#general-repos-new-branch-error",
+    "#general-repos-edit-url-error",
+    "#general-repos-edit-branch-error",
+  ];
+
+  private async settingsGeneralReposFormErrorText(): Promise<string> {
+    for (const selector of WebNewDriver.REPOS_FORM_ERROR_SELECTORS) {
+      const error = this.page.locator(selector).first();
+      if ((await error.count()) === 0) continue;
+      const text = ((await error.innerText({ timeout: WebNewDriver.WAIT_MS })) ?? "").trim();
+      if (text !== "") return text;
+    }
+    return "";
+  }
+
+  /**
+   * Settle a confirmed add or edit: the write answers with a project-row
+   * PATCH, while a client-side refusal surfaces an inline error with no
+   * request at all. Whichever shows first settles the confirm.
+   */
+  private async settingsGeneralReposWaitSettled(): Promise<void> {
+    let patched = false;
+    void this.page
+      .waitForResponse((seen) => seen.url().includes("/projects/") && seen.request().method() === "PATCH", {
+        timeout: WebNewDriver.WAIT_MS,
+      })
+      .then(
+        () => {
+          patched = true;
+        },
+        () => {
+          patched = false;
+        }
+      );
+    await expect
+      .poll(
+        async () => {
+          if (patched) return "settled";
+          return (await this.settingsGeneralReposFormErrorText()) !== "" ? "settled" : "waiting";
+        },
+        { timeout: WebNewDriver.WAIT_MS }
+      )
+      .toBe("settled");
+  }
+  async settingsGeneralReposAdd(url: string, branch: string): Promise<void> {
+    await this.page.getByTestId("general-repos-add").click({ timeout: WebNewDriver.WAIT_MS });
+    const urlInput = this.page.getByTestId("general-repos-new-url");
+    await urlInput.waitFor({ state: "visible", timeout: WebNewDriver.WAIT_MS });
+    await urlInput.fill(url, { timeout: WebNewDriver.WAIT_MS });
+    await this.page.getByTestId("general-repos-new-branch").fill(branch, { timeout: WebNewDriver.WAIT_MS });
+    await this.page.getByTestId("general-repos-new-confirm").click({ timeout: WebNewDriver.WAIT_MS });
+    await this.settingsGeneralReposWaitSettled();
+  }
+  async settingsGeneralReposEdit(index: number, url: string, branch: string): Promise<void> {
+    const rows = this.page.getByTestId("general-repos-row");
+    await rows.nth(index).getByTestId("general-repos-edit").click({ timeout: WebNewDriver.WAIT_MS });
+    const urlInput = this.page.getByTestId("general-repos-edit-url");
+    await urlInput.waitFor({ state: "visible", timeout: WebNewDriver.WAIT_MS });
+    await urlInput.fill(url, { timeout: WebNewDriver.WAIT_MS });
+    await this.page.getByTestId("general-repos-edit-branch").fill(branch, { timeout: WebNewDriver.WAIT_MS });
+    await this.page.getByTestId("general-repos-edit-confirm").click({ timeout: WebNewDriver.WAIT_MS });
+    await this.settingsGeneralReposWaitSettled();
+  }
+  async settingsGeneralReposRemove(index: number): Promise<void> {
+    const rows = this.page.getByTestId("general-repos-row");
+    await rows.nth(index).getByTestId("general-repos-remove").click({ timeout: WebNewDriver.WAIT_MS });
+    // Removing always writes: any subset of a valid list stays valid, so
+    // the refused branch cannot fire here.
+    await this.page.waitForResponse(
+      (seen) => seen.url().includes("/projects/") && seen.request().method() === "PATCH",
+      { timeout: WebNewDriver.WAIT_MS }
+    );
+  }
+  async settingsGeneralReposRowError(index: number): Promise<string> {
+    const error = this.page.getByTestId("general-repos-row").nth(index).getByTestId("general-repos-row-error");
+    if ((await error.count()) === 0) return "";
+    return ((await error.innerText({ timeout: WebNewDriver.WAIT_MS })) ?? "").trim();
+  }
+  async settingsGeneralReposFormError(): Promise<string> {
+    return this.settingsGeneralReposFormErrorText();
+  }
+  async settingsGeneralReposCancelForm(): Promise<void> {
+    await this.page.getByTestId("general-repos-form-cancel").click({ timeout: WebNewDriver.WAIT_MS });
+  }
   private generalEmblemDialog(): Locator {
     // Kit dialogs carry no testid (the prop does not forward), so the
     // picker scopes off its "Change emblem" heading instead.
@@ -53246,6 +53424,45 @@ export class WebNewDriver implements ParityDriver {
   }
   async aiWorkersSkeletonVisible(): Promise<boolean> {
     return (await this.page.getByTestId("project-settings-ai-workers-skeleton").count()) > 0;
+  }
+
+  // --- Project settings Issue Execution (PSET-009). The automated-run
+  // --- policy form; the run controls moved here from the General tab, so
+  // --- the page owns its open and save while the control selectors (kept
+  // --- stable across the move) stay shared with the General surface.
+
+  private issueExecutionForm(): Locator {
+    return this.page.getByRole("form", { name: "Issue Execution settings" });
+  }
+
+  async issueExecutionOpen(workspaceSlug: string, projectId: string): Promise<void> {
+    await this.page.goto(`/${workspaceSlug}/settings/projects/${projectId}/issue-execution`);
+    await this.page.waitForLoadState("domcontentloaded");
+    // Settles on the policy form or either denial view; callers assert
+    // which one they got.
+    const settle = (target: { waitFor: (options: { timeout: number }) => Promise<boolean> }): Promise<boolean> =>
+      target.waitFor({ timeout: 60_000 }).then(
+        () => true,
+        () => false
+      );
+    const settled = await Promise.race([
+      settle(this.issueExecutionForm()),
+      settle(this.page.getByRole("heading", { name: /not authorized/i }).first()),
+      settle(this.page.getByRole("heading", { name: /don.t have access/i }).first()),
+    ]);
+    if (!settled) throw new Error("[parity] Issue Execution settled on neither the form nor the denial view.");
+  }
+  async issueExecutionSave(): Promise<void> {
+    const submit = this.issueExecutionForm().getByRole("button", { name: /^(Save changes|Saving)$/ });
+    await submit.click({ timeout: WebNewDriver.WAIT_MS });
+    // A save that starts flips the button to its loading label; a save
+    // blocked by client-side validation never does. Either way this
+    // resolves once the button is back at rest (or never left it).
+    await this.issueExecutionForm()
+      .getByRole("button", { name: "Saving" })
+      .waitFor({ state: "hidden", timeout: 30_000 })
+      .catch(() => {});
+    await this.page.waitForTimeout(500);
   }
 
   // --- Nested pages (D17, PAGE-084-090). Real selectors and real server

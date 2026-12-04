@@ -360,6 +360,7 @@ import {
   getRunnerReconfigureStatus,
   listRunners,
   pauseRunner,
+  startRunnerSample,
   reconfigureRunner,
   resumeRunner,
   revokeRunner,
@@ -4610,6 +4611,28 @@ describe("runs contracts", () => {
       },
     ],
   };
+
+  it("starts the runner sample with an empty body and parses issue and run", async () => {
+    const ISSUE = "44444444-4444-4444-8444-444444444444";
+    const transport = mutating(
+      { created: true, issue: { id: ISSUE, project_id: UUID2, sequence_id: 7, name: "Sample ticket" }, run },
+      201
+    );
+    const client = createClient({ baseUrl: "https://api.test", transport });
+    const started = await startRunnerSample(client, UUID2);
+    expect(started.created).toBe(true);
+    expect(started.issue.sequence_id).toBe(7);
+    expect(started.run.id).toBe(UUID);
+    const call = transport.calls.find((c) => c.url.endsWith(`/api/runners/${UUID2}/sample/`));
+    expect(call?.init.method).toBe("POST");
+  });
+
+  it("rejects a sample start answer without its run", async () => {
+    const transport = mutating({ created: false, issue: { id: UUID, project_id: UUID2, sequence_id: 1, name: "x" } });
+    const client = createClient({ baseUrl: "https://api.test", transport });
+    const error = await startRunnerSample(client, UUID2).catch((e: unknown) => e);
+    expect((error as ApiError).code).toBe("contract");
+  });
 
   it("parses a run without queue_position (dropped by PDASHOSS01-156)", async () => {
     const { queue_position: _dropped, ...current } = run;

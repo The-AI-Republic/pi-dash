@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 
 AIO = Path(__file__).resolve().parents[3] / "deployments" / "aio" / "community"
-SUPERVISORD = "/usr/local/bin/supervisord -c /etc/supervisor/conf.d/supervisor.conf"
+SUPERVISORD = "/usr/bin/supervisord -c /etc/supervisor/conf.d/supervisor.conf"
 
 REQUIRED = {
     "DOMAIN_NAME": "pidash.example.com",
@@ -29,6 +29,7 @@ REQUIRED = {
     "AWS_S3_BUCKET_NAME": "uploads",
     "SECRET_KEY": "s" * 64,
     "LIVE_SERVER_SECRET_KEY": "l" * 64,
+    "ASSISTANT_ENCRYPTION_KEY": "a" * 44,
 }
 
 
@@ -45,6 +46,9 @@ class AioStartEnvTest(unittest.TestCase):
         bin_dir.mkdir()
         (bin_dir / "clear").write_text("#!/bin/sh\n")
         (bin_dir / "clear").chmod(0o755)
+        # start.sh migrates before supervisord; stand in for the migrator.
+        (bin_dir / "pidash-api").write_text("#!/bin/sh\n")
+        (bin_dir / "pidash-api").chmod(0o755)
         dump = work / "env.dump"
         env = {
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",

@@ -6,6 +6,7 @@ rust-version = "1.93"
 description = "Shared desktop ↔ daemon IPC protocol, transport client, and wire DTOs for Pi Dash"
 repository = "https://github.com/The-AI-Republic/pi-dash"
 license = "AGPL-3.0-only"
+authors = ["AI Republic, Inc. and contributors"]
 publish = false
 
 [dependencies]

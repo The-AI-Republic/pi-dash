@@ -35,7 +35,15 @@ Proxied pairs need no entry: the check verifies them live against
 
 EXCLUDED = {}
 
-MISSING_FIX = {}
+MISSING_FIX = {
+    ("/api/runners/{}/sample/", "POST"): (
+        "PDASHOSS01-395 (new-system PR #3564): the old-system half (#3559) "
+        "added Django's first-run sample ticket route and merged first, per "
+        "the two-PR rule, so Rust has no handler yet (parity gap G9). When "
+        "#3564 lands, this check fails until the pair gets a runner_web "
+        "replay session or moves to OWNED_UNCOVERED with its evidence."
+    ),
+}
 
 OWNED_UNCOVERED = {
     ("/api/v1/auth/desktop-handoff/", "POST"): (

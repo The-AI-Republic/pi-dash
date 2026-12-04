@@ -5,11 +5,9 @@
 //! Detection + installation of the `pidash` CLI (the OSS local runner).
 //!
 //! The OSS team ships `pidash` via cargo-dist; every `pidash-v*.*.*` tag in
-//! github.com/The-AI-Republic/pi-dash produces per-platform binaries plus
-//! `pidash-installer.sh` (sh/dash, macOS+Linux) and `pidash-installer.ps1`
-//! (PowerShell, Windows) that download from that release into
-//! `$HOME/.local/bin` (`%USERPROFILE%\.local\bin` on Windows) and add the
-//! directory to the user's PATH.
+//! github.com/The-AI-Republic/pi-dash is a signed runner release. The
+//! desktop release bundles `pidash` from one such tag, staged only after the
+//! release's signed manifest verifies (`desktop/scripts/bundle_agents.py`).
 //!
 //! The desktop wrapper consumes the runner over IPC for the local-runner
 //! feature (desktop+runner on the same machine talk directly, bypassing the
@@ -17,31 +15,33 @@
 //!
 //!   * [`detect_pidash_cli`] — non-destructive probe; returns whether and
 //!     where the binary is installed plus its reported version.
-//!   * [`install_pidash_cli`] — gated behind UI confirmation; downloads
-//!     and runs the OSS installer for the current OS. Streams stdout/stderr
-//!     line-by-line back to the webview as ``pidash-install-log`` events
-//!     so the UI can render install progress.
+//!   * [`install_pidash_cli`] — gated behind UI confirmation; copies the
+//!     app's bundled `pidash` into `$HOME/.local/bin`
+//!     (`%USERPROFILE%\.local\bin` on Windows, where the runner's own
+//!     installer puts it) and streams progress back to the webview as
+//!     ``pidash-install-log`` events.
 //!
-//! Security posture: the installer URL is hardcoded to a specific GitHub
-//! release path. JS in the webview cannot influence which script is run
-//! or where it downloads from — it can only `invoke('install_pidash_cli')`,
-//! and the command itself decides the rest. This is the explicit reason
-//! we did NOT add `tauri-plugin-shell` and surface raw shell execution.
+//! Security posture: the app installs only the `pidash` it shipped with.
+//! It never downloads an installer: a build with no bundled copy refuses
+//! and points at the runner's verified install wrappers. JS in the webview
+//! can only `invoke('install_pidash_cli')`; the command decides the rest.
+//! This is the explicit reason we did NOT add `tauri-plugin-shell` and
+//! surface raw shell execution.
 //!
 //! UI rendering contract: the install log lines emitted on
 //! `pidash-install-log` events MUST be rendered as **plain text only** by
 //! the UI — never via ``innerHTML`` / ``dangerouslySetInnerHTML`` / a
 //! markdown component / any path that interprets HTML. The Rust side
-//! does not sanitize. If the OSS installer is ever compromised, a
+//! does not sanitize. If the CLI's output is ever compromised, a
 //! plain-text-only renderer is what stops a second-stage DOM injection
 //! attack against the Tauri webview (which holds elevated invoke()
 //! privileges). Strip ANSI escapes client-side if you want pretty output.
 //!
 //! Known gaps tracked for follow-ups:
-//!   - No cancellation command. A spawned installer cannot be aborted
-//!     from the UI; closing the window orphans the process. Wire a
-//!     `cancel_pidash_install` command that holds the Child in shared
-//!     state when this becomes user-visible.
+//!   - No cancellation command. A spawned `pidash` command (sign-in, set-up)
+//!     cannot be aborted from the UI; closing the window orphans the
+//!     process. Wire a cancel command that holds the Child in shared state
+//!     when this becomes user-visible.
 //!   - stdout / stderr are read on two threads, so their events can arrive
 //!     at the webview interleaved differently per render. Each `pidash-
 //!     install-log` event now carries a monotonic `seq` (shared counter
@@ -59,6 +59,29 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime};
+
+/// Build a `Command` that never opens a console window on Windows.
+///
+/// The desktop app is a `windows_subsystem = "windows"` process (no console
+/// of its own), but every child it starts — `pidash.exe`, `where.exe`,
+/// `powershell.exe`, the login shell — is a console-subsystem program. A GUI
+/// parent spawning a console child without `CREATE_NO_WINDOW` allocates a
+/// new console and flashes it, even when the child's stdio is piped.
+///
+/// This is the only place `Command::new` may appear in `desktop/src-tauri/src`;
+/// the regression test in this file enforces it so a new spawn site cannot
+/// forget the flag. Piped stdout/stderr keep working with the flag set.
+pub(crate) fn hidden_command<P: AsRef<std::ffi::OsStr>>(program: P) -> Command {
+    #[allow(unused_mut)]
+    let mut cmd = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
 
 /// Result of [`detect_pidash_cli`].
 #[derive(Debug, Serialize, Clone)]
@@ -204,7 +227,7 @@ const PROBE_VERSION_TIMEOUT: Duration = Duration::from_secs(2);
 /// hang, which we kill the child on. Callers treat "version unknown" as
 /// detected-but-version-unknown rather than failing the whole detection.
 fn probe_version(path: &PathBuf) -> Option<String> {
-    let mut child = match Command::new(path)
+    let mut child = match hidden_command(path)
         .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -425,31 +448,51 @@ fn ensure_on_path(dir: &Path, _home: &Path) -> Vec<String> {
     )]
 }
 
-/// Install the CLI from the app's own bundle. `Ok(None)` means there was no
-/// bundled binary to install from and the caller should fall back to the
-/// network installer.
-fn install_from_bundle<R: Runtime>(app: &AppHandle<R>) -> Result<Option<PathBuf>, String> {
-    let Some(bundled) = bundled_cli(app) else {
-        return Ok(None);
-    };
-    let Some(home) = dirs_home() else {
-        return Ok(None);
-    };
+/// What a build with no bundled CLI says instead of downloading one.
+pub(crate) const NO_BUNDLE_MESSAGE: &str = "This build of Pi Dash has no bundled pidash CLI to install. \
+Install pidash with the verified installer attached to a pidash-v<version> release \
+(install.sh, or install.ps1 on Windows) at https://github.com/The-AI-Republic/pi-dash/releases, \
+then try again.";
+
+/// Install the CLI from the app's own bundle. This is the only way the app
+/// installs `pidash`: with no bundled copy it refuses ([`NO_BUNDLE_MESSAGE`])
+/// rather than downloading one, and a failed copy leaves the installed
+/// `pidash` as it was.
+fn install_from_bundle<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    let bundled = bundled_cli(app);
+    let home = dirs_home();
     let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    let dest_dir = cli_install_dir(&home, local_app_data.as_deref());
-    let log = |line: String| {
-        let _ = app.emit("pidash-install-log", serde_json::json!({ "line": line }));
+    install_bundled(
+        bundled.as_deref(),
+        home.as_deref(),
+        local_app_data.as_deref(),
+        |line| {
+            let _ = app.emit("pidash-install-log", serde_json::json!({ "line": line }));
+        },
+    )
+}
+
+pub(crate) fn install_bundled(
+    bundled: Option<&Path>,
+    home: Option<&Path>,
+    local_app_data: Option<&Path>,
+    mut log: impl FnMut(String),
+) -> Result<PathBuf, String> {
+    let Some(bundled) = bundled else {
+        return Err(NO_BUNDLE_MESSAGE.to_string());
     };
+    let home = home.ok_or("cannot find your home directory to install the pidash CLI into")?;
+    let dest_dir = cli_install_dir(home, local_app_data);
     log(format!(
         "Installing the bundled pidash CLI into {}",
         dest_dir.display()
     ));
-    let installed = copy_bundled_cli(&bundled, &dest_dir)?;
+    let installed = copy_bundled_cli(bundled, &dest_dir)?;
     log(format!("Installed {}", installed.display()));
-    for note in ensure_on_path(&dest_dir, &home) {
+    for note in ensure_on_path(&dest_dir, home) {
         log(note);
     }
-    Ok(Some(installed))
+    Ok(installed)
 }
 
 /// Sign the installed CLI in, using the grant the app already approved.
@@ -531,7 +574,7 @@ fn which_pidash() -> Option<PathBuf> {
     } else {
         ("which", "pidash")
     };
-    let output = Command::new(cmd)
+    let output = hidden_command(cmd)
         .arg(arg)
         .stdin(Stdio::null())
         .output()
@@ -589,27 +632,6 @@ pub async fn detect_pidash_cli() -> PidashStatus {
         .await
         .unwrap_or_else(|_| PidashStatus::not_installed())
 }
-
-/// URL of the cargo-dist-generated installer for the trusted `pidash`
-/// release used by this desktop build.
-///
-/// Hardcoded so the webview cannot influence which script is fetched.
-///
-/// The URL and SHA-256 must be updated together. Pinning the release tag
-/// closes the `releases/latest` substitution risk; verifying the script
-/// body before execution closes corrupted or replaced asset downloads.
-///
-/// `INSTALLER_RELEASE_TAG` is read only by the tests below: it exists so a
-/// version bump that updates one URL and forgets the other fails the suite
-/// instead of shipping a mismatched pair.
-#[cfg(test)]
-const INSTALLER_RELEASE_TAG: &str = "pidash-v0.1.29";
-const INSTALLER_URL_SH: &str = "https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.29/pidash-installer.sh";
-const INSTALLER_URL_PS1: &str = "https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.29/pidash-installer.ps1";
-const INSTALLER_SHA256_SH: &str =
-    "1ab3ed6ff18aa8c36b91b03eaec1e1b3743c2ff2bac8c57bf19a0704e46b5dd1";
-const INSTALLER_SHA256_PS1: &str =
-    "159bb4b41aaecbace007d6073470dd107deb08d8be9644862075d148cd6d59d7";
 
 /// Module-level lock preventing concurrent install runs. Two rapid invokes
 /// (double-click, accidental retry), or a manual install colliding with the
@@ -670,14 +692,12 @@ struct InstallLogLine {
     seq: u64,
 }
 
-/// Spawn the OSS installer and stream its output to the webview.
+/// Install the app's bundled `pidash` and stream progress to the webview.
 ///
-/// Returns Ok(()) on installer exit code 0. Returns Err(message) on any
-/// failure mode the UI should surface (bad spawn, non-zero exit, missing
-/// `curl`/`powershell`, install already in progress). The UI is expected
-/// to follow up with a fresh [`detect_pidash_cli`] regardless — even on
-/// success we don't trust the installer's exit code as proof of
-/// installation.
+/// Returns Ok(()) once the bundled copy is in place. Returns Err(message) on
+/// any failure mode the UI should surface (no bundled copy in this build, a
+/// failed copy, install already in progress). The UI is expected to follow
+/// up with a fresh [`detect_pidash_cli`] regardless.
 #[tauri::command]
 pub async fn install_pidash_cli<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     // Concurrency guard — rejects re-entry (double-click, or a collision with
@@ -688,140 +708,14 @@ pub async fn install_pidash_cli<R: Runtime>(app: AppHandle<R>) -> Result<(), Str
         return Err(INSTALL_BUSY_MESSAGE.to_string());
     };
 
-    // The app already ships this exact program, so install from the bundle
-    // rather than downloading a second copy. Offline, instant, and the bytes
-    // are the ones this app was tested with. Falls through to the network
-    // installer when there is no bundle to copy from (a dev build)
-    // (design §4.5).
+    // The app already ships this exact program (staged from a verified
+    // runner release), so it installs that copy and nothing else: no network
+    // installer, no fallback (design §4.5, PDASHOSS01-386).
     let bundle_app = app.clone();
     match tauri::async_runtime::spawn_blocking(move || install_from_bundle(&bundle_app)).await {
-        Ok(Ok(Some(_))) => return Ok(()),
-        Ok(Ok(None)) => {}
-        Ok(Err(e)) => {
-            let _ = app.emit(
-                "pidash-install-log",
-                serde_json::json!({ "line": format!("bundled install failed ({e}); downloading instead") }),
-            );
-        }
-        Err(e) => return Err(format!("install task panicked: {e}")),
-    }
-
-    let (program, args) = installer_command();
-
-    // Run on a blocking-friendly task so we can use std::process::Command
-    // (simpler than tokio::process for line-buffered I/O) without blocking
-    // the tauri async runtime.
-    let app_clone = app.clone();
-    let join = tauri::async_runtime::spawn_blocking(move || {
-        run_streaming(&app_clone, &program, &args, None, None)
-    });
-    match join.await {
-        Ok(result) => result,
+        Ok(result) => result.map(|_| ()),
         Err(e) => Err(format!("install task panicked: {e}")),
     }
-}
-
-/// Build the platform-specific installer command.
-///
-/// Hardening choices:
-///   * `--proto =https --proto-redir =https` forces curl to refuse any
-///     non-HTTPS scheme, including a 30x redirect to plain http.
-///   * On Unix, avoid `curl | sh`. We download to a temp file first, then
-///     execute it only if `curl` succeeded and the file matches the
-///     bundled SHA-256. This keeps the script POSIX-sh compatible on both
-///     Linux and macOS without relying on Bash-only `pipefail`.
-///   * On Windows, resolve powershell.exe by absolute path through
-///     %SystemRoot% so a malicious `powershell.exe` earlier in PATH cannot
-///     hijack execution, and download the installer to a temp file instead
-///     of piping `Invoke-RestMethod` into `Invoke-Expression`. The temp
-///     file is SHA-256 verified before the child PowerShell executes it.
-fn installer_command() -> (PathBuf, Vec<String>) {
-    if cfg!(windows) {
-        let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
-        let powershell_path = PathBuf::from(system_root)
-            .join("System32")
-            .join("WindowsPowerShell")
-            .join("v1.0")
-            .join("powershell.exe");
-        return (
-            powershell_path,
-            vec![
-                "-NoProfile".into(),
-                "-ExecutionPolicy".into(),
-                "Bypass".into(),
-                "-Command".into(),
-                windows_installer_script(),
-            ],
-        );
-    }
-
-    (
-        PathBuf::from("/bin/sh"),
-        vec![
-            "-c".into(),
-            format!(
-                "set -eu; \
-                 command -v curl >/dev/null || \
-                     {{ echo 'curl is required' >&2; exit 127; }}; \
-                 tmp=$(mktemp \"${{TMPDIR:-/tmp}}/pidash-installer.XXXXXX\"); \
-                 trap 'rm -f \"$tmp\"' EXIT HUP INT TERM; \
-                 curl --proto '=https' --proto-redir '=https' -fsSL '{url}' -o \"$tmp\"; \
-                 if command -v sha256sum >/dev/null 2>&1; then \
-                     actual=$(sha256sum < \"$tmp\" | awk '{{print $1}}'); \
-                 elif command -v shasum >/dev/null 2>&1; then \
-                     actual=$(shasum -a 256 < \"$tmp\" | awk '{{print $1}}'); \
-                 else \
-                     echo 'sha256sum or shasum is required' >&2; exit 127; \
-                 fi; \
-                 if [ \"$actual\" != '{sha256}' ]; then \
-                     echo \"installer checksum mismatch: expected {sha256}, got $actual\" >&2; \
-                     exit 1; \
-                 fi; \
-                 /bin/sh \"$tmp\"",
-                url = INSTALLER_URL_SH,
-                sha256 = INSTALLER_SHA256_SH
-            ),
-        ],
-    )
-}
-
-fn windows_installer_script() -> String {
-    // `-UseBasicParsing` on Invoke-WebRequest: PowerShell 5.1 (still the
-    // default on shipping Windows SKUs) otherwise routes IWR through the
-    // legacy IE parser, which hangs or errors on systems where the IE
-    // first-run UX has never been completed (Server, fresh Win11, IE
-    // removed). The response is a `.ps1`, not HTML — basic parsing is
-    // strictly correct.
-    //
-    // Executing the downloaded script in a *child* powershell process
-    // via `-File $tmp` instead of the call operator `& $tmp`: cargo-dist's
-    // installer.ps1 ends with `exit`, which under `& $tmp` terminates the
-    // current PowerShell session and bypasses the `finally` cleanup,
-    // leaking the temp `.ps1`. A child process means `exit` only kills
-    // the child, so the parent runs `finally` and removes the temp file.
-    // `$PSHOME\powershell.exe` is the same interpreter that's already
-    // executing us (resolved by absolute path from %SystemRoot% on the
-    // Rust side), so PATH-shadowing remains closed off.
-    format!(
-        "$ErrorActionPreference = 'Stop'; \
-         [System.Net.ServicePointManager]::SecurityProtocol = \
-           [System.Net.SecurityProtocolType]::Tls12; \
-         $tmp = Join-Path ([System.IO.Path]::GetTempPath()) \
-           ('pidash-installer-' + [System.Guid]::NewGuid().ToString('N') + '.ps1'); \
-         try {{ \
-           Invoke-WebRequest -Uri '{url}' -OutFile $tmp -UseBasicParsing; \
-           $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $tmp).Hash.ToLowerInvariant(); \
-           if ($actual -ne '{sha256}') {{ \
-             throw \"installer checksum mismatch: expected {sha256}, got $actual\" \
-           }} \
-           & \"$PSHOME\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File $tmp; \
-           if ($LASTEXITCODE -ne $null -and $LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }} \
-         }} finally {{ \
-           Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue \
-         }}",
-        url = INSTALLER_URL_PS1,
-        sha256 = INSTALLER_SHA256_PS1
-    )
 }
 
 /// Spawn `program` with stdout/stderr piped. `stdin`, when given, is written
@@ -840,18 +734,12 @@ pub(crate) fn spawn_piped(
 ) -> Result<Child, String> {
     use std::io::Write;
 
-    let mut command = Command::new(program);
+    let mut command = hidden_command(program);
     command
         .env_remove("PIDASH_CONFIG_DIR")
         .env_remove("PIDASH_DATA_DIR");
     if let Some(path) = path {
         command.env("PATH", path);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
     }
     let mut child = command
         .args(args)
@@ -1050,7 +938,7 @@ mod bundle_install_tests {
             home.join(".local").join("bin")
         );
         // LOCALAPPDATA must not divert the copy — cargo-dist never
-        // installs there, so the bundled copy and the network installer's
+        // installs there, so the bundled copy and the runner installer's
         // copy stay the same file on every platform.
         let lad = PathBuf::from("C:\\Users\\dev\\AppData\\Local");
         assert_eq!(
@@ -1257,68 +1145,223 @@ mod tests {
         );
     }
 
-    /// The pinned installer must keep the device-code login the desktop
-    /// passes (`--device-code-stdin`, first in 0.1.28) and the Windows
-    /// `$HOME` install (first in 0.1.29). Regression guard against
-    /// silently re-pinning to an older release (PIDESKAPP-44).
+    /// The app installs only the `pidash` it shipped with. A build with no
+    /// bundled copy refuses and says how to install a verified release. It
+    /// never falls back to downloading an installer that does not check
+    /// what it fetches (PDASHOSS01-386).
     #[test]
-    fn installer_pin_is_at_least_0_1_29() {
-        assert_eq!(INSTALLER_RELEASE_TAG, "pidash-v0.1.29");
-        assert!(INSTALLER_URL_SH.contains(INSTALLER_RELEASE_TAG));
-        assert!(INSTALLER_URL_PS1.contains(INSTALLER_RELEASE_TAG));
+    fn a_build_without_a_bundled_cli_refuses_instead_of_downloading() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let mut lines = Vec::new();
+        let err = install_bundled(None, Some(&home), None, |l| lines.push(l)).unwrap_err();
+        assert_eq!(err, NO_BUNDLE_MESSAGE);
+        assert!(
+            err.contains("install.sh") && err.contains("install.ps1"),
+            "{err}"
+        );
+        assert!(!err.contains("releases/latest"), "{err}");
+        // Points at the releases, to pick a tagged runner release, not at a
+        // document that may show a mutable-latest one-liner.
+        assert!(
+            err.contains("https://github.com/The-AI-Republic/pi-dash/releases")
+                && err.contains("pidash-v"),
+            "{err}"
+        );
+        assert!(!err.contains("README"), "{err}");
+        assert!(
+            !cli_install_dir(&home, None).exists(),
+            "nothing may be installed"
+        );
+        assert!(lines.is_empty(), "{lines:?}");
     }
 
+    /// A bundled copy that cannot be installed is an error, and the copy
+    /// already installed is left exactly as it was.
+    #[test]
+    fn a_failed_bundled_install_leaves_the_active_install_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let dest_dir = cli_install_dir(&home, None);
+        std::fs::create_dir_all(&dest_dir).unwrap();
+        let name = if cfg!(windows) {
+            "pidash.exe"
+        } else {
+            "pidash"
+        };
+        std::fs::write(dest_dir.join(name), b"active").unwrap();
+        let missing = tmp.path().join("bundle").join(name);
+        let err = install_bundled(Some(&missing), Some(&home), None, |_| {}).unwrap_err();
+        assert!(err.contains("copying"), "{err}");
+        assert_eq!(std::fs::read(dest_dir.join(name)).unwrap(), b"active");
+    }
+
+    /// The copy into the staging file succeeds but moving it into place
+    /// fails: what is at the destination stays, and no staging file is left.
+    /// (A non-empty directory at the destination makes the rename fail on
+    /// Unix; on Windows it would be set aside like a running binary.)
     #[cfg(unix)]
     #[test]
-    fn unix_installer_uses_posix_sh_without_pipeline() {
-        let (program, args) = installer_command();
-        assert_eq!(program, PathBuf::from("/bin/sh"));
-        assert_eq!(args.first().map(String::as_str), Some("-c"));
-        let script = args.get(1).expect("script arg");
-        assert!(script.contains("set -eu"));
-        assert!(!script.contains("pipefail"));
-        assert!(!script.contains("| sh"));
-        assert!(script.contains("-o \"$tmp\""));
-        assert!(script.contains("--proto '=https'"));
-        assert!(script.contains(INSTALLER_URL_SH));
-        assert!(script.contains(INSTALLER_RELEASE_TAG));
-        assert!(!script.contains("releases/latest"));
-        assert!(script.contains(INSTALLER_SHA256_SH));
-        assert!(script.contains("sha256sum < \"$tmp\""));
-        assert!(script.contains("shasum -a 256 < \"$tmp\""));
-        assert!(script.contains("installer checksum mismatch"));
-        let verify_idx = script.find("installer checksum mismatch").unwrap();
-        let exec_idx = script.find("/bin/sh \"$tmp\"").unwrap();
-        assert!(verify_idx < exec_idx);
+    fn a_failed_move_into_place_leaves_the_destination_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let dest_dir = cli_install_dir(&home, None);
+        let blocker = dest_dir.join("pidash");
+        std::fs::create_dir_all(&blocker).unwrap();
+        std::fs::write(blocker.join("keep"), b"active").unwrap();
+        let bundled = tmp.path().join("pidash");
+        std::fs::write(&bundled, b"bundled").unwrap();
+
+        let err = install_bundled(Some(&bundled), Some(&home), None, |_| {}).unwrap_err();
+        assert!(err.contains("installing"), "{err}");
+        assert_eq!(std::fs::read(blocker.join("keep")).unwrap(), b"active");
+        let mut left: Vec<_> = std::fs::read_dir(&dest_dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, vec!["pidash".to_string()], "staging file left behind");
     }
 
     #[test]
-    fn windows_installer_script_downloads_before_execution() {
-        let script = windows_installer_script();
-        assert!(script.contains("Invoke-WebRequest"));
-        assert!(script.contains("-OutFile $tmp"));
-        // PS 5.1 requires -UseBasicParsing or IWR routes through the IE
-        // parser and hangs on systems where IE first-run never ran.
-        assert!(script.contains("-UseBasicParsing"));
-        assert!(script.contains(INSTALLER_URL_PS1));
-        assert!(script.contains(INSTALLER_RELEASE_TAG));
-        assert!(!script.contains("releases/latest"));
-        assert!(script.contains(INSTALLER_SHA256_PS1));
-        assert!(script.contains("Get-FileHash -Algorithm SHA256"));
-        assert!(script.contains("installer checksum mismatch"));
-        // Execute the downloaded script in a CHILD powershell process so
-        // an `exit` in the installer doesn't tear down the parent before
-        // the `finally` block can remove the temp file.
-        assert!(script.contains("$PSHOME\\powershell.exe"));
-        assert!(script.contains("-File $tmp"));
-        let verify_idx = script.find("Get-FileHash").unwrap();
-        let exec_idx = script.find("-File $tmp").unwrap();
-        assert!(verify_idx < exec_idx);
-        // Regression guard: ensure we never go back to the in-process
-        // call-operator form, which bypasses `finally` on `exit`.
-        assert!(!script.contains("& $tmp;"));
-        assert!(script.contains("Remove-Item -LiteralPath $tmp"));
-        assert!(!script.contains("iex"));
-        assert!(!script.contains("Invoke-Expression"));
+    fn the_bundled_cli_is_installed_into_the_official_location() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let name = if cfg!(windows) {
+            "pidash.exe"
+        } else {
+            "pidash"
+        };
+        let bundled = tmp.path().join(name);
+        std::fs::write(&bundled, b"bundled").unwrap();
+        let mut lines = Vec::new();
+        let installed =
+            install_bundled(Some(&bundled), Some(&home), None, |l| lines.push(l)).unwrap();
+        assert_eq!(installed, cli_install_dir(&home, None).join(name));
+        assert_eq!(std::fs::read(&installed).unwrap(), b"bundled");
+        assert!(
+            lines.iter().any(|l| l.starts_with("Installed ")),
+            "{lines:?}"
+        );
+    }
+
+    /// No network installer is left in the app: no release URL, no
+    /// cargo-dist installer, no "downloading instead" fallback.
+    #[test]
+    fn the_app_carries_no_network_installer() {
+        // Every line outside the `#[cfg(test)] mod` blocks, wherever they
+        // sit in the file.
+        let source = include_str!("pidash_cli.rs");
+        let mut code = String::new();
+        let mut lines = source.lines().peekable();
+        while let Some(line) = lines.next() {
+            if line == "#[cfg(test)]" && lines.peek().is_some_and(|l| l.starts_with("mod ")) {
+                for inner in lines.by_ref() {
+                    if inner == "}" {
+                        break;
+                    }
+                }
+                continue;
+            }
+            code.push_str(line);
+            code.push('\n');
+        }
+        assert!(
+            code.contains("fn install_from_bundle"),
+            "the scan lost the app code"
+        );
+        for needle in [
+            "releases/download",
+            "releases/latest",
+            "pidash-installer.sh",
+            "pidash-installer.ps1",
+            "downloading instead",
+            "Invoke-WebRequest",
+            "curl ",
+        ] {
+            assert!(
+                !code.contains(needle),
+                "pidash_cli.rs still contains {needle:?}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod hidden_command_regression {
+    use std::path::PathBuf;
+
+    fn slice_fn<'a>(src: &'a str, needle: &str) -> &'a str {
+        let start = src
+            .find(needle)
+            .unwrap_or_else(|| panic!("function {needle:?} not found"));
+        let open = src[start..]
+            .find('{')
+            .unwrap_or_else(|| panic!("no opening brace for {needle:?}"));
+        let mut depth = 0usize;
+        for (i, c) in src[start + open..].char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return &src[start..start + open + i + 1];
+                    }
+                }
+                _ => {}
+            }
+        }
+        &src[start..]
+    }
+
+    /// PIDESKAPP-115: a GUI-subsystem parent spawning a console child without
+    /// CREATE_NO_WINDOW flashes a console window. Every spawn in
+    /// `desktop/src-tauri/src` must go through `hidden_command` so a new site
+    /// cannot forget the flag. This test scans the source so it runs on Linux
+    /// CI too.
+    #[test]
+    fn all_child_spawns_go_through_hidden_command() {
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let src = std::fs::read_to_string(manifest.join("src").join("pidash_cli.rs"))
+            .expect("reading pidash_cli.rs");
+        // Helper must exist.
+        assert!(
+            src.contains("fn hidden_command"),
+            "missing shared hidden_command helper — add it in pidash_cli.rs"
+        );
+        // The helper itself must construct the Command.
+        let helper = slice_fn(&src, "fn hidden_command");
+        assert!(
+            helper.contains("Command::new"),
+            "hidden_command must be the only place that calls Command::new"
+        );
+        // Each spawn site must call the helper and must not contain a bare
+        // construction. Check the function bodies only, so this test's own
+        // search string cannot self-match.
+        for fname in ["fn probe_version", "fn which_pidash", "fn spawn_piped"] {
+            let body = slice_fn(&src, fname);
+            assert!(
+                body.contains("hidden_command("),
+                "{fname} must spawn via hidden_command, got:\n{body}"
+            );
+            assert!(
+                !body.contains("Command::new"),
+                "{fname} still contains a bare Command::new — use hidden_command"
+            );
+        }
+        // setup.rs login-shell spawn (Unix-only today) must also go through it.
+        let setup_src = std::fs::read_to_string(manifest.join("src").join("setup.rs"))
+            .expect("reading setup.rs");
+        let body = slice_fn(&setup_src, "fn login_shell_path_with");
+        assert!(
+            body.contains("hidden_command("),
+            "login_shell_path_with must spawn via hidden_command, got:\n{body}"
+        );
+        assert!(
+            !body.contains("Command::new"),
+            "login_shell_path_with still contains a bare Command::new"
+        );
     }
 }

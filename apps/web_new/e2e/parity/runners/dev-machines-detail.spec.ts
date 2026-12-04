@@ -620,7 +620,7 @@ test(
       expect(byLabel.get("macOS / Linux")?.downloadHref).toBeNull();
       expect(byLabel.get("Windows (PowerShell)")?.downloadHref).toBeNull();
       const msiHref = byLabel.get("Windows (MSI)")?.downloadHref ?? "";
-      expect(msiHref).toContain("releases/latest/download");
+      expect(msiHref).toContain("releases/download/pidash-v");
       expect(msiHref.endsWith(".msi")).toBe(true);
     });
 

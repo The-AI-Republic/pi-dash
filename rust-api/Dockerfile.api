@@ -1,8 +1,8 @@
 # Rust API image (PIDASHCONV-813, D-37): translates apps/api/Dockerfile.api.
 # Multi-stage: cargo build in a Rust builder, then a minimal Debian runtime
 # (binary + entrypoints + data; no toolchain, no Python). Build from the
-# repo root (the runtime stage still copies seeds + package.json fallbacks
-# from apps/api until NEWPIDASH-377 lands):
+# repo root (the image ships no apps/api files: the instance version and
+# the seed catalog are embedded in the binary, NEWPIDASH-377):
 #   docker build -f rust-api/Dockerfile.api -t pidash-api:test .
 #
 # The migrator entrypoint still shells to `python manage.py migrate`
