@@ -52,13 +52,13 @@ creating a release tag, by the publisher or anyone else, publishes nothing.
 
 ## What enforces it
 
-| Promise | Enforced by |
-| --- | --- |
-| Ordinary identities cannot create, move or delete a tag | The tag ruleset in `ruleset.json` (every tag, `~ALL`), whose only bypass actor is the publisher GitHub App |
-| Publish credentials exist only in the publisher | Registry, cloud and App credentials are secrets of the `release-publisher` environment; no repository-level publish secrets |
-| An unscanned ref or artifact cannot be published | The publisher needs the scan job and verifies the approved manifest digest before any publishing step |
-| Workflows cannot drift from the above | `gate.py check-policy`, run on every pull request by `publication-gate.yml`: the base branch's checker, checked out into its own directory and run with `python -I`, with no pull request code run in that job |
-| The checker and workflows cannot be changed quietly | `CODEOWNERS` covers this directory, every workflow and the image build action |
+| Promise                                                 | Enforced by                                                                                                                                                                                                    |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ordinary identities cannot create, move or delete a tag | The tag ruleset in `ruleset.json` (every tag, `~ALL`), whose only bypass actor is the publisher GitHub App                                                                                                     |
+| Publish credentials exist only in the publisher         | Registry, cloud and App credentials are secrets of the `release-publisher` environment; no repository-level publish secrets                                                                                    |
+| An unscanned ref or artifact cannot be published        | The publisher needs the scan job and verifies the approved manifest digest before any publishing step                                                                                                          |
+| Workflows cannot drift from the above                   | `gate.py check-policy`, run on every pull request by `publication-gate.yml`: the base branch's checker, checked out into its own directory and run with `python -I`, with no pull request code run in that job |
+| The checker and workflows cannot be changed quietly     | `CODEOWNERS` covers this directory, every workflow and the image build action                                                                                                                                  |
 
 `gate.py check-policy` checks every workflow. It fails a pull request that
 adds a tag, release, `pull_request_target` or `workflow_run` trigger, reads
@@ -92,13 +92,13 @@ Until they are in place, the publisher job fails closed: it has no
 credentials and the live ruleset check fails.
 
 1. **Publisher GitHub App.** Create an App owned by the organization with
-   repository permissions *Contents: read and write* and *Administration:
-   read* (to read the ruleset), install it on this repository only, and note
+   repository permissions _Contents: read and write_ and _Administration:
+   read_ (to read the ruleset), install it on this repository only, and note
    its App ID.
 2. **Environments.**
-   - `release-publisher`: required reviewers (the release owners), *Prevent
-     self-review* on, deployment branches limited to `main` (*Selected
-     branches and tags*, one rule for the branch `main`, so only runs whose
+   - `release-publisher`: required reviewers (the release owners), _Prevent
+     self-review_ on, deployment branches limited to `main` (_Selected
+     branches and tags_, one rule for the branch `main`, so only runs whose
      ref is `refs/heads/main` can deploy). Variable
      `PUBLISHER_APP_ID`; secrets `PUBLISHER_APP_PRIVATE_KEY`,
      `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `AWS_ACCESS_KEY_ID`,
@@ -124,10 +124,11 @@ credentials and the live ruleset check fails.
    new tag shape cannot slip past it. Then confirm an ordinary push is
    refused:
    `git push origin <any-sha>:refs/tags/v0.0.0-gate-check` must fail.
+
 5. **Make the checks required** on `main` (`publication gate policy` and
-   `publication gate tests`), and turn on *Require review from Code Owners*
+   `publication gate tests`), and turn on _Require review from Code Owners_
    so the `CODEOWNERS` entries for the gate and the workflows apply.
-6. **Default workflow permissions**: *Read repository contents* (Settings →
+6. **Default workflow permissions**: _Read repository contents_ (Settings →
    Actions → General), since workflows other than the publishing ones need
    not declare top-level permissions.
 
@@ -259,6 +260,24 @@ A finding names the rule and the object (`blob 1a2b3c4d5e6f`, `commit …`,
 it by rewriting the unpushed history (an interactive rebase or a fresh
 branch): a commit that deletes the leak does not unpublish it.
 `git push --no-verify` skips the hook; do not use it for public remotes.
+
+## History and artifact inventory
+
+The gate covers what a release will publish. `inventory.py` runs the same
+scanner over what is already public, and `INVENTORY.md` records the result
+and a disposition for each finding:
+
+```bash
+python3 -I .github/publication-gate/inventory.py tree          # tracked tree
+python3 -I .github/publication-gate/inventory.py history       # every blob on every local ref
+python3 -I .github/publication-gate/inventory.py design-docs   # .ai_design/ dispositions
+```
+
+Both scans take `--denylist-env PUBLICATION_DENYLIST` to add the private
+markers. `test_inventory.py` fails when a file under `.ai_design/` has no
+row in `INVENTORY.md`, so a new design doc is public only once someone
+marks it `keep` there; design docs belong in the private repository by
+default.
 
 ## Running it locally
 

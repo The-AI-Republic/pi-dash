@@ -806,7 +806,7 @@ already-loaded project store and simply listed nothing when that store was
 empty, which reads as "no projects" rather than as an error; the new picker
 never shows an empty list in place of a failed read. The session-death cause
 itself is a backend/local-stack question tracked outside this area
-(PRIVATEPI1, NEWFRONT-1039). Oracle: `create-modal.spec.ts`.
+(cloud edition, NEWFRONT-1039). Oracle: `create-modal.spec.ts`.
 
 Parent handling (ISS-122) runs through an add-parent chip opening a
 project-scoped search, debounced at half a second, excluding the item
