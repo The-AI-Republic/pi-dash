@@ -2,6 +2,7 @@
   "name": "@pidash/api-client",
   "version": "0.0.0",
   "description": "HTTP client and endpoint contracts for the new frontend. Empty scaffold from NEWFRONT-12; the fetch client and first contracts land in NEWFRONT-14.",
+  "license": "AGPL-3.0-only",
   "files": [
     "dist"
   ],

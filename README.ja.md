@@ -61,15 +61,15 @@ Pi Dash はエージェント非依存であり、お好みのコーディング
 
 ### 1. Pi Dash Platform（セルフホスト）
 
+プラットフォームは、Rust API（`rust-api/`。バックグラウンド worker とデータベースマイグレーターも実行します）、React Web アプリ（`apps/web_new/`。インスタンス管理と公開スペースも提供します）、リアルタイムサーバー（`apps/live/`）で構成され、その前段に Caddy プロキシがあります。バックグラウンドジョブは Postgres にキューイングされるため、メッセージブローカーは不要です。Django バックエンドと旧フロントエンドは凍結されており、どのインストール方法にも含まれません。
+
 #### 要件
 
-- Docker Engine がインストールされ、稼働していること
-- Node.js バージョン 22 以上 [LTS バージョン](https://nodejs.org/en/about/previous-releases)
-- Python バージョン 3.12 以上
-- Postgres バージョン v15 以上
-- Valkey v7 以上（または Redis 7 以上、ドロップイン互換）
+- Docker Engine（Compose v2 付き）がインストールされ、起動していること
+- Node.js バージョン 22 以上（[LTS バージョン](https://nodejs.org/en/about/previous-releases)）（`setup.sh` がワークスペースのパッケージをインストールします）
+- Postgres v15 以上、Valkey v7 以上（または Redis 7 以上）、MinIO は Compose ファイルが起動するため、別途インストールは不要です
 - **メモリ**: 最低 **12 GB RAM** を推奨
-  > RAM が 8 GB しかないシステムでプロジェクトを実行すると、セットアップの失敗やメモリクラッシュ（特に Docker コンテナのビルド/起動時や依存関係のインストール時）につながる可能性があります。GitHub Codespaces などのクラウド環境を使用するか、可能であればローカルの RAM を増設してください。
+  > RAM が 8 GB しかないシステムでプロジェクトを実行すると、セットアップの失敗やメモリクラッシュが発生する可能性があります（特に Docker コンテナのビルド／起動時や依存関係のインストール時）。可能であれば GitHub Codespaces などのクラウド環境を使用するか、ローカルの RAM を増設してください。
 
 #### セットアップ
 
@@ -87,30 +87,28 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
-`setup.sh` は、すべての `.env.example` を対応する `.env` にコピーし（リポジトリのルートに加えて `apps/web`、`apps/api`、`apps/space`、`apps/admin`、`apps/live`）、一意の Django `SECRET_KEY` を生成して `apps/api/.env` に追記し、その後 `pnpm install` を実行します。デフォルトのループバック開発セットアップでは、`.env` ファイルを手動で編集する必要はありません。`.env.example` のデフォルト値（localhost の URL、`pi-dash` データベースの認証情報、ローカルの MinIO エンドポイントなど）はそのまま動作します。デフォルト以外のホスト/ポートにバインドする場合や、外部サービスを組み込む場合にのみ編集してください。
+`setup.sh` はそれぞれの `.env.example` から `.env`（Postgres、Valkey、MinIO、プロキシのポート）、`rust-api/.env`（Rust API、worker、マイグレーター、live）、`apps/live/.env` を作成します。既存のファイルは上書きしません。`SECRET_KEY`、`LIVE_SERVER_SECRET_KEY`、`ASSISTANT_ENCRYPTION_KEY` は一度だけ生成され、再実行しても変わりません。続いて Rust イメージをビルドし、データベースマイグレーター（`pidash-api migrate up`）を実行します。マイグレーションに失敗すると setup は停止し、何も起動しません。最後に `pnpm install` を実行します。デフォルト設定はポート 80 でのローカルインストール向けです。別のポートを使う場合は、`.env` の `LISTEN_HTTP_PORT` を設定し、`rust-api/.env` の `WEB_URL` と `CORS_ALLOWED_ORIGINS` に同じオリジン（例: `http://localhost:8080`）を設定してください。
 
-3. コンテナを起動する
-
-```bash
-docker compose -f docker-compose-local.yml up
-```
-
-4. Web アプリを起動する:
+3. スタックを起動する
 
 ```bash
-pnpm dev
+docker compose up -d
 ```
 
-5. ブラウザで http://localhost:3001/god-mode/ を開き、インスタンス管理者として自身を登録する
-6. ブラウザで http://localhost:3000 を開き、同じ認証情報でログインする
+`web_new`、Rust の `api` と `worker`、`live`、`proxy`、Postgres、Valkey、MinIO をビルドして起動します。`api` と `worker` はマイグレーターの完了後にのみ起動します。新しいコードを取り込んだ後のアップグレードは `docker compose run --rm migrator && docker compose up -d --build` を実行してください。
+
+4. ブラウザで http://localhost/god-mode/ を開き、インスタンス管理者として自分を登録する
+5. ブラウザで http://localhost を開き、同じ認証情報でログインする
+
+ホットリロード付きの開発環境（`docker-compose-local.yml`: Rust API はポート 8000、`web_new` 開発サーバーはポート 3010）については [ローカルでのはじめ方](./docs/wiki/04-getting-started.md) を参照してください。
 
 #### 本番デプロイ
 
-実際のセルフホストデプロイ（ローカル開発ではない場合）では、どれだけ自分で管理したいかに応じて適した方法を選んでください。
+実際のセルフホストデプロイ（ローカル開発ではない場合）では、どこまで自分で管理したいかに応じて方法を選んでください。
 
-- **[オールインワン Docker イメージ](./deployments/aio/community/README.md)** — すべての Pi Dash サービスをバンドルし、内部で `supervisord` によって管理される単一コンテナ。最もシンプルな方法で、単一の `docker run` コマンドで済みます。デモ、ホームラボ環境、評価、小規模チームに最適です。外部の Postgres / Redis / RabbitMQ / S3 互換ストレージは引き続き必要です。
-- **[Docker Compose / Swarm によるセルフホスト](./deployments/cli/community/README.md)** — フルのマイクロサービススタック（6 つのサービスコンテナ + データベース + キュー + ストレージ）。設定は多くなりますが、サービスごとに独立したスケーリングとローリングアップデートが可能です。評価目的を超えるあらゆる用途に推奨します。
-- **Kubernetes / Helm** — Helm チャートの公開は計画中ですが、まだ提供されていません。[`deployments/kubernetes/community/README.md`](./deployments/kubernetes/community/README.md) を参照してください。
+- **[All-in-One Docker イメージ](./deployments/aio/community/README.md)** — すべての Pi Dash サービスを 1 つのコンテナにまとめ、内部で `supervisord` が管理します。最も簡単な方法: 同じフォルダーの compose バンドル（専用の Postgres、Valkey、MinIO 付き）を使うか、1 つの `docker run` コマンドで自前の Postgres、Valkey、S3 互換ストレージに接続します。デモ、ホームラボ、評価、小規模チームに最適です。
+- **[Docker Compose / Swarm によるセルフホスト](./deployments/cli/community/README.md)** — フルのマイクロサービス構成（`web_new`、Rust API・worker・マイグレーター、`live`、Caddy プロキシ、およびデータベース・キャッシュ・ストレージ）。設定項目は増えますが、サービスごとに独立したスケーリングとローリングアップデートが可能です。評価以外の用途ではこちらを推奨します。
+- **Kubernetes / Helm** — Helm chart の公開は計画中ですが、まだリリースされていません。[`deployments/kubernetes/community/README.md`](./deployments/kubernetes/community/README.md) を参照してください。
 
 ### 2. Pi Dash CLI & Runner Daemon
 
@@ -188,7 +186,7 @@ Codex ユーザーは、Codex セッション内から組み込みの `$skill-in
 ## ⚙️ 使用技術
 
 [![React Router](https://img.shields.io/badge/-React%20Router-CA4245?logo=react-router&style=for-the-badge&logoColor=white)](https://reactrouter.com/)
-[![Django](https://img.shields.io/badge/Django-092E20?style=for-the-badge&logo=django&logoColor=green)](https://www.djangoproject.com/)
+[![Rust](https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Node JS](https://img.shields.io/badge/node.js-339933?style=for-the-badge&logo=Node.js&logoColor=white)](https://nodejs.org/en)
 
 ## 📝 ドキュメント

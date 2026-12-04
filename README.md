@@ -45,7 +45,7 @@ Pi Dash is composed of three major components:
 
 ### Pi Dash Platform
 
-The web-based orchestration hub where you manage projects, define tasks, and monitor agent progress. Create work items, organize them into cycles and modules, review agent output, and track analytics — all from a single dashboard. This is where you spend your time instead of watching terminals.
+The web-based orchestration hub where you manage projects, define tasks, and monitor agent progress. Create work items, organize them into cycles and modules, review agent output, and track analytics — all from a single dashboard. This is where you spend your time instead of watching terminals. It is served by the Rust API (`rust-api/`) with the new React frontend (`apps/web_new/`) and the realtime server (`apps/live/`).
 
 ### Pi Dash CLI & Runner Daemon
 
@@ -61,13 +61,13 @@ Pi Dash is agent-agnostic — bring your own coding agent. Today the runner ship
 
 ### 1. Pi Dash Platform (self-hosted)
 
+The platform is the Rust API (`rust-api/`, which also runs the background worker and the database migrator), the React web app (`apps/web_new/`, which also serves instance admin and public spaces) and the realtime server (`apps/live/`), behind a Caddy proxy. Background jobs queue in Postgres, so there is no message broker. The Django backend and the old frontends are frozen and are not part of any install.
+
 #### Requirements
 
-- Docker Engine installed and running
-- Node.js version 22+ [LTS version](https://nodejs.org/en/about/previous-releases)
-- Python version 3.12+
-- Postgres version v15+
-- Valkey v7+ (or Redis 7+, drop-in compatible)
+- Docker Engine with Compose v2, installed and running
+- Node.js version 22+ [LTS version](https://nodejs.org/en/about/previous-releases) (`setup.sh` installs the workspace packages)
+- Postgres v15+, Valkey v7+ (or Redis 7+) and MinIO are started by the Compose files; nothing else to install
 - **Memory**: Minimum **12 GB RAM** recommended
   > Running the project on a system with only 8 GB RAM may lead to setup failures or memory crashes (especially during Docker container build/start or dependency install). Use cloud environments like GitHub Codespaces or upgrade local RAM if possible.
 
@@ -87,29 +87,27 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
-`setup.sh` copies every `.env.example` to its `.env` counterpart (the repo root plus `apps/web`, `apps/api`, `apps/space`, `apps/admin`, `apps/live`), generates a unique Django `SECRET_KEY` and appends it to `apps/api/.env`, then runs `pnpm install`. For the default loopback-dev setup you do not need to edit any `.env` file manually — the `.env.example` defaults (localhost URLs, `pi-dash` database credentials, a local MinIO endpoint, etc.) work out of the box. Edit them only if you're binding to a non-default host/port or wiring in external services.
+`setup.sh` creates `.env` (Postgres, Valkey, MinIO and proxy ports), `rust-api/.env` (the Rust API, worker, migrator and live) and `apps/live/.env` from their `.env.example` files, never overwriting a file that exists. It generates `SECRET_KEY`, `LIVE_SERVER_SECRET_KEY` and `ASSISTANT_ENCRYPTION_KEY` once and keeps them on re-runs. Then it builds the Rust image and runs the database migrator (`pidash-api migrate up`); if the migration fails, setup stops and nothing is started. Last, it runs `pnpm install`. The defaults work for a loopback install on port 80. To use another port, set `LISTEN_HTTP_PORT` in `.env` and the same origin in `WEB_URL` and `CORS_ALLOWED_ORIGINS` in `rust-api/.env` (for example `http://localhost:8080`).
 
-3. Start the containers
-
-```bash
-docker compose -f docker-compose-local.yml up
-```
-
-4. Start web apps:
+3. Start the stack
 
 ```bash
-pnpm dev
+docker compose up -d
 ```
 
-5. Open your browser to http://localhost:3001/god-mode/ and register yourself as instance admin
-6. Open your browser to http://localhost:3000 and log in using the same credentials
+This builds and starts `web_new`, the Rust `api` and `worker`, `live`, the `proxy`, Postgres, Valkey and MinIO. `api` and `worker` start only after the migrator has completed. To upgrade after pulling new code, run `docker compose run --rm migrator && docker compose up -d --build`.
+
+4. Open your browser to http://localhost/god-mode/ and register yourself as instance admin
+5. Open your browser to http://localhost and log in using the same credentials
+
+For development with hot reload (`docker-compose-local.yml`: the Rust API on port 8000 and the `web_new` dev server on port 3010), see [Getting Started Locally](./docs/wiki/04-getting-started.md).
 
 #### Production deployment
 
 For real self-hosted deployments (not local development), pick the path that matches how much you want to manage yourself:
 
-- **[All-in-One Docker image](./deployments/aio/community/README.md)** — one container that bundles every Pi Dash service, managed by `supervisord` internally. Simplest path: a single `docker run` command. Best for demos, homelab setups, evaluation, and small teams. External Postgres / Redis / RabbitMQ / S3-compatible storage are still required.
-- **[Docker Compose / Swarm self-hosting](./deployments/cli/community/README.md)** — the full microservices stack (6 service containers + database + queue + storage). More configuration, but gives you independent scaling and rolling updates per service. Recommended for anything beyond evaluation.
+- **[All-in-One Docker image](./deployments/aio/community/README.md)** — one container that bundles every Pi Dash service, managed by `supervisord` internally. Simplest path: the compose bundle next to it (with its own Postgres, Valkey and MinIO) or a single `docker run` against your own Postgres, Valkey and S3-compatible storage. Best for demos, homelab setups, evaluation, and small teams.
+- **[Docker Compose / Swarm self-hosting](./deployments/cli/community/README.md)** — the full microservices stack (`web_new`, the Rust API, worker and migrator, `live`, the Caddy proxy, plus database, cache and storage). More configuration, but gives you independent scaling and rolling updates per service. Recommended for anything beyond evaluation.
 - **Kubernetes / Helm** — Helm chart publishing is planned but not yet shipped; see [`deployments/kubernetes/community/README.md`](./deployments/kubernetes/community/README.md).
 
 ### 2. Pi Dash CLI & Runner Daemon
@@ -121,18 +119,22 @@ Install the CLI on any machine where you want agents to pick up and execute task
 - **Linux** — arm64 and x86_64
 - **Windows** — x86_64
 
+Each command installs one release, `pidash-v0.1.38`. Its `install.sh` / `install.ps1` carries that tag and the SHA-256 of every archive, checks the release's Sigstore-signed manifest and the Pi Dash Agent payload, and installs nothing if a check fails. Then it starts the device-code login.
+
 On macOS and Linux, run the following command in your dev machine terminal:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-installer.sh | sh
+  https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/install.sh | sh
 ```
 
-On Windows, download and run the MSI installer:
+On Windows, in PowerShell:
 
-<https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-x86_64-pc-windows-msvc.msi>
+```powershell
+irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/install.ps1 | iex
+```
 
-To pin to a specific version (or install a prerelease), swap `latest` for the tag, e.g. `.../releases/download/pidash-v0.1.4/pidash-installer.sh`. Prereleases are excluded from `/latest/`, so the one-liners above always serve the last stable release. Full pinning recipes — wrapper, bare installer, Windows variants — are in [`runner/README.md`](./runner/README.md#installing-a-specific-version-pinning--prereleases).
+To check the wrapper before you run it, to use the MSI, or to install another release or a prerelease, see [`runner/README.md`](./runner/README.md#install).
 
 Then authenticate the machine and register a runner. The standard flow is two commands:
 
@@ -187,7 +189,7 @@ Codex users can also install via the built-in `$skill-installer` from inside a C
 ## ⚙️ Built with
 
 [![React Router](https://img.shields.io/badge/-React%20Router-CA4245?logo=react-router&style=for-the-badge&logoColor=white)](https://reactrouter.com/)
-[![Django](https://img.shields.io/badge/Django-092E20?style=for-the-badge&logo=django&logoColor=green)](https://www.djangoproject.com/)
+[![Rust](https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Node JS](https://img.shields.io/badge/node.js-339933?style=for-the-badge&logo=Node.js&logoColor=white)](https://nodejs.org/en)
 
 ## 📝 Documentation

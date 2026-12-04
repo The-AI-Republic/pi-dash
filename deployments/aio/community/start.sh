@@ -1,30 +1,37 @@
 #!/bin/bash -e
 
 print_header(){
-    clear
+    # Only on a terminal: `docker compose up -d` gives no TTY and no TERM,
+    # and a failing `clear` would end this `bash -e` entrypoint.
+    if [ -t 1 ]; then
+        clear || true
+    fi
     echo "------------------------------------------------"
     echo "Pi Dash Community (All-In-One)"
     echo "------------------------------------------------"
     echo ""
     echo "You are required to pass below environment variables to the script"
-    echo "    DOMAIN_NAME, DATABASE_URL, REDIS_URL, AMQP_URL"
+    echo "    DOMAIN_NAME, DATABASE_URL, REDIS_URL"
     echo "    AWS_REGION, AWS_ACCESS_KEY_ID"
     echo "    AWS_SECRET_ACCESS_KEY, AWS_S3_BUCKET_NAME"
     echo "    SECRET_KEY, LIVE_SERVER_SECRET_KEY  (generate with: openssl rand -hex 32)"
+    echo "    ASSISTANT_ENCRYPTION_KEY  (generate with: python3 -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\")"
     echo ""
     echo "Other optional environment variables: "
     echo "    SITE_ADDRESS (default: ':80')"
     echo "    FILE_SIZE_LIMIT (default: 5242880)"
     echo "    APP_PROTOCOL (http or https)"
+    echo "    WEB_URL (canonical origin, default: APP_PROTOCOL://DOMAIN_NAME)"
+    echo "    USE_MINIO (1 for the bundled MinIO, AWS_S3_ENDPOINT_URL being its internal URL)"
     echo ""
     echo ""
 }
 
 check_required_env(){
     echo "Checking required environment variables..."
-    local keys=("DOMAIN_NAME" "DATABASE_URL" "REDIS_URL" "AMQP_URL"
+    local keys=("DOMAIN_NAME" "DATABASE_URL" "REDIS_URL"
                 "AWS_REGION" "AWS_ACCESS_KEY_ID" "AWS_SECRET_ACCESS_KEY" "AWS_S3_BUCKET_NAME"
-                "SECRET_KEY" "LIVE_SERVER_SECRET_KEY")
+                "SECRET_KEY" "LIVE_SERVER_SECRET_KEY" "ASSISTANT_ENCRYPTION_KEY")
     
     local missing_keys=()
     # Check if the environment variable is set and not empty
@@ -118,6 +125,13 @@ update_env_file(){
     fi
 
     local app_protocol=${APP_PROTOCOL:-http}
+    # The canonical origin; it carries the port when it is not the default.
+    local web_url=${WEB_URL:-$app_protocol://$DOMAIN_NAME}
+    # It is written with sed and becomes a CORS origin: scheme://host[:port] only.
+    if ! [[ "$web_url" =~ ^https?://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(:[0-9]+)?$ ]]; then
+        echo "WEB_URL must be an origin like http://localhost:8080 (no path), got '$web_url'" >&2
+        exit 1
+    fi
     
     update_env_value "APP_PROTOCOL" "$app_protocol"
     update_env_value "DOMAIN_NAME" "$DOMAIN_NAME"
@@ -127,14 +141,13 @@ update_env_file(){
     else
         update_env_value "SITE_ADDRESS" ":80"
     fi
-    update_env_value "WEB_URL" "$app_protocol://$DOMAIN_NAME"
-    update_env_value "CORS_ALLOWED_ORIGINS" "http://$DOMAIN_NAME,https://$DOMAIN_NAME"
+    update_env_value "WEB_URL" "$web_url"
+    update_env_value "CORS_ALLOWED_ORIGINS" "$web_url,http://$DOMAIN_NAME,https://$DOMAIN_NAME"
 
     # update database url
     update_env_value "DATABASE_URL" "$DATABASE_URL"
     update_env_value "REDIS_URL" "$REDIS_URL"
-    update_env_value "AMQP_URL" "$AMQP_URL"
-    
+
     # update aws credentials
     update_env_value "AWS_REGION" "$AWS_REGION"
     update_env_value "AWS_ACCESS_KEY_ID" "$AWS_ACCESS_KEY_ID"
@@ -142,17 +155,47 @@ update_env_file(){
     update_env_value "AWS_S3_BUCKET_NAME" "$AWS_S3_BUCKET_NAME"
     update_env_value "AWS_S3_ENDPOINT_URL" "${AWS_S3_ENDPOINT_URL:-https://s3.${AWS_REGION}.amazonaws.com}"
     update_env_value "BUCKET_NAME" "$AWS_S3_BUCKET_NAME"
-    update_env_value "USE_MINIO" "0"
+    # 1 with the bundled MinIO (docker-compose.yml); external S3 otherwise.
+    update_env_value "USE_MINIO" "${USE_MINIO:-0}"
 
     update_env_value "SECRET_KEY" "$SECRET_KEY"
     update_env_value "LIVE_SERVER_SECRET_KEY" "$LIVE_SERVER_SECRET_KEY"
+    update_env_value "ASSISTANT_ENCRYPTION_KEY" "$ASSISTANT_ENCRYPTION_KEY"
 
     # Optional environment variables
-    update_env_value "FILE_SIZE_LIMIT" "${FILE_SIZE_LIMIT:-5242880}"
+    local file_size_limit=${FILE_SIZE_LIMIT:-5242880}
+    update_env_value "FILE_SIZE_LIMIT" "$file_size_limit"
+    # The proxy's cap on a browser upload request: the file plus 1 MiB for
+    # the multipart boundaries and signed form fields. The signed policy
+    # still caps the file itself at FILE_SIZE_LIMIT.
+    # 10#: decimal like Django, even with a leading zero.
+    case "$file_size_limit" in
+        ''|*[!0-9]*) echo "FILE_SIZE_LIMIT must be a whole number of bytes, got '$file_size_limit'" >&2; exit 1 ;;
+    esac
+    update_env_value "OBJECT_UPLOAD_MAX_SIZE" "$((10#$file_size_limit + 1048576))"
 
     update_env_value "API_KEY_RATE_LIMIT" "${API_KEY_RATE_LIMIT:-120/minute}"
 
     echo "✅ Environment file updated"
+    echo ""
+}
+
+# Migration is an install/upgrade step that runs once, before any service
+# starts: if it fails, the container exits nonzero and starts nothing.
+# The native Rust migrator (NEWPIDASH-380): no Python. A database migrated
+# by the old Django stack is adopted in place.
+run_migrations(){
+    echo "Running database migrations..."
+    # `migrate up` runs DDL only with MIGRATOR_DATABASE_URL (never the
+    # runtime URL); the AIO install uses the same user for both by default.
+    if pidash-api ops wait_for_db \
+        && MIGRATOR_DATABASE_URL="${MIGRATOR_DATABASE_URL:-$DATABASE_URL}" pidash-api migrate up; then
+        echo "✅ Migrations completed"
+    else
+        echo ""
+        echo "❌ Migration failed — fix the error above and restart. Nothing was started."
+        exit 1
+    fi
     echo ""
 }
 
@@ -161,10 +204,15 @@ main(){
     check_pre_requisites
     update_env_file
 
-    # load pi_dash.env as exported variables
+    # load pi_dash.env as exported variables (the migrator reads them too)
     export $(grep -v '^#' pi_dash.env | xargs)
 
-    /usr/local/bin/supervisord -c /etc/supervisor/conf.d/supervisor.conf
+    run_migrations
+
+    /usr/bin/supervisord -c /etc/supervisor/conf.d/supervisor.conf
 }
 
-main "$@"
+# Sourcing (the bundle tests) only defines the functions.
+if [ "${BASH_SOURCE[0]}" == "$0" ]; then
+    main "$@"
+fi

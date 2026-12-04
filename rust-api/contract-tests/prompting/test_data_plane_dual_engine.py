@@ -17,12 +17,11 @@ sections and recipes are the source of truth from that change on (design
 fixtures are re-based on the Rust implementation. The checks below read the
 Django tree only.
 
-The Django side defaults to this checkout's ``apps/api``. When the
-checkout's Django is older than the port (rust-dev's ``apps/api`` is
-frozen while drift issues port from ``origin/main``), point
-``PIDASH_DJANGO_PROMPTING_DIR`` at the Django-best prompting tree —
-a worktree of ``origin/main`` at or after the fixtures' ``ported_from`` —
-so the comparison runs against the Django the port follows.
+The Django side is this checkout's ``apps/api``: both systems live on
+main, so the checkout is the Django the suite follows (CI no longer
+provisions an older ``ported_from`` tree, which predated ``work_types/``).
+``PIDASH_DJANGO_PROMPTING_DIR`` still overrides it for a local comparison
+against another tree.
 """
 
 import json

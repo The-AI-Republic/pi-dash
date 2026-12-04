@@ -20,6 +20,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+# Pin value meaning "this side must NOT have the key" in known_body_diffs:
+# a key one backend adds that the other never renders (a documented
+# new-system field). The other side must hold its pinned value exactly;
+# the key then drops out of the diff on both sides. A distinct object
+# compared by identity, so no JSON value (string or otherwise) can
+# collide with it.
+class _Absent:
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "ABSENT"
+
+
+ABSENT = _Absent()
+
 
 @dataclass(frozen=True)
 class Request:
@@ -75,6 +90,18 @@ class Request:
     # Django), but the author's expectation pins Django so a corpus bug
     # (bad seed, wrong payload) fails fast instead of locking in a 500.
     expect_status: int | None = None
+    # Known status divergence for THIS request only: (fix_issue,
+    # dj_status, rs_status). Each side must answer exactly its pinned
+    # status; any deviation fails loudly (fix landed -> remove the pin;
+    # Django changed -> investigate). For a documented ledger row where
+    # the Rust port answers differently on purpose (e.g. DIFF-25: Rust
+    # swallows the offline fan-out after the write commits and returns
+    # 200 where Django 500s). The bodies then differ in kind, so a
+    # status pin requires skip_body + body_contains (test_meta enforces
+    # it) and a known_headers content-type pin; DB, jobs and sinks still
+    # compare fully. Leave expect_status unset so a Django change reports
+    # against the pin's ticket.
+    known_status: tuple | None = None
     # Known job content divergences for THIS request only:
     # [(task, fix_issue, dj_match, rs_match)]. Both sides must emit the
     # task on this request and the normalised payloads must exactly
@@ -97,7 +124,8 @@ class Request:
     # subtree at the ``/``-separated pointer must exactly equal its
     # pinned value (a template over the gap ctx); any deviation fails
     # loudly (fix landed -> remove the pin; Django changed ->
-    # investigate). Pinned subtrees blank out of the diff.
+    # investigate). Pinned subtrees blank out of the diff. A side
+    # pinned to ABSENT must lack the pointer's leaf instead.
     known_body_diffs: list = field(default_factory=list)
     # Known body KEY divergences on THIS request: [(dj_pointer,
     # rs_pointer, fix_issue, value)] or [(dj_pointer, rs_pointer,

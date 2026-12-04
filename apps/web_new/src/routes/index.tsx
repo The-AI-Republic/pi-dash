@@ -5,7 +5,9 @@
 // sends them over) and get the sign-in card in place; signed-in users
 // continue to onboarding or their AUTH-016 landing (last or fallback
 // workspace, else workspace creation). The return path also accepts the
-// `next_path` spelling guards emit and old links carry.
+// `next_path` spelling guards emit and old links carry. An unfinished
+// member whose return path is a God Mode page goes back to it instead of
+// onboarding.
 
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import * as React from "react";
@@ -13,6 +15,7 @@ import * as React from "react";
 import {
   asString,
   decidePageGate,
+  isAdminConsolePath,
   isOnboardedProfile,
   loadGateInputs,
   loadLandingTarget,
@@ -94,6 +97,11 @@ export const Route = createFileRoute("/")({
       throw redirect({ href: await loadLandingTarget(context.queryClient, context.apiClient, search.next) });
     }
     if (decision.action === "onboarding") {
+      // God Mode pages are not gated on app onboarding: a new admin who
+      // signs in to the app from the setup checklist goes back to it.
+      if (search.next !== undefined && isAdminConsolePath(search.next)) {
+        throw redirect({ href: search.next });
+      }
       throw redirect({ href: ONBOARDING_PATH });
     }
     return {};

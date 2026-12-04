@@ -268,23 +268,6 @@ jobs:
             echo "DJANGO_SETTINGS_MODULE=pi_dash.settings.production" >> "$GITHUB_ENV"
           fi
 
-      # The prompting suite's dual-engine file tests compare the Rust
-      # section mirrors against the Django prompting tree they were
-      # ported from. The checkout's apps/api can be older than the port
-      # (drift issues port from origin/main while rust-dev's apps/api is
-      # frozen), so provision a detached worktree of origin/main at the
-      # pinned ported_from SHA and point the suite at it. Other suites
-      # ignore the variable. (PIDASHCONV-1058; retire once PIDASHCONV-1055
-      # merges main into rust-dev and the same-checkout default catches
-      # up with the fixtures.)
-      - name: Provision origin/main prompting tree for prompting suite
-        if: matrix.suite == 'prompting'
-        run: |
-          SHA=$(python3 -c "import json; print(json.load(open('rust-api/fixtures/prompting/FIX-registry.json'))['ported_from'])")
-          git fetch origin "$SHA" --depth=1
-          git worktree add --detach /tmp/pi-dash-main "$SHA"
-          echo "PIDASH_DJANGO_PROMPTING_DIR=/tmp/pi-dash-main/apps/api/pi_dash/prompting" >> "$GITHUB_ENV"
-
       # The auth_oauth avatar suite (PIDASHCONV-1321) is the only HTTP suite
       # doing live S3 I/O: both backends resolve the endpoint from
       # AWS_S3_ENDPOINT_URL with USE_MINIO unset (MinIO mode signs the app's
@@ -455,6 +438,19 @@ jobs:
             sleep 2
           done
 
+      - name: Apply Rust migrations (release migrator)
+        if: env.DJANGO_EXIT == '0'
+        working-directory: rust-api
+        run: |
+          # NEWPIDASH-380: Rust services gate startup on the read-only
+          # `migrate check` and never run DDL, so the release migrator
+          # runs first: `up` imports the Django baseline without
+          # rerunning it, then applies the Rust-only migrations on the
+          # same database the service below uses (the owner URL may
+          # carry different credentials but must target the same DB).
+          export MIGRATOR_DATABASE_URL="$DATABASE_URL"
+          ./target/debug/pidash-api migrate up
+
       - name: Start Rust server (all flags on)
         if: env.DJANGO_EXIT == '0'
         working-directory: rust-api
@@ -484,6 +480,15 @@ jobs:
       # Python-owned queue rows forward there with no consumer instead of
       # requeueing in Postgres. WEB_URL stays the Django :8000 default so
       # worker-rendered URLs match the Django run.
+      - name: Apply Rust migrations for worker suites (release migrator)
+        if: env.DJANGO_EXIT == '0'
+        working-directory: rust-api
+        run: |
+          # NEWPIDASH-380: same release-migrator gate as the serve step
+          # above; the worker below only runs the read-only check.
+          export MIGRATOR_DATABASE_URL="$DATABASE_URL"
+          ./target/debug/pidash-api migrate up
+
       - name: Start Rust worker for worker suites
         if: env.DJANGO_EXIT == '0'
         working-directory: rust-api

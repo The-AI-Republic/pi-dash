@@ -281,6 +281,7 @@ import type {
   WsSettingsApiTokenBackup,
   WsSettingsApiTokenRow,
   SettingsGeneralField,
+  SettingsGeneralRepoRow,
   CommentActivityTraffic,
 } from "./parity-driver";
 
@@ -39160,6 +39161,21 @@ export class WebDriver implements ParityDriver {
     return false;
   }
 
+  async modulesListCardQuickMenuOpacityOnHover(name: string): Promise<string> {
+    // The old card always shows its trigger; hovering first keeps the read
+    // symmetric with the hover-revealed new card.
+    await this.modulesListBoardCardLink(name).first().hover({ timeout: WebDriver.WAIT_MS });
+    const overlay = this.modulesListCardOverlay(name);
+    const buttons = overlay.locator("button");
+    const total = await buttons.count();
+    for (let i = 0; i < total; i++) {
+      if ((await buttons.nth(i).locator("svg.lucide-star").count()) === 0) {
+        return ((await buttons.nth(i).evaluate((node) => getComputedStyle(node as Element).opacity)) ?? "").trim();
+      }
+    }
+    throw new Error(`[parity] card quick menu trigger never rendered for ${JSON.stringify(name)}.`);
+  }
+
   async modulesListCardClickBody(name: string): Promise<void> {
     const link = this.modulesListBoardCardLink(name).first();
     // The count line sits inside the card link with no handler of its own.
@@ -56307,6 +56323,42 @@ export class WebDriver implements ParityDriver {
     return "bind";
   }
 
+  /**
+   * The old app renders a single repository URL field, never a list
+   * (NEWPIDASH-413): the repos-list scenarios run web_new-only, so these
+   * stay inert here and only satisfy the shared driver contract.
+   */
+  async settingsGeneralReposRows(): Promise<SettingsGeneralRepoRow[]> {
+    return [];
+  }
+  async settingsGeneralReposEmptyVisible(): Promise<boolean> {
+    return false;
+  }
+  async settingsGeneralReposAddDisabled(): Promise<boolean> {
+    return true;
+  }
+  async settingsGeneralReposAdd(_url: string, _branch: string): Promise<void> {
+    throw new Error("[parity] the old app has no repository list");
+  }
+  async settingsGeneralReposEdit(_index: number, _url: string, _branch: string): Promise<void> {
+    throw new Error("[parity] the old app has no repository list");
+  }
+  async settingsGeneralReposRemove(_index: number): Promise<void> {
+    throw new Error("[parity] the old app has no repository list");
+  }
+  async settingsGeneralReposRowError(): Promise<string> {
+    return "";
+  }
+  async settingsGeneralReposFormError(): Promise<string> {
+    return "";
+  }
+  async settingsGeneralReposCancelForm(): Promise<void> {
+    return undefined;
+  }
+  async settingsGeneralReposEchoWrites(): Promise<void> {
+    return undefined;
+  }
+
   async settingsGeneralBind(): Promise<void> {
     // The click either fires no request (empty input toasts client-side) or
     // exactly one bind POST. The response and the toast race: toasts
@@ -57914,7 +57966,7 @@ export class WebDriver implements ParityDriver {
     let installRefsReleaseDownload = false;
     for (let index = 0; index < codeBlocks; index++) {
       const text = (await blocks.nth(index).innerText()) ?? "";
-      if (text.includes("releases/latest/download")) installRefsReleaseDownload = true;
+      if (text.includes("releases/download/pidash-v")) installRefsReleaseDownload = true;
     }
     const msi = main.locator('a[href$=".msi"]').first();
     const msiHref = (await msi.count()) > 0 ? ((await msi.getAttribute("href")) ?? null) : null;
@@ -60616,6 +60668,19 @@ export class WebDriver implements ParityDriver {
   }
   async aiWorkersSkeletonVisible(): Promise<boolean> {
     this.aiWorkersMissing();
+  }
+
+  // --- Project settings Issue Execution (PSET-009). The old app keeps the
+  // --- run policy on its own settings page: no such tab exists there, so
+  // --- every method throws.
+  private issueExecutionMissing(): never {
+    throw new Error("[parity] the old app has no Issue Execution tab (moved from General on web_new).");
+  }
+  async issueExecutionOpen(_workspaceSlug: string, _projectId: string): Promise<void> {
+    this.issueExecutionMissing();
+  }
+  async issueExecutionSave(): Promise<void> {
+    this.issueExecutionMissing();
   }
 
   // --- Nested pages (D17, PAGE-084-090). The old app cannot show nested

@@ -66,6 +66,14 @@ def fake_fetch(payloads, digests=None):
     return fetch
 
 
+LGPL_TEXT = b"GNU LIBRARY GENERAL PUBLIC LICENSE\nVersion 2, June 1991\n"
+
+
+def fake_bwrap(tag):
+    """(bubblewrap COPYING, bubblewrap version) as Codex vendors them at `tag`."""
+    return LGPL_TEXT, "0.11.2"
+
+
 class AssetTests(unittest.TestCase):
     def test_linux_gnu_ships_the_static_musl_engine(self):
         for target in ("x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl"):
@@ -202,11 +210,12 @@ class StageTests(unittest.TestCase):
             TAG,
             pins_for_payloads(payloads),
             fetch=fake_fetch(payloads),
+            fetch_bwrap=fake_bwrap,
         )
         self.assertEqual(directory, self.out / "engine/0.153.4")
         self.assertEqual(
             sorted(p.name for p in directory.iterdir()),
-            ["LICENSE", "NOTICE", "README.txt", "bwrap", "pidash-agent-engine"],
+            ["LICENSE", "NOTICE", "README.txt", "bwrap", "bwrap.COPYING", "bwrap.SOURCE.txt", "pidash-agent-engine"],
         )
         self.assertEqual((directory / "pidash-agent-engine").read_bytes(), b"ELF engine")
         self.assertIn("rust-v0.153.4", (directory / "README.txt").read_text())
@@ -220,9 +229,51 @@ class StageTests(unittest.TestCase):
             TAG,
             pins_for_payloads(payloads),
             fetch=fake_fetch(payloads),
+            fetch_bwrap=fake_bwrap,
         )
         self.assertEqual((directory / "bwrap").read_bytes(), b"helper binary")
         self.assertTrue((directory / "bwrap").stat().st_mode & 0o111)
+
+    def test_linux_ships_the_bwrap_license_and_a_written_source_offer(self):
+        payloads = target_payloads("x86_64-unknown-linux-gnu", b"ELF engine")
+        directory = stage_engine.stage(
+            "x86_64-unknown-linux-gnu",
+            self.out,
+            TAG,
+            pins_for_payloads(payloads),
+            fetch=fake_fetch(payloads),
+            fetch_bwrap=fake_bwrap,
+        )
+        # The LGPL text is copied verbatim from the source Codex builds bwrap from.
+        self.assertEqual((directory / "bwrap.COPYING").read_bytes(), LGPL_TEXT)
+        offer = (directory / "bwrap.SOURCE.txt").read_text()
+        self.assertIn("LGPL-2.0-or-later", offer)
+        self.assertIn("Bubblewrap 0.11.2", offer)
+        # The exact source the shipped binary is built from, at the pinned tag...
+        self.assertIn("https://github.com/openai/codex/tree/rust-v0.153.4/codex-rs/vendor/bubblewrap", offer)
+        # ...and the upstream Bubblewrap release tag it vendors.
+        self.assertIn("https://github.com/containers/bubblewrap/tree/v0.11.2", offer)
+        self.assertIn("written offer", offer.lower())
+        self.assertIn("AI Republic, Inc.", offer)
+        self.assertIn("bwrap.COPYING", (directory / "README.txt").read_text())
+
+    def test_a_linux_target_needs_the_bwrap_source(self):
+        payloads = target_payloads("x86_64-unknown-linux-gnu", b"ELF engine")
+        with self.assertRaisesRegex(ValueError, "bwrap"):
+            stage_engine.stage(
+                "x86_64-unknown-linux-gnu",
+                self.out,
+                TAG,
+                pins_for_payloads(payloads),
+                fetch=fake_fetch(payloads),
+            )
+        self.assertFalse((self.out / "engine").exists())
+
+    def test_reads_the_vendored_bubblewrap_version(self):
+        meson = "project(\n  'bubblewrap',\n  'c',\n  version : '0.11.2',\n  meson_version : '>=0.49.0',\n)\n"
+        self.assertEqual(stage_engine.bubblewrap_version(meson), "0.11.2")
+        with self.assertRaises(ValueError):
+            stage_engine.bubblewrap_version("project('bubblewrap', 'c')\n")
 
     def test_macos_stages_no_helpers(self):
         payloads = target_payloads("aarch64-apple-darwin", b"Mach-O")

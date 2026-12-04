@@ -926,7 +926,7 @@ export interface ParityDriver {
   linkRowTarget(rowName: string): Promise<{ href: string; target: string | null } | null>;
   /** Upload a file through the Attachments widget; ends with the row rendered. */
   uploadAttachment(file: { name: string; mime: string; bytes: Buffer }): Promise<void>;
-  /** Click the widget action-row button (e.g. `Manually Run AI`); ends settled. */
+  /** Click the widget action-row button (e.g. `Attach`, or a run label like `Start Run`); ends settled. */
   clickWidgetAction(name: string): Promise<void>;
   /** True when the named widget action-row control is present and disabled (NEWPIDASH-141). */
   widgetActionDisabled(name: string): Promise<boolean>;
@@ -934,9 +934,9 @@ export interface ParityDriver {
   postComment(text: string): Promise<void>;
   /** Type into the composer without submitting; the draft stays editable. */
   typeComment(text: string): Promise<void>;
-  /** Click the `Comment & Run` composer control; ends settled. */
+  /** Click the primary `Comment` composer control (posts, then dispatches a run); ends settled. */
   clickCommentAndRun(): Promise<void>;
-  /** True while Comment & Run is disabled (the empty-composer short-circuit). */
+  /** True while the primary `Comment` control is disabled (the empty-composer short-circuit). */
   commentAndRunDisabled(): Promise<boolean>;
   // --- Sidebar + workspace navigation (NEWFRONT-125, SHELL-046..062). Appended;
   // --- existing entries above are untouched per the shared driver contract.
@@ -7049,6 +7049,11 @@ export interface ParityDriver {
   modulesListCardFavoriteVisible(name: string): Promise<boolean>;
   /** Whether a board card's quick menu trigger renders. */
   modulesListCardQuickMenuVisible(name: string): Promise<boolean>;
+  /**
+   * Computed opacity of a board card's quick menu trigger after hovering
+   * the card ("1" when a mouse user can see it).
+   */
+  modulesListCardQuickMenuOpacityOnHover(name: string): Promise<string>;
   /** Click a card's body; ends on the module detail page. */
   modulesListCardClickBody(name: string): Promise<void>;
   /**
@@ -8153,15 +8158,15 @@ export interface ParityDriver {
   // --- flag under promise toasts; the project sidebar hides or restores
   // --- each area's nav link with its flag. Appended; existing methods
   // --- above are untouched per the shared driver contract.
-  /** Open a dedicated feature tab; settles on its switch or the denial view. */
+  /** Open the Features page; settles on the named switch or the denial view. */
   projectFeaturesOpenTab(
     workspaceSlug: string,
     projectId: string,
     tab: "views" | "cycles" | "intake" | "modules" | "pages"
   ): Promise<void>;
-  /** Whether the dedicated tab's switch is currently on. */
+  /** Whether the opened tab's switch is currently on. */
   projectFeaturesSwitchOn(): Promise<boolean>;
-  /** Whether the dedicated tab's switch is currently disabled. */
+  /** Whether the opened tab's switch is currently disabled. */
   projectFeaturesSwitchDisabled(): Promise<boolean>;
   /** Flip the dedicated tab's switch; resolves once the project write settles. */
   projectFeaturesToggle(): Promise<void>;
@@ -9579,6 +9584,14 @@ export interface SpaceBoardStability {
   aiWorkersRuleDisabled(): Promise<boolean>;
   /** Whether the loading skeleton shows. */
   aiWorkersSkeletonVisible(): Promise<boolean>;
+
+  // --- Project settings Issue Execution (PSET-009). New-app first after
+  // --- the move from General: the old app has no such tab, so the web
+  // --- driver throws.
+  /** Open the Issue Execution tab; settles on the form or a denial view. */
+  issueExecutionOpen(workspaceSlug: string, projectId: string): Promise<void>;
+  /** Save the Issue Execution form and settle. */
+  issueExecutionSave(): Promise<void>;
 }
 
 /** One Apps catalog card (NEWFRONT-439, CLOUD-028). */
@@ -10921,6 +10934,36 @@ export interface WsSettingsMemberRowFacts {
   settingsGeneralStallCoverUpload(): Promise<void>;
   /** Release a cover-upload stall installed above. */
   settingsGeneralReleaseCoverUpload(): Promise<void>;
+  /**
+   * Repository list rows in display order; empty while the section shows
+   * its empty state.
+   */
+  settingsGeneralReposRows(): Promise<SettingsGeneralRepoRow[]>;
+  /** Whether the repositories section shows its empty state. */
+  settingsGeneralReposEmptyVisible(): Promise<boolean>;
+  /** Whether the add-repository control is currently disabled. */
+  settingsGeneralReposAddDisabled(): Promise<boolean>;
+  /**
+   * Add a repository through the section form; resolves once the write
+   * settles. A blank branch writes the repo's own default.
+   */
+  settingsGeneralReposAdd(url: string, branch: string): Promise<void>;
+  /** Edit the row at `index` (display order); resolves once the write settles. */
+  settingsGeneralReposEdit(index: number, url: string, branch: string): Promise<void>;
+  /** Remove the row at `index` (display order); resolves once the write settles. */
+  settingsGeneralReposRemove(index: number): Promise<void>;
+  /** Inline error text on the row at `index`, or "" when it shows none. */
+  settingsGeneralReposRowError(index: number): Promise<string>;
+  /** Inline error text on the open add or edit form, or "" when it shows none. */
+  settingsGeneralReposFormError(): Promise<string>;
+  /** Close the open add or edit form without committing. */
+  settingsGeneralReposCancelForm(): Promise<void>;
+  /**
+   * Answer project-row PATCHes by echoing the written repos list back
+   * onto the row (the scenarios assert their own writes without needing
+   * the merged-read backend). Reads pass through untouched.
+   */
+  settingsGeneralReposEchoWrites(): Promise<void>;
   // Archive/restore entries, card reads, toasts and the delete phrase
   // fill reuse the sibling areas' methods (openArchiveProjectDialog,
   // clickCardRestore, confirmArchive/confirmRestore,
@@ -11006,6 +11049,17 @@ export interface WsSettingsMemberRowFacts {
 
 /** General-tab text field addressed by the settingsGeneral field methods (NEWFRONT-389). */
 export type SettingsGeneralField = "name" | "description" | "identifier" | "repoUrl" | "baseBranch" | "budget";
+
+/**
+ * One repository list row as the tab renders it (NEWPIDASH-413): the
+ * URL, the provider label and the branch caption ("repo default" when
+ * the entry follows the repo's own default branch).
+ */
+export interface SettingsGeneralRepoRow {
+  url: string;
+  provider: string;
+  branch: string;
+}
 
 /** Inline image in the page body editor (NEWFRONT-316, PAGE-039). */
 export interface PagesBlocksInlineImage {

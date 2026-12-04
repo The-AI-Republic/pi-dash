@@ -8,7 +8,7 @@ must reproduce them byte for byte.
 
 import pytest
 
-from _harness.diffs import expect
+from _harness.diffs import expect, is_rust
 
 from .conftest import ENVELOPE_KEYS, issue_url
 
@@ -52,6 +52,7 @@ ISSUE_ROW_KEYS = {
     "assigned_runner",
     "assigned_runner_detail",
     "dispatch_wait",
+    "state_detail",
     "assignees",
     "labels",
 }
@@ -75,6 +76,34 @@ def test_issue_list_shape(api, world):
     assert set(row) == ISSUE_ROW_KEYS, f"row keys changed: {sorted(set(row) ^ ISSUE_ROW_KEYS)}"
     assert row["name"] == "Contract issue"
     assert row["sequence_id"] == 1
+
+
+def test_issue_list_state_detail(api, world, seeder):
+    """PDASHOSS01-404: rows carry ``state_detail: {name, group}`` next to the
+    bare ``state`` UUID (``null`` without a state), and ``fields=state_detail``
+    returns only that object."""
+    url = issue_url(world)
+    bare = api.get(url, params={"fields": "state,state_detail"}).json()["results"]
+    assert bare == [{"state": None, "state_detail": None}]
+
+    state = seeder.create_state(
+        world["workspace"]["id"], world["project"]["id"], name="Done", group="completed"
+    )
+    patched = api.patch(issue_url(world, world["issue"]["id"]), json={"state": state["id"]})
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["state_detail"] == {"name": "Done", "group": "completed"}
+
+    only = api.get(url, params={"fields": "state_detail"})
+    assert only.status_code == 200
+    assert only.json()["results"] == [{"state_detail": {"name": "Done", "group": "completed"}}]
+
+    picked = api.get(url, params={"fields": "id,sequence_id,name,state,state_detail,parent"}).json()
+    (row,) = picked["results"]
+    assert list(row) == ["id", "state_detail", "name", "sequence_id", "parent", "state"]
+    assert row["state"] == state["id"]
+
+    detail = api.get(issue_url(world, world["issue"]["id"])).json()
+    assert detail["state_detail"] == {"name": "Done", "group": "completed"}
 
 
 def test_issue_create_shape(api, world):
@@ -333,3 +362,29 @@ def test_advanced_search_datetimes_utc_for_non_utc_user(api, db, world):
     assert "2026-10-02T23:17:12.025108Z" in [
         row["completed_at"] for row in completed
     ]
+
+
+def test_hidden_state_name_filter_diverges(api, world, seeder, db):
+    """NEWPIDASH-417 (DIFF-69): filtering work items by a hidden state's
+    NAME resolves on the new system but Django 400s.
+
+    The name resolver (`states_lookup_sql`) intentionally skips the new
+    `StateManager` hidden exclusion so issues already in Todo stay
+    filterable by name; triage names still 400 on both backends.
+    """
+    ws, project, issue = world["workspace"], world["project"], world["issue"]
+    seeder.create_state(ws["id"], project["id"], name="Loud Backlog")
+    hidden = seeder.create_state(
+        ws["id"], project["id"], name="Sneaky Todo", group="unstarted")
+    db.execute("UPDATE states SET is_hidden = true WHERE id = %s",
+               (hidden["id"],))
+    db.execute("UPDATE issues SET state_id = %s WHERE id = %s",
+               (hidden["id"], issue["id"]))
+    resp = api.get(issue_url(world), params={"state": "Sneaky Todo"})
+    assert resp.status_code == expect("DIFF-69", django=400, rust=200)
+    if is_rust():
+        assert {row["id"] for row in resp.json()["results"]} == {issue["id"]}
+    else:
+        assert resp.json() == {
+            "error": "Unknown state name(s): Sneaky Todo. Valid states: Loud Backlog."
+        }

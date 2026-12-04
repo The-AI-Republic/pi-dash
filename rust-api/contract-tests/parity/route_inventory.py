@@ -431,6 +431,10 @@ def _gap_for_unmatched(dj: dict) -> str:
         }
     ):
         return "G7"
+    if path == "/api/runners/{runner_id}/sample/":
+        # PDASHOSS01-395: Django side merged (#3561); the Rust port is the
+        # open new-system PR #3564, which deletes this rule and its row.
+        return "G9"
     return "G0"
 
 

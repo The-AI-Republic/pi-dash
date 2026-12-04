@@ -9,6 +9,7 @@ import { ApiClient } from "../client.js";
 import { DevMachineMini } from "./dev-machines.js";
 import { dateTime, nullableDateTime, nullableUuid, uuid } from "./fields.js";
 import { PodMini } from "./pods.js";
+import { AgentRun } from "./runs.js";
 
 export const RUNNER_STATUSES = ["online", "offline", "busy", "revoked"] as const;
 export type RunnerStatus = (typeof RUNNER_STATUSES)[number];
@@ -217,6 +218,52 @@ export async function resumeRunner(client: ApiClient, runnerId: string): Promise
   const path = `/api/runners/${runnerId}/resume/`;
   const envelope = await client.sendJson<unknown>("POST", path, {});
   return client.parse(Runner, envelope.data, `POST ${path}`);
+}
+
+/** The sample issue a sample start resolved to. */
+export const RunnerSampleIssue = z.object({
+  id: uuid(),
+  project_id: uuid(),
+  sequence_id: z.number(),
+  name: z.string(),
+});
+export type RunnerSampleIssue = z.infer<typeof RunnerSampleIssue>;
+
+/**
+ * The sample start answer. `created` is false when the server handed
+ * back this runner's run already in flight, or the one it already
+ * passed, instead of starting another.
+ */
+export const RunnerSampleStart = z.object({
+  created: z.boolean(),
+  issue: RunnerSampleIssue,
+  run: AgentRun,
+});
+export type RunnerSampleStart = z.infer<typeof RunnerSampleStart>;
+
+/** What a verified sample run reports in `done_payload.sample_result`. */
+export const RunnerSampleResult = z.object({
+  file_name: z.string(),
+  content: z.string(),
+  sha256: z.string(),
+  verified: z.boolean(),
+});
+export type RunnerSampleResult = z.infer<typeof RunnerSampleResult>;
+
+/**
+ * Start the first-run sample on one runner: the runner's project gets
+ * its one sample issue and one run on it. A repeated start on the same
+ * runner answers its run in flight or the one it already passed; any
+ * other start (after a failure, or on another runner) starts a new one.
+ * Refusals are 404 `runner_not_found`, 403 `forbidden` /
+ * `not_project_member`, and 409 `runner_revoked`, `runner_has_no_pod`,
+ * `runner_paused`, `runner_offline` or `sample_running_elsewhere` (the
+ * sample is in flight on another runner of the project).
+ */
+export async function startRunnerSample(client: ApiClient, runnerId: string): Promise<RunnerSampleStart> {
+  const path = `/api/runners/${runnerId}/sample/`;
+  const envelope = await client.sendJson<unknown>("POST", path, {});
+  return client.parse(RunnerSampleStart, envelope.data, `POST ${path}`);
 }
 
 /**

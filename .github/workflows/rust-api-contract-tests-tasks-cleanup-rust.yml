@@ -96,9 +96,9 @@ jobs:
       CONTRACT_TASK_TIMEOUT: "60"
       # The Rust worker joins SEED_DIR directly with the seed filenames
       # (services workspace_seed::read_seed_file), while Django uses
-      # SEED_DIR/"data". Point at the data dir itself so workspace_seed
-      # actually seeds; an unset dir silently yields an empty seed and the
-      # seed replay test times out waiting for its project row.
+      # SEED_DIR/"data". Point at the data dir itself to exercise the disk
+      # override (NEWPIDASH-377: an unset SEED_DIR seeds the embedded
+      # catalog instead of an empty workspace).
       SEED_DIR: ${{ github.workspace }}/apps/api/pi_dash/seeds/data
     steps:
       - uses: actions/checkout@v6
@@ -169,6 +169,18 @@ jobs:
       - name: Build Rust worker
         working-directory: rust-api
         run: cargo build --bin pidash-api
+
+      - name: Apply Rust migrations (release migrator)
+        working-directory: rust-api
+        run: |
+          # NEWPIDASH-380: Rust services gate startup on the read-only
+          # `migrate check` and never run DDL, so the release migrator
+          # runs first: `up` imports the Django baseline without
+          # rerunning it, then applies the Rust-only migrations on the
+          # same database the service below uses (the owner URL may
+          # carry different credentials but must target the same DB).
+          export MIGRATOR_DATABASE_URL="$DATABASE_URL"
+          ./target/debug/pidash-api migrate up
 
       - name: Start Rust worker (Django worker stays stopped)
         working-directory: rust-api

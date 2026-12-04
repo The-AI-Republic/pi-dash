@@ -1242,6 +1242,8 @@ impl EngineChatServer {
                     model: spec_model(spec),
                     sandbox: settings.sandbox.to_string(),
                     approval_policy: settings.approval_policy.to_string(),
+                    ephemeral: None,
+                    config: None,
                 })?,
             )
             .await?;

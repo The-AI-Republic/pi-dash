@@ -3,8 +3,7 @@
 //! Ports `apps/api/pi_dash/license/models/instance.py:1-100`
 //! (`Instance`, `InstanceAdmin`, `InstanceConfiguration`, `ChangeLog`) plus
 //! `InstanceEdition` (`:18-19`) and `ROLE_CHOICES` (`:15`), adopting the
-//! Django-owned schema column-for-column. Migrations are not ported; Django
-//! stays schema owner until switchover.
+//! shared schema column-for-column. Migrations are not ported here; the Rust migrator owns the schema (NEWPIDASH-380).
 //!
 //! Column order in each `*_COLUMNS` const follows Django `_meta` field order
 //! (the order recorded in
@@ -171,6 +170,10 @@ pub mod instance {
 
     /// `instance_id` carries a column-level `UNIQUE` (`:26`).
     pub const UNIQUE_COLUMNS: &[&str] = &["instance_id"];
+
+    /// Default `is_telemetry_enabled`: off. Telemetry is opt-in, so a new
+    /// instance row starts with it disabled until an admin turns it on.
+    pub const IS_TELEMETRY_ENABLED_DEFAULT: bool = false;
 
     /// Default `edition` (`:29`, `InstanceEdition.PI_DASH_COMMUNITY.value`).
     pub const DEFAULT_EDITION: InstanceEdition = InstanceEdition::PiDashCommunity;
@@ -429,6 +432,22 @@ mod tests {
         assert_eq!(ordering, "-created_at");
         let unique = owned_columns(instance::UNIQUE_COLUMNS);
         assert_eq!(unique, vec!["instance_id".to_string()]);
+    }
+
+    #[test]
+    fn instance_telemetry_default_is_off_and_matches_fixture() {
+        let path = fixtures_dir().join("instance.columns.json");
+        let body = std::fs::read_to_string(&path).expect("read instance fixture");
+        let v: serde_json::Value = serde_json::from_str(&body).expect("fixture is valid JSON");
+        let column = v["columns"]
+            .as_array()
+            .expect("fixture has columns array")
+            .iter()
+            .find(|c| c["name"] == "is_telemetry_enabled")
+            .expect("fixture lists is_telemetry_enabled");
+        let default: bool = instance::IS_TELEMETRY_ENABLED_DEFAULT;
+        assert_eq!(column["default"], serde_json::Value::Bool(default));
+        assert!(!default, "telemetry is opt-in: a new instance starts off");
     }
 
     #[test]

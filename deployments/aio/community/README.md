@@ -4,17 +4,46 @@ The Pi Dash Community All-In-One Docker image packages all Pi Dash services into
 
 ## What's Included
 
-The AIO image contains the following services:
+The AIO image contains the following services (the active system only —
+no old web/space/admin frontends, no beat worker, no RabbitMQ):
 
-- **Web App** (Port 3001): Main Pi Dash web interface
-- **Space** (Port 3002): Public project spaces
-- **Admin** (Port 3003): Administrative interface
-- **API Server** (Port 3004): Backend API
+- **Web-New**: Main Pi Dash web interface (files at `/app/web_new`, served by the proxy)
+- **API Server** (Port 3004): Rust backend API (`pidash-api serve`)
+- **Worker**: Background task processing (the scheduler runs inside the worker)
+- **Migrator**: One-shot database migration at container start (exits afterwards)
 - **Live Server** (Port 3005): Real-time collaboration
 - **Proxy** (Port 80, 443): Caddy reverse proxy
-- **Worker & Beat**: Background task processing
+
+## Compose Bundle (no external services)
+
+`docker-compose.yml` in this directory runs the AIO image together with its own PostgreSQL, Valkey and MinIO on a private network, with data in named volumes. Only the proxy is published, on `127.0.0.1:${PI_DASH_HTTP_PORT:-8080}`, which is also the canonical origin (`http://localhost:8080` by default).
+
+```bash
+cd deployments/aio/community
+# .env (keep it private, e.g. chmod 600): APP_RELEASE plus five secrets
+umask 077
+{
+  echo "APP_RELEASE=<release tag>"
+  for key in SECRET_KEY LIVE_SERVER_SECRET_KEY POSTGRES_PASSWORD AWS_SECRET_ACCESS_KEY; do
+    echo "$key=$(openssl rand -hex 32)"
+  done
+  # A Fernet key (urlsafe base64 of 32 random bytes), not hex.
+  echo "ASSISTANT_ENCRYPTION_KEY=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_')"
+} > .env
+docker compose up -d
+```
+
+`APP_RELEASE` must name an AIO image built with this bundle. The first supported release is the first one cut after the bundle landed; no published release has it yet. Older images force `USE_MINIO=0` and lack the bucket routes, so uploads would fail: the one-shot `pi-dash-aio-check` service refuses any image without `/app/compose-bundle` (written by images built with this bundle) and `aio` does not start (`docker compose logs pi-dash-aio-check` says why).
+
+`POSTGRES_PASSWORD`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` must be URL-safe (letters, digits, `-`, `_`; hex is): they go unencoded into `DATABASE_URL` and the bucket bootstrap's `mc` URL. There is no message broker: the active system's worker queues in PostgreSQL.
+
+On a remote VM, keep the proxy on loopback and forward the same port: `ssh -L 8080:127.0.0.1:8080 <vm>`, then open `http://localhost:8080`.
+
+Uploads go to the bundled MinIO (`USE_MINIO=1`). A one-shot `pi-dash-bucket` service creates the private bucket and is safe to re-run. The API signs browser upload and download URLs path-style for the canonical origin, the proxy forwards upload POSTs to `/<bucket>` and signed GETs under `/<bucket>/` there to MinIO unchanged (every other path, a workspace named like the bucket included, stays the web app's), and serves objects with a sandboxing `Content-Security-Policy`; server-side calls use MinIO's internal address (`http://pi-dash-minio:9000`). The proxy redirects GET and HEAD on `http://127.0.0.1:<port>` to the canonical origin (`REDIRECT_LOOPBACK_IP=1`), so browsers use that origin and the API signs URLs for it. Checks: `tests/` (`test_bundle.py`, and `e2e.sh` with Docker).
 
 ## Prerequisites
+
+The rest of this page covers running the AIO image on its own, against external services.
 
 ### Required External Services
 
@@ -22,7 +51,6 @@ The AIO image requires these external services to be running:
 
 - **PostgreSQL Database**: For data storage
 - **Redis**: For caching and session management
-- **RabbitMQ**: For message queuing
 - **S3-Compatible Storage**: For file uploads (AWS S3 or MinIO)
 
 ### Required Environment Variables
@@ -34,7 +62,6 @@ You must provide these environment variables:
 - `DOMAIN_NAME`: Your domain name or IP address
 - `DATABASE_URL`: PostgreSQL connection string
 - `REDIS_URL`: Redis connection string
-- `AMQP_URL`: RabbitMQ connection string
 
 #### Storage Configuration
 
@@ -46,10 +73,14 @@ You must provide these environment variables:
 
 #### Security & Secrets
 
-Generate each with `openssl rand -hex 32`:
+Generate the hex secrets with `openssl rand -hex 32`:
 
-- `SECRET_KEY`: Django signing key
+- `SECRET_KEY`: API session signing key
 - `LIVE_SERVER_SECRET_KEY`: Live server signing key
+
+Generate the Fernet key with python3 (the `cryptography` format the API reads):
+
+- `ASSISTANT_ENCRYPTION_KEY`: AI Assistant BYOK encryption key (`python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`)
 
 ## Quick Start
 
@@ -61,13 +92,13 @@ docker run --name pi-dash-aio --rm -it \
     -e DOMAIN_NAME=your-domain.com \
     -e DATABASE_URL=postgresql://user:pass@host:port/database \
     -e REDIS_URL=redis://host:port \
-    -e AMQP_URL=amqp://user:pass@host:port/vhost \
     -e AWS_REGION=us-east-1 \
     -e AWS_ACCESS_KEY_ID=your-access-key \
     -e AWS_SECRET_ACCESS_KEY=your-secret-key \
     -e AWS_S3_BUCKET_NAME=your-bucket \
     -e SECRET_KEY=$(openssl rand -hex 32) \
     -e LIVE_SERVER_SECRET_KEY=$(openssl rand -hex 32) \
+    -e ASSISTANT_ENCRYPTION_KEY=$(python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())") \
     airepublic/pi-dash-aio-community:latest
 ```
 
@@ -80,7 +111,6 @@ docker run --name myaio --rm -it \
     -e DOMAIN_NAME=${MYIP} \
     -e DATABASE_URL=postgresql://pi-dash:pi-dash@${MYIP}:15432/pi-dash \
     -e REDIS_URL=redis://${MYIP}:16379 \
-    -e AMQP_URL=amqp://pi-dash:pi-dash@${MYIP}:15673/pi-dash \
     -e AWS_REGION=us-east-1 \
     -e AWS_ACCESS_KEY_ID=YOUR_ACCESS_KEY \
     -e AWS_SECRET_ACCESS_KEY=YOUR_SECRET_KEY \
@@ -89,6 +119,7 @@ docker run --name myaio --rm -it \
     -e FILE_SIZE_LIMIT=10485760 \
     -e SECRET_KEY=$(openssl rand -hex 32) \
     -e LIVE_SERVER_SECRET_KEY=$(openssl rand -hex 32) \
+    -e ASSISTANT_ENCRYPTION_KEY=$(python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())") \
     airepublic/pi-dash-aio-community:latest
 ```
 
@@ -153,6 +184,16 @@ The container runs multiple services managed by Supervisor. Check service status
 
 ```bash
 docker exec -it <container-name> supervisorctl status
+```
+
+The image's Docker health check reports `healthy` only when the database
+answers, every migration is applied, the cache answers and the API serves
+requests. A failed migration keeps the container `unhealthy`; it turns
+`healthy` on the next check after the cause is fixed. To see why it is not
+ready:
+
+```bash
+docker exec <container-name> /app/healthcheck.sh
 ```
 
 ### Common Issues

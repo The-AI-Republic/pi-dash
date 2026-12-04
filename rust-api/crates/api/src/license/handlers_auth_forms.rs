@@ -34,14 +34,10 @@
 //!
 //! Ported quirks (kept, listed in the PR):
 //!
-//! * `is_telemetry_enabled` is stored raw from the POST (missing field
-//!   arrives as boolean `True`, present fields as strings) and
-//!   `BooleanField.get_prep_value` coerces case-sensitively: only
-//!   `True/False/1/0/'t'/'True'/'1'/'f'/'False'/'0'` convert — lowercase
-//!   `'true'`/`'false'`, `''`, and anything else raise `ValidationError`
-//!   on `instance.save()`, i.e. an uncaught 500 *after* the User, Profile,
-//!   and InstanceAdmin rows have committed (no `transaction.atomic`
-//!   anywhere in `admin.py`).
+//! * `is_telemetry_enabled` is opt-in: only an explicit `true`/`t`/`1`/
+//!   `on`/`yes` (trimmed, any case) stores `true`; a missing field and
+//!   anything else store `false` (see [`coerce_telemetry`]). Error
+//!   redirects echo the parsed value as `True`/`False`.
 //! * `ADMIN_ALREADY_EXIST` fires when *any* `InstanceAdmin` row exists
 //!   (`first()`, `admin.py:108`), regardless of instance.
 //! * `ADMIN_USER_DEACTIVATED` carries no payload; every other sign-in error
@@ -103,8 +99,8 @@ pub const MAX_EMAIL_CHARS: usize = 320;
 
 /// One query value. Rendering matches Python `str()`: integers as decimal,
 /// booleans as `True`/`False` — the payload echo of a missing form field is
-/// boolean `False` (`request.POST.get("email", False)`), and a missing
-/// `is_telemetry_enabled` is boolean `True`.
+/// boolean `False` (`request.POST.get("email", False)`), and
+/// `is_telemetry_enabled` echoes its parsed opt-in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QueryValue {
     Int(i64),
@@ -554,9 +550,7 @@ pub struct SignupForm {
     pub last_name: String,
     /// `.get("company_name", "")`.
     pub company_name: String,
-    /// `.get("is_telemetry_enabled", True)`: missing arrives as boolean
-    /// `True`, present fields as strings. Stored raw (see
-    /// [`coerce_telemetry`]).
+    /// `is_telemetry_enabled` as posted; parsed by [`coerce_telemetry`].
     pub telemetry: TelemetryRaw,
 }
 
@@ -567,29 +561,16 @@ pub enum TelemetryRaw {
     Text(String),
 }
 
-/// What `instance.is_telemetry_enabled = <raw>` becomes on `save()`.
-/// `BooleanField.get_prep_value` coerces case-sensitively
-/// (`django/db/models/fields/__init__.py`, verified against Django
-/// 4.2.30): only `True`/`False`/`1`/`0` and the exact strings
-/// `'t'`/`'True'`/`'1'`/`'f'`/`'False'`/`'0'` convert. Anything else —
-/// including lowercase `'true'`/`'false'` and `''` — raises
-/// `ValidationError`, uncaught, i.e. a 500 *after* the User, Profile, and
-/// InstanceAdmin rows have committed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TelemetryStored {
-    Bool(bool),
-    /// The save raises; the redirect never happens.
-    Invalid,
-}
-
-pub fn coerce_telemetry(raw: &TelemetryRaw) -> TelemetryStored {
+/// Telemetry is opt-in (`parse_telemetry_opt_in` in `admin.py`): only an
+/// explicit yes turns it on. A missing field, `""`, `False`, `false` and
+/// anything unrecognised all mean off, so the save can never fail on it.
+pub fn coerce_telemetry(raw: &TelemetryRaw) -> bool {
     match raw {
-        TelemetryRaw::Missing => TelemetryStored::Bool(true),
-        TelemetryRaw::Text(s) => match s.as_str() {
-            "t" | "True" | "1" => TelemetryStored::Bool(true),
-            "f" | "False" | "0" => TelemetryStored::Bool(false),
-            _ => TelemetryStored::Invalid,
-        },
+        TelemetryRaw::Missing => false,
+        TelemetryRaw::Text(s) => matches!(
+            s.trim().to_lowercase().as_str(),
+            "true" | "t" | "1" | "on" | "yes"
+        ),
     }
 }
 
@@ -798,10 +779,7 @@ fn missing_or_text(value: &Option<String>) -> QueryValue {
 }
 
 fn telemetry_query_value(raw: &TelemetryRaw) -> QueryValue {
-    match raw {
-        TelemetryRaw::Missing => QueryValue::Bool(true),
-        TelemetryRaw::Text(s) => QueryValue::Text(s.clone()),
-    }
+    QueryValue::Bool(coerce_telemetry(raw))
 }
 
 // ---------------------------------------------------------------------------
@@ -906,7 +884,7 @@ pub fn admin_session_payload(
 ///   `is_verified` to `False`).
 /// * `instances`: `is_setup_done = True`, `instance_name = company_name`
 ///   verbatim (may be `""`), `is_telemetry_enabled` per
-///   [`coerce_telemetry`] ([`TelemetryStored::Invalid`] raises on save).
+///   [`coerce_telemetry`].
 ///
 /// Sign-in (`admin.py:346-353`): the same stamp set on the existing user
 /// (including the NULL `last_login_ip`/`last_login_uagent` hazard), then
@@ -1204,33 +1182,49 @@ mod tests {
     }
 
     #[test]
-    fn telemetry_coercion_matches_django() {
-        // Verified against BooleanField.get_prep_value, Django 4.2.30.
-        assert_eq!(
-            coerce_telemetry(&TelemetryRaw::Missing),
-            TelemetryStored::Bool(true)
+    fn telemetry_is_opt_in() {
+        // Only an explicit yes turns telemetry on; anything else is off and
+        // never fails the save.
+        assert!(!coerce_telemetry(&TelemetryRaw::Missing));
+        for s in ["True", "true", " TRUE ", "t", "1", "on", "yes"] {
+            assert!(coerce_telemetry(&TelemetryRaw::Text(s.to_owned())), "{s:?}");
+        }
+        for s in ["False", "false", "f", "0", "off", "", "banana", "2"] {
+            assert!(
+                !coerce_telemetry(&TelemetryRaw::Text(s.to_owned())),
+                "{s:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn signup_error_echoes_parsed_telemetry() {
+        let form = SignupForm {
+            email: Some("not-an-email".to_owned()),
+            telemetry: TelemetryRaw::Text("on".to_owned()),
+            ..full_signup_form()
+        };
+        let snap = SignupSnapshot {
+            email_valid: false,
+            ..open_signup_snapshot()
+        };
+        let out = decide_signup(BASE, &form, &snap);
+        assert!(
+            out.location.ends_with("&is_telemetry_enabled=True"),
+            "{}",
+            out.location
         );
-        for s in ["t", "True", "1"] {
-            assert_eq!(
-                coerce_telemetry(&TelemetryRaw::Text(s.to_owned())),
-                TelemetryStored::Bool(true),
-                "{s:?}"
-            );
-        }
-        for s in ["f", "False", "0"] {
-            assert_eq!(
-                coerce_telemetry(&TelemetryRaw::Text(s.to_owned())),
-                TelemetryStored::Bool(false),
-                "{s:?}"
-            );
-        }
-        for s in ["true", "false", "TRUE", "FALSE", "yes", "", "banana", "2"] {
-            assert_eq!(
-                coerce_telemetry(&TelemetryRaw::Text(s.to_owned())),
-                TelemetryStored::Invalid,
-                "{s:?}"
-            );
-        }
+        let form = SignupForm {
+            email: Some("not-an-email".to_owned()),
+            telemetry: TelemetryRaw::Text("false".to_owned()),
+            ..full_signup_form()
+        };
+        let out = decide_signup(BASE, &form, &snap);
+        assert!(
+            out.location.ends_with("&is_telemetry_enabled=False"),
+            "{}",
+            out.location
+        );
     }
 
     // -- §6 signup branches ---------------------------------------------------------
@@ -1265,7 +1259,7 @@ mod tests {
 
     #[test]
     fn signup_required_fields_echo_payload() {
-        // Missing everything: False defaults echoed, True telemetry default.
+        // Missing everything: False defaults echoed, telemetry off.
         let form = SignupForm {
             email: None,
             password: None,
@@ -1280,7 +1274,7 @@ mod tests {
             out.location,
             "http://localhost:8000/god-mode/?error_code=5155&error_message=\
              REQUIRED_ADMIN_EMAIL_PASSWORD_FIRST_NAME&email=False&first_name=False\
-             &last_name=&company_name=&is_telemetry_enabled=True"
+             &last_name=&company_name=&is_telemetry_enabled=False"
         );
         // Empty-string fields are equally missing.
         let form = SignupForm {
@@ -1342,7 +1336,7 @@ mod tests {
                     out.location,
                     "http://localhost:8000/god-mode/?error_code=5021&error_message=PASSWORD_TOO_WEAK\
                      &email=admin%40example.com&first_name=Ada&last_name=Lovelace\
-                     &company_name=Acme&is_telemetry_enabled=True"
+                     &company_name=Acme&is_telemetry_enabled=False"
                 );
             }
         }

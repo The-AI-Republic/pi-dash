@@ -300,6 +300,13 @@ pub trait RunnerRunsSeams: Send + Sync {
         channel: String,
         payload: String,
     ) -> Pin<Box<dyn Future<Output = Result<(), SeamError>> + Send + '_>>;
+    /// The issue post-save hook (`Issue.save()`'s completion comment and
+    /// orchestration receivers) for an issue write in the hooks
+    /// transaction to fire after commit (the sample's move to Done).
+    /// `None` skips the fire (fakes that never reach a sample run).
+    fn issue_transition_hook(
+        &self,
+    ) -> Option<std::sync::Arc<dyn pidash_services::domain::transition::IssueTransitionHook>>;
 }
 
 // ---------------------------------------------------------------------------
@@ -1528,6 +1535,17 @@ pub async fn apply_agent_run_terminal_effects(
         )
         .await?;
     }
+    if let Some(state_move) = hooks.sample_state_move {
+        // The sample's move to Done fires its `issue.save()` signals
+        // once the hooks transaction has committed.
+        match seams.issue_transition_hook() {
+            Some(hook) => {
+                pidash_services::runner_runs::sample::fire_state_move(hook.as_ref(), state_move)
+                    .await
+            }
+            None => tracing::warn!("sample: no transition hook; run {run_id} moved without it"),
+        }
+    }
     if hooks.handoff_after_txn {
         if let Err(error) = seams.complete_project_move_handoff(*run_id).await {
             tracing::error!(%error, "failed to complete project-move handoff for run {run_id}");
@@ -1575,6 +1593,8 @@ struct HooksOutcome {
     work_item_id: Option<Uuid>,
     pending_fire: Option<Uuid>,
     handoff_after_txn: bool,
+    /// The sample's committed move to Done, fired after commit.
+    sample_state_move: Option<pidash_services::runner_runs::sample::SampleStateMove>,
 }
 
 /// The hooks transaction body (`:115-168`): issue lock, run lock, the
@@ -1626,6 +1646,7 @@ async fn hooks_transaction(
         finalization::TerminalEffectsOutcome::NotTerminal => return Ok(None),
     };
     let mut pending_fire = None;
+    let mut sample_state_move = None;
     if let Some(hooks) = &hooks_plan.hooks {
         run_hooks_phase(
             tx,
@@ -1637,6 +1658,9 @@ async fn hooks_transaction(
             &mut pending_fire,
         )
         .await?;
+        if pidash_services::runner_runs::sample::is_sample_run(&facts.run_config) {
+            sample_state_move = run_sample_hook_in_savepoint(tx, seams, run_id).await?;
+        }
         finalization::update_hooks_marker(&TxConn::new(&mut *tx), *run_id, Utc::now()).await?;
     }
     Ok(Some(HooksOutcome {
@@ -1644,6 +1668,7 @@ async fn hooks_transaction(
         work_item_id,
         pending_fire,
         handoff_after_txn: hooks_plan.handoff_after_txn,
+        sample_state_move,
     }))
 }
 
@@ -1694,6 +1719,41 @@ async fn run_hooks_phase(
         run_scheduler_hook_in_savepoint(tx, run_id, hooks).await?;
     }
     Ok(())
+}
+
+/// The first-run sample hook (`apply_sample_result`, PDASHOSS01-395)
+/// behind its own savepoint: a failure rolls back to the savepoint and
+/// logs, like the source's `try/except` around the call.
+async fn run_sample_hook_in_savepoint(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    seams: &dyn RunnerRunsSeams,
+    run_id: &Uuid,
+) -> Result<Option<pidash_services::runner_runs::sample::SampleStateMove>, SweepError> {
+    let mut savepoint = tx.begin().await?;
+    let applied = match seams.agent_system_user().await {
+        Ok(agent_user_id) => pidash_services::runner_runs::sample::apply_sample_result(
+            &mut savepoint,
+            *run_id,
+            pidash_services::runner_runs::sample::SampleActors {
+                agent_user_id,
+                created_by: None,
+            },
+        )
+        .await
+        .map_err(|error| error.to_string()),
+        Err(error) => Err(error.to_string()),
+    };
+    match applied {
+        Ok(state_move) => {
+            savepoint.commit().await?;
+            Ok(state_move)
+        }
+        Err(error) => {
+            tracing::error!(%error, "sample: failed to apply the result of run {run_id}");
+            savepoint.rollback().await?;
+            Ok(None)
+        }
+    }
 }
 
 /// The failure comment (`:136-147` + `_post_failure_comment:341-399`)
@@ -2659,6 +2719,12 @@ mod tests {
         ) -> Pin<Box<dyn Future<Output = Result<(), SeamError>> + Send + '_>> {
             Box::pin(async move { Ok(()) })
         }
+        fn issue_transition_hook(
+            &self,
+        ) -> Option<std::sync::Arc<dyn pidash_services::domain::transition::IssueTransitionHook>>
+        {
+            None
+        }
     }
 
     // Tokio: `PgPool::connect_lazy` spawns pool maintenance, so it
@@ -2821,6 +2887,12 @@ mod tests {
             self.record(json!({"publish": channel, "payload": payload}));
             Box::pin(async move { Ok(()) })
         }
+        fn issue_transition_hook(
+            &self,
+        ) -> Option<std::sync::Arc<dyn pidash_services::domain::transition::IssueTransitionHook>>
+        {
+            None
+        }
     }
 
     /// Live cross-check runner, one scenario per invocation:
@@ -2847,7 +2919,7 @@ mod tests {
             .connect(&url)
             .await
             .expect("connect scratch database");
-        crate::queue::ensure_schema(&pool)
+        crate::queue::ensure_schema(&pidash_db::sea_orm_connection(&pool))
             .await
             .expect("ensure queue schema");
         let seams = Arc::new(RecordingSeams {

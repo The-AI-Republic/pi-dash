@@ -116,6 +116,29 @@ class CompareContext:
 # ---------------------------------------------------------------------------
 
 
+def _pin_equal(have, want) -> bool:
+    """JSON equality that keeps types apart.
+
+    Python's ``==`` treats ``False == 0`` and ``0 == 0.0``, so a pinned
+    integer would accept a boolean or a float (a wire-type regression: the
+    daemon decodes such fields as integers). Numbers and booleans only
+    equal values of the same type; containers compare element-wise.
+    """
+    if isinstance(have, (bool, int, float)) or isinstance(want, (bool, int, float)):
+        return type(have) is type(want) and have == want
+    if isinstance(have, dict) and isinstance(want, dict):
+        return have.keys() == want.keys() and all(
+            _pin_equal(have[k], want[k]) for k in have
+        )
+    if isinstance(have, list) and isinstance(want, list):
+        return len(have) == len(want) and all(
+            _pin_equal(a, b) for a, b in zip(have, want)
+        )
+    if isinstance(have, (dict, list)) or isinstance(want, (dict, list)):
+        return False
+    return have == want
+
+
 def freeze(value):
     """Render a DB value to a stable comparable scalar (db._freeze rules)."""
     if isinstance(value, datetime):
@@ -312,8 +335,17 @@ def normalise_snapshot(snap: dict, side: str, ctx: CompareContext) -> dict:
             for _pin_table, _issue, match, column, dj_value, rs_value in pins:
                 want = dj_value if side == "django" else rs_value
                 if column in new and all(new.get(k) == v for k, v in match.items()):
-                    if new[column] == want:
+                    if _pin_equal(new[column], want):
                         new[column] = effects.VOLATILE_PLACEHOLDER
+                    else:
+                        # Tag the deviation with its side: a cell left in
+                        # place could otherwise equal the other side's
+                        # blank (an unexpected timestamp normalises to the
+                        # same placeholder a matched pin produces).
+                        new[column] = (
+                            f"<cell pin {_issue} broken on {side}: "
+                            f"got {new[column]!r}, want {want!r}>"
+                        )
             normed.append(new)
         normed.sort(key=lambda r: json.dumps(r, sort_keys=True, default=str))
         out[table] = normed
@@ -518,23 +550,43 @@ def _json_pointer_set(body, pointer: str, value) -> bool:
     return _pointer_set(body, pointer, value)
 
 
-def _json_pointer_del(body, pointer: str) -> bool:
-    """Delete the leaf at a pointer; False when it does not resolve."""
-    node = body
-    parts = pointer.split("/")
-    try:
-        for part in parts[:-1]:
-            node = node[int(part)] if isinstance(node, list) else node[part]
+def _delete_absent(body, pointers) -> None:
+    """Delete every pointer's leaf, resolved against ``body`` as received.
+
+    Each pointer's parent container and key are looked up the way
+    ``_json_pointer_get`` reads them (negative list indices included)
+    before anything is deleted; list entries are then removed highest
+    index first, so one delete cannot shift another pointer's target.
+    """
+    targets: dict[int, tuple] = {}
+    for pointer in pointers:
+        parts = pointer.split("/")
+        found, parent = (True, body) if len(parts) == 1 else _json_pointer_get(
+            body, "/".join(parts[:-1])
+        )
+        if not found:
+            continue
         last = parts[-1]
-        if isinstance(node, list):
-            del node[int(last)]
-        elif isinstance(node, dict) and last in node:
-            del node[last]
+        if isinstance(parent, list):
+            try:
+                index = int(last)
+            except ValueError:
+                continue
+            if not -len(parent) <= index < len(parent):
+                continue
+            key = index % len(parent)
+        elif isinstance(parent, dict) and last in parent:
+            key = last
         else:
-            return False
-    except (KeyError, IndexError, ValueError, TypeError):
-        return False
-    return True
+            continue
+        targets.setdefault(id(parent), (parent, set()))[1].add(key)
+    for parent, keys in targets.values():
+        if isinstance(parent, list):
+            for index in sorted(keys, reverse=True):
+                del parent[index]
+        else:
+            for key in keys:
+                del parent[key]
 
 
 def _sub_regex_blanks(node, pattern: str) -> tuple[object, int]:
@@ -615,8 +667,17 @@ def compare_response(
     body_contains: list | None = None,
     known_body_aliases: list | None = None,
     body_lacks: list | None = None,
+    known_status: tuple | None = None,
 ) -> str | None:
     """Compare status, content-type, location/cookies, and body.
+
+    ``known_status`` ((fix_issue, dj_status, rs_status)) pins a
+    documented per-side status divergence: each side must answer
+    exactly its pinned status, which replaces only the status
+    equality compare; content-type, location, cookies and
+    ``body_contains`` still run as usual (test_meta requires
+    skip_body, body_contains and a content-type known_headers pin
+    alongside it).
 
     ``known_headers`` ([(header, fix_issue, dj_value, rs_value)]) pins
     exact per-side header values (None = must be absent); pinned
@@ -641,9 +702,23 @@ def compare_response(
     Presence pins also run on a compared body (a request whose
     redesigned subtrees blank via ``known_body_blanks``).
     """
-    from .session import render_template
+    from .session import ABSENT, render_template
 
-    if dj_resp.status_code != rs_resp.status_code:
+    if known_status is not None:
+        issue, dj_want, rs_want = known_status
+        if dj_resp.status_code != dj_want:
+            return (
+                f"known-status pin ({issue}): Django answered "
+                f"{dj_resp.status_code}, pin expects {dj_want}\n"
+                f"django body: {dj_resp.text[:2000]}"
+            )
+        if rs_resp.status_code != rs_want:
+            return (
+                f"known-status pin ({issue}): Rust answered "
+                f"{rs_resp.status_code}, pin expects {rs_want}\n"
+                f"rust body: {rs_resp.text[:2000]}"
+            )
+    elif dj_resp.status_code != rs_resp.status_code:
         return (
             f"status differs: django={dj_resp.status_code} "
             f"rust={rs_resp.status_code}\n"
@@ -782,6 +857,11 @@ def compare_response(
     rs_norm = effects.normalise_json_body(
         rs_json, effects.bind_captures(ctx.captures, "rust")
     )
+    # Check every pin, alias and blank path against the bodies as
+    # received, then apply the blanks and deletes: deleting an array
+    # entry first would shift the indices later pointers name.
+    absent_pointers: list[str] = []
+    set_pointers: list[str] = []
     for pointer, issue, dj_want, rs_want in known_body or []:
         try:
             dj_want = render_template(dj_want, gap_ctx or {})
@@ -790,19 +870,27 @@ def compare_response(
             return f"known-body pin {pointer} ({issue}): unrenderable match: {exc}"
         dj_found, dj_have = _json_pointer_get(dj_norm, pointer)
         rs_found, rs_have = _json_pointer_get(rs_norm, pointer)
-        if not dj_found or dj_have != dj_want:
+        dj_ok = not dj_found if dj_want is ABSENT else dj_found and _pin_equal(dj_have, dj_want)
+        rs_ok = not rs_found if rs_want is ABSENT else rs_found and _pin_equal(rs_have, rs_want)
+        if not dj_ok:
             return (
                 f"known-body pin {pointer} ({issue}): Django body changed — "
-                f"got {dj_have!r}, want {dj_want!r}"
+                f"got {dj_have if dj_found else ABSENT!r}, want {dj_want!r}"
             )
-        if not rs_found or rs_have != rs_want:
+        if not rs_ok:
             return (
                 f"known-body pin {pointer} ({issue}): Rust body changed — "
                 "fix landed or behavior changed; remove or update the pin. "
-                f"got {rs_have!r}, want {rs_want!r}"
+                f"got {rs_have if rs_found else ABSENT!r}, want {rs_want!r}"
             )
-        _json_pointer_set(dj_norm, pointer, effects.VOLATILE_PLACEHOLDER)
-        _json_pointer_set(rs_norm, pointer, effects.VOLATILE_PLACEHOLDER)
+        if dj_want is ABSENT or rs_want is ABSENT:
+            absent_pointers.append(pointer)
+        else:
+            set_pointers.append(pointer)
+    # Aliases and blank paths also resolve on the bodies as received:
+    # an ABSENT delete of an earlier array entry would shift them.
+    dj_deletes = list(absent_pointers)
+    rs_deletes = list(absent_pointers)
     for entry in known_body_aliases or []:
         # 4-tuple asserts the same value under both keys
         # (PIDASHCONV-901); the optional 5th element pins a
@@ -833,8 +921,8 @@ def compare_response(
             )
         # Delete (not blank): the keys themselves differ, so
         # blanked values would still report missing keys.
-        _json_pointer_del(dj_norm, dj_pointer)
-        _json_pointer_del(rs_norm, rs_pointer)
+        dj_deletes.append(dj_pointer)
+        rs_deletes.append(rs_pointer)
     for pointer in blank_paths or []:
         dj_found, _ = _json_pointer_get(dj_norm, pointer)
         rs_found, _ = _json_pointer_get(rs_norm, pointer)
@@ -846,8 +934,16 @@ def compare_response(
                 f"body blank path {pointer}: missing on {missing} "
                 "(the path must resolve on both sides)"
             )
+        set_pointers.append(pointer)
+    # Every directive is checked; now mutate. Placeholders replace
+    # values in place (no index shifts), then each side's deletes
+    # resolve together on that body and drop list entries highest
+    # index first (see _delete_absent).
+    for pointer in set_pointers:
         _json_pointer_set(dj_norm, pointer, effects.VOLATILE_PLACEHOLDER)
         _json_pointer_set(rs_norm, pointer, effects.VOLATILE_PLACEHOLDER)
+    _delete_absent(dj_norm, dj_deletes)
+    _delete_absent(rs_norm, rs_deletes)
     for pattern in regex_blanks or []:
         dj_norm, dj_hits = _sub_regex_blanks(dj_norm, pattern)
         rs_norm, rs_hits = _sub_regex_blanks(rs_norm, pattern)

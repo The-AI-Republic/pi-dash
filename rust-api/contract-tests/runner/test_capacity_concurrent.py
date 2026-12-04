@@ -13,10 +13,20 @@ import uuid
 
 import pytest
 
+from _harness.diffs import is_rust
+
 from _harness.http import bearer_client
 from .conftest import DAEMON
 
 pytestmark = pytest.mark.contract
+
+# DIFF-38 (NEWPIDASH-241): the capacity endpoint is new-system-only, so
+# these cases exercise Rust alone. Django's side of the divergence (no
+# route, 404) is pinned once, on both backends, by
+# test_capacity.py::test_capacity_endpoint_is_new_system_only.
+rust_only = pytest.mark.skipif(
+    not is_rust(), reason="DIFF-38: capacity endpoint is new-system-only"
+)
 
 
 def _seed_protocol1(seeder, run_id):
@@ -45,6 +55,7 @@ def _client_for(settings, machine_flow):
     )
 
 
+@rust_only
 def test_capacity_concurrent_admits_serialize(settings, machine_flow, daemon_run, seeder):
     token = _seed_protocol1(seeder, daemon_run["id"])
     with _client_for(settings, machine_flow) as client:
@@ -85,6 +96,7 @@ def test_capacity_concurrent_admits_serialize(settings, machine_flow, daemon_run
         assert row["capacity_wait"]["phase"] == "preparing"
 
 
+@rust_only
 def test_capacity_concurrent_waiting_poll_and_open(settings, machine_flow, daemon_run, seeder):
     token = _seed_protocol1(seeder, daemon_run["id"])
     with _client_for(settings, machine_flow) as client:
@@ -137,6 +149,7 @@ def test_capacity_concurrent_waiting_poll_and_open(settings, machine_flow, daemo
         assert outcomes["open"] in (201, 409), outcomes
 
 
+@rust_only
 def test_capacity_concurrent_cancel_decision(settings, machine_flow, daemon_run, seeder):
     token = _seed_protocol1(seeder, daemon_run["id"])
     seeder.db.execute(

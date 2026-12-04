@@ -864,9 +864,9 @@ async fn probe_exists(pool: &PgPool, table: PkTable, ids: &[Uuid]) -> Result<Vec
                 .all(&db)
                 .await
         }
-        // `State.objects` is the triage-excluding `StateManager`
-        // (`db/models/state.py:91-100`): triage ids miss here (field
-        // error), never reaching `validate()`.
+        // `State.objects` is the triage- and hidden-excluding
+        // `StateManager` (`db/models/state.py:104-110`): triage and hidden
+        // ids miss here (field error), never reaching `validate()`.
         PkTable::States => {
             states::Entity::find()
                 .select_only()
@@ -874,6 +874,7 @@ async fn probe_exists(pool: &PgPool, table: PkTable, ids: &[Uuid]) -> Result<Vec
                 .filter(states::Column::Id.is_in(ids.to_vec()))
                 .filter(states::Column::DeletedAt.is_null())
                 .filter(states::Column::Group.ne("triage"))
+                .filter(states::Column::IsHidden.eq(false))
                 .into_tuple::<Uuid>()
                 .all(&db)
                 .await
@@ -3031,8 +3032,9 @@ async fn run_write_validate(
     }
 
     // State / parent / estimate project checks (`:261-286`), each under
-    // its field's manager scope (`StateManager` excludes triage;
-    // `Issue.objects` keeps drafts, archived and triage rows).
+    // its field's manager scope (`StateManager` excludes triage and
+    // hidden states; `Issue.objects` keeps drafts, archived and triage
+    // rows).
     if let Some(Some(state_id)) = parsed.state {
         let hit = states::Entity::find()
             .select_only()
@@ -3041,6 +3043,7 @@ async fn run_write_validate(
             .filter(states::Column::Id.eq(state_id))
             .filter(states::Column::DeletedAt.is_null())
             .filter(states::Column::Group.ne("triage"))
+            .filter(states::Column::IsHidden.eq(false))
             .into_tuple::<Uuid>()
             .one(&pidash_db::pool::sea_orm_connection(pool))
             .await
@@ -4256,6 +4259,12 @@ async fn render_moved_issue_api(
     let assigned_runner_detail = fetch_assigned_runner_detail(pool, issue.assigned_runner_id)
         .await
         .map_err(|_| Error::ServerError)?;
+    let state_detail = crate::read::fetch_state_detail_parts(
+        &pidash_db::pool::sea_orm_connection(pool),
+        issue.state_id,
+    )
+    .await
+    .map_err(|_| Error::ServerError)?;
     let created_by = issue.created_by_id.map(|id| id.to_string());
     let updated_by = issue.updated_by_id.map(|id| id.to_string());
     let url = crate::v1_work_items::shape_issue::issue_url(
@@ -4303,6 +4312,9 @@ async fn render_moved_issue_api(
         assigned_runner: assigned_runner.as_deref(),
         assigned_runner_detail: assigned_runner_detail.as_ref(),
         dispatch_wait: None,
+        state_detail: state_detail
+            .as_ref()
+            .map(|(name, group)| crate::v1_work_items::shape_issue::StateDetail { name, group }),
     };
     let input = RepresentationInput {
         row: &row,

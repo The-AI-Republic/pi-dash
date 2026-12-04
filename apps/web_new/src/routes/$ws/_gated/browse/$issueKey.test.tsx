@@ -211,6 +211,18 @@ const STATE_ROW = {
   sequence: 2,
 };
 
+const IN_PROGRESS_STATE = {
+  id: "823e4567-e89b-12d3-a456-426614174009",
+  project_id: PROJECT_ID,
+  workspace_id: UUID,
+  name: "In Progress",
+  color: "#d9912b",
+  group: "started",
+  default: false,
+  description: "",
+  sequence: 1,
+};
+
 const AGENT_STATUS_ROW = {
   ticker: {
     enabled: false,
@@ -287,6 +299,8 @@ interface BrowseExtras {
   creator?: boolean;
   memberRole?: number;
   doneState?: boolean;
+  /** Include a started In Progress state alongside Done. */
+  progressState?: boolean;
   agent?: boolean;
   withCodeReview?: boolean;
 }
@@ -320,6 +334,13 @@ function renderBrowse(known: boolean, isEpic?: boolean, extras: BrowseExtras = {
         body = JSON.stringify(lite);
       }
     } else if (url.endsWith("/users/me/workspaces/")) {
+      if (extras.unresolvedWorkspace === true) {
+        // The workspace read stays in flight, so workspace-gated
+        // controls keep their unresolved state for the whole test.
+        await new Promise<never>(() => {
+          // Intentionally never resolves.
+        });
+      }
       status = 200;
       body = JSON.stringify([{ id: UUID, name: "Acme", slug: "acme", logo_url: null, total_members: 4, role: 20 }]);
     } else if (url.includes("/project-roles/")) {
@@ -509,7 +530,7 @@ function renderBrowse(known: boolean, isEpic?: boolean, extras: BrowseExtras = {
       }
     } else if (url.includes("/states/")) {
       status = 200;
-      body = JSON.stringify([STATE_ROW]);
+      body = JSON.stringify(extras.progressState === true ? [STATE_ROW, IN_PROGRESS_STATE] : [STATE_ROW]);
     } else if (url.includes("description-versions")) {
       status = 200;
       body = JSON.stringify({
@@ -619,19 +640,38 @@ describe("browse route", () => {
     expect(labels).toEqual(["Relations", "Links", "Attachments"]);
   });
 
-  it("mounts run-AI in the widget action row and re-tick on the detail", async () => {
-    renderBrowse(true, undefined, { details: "member", me: true });
+  it("shows the state-aware run row first in Properties instead of the widget strip", async () => {
+    renderBrowse(true, undefined, { details: "member", me: true, progressState: true });
     const widgets = await screen.findByTestId("issue-detail-widgets");
-    const runAI = within(widgets).getByTestId("issue-run-ai");
-    expect(runAI).toHaveTextContent("Manually Run AI");
-    await waitFor(() => expect(runAI).toBeEnabled());
+    expect(within(widgets).queryByTestId("issue-run-ai")).not.toBeInTheDocument();
+    const properties = await screen.findByRole("complementary", { name: "Properties" });
+    const groups = within(properties).getAllByRole("group");
+    const first = groups[0] as HTMLElement;
+    expect(first).toHaveTextContent("Agent run");
+    const start = await within(first).findByRole("button", { name: "Start Run" });
+    await waitFor(() => expect(start).toBeEnabled());
     expect(screen.queryByTestId("issue-re-tick")).not.toBeInTheDocument();
   });
 
-  it("keeps run-AI inert until the workspace read resolves", async () => {
+  it("offers Rework for a finished issue and moves it back to In Progress", async () => {
+    const { calls } = renderBrowse(true, undefined, {
+      details: "member",
+      me: true,
+      doneState: true,
+      progressState: true,
+    });
+    const properties = await screen.findByRole("complementary", { name: "Properties" });
+    const rework = await within(properties).findByRole("button", { name: "Rework" });
+    await waitFor(() => expect(rework).toBeEnabled());
+    await userEvent.setup().click(rework);
+    await waitFor(() => expect(calls.some((call) => call.startsWith("PATCH") && call.includes(ISSUE_ID))).toBe(true));
+  });
+
+  it("keeps the Properties run row inert until the workspace read resolves", async () => {
     renderBrowse(true, undefined, { details: "member", me: true, unresolvedWorkspace: true });
-    const widgets = await screen.findByTestId("issue-detail-widgets");
-    expect(within(widgets).getByTestId("issue-run-ai")).toBeDisabled();
+    const properties = await screen.findByRole("complementary", { name: "Properties" });
+    const found = await within(properties).findByRole("button", { name: "Start Run" });
+    expect(found).toBeDisabled();
   });
 
   it("edits the title inline once membership resolves", async () => {
@@ -1002,17 +1042,19 @@ describe("browse route", () => {
     expect(within(panel).queryByRole("button", { name: "Abort run" })).toBeNull();
   });
 
-  it("mounts Comment & Run in the composer once the workspace resolves (ISS-193)", async () => {
+  it("mounts the Comment split control once the workspace resolves (ISS-193, NEWPIDASH-307)", async () => {
     renderBrowse(true, undefined, { details: "member", me: true });
     await findStrip();
-    expect(await screen.findByRole("button", { name: "Comment & Run" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Comment" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Comment options" })).toBeInTheDocument();
   });
 
-  it("keeps Comment & Run off until the workspace read resolves (ISS-193)", async () => {
+  it("keeps the run option off until the workspace read resolves (ISS-193, NEWPIDASH-307)", async () => {
     renderBrowse(true, undefined, { details: "member", me: true, unresolvedWorkspace: true });
     await screen.findByTestId("issue-detail-widgets");
     expect(screen.getByRole("group", { name: "Add comment" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Comment & Run" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Comment" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Comment options" })).toBeNull();
   });
 });
 

@@ -16,9 +16,12 @@ pub mod managed;
 pub mod pidash_agent_cmd;
 // `pub` so the CLI contract tests can drive the label subcommands directly.
 pub mod label;
+// `pub` so the CLI contract tests can drive `member list` directly.
+pub mod member;
 // `pub` so the CLI contract tests can drive the page subcommands directly.
 pub mod page;
 mod project;
+mod recheck;
 mod reconnect;
 mod remove;
 pub mod resolve;
@@ -75,6 +78,7 @@ const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("stop", Operator),
     ("restart", Operator),
     ("reconnect", Operator),
+    ("recheck", Operator),
     ("status", Operator),
     ("tui", Operator),
     ("doctor", Operator),
@@ -84,6 +88,7 @@ const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("ai", Operator),
     ("issue", Agent),
     ("label", Agent),
+    ("member", Agent),
     ("comment", Agent),
     ("page", Agent),
     ("state", Agent),
@@ -115,6 +120,7 @@ fn command_name(cmd: &Command) -> &'static str {
         Command::Stop(_) => "stop",
         Command::Restart(_) => "restart",
         Command::Reconnect(_) => "reconnect",
+        Command::Recheck(_) => "recheck",
         Command::Status(_) => "status",
         Command::Tui(_) => "tui",
         Command::Doctor(_) => "doctor",
@@ -125,6 +131,7 @@ fn command_name(cmd: &Command) -> &'static str {
         Command::Issue(_) => "issue",
         Command::Docs(_) => "docs",
         Command::Label(_) => "label",
+        Command::Member(_) => "member",
         Command::Comment(_) => "comment",
         Command::Page(_) => "page",
         Command::State(_) => "state",
@@ -339,6 +346,10 @@ pub enum Command {
     /// (all runners, or just `<runner>`).
     Reconnect(reconnect::Args),
 
+    /// Check again, inside the service, whether runners are ready (agent
+    /// on the service's PATH, provider signed in). Keeps the enrollment.
+    Recheck(recheck::Args),
+
     /// Print service + daemon status.
     Status(status::Args),
 
@@ -375,6 +386,10 @@ pub enum Command {
     /// Manage a project's labels (`label list` / `create` / `update` /
     /// `delete`). Attaching a label to a work item lives on `pidash issue`.
     Label(label::LabelArgs),
+
+    /// List a project's members (`member list`), to resolve a person's name
+    /// to the UUID `pidash issue --assignee` also accepts.
+    Member(member::MemberArgs),
 
     /// List, post, or edit work-item comments.
     Comment(comment::CommentArgs),
@@ -461,6 +476,7 @@ pub async fn run(cli: Cli) -> Result<()> {
         Command::Stop(args) => stop::run(args, &paths).await,
         Command::Restart(args) => restart::run(args, &paths).await,
         Command::Reconnect(args) => reconnect::run(args, &paths).await,
+        Command::Recheck(args) => recheck::run(args, &paths).await,
         Command::Status(args) => status::run(args, &paths).await,
         Command::Tui(args) => tui::run(args, &paths).await,
         Command::Doctor(args) => doctor::run(args, &paths).await,
@@ -471,6 +487,7 @@ pub async fn run(cli: Cli) -> Result<()> {
         Command::Issue(args) => run_crud(issue::run(args, &paths).await),
         Command::Docs(args) => run_crud(docs::run(args)),
         Command::Label(args) => run_crud(label::run(args, &paths).await),
+        Command::Member(args) => run_crud(member::run(args, &paths).await),
         Command::Comment(args) => run_crud(comment::run(args, &paths).await),
         Command::Page(args) => run_crud(page::run(args, &paths).await),
         Command::State(args) => run_crud(state::run(args, &paths).await),
@@ -613,6 +630,7 @@ mod tests {
             "stop",
             "restart",
             "reconnect",
+            "recheck",
             "status",
             "tui",
             "doctor",
@@ -632,6 +650,7 @@ mod tests {
             "context",
             "issue",
             "label",
+            "member",
             "comment",
             "page",
             "state",

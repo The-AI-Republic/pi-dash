@@ -282,3 +282,32 @@ def test_openapi_schema_lists_the_filter_parameters(tmp_path):
     assert list_ops
     names = {p["name"] for p in list_ops[0]["parameters"] if p["in"] == "query"}
     assert {"state", "state_group", "parent", "labels", "priority", "assignees", "fields", "expand"} <= names
+
+
+@pytest.mark.contract
+def test_openapi_schema_declares_state_detail_as_a_nullable_object(tmp_path):
+    """``state_detail`` (PDASHOSS01-404) is ``{name, group}`` or ``null``.
+    An untyped ``SerializerMethodField`` would make drf-spectacular fall
+    back to ``type: string``, so schema-generated clients reject real
+    responses."""
+    out = tmp_path / "schema.json"
+    subprocess.run(
+        [sys.executable, "manage.py", "spectacular", "--format", "openapi-json", "--file", str(out)],
+        cwd=Path(settings.BASE_DIR).parent,
+        env={**os.environ, "ENABLE_DRF_SPECTACULAR": "1", "DJANGO_SETTINGS_MODULE": "pi_dash.settings.test"},
+        check=True,
+        capture_output=True,
+    )
+    schema = json.loads(out.read_text())
+    components = schema["components"]["schemas"]
+    field = components["Issue"]["properties"]["state_detail"]
+    if "$ref" in field or "allOf" in field:
+        ref = field.get("$ref") or field["allOf"][0]["$ref"]
+        target = components[ref.rsplit("/", 1)[-1]]
+    else:
+        target = field
+    assert field.get("nullable") is True or target.get("nullable") is True
+    assert target["type"] == "object"
+    assert set(target["required"]) == {"name", "group"}
+    assert target["properties"]["name"]["type"] == "string"
+    assert target["properties"]["group"]["type"] == "string"
