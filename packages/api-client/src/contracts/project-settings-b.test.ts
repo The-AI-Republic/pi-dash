@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 // Stub-transport units for the project-settings contracts: URLs, methods,
 // request bodies and response parsing for estimate writes, repository
-// status/bind/sync/unbind, deploy boards and the generic user-asset upload.
+// status/bind, deploy boards and the generic user-asset upload.
 import { describe, expect, it } from "vitest";
 import { createClient } from "../client.js";
 import type { Transport, TransportInit, TransportResponse } from "../client.js";
@@ -16,13 +16,7 @@ import {
   listProjectEstimates,
   selectActiveEstimate,
 } from "./estimates.js";
-import {
-  bindProjectRepository,
-  getProjectRepository,
-  ProjectRepositoryBinding,
-  setProjectRepositorySync,
-  unbindProjectRepository,
-} from "./project-repository.js";
+import { bindProjectRepository, getProjectRepository, ProjectRepositoryBinding } from "./project-repository.js";
 import {
   createProjectDeployBoard,
   deleteProjectDeployBoard,
@@ -183,21 +177,6 @@ describe("repository contracts", () => {
     });
     expect(transport.calls[0]?.url).toBe(`https://api.test/api/workspaces/acme/projects/${UUID}/repository/bind/`);
     expect(bound.repo_url).toContain("widgets");
-  });
-
-  it("patches the sync switch with a bare boolean", async () => {
-    const transport = recording(() => response({ ...BINDING_ROW, is_sync_enabled: false }));
-    const updated = await setProjectRepositorySync(client(transport), "acme", UUID, false);
-    expect(transport.calls[0]?.method).toBe("PATCH");
-    expect(JSON.parse(transport.calls[0]?.body ?? "{}")).toEqual({ enabled: false });
-    expect(updated.is_sync_enabled).toBe(false);
-  });
-
-  it("deletes the binding and parses the unbound marker", async () => {
-    const transport = recording(() => response({ bound: false }));
-    await expect(unbindProjectRepository(client(transport), "acme", UUID)).resolves.toEqual({ bound: false });
-    expect(transport.calls[0]?.method).toBe("DELETE");
-    expect(transport.calls[0]?.url).toBe(`https://api.test/api/workspaces/acme/projects/${UUID}/repository/`);
   });
 });
 

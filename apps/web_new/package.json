@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Pi Dash new frontend (web + desktop targets). Scaffold from NEWFRONT-12.",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "vite --port 3010",

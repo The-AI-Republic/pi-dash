@@ -187,6 +187,79 @@ runs the workflow file from the chosen ref, so those settings, which
 `check-policy` cannot see, are what keep a branch's edited workflow away
 from the publisher's credentials.
 
+## Maintainer pre-push scanner
+
+The gate guards releases. Pull request branches and their commits are
+public as soon as they are pushed, so a maintainer who also works with
+private material can have `prepush.py` check every push first. It refuses a
+push when anything the push would publish holds a credential shape or a
+marker from the private denylist:
+
+- every new commit, not only the tip: a leak added in one commit and
+  deleted in the next is still in the history, and still refused;
+- commit messages and author and committer identities;
+- path names in every new tree, so a rename to a leaky name is caught even
+  when the file's content is already public;
+- every new file, with the same content scanner as the release scan:
+  archives, compressed data and image layers (Docker and OCI) are opened,
+  and UTF-16 text is matched;
+- annotated tags (name, message, tagger) and the name of every pushed ref.
+
+Objects the remote already has are not scanned again. What it has is asked
+of the remote itself (`git ls-remote` on the push URL, the same refs
+`git push` negotiates with), not read from your remote-tracking refs, which
+still name commits that someone else has since force-pushed away. If the
+remote cannot be listed, only the old value of each pushed ref counts, and
+the rest of the history is scanned (a few minutes for this repository). A
+blob the scanner cannot open is refused, as in the release scan.
+
+Turn it on in your clone (contributors who do not are unaffected; the
+husky hook in `.husky/pre-push` exits at once for them):
+
+```bash
+git config publication-gate.prePush true
+# One marker per line, kept outside the repository.
+git config publication-gate.denylistFile ~/.config/pi-dash/denylist.txt
+```
+
+Until you do, nothing scans your branch pushes: the server-side gate above
+guards tags and release artifacts only, not branches.
+
+The hook runs only through husky: `pnpm install` sets
+`core.hooksPath` to `.husky/_`, and `HUSKY=0` in the environment skips
+every hook. Without that the setting above does nothing; check that
+`git config core.hooksPath` prints `.husky/_`.
+
+The hook does not run the scanner in your working tree, which a checked-out
+contributor branch could have edited into a no-op. It extracts
+`.github/publication-gate/` (scanner, gate and allowlist) from a trusted
+ref, `refs/remotes/origin/main` by default, and runs that copy. Point it
+elsewhere with `git config publication-gate.trustedRef <ref>`; if the ref
+holds no scanner, the push is refused. The hook file itself is still read
+from the working tree, so a branch that edits `.husky/pre-push` changes
+what runs: review such edits before you check the branch out, or call the
+same commands from a hook kept outside the repository.
+
+The denylist can also come from `--denylist-file` or from
+`PUBLICATION_DENYLIST` (base64, the same form as the CI secret). Without one
+the scanner refuses the push rather than run with credential rules alone.
+It runs a self-test first (the gate's, plus leaks planted in a commit, a tag
+and a tree entry name), so a scanner that stopped matching refuses too, and
+so does any error while scanning.
+
+To check before you push (this runs the copy in your checkout):
+
+```bash
+python3 -I .github/publication-gate/prepush.py --ref HEAD:refs/heads/my-branch origin
+```
+
+A finding names the rule and the object (`blob 1a2b3c4d5e6f`, `commit …`,
+`tag …`, `a name in tree …`); a denylist finding hides the path, as in CI.
+`git log --all --find-object=<id>` shows where a blob or tree came in. Fix
+it by rewriting the unpushed history (an interactive rebase or a fresh
+branch): a commit that deletes the leak does not unpublish it.
+`git push --no-verify` skips the hook; do not use it for public remotes.
+
 ## Running it locally
 
 ```bash

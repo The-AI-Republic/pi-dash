@@ -147,21 +147,6 @@ routes (GET/PATCH, merge-into, replace-candidates). Nothing pending.
 
 ```
 
-### G8 — work-item tree route pending its Rust port (1 row)
-
-Fix: PDASHOSS01-405 (new-system PR #3491). The old-system half (#3490)
-added Django's `GET .../work-items/{issue_id}/tree/` (`IssueTreeAPIEndpoint`)
-and merged first, per the two-PR rule, so the route has no Rust handler
-until #3491 lands. Until then Rust serves it through the edge
-fallback, which proxies to Django. Tracked here by PDASHOSS01-431 so
-main stays green in between. When #3491 merges, delete this block and
-the `G8` rule in `route_inventory._gap_for_unmatched`, or the check
-reports a stale entry.
-
-```expected-routes
-G8 :: /api/v1/workspaces/{slug}/projects/{project_id}/work-items/{issue_id}/tree/ :: no-rust-route
-```
-
 ### G9 — first-run sample ticket route pending its Rust port (1 row)
 
 Fix: PDASHOSS01-395 (new-system PR #3564). The old-system half (#3561)

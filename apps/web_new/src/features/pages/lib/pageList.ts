@@ -42,9 +42,9 @@ export function pageDetailHref(workspaceSlug: string, projectId: string, pageId:
   return `/${workspaceSlug}/projects/${projectId}/pages/${pageId}`;
 }
 
-/** Feature-settings leaf the gate's admin shortcut opens. */
+/** Merged Features page the gate's admin shortcut opens. */
 export function pagesFeatureHref(workspaceSlug: string, projectId: string): string {
-  return `/${workspaceSlug}/settings/projects/${projectId}/features/pages`;
+  return `/${workspaceSlug}/settings/projects/${projectId}/features`;
 }
 
 export type PageSortKey = "name" | "created" | "modified";

@@ -203,6 +203,20 @@ impl RunnerRunsSeams for RunnerSeams {
                 .map_err(|error| error.to_string())
         })
     }
+
+    fn issue_transition_hook(
+        &self,
+    ) -> Option<Arc<dyn pidash_services::domain::transition::IssueTransitionHook>> {
+        Some(Arc::new(
+            crate::issue_transition::WorkerTransitionHook::new(
+                self.pool.clone(),
+                self.managed.clone(),
+                self.redis.clone(),
+                self.runner.clone(),
+                Arc::clone(&self.assistant_seam),
+            ),
+        ))
+    }
 }
 
 impl SweepsRunsOutbox for RunnerSeams {
