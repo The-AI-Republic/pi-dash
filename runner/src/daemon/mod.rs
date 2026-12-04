@@ -6,6 +6,7 @@ pub mod observability;
 pub mod pidash_agent_ops;
 pub(crate) mod pidash_agent_reconcile;
 pub mod process_guard;
+pub mod readiness;
 pub mod receipt;
 pub mod reconnect_triggers;
 mod run_event_mirror;

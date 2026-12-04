@@ -51,7 +51,8 @@ export interface SetupPrefill {
  * Prefill from the redirect params, verbatim (no validation: even an
  * over-long crafted echo shows, matching the prefill probes). The
  * company prefers the server's echo spelling and falls back to the
- * crafted one; telemetry stays on unless explicitly disabled.
+ * crafted one. Telemetry is opt-in: the box is ticked only when the
+ * server echoes an explicit "True" back.
  */
 export function resolveSetupPrefill(search: AdminEntrySearch): SetupPrefill {
   return {
@@ -59,7 +60,7 @@ export function resolveSetupPrefill(search: AdminEntrySearch): SetupPrefill {
     lastName: search.last_name ?? "",
     email: search.email ?? "",
     company: search.company_name ?? search.company ?? "",
-    telemetryChecked: search.is_telemetry_enabled !== "False",
+    telemetryChecked: search.is_telemetry_enabled === "True",
   };
 }
 

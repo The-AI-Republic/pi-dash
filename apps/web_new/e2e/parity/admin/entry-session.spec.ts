@@ -185,7 +185,7 @@ test(
       await driver.adminOpenRoot();
       await driver.adminWaitForRootBranch("setup");
       const fresh = await driver.adminSetupFacts();
-      expect(fresh.telemetryChecked).toBe(true);
+      expect(fresh.telemetryChecked).toBe(false);
 
       await driver.adminSetupFill({
         setupProof: cleared.setupProof,
@@ -196,21 +196,21 @@ test(
         password: STRONG_PASSWORD,
         confirmPassword: STRONG_PASSWORD,
       });
-      // Opt out, so the round-trip proves the flag rides along untampered.
-      await driver.adminSetupSetTelemetry(false);
+      // Opt in, so the round-trip proves the flag rides along untampered.
+      await driver.adminSetupSetTelemetry(true);
       expect((await driver.adminSetupFacts()).submitDisabled).toBe(false);
       await driver.adminSetupSubmit();
       await driver.adminWaitForRootBranch("dashboard");
       expect(await driver.adminCurrentPath()).toBe("/god-mode/general/");
 
       // The server created the admin, marked setup, and stored the company
-      // name plus the opted-out telemetry flag.
+      // name plus the opted-in telemetry flag.
       const session = await serverAdminSession(createdEmail, STRONG_PASSWORD);
       expect(await serverAdminListAdmins(session)).toEqual([createdEmail]);
       const after = await serverAdminInstanceInfo();
       expect(after.isSetupDone).toBe(true);
       expect(after.instanceName).toBe("Parity Setup Co");
-      expect(after.telemetryEnabled).toBe(false);
+      expect(after.telemetryEnabled).toBe(true);
     } finally {
       await serverAdminRestoreAfterSetup(seed.email, createdEmail, {
         adminCount: cleared.adminCount,
@@ -318,7 +318,7 @@ test(
 );
 
 test(
-  specTitle(["ADM-006"], "setup fields prefill from the address with telemetry defaulting on"),
+  specTitle(["ADM-006"], "setup fields prefill from the address with telemetry defaulting off"),
   { tag: specTags(["ADM-006"]) },
   async ({ driver }: { driver: ParityDriver; seed: ParitySeedFacts }) => {
     await withSetupUndone(async () => {
@@ -334,13 +334,13 @@ test(
         email,
         company: "Prefill Co",
       });
-      expect(facts.telemetryChecked).toBe(true);
+      expect(facts.telemetryChecked).toBe(false);
 
-      await driver.adminOpenPath("/?is_telemetry_enabled=False");
+      await driver.adminOpenPath("/?is_telemetry_enabled=True");
       await driver.adminWaitForRootBranch("setup");
       facts = await driver.adminSetupFacts();
       expect(facts.values).toEqual({ firstName: "", lastName: "", email: "", company: "" });
-      expect(facts.telemetryChecked).toBe(false);
+      expect(facts.telemetryChecked).toBe(true);
     });
   }
 );

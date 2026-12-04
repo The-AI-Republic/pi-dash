@@ -2165,15 +2165,13 @@ async fn sign_up(State(state): State<AppState>, req: Request) -> Result<Response
     .await
     .map_err(|_| Denial::ServerError)?;
     // `user.save()` lands BEFORE the admin insert, as in Python. A NULL
-    // User-Agent or a bad telemetry value 500s; returning drops `txn`,
+    // User-Agent 500s; returning drops `txn`,
     // which rolls back every row written so far.
     let (ip, user_agent) = client_ip_ua(headers, peer.as_deref());
     apply_login_stamps(&txn, &user_id, now, ip.as_deref(), user_agent.as_deref()).await?;
     let (instance_id, _) = instance.ok_or(Denial::ServerError)?;
     insert_signup_admin(&txn, now, &user_id, &instance_id).await?;
-    let forms::TelemetryStored::Bool(telemetry) = forms::coerce_telemetry(&form.telemetry) else {
-        return Err(Denial::ServerError);
-    };
+    let telemetry = forms::coerce_telemetry(&form.telemetry);
     apply_instance_setup(&txn, &instance_id, now, &form.company_name, telemetry).await?;
     stamp_last_login(&txn, &user_id, Utc::now()).await?;
     txn.commit().await.map_err(|_| Denial::ServerError)?;

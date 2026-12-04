@@ -217,9 +217,9 @@ def test_signup_minimal_form_uses_defaults(bare_world):
     with db.connect() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT is_telemetry_enabled, instance_name FROM instances;")
-            # Missing is_telemetry_enabled arrives as boolean True; missing
-            # company_name arrives as "" and is stored verbatim.
-            assert cur.fetchone() == (True, "")
+            # Telemetry is opt-in: a missing is_telemetry_enabled stores
+            # off; missing company_name arrives as "" and is stored verbatim.
+            assert cur.fetchone() == (False, "")
 
 
 def test_signup_missing_fields_echoes_payload(bare_world):
@@ -237,7 +237,7 @@ def test_signup_missing_fields_echoes_payload(bare_world):
         "first_name": "False",
         "last_name": "",
         "company_name": "",
-        "is_telemetry_enabled": "True",
+        "is_telemetry_enabled": "False",
     }
 
 
@@ -303,35 +303,46 @@ def _claim_rows(db, email):
     return users, admins, instance
 
 
+@pytest.mark.parametrize(
+    "posted, stored",
+    [("true", True), ("on", True), ("false", False), ("banana", False), ("", False)],
+)
+def test_signup_telemetry_is_opt_in(bare_world, posted, stored):
+    # Only an explicit yes (any case) opts in; anything else is off and the
+    # sign-up still succeeds (lowercase values used to 500 after commit).
+    db = bare_world["db"]
+    client = _primed_client()
+    res = client.post(
+        "/api/instances/admins/sign-up/",
+        data={
+            "setup_proof": bare_world["proof"],
+            "email": "tele@example.com",
+            "password": STRONG_PASSWORD,
+            "first_name": "Tele",
+            "is_telemetry_enabled": posted,
+        },
+    )
+    assert_success_redirect(res, base=_admin_base())
+    with db.connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT is_setup_done, is_telemetry_enabled FROM instances;")
+            assert cur.fetchone() == (True, stored)
+
+
+def test_signup_error_echoes_parsed_telemetry(bare_world):
+    client = _primed_client()
+    res = client.post(
+        "/api/instances/admins/sign-up/",
+        data={"setup_proof": bare_world["proof"], "email": "a@example.com", "is_telemetry_enabled": "on"},
+    )
+    location = assert_error_redirect(res, base=_admin_base(), error_code=5155)
+    assert query_of(location)["is_telemetry_enabled"] == "True"
+
+
 # Claim rows for an email plus the instance row, when nothing was written:
 # no user, no admin, the seeded instance name (make_instance seeds
 # is_setup_done=True; only the name tells a claim happened).
 UNTOUCHED = (0, 0, (True, "Contract Instance"))
-
-
-def test_signup_bad_telemetry_value_is_500_and_rolls_back(bare_world):
-    # BooleanField.get_prep_value coerces case-sensitively: lowercase
-    # 'true' raises on instance.save(). The claim is one transaction, so
-    # the user, profile and admin rows written before it roll back and the
-    # proof stays usable. Both backends answer 500 (Django renders its DEBUG
-    # page, Rust the JSON generic branch), so this pins status and rows.
-    db = bare_world["db"]
-    client = _primed_client()
-    payload = {
-        "setup_proof": bare_world["proof"],
-        "email": "tele@example.com",
-        "password": STRONG_PASSWORD,
-        "first_name": "Tele",
-    }
-    res = client.post("/api/instances/admins/sign-up/", data={**payload, "is_telemetry_enabled": "true"})
-    assert res.status_code == 500
-    assert _claim_rows(db, "tele@example.com") == UNTOUCHED
-    assert _stored_proof(db)[0] is not None
-    retry = _primed_client().post(
-        "/api/instances/admins/sign-up/", data={**payload, "is_telemetry_enabled": "False"}
-    )
-    assert_success_redirect(retry, base=_admin_base())
-    assert _claim_rows(db, "tele@example.com") == (1, 1, (True, ""))
 
 
 def test_signup_missing_user_agent_is_500_and_rolls_back(bare_world):

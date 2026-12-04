@@ -1086,7 +1086,7 @@ impl InstanceStore for PgInstanceStore {
     async fn create(&self, input: InstanceInput) -> Result<StoredInstance, CommandError> {
         // `Instance.objects.create(…)` with every other column at its
         // Django field default (`instance.py:22-50`): `domain` stores `""`
-        // (blank, not null), telemetry/support default true, setup/visited/
+        // (blank, not null), telemetry off (opt-in), support default true, setup/visited/
         // verified/test-deprecated default false, audit ids null.
         let db = sea_orm_connection(&self.pool);
         let id = uuid::Uuid::new_v4();
@@ -1109,7 +1109,9 @@ impl InstanceStore for PgInstanceStore {
             domain: Set(String::new()),
             last_checked_at: Set(checked_tz),
             namespace: Set(None),
-            is_telemetry_enabled: Set(true),
+            is_telemetry_enabled: Set(
+                pidash_db::license::models::instance::IS_TELEMETRY_ENABLED_DEFAULT,
+            ),
             is_support_required: Set(true),
             is_setup_done: Set(false),
             is_signup_screen_visited: Set(false),

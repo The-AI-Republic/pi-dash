@@ -120,6 +120,7 @@ export interface AdminSignUpInput {
   companyName?: string;
   password: string;
   confirmPassword?: string;
+  /** Telemetry is opt-in: omitted means off. */
   telemetryEnabled?: boolean;
   /**
    * The one-time setup proof printed on the server by the rotate command.
@@ -148,7 +149,7 @@ export async function adminSignUp(client: ApiClient, input: AdminSignUpInput): P
       company_name: input.companyName ?? "",
       password: input.password,
       confirm_password: input.confirmPassword ?? input.password,
-      is_telemetry_enabled: (input.telemetryEnabled ?? true) ? "True" : "False",
+      is_telemetry_enabled: input.telemetryEnabled === true ? "True" : "False",
       setup_proof: input.setupProof?.trim() ?? "",
     },
   });
