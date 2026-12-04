@@ -287,6 +287,7 @@ mod tests {
             "stop",
             "restart",
             "reconnect",
+            "recheck",
             "status",
             "tui",
             "doctor",

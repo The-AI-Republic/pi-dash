@@ -1428,6 +1428,14 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
             }
         });
     }
+    // Service-context readiness: checked here, in the daemon, so the result
+    // reflects the service's PATH and environment. Never blocks startup.
+    tokio::spawn(crate::daemon::readiness::auto_recheck_loop(
+        ctx.paths.clone(),
+        inst.state.clone(),
+        inst.runner_id,
+        inst.remove_tx.subscribe(),
+    ));
     let mut tasks = SpawnedInstanceTasks {
         runner_loop: None,
         http_loop: None,
@@ -2645,6 +2653,9 @@ impl RunnerLoop {
     /// `FailureReason`. Used for `AgentAuthMissing` where the cloud re-queues
     /// identically to `AssignRejectedBusy` but distinguishes the case.
     fn nack_assign_with(&self, run_id: uuid::Uuid, detail: String, reason: FailureReason) {
+        if reason == FailureReason::AgentAuthMissing {
+            self.state.mark_readiness_auth_failed(&detail);
+        }
         let out = self.out.clone();
         tokio::spawn(async move {
             let msg = ClientMsg::RunFailed {
@@ -6602,6 +6613,13 @@ impl AssignWorker {
                 } => Some((*run_id, *reason, *ended_at, detail.clone())),
                 _ => None,
             };
+        if let Some((_, FailureReason::AgentAuthMissing, _, detail)) = &failed_signal {
+            self.state.mark_readiness_auth_failed(
+                detail
+                    .as_deref()
+                    .unwrap_or("the agent's provider sign-in is missing or was rejected"),
+            );
+        }
         if let Err(err) = self.out.send(msg).await {
             tracing::warn!(error = %err, "failed to send runner lifecycle message");
             if let Some((run_id, reason, ended_at, detail)) = failed_signal {

@@ -503,6 +503,39 @@ If a runner was deleted in Pi Dash while the daemon was offline, the server answ
 
 `pidash runner remove` (with or without `--local-only`) stops all of that runner's network activity at once; no restart is needed.
 
+## Readiness
+
+A runner counts as ready only after the daemon itself has checked it: the
+agent binary starts and the provider is signed in, as seen by the installed
+service. The service often has a shorter `PATH` and a different environment
+than your terminal, so a check from your shell (`pidash doctor`) can pass
+while the service still can't find the agent. `pidash status` shows each
+runner's readiness:
+
+```
+  laptop — Idle project=WEB
+    idle
+    readiness: NOT READY
+      ✗ claude: claude --version exited exit status: 127: …
+```
+
+A passing check expires when the runner goes offline, when its block in
+`config.toml` changes, or after 15 minutes; the daemon then checks again by
+itself once the runner is online. If a run fails because the provider
+sign-in is missing or rejected, the runner stays not ready until you fix
+the sign-in and recheck.
+
+After fixing `PATH` (for example in your shell profile, which the service
+reads when it starts an agent) or signing the provider in again, run:
+
+```
+pidash recheck [<runner>]
+```
+
+It runs the checks in the service right away and keeps the runner's
+enrollment: no new sign-in, no new registration. It exits 2 while any
+runner is not ready; `--json` prints the result for scripts.
+
 ## Design docs
 
 See `.ai_design/implement_runner/`:
