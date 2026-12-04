@@ -220,13 +220,17 @@ class _MirroredReplicaRouter(ReadReplicaRouter):
     It records every model whose read it routes, then answers ``default``
     so the query still succeeds. A query pinned with ``.using("default")``
     never asks the router; one that drops the pin would have gone to the
-    replica in production and shows up in ``routed_reads``."""
+    replica in production and shows up in ``routed_reads``.
 
-    routed_reads: list = []
+    The record lives on the instance and each test builds its own spy, so
+    nothing one test routed can survive into another."""
+
+    def __init__(self):
+        self.routed_reads = []
 
     def db_for_read(self, model, **hints):
         decided = super().db_for_read(model, **hints)
-        type(self).routed_reads.append((model, decided))
+        self.routed_reads.append((model, decided))
         return "default"
 
 
@@ -242,22 +246,31 @@ def test_active_run_reads_the_primary_under_replica_routing(issue, pod, runner, 
     issue.git_work_branch = "pi-dash/def-1"
     issue.save(update_fields=["git_work_branch"])
     run = _run(issue, pod, create_user, AgentRunStatus.RUNNING, runner=runner)
-    _MirroredReplicaRouter.routed_reads = []
-    router_path = f"{__name__}._MirroredReplicaRouter"
+    replica_spy = _MirroredReplicaRouter()
     with mock.patch("pi_dash.utils.core.dbrouters.should_use_read_replica", return_value=True):
-        with override_settings(DATABASE_ROUTERS=[router_path]):
+        with override_settings(DATABASE_ROUTERS=[replica_spy]):
             # The spy itself: an unpinned read is routed to the replica.
             assert router.db_for_read(AgentRun) == "default"
-            assert _MirroredReplicaRouter.routed_reads == [(AgentRun, "replica")]
-            _MirroredReplicaRouter.routed_reads = []
+            assert replica_spy.routed_reads == [(AgentRun, "replica")]
+            replica_spy.routed_reads.clear()
             with CaptureQueriesContext(connections["default"]) as on_primary:
                 summary = active_run_summary(issue, viewer=create_user)
 
     assert summary["id"] == str(run.id)
     assert summary["branch"] == "pi-dash/def-1"
     assert summary["runner_last_heartbeat_at"] == "2026-11-27T16:59:30+00:00"
-    replica_reads = [model for model, decided in _MirroredReplicaRouter.routed_reads if decided == "replica"]
+    replica_reads = [model for model, decided in replica_spy.routed_reads if decided == "replica"]
     assert replica_reads == []
     primary_sql = " ".join(q["sql"] for q in on_primary.captured_queries)
     for model in (AgentRun, Runner, Issue):
         assert f'FROM "{model._meta.db_table}"' in primary_sql, model
+
+
+def test_replica_spy_records_reads_per_instance():
+    """Each spy keeps its own record, so a test that fails between routing a
+    read and checking it cannot leak that read into a later test
+    (PDASHOSS01-469)."""
+    first, second = _MirroredReplicaRouter(), _MirroredReplicaRouter()
+    first.db_for_read(AgentRun)
+    assert len(first.routed_reads) == 1
+    assert second.routed_reads == []
