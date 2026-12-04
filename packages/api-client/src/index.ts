@@ -1190,8 +1190,6 @@ export {
   ProjectRepositoryUnbound,
   bindProjectRepository,
   getProjectRepository,
-  setProjectRepositorySync,
-  unbindProjectRepository,
 } from "./contracts/project-repository.js";
 export type { RepositoryBindInput } from "./contracts/project-repository.js";
 export {
