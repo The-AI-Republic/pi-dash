@@ -65,6 +65,7 @@ pub mod handlers_social;
 pub mod issue_reads;
 pub mod perms;
 pub mod routes;
+pub mod throttle;
 
 use axum::Router;
 

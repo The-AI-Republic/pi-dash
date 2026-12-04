@@ -14,8 +14,8 @@ use clap::{Args, Subcommand, ValueEnum};
 use serde_json::{Map, Value};
 
 use crate::api_client::{
-    ApiClient, CliEnv, CliError, EXIT_INVALID, EXIT_NOT_FOUND, EXIT_SERVER, EXIT_UNKNOWN,
-    report_error,
+    ApiClient, CliEnv, CliError, EXIT_COMMITTED_INCOMPLETE, EXIT_INVALID, EXIT_NOT_FOUND,
+    EXIT_SERVER, EXIT_UNKNOWN, report_error,
 };
 use crate::cli::runner_ops;
 
@@ -41,6 +41,20 @@ pub enum IssueCommand {
     /// (newest-first list of `{url, title, state, merged, draft, provider,
     /// external_iid}`, `[]` when the issue has no reviews).
     Get {
+        /// Project-scoped identifier, e.g. `ENG-42`.
+        identifier: String,
+    },
+    /// Check whether an agent run owns the issue's branch before you push to
+    /// it. Reads the issue's `active_run` (the run occupying the issue's one
+    /// run slot) and its working branch, and prints `{issue, busy,
+    /// owned_by_caller, branch, active_run, advice}`. `busy` is true while
+    /// another run is active on the issue: do not push to `branch` — comment
+    /// on the issue instead. A run checking its own issue
+    /// (`PIDASH_RUN_ID` == `active_run.id`) gets `busy: false,
+    /// owned_by_caller: true`. Read-only: it takes no lock. Exits 0 on a
+    /// successful read (check `busy`); fails when the server does not report
+    /// `active_run`, since ownership then cannot be verified.
+    Busy {
         /// Project-scoped identifier, e.g. `ENG-42`.
         identifier: String,
     },
@@ -318,7 +332,9 @@ pub struct CreateArgs {
 
     /// What to print: `json` (default) — the created work item, including
     /// `identifier`, `sequence_id` and `url`; `id` — only the identifier
-    /// (`PROJ-123`) and a newline, for scripts.
+    /// (`PROJ-123`) and a newline, for scripts. If the item was created but
+    /// its identifier cannot be determined, `id` exits 7 (the write is
+    /// committed; do not retry), never 5 (server error).
     #[arg(long, value_enum, default_value_t = CreateOutput::Json)]
     pub output: CreateOutput,
 }
@@ -598,6 +614,7 @@ pub async fn run(args: IssueArgs, paths: &crate::util::paths::Paths) -> i32 {
 
     let result = match args.command {
         IssueCommand::Get { identifier } => cmd_get(&client, &identifier).await,
+        IssueCommand::Busy { identifier } => cmd_busy(&client, &identifier).await,
         IssueCommand::Create(a) => cmd_create(&client, paths, a).await,
         IssueCommand::List(a) => cmd_list(&client, a).await,
         IssueCommand::Patch(p) => cmd_patch(&client, p).await,
@@ -636,6 +653,119 @@ async fn cmd_get(client: &ApiClient, identifier: &str) -> Result<(), CliError> {
 /// yields a payload without it.
 pub async fn get_issue(client: &ApiClient, identifier: &str) -> Result<Value, CliError> {
     Ok(resolve_issue(client, identifier).await?.raw)
+}
+
+async fn cmd_busy(client: &ApiClient, identifier: &str) -> Result<(), CliError> {
+    let report = issue_busy(client, identifier).await?;
+    println!(
+        "{}",
+        serde_json::to_string(&report).expect("serialize JSON value")
+    );
+    Ok(())
+}
+
+/// One by-identifier GET, then [`busy_report`] against the caller's own
+/// run id (`PIDASH_RUN_ID`).
+///
+/// A server that reports run ownership always sends the `active_run` key on
+/// a single-issue read (`null` when idle). When the key is missing the server
+/// predates it, and an active run would be invisible: fail rather than call
+/// the branch free. Any value other than `null` or an object is malformed and
+/// fails the same way.
+pub async fn issue_busy(client: &ApiClient, identifier: &str) -> Result<Value, CliError> {
+    let issue = resolve_issue(client, identifier).await?;
+    match issue.raw.get("active_run") {
+        None => {
+            return Err(CliError::new(
+                EXIT_SERVER,
+                format!(
+                    "cannot verify who owns the branch of {identifier}: the server's issue read has \
+                     no active_run field (the server predates it), so an active run would not show. \
+                     Do not push on this result; comment on the issue instead"
+                ),
+            ));
+        }
+        // Only `null` (idle) or an object (a run holds the slot) is an answer.
+        Some(Value::Null | Value::Object(_)) => {}
+        Some(other) => {
+            return Err(CliError::new(
+                EXIT_SERVER,
+                format!(
+                    "cannot verify who owns the branch of {identifier}: the server sent a malformed \
+                     active_run ({other}) instead of null or a run. Do not push on this result; \
+                     comment on the issue instead"
+                ),
+            ));
+        }
+    }
+    Ok(busy_report(
+        &issue.raw,
+        identifier,
+        client.env.run_id.as_deref(),
+    ))
+}
+
+/// The `pidash issue busy` document, built from the issue-detail payload.
+///
+/// `active_run` is the server's block verbatim (`null` when no run occupies
+/// the slot).
+/// `branch` is the run's `active_run.branch` when the block has that key
+/// (an explicit `null` stays `null`); only a block without the key falls
+/// back to the issue's `git_work_branch`. With no active run it is the
+/// issue's `git_work_branch`.
+/// Any active run other than the caller's own makes the branch busy, from
+/// `queued` on: a queued run is about to check that branch out.
+pub fn busy_report(raw: &Value, identifier: &str, caller_run_id: Option<&str>) -> Value {
+    let non_empty = |v: Option<&Value>| {
+        v.and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    let active_run = raw
+        .get("active_run")
+        .filter(|v| v.is_object())
+        .cloned()
+        .unwrap_or(Value::Null);
+    let run_id = non_empty(active_run.get("id"));
+    // An explicit `branch` (even `null`) is the server's answer for the run;
+    // the top-level `git_work_branch` is only a fallback for servers whose
+    // block has no `branch` key.
+    let branch = match active_run.get("branch") {
+        Some(b) => non_empty(Some(b)),
+        None => non_empty(raw.get("git_work_branch")),
+    };
+    let owned_by_caller = match (run_id.as_deref(), caller_run_id) {
+        (Some(run), Some(caller)) => run.eq_ignore_ascii_case(caller.trim()),
+        _ => false,
+    };
+    // Fail closed: any non-null block means a run holds the slot, even when
+    // its id is missing.
+    let busy = active_run.is_object() && !owned_by_caller;
+    let advice = if owned_by_caller {
+        "this run owns the issue; push to its branch as usual".to_string()
+    } else if busy {
+        let status = non_empty(active_run.get("status")).unwrap_or_else(|| "active".to_string());
+        let run = run_id.as_deref().unwrap_or("(id unknown)");
+        match branch.as_deref() {
+            Some(b) => format!(
+                "agent run {run} ({status}) owns branch {b}: do not push to it; comment on {identifier} instead"
+            ),
+            None => format!(
+                "agent run {run} ({status}) is working on {identifier}: do not push to its branch; comment on the issue instead"
+            ),
+        }
+    } else {
+        "no agent run is active on this issue; the branch is free".to_string()
+    };
+    serde_json::json!({
+        "issue": identifier,
+        "busy": busy,
+        "owned_by_caller": owned_by_caller,
+        "branch": branch,
+        "active_run": active_run,
+        "advice": advice,
+    })
 }
 
 pub async fn cmd_create(
@@ -713,8 +843,11 @@ pub async fn cmd_create(
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
                     let id = created.get("id").and_then(Value::as_str).unwrap_or("?");
+                    // The POST succeeded, so the write is committed: exit with
+                    // the committed-write code, not EXIT_SERVER (which a 5xx
+                    // also maps to), so retry logic can stop safely.
                     CliError::new(
-                        EXIT_SERVER,
+                        EXIT_COMMITTED_INCOMPLETE,
                         format!(
                             "work item {id} was created, but its identifier could not be \
                              determined from the response; do not retry the create"
@@ -1421,8 +1554,9 @@ pub(super) fn build_query_string(params: &[(&str, String)]) -> String {
 }
 
 /// Percent-encode bytes outside the unreserved set (RFC 3986 §2.3) for use in
-/// query-string values. Inline so we don't add a dep just for this one site.
-fn percent_encode_value(v: &str) -> String {
+/// query-string values, or as one URL path segment (`/`, `?`, `#` and `%`
+/// are all encoded). Inline so we don't add a dep just for this one site.
+pub(super) fn percent_encode_value(v: &str) -> String {
     let mut out = String::with_capacity(v.len());
     for b in v.bytes() {
         match b {

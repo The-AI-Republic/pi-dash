@@ -14,7 +14,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use pidash::api_client::{
-    ApiClient, CliEnv, EXIT_AUTH, EXIT_INVALID, EXIT_NOT_FOUND, EXIT_SERVER, EXIT_THROTTLED,
+    ApiClient, CliEnv, EXIT_AUTH, EXIT_COMMITTED_INCOMPLETE, EXIT_INVALID, EXIT_NOT_FOUND,
+    EXIT_SERVER, EXIT_THROTTLED,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -2286,8 +2287,10 @@ async fn issue_create_without_url_reads_the_project_after_creating() {
 
 /// Without a `url` and without project read access the item is still
 /// created: the JSON omits `identifier` and exits 0 (the server payload
-/// is still printed), while `--output id` cannot print a key and says the
-/// item was created.
+/// is still printed), while `--output id` cannot print a key, says the
+/// item was created, and exits `EXIT_COMMITTED_INCOMPLETE` — not
+/// `EXIT_SERVER`, which a 5xx also maps to — so a script can tell a
+/// confirmed write from a server failure and stop retrying.
 #[tokio::test]
 async fn issue_create_without_url_or_project_read_still_reports_the_created_item() {
     let fake = start_fake(issue_create_fake(ISSUE_CREATED_NO_URL, forbidden())).await;
@@ -2319,10 +2322,51 @@ async fn issue_create_without_url_or_project_read_still_reports_the_created_item
         "",
     )
     .await;
-    assert_eq!(out.code, Some(EXIT_SERVER), "stderr: {}", out.stderr);
+    assert_eq!(
+        out.code,
+        Some(EXIT_COMMITTED_INCOMPLETE),
+        "stderr: {}",
+        out.stderr
+    );
+    assert_ne!(EXIT_COMMITTED_INCOMPLETE, EXIT_SERVER);
     assert!(out.stdout.is_empty(), "stdout: {}", out.stdout);
     assert!(out.stderr.contains(ISSUE_ID), "stderr: {}", out.stderr);
     assert!(out.stderr.contains("was created"), "stderr: {}", out.stderr);
+}
+
+/// The other side of the split: a create POST the server answers with a 5xx
+/// is not a confirmed write, so `--output id` keeps `EXIT_SERVER` and never
+/// the committed-write code.
+#[tokio::test]
+async fn issue_create_server_error_with_output_id_exits_server_not_committed() {
+    let fake = start_fake(Box::new(|req| {
+        if req.method == "POST" {
+            return CannedResponse {
+                status: 500,
+                status_text: "Internal Server Error",
+                body: r#"{"error":"boom"}"#.into(),
+            };
+        }
+        CannedResponse::ok(ISSUE_PROJECTS)
+    }))
+    .await;
+    let out = run_pidash(
+        &fake,
+        &[
+            "issue",
+            "create",
+            "--project",
+            "ENG",
+            "--title",
+            "X",
+            "--output",
+            "id",
+        ],
+        "",
+    )
+    .await;
+    assert_eq!(out.code, Some(EXIT_SERVER), "stderr: {}", out.stderr);
+    assert!(out.stdout.is_empty(), "stdout: {}", out.stdout);
 }
 
 #[tokio::test]
@@ -2959,6 +3003,185 @@ async fn issue_patch_add_and_remove_share_one_label_lookup() {
     assert_eq!(recorded.len(), 3, "expected issue GET, labels GET, PATCH");
 }
 
+// ---- `pidash issue busy` (PDASHOSS01-407) ----
+
+const BUSY_RUN: &str = "c5752d81-5007-42f7-b633-863dc50dbc05";
+
+/// An issue-detail body. `None` renders `"active_run":null` (an idle issue
+/// on a server that reports the block).
+fn busy_issue_body(active_run: Option<&str>, git_work_branch: &str) -> String {
+    let run = format!(r#","active_run":{}"#, active_run.unwrap_or("null"));
+    format!(
+        r#"{{"id":"00000000-0000-0000-0000-000000000007","project":"00000000-0000-0000-0000-0000000000aa","name":"handler","git_work_branch":"{git_work_branch}"{run}}}"#
+    )
+}
+
+fn running_block(branch: Option<&str>) -> String {
+    let branch = match branch {
+        Some(b) => format!(r#""{b}""#),
+        None => "null".to_string(),
+    };
+    format!(
+        r#"{{"id":"{BUSY_RUN}","status":"running","runner_id":"b71fe111-2222-3333-4444-555566667777","created_at":"2026-11-27T14:34:17+00:00","assigned_at":"2026-11-27T14:34:18+00:00","started_at":"2026-11-27T14:34:20+00:00","age_seconds":60,"runner_last_heartbeat_at":"2026-11-27T14:35:10+00:00","branch":{branch}}}"#
+    )
+}
+
+#[tokio::test]
+async fn issue_busy_reports_the_owning_run_and_its_branch() {
+    let body = busy_issue_body(Some(&running_block(Some("pi-dash/eng-7"))), "pi-dash/eng-7");
+    let fake = start_fake(Box::new(move |req| {
+        assert_eq!(req.method, "GET");
+        assert_eq!(req.path, "/api/v1/workspaces/acme/work-items/ENG-7/");
+        CannedResponse::ok(body.clone())
+    }))
+    .await;
+    let out = pidash::cli::issue::issue_busy(&client(&fake), "ENG-7")
+        .await
+        .expect("issue busy");
+    assert_eq!(out["issue"], "ENG-7");
+    assert_eq!(out["busy"], serde_json::json!(true));
+    assert_eq!(out["owned_by_caller"], serde_json::json!(false));
+    assert_eq!(out["branch"], "pi-dash/eng-7");
+    assert_eq!(out["active_run"]["id"], BUSY_RUN);
+    assert_eq!(out["active_run"]["status"], "running");
+    assert_eq!(
+        out["active_run"]["runner_last_heartbeat_at"],
+        "2026-11-27T14:35:10+00:00"
+    );
+    let advice = out["advice"].as_str().unwrap();
+    assert!(advice.contains(BUSY_RUN), "{advice}");
+    assert!(advice.contains("pi-dash/eng-7"), "{advice}");
+    assert!(advice.contains("comment on ENG-7"), "{advice}");
+    // Read-only: one GET, no write.
+    assert_eq!(fake.recorded.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn issue_busy_is_not_busy_for_the_run_that_owns_the_issue() {
+    let body = busy_issue_body(Some(&running_block(Some("pi-dash/eng-7"))), "pi-dash/eng-7");
+    let fake = start_fake(Box::new(move |_req| CannedResponse::ok(body.clone()))).await;
+    let out = pidash::cli::issue::issue_busy(&client_for_run(&fake, BUSY_RUN), "ENG-7")
+        .await
+        .expect("issue busy");
+    assert_eq!(out["busy"], serde_json::json!(false));
+    assert_eq!(out["owned_by_caller"], serde_json::json!(true));
+    assert_eq!(out["branch"], "pi-dash/eng-7");
+}
+
+#[tokio::test]
+async fn issue_busy_is_busy_for_a_different_run() {
+    let body = busy_issue_body(Some(&running_block(None)), "");
+    let fake = start_fake(Box::new(move |_req| CannedResponse::ok(body.clone()))).await;
+    let out = pidash::cli::issue::issue_busy(
+        &client_for_run(&fake, "11111111-2222-3333-4444-555555555555"),
+        "ENG-7",
+    )
+    .await
+    .expect("issue busy");
+    assert_eq!(out["busy"], serde_json::json!(true));
+    assert_eq!(out["owned_by_caller"], serde_json::json!(false));
+    // No branch recorded anywhere yet.
+    assert_eq!(out["branch"], serde_json::Value::Null);
+}
+
+#[tokio::test]
+async fn issue_busy_falls_back_to_the_issue_branch_on_an_older_server() {
+    // A server whose `active_run` block has no `branch` key: the issue's
+    // `git_work_branch` names the branch.
+    let block = running_block(None).replace(r#","branch":null"#, "");
+    let body = busy_issue_body(Some(&block), "feat/pinned");
+    let fake = start_fake(Box::new(move |_req| CannedResponse::ok(body.clone()))).await;
+    let out = pidash::cli::issue::issue_busy(&client(&fake), "ENG-7")
+        .await
+        .expect("issue busy");
+    assert_eq!(out["busy"], serde_json::json!(true));
+    assert_eq!(out["branch"], "feat/pinned");
+}
+
+#[tokio::test]
+async fn issue_busy_is_free_without_an_active_run() {
+    let body = busy_issue_body(None, "pi-dash/eng-7");
+    let fake = start_fake(Box::new(move |_req| CannedResponse::ok(body.clone()))).await;
+    let out = pidash::cli::issue::issue_busy(&client(&fake), "ENG-7")
+        .await
+        .expect("issue busy");
+    assert_eq!(out["busy"], serde_json::json!(false));
+    assert_eq!(out["owned_by_caller"], serde_json::json!(false));
+    assert_eq!(out["active_run"], serde_json::Value::Null);
+    assert_eq!(out["branch"], "pi-dash/eng-7");
+}
+
+#[tokio::test]
+async fn issue_busy_refuses_to_call_the_branch_free_without_an_active_run_key() {
+    // A server that predates the block (or a payload narrowed by
+    // `?fields=`) omits `active_run` even while a run is active: the CLI
+    // cannot tell that from an idle issue, so it must not say "free".
+    let body = busy_issue_body(None, "pi-dash/eng-7").replace(r#","active_run":null"#, "");
+    assert!(!body.contains("active_run"));
+    let fake = start_fake(Box::new(move |_req| CannedResponse::ok(body.clone()))).await;
+    let err = pidash::cli::issue::issue_busy(&client(&fake), "ENG-7")
+        .await
+        .expect_err("ownership cannot be verified");
+    assert_eq!(err.exit_code, EXIT_SERVER);
+    assert!(err.message.contains("cannot verify"), "{}", err.message);
+    assert!(err.message.contains("active_run"), "{}", err.message);
+}
+
+#[tokio::test]
+async fn issue_busy_rejects_a_malformed_active_run() {
+    // Only an explicit `null` means idle. Any other non-object value is a
+    // malformed answer: the CLI must not turn it into "the branch is free".
+    for bad in ["true", "\"running\"", "[]", "0"] {
+        let body = busy_issue_body(None, "pi-dash/eng-7")
+            .replace(r#""active_run":null"#, &format!(r#""active_run":{bad}"#));
+        assert!(body.contains(&format!(r#""active_run":{bad}"#)), "{body}");
+        let fake = start_fake(Box::new(move |_req| CannedResponse::ok(body.clone()))).await;
+        let err = pidash::cli::issue::issue_busy(&client(&fake), "ENG-7")
+            .await
+            .expect_err("a malformed block cannot prove the branch is free");
+        assert_eq!(err.exit_code, EXIT_SERVER, "{bad}");
+        assert!(
+            err.message.contains("cannot verify"),
+            "{bad}: {}",
+            err.message
+        );
+    }
+}
+
+#[tokio::test]
+async fn issue_busy_treats_an_active_run_without_an_id_as_busy() {
+    // Fail closed: a non-null block means some run holds the slot, even if
+    // its id is missing or blank, so the branch is never called free.
+    for id in [r#""id":"","#, ""] {
+        let block =
+            running_block(Some("pi-dash/eng-7")).replace(&format!(r#""id":"{BUSY_RUN}","#), id);
+        assert!(!block.contains(BUSY_RUN));
+        let body = busy_issue_body(Some(&block), "pi-dash/eng-7");
+        let fake = start_fake(Box::new(move |_req| CannedResponse::ok(body.clone()))).await;
+        let out = pidash::cli::issue::issue_busy(&client_for_run(&fake, BUSY_RUN), "ENG-7")
+            .await
+            .expect("issue busy");
+        assert_eq!(out["busy"], serde_json::json!(true), "{out}");
+        assert_eq!(out["owned_by_caller"], serde_json::json!(false), "{out}");
+        let advice = out["advice"].as_str().unwrap();
+        assert!(advice.contains("do not push"), "{advice}");
+    }
+}
+
+#[tokio::test]
+async fn issue_busy_keeps_an_explicit_null_run_branch() {
+    // The server sent `active_run.branch: null` (it knows no branch for the
+    // run). The top-level `git_work_branch` may be a stale replica read, so
+    // the CLI must not name it as the run's branch.
+    let body = busy_issue_body(Some(&running_block(None)), "pi-dash/stale");
+    let fake = start_fake(Box::new(move |_req| CannedResponse::ok(body.clone()))).await;
+    let out = pidash::cli::issue::issue_busy(&client(&fake), "ENG-7")
+        .await
+        .expect("issue busy");
+    assert_eq!(out["busy"], serde_json::json!(true));
+    assert_eq!(out["branch"], serde_json::Value::Null, "{out}");
+}
+
 // ---- `state list` project forms (PDASHOSS01-403) ----
 
 const STATES_BODY: &str = r#"{"count":2,"results":[{"id":"s1","name":"Todo","group":"unstarted"},{"id":"s2","name":"Done","group":"completed"}]}"#;
@@ -3053,6 +3276,65 @@ async fn state_list_unknown_project_names_the_project() {
         let err = resp.expect_err("unknown project fails");
         assert_eq!(err.exit_code, EXIT_NOT_FOUND);
         assert_eq!(err.message, "project 'NOPE' not found");
+    }
+}
+
+/// A project target is one URL path segment (PDASHOSS01-409): a path,
+/// query or fragment delimiter in it must not reach another endpoint. The
+/// fake answers project detail with metadata, so an unencoded target such
+/// as `ENG/?` would "succeed" with the wrong document.
+#[tokio::test]
+async fn state_list_project_target_stays_one_path_segment() {
+    for (target, encoded) in [
+        ("ENG/?", "ENG%2F%3F"),
+        ("ENG/#", "ENG%2F%23"),
+        ("ENG?x=1", "ENG%3Fx%3D1"),
+        ("ENG/../OPS", "ENG%2F..%2FOPS"),
+        ("ENG%2F", "ENG%252F"),
+    ] {
+        for (positional, flag) in [(Some(target), None), (None, Some(target))] {
+            let fake = start_fake(Box::new(|req| {
+                if req.path == "/api/v1/workspaces/acme/projects/ENG/" {
+                    CannedResponse::ok(r#"{"id":"p1","identifier":"ENG"}"#)
+                } else {
+                    states_fake_handler()(req)
+                }
+            }))
+            .await;
+            let client = client(&fake);
+            let resp = pidash::cli::state::list_states(&client, positional, flag, None, None).await;
+            let paths: Vec<String> = fake
+                .recorded
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|r| r.path.clone())
+                .collect();
+            assert_eq!(
+                paths,
+                vec![format!(
+                    "/api/v1/workspaces/acme/projects/{encoded}/states/"
+                )],
+                "target {target:?}"
+            );
+            let err = resp.expect_err("a delimiter-bearing target is not a known project");
+            assert_eq!(err.exit_code, EXIT_NOT_FOUND);
+            assert_eq!(err.message, format!("project '{target}' not found"));
+        }
+    }
+}
+
+/// `.` and `..` are dot segments: URL normalization removes them even
+/// when percent-encoded, so they are rejected before any request.
+#[tokio::test]
+async fn state_list_rejects_dot_segment_project_targets() {
+    for target in [".", ".."] {
+        for (positional, flag) in [(Some(target), None), (None, Some(target))] {
+            let (resp, paths) = state_list(positional, flag).await;
+            let err = resp.expect_err("dot segment target fails");
+            assert_eq!(err.exit_code, EXIT_INVALID, "target {target:?}");
+            assert!(paths.is_empty(), "no request for {target:?}: {paths:?}");
+        }
     }
 }
 

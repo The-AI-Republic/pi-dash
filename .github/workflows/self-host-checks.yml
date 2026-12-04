@@ -21,6 +21,8 @@ on:
       - "apps/proxy/**"
       - "apps/web_new/e2e/parity/stack/docker-compose.yml"
       - ".github/workflows/self-host-checks.yml"
+      # setup.sh and swarm.sh run the release verifier (release-download.test.mjs).
+      - "release/verify/**"
       # The credential probe's client libraries are pinned there.
       - "apps/api/requirements/base.txt"
   push:
@@ -33,6 +35,8 @@ on:
       - "apps/proxy/**"
       - "apps/web_new/e2e/parity/stack/docker-compose.yml"
       - ".github/workflows/self-host-checks.yml"
+      # setup.sh and swarm.sh run the release verifier (release-download.test.mjs).
+      - "release/verify/**"
       # The credential probe's client libraries are pinned there.
       - "apps/api/requirements/base.txt"
 
@@ -85,16 +89,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # The probe's client libraries, at the versions the app image ships.
-      - name: Install the app's client libraries
-        run: |
-          set -euo pipefail
-          pins=$(grep -hE '^(kombu|psycopg|psycopg-binary|dj-database-url)==' apps/api/requirements/base.txt)
-          echo "$pins"
-          pip install $pins
-      - name: Probe against fake PostgreSQL and RabbitMQ servers
+      - name: Probe against a stub pidash-api
         run: python -m unittest discover -s deployments/checks -p '*_test.py' -v
-      # Real postgres:15.7 and rabbitmq:3.13.6 volumes: wrong password,
-      # old 'pi dash' volumes, no vhost permissions, and the README's fix.
-      - name: Preflight against real PostgreSQL and RabbitMQ
+      # Real postgres:15.7 volumes: wrong password, old 'pi dash' volumes,
+      # and the README's fix.
+      - name: Preflight against real PostgreSQL
         run: bash deployments/checks/credential-preflight-e2e.sh

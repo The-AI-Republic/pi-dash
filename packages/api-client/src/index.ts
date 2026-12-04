@@ -150,6 +150,7 @@ export {
   ProjectDetail,
   ProjectDetails,
   ProjectDetailsList,
+  ProjectRepo,
   ProjectRoleMap,
   ProjectSettings,
   ProjectUserProperties,
@@ -157,6 +158,7 @@ export {
   getMyProjectRoles,
   getProject,
   getProjectUserProperties,
+  projectReposOrDefault,
   getWorkspaceUserProperties,
   listProjectDetails,
   updateProjectUserProperties,
@@ -1338,6 +1340,10 @@ export {
   resumeRunner,
   reconfigureRunner,
   revokeRunner,
+  RunnerSampleIssue,
+  RunnerSampleResult,
+  RunnerSampleStart,
+  startRunnerSample,
   updateRunner,
 } from "./contracts/runners.js";
 export type {
