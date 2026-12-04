@@ -26,9 +26,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use pidash_services::assistant::agent::AssistantDeps;
-use pidash_services::domain::comments as comment_domain;
 use pidash_services::domain::issues as issue_domain;
-use pidash_services::domain::relations as relation_domain;
 
 // ---------------------------------------------------------------------------
 // Environment (injected settings + clock)
@@ -198,6 +196,16 @@ pub struct GroupedIssueRow {
     pub state_group: Option<String>,
 }
 
+/// One grouped lane from the shared operations core: the viewpoint
+/// relation plus its visible items, sorted and capped
+/// (`operations::relations::grouped_items`). The executor renders chat
+/// items on top.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupedRelationBucket {
+    pub relation: String,
+    pub items: Vec<GroupedIssueRow>,
+}
+
 /// `issue_activity.delay` enqueue the relation tools fan out
 /// (`relations._log_activity`).
 #[derive(Debug, Clone, PartialEq)]
@@ -210,6 +218,21 @@ pub struct RelationActivity {
     pub project_id: Uuid,
     pub current_instance: Option<String>,
     pub epoch: i64,
+}
+
+/// Outcome of a relate batch: identifier displays, in target order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelateBatchOutcome {
+    pub created: Vec<String>,
+    pub unchanged: Vec<String>,
+    pub conflicts: Vec<(String, String)>,
+}
+
+/// Outcome of an unrelate batch: identifier displays, in target order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnrelateBatchOutcome {
+    pub removed: Vec<String>,
+    pub not_related: Vec<String>,
 }
 
 /// What `handle_issue_state_transition` decided (`service.py:69-73`).
@@ -233,11 +256,14 @@ pub struct ExecutionDetail {
 /// `assigned_runner_id` carry the dedicated target (PDASHOSS01-350);
 /// the executor validates them through the shared service first and
 /// applies the runner after the create, as the API serializers do.
+/// `workspace_slug` rides along for the operation's workspace scope
+/// (the comment-input precedent).
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewIssueInput {
     pub project_id: Uuid,
     pub project_identifier: String,
     pub workspace_id: Uuid,
+    pub workspace_slug: String,
     pub name: String,
     pub description_html: String,
     pub priority: String,
@@ -275,12 +301,15 @@ pub struct IssuePatch {
 }
 
 /// Inputs to the comment create (`comments.create_comment :53-65` plus
-/// the `IssueComment.save` `Description` sync).
+/// the `IssueComment.save` `Description` sync). The store delegates the
+/// write to the shared [`operations::comments::create`](pidash_services::operations::comments::create),
+/// so the slug rides along for the operation's workspace scope.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewCommentInput {
     pub issue_id: Uuid,
     pub project_id: Uuid,
     pub workspace_id: Uuid,
+    pub workspace_slug: String,
     pub actor_id: Uuid,
     pub html: String,
     pub fold: bool,
@@ -518,31 +547,35 @@ pub trait ToolStore {
         sequence_id: i64,
     ) -> Result<Option<IssueRow>, StoreError>;
 
-    /// Live relation rows between two issues (`relations._pair_rows`).
-    async fn pair_rows(&self, a_id: &Uuid, b_id: &Uuid) -> Result<Vec<PairRow>, StoreError>;
-
-    /// Insert one relation row (`relations.relate :196-207`); `Ok(false)`
-    /// is the unique-violation race (re-read, don't fail).
-    #[allow(clippy::too_many_arguments)]
-    async fn insert_relation(
+    /// Relate batch through the shared operations core
+    /// (`operations::relations::relate_pre_resolved`): the INSERTs, the
+    /// unique-violation re-read and the verdicts live in one place. The
+    /// store also enqueues the one batch activity (when `created` is
+    /// non-empty) with the caller's `now` stamp; the executor keeps
+    /// scope checks, validation, `record_write` and result rendering.
+    /// Returns `(created, unchanged, conflicts)` displays.
+    async fn relate_batch(
         &self,
-        issue_id: &Uuid,
-        related_id: &Uuid,
-        stored_type: &str,
-        project_id: &Uuid,
-        workspace_id: &Uuid,
+        source: &IssueRow,
+        targets: &[IssueRow],
+        relation_type: &str,
         actor_id: &Uuid,
         now: &DateTime<Utc>,
-    ) -> Result<bool, StoreError>;
+    ) -> Result<RelateBatchOutcome, StoreError>;
 
-    /// Soft-delete one relation row + its sweep enqueue
-    /// (`relations.unrelate` + `SoftDeleteModel.delete` fan-out).
-    async fn delete_relation(
+    /// Unrelate batch through the shared operations core
+    /// (`operations::relations::unrelate_pre_resolved`): matching-row
+    /// soft-deletes plus sweeps and the verdicts live in one place. The
+    /// store also enqueues the per-target activity with the caller's
+    /// `now` stamp. Returns `(removed, not_related)` displays.
+    async fn unrelate_batch(
         &self,
-        row_id: &Uuid,
+        source: &IssueRow,
+        targets: &[IssueRow],
+        relation_type: &str,
         actor_id: &Uuid,
         now: &DateTime<Utc>,
-    ) -> Result<(), StoreError>;
+    ) -> Result<UnrelateBatchOutcome, StoreError>;
 
     /// Best-effort `issue_activity` fan-out (`relations._log_activity`).
     async fn enqueue_relation_activity(
@@ -550,22 +583,17 @@ pub trait ToolStore {
         activity: &RelationActivity,
     ) -> Result<(), StoreError>;
 
-    /// Every live row touching the issue in its workspace, self-pairs
-    /// excluded (`relations.grouped_relations` row fetch).
-    async fn grouped_relation_rows(
-        &self,
-        issue_id: &Uuid,
-        workspace_id: &Uuid,
-    ) -> Result<Vec<PairRow>, StoreError>;
-
-    /// The other ends narrowed to the viewer's visible pool
-    /// (`grouped_relations` second fetch, `id__in` + workspace).
-    async fn visible_grouped_issues(
+    /// Grouped relations through the shared operations core: pair fetch
+    /// plus bucket plus visible pool plus sort plus cap, every lane
+    /// present (`operations::relations::grouped_items`). The executor
+    /// renders the chat items on top; the store keeps no grouping logic
+    /// of its own.
+    async fn grouped_relation_items(
         &self,
         deps: &AssistantDeps,
-        ids: &[Uuid],
+        issue_id: &Uuid,
         workspace_id: &Uuid,
-    ) -> Result<Vec<GroupedIssueRow>, StoreError>;
+    ) -> Result<Vec<GroupedRelationBucket>, StoreError>;
 
     /// One ancestor-chain step for the `_resolve_parent` cycle walk
     /// (`Issue.objects.filter(pk).values_list("parent_id").first()` —
@@ -655,7 +683,10 @@ pub trait ToolStore {
     ) -> Result<Option<TransitionOutcome>, StoreError>;
 
     /// Comment INSERT + `Description` INSERT + `description_id` link, one
-    /// transaction (`IssueComment.save`).
+    /// transaction (`IssueComment.save`) — via the shared
+    /// `operations::comments::create`, so the save, render and dedupe
+    /// live in one place. Returns the SAVED id parsed from the
+    /// operation's rendered body, never a wrapper-minted one.
     async fn create_comment_row(
         &self,
         input: &NewCommentInput,
@@ -703,14 +734,14 @@ pub type RedisClient = Arc<redis::Client>;
 use pidash_db::entity::{
     agent_run, assistant_event, assistant_message, assistant_thread, assistant_turn,
     assistant_user_llm_config, git_provider_accounts, git_repositories, git_repository_bindings,
-    issue_comments, issue_relations, issue_sequences, issues, labels, pod, project_members,
-    projects, runner, states, users, workspaces,
+    issue_comments, issues, labels, pod, project_members, projects, runner, states, users,
+    workspaces,
 };
 use pidash_services::assistant::tools_issues::ListFilterPredicates;
 use sea_orm::sea_query::{Alias, Expr, Func};
 use sea_orm::{
-    ColumnTrait, Condition, ConnectionTrait, DbErr, EntityTrait, FromQueryResult, IntoSimpleExpr,
-    JoinType, QueryFilter, QueryOrder, QuerySelect, QueryTrait, RelationTrait,
+    ColumnTrait, Condition, DbErr, EntityTrait, FromQueryResult, IntoSimpleExpr, JoinType,
+    QueryFilter, QueryOrder, QuerySelect, QueryTrait, RelationTrait,
 };
 
 /// The live [`ToolStore`]: sqlx over the worker pool, reqwest for the PR
@@ -1179,6 +1210,64 @@ fn issue_row_projection(query: sea_orm::Select<issues::Entity>) -> sea_orm::Sele
 /// arms read: database failures surface as `Db(message)`.
 fn orm_err(error: DbErr) -> StoreError {
     StoreError::from(pidash_db::orm_tx::into_sqlx(error))
+}
+
+/// Transition hook for the suppressed-emit operation calls
+/// (`operations::comments::create` with `emit_activity: false`): the
+/// operation touches only `deps.pool` and `deps.enqueue` on that path
+/// (no `deps.transition` use — grep-verified), so this hook is never
+/// called. The loud log turns any future caller into a bug alarm
+/// instead of a silently dropped fire.
+struct SuppressedTransitionHook;
+
+impl pidash_services::domain::transition::IssueTransitionHook for SuppressedTransitionHook {
+    fn enqueue_completion_comment(
+        &self,
+        issue_id: Uuid,
+        _prev_state_id: Option<Uuid>,
+        _current_state_id: Option<Uuid>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+        tracing::error!(%issue_id, "suppressed operation path called the transition hook");
+        Box::pin(async move {})
+    }
+
+    fn fire(
+        &self,
+        actor_id: Uuid,
+        _request: pidash_services::orchestration::entries::FireRequest,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<
+                    Output = Result<pidash_services::orchestration::entries::FireOutcome, ()>,
+                > + Send
+                + '_,
+        >,
+    > {
+        tracing::error!(%actor_id, "suppressed operation path called the transition fire");
+        Box::pin(
+            async move { Ok(pidash_services::orchestration::entries::FireOutcome::NoTransition) },
+        )
+    }
+}
+
+/// The chat comment `created_at` override resolver: the chat body never
+/// carries the key, so `Some` is a wiring bug (500, like the MCP
+/// resolver's unreachable arm); `None` stamps the turn clock truncated
+/// to microseconds (`timestamptz` stores micros) and renders it UTC for
+/// the response text (discarded — the executor keeps only the saved id).
+fn chat_comment_created_at(
+    now: &DateTime<Utc>,
+    raw: Option<&Value>,
+) -> Result<(DateTime<Utc>, String), pidash_services::operations::Error> {
+    if raw.is_some() {
+        return Err(pidash_services::operations::Error::ServerError);
+    }
+    let truncated =
+        *now - chrono::Duration::nanoseconds(i64::from(now.timestamp_subsec_nanos() % 1000));
+    Ok((
+        truncated,
+        pidash_compat::datetime::render_datetime_in(&truncated, &chrono::Utc),
+    ))
 }
 
 impl ToolStore for PgToolStore {
@@ -1964,120 +2053,212 @@ impl ToolStore for PgToolStore {
         Ok(row.map(issue_row_from_joined))
     }
 
-    async fn pair_rows(&self, a_id: &Uuid, b_id: &Uuid) -> Result<Vec<PairRow>, StoreError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
-        let rows: Vec<(Uuid, Uuid, Uuid, String)> = issue_relations::Entity::find()
-            .select_only()
-            .columns([
-                issue_relations::Column::Id,
-                issue_relations::Column::IssueId,
-                issue_relations::Column::RelatedIssueId,
-                issue_relations::Column::RelationType,
-            ])
-            .filter(
-                Condition::any()
-                    .add(
-                        Condition::all()
-                            .add(issue_relations::Column::IssueId.eq(*a_id))
-                            .add(issue_relations::Column::RelatedIssueId.eq(*b_id)),
-                    )
-                    .add(
-                        Condition::all()
-                            .add(issue_relations::Column::IssueId.eq(*b_id))
-                            .add(issue_relations::Column::RelatedIssueId.eq(*a_id)),
-                    ),
-            )
-            .filter(issue_relations::Column::DeletedAt.is_null())
-            .into_tuple()
-            .all(&db)
-            .await
-            .map_err(orm_err)?;
-        Ok(rows
-            .into_iter()
-            .map(|(id, issue_id, related_issue_id, relation_type)| PairRow {
-                id,
-                issue_id,
-                related_issue_id,
-                relation_type,
-            })
-            .collect())
-    }
-
-    async fn insert_relation(
+    async fn relate_batch(
         &self,
-        issue_id: &Uuid,
-        related_id: &Uuid,
-        stored_type: &str,
-        project_id: &Uuid,
-        workspace_id: &Uuid,
+        source: &IssueRow,
+        targets: &[IssueRow],
+        relation_type: &str,
         actor_id: &Uuid,
         now: &DateTime<Utc>,
-    ) -> Result<bool, StoreError> {
-        // `relations.relate :196-207`: the INSERT, with the
-        // unique-violation arm (`IntegrityError` → re-read) as `Ok(false)`.
-        let row = relation_domain::RelationRow {
-            id: Uuid::new_v4(),
-            created_at: *now,
-            updated_at: *now,
-            created_by: Some(*actor_id),
-            updated_by: None,
-            project_id: *project_id,
-            workspace_id: *workspace_id,
-            issue_id: *issue_id,
-            related_issue_id: *related_id,
-            relation_type: stored_type,
+    ) -> Result<RelateBatchOutcome, StoreError> {
+        use pidash_services::operations::relations as relation_ops;
+        // Pre-resolved write through the shared operations core: the
+        // executor already scoped, resolved, write-gated, validated and
+        // deduped, so this seam only converts rows, delegates, and
+        // fans out the one batch activity with the caller's stamp.
+        let source_issue = relation_ops::SourceIssue {
+            id: source.id,
+            project_id: source.project_id,
+            workspace_id: source.workspace_id,
+            project_identifier: source.project_identifier.clone(),
+            sequence_id: i32::try_from(source.sequence_id)
+                .map_err(|error| StoreError::Db(error.to_string()))?,
         };
-        let outcome =
-            relation_domain::relate_row(&pidash_db::pool::sea_orm_connection(&self.pool), &row)
-                .await;
-        match outcome {
-            Ok(_) => Ok(true),
-            Err(error)
-                if error
-                    .as_database_error()
-                    .and_then(|db| db.code())
-                    .as_deref()
-                    == Some("23505") =>
-            {
-                Ok(false)
-            }
-            Err(error) => Err(StoreError::from(error)),
+        let resolved: Vec<relation_ops::ResolvedIssue> = targets
+            .iter()
+            .map(|target| {
+                i32::try_from(target.sequence_id)
+                    .map(|sequence_id| relation_ops::ResolvedIssue {
+                        id: target.id,
+                        workspace_id: target.workspace_id,
+                        project_identifier: target.project_identifier.clone(),
+                        sequence_id,
+                    })
+                    .map_err(|error| StoreError::Db(error.to_string()))
+            })
+            .collect::<Result<_, _>>()?;
+        let deps = pidash_services::operations::Deps::live(
+            self.pool.clone(),
+            pidash_db::pool::sea_orm_connection(&self.pool),
+            std::sync::Arc::new(SuppressedTransitionHook),
+            std::sync::Arc::new(crate::domain_hooks::AppTaskEnqueueHook::new(&self.pool)),
+        );
+        let verdicts = relation_ops::relate_pre_resolved(
+            &deps,
+            &source_issue,
+            relation_type,
+            resolved,
+            actor_id,
+        )
+        .await
+        .map_err(|error| {
+            let (status, body) = error.status_and_body();
+            StoreError::Db(format!("relation operation failed: {status} {body}"))
+        })?;
+        // One activity for the whole batch (`relations.relate :220-226`),
+        // carrying every created target id.
+        if !verdicts.created.is_empty() {
+            let created_ids = verdicts
+                .created
+                .iter()
+                .map(|display| {
+                    targets
+                        .iter()
+                        .find(|target| {
+                            pidash_services::assistant::tools_issues::relation_identifier(
+                                &target.project_identifier,
+                                target.sequence_id,
+                            ) == *display
+                        })
+                        .map(|target| target.id.to_string())
+                        .ok_or_else(|| {
+                            StoreError::Db(format!("relate verdict without target: {display}"))
+                        })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut requested = serde_json::Map::with_capacity(2);
+            requested.insert(
+                "relation_type".to_owned(),
+                Value::String(relation_type.to_owned()),
+            );
+            requested.insert(
+                "issues".to_owned(),
+                Value::Array(created_ids.into_iter().map(Value::String).collect()),
+            );
+            self.enqueue_relation_activity(&RelationActivity {
+                activity_type: pidash_services::assistant::tools_issues::RELATION_CREATED_ACTIVITY
+                    .to_owned(),
+                requested_data: Some(
+                    pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(
+                        requested,
+                    )),
+                ),
+                actor_id: *actor_id,
+                issue_id: source.id,
+                project_id: source.project_id,
+                current_instance: None,
+                epoch: now.timestamp(),
+            })
+            .await?;
         }
+        Ok(RelateBatchOutcome {
+            created: verdicts.created,
+            unchanged: verdicts.unchanged,
+            conflicts: verdicts.conflicts,
+        })
     }
 
-    async fn delete_relation(
+    async fn unrelate_batch(
         &self,
-        row_id: &Uuid,
+        source: &IssueRow,
+        targets: &[IssueRow],
+        relation_type: &str,
         actor_id: &Uuid,
         now: &DateTime<Utc>,
-    ) -> Result<(), StoreError> {
-        // `row.delete()` (`relations.unrelate :258-260`): soft-delete
-        // plus the related-objects sweep enqueue. Best-effort by repo
-        // precedent (unlike `.delay()`, which propagates a broker
-        // failure): a queue failure must not fail the op.
-        relation_domain::soft_delete_relation_row(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
-            *row_id,
-            *actor_id,
-            *now,
-            *now,
+    ) -> Result<UnrelateBatchOutcome, StoreError> {
+        use pidash_services::operations::relations as relation_ops;
+        let source_issue = relation_ops::SourceIssue {
+            id: source.id,
+            project_id: source.project_id,
+            workspace_id: source.workspace_id,
+            project_identifier: source.project_identifier.clone(),
+            sequence_id: i32::try_from(source.sequence_id)
+                .map_err(|error| StoreError::Db(error.to_string()))?,
+        };
+        let resolved: Vec<relation_ops::ResolvedIssue> = targets
+            .iter()
+            .map(|target| {
+                i32::try_from(target.sequence_id)
+                    .map(|sequence_id| relation_ops::ResolvedIssue {
+                        id: target.id,
+                        workspace_id: target.workspace_id,
+                        project_identifier: target.project_identifier.clone(),
+                        sequence_id,
+                    })
+                    .map_err(|error| StoreError::Db(error.to_string()))
+            })
+            .collect::<Result<_, _>>()?;
+        let deps = pidash_services::operations::Deps::live(
+            self.pool.clone(),
+            pidash_db::pool::sea_orm_connection(&self.pool),
+            std::sync::Arc::new(SuppressedTransitionHook),
+            std::sync::Arc::new(crate::domain_hooks::AppTaskEnqueueHook::new(&self.pool)),
+        );
+        let verdicts = relation_ops::unrelate_pre_resolved(
+            &deps,
+            &source_issue,
+            relation_type,
+            resolved,
+            actor_id,
         )
-        .await?;
-        let mut kwargs = serde_json::Map::with_capacity(1);
-        kwargs.insert("using".to_owned(), Value::Null);
-        enqueue_best_effort(
-            &self.pool,
-            pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
-            vec![
-                Value::String("db".to_owned()),
-                // `self._meta.model_name` (`mixins.py:78`): lowercase.
-                Value::String("issuerelation".to_owned()),
-                Value::String(row_id.to_string()),
-            ],
-            kwargs,
-        )
-        .await;
-        Ok(())
+        .await
+        .map_err(|error| {
+            let (status, body) = error.status_and_body();
+            StoreError::Db(format!("relation operation failed: {status} {body}"))
+        })?;
+        // Per removed target, both the `requested` payload and the
+        // `current_instance` twin (`relations.unrelate :258-265`).
+        for display in &verdicts.removed {
+            let target_id = targets
+                .iter()
+                .find(|target| {
+                    pidash_services::assistant::tools_issues::relation_identifier(
+                        &target.project_identifier,
+                        target.sequence_id,
+                    ) == *display
+                })
+                .map(|target| target.id)
+                .ok_or_else(|| {
+                    StoreError::Db(format!("unrelate verdict without target: {display}"))
+                })?;
+            let mut requested = serde_json::Map::with_capacity(2);
+            requested.insert(
+                "relation_type".to_owned(),
+                Value::String(relation_type.to_owned()),
+            );
+            requested.insert(
+                "related_issue".to_owned(),
+                Value::String(target_id.to_string()),
+            );
+            let mut current = serde_json::Map::with_capacity(1);
+            current.insert(
+                "relation_type".to_owned(),
+                Value::String(relation_type.to_owned()),
+            );
+            self.enqueue_relation_activity(&RelationActivity {
+                activity_type: pidash_services::assistant::tools_issues::RELATION_DELETED_ACTIVITY
+                    .to_owned(),
+                requested_data: Some(
+                    pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(
+                        requested,
+                    )),
+                ),
+                actor_id: *actor_id,
+                issue_id: source.id,
+                project_id: source.project_id,
+                current_instance: Some(
+                    pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(
+                        current,
+                    )),
+                ),
+                epoch: now.timestamp(),
+            })
+            .await?;
+        }
+        Ok(UnrelateBatchOutcome {
+            removed: verdicts.removed,
+            not_related: verdicts.not_related,
+        })
     }
 
     async fn enqueue_relation_activity(
@@ -2109,94 +2290,40 @@ impl ToolStore for PgToolStore {
         Ok(())
     }
 
-    async fn grouped_relation_rows(
-        &self,
-        issue_id: &Uuid,
-        workspace_id: &Uuid,
-    ) -> Result<Vec<PairRow>, StoreError> {
-        // Every live row touching the issue in its workspace, self-pairs
-        // excluded (`GROUPED_RELATIONS_SQL`).
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
-        let rows: Vec<(Uuid, Uuid, Uuid, String)> = issue_relations::Entity::find()
-            .select_only()
-            .columns([
-                issue_relations::Column::Id,
-                issue_relations::Column::IssueId,
-                issue_relations::Column::RelatedIssueId,
-                issue_relations::Column::RelationType,
-            ])
-            .filter(
-                Condition::any()
-                    .add(issue_relations::Column::IssueId.eq(*issue_id))
-                    .add(issue_relations::Column::RelatedIssueId.eq(*issue_id)),
-            )
-            .filter(issue_relations::Column::WorkspaceId.eq(*workspace_id))
-            .filter(
-                Condition::all()
-                    .add(issue_relations::Column::IssueId.eq(*issue_id))
-                    .add(issue_relations::Column::RelatedIssueId.eq(*issue_id))
-                    .not(),
-            )
-            .filter(issue_relations::Column::DeletedAt.is_null())
-            .into_tuple()
-            .all(&db)
-            .await
-            .map_err(orm_err)?;
-        Ok(rows
-            .into_iter()
-            .map(|(id, issue_id, related_issue_id, relation_type)| PairRow {
-                id,
-                issue_id,
-                related_issue_id,
-                relation_type,
-            })
-            .collect())
-    }
-
-    async fn visible_grouped_issues(
+    async fn grouped_relation_items(
         &self,
         deps: &AssistantDeps,
-        ids: &[Uuid],
+        issue_id: &Uuid,
         workspace_id: &Uuid,
-    ) -> Result<Vec<GroupedIssueRow>, StoreError> {
-        if ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        #[derive(Debug, FromQueryResult)]
-        struct GroupedRead {
-            id: Uuid,
-            project_identifier: String,
-            sequence_id: i32,
-            name: String,
-            state_name: Option<String>,
-            state_group: Option<String>,
-        }
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
-        let rows: Vec<GroupedRead> = scoped_issues_base(deps.user_id, &deps.workspace_slug)
-            .select_only()
-            .columns([
-                issues::Column::Id,
-                issues::Column::SequenceId,
-                issues::Column::Name,
-            ])
-            .column_as(projects::Column::Identifier, "project_identifier")
-            .column_as(states::Column::Name, "state_name")
-            .column_as(states::Column::Group, "state_group")
-            .filter(issues::Column::Id.is_in(ids.to_vec()))
-            .filter(issues::Column::WorkspaceId.eq(*workspace_id))
-            .into_model()
-            .all(&db)
-            .await
-            .map_err(orm_err)?;
-        Ok(rows
+    ) -> Result<Vec<GroupedRelationBucket>, StoreError> {
+        // The shared operations core owns the pair fetch, the viewpoint
+        // bucketing, the visible-pool narrowing, the sort and the cap;
+        // this seam only maps lanes onto chat rows.
+        let buckets = pidash_services::operations::relations::grouped_items(
+            &self.pool,
+            &deps.workspace_slug,
+            &deps.user_id,
+            issue_id,
+            workspace_id,
+        )
+        .await
+        .map_err(|error| StoreError::Db(format!("{error:?}")))?;
+        Ok(buckets
             .into_iter()
-            .map(|row| GroupedIssueRow {
-                id: row.id,
-                project_identifier: row.project_identifier,
-                sequence_id: i64::from(row.sequence_id),
-                name: row.name,
-                state_name: row.state_name,
-                state_group: row.state_group,
+            .map(|bucket| GroupedRelationBucket {
+                relation: bucket.relation.to_owned(),
+                items: bucket
+                    .items
+                    .into_iter()
+                    .map(|item| GroupedIssueRow {
+                        id: item.id,
+                        project_identifier: item.project_identifier,
+                        sequence_id: i64::from(item.sequence_id),
+                        name: item.name,
+                        state_name: item.state_name,
+                        state_group: item.state_group,
+                    })
+                    .collect(),
             })
             .collect())
     }
@@ -2220,226 +2347,124 @@ impl ToolStore for PgToolStore {
     async fn create_issue_row(
         &self,
         input: &NewIssueInput,
-        now: &DateTime<Utc>,
+        _now: &DateTime<Utc>,
     ) -> Result<IssueRow, StoreError> {
-        let mut tx = self.pool.begin().await?;
-        // The tool's `Project.objects.select_for_update().get(...)`
-        // (`issues.py:259`); missing is `DoesNotExist` → internal.
-        let locked: Option<Uuid> = projects::Entity::find_by_id(input.project_id)
-            .filter(projects::Column::DeletedAt.is_null())
-            .lock_exclusive()
-            .select_only()
-            .column(projects::Column::Id)
-            .into_tuple()
-            .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+        // `issues.create_issue` via the shared
+        // `operations::issues::create` (serializer validation, the
+        // `Issue.save` sequence allocation and default/state/completed/
+        // pod/sort/stripped housekeeping, the m2m + default-assignee
+        // legs, the render). The wrapper keeps only the chat-surface
+        // shape: pre-validated fields mapped into the op body (the
+        // dedicated pod rides along so a pod-only target survives;
+        // the runner still applies post-commit through the executor's
+        // own call, as before), the suppressed activity/model-activity
+        // legs, the inert transition hook (the executor drives its own
+        // post-save fire), and the saved id parsed from the rendered
+        // body — never a wrapper-minted one (NEWPIDASH-190 part 2.2
+        // lesson).
+        use pidash_services::domain::{WriteActor, WriteCtx, WriteScope};
+        use pidash_services::operations::issues as issue_ops;
+        let mut body = serde_json::Map::new();
+        body.insert("name".to_owned(), Value::String(input.name.clone()));
+        body.insert("priority".to_owned(), Value::String(input.priority.clone()));
+        body.insert(
+            "description_html".to_owned(),
+            Value::String(input.description_html.clone()),
+        );
+        if let Some(state_id) = input.state_id {
+            body.insert("state".to_owned(), Value::String(state_id.to_string()));
+        }
+        if let Some(parent_id) = input.parent_id {
+            body.insert("parent".to_owned(), Value::String(parent_id.to_string()));
+        }
+        if !input.created_via.is_empty() {
+            body.insert(
+                "created_via".to_owned(),
+                Value::String(input.created_via.clone()),
+            );
+        }
+        // The dedicated pod (explicit `assigned_pod` or the runner's
+        // pod, resolved by the executor): without this key the op
+        // falls back to the project default pod and a pod-only target
+        // is silently dropped. The runner itself stays out of the
+        // body — the executor stamps it post-commit as before.
+        if let Some(pod_id) = input.assigned_pod_id {
+            body.insert("assigned_pod".to_owned(), Value::String(pod_id.to_string()));
+        }
+        let body = Value::Object(body);
+        // The project row arrives via the shared read helper (the v1
+        // handler fetches it before parsing so a missing project 404s
+        // first — here the executor already verified membership, so a
+        // miss is a TOCTOU race, internal like the old `DoesNotExist`).
+        let project = pidash_services::read::fetch_project_for_write(&self.pool, &input.project_id)
             .await
-            .map_err(orm_err)?;
-        if locked.is_none() {
-            return Err(StoreError::Missing { model: "Project" });
-        }
-        // The tool's `MAX(sequence_id)+1` read (`issues.py:260-264`) is
-        // intentionally not repeated: `Issue.save` overwrites the
-        // passed `sequence_id` from `issue_sequences` (`issue.py:313`),
-        // so the read is unobservable (a lock-free SELECT).
-        // raw-sql: `pg_advisory_xact_lock` is the D-37 advisory-lock
-        // statement the repair precedent ports for `Issue.save`'s
-        // sequence allocation; it is not an entity query.
-        {
-            let key = pidash_db::ops::repair::convert_uuid_to_integer(&input.project_id);
-            let stmt = sea_orm::sea_query::Query::select()
-                .expr(
-                    sea_orm::sea_query::Func::cust(sea_orm::sea_query::Alias::new(
-                        "pg_advisory_xact_lock",
-                    ))
-                    .arg(key),
-                )
-                .to_owned();
-            pidash_db::orm_tx::TxConn::new(&mut tx)
-                .execute_unprepared(&stmt.to_string(sea_orm::sea_query::PostgresQueryBuilder)) // raw-sql: pg_advisory_xact_lock is the D-37 repair-precedent advisory lock; not an entity query.
-                .await
-                .map_err(orm_err)?;
-        }
-        // `IssueSequence.objects` is the soft-delete manager, and
-        // `sequence` is a `PositiveBigIntegerField` (int8).
-        let last: Option<Option<i64>> = issue_sequences::Entity::find()
-            .select_only()
-            .column_as(issue_sequences::Column::Sequence.max(), "m")
-            .filter(issue_sequences::Column::ProjectId.eq(input.project_id))
-            .filter(issue_sequences::Column::DeletedAt.is_null())
-            .into_tuple()
-            .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
-            .await
-            .map_err(orm_err)?;
-        let sequence: i64 = last
-            .flatten()
-            .map(|value| value.saturating_add(1))
-            .unwrap_or(1);
-        // `Issue.save` None-state resolution (`issue.py:286-301`):
-        // default non-triage state, else the first non-triage row
-        // (`.first()` under `State.Meta.ordering`, so lowest
-        // `sequence`), else None. Both the `is_triage` filter from the
-        // query expression and the `StateManager` group exclusion apply:
-        // seeded Triage rows carry `is_triage = FALSE` (the project seed
-        // never sets it), so the column alone would admit them.
-        let state_id = match input.state_id {
-            Some(id) => Some(id),
-            None => {
-                let default: Option<Uuid> = states::Entity::find()
-                    .select_only()
-                    .column(states::Column::Id)
-                    .filter(states::Column::ProjectId.eq(input.project_id))
-                    .filter(states::Column::IsTriage.eq(false))
-                    .filter(states::Column::DeletedAt.is_null())
-                    .filter(states::Column::Group.ne("triage"))
-                    .filter(states::Column::Default.eq(true))
-                    .order_by_asc(states::Column::Sequence)
-                    .into_tuple()
-                    .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
-                    .await
-                    .map_err(orm_err)?;
-                match default {
-                    Some(id) => Some(id),
-                    None => states::Entity::find()
-                        .select_only()
-                        .column(states::Column::Id)
-                        .filter(states::Column::ProjectId.eq(input.project_id))
-                        .filter(states::Column::IsTriage.eq(false))
-                        .filter(states::Column::DeletedAt.is_null())
-                        .filter(states::Column::Group.ne("triage"))
-                        .order_by_asc(states::Column::Sequence)
-                        .into_tuple()
-                        .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
-                        .await
-                        .map_err(orm_err)?,
-                }
-            }
-        };
-        // `completed_at` (`issue.py:302-309`): only when the caller
-        // passed a state — a None resolved above skips the stamp (the
-        // `else` quirk).
-        let mut completed_at: Option<DateTime<Utc>> = None;
-        let mut state_name: Option<String> = None;
-        let mut state_group: Option<String> = None;
-        if let Some(id) = state_id {
-            let row: Option<(String, String)> = states::Entity::find()
-                .select_only()
-                .columns([states::Column::Name, states::Column::Group])
-                .filter(states::Column::Id.eq(id))
-                .into_tuple()
-                .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
-                .await
-                .map_err(orm_err)?;
-            if let Some((name, group)) = row {
-                if input.state_id.is_some() && group == "completed" {
-                    completed_at = Some(*now);
-                }
-                state_name = Some(name);
-                state_group = Some(group);
-            }
-        }
-        // `assigned_pod` (`issue.py:276-284`): the project's default pod —
-        // unless the tool asked for a dedicated target, which the
-        // executor already resolved (the pod follows the runner, §7.2).
-        let assigned_pod: Option<Uuid> = match input.assigned_pod_id {
-            Some(pod_id) => Some(pod_id),
-            None => pod::Entity::find()
-                .select_only()
-                .column(pod::Column::Id)
-                .filter(pod::Column::ProjectId.eq(input.project_id))
-                .filter(pod::Column::IsDefault.eq(true))
-                .filter(pod::Column::DeletedAt.is_null())
-                .into_tuple()
-                .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
-                .await
-                .map_err(orm_err)?,
-        };
-        // `sort_order` (`issue.py:333-340`): max in (project, state) +
-        // 10000, else the 65535 default. `Issue.objects` (soft-delete
-        // only) — including triage/archived/draft rows.
-        let largest: Option<Option<f64>> = {
-            let query = issues::Entity::find()
-                .select_only()
-                .column_as(issues::Column::SortOrder.max(), "m")
-                .filter(issues::Column::ProjectId.eq(input.project_id))
-                .filter(issues::Column::DeletedAt.is_null());
-            let query = match state_id {
-                Some(id) => query.filter(issues::Column::StateId.eq(id)),
-                None => query.filter(issues::Column::StateId.is_null()),
-            };
-            query
-                .into_tuple()
-                .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
-                .await
-                .map_err(orm_err)?
-        };
-        let sort_order = largest
-            .flatten()
-            .map(|value| value + 10000.0)
-            .unwrap_or(65535.0);
-        // `description_stripped` (`issue.py:341-350`): the MLStripper
-        // recompute, None for empty HTML.
-        let stripped: Option<String> = if input.description_html.is_empty() {
-            None
-        } else {
-            Some(pidash_db::app_pages::strip::ml_strip_tags(
-                &input.description_html,
-            ))
-        };
-        let issue_id = Uuid::new_v4();
-        issue_domain::insert_tool_issue(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
-            &issue_domain::ToolIssueInsert {
-                issue_id,
-                now: *now,
-                name: &input.name,
-                description_html: &input.description_html,
-                description_stripped: stripped.as_deref(),
-                priority: &input.priority,
-                sequence_id: sequence,
-                sort_order,
-                completed_at,
-                created_via: &input.created_via,
-                created_by: input.created_by,
-                project_id: input.project_id,
-                workspace_id: input.workspace_id,
-                parent_id: input.parent_id,
-                state_id,
-                pod_id: assigned_pod,
-                runner_id: input.assigned_runner_id,
-            },
-        )
-        .await?;
-        issue_domain::insert_tool_issue_sequence(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
-            &issue_domain::ToolIssueSequence {
-                project_id: input.project_id,
-                workspace_id: input.workspace_id,
-                issue_id,
-                sequence,
-                created_by: input.created_by,
-                now: *now,
-            },
-        )
-        .await?;
-        tx.commit().await?;
-        Ok(IssueRow {
-            id: issue_id,
+            .map_err(|error| match error {
+                pidash_services::read::Error::NotFound => StoreError::Missing { model: "Project" },
+                error => StoreError::Db(error.to_string()),
+            })?;
+        let write = issue_ops::IssueWrite {
+            slug: &input.workspace_slug,
             project_id: input.project_id,
-            project_identifier: input.project_identifier.clone(),
             workspace_id: input.workspace_id,
-            sequence_id: sequence,
-            name: input.name.clone(),
-            parent_id: input.parent_id,
-            state_id,
-            state_name,
-            state_group,
-            priority: input.priority.clone(),
-            description_stripped: stripped,
-            created_by_id: Some(input.created_by),
-            assigned_pod_id: assigned_pod,
-            assigned_runner_id: input.assigned_runner_id,
-            updated_at: *now,
+            project,
+            body: &body,
+            from_form: false,
+            origin: None,
+            web_base: None,
+        };
+        let ctx = WriteCtx::new(WriteActor {
+            user_id: input.created_by,
+            timezone: None,
         })
+        .with_scope(WriteScope {
+            workspace_id: Some(input.workspace_id),
+            project_id: Some(input.project_id),
+        });
+        let deps = pidash_services::operations::Deps::live(
+            self.pool.clone(),
+            pidash_db::pool::sea_orm_connection(&self.pool),
+            std::sync::Arc::new(SuppressedTransitionHook),
+            std::sync::Arc::new(crate::domain_hooks::AppTaskEnqueueHook::new(&self.pool)),
+        );
+        let outcome = issue_ops::create(
+            &deps,
+            &ctx,
+            &write,
+            issue_ops::CreateOptions {
+                emit_activity: false,
+                emit_model_activity: false,
+                pod_once: false,
+            },
+        )
+        .await
+        .map_err(|error| {
+            let (status, body) = error.status_and_body();
+            StoreError::Db(format!("issue operation failed: {status} {body}"))
+        })?;
+        if outcome.status != 201 {
+            return Err(StoreError::Db(format!(
+                "unexpected create status {}",
+                outcome.status
+            )));
+        }
+        let rendered: Value = serde_json::from_str(&outcome.body)
+            .map_err(|error| StoreError::Db(format!("create render parse: {error}")))?;
+        let id: Uuid = rendered
+            .get("id")
+            .and_then(|value| value.as_str())
+            .and_then(|text| text.parse().ok())
+            .ok_or_else(|| StoreError::Db("create render lacks id".to_owned()))?;
+        // The brief needs the chat row (the post-apply image comes from
+        // the executor's own apply + re-read): re-read the saved row
+        // unscoped, like the old post-save read.
+        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let row = issue_row_projection(unscoped_issue_select(id))
+            .into_model::<IssueJoinedRow>()
+            .one(&db)
+            .await
+            .map_err(orm_err)?;
+        row.map(issue_row_from_joined)
+            .ok_or(StoreError::Missing { model: "Issue" })
     }
 
     async fn update_issue_row(
@@ -3158,76 +3183,88 @@ impl ToolStore for PgToolStore {
         input: &NewCommentInput,
         now: &DateTime<Utc>,
     ) -> Result<Uuid, StoreError> {
-        // `comments.create_comment :53-65` + `IssueComment.save`: the
-        // comment INSERT (MLStripper `comment_stripped`, Django
-        // `strip_tags` `Description` row — NULL for empty HTML), the
-        // `Description` INSERT, the `description_id` link. One
-        // transaction; FKs are deferred, so a TOCTOU violation fires at
-        // commit → internal, as the propagated `IntegrityError` does.
-        let comment_id = Uuid::new_v4();
-        let stripped = if input.html.is_empty() {
-            String::new()
-        } else {
-            pidash_db::app_pages::strip::ml_strip_tags(&input.html)
-        };
-        let desc_stripped: Option<String> = if input.html.is_empty() {
-            None
-        } else {
-            Some(crate::space::sanitize::strip_tags(&input.html))
-        };
-        let labels: Vec<String> = if input.fold {
-            vec!["fold".to_owned()]
-        } else {
-            Vec::new()
-        };
-        // Domain twins, in Django order; one `now()` feeds all four
-        // stamps. The twin binds `attachments` as a typed empty array
-        // (`'{}'`): the retired statement bound `Value::Array([])`,
-        // which sqlx sends as jsonb, so the INSERT failed on every
-        // call (PIDASHCONV-1582) — this migration is error-to-success.
-        let empty_json = Value::Object(serde_json::Map::new());
-        let empty_list: Vec<String> = Vec::new();
-        let rows = comment_domain::CommentRows {
-            id: comment_id,
-            description_id: Uuid::new_v4(),
-            created_at: *now,
-            updated_at: *now,
-            desc_created_at: *now,
-            desc_updated_at: *now,
-            workspace_id: input.workspace_id,
+        // `comments.create_comment :53-65` + `IssueComment.save`, via the
+        // shared `operations::comments::create` (comment + `Description`
+        // INSERTs and the `description_id` link in one transaction, the
+        // serializer validation, render and dedupe). The wrapper keeps
+        // only the chat-surface shape: the agent speaker + "Pi Dash AI"
+        // label, the fold label, the suppressed activity/webhook legs
+        // (the MCP `comment_issue` precedent: `emit_activity: false`,
+        // `emit_model_activity: false`, `origin: None`), and the saved
+        // id parsed from the rendered body — never a wrapper-minted one
+        // (NEWPIDASH-190 part 2.2 lesson). A bogus issue id trips the
+        // deferred FK at commit inside the operation, answering the
+        // invalid-payload 400 there, exactly like the old TOCTOU path.
+        use pidash_services::domain::{WriteActor, WriteCtx, WriteScope};
+        use pidash_services::operations::comments as comment_ops;
+
+        let mut payload = serde_json::Map::with_capacity(5);
+        payload.insert("comment_html".to_owned(), Value::String(input.html.clone()));
+        payload.insert("access".to_owned(), Value::String("INTERNAL".to_owned()));
+        payload.insert("speaker_type".to_owned(), Value::String("agent".to_owned()));
+        payload.insert(
+            "speaker_label".to_owned(),
+            Value::String("Pi Dash AI".to_owned()),
+        );
+        let mut labels = Vec::with_capacity(1);
+        if input.fold {
+            labels.push(Value::String("fold".to_owned()));
+        }
+        payload.insert("labels".to_owned(), Value::Array(labels));
+        let body = Value::Object(payload);
+        let write = comment_ops::CommentWrite {
+            slug: &input.workspace_slug,
             project_id: input.project_id,
             issue_id: input.issue_id,
-            actor_id: Some(input.actor_id),
-            created_by: Some(input.actor_id),
-            updated_by: None,
-            deleted_at: None,
-            html: &input.html,
-            json: &empty_json,
-            stripped: &stripped,
-            desc_stripped: desc_stripped.as_deref(),
-            access: "INTERNAL",
-            speaker_type: "agent",
-            speaker_label: "Pi Dash AI",
-            speaker_agent_run_id: None,
-            external_id: None,
-            external_source: None,
-            parent_id: None,
-            attachments: &empty_list,
-            labels: &labels,
-            edited_at: None,
+            body: &body,
+            from_form: false,
+            origin: None,
+            web_base: None,
         };
-        let mut tx = self.pool.begin().await?;
-        comment_domain::insert_comment_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &rows).await?;
-        comment_domain::insert_description_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &rows)
-            .await?;
-        comment_domain::link_comment_description(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
-            rows.id,
-            rows.description_id,
+        let ctx = WriteCtx::new(WriteActor {
+            user_id: input.actor_id,
+            timezone: None,
+        })
+        .with_scope(WriteScope {
+            workspace_id: Some(input.workspace_id),
+            project_id: Some(input.project_id),
+        });
+        let deps = pidash_services::operations::Deps::live(
+            self.pool.clone(),
+            pidash_db::pool::sea_orm_connection(&self.pool),
+            std::sync::Arc::new(SuppressedTransitionHook),
+            std::sync::Arc::new(crate::domain_hooks::AppTaskEnqueueHook::new(&self.pool)),
+        );
+        let at = *now;
+        let resolve_created_at = move |raw: Option<&Value>| chat_comment_created_at(&at, raw);
+        let outcome = comment_ops::create(
+            &deps,
+            &ctx,
+            &write,
+            &resolve_created_at,
+            comment_ops::CommentCreateOptions {
+                emit_activity: false,
+                emit_model_activity: false,
+            },
         )
-        .await?;
-        tx.commit().await?;
-        Ok(comment_id)
+        .await
+        .map_err(|error| {
+            let (status, body) = error.status_and_body();
+            StoreError::Db(format!("comment operation failed: {status} {body}"))
+        })?;
+        if outcome.status != 201 {
+            return Err(StoreError::Db(format!(
+                "unexpected comment status {}",
+                outcome.status
+            )));
+        }
+        let rendered: Value = serde_json::from_str(&outcome.body)
+            .map_err(|error| StoreError::Db(format!("comment render parse: {error}")))?;
+        rendered
+            .get("id")
+            .and_then(|value| value.as_str())
+            .and_then(|text| text.parse().ok())
+            .ok_or_else(|| StoreError::Db("comment render lacks id".to_owned()))
     }
 
     async fn record_write(
@@ -3790,6 +3827,7 @@ mod tests {
     struct LiveGraph {
         user: Uuid,
         ws: Uuid,
+        ws_slug: String,
         project: Uuid,
         pod: Uuid,
         runner: Uuid,
@@ -3834,6 +3872,7 @@ mod tests {
         .execute(pool)
         .await
         .expect("seed user");
+        let ws_slug = format!("t1124-ws-{uniq}");
         sqlx::query(
             "INSERT INTO workspaces (id, created_at, updated_at, name, background_color, \
              owner_id, slug, timezone) \
@@ -3843,7 +3882,7 @@ mod tests {
         .bind(seed_at)
         .bind("T1124 ws")
         .bind(user)
-        .bind(format!("t1124-ws-{uniq}"))
+        .bind(ws_slug.clone())
         .execute(pool)
         .await
         .expect("seed workspace");
@@ -3945,6 +3984,7 @@ mod tests {
         LiveGraph {
             user,
             ws,
+            ws_slug,
             project,
             pod,
             runner,
@@ -4055,6 +4095,7 @@ mod tests {
             issue_id: graph.issue,
             project_id: graph.project,
             workspace_id: graph.ws,
+            workspace_slug: graph.ws_slug.clone(),
             actor_id: graph.user,
             html: "<p>hello</p>".to_owned(),
             fold: false,
