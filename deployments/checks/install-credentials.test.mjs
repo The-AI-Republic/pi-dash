@@ -1,16 +1,16 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// The community installer's credential preflight. Postgres and RabbitMQ
-// only read their user, password and database/vhost when a volume is first
-// created, so an install whose volumes predate a credential change (older
+// The community installer's credential preflight. Postgres only reads its
+// user, password and database when its volume is first created, so an install whose volumes predate a credential change (older
 // templates shipped `pi dash`) must stop with a clear message before the
 // API starts, instead of failing later with an authentication error.
 //
 // This file covers install.sh's side: which services it probes, how it runs
-// the probe (a one-off `api` container, probe source on stdin) and what it
-// does with each result. The probe itself (URL parsing, logins, timeouts)
-// is tested against the app's client libraries in credential_probe_test.py.
+// the probe (a one-off `api` container, bash probe source on stdin) and what
+// it does with each result. The probe itself (URL parsing, classification,
+// timeouts) is tested in credential_probe_test.py, and against real
+// PostgreSQL volumes in credential-preflight-e2e.sh.
 //
 // Runs install.sh's functions against a stub compose command; no Docker.
 //
@@ -39,7 +39,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$1" in
-  config) printf '%s\\n' \${STUB_SERVICES:-pi-dash-db pi-dash-mq api}; exit 0 ;;
+  config) printf '%s\\n' \${STUB_SERVICES:-pi-dash-db api}; exit 0 ;;
   up) [ -n "$STUB_UP_FAIL" ] && exit 1; exit 0 ;;
   run)
     cat > "$STUB_STDIN"
@@ -50,7 +50,7 @@ esac
 echo "unexpected: $*" >&2; exit 99
 `;
 
-const OK = "credential-check\\tOK\\tPostgreSQL\\t\\ncredential-check\\tOK\\tRabbitMQ\\t\\n";
+const OK = "credential-check\\tOK\\tPostgreSQL\\t\\n";
 
 /** Source install.sh in a scratch dir and run one of its functions. */
 function runCheck({ probe = OK, extra = {}, fn = "checkBundledCredentials" } = {}) {
@@ -91,11 +91,10 @@ function runCheck({ probe = OK, extra = {}, fn = "checkBundledCredentials" } = {
 }
 
 describe("install.sh credential preflight", () => {
-  it("passes when the probe accepts both services, and says so", () => {
+  it("passes when the probe accepts the database, and says so", () => {
     const { status, out } = runCheck();
     assert.equal(status, 0, out);
     assert.match(out, /PostgreSQL accepts the app's credentials/);
-    assert.match(out, /RabbitMQ accepts the app's credentials/);
   });
 
   it("runs the probe in a one-off api container with its source on stdin", () => {
@@ -104,33 +103,31 @@ describe("install.sh credential preflight", () => {
     assert.ok(run, calls);
     // No dependencies started, no TTY, the app's own image and environment.
     assert.match(run, / run --rm --no-deps -T /);
-    assert.match(run, /-e CREDENTIAL_CHECK_SERVICES=db mq /);
+    assert.match(run, /-e CREDENTIAL_CHECK_SERVICES=db /);
     assert.match(run, /-e CREDENTIAL_CHECK_SECONDS=120 /);
-    assert.match(run, / api python3 -$/);
-    assert.ok(stdin?.includes("def check_postgres()"), "probe source was not sent on stdin");
-    assert.ok(stdin?.includes("def check_rabbitmq()"), "probe source was not sent on stdin");
+    assert.match(run, / api bash -s$/);
+    assert.ok(stdin?.includes("pidash-api migrate status"), "probe source was not sent on stdin");
   });
 
-  it("only asks the probe about the bundled services the compose file defines", () => {
-    const { calls } = runCheck({ extra: { STUB_SERVICES: "pi-dash-db api" } });
+  it("never probes a broker: the active system has none", () => {
+    const { calls } = runCheck({ extra: { STUB_SERVICES: "pi-dash-db pi-dash-mq api" } });
     assert.match(calls, /-e CREDENTIAL_CHECK_SERVICES=db -e/);
   });
 
-  it("does not probe when the compose file has no bundled database or broker", () => {
+  it("does not probe when the compose file has no bundled database", () => {
     const { status, out, calls } = runCheck({ extra: { STUB_SERVICES: "api" } });
     assert.equal(status, 0, out);
     assert.doesNotMatch(calls, / run /);
   });
 
   it("does not probe when the compose file has no api service", () => {
-    const { status, out, calls } = runCheck({ extra: { STUB_SERVICES: "pi-dash-db pi-dash-mq" } });
+    const { status, out, calls } = runCheck({ extra: { STUB_SERVICES: "pi-dash-db" } });
     assert.equal(status, 0, out);
     assert.doesNotMatch(calls, / run /);
   });
 
   it("stops clearly when the Postgres volume refuses the app's login", () => {
-    const probe =
-      'credential-check\\tMISMATCH\\tPostgreSQL\\trole "pi-dash" does not exist\\ncredential-check\\tOK\\tRabbitMQ\\t\\n';
+    const probe = 'credential-check\\tMISMATCH\\tPostgreSQL\\trole "pi-dash" does not exist\\n';
     const { status, out } = runCheck({ probe });
     assert.notEqual(status, 0, out);
     assert.match(out, /PostgreSQL: role "pi-dash" does not exist/);
@@ -139,24 +136,11 @@ describe("install.sh credential preflight", () => {
     assert.match(out, /README/);
   });
 
-  it("stops clearly when the RabbitMQ volume refuses the app's login", () => {
-    const probe =
-      "credential-check\\tOK\\tPostgreSQL\\t\\ncredential-check\\tMISMATCH\\tRabbitMQ\\tNOT_ALLOWED - access to vhost 'pi-dash' refused\\n";
-    const { status, out } = runCheck({ probe });
-    assert.notEqual(status, 0, out);
-    assert.match(out, /RabbitMQ: NOT_ALLOWED/);
-    assert.match(out, /AMQP_URL/);
-  });
-
-  it("warns and carries on when a service is slow to become ready", () => {
-    // A healthy database still in crash recovery is no credential problem;
-    // the API retries its own connection, as it did before the preflight.
-    const probe =
-      "credential-check\\tNOTREADY\\tPostgreSQL\\tConnection refused\\ncredential-check\\tOK\\tRabbitMQ\\t\\n";
+  it("warns and carries on when the database is slow to become ready", () => {
+    const probe = "credential-check\\tNOTREADY\\tPostgreSQL\\tno answer within 120s\\n";
     const { status, out } = runCheck({ probe });
     assert.equal(status, 0, out);
     assert.match(out, /PostgreSQL is not ready yet/);
-    assert.doesNotMatch(out, /credentials the volume/);
   });
 
   it("warns and carries on when the probe cannot run", () => {
@@ -174,15 +158,6 @@ describe("install.sh credential preflight", () => {
     assert.match(out, /DATABASE_URL/);
   });
 
-  it("warns about a service whose check errored, and carries on", () => {
-    const probe =
-      "credential-check\\tOK\\tPostgreSQL\\t\\ncredential-check\\tERROR\\tRabbitMQ\\tValueError: bad port\\n";
-    const { status, out } = runCheck({ probe });
-    assert.equal(status, 0, out);
-    assert.match(out, /RabbitMQ could not be checked/);
-    assert.match(out, /ValueError: bad port/);
-  });
-
   it("says how to fix a role that may not connect to its database", () => {
     const probe =
       'credential-check\\tMISMATCH\\tPostgreSQL\\tpermission denied for database "pi-dash" DETAIL: User does not have CONNECT privilege.\\n';
@@ -190,17 +165,6 @@ describe("install.sh credential preflight", () => {
     assert.notEqual(status, 0, out);
     assert.match(out, /permission denied for database/);
     assert.match(out, /GRANT CONNECT/);
-  });
-
-  it("says how to fix a RabbitMQ user without permissions on its vhost", () => {
-    // Login and vhost are right; only the user's permissions are missing.
-    const probe =
-      "credential-check\\tOK\\tPostgreSQL\\t\\ncredential-check\\tMISMATCH\\tRabbitMQ\\tConnection.open: (530) NOT_ALLOWED - access to vhost 'pi-dash' refused for user 'nopriv'\\n";
-    const { status, out } = runCheck({ probe });
-    assert.notEqual(status, 0, out);
-    assert.match(out, /NOT_ALLOWED - access to vhost/);
-    assert.match(out, /rabbitmqctl set_permissions/);
-    assert.doesNotMatch(out, /created with other values/);
   });
 
   it("ignores other output from the container", () => {

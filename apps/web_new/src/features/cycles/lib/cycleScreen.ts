@@ -35,12 +35,11 @@ export function cycleDetailPath(workspaceSlug: string, projectId: string, cycleI
 }
 
 /**
- * Cycles feature-settings leaf. The shortcut targets the rendered leaf,
- * never the bare features index, which has no page (bug NEWFRONT-247,
- * shared with the views/modules gates).
+ * Cycles feature-settings shortcut: the merged Features page, which
+ * renders the cycles switch among the five.
  */
 export function cyclesFeatureHref(workspaceSlug: string, projectId: string): string {
-  return `/${workspaceSlug}/settings/projects/${projectId}/features/cycles`;
+  return `/${workspaceSlug}/settings/projects/${projectId}/features`;
 }
 
 /**

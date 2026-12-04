@@ -42,13 +42,11 @@ export function projectViewsListHref(workspaceSlug: string, projectId: string): 
 }
 
 /**
- * Manage-features shortcut target (VIEW-002): the project's views
- * feature leaf in settings, which renders the views switch (PSET-043).
- * The bare `…/features` index has no page (bug NEWFRONT-247), so the
- * shortcut never points there.
+ * Manage-features shortcut target (VIEW-002): the merged Features page
+ * in settings, which renders the views switch (PSET-043) among the five.
  */
 export function projectViewsFeatureHref(workspaceSlug: string, projectId: string): string {
-  return `/${workspaceSlug}/settings/projects/${projectId}/features/views`;
+  return `/${workspaceSlug}/settings/projects/${projectId}/features`;
 }
 
 /**

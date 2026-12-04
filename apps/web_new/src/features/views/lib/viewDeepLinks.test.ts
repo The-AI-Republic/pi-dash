@@ -28,7 +28,7 @@ describe("views deep links (VIEW-045)", () => {
     expect(everyViewsHref()).toEqual({
       projectDetail: "/acme/projects/project-1/views/view-9",
       projectList: "/acme/projects/project-1/views",
-      projectFeatureLeaf: "/acme/settings/projects/project-1/features/views",
+      projectFeatureLeaf: "/acme/settings/projects/project-1/features",
       workspaceDefault: "/acme/workspace-views/assigned",
       workspaceCustom: "/acme/workspace-views/view-9",
       workspaceList: "/acme/workspace-views",

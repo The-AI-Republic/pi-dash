@@ -18,7 +18,8 @@ import { test, expect } from "../fixtures";
 import { specTags, specTitle } from "../helpers/tags";
 
 const DESKTOP_LATEST = "https://pidash-desktop-releases.s3.us-west-2.amazonaws.com/downloads/latest";
-const CLI_MSI = "https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-x86_64-pc-windows-msvc.msi";
+const CLI_MSI =
+  "https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/pidash-x86_64-pc-windows-msvc.msi";
 
 test(
   specTitle(["CLOUD-007"], "each OS card offers its installers through the stable release URL"),

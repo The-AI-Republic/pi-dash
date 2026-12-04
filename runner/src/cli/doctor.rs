@@ -83,6 +83,24 @@ async fn resolve_report(
     }
 }
 
+/// Run `fut` to completion unless `deadline` cuts it off; `true` when it
+/// finished. A deadline that has already passed returns `false` without
+/// polling `fut`, so no probe of a later runner is spawned only to be killed.
+async fn run_before(
+    deadline: Option<tokio::time::Instant>,
+    fut: impl std::future::Future<Output = ()>,
+) -> bool {
+    match deadline {
+        // `timeout_at` polls the future before it looks at the clock.
+        Some(d) if tokio::time::Instant::now() >= d => false,
+        Some(d) => tokio::time::timeout_at(d, fut).await.is_ok(),
+        None => {
+            fut.await;
+            true
+        }
+    }
+}
+
 pub async fn execute(paths: &Paths, runner_filter: Option<&str>) -> Result<Report> {
     execute_until(paths, runner_filter, None).await
 }
@@ -162,13 +180,7 @@ pub async fn execute_until(
                 crate::agent::auth::is_managed_codex(&r.codex),
                 Some(r.workspace.working_dir.as_path()),
             );
-            let finished = match deadline {
-                Some(d) => tokio::time::timeout_at(d, run).await.is_ok(),
-                None => {
-                    run.await;
-                    true
-                }
-            };
+            let finished = run_before(deadline, run).await;
             // Each agent's one blocking check is its binary check; when
             // the deadline hit before it, a required check never ran.
             let binary_checked = runner_checks.iter().any(|c| c.blocker);
@@ -3624,6 +3636,27 @@ mod tests {
                 assert!(c.detail.contains("pidash restart"), "{c:?}");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn passed_runner_deadline_starts_no_probe() {
+        // Once the deadline has passed, a later runner's checks must not
+        // start at all (not even spawn a probe that is killed at once).
+        let polled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = polled.clone();
+        let fut = async move {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        };
+        let past = tokio::time::Instant::now() - std::time::Duration::from_millis(1);
+        assert!(!run_before(Some(past), fut).await);
+        assert!(!polled.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn runner_before_its_deadline_runs_to_completion() {
+        let future = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        assert!(run_before(Some(future), async {}).await);
+        assert!(run_before(None, async {}).await);
     }
 
     #[cfg(unix)]

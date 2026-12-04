@@ -2,12 +2,14 @@
 
 Pi Dash ships three deploy paths plus a planned Kubernetes one. Pick by how much you want to manage yourself.
 
-All paths require external **Postgres**, **Redis / Valkey**, **RabbitMQ**, and **S3-compatible** object storage — Pi Dash does not bundle data stores into the deploy artifacts.
+Every path runs the active system: the Rust API (`rust-api/`, image `airepublic/pi-dash-api`, which also runs the background worker and the database migrator), the `web_new` frontend and the `live` realtime server, behind a Caddy proxy. It needs **Postgres**, **Redis / Valkey** and **S3-compatible** object storage. There is no RabbitMQ: background jobs queue in Postgres and the Rust worker runs them. The Compose files and the AIO compose bundle start their own Postgres, Valkey and MinIO; the bare AIO image and external-database setups point at yours.
+
+The database schema is owned by the Rust migrator (`pidash-api migrate up`, NEWPIDASH-379/380). Every install path runs it once, before the API and worker start, and stops if it fails. The API and worker never migrate; they run the read-only `pidash-api migrate check` at startup and exit at once when the schema is not current. The Django backend and the old frontends (web, admin, space) are frozen and not part of any install.
 
 | Path                                    | Best for                                | Trade-off                                                                                   |
 | --------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------- |
 | All-in-One (AIO) container              | Demos, homelab, evaluation, small teams | One container, internal `supervisord` — can't scale services independently                  |
-| Docker Compose / Swarm                  | Anything beyond evaluation              | Real microservices stack: 6 service containers — more config, more flexibility              |
+| Docker Compose / Swarm                  | Anything beyond evaluation              | Real microservices stack: one container per service — more config, more flexibility         |
 | Kubernetes / Helm                       | Production at scale                     | Helm chart **planned, not yet shipped** — see `deployments/kubernetes/community/README.md`  |
 | Pi Dash Cloud (`pidash.airepublic.com`) | Don't want to run anything              | Hosted by the AI Republic team — see [pidash.airepublic.com](https://pidash.airepublic.com) |
 
@@ -15,13 +17,12 @@ All paths require external **Postgres**, **Redis / Valkey**, **RabbitMQ**, and *
 
 Folder: `deployments/aio/community/`.
 
-A single container that bundles every Pi Dash service (web, admin, space, api, live, proxy), supervised internally by `supervisord`. Simplest path: a single `docker run`.
+A single container that bundles every Pi Dash service: the Rust api and worker, live and the Caddy proxy run under `supervisord`, and the proxy serves the `web_new` files. `start.sh` runs the Rust migrator (`pidash-api migrate up`) before supervisord starts anything and exits if it fails. Simplest path: the compose bundle in the same folder, which adds its own Postgres, Valkey and MinIO, or a single `docker run` against yours.
 
-**You still need to provide:**
+**Run alone, the image needs:**
 
 - Postgres
 - Redis / Valkey
-- RabbitMQ
 - S3-compatible storage (e.g. MinIO)
 
 Use cases: demos, homelab, evaluation, small teams. The internal `supervisord` keeps everything alive but you can't scale individual services — the whole container scales as one unit.
@@ -30,18 +31,19 @@ See `deployments/aio/community/README.md` for the exact `docker run` invocation 
 
 ## Docker Compose / Swarm self-hosting
 
-Folder: `deployments/cli/community/` (Compose), `deployments/swarm/` (Swarm).
+Folder: `deployments/cli/community/` (Compose, installed by `install.sh`), `deployments/swarm/community/` (Swarm, `swarm.sh`). `./setup.sh quickstart` from a checkout starts the same Compose stack in one command (`deployments/quickstart/`).
 
 The full microservices stack: each app gets its own container, plus the data services. Independent scaling, rolling updates per service, easier debugging.
 
 Services:
 
-- `web` — main UI (React Router 7, served via nginx in prod)
-- `admin` — instance admin UI
-- `space` — public spaces
-- `api` — Django + Channels backend
+- `web_new` — the web app: product UI, instance admin (`/god-mode/`) and public spaces, one SPA
+- `api` — the Rust API (`pidash-api serve`)
+- `worker` — the Rust background worker (`pidash-api worker`; the scheduler runs inside it, there is no separate beat)
+- `migrator` — one-shot `pidash-api migrate up`; exits after migrating, and `api` / `worker` start only after it succeeds
 - `live` — Hocuspocus realtime server (see [10](./10-realtime-collaboration.md))
 - `proxy` — Caddy reverse proxy (terminates TLS, fronts everything)
+- data services: Postgres, Valkey, MinIO
 
 Recommended for anything beyond evaluation.
 
@@ -64,10 +66,10 @@ Caddy handles TLS termination automatically (Let's Encrypt). It is **not** part 
 
 ## docker-compose files at the repo root
 
-| File                       | Purpose                                                                                                                                                       |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docker-compose.yml`       | Production-flavored (you'll typically copy + edit this)                                                                                                       |
-| `docker-compose-local.yml` | **Local dev infra only** — Postgres + Redis + RabbitMQ + MinIO. `pnpm dev` attaches app processes to it. See [04 — Getting started](./04-getting-started.md). |
+| File                       | Purpose                                                                                                                                                                                                        |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker-compose.yml`       | The full stack built from this checkout (web_new, api, worker, migrator, live, proxy + Postgres, Valkey, MinIO). `./setup.sh` runs its migrator; then `docker compose up -d`.                                  |
+| `docker-compose-local.yml` | **Local dev** — Postgres + Valkey + MinIO, the Rust migrator, api (port 8000) and worker, and the `web_new` Vite dev server on port 3010 with hot reload. See [04 — Getting started](./04-getting-started.md). |
 
 ## Cloud overlay (`private-pi-dash`)
 

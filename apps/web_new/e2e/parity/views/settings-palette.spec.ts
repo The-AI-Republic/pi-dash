@@ -6,9 +6,10 @@
 // Green on apps/web first.
 //
 // Settings route:
-// `app/(all)/[workspaceSlug]/(settings)/settings/projects/[projectId]/features/views/page.tsx`
-// (admin gate + enable-views toggle; header file is a thin breadcrumb
-// shell). Palette gating lives in the palette issue-command registry.
+// `app/(all)/[workspaceSlug]/(settings)/settings/projects/[projectId]/features/page.tsx`
+// (admin gate + enable-views toggle among the five; header file is a thin
+// breadcrumb shell). Palette gating lives in the palette issue-command
+// registry.
 import { test, expect } from "../fixtures";
 import { ROLE, createProjectViewFull, serverProjectViewFlags, setProjectViewFlags } from "../helpers/api";
 import { specTags, specTitle } from "../helpers/tags";

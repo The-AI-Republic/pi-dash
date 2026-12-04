@@ -382,6 +382,19 @@ impl CommentPlan {
         }
     }
 
+    /// Plain `SYSTEM` comment (the sample result, PDASHOSS01-395):
+    /// speaker label and run stay at their defaults (`""` / null).
+    pub fn system(comment_html: String) -> Self {
+        Self {
+            comment_stripped: ml_strip_tags(&comment_html),
+            description_stripped: django_strip_tags(&comment_html),
+            comment_html,
+            speaker: CommentSpeaker::System,
+            speaker_label: String::new(),
+            speaker_agent_run_id: None,
+        }
+    }
+
     /// Failure comment (`_post_failure_comment:390-399`): `SYSTEM` /
     /// `"Pi Dash"` / run id.
     pub fn failure(comment_html: String, run_id: Uuid) -> Self {

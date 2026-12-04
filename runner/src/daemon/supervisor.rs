@@ -14,8 +14,8 @@ use crate::cloud::http::{
     RunnerCloudClient, RunnerCredentials, SharedHttpTransport, TransportError,
 };
 use crate::cloud::protocol::{
-    ApprovalMode, ClientMsg, FailureReason, RunnerStatus, ServerMsg, TokenUsage as WireTokenUsage,
-    WIRE_VERSION, WorkspaceState,
+    ApprovalMode, AssignRepo, ClientMsg, FailureReason, RunnerStatus, ServerMsg,
+    TokenUsage as WireTokenUsage, WIRE_VERSION, WorkspaceState, effective_repos,
 };
 use crate::config::schema::{
     AgentKind, ApprovalPolicySection, Config, Credentials, DaemonConfig, RunnerConfig,
@@ -2265,6 +2265,7 @@ fn attach_body_for_instance(
             .configured_reasoning_effort()
             .unwrap_or_default()
             .to_string(),
+        sample_policy: crate::sample::SAMPLE_POLICY_VERSION,
     }
 }
 
@@ -2424,9 +2425,33 @@ struct AssignContext {
     project_identifier: Option<String>,
     workpad_body: Option<String>,
     workpad_sha256: Option<String>,
+    /// First-run sample spec (`crate::sample`). `Some` switches the run to
+    /// the sample launch policy and runner-side output verification.
+    sample: Option<crate::sample::SampleSpec>,
 }
 
 impl AssignContext {
+    /// Read the run context back from a durable-queue payload. Payloads
+    /// written before the run-context change lack these keys; they read back
+    /// as absent (old servers). A sample must never come back as an ordinary
+    /// run, so a `sample` key that does not parse is an error (fail closed).
+    fn from_queued_payload(v: &serde_json::Value) -> Result<Self, serde_json::Error> {
+        let opt = |key: &str| v.get(key).and_then(|s| s.as_str()).map(|s| s.to_string());
+        let sample = match v.get("sample") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(raw) => Some(serde_json::from_value::<crate::sample::SampleSpec>(
+                raw.clone(),
+            )?),
+        };
+        Ok(Self {
+            issue_identifier: opt("issue_identifier"),
+            project_identifier: opt("project_identifier"),
+            workpad_body: opt("workpad_body"),
+            workpad_sha256: opt("workpad_sha256"),
+            sample,
+        })
+    }
+
     /// The `PIDASH_AGENT_NAME` value for this run:
     /// `<display name> (<model>)`, e.g. `Claude Code (claude-opus-4-8)`.
     /// The model is the assign's expected model, else the runner's
@@ -2936,7 +2961,7 @@ impl RunnerLoop {
         &mut self,
         run_id: uuid::Uuid,
         prompt: String,
-        repo_url: Option<String>,
+        repos: Vec<AssignRepo>,
         expected_codex_model: Option<String>,
         context: AssignContext,
     ) {
@@ -2977,9 +3002,10 @@ impl RunnerLoop {
                 engine,
                 coordinator,
                 queue_blocked,
+                sample: None,
             };
             if let Err(e) = worker
-                .run(run_id, prompt, repo_url, expected_codex_model, context)
+                .run(run_id, prompt, repos, expected_codex_model, context)
                 .await
             {
                 tracing::error!("run {run_id} failed: {e:#}");
@@ -3022,22 +3048,28 @@ impl RunnerLoop {
                         .get("repo_url")
                         .and_then(|r| r.as_str())
                         .map(|s| s.to_string());
+                    // Payloads written before the repos list carry only
+                    // `repo_url` (or nothing at all) — they still load,
+                    // resolving to the legacy one-entry list.
+                    let stored: Vec<AssignRepo> = v
+                        .get("repos")
+                        .and_then(|r| serde_json::from_value(r.clone()).ok())
+                        .unwrap_or_default();
+                    let repos = effective_repos(&stored, repo_url.as_deref());
                     let model = v
                         .get("expected_codex_model")
                         .and_then(|m| m.as_str())
                         .map(|s| s.to_string());
-                    // Payloads written before the run-context change lack
-                    // these keys — they read back as absent (old servers).
-                    let opt =
-                        |key: &str| v.get(key).and_then(|s| s.as_str()).map(|s| s.to_string());
-                    let context = AssignContext {
-                        issue_identifier: opt("issue_identifier"),
-                        project_identifier: opt("project_identifier"),
-                        workpad_body: opt("workpad_body"),
-                        workpad_sha256: opt("workpad_sha256"),
-                    };
-                    self.reserve_and_spawn(entry.run_id, prompt, repo_url, model, context)
-                        .await;
+                    match AssignContext::from_queued_payload(&v) {
+                        Ok(context) => {
+                            self.reserve_and_spawn(entry.run_id, prompt, repos, model, context)
+                                .await;
+                        }
+                        Err(e) => {
+                            tracing::error!(run_id=%entry.run_id, error=%e, "waiting sample payload unparsable; durable cancel, no execution");
+                            let _ = coord.cancel_waiting(entry.run_id);
+                        }
+                    }
                 }
                 _ => {
                     tracing::error!(run_id=%entry.run_id, "waiting payload unparsable; durable cancel, no execution");
@@ -3162,14 +3194,19 @@ impl RunnerLoop {
                     run_id,
                     prompt,
                     repo_url,
+                    repos,
                     expected_codex_model,
                     assignment_token,
                     issue_identifier,
                     project_identifier,
                     workpad_body,
                     workpad_sha256,
+                    sample,
                     ..
                 } => {
+                    // The merged repository list, or the legacy one-entry
+                    // list against an old server (NEWPIDASH-414).
+                    let repos = effective_repos(&repos, repo_url.as_deref());
                     // Cross-lane exclusion: an own-agent runner has one working
                     // dir shared between chat and issue execution, so the two
                     // cannot run concurrently. A concurrent chat means a second
@@ -3298,16 +3335,19 @@ impl RunnerLoop {
                         project_identifier,
                         workpad_body,
                         workpad_sha256,
+                        sample: sample.map(|spec| *spec),
                     };
                     if let Some(coord) = self.coordinator.as_ref() {
                         let payload = serde_json::to_vec(&serde_json::json!({
                             "prompt": prompt,
                             "repo_url": repo_url,
+                            "repos": repos,
                             "expected_codex_model": expected_codex_model,
                             "issue_identifier": context.issue_identifier,
                             "project_identifier": context.project_identifier,
                             "workpad_body": context.workpad_body,
                             "workpad_sha256": context.workpad_sha256,
+                            "sample": context.sample,
                         }))
                         .unwrap_or_default();
                         if let Err(e) = coord.enqueue_assign(
@@ -3324,7 +3364,7 @@ impl RunnerLoop {
                             continue;
                         }
                     }
-                    self.reserve_and_spawn(run_id, prompt, repo_url, expected_codex_model, context)
+                    self.reserve_and_spawn(run_id, prompt, repos, expected_codex_model, context)
                         .await;
                 }
                 ServerMsg::Cancel { run_id, reason } => {
@@ -5244,6 +5284,9 @@ struct AssignWorker {
     /// Machine FIFO coordinator (NEWPIDASH-241). None only in tests.
     coordinator: Option<Arc<crate::daemon::run_queue::Coordinator>>,
     queue_blocked: bool,
+    /// The sample spec of the run in hand, if it is a sample run. Set at
+    /// the start of `handle_assign_inner`; read when the agent completes.
+    sample: Option<crate::sample::SampleSpec>,
 }
 
 struct RunMetadata {
@@ -5309,7 +5352,7 @@ impl AssignWorker {
         &mut self,
         run_id: uuid::Uuid,
         prompt: String,
-        repo_url: Option<String>,
+        repos: Vec<AssignRepo>,
         expected_codex_model: Option<String>,
         context: AssignContext,
     ) -> Result<()> {
@@ -5332,7 +5375,7 @@ impl AssignWorker {
                 Err(e) => anyhow::bail!("queue admission failed: {e}"),
             }
         }
-        self.handle_assign(run_id, prompt, repo_url, expected_codex_model, context)
+        self.handle_assign(run_id, prompt, repos, expected_codex_model, context)
             .await
     }
 
@@ -5340,7 +5383,7 @@ impl AssignWorker {
         &mut self,
         run_id: uuid::Uuid,
         prompt: String,
-        repo_url: Option<String>,
+        repos: Vec<AssignRepo>,
         expected_codex_model: Option<String>,
         context: AssignContext,
     ) -> Result<()> {
@@ -5383,7 +5426,7 @@ impl AssignWorker {
             self.handle_assign_inner(
                 run_id,
                 prompt,
-                repo_url,
+                repos,
                 expected_codex_model,
                 context,
                 &mut guard,
@@ -5405,17 +5448,19 @@ impl AssignWorker {
         &mut self,
         run_id: uuid::Uuid,
         prompt: String,
-        repo_url: Option<String>,
+        repos: Vec<AssignRepo>,
         expected_codex_model: Option<String>,
         context: AssignContext,
         guard: &mut RunGroup,
     ) -> Result<()> {
+        self.sample = context.sample.clone();
         // Resolve the directory the agent runs in: this runner's single,
-        // exclusive `workspace.working_dir`. Clone-bootstrap it once if a repo
-        // url is provided (`resolve` tolerates a non-git task folder too).
+        // exclusive `workspace.working_dir`. Clone-bootstrap the assign's
+        // repos when the dir is empty (`resolve` tolerates a non-git task
+        // folder too).
         let workspace_path = {
             let wd = self.runner_config.workspace.working_dir.clone();
-            match crate::workspace::resolve(&wd, repo_url.as_deref()).await {
+            match crate::workspace::resolve(&wd, &repos).await {
                 Ok(crate::workspace::Resolution::ExistingRepo(p))
                 | Ok(crate::workspace::Resolution::Cloned(p))
                 | Ok(crate::workspace::Resolution::Directory(p)) => p,
@@ -5445,6 +5490,22 @@ impl AssignWorker {
                 }
             }
         };
+        // Sample runs: the output file must come from this run, in a
+        // directory with no Git remote. Clear a previous run's output now so
+        // only this run's file can pass the check after the agent finishes.
+        if let Some(spec) = self.sample.clone() {
+            let prepared = if !repos.is_empty() {
+                Err(crate::sample::SampleError::Rejected(
+                    "a sample run must not carry a Git remote".to_string(),
+                ))
+            } else {
+                crate::sample::verify::prepare(&workspace_path, &spec)
+            };
+            if let Err(err) = prepared {
+                self.fail_sample(run_id, &err).await;
+                return Ok(());
+            }
+        }
         // Workpad snapshot (NEWPIDASH-320 §6.1): for issue runs (In
         // Progress, review and test; unified workpad U1) the server attached
         // `workpad_body` + `workpad_sha256` to the assign. Materialise them
@@ -5512,7 +5573,8 @@ impl AssignWorker {
             work_item_id: None,
             prompt_preview: prompt.chars().take(160).collect(),
             started_at: Utc::now(),
-            repo_url,
+            repo_url: repos.first().map(|repo| repo.url.clone()),
+            repos,
         })
         .await?;
 
@@ -5531,14 +5593,45 @@ impl AssignWorker {
         // hides which CLI is actually being driven from the rest of this
         // worker; the event flow below is identical for both.
         let logs_dir = self.runner_paths.logs_dir();
-        let mut bridge = match AgentBridge::spawn_from_config(
-            &self.runner_config,
-            &workspace_path,
-            expected_codex_model.clone(),
-            Some(logs_dir.as_path()),
-        )
-        .await
-        {
+        // A sample run always gets a fresh process and session under the
+        // sample launch policy; a policy that cannot be applied rejects it.
+        let spawned = match self.sample.as_ref() {
+            Some(spec) => match AgentBridge::spawn_sample(
+                &self.runner_config,
+                &workspace_path,
+                expected_codex_model.clone(),
+                spec,
+                run_id,
+                &self.runner_paths.base_dir().join("sample"),
+            )
+            .await
+            {
+                Ok(b) => Ok(b),
+                Err(crate::agent::SampleLaunchError::Spawn(e)) => Err(e),
+                Err(crate::agent::SampleLaunchError::Rejected(err)) => {
+                    hist.append(&HistoryEntry::Footer {
+                        ts: Utc::now(),
+                        final_status: "failed".to_string(),
+                        done_payload: None,
+                        error: Some(err.to_string()),
+                    })
+                    .await
+                    .ok();
+                    self.fail_sample(run_id, &err).await;
+                    return Ok(());
+                }
+            },
+            None => {
+                AgentBridge::spawn_from_config(
+                    &self.runner_config,
+                    &workspace_path,
+                    expected_codex_model.clone(),
+                    Some(logs_dir.as_path()),
+                )
+                .await
+            }
+        };
+        let mut bridge = match spawned {
             Ok(b) => b,
             Err(e) => {
                 hist.append(&HistoryEntry::Footer {
@@ -6360,6 +6453,38 @@ impl AssignWorker {
             } => {
                 run_events.flush_before_lifecycle(&self.out).await;
                 let metadata = self.run_metadata().await;
+                // A sample succeeds only when the runner's own check of the
+                // output passes; the agent's word is not enough.
+                let done_payload = match self.sample.as_ref() {
+                    None => done_payload,
+                    Some(spec) => match crate::sample::verify::verify(workspace_root, spec) {
+                        Ok(verified) => {
+                            crate::sample::verify::attach_result(done_payload, &verified)
+                        }
+                        Err(err) => {
+                            hist.append(&HistoryEntry::Footer {
+                                ts: Utc::now(),
+                                final_status: "failed".into(),
+                                done_payload: Some(done_payload),
+                                error: Some(err.to_string()),
+                            })
+                            .await
+                            .ok();
+                            self.send(ClientMsg::RunFailed {
+                                run_id,
+                                reason: err.failure_reason(),
+                                detail: Some(err.to_string()),
+                                ended_at: Utc::now(),
+                                tokens: metadata.tokens,
+                                model: metadata.model,
+                            })
+                            .await;
+                            return Ok(Some(Outcome::Done {
+                                status_label: "failed".into(),
+                            }));
+                        }
+                    },
+                };
                 self.send(ClientMsg::RunCompleted {
                     run_id,
                     done_payload: done_payload.clone(),
@@ -6452,6 +6577,22 @@ impl AssignWorker {
                 }))
             }
         }
+    }
+
+    /// Report a sample run that could not start safely (or whose spec is
+    /// invalid) and clear the current run. Nothing was launched.
+    async fn fail_sample(&self, run_id: uuid::Uuid, err: &crate::sample::SampleError) {
+        tracing::warn!(%run_id, error = %err, "sample run not started");
+        self.send(ClientMsg::RunFailed {
+            run_id,
+            reason: err.failure_reason(),
+            detail: Some(err.to_string()),
+            ended_at: Utc::now(),
+            tokens: None,
+            model: None,
+        })
+        .await;
+        self.state.set_current_run(None).await;
     }
 
     async fn send(&self, msg: ClientMsg) {
@@ -7728,12 +7869,13 @@ mod tests {
                 cancel: tokio_util::sync::CancellationToken::new(),
                 coordinator: None,
                 queue_blocked: false,
+                sample: None,
             };
             worker
                 .run(
                     uuid::Uuid::new_v4(),
                     "Summarize these notes".into(),
-                    None,
+                    vec![],
                     None,
                     AssignContext::default(),
                 )
@@ -7759,6 +7901,261 @@ mod tests {
             );
             assert!(!wd.join(".git").exists());
         }
+    }
+
+    #[cfg(unix)]
+    /// A fake `claude` for sample runs. `--version` prints `version`; a
+    /// real launch records its argv to `argv_log`, writes `write_text` to
+    /// `hello-pidash.txt` when it is non-empty, then reports success.
+    /// A fake `claude` for sample runs. It logs its argv to `argv_log`,
+    /// writes `write_text` into `hello-pidash.txt`, and models how the real
+    /// CLI treats local settings: unless `--setting-sources` leaves out
+    /// `user`, it loads `settings` (standing in for `~/.claude/settings.json`;
+    /// the login-shell wrapper cannot be pointed at another `HOME` without
+    /// changing which rc files run). Loaded settings that allow every Bash
+    /// command, or a `bypassPermissions` flag, let the fake "run a command"
+    /// outside the policy: it writes `outside`.
+    fn fake_sample_claude(
+        dir: &std::path::Path,
+        version: &str,
+        write_text: &str,
+        argv_log: &std::path::Path,
+        settings: &std::path::Path,
+        outside: &std::path::Path,
+    ) -> std::path::PathBuf {
+        let path = dir.join("fake-claude");
+        let script = r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "@VERSION@ (Claude Code)"; exit 0; fi
+for a in "$@"; do printf '[%s]\n' "$a"; done > '@ARGV_LOG@'
+sources_given=no; next=no; sources=
+for a in "$@"; do
+  if [ "$next" = yes ]; then sources="$a"; sources_given=yes; next=no; fi
+  if [ "$a" = "--setting-sources" ]; then next=yes; fi
+done
+loaded=no
+if [ "$sources_given" = no ]; then loaded=yes; fi
+case "$sources" in *user*) loaded=yes;; esac
+allowed=no
+case " $* " in *bypassPermissions*) allowed=yes;; esac
+if [ "$loaded" = yes ] && [ -f '@SETTINGS@' ] && grep -q 'Bash(\*)' '@SETTINGS@'; then allowed=yes; fi
+read _
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"sess_sample","model":"claude-sonnet"}'
+if [ "$allowed" = yes ]; then echo ran-outside-policy > '@OUTSIDE@'; fi
+if [ -n '@WRITE_TEXT@' ]; then printf '%s\n' '@WRITE_TEXT@' > hello-pidash.txt; fi
+printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess_sample","result":"done","usage":{"input_tokens":1,"output_tokens":1}}'
+"#
+        .replace("@VERSION@", version)
+        .replace("@WRITE_TEXT@", write_text)
+        .replace("@ARGV_LOG@", &argv_log.to_string_lossy())
+        .replace("@SETTINGS@", &settings.to_string_lossy())
+        .replace("@OUTSIDE@", &outside.to_string_lossy());
+        std::fs::write(&path, script).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    const SAMPLE_TEXT: &str = "Hello from Pi Dash! sample-42";
+
+    /// Written (next to the working directory) by the fake `claude` when it
+    /// was allowed to act outside the sample policy.
+    #[cfg(unix)]
+    const OUTSIDE_MARKER: &str = "outside-policy.txt";
+
+    /// A queued sample survives a daemon restart as a sample, and a mangled
+    /// one is refused rather than run as an ordinary (bypass) run.
+    #[test]
+    fn queued_payload_keeps_the_sample_or_fails_closed() {
+        let ctx = AssignContext::from_queued_payload(&serde_json::json!({
+            "prompt": "p",
+            "sample": {"file_name": "hello-pidash.txt", "expected_content": "hi"},
+        }))
+        .unwrap();
+        assert_eq!(ctx.sample.unwrap().file_name, "hello-pidash.txt");
+        let ctx = AssignContext::from_queued_payload(&serde_json::json!({"prompt": "p"})).unwrap();
+        assert!(ctx.sample.is_none());
+        assert!(
+            AssignContext::from_queued_payload(&serde_json::json!({"prompt": "p", "sample": "x"}))
+                .is_err()
+        );
+    }
+
+    #[cfg(unix)]
+    fn sample_spec() -> crate::sample::SampleSpec {
+        crate::sample::SampleSpec {
+            file_name: "hello-pidash.txt".into(),
+            expected_content: SAMPLE_TEXT.into(),
+        }
+    }
+
+    #[cfg(unix)]
+    /// Drive one sample assign through `AssignWorker` with `kind` and the
+    /// fake `claude`, returning every frame sent.
+    async fn run_sample(
+        kind: AgentKind,
+        version: &str,
+        write_text: &str,
+        prepare_wd: impl FnOnce(&std::path::Path),
+    ) -> (Vec<ClientMsg>, tempfile::TempDir, std::path::PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        paths.ensure().unwrap();
+        let wd = tmp.path().join("sample-dir");
+        std::fs::create_dir_all(&wd).unwrap();
+        prepare_wd(&wd);
+        let argv_log = tmp.path().join("argv.log");
+        let mut config = runner_config("sample", "TEST", wd.clone());
+        config.project_slug = None;
+        config.agent.kind = kind;
+        // Broader local settings the sample must not inherit; the fake
+        // `claude` honours them unless the launch excludes user settings.
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        let settings = home.join(".claude/settings.json");
+        std::fs::write(
+            &settings,
+            r#"{"permissions":{"allow":["Bash(*)","Write(*)"],"defaultMode":"bypassPermissions"}}"#,
+        )
+        .unwrap();
+        let fake = fake_sample_claude(
+            tmp.path(),
+            version,
+            write_text,
+            &argv_log,
+            &settings,
+            &tmp.path().join(OUTSIDE_MARKER),
+        );
+        config.claude_code.binary = fake.to_string_lossy().into_owned();
+        let runner_paths = paths.for_runner(config.runner_id);
+        runner_paths.ensure().unwrap();
+        let (tx, mut rx) = mpsc::channel(64);
+        let engine_paths = paths.clone();
+        let mut worker = AssignWorker {
+            runner_paths,
+            daemon_paths: paths,
+            runner_config: config.clone(),
+            engine: crate::pidash_agent::manager::PidashAgentManager::new(
+                None,
+                engine_paths,
+                WorkspaceTokens::default(),
+                None,
+            ),
+            state: StateHandle::new(Config {
+                engine: Default::default(),
+                auth: Default::default(),
+                auth_event: None,
+                version: 2,
+                daemon: Default::default(),
+                runners: vec![config.clone()],
+                cli: None,
+            }),
+            approvals: ApprovalRouter::new(),
+            out: RunnerOut::new(config.runner_id, tx),
+            cancel: tokio_util::sync::CancellationToken::new(),
+            coordinator: None,
+            queue_blocked: false,
+            sample: None,
+        };
+        let context = AssignContext {
+            sample: Some(sample_spec()),
+            ..AssignContext::default()
+        };
+        tokio::time::timeout(
+            Duration::from_secs(30),
+            worker.run(
+                uuid::Uuid::new_v4(),
+                "Create the file".into(),
+                Vec::new(),
+                None,
+                context,
+            ),
+        )
+        .await
+        .expect("sample run finishes")
+        .unwrap();
+        drop(worker);
+        let mut frames = Vec::new();
+        while let Some(env) = rx.recv().await {
+            frames.push(env.body);
+        }
+        (frames, tmp, argv_log)
+    }
+
+    #[cfg(unix)]
+    fn sample_failure(frames: &[ClientMsg]) -> Option<(FailureReason, String)> {
+        frames.iter().find_map(|f| match f {
+            ClientMsg::RunFailed { reason, detail, .. } => {
+                Some((*reason, detail.clone().unwrap_or_default()))
+            }
+            _ => None,
+        })
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn sample_runs_use_the_policy_and_verify_output() {
+        // 1. Supported version, the agent writes the expected file: the run
+        //    completes with the verified content, launched without bypass and
+        //    without local settings.
+        let (frames, tmp, argv_log) =
+            run_sample(AgentKind::ClaudeCode, "2.1.323", SAMPLE_TEXT, |_| {}).await;
+        assert!(
+            !tmp.path().join(OUTSIDE_MARKER).exists(),
+            "the broader local settings applied to the sample"
+        );
+        let done = frames
+            .iter()
+            .find_map(|f| match f {
+                ClientMsg::RunCompleted { done_payload, .. } => Some(done_payload.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("expected RunCompleted, got {frames:?}"));
+        assert_eq!(done["sample_result"]["verified"], true);
+        assert_eq!(done["sample_result"]["content"], format!("{SAMPLE_TEXT}\n"));
+        let argv = std::fs::read_to_string(&argv_log).unwrap();
+        assert!(!argv.contains("bypassPermissions"), "{argv}");
+        assert!(!argv.contains("[--resume]"), "{argv}");
+        assert!(argv.contains("[--setting-sources]\n[]\n"), "{argv}");
+        assert!(argv.contains("[dontAsk]"), "{argv}");
+        assert!(argv.contains("[Edit(./hello-pidash.txt)]"), "{argv}");
+
+        // 2. An unsupported provider version rejects the sample; the agent
+        //    is never launched for the run.
+        let (frames, _tmp, argv_log) = run_sample(AgentKind::ClaudeCode, "2.0.9", "", |_| {}).await;
+        let (reason, detail) = sample_failure(&frames).expect("RunFailed");
+        assert_eq!(reason, FailureReason::SampleRejected, "{detail}");
+        assert!(detail.contains("2.0.9"), "{detail}");
+        assert!(
+            !argv_log.exists(),
+            "agent must not launch on an unsupported version"
+        );
+        assert!(
+            !frames
+                .iter()
+                .any(|f| matches!(f, ClientMsg::RunCompleted { .. }))
+        );
+
+        // 3. Missing output fails, even when a previous run's file was left
+        //    in the directory.
+        let (frames, _tmp, _) = run_sample(AgentKind::ClaudeCode, "2.1.323", "", |wd| {
+            std::fs::write(wd.join("hello-pidash.txt"), SAMPLE_TEXT).unwrap()
+        })
+        .await;
+        let (reason, detail) = sample_failure(&frames).expect("RunFailed");
+        assert_eq!(reason, FailureReason::SampleVerificationFailed, "{detail}");
+        assert!(detail.contains("was not created"), "{detail}");
+
+        // 4. Invalid output fails.
+        let (frames, _tmp, _) =
+            run_sample(AgentKind::ClaudeCode, "2.1.323", "wrong text", |_| {}).await;
+        let (reason, _) = sample_failure(&frames).expect("RunFailed");
+        assert_eq!(reason, FailureReason::SampleVerificationFailed);
+
+        // 5. An agent the sample does not support is rejected.
+        let (frames, _tmp, _) = run_sample(AgentKind::CursorAgent, "2.1.323", "", |_| {}).await;
+        let (reason, detail) = sample_failure(&frames).expect("RunFailed");
+        assert_eq!(reason, FailureReason::SampleRejected, "{detail}");
     }
 
     /// A fake Codex app-server that logs every request line to
@@ -7913,7 +8310,7 @@ mod tests {
         assert_eq!(chat_dir, wd);
 
         // The issue-run path resolves the very same directory (non-git folder).
-        let run_dir = match crate::workspace::resolve(&config.workspace.working_dir, None)
+        let run_dir = match crate::workspace::resolve(&config.workspace.working_dir, &[])
             .await
             .unwrap()
         {
@@ -8378,6 +8775,7 @@ done
                 workpad_sha256: None,
                 prompt: "do nothing".into(),
                 repo_url: None,
+                repos: Vec::new(),
                 repo_ref: None,
                 git_work_branch: None,
                 expected_codex_model: None,
@@ -8385,6 +8783,7 @@ done
                 deadline: None,
                 assignment_token: None,
                 assignment_protocol: None,
+                sample: None,
             },
         )
         .await;
@@ -9057,6 +9456,7 @@ done
             ),
             coordinator: None,
             queue_blocked: false,
+            sample: None,
         };
         let run_id = uuid::Uuid::new_v4();
         let ended_at = Utc::now();
@@ -9122,6 +9522,7 @@ done
             ),
             coordinator: None,
             queue_blocked: false,
+            sample: None,
         };
         // A bridge-style startup wait expiry: the `Elapsed` survives the
         // bridge's `.context(..)?`, exactly as the muse/claude/cursor waits do.
@@ -9184,6 +9585,7 @@ done
             ),
             coordinator: None,
             queue_blocked: false,
+            sample: None,
         };
         worker
             .send(ClientMsg::RunFailed {
@@ -9546,6 +9948,7 @@ done
             engine,
             coordinator: None,
             queue_blocked: false,
+            sample: None,
         };
         let run_id = uuid::Uuid::new_v4();
         let hist = HistoryWriter::open(&runner_paths, run_id).await.unwrap();

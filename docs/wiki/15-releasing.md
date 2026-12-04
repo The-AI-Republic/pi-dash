@@ -11,8 +11,8 @@ Pi Dash has two independent release streams:
 
 - `cargo-dist` — orchestrates the build matrix and packaging. Config in `dist-workspace.toml`.
 - `.github/workflows/release.yml` — the GitHub Actions workflow, started by hand with the tag to create and a commit on `main`; it goes through the publication gate (`.github/publication-gate/README.md`).
-- `runner/install.sh` / `runner/install.ps1` — opinionated wrapper installers (do auto-auth after install).
-- The bare cargo-dist installers (`pidash-installer.sh`, `pidash-installer.ps1`, MSI) are also published — used by CI / base images that want to install without auto-auth.
+- `runner/install.sh` / `runner/install.ps1` — opinionated wrapper installers (do auto-auth after install). The release workflow stamps each with its tag and the SHA-256 of the assets it installs (`runner/scripts/pin_install_wrappers.py`); the copies in the source tree refuse to run. They verify the archive against those digests, have the new `pidash` verify the signed manifest and the Pi Dash Agent payload (`pidash engine install --from`), and only then run the cargo-dist installer on the verified local copy.
+- The bare cargo-dist installers (`pidash-installer.sh`, `pidash-installer.ps1`, MSI) are also published. The 0.22 shell and PowerShell installers do not check the archive they download, so the wrappers are the supported entry points (they skip auto-auth when there is no terminal).
 
 ### Build matrix
 
