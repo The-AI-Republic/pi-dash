@@ -63,6 +63,6 @@ RUN mkdir -p /app/logs/access && \
 
 VOLUME ['/app/data', '/app/logs']
 
-EXPOSE 80 443
+EXPOSE 80 443 8090
 
 CMD ["/app/start.sh"] 

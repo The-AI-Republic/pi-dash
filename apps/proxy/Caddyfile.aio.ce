@@ -508,6 +508,28 @@
 	}
 }
 
+# Public listener. The first-admin claim is never served here: whoever
+# reaches the public address first must not be able to become the instance
+# admin. Every other route is the shared snippet. (PDASHOSS01-390)
 {$SITE_ADDRESS} {
+	@setup_claim path /api/instances/admins/sign-up /api/instances/admins/sign-up/*
+	handle @setup_claim {
+		respond "First-admin setup is only served on the setup listener." 403
+	}
+	import pi_dash_proxy
+}
+
+# Setup listener: the only place the first-admin claim is served. Publish it
+# on the host's loopback address only (for example 127.0.0.1:8090:8090) and
+# reach it from a remote machine over `ssh -L`. Requests are also refused
+# unless the connecting peer (the socket address, never X-Forwarded-For) is
+# in SETUP_ALLOWED_PEERS; the default allows loopback and the private ranges
+# a container sees a host-loopback publish arrive from. The claim itself also
+# needs the one-time setup proof from `manage.py rotate_setup_proof`.
+{$SETUP_SITE_ADDRESS::8090} {
+	@setup_peer_denied not remote_ip {$SETUP_ALLOWED_PEERS:private_ranges}
+	handle @setup_peer_denied {
+		respond "Setup listener: peer not allowed." 403
+	}
 	import pi_dash_proxy
 }

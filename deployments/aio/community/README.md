@@ -58,6 +58,7 @@ Generate each with `openssl rand -hex 32`:
 ```bash
 docker run --name pi-dash-aio --rm -it \
     -p 80:80 \
+    -p 127.0.0.1:8090:8090 \
     -e DOMAIN_NAME=your-domain.com \
     -e DATABASE_URL=postgresql://user:pass@host:port/database \
     -e REDIS_URL=redis://host:port \
@@ -77,6 +78,7 @@ docker run --name pi-dash-aio --rm -it \
 MYIP=192.168.68.169
 docker run --name myaio --rm -it \
     -p 80:80 \
+    -p 127.0.0.1:8090:8090 \
     -e DOMAIN_NAME=${MYIP} \
     -e DATABASE_URL=postgresql://pi-dash:pi-dash@${MYIP}:15432/pi-dash \
     -e REDIS_URL=redis://${MYIP}:16379 \
@@ -92,6 +94,22 @@ docker run --name myaio --rm -it \
     airepublic/pi-dash-aio-community:latest
 ```
 
+### First Admin Setup
+
+The first instance admin is claimed on the setup listener (container port `8090`), never on the public one: the public listener answers `403` to `/api/instances/admins/sign-up`. Publish the setup port on the host's loopback address only (`-p 127.0.0.1:8090:8090`); from another machine, forward it with `ssh -L 8090:127.0.0.1:8090 <host>`.
+
+Publishing on `127.0.0.1` is the control that keeps the claim off the network. The `SETUP_ALLOWED_PEERS` filter is only a second line: its default, `private_ranges`, admits any host on a private network, and with a non-loopback publish (`-p 8090:8090`) Docker may present a LAN client to the container as a private address. If the port is published beyond loopback, the one-time setup proof is all that stands between a network peer and the admin account.
+
+1. Issue a one-time setup proof. It is printed once, to an interactive terminal only, and replaces any earlier proof:
+
+   ```bash
+   docker exec -it -w /app/backend pi-dash-aio python manage.py rotate_setup_proof
+   ```
+
+2. Open `http://localhost:8090/god-mode/` on the host (or through the SSH forward) and enter the proof together with the admin's details. The proof is used up by a successful claim.
+
+   The claim redirects to `SETUP_BASE_URL` (default `http://localhost:8090`), so a rejected claim returns to the setup form and a successful one signs you in on the setup listener. If you forward a different local port, set `-e SETUP_BASE_URL=http://localhost:<port>`.
+
 ## Configuration Options
 
 ### Optional Environment Variables
@@ -99,6 +117,9 @@ docker run --name myaio --rm -it \
 #### Network & Protocol
 
 - `SITE_ADDRESS`: Server bind address (default: `:80`)
+- `SETUP_SITE_ADDRESS`: Setup listener bind address, the only listener that serves the first-admin claim (default: `:8090`)
+- `SETUP_ALLOWED_PEERS`: Space-separated CIDR ranges (or `private_ranges`) a connection to the setup listener may come from; checked against the socket address, not forwarded headers (default: `private_ranges`). A second line of defence only: it does not replace the loopback publish
+- `SETUP_BASE_URL`: Where the first-admin claim redirects: the setup listener's address as your browser reaches it (default: `http://localhost:8090`)
 
 #### File Handling
 
@@ -114,6 +135,7 @@ The following ports are exposed:
 
 - `80`: Main web interface (HTTP)
 - `443`: HTTPS (if SSL configured)
+- `8090`: Setup listener for the first-admin claim (publish on `127.0.0.1` only)
 
 ## Volume Mounts
 
