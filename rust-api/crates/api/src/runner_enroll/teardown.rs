@@ -234,7 +234,7 @@ fn unix_now_secs() -> i64 {
 
 /// Session → `(pool, user_id)`: anonymous answers the DRF
 /// `NotAuthenticated` 401, pool/db failures the JSON 500.
-async fn web_actor(
+pub(crate) async fn web_actor(
     state: &AppState,
     extension: Option<Extension<SessionHandle>>,
 ) -> Result<(PgPool, Uuid), Response> {
@@ -271,7 +271,7 @@ async fn workspace_role(
 
 /// The active, non-soft-deleted membership's role (`WorkspaceMember`
 /// default manager + `is_active`), newest first; `None` without one.
-async fn workspace_role_in(
+pub(crate) async fn workspace_role_in(
     db: &impl ConnectionTrait,
     workspace_id: Uuid,
     user_id: Uuid,
@@ -304,7 +304,7 @@ fn parse_uuid(raw: &str) -> Result<Uuid, Response> {
 /// form reproduces the converter exactly (neither side checks
 /// version bits). The `enroll.rs` position (PIDASHCONV-791), twinned —
 /// the sibling's helper is private.
-fn strict_uuid(segment: &str) -> Option<Uuid> {
+pub(crate) fn strict_uuid(segment: &str) -> Option<Uuid> {
     match segment.parse::<Uuid>() {
         Ok(id) if id.hyphenated().to_string() == segment => Some(id),
         _ => None,
