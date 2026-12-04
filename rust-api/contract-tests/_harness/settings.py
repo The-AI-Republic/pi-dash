@@ -18,13 +18,6 @@ def base_url():
     return _required("BASE_URL").rstrip("/")
 
 
-def setup_base_url():
-    """The ``SETUP_BASE_URL`` the backend under test runs with: the origin the
-    first-admin claim redirects to. Unset, the claim redirects like the
-    other admin flows, to ``BASE_URL``."""
-    return (os.environ.get("CONTRACT_SETUP_BASE_URL") or base_url()).rstrip("/")
-
-
 def database_url():
     return _required("DATABASE_URL")
 

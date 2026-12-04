@@ -1,10 +1,10 @@
-"""The AIO start script keeps the operator's setup-listener settings.
+"""The AIO start script writes operator values to the env file verbatim.
 
 Runs a copy of ``deployments/aio/community/start.sh`` against a copy of
 ``variables.env`` (the image's ``pi_dash.env``), with supervisord swapped for
-a dump of the environment it would have started with. Checks that ``-e``
-values for the setup listener survive the env-file export, and that the
-file's defaults apply when none is given. Run:
+a dump of the environment it would have started with. Checks that values
+holding characters ``sed`` treats specially (``&``, ``|``, ``\\``), as a
+database password may, are written unchanged. Run:
 ``python -m pytest apps/proxy/tests``.
 """
 
@@ -70,38 +70,18 @@ class AioStartEnvTest(unittest.TestCase):
         pairs = dump.read_text().split("\0")
         return dict(p.split("=", 1) for p in pairs if "=" in p)
 
-    def test_defaults_from_env_file(self):
-        env = self.run_start()
-        self.assertEqual(env["SETUP_SITE_ADDRESS"], ":8090")
-        self.assertEqual(env["SETUP_ALLOWED_PEERS"], "private_ranges")
-        self.assertEqual(env["SETUP_BASE_URL"], "http://localhost:8090")
-
-    def test_operator_values_survive_the_export(self):
-        env = self.run_start(
-            SETUP_SITE_ADDRESS=":9443",
-            SETUP_ALLOWED_PEERS="172.17.0.1/32",
-            SETUP_BASE_URL="http://localhost:9443",
-        )
-        self.assertEqual(env["SETUP_SITE_ADDRESS"], ":9443")
-        self.assertEqual(env["SETUP_ALLOWED_PEERS"], "172.17.0.1/32")
-        self.assertEqual(env["SETUP_BASE_URL"], "http://localhost:9443")
-
-    def test_space_separated_peers_survive_the_export(self):
-        env = self.run_start(SETUP_ALLOWED_PEERS="127.0.0.1/32 172.17.0.1/32")
-        self.assertEqual(env["SETUP_ALLOWED_PEERS"], "127.0.0.1/32 172.17.0.1/32")
-
     def test_sed_special_characters_are_written_verbatim(self):
-        url = "http://localhost:8090/?a=1&b=2|c"
-        env = self.run_start(SETUP_BASE_URL=url)
-        self.assertIn(f"\nSETUP_BASE_URL={url}\n", self.env_file)
-        self.assertEqual(env["SETUP_BASE_URL"], url)
+        url = "postgresql://u:p&a|b@db:5432/pidash"
+        env = self.run_start(DATABASE_URL=url)
+        self.assertIn(f"\nDATABASE_URL={url}\n", self.env_file)
+        self.assertEqual(env["DATABASE_URL"], url)
 
     def test_backslash_is_written_verbatim_to_the_env_file(self):
         # The export's xargs drops backslashes for every key (it always
         # has); the file write itself must keep them.
-        url = "http://localhost:8090/a\\b"
-        self.run_start(SETUP_BASE_URL=url)
-        self.assertIn(f"\nSETUP_BASE_URL={url}\n", self.env_file)
+        url = "postgresql://u:p\\q@db:5432/pidash"
+        self.run_start(DATABASE_URL=url)
+        self.assertIn(f"\nDATABASE_URL={url}\n", self.env_file)
 
 
 if __name__ == "__main__":

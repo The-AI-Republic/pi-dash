@@ -671,15 +671,6 @@ if ADMIN_BASE_URL and not is_valid_url(ADMIN_BASE_URL):
     ADMIN_BASE_URL = None
 ADMIN_BASE_PATH = get_config("ADMIN_BASE_PATH", "/god-mode/")
 
-# First-admin setup URL: the setup listener's origin as the operator's browser
-# reaches it (for example http://localhost:8090 over `ssh -L`). The first-admin
-# claim redirects there, so a rejected claim returns to the setup form and a
-# successful one keeps its session. Unset, the claim redirects like the other
-# admin flows (ADMIN_BASE_URL, else WEB_URL). (PDASHOSS01-390)
-SETUP_BASE_URL = get_config("SETUP_BASE_URL", None)
-if SETUP_BASE_URL and not is_valid_url(SETUP_BASE_URL):
-    SETUP_BASE_URL = None
-
 # Space Base URL
 SPACE_BASE_URL = get_config("SPACE_BASE_URL", None)
 if SPACE_BASE_URL and not is_valid_url(SPACE_BASE_URL):

@@ -70,7 +70,7 @@ RUN mkdir -p /app/logs/access && \
 
 VOLUME ['/app/data', '/app/logs']
 
-EXPOSE 80 443 8090
+EXPOSE 80 443
 
 # Healthy only once migrations are applied and the services answer; a failed
 # migration keeps the container unhealthy until it is fixed.

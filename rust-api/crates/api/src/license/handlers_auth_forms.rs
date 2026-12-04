@@ -207,13 +207,6 @@ pub fn admin_base_url(
     }
 }
 
-/// `base_host(request, is_admin=True, is_setup=True)` with `SETUP_BASE_URL`
-/// set: the setup origin, trailing `/` stripped, plus the admin path.
-pub fn setup_base_url(setup_base_url: &str, admin_base_path: Option<&str>) -> String {
-    let path = normalize_admin_base_path(admin_base_path);
-    format!("{}{path}", setup_base_url.trim_end_matches('/'))
-}
-
 /// Error target: `urljoin(base, '?' + urlencode(...))`. The base always ends
 /// with `/`, so `urljoin` is plain concatenation (`admin.py:101-104` etc.).
 pub fn error_location(
@@ -1047,19 +1040,6 @@ mod tests {
     }
 
     // -- §3 base + locations -------------------------------------------------
-
-    #[test]
-    fn setup_base_matches_host_py() {
-        // `SETUP_BASE_URL.rstrip("/") + admin_base_path` (host.py is_setup).
-        assert_eq!(
-            setup_base_url("http://localhost:8090", None),
-            "http://localhost:8090/god-mode/"
-        );
-        assert_eq!(
-            setup_base_url("http://localhost:8090//", Some("admin")),
-            "http://localhost:8090/admin/"
-        );
-    }
 
     #[test]
     fn admin_base_matches_host_py() {

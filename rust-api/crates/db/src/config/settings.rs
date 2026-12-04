@@ -252,9 +252,6 @@ pub struct SessionSettings {
 pub struct UrlSettings {
     pub admin_base_url: Option<String>,
     pub admin_base_path: String,
-    /// `SETUP_BASE_URL`: where the first-admin claim redirects (the setup
-    /// listener); `None` falls back to the admin base.
-    pub setup_base_url: Option<String>,
     pub space_base_url: Option<String>,
     pub space_base_path: String,
     pub app_base_url: Option<String>,
@@ -1153,7 +1150,6 @@ impl Settings {
             urls: UrlSettings {
                 admin_base_url: validated_base_url(ctx.opt_string("ADMIN_BASE_URL")?),
                 admin_base_path: ctx.req_string("ADMIN_BASE_PATH", "/god-mode/")?,
-                setup_base_url: validated_base_url(ctx.opt_string("SETUP_BASE_URL")?),
                 space_base_url: validated_base_url(ctx.opt_string("SPACE_BASE_URL")?),
                 space_base_path: ctx.req_string("SPACE_BASE_PATH", "/spaces/")?,
                 app_base_url,
@@ -1281,7 +1277,6 @@ impl Settings {
             "ADMIN_SESSION_COOKIE_AGE",
             "ADMIN_BASE_URL",
             "ADMIN_BASE_PATH",
-            "SETUP_BASE_URL",
             "SPACE_BASE_URL",
             "SPACE_BASE_PATH",
             "APP_BASE_URL",
@@ -1383,7 +1378,6 @@ mod tests {
                 ("USE_MINIO", "1"),
                 ("APP_BASE_URL", "not a url"),
                 ("ADMIN_BASE_URL", "https://admin.example"),
-                ("SETUP_BASE_URL", "http://localhost:8090"),
             ]),
             Profile::Common,
             &NoOverlay,
@@ -1413,10 +1407,6 @@ mod tests {
         assert_eq!(
             s.urls.admin_base_url.as_deref(),
             Some("https://admin.example")
-        );
-        assert_eq!(
-            s.urls.setup_base_url.as_deref(),
-            Some("http://localhost:8090")
         );
     }
 

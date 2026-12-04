@@ -19,9 +19,6 @@ print_header(){
     echo ""
     echo "Other optional environment variables: "
     echo "    SITE_ADDRESS (default: ':80')"
-    echo "    SETUP_SITE_ADDRESS (default: ':8090')"
-    echo "    SETUP_ALLOWED_PEERS (default: 'private_ranges')"
-    echo "    SETUP_BASE_URL (default: 'http://localhost:8090')"
     echo "    FILE_SIZE_LIMIT (default: 5242880)"
     echo "    APP_PROTOCOL (http or https)"
     echo "    WEB_URL (canonical origin, default: APP_PROTOCOL://DOMAIN_NAME)"
@@ -149,16 +146,6 @@ update_env_file(){
         update_env_value "SITE_ADDRESS" ":80"
     fi
     update_env_value "WEB_URL" "$web_url"
-    # Setup listener settings: an operator's -e value replaces the file's
-    # default, which the export in main would otherwise put back. The
-    # first-admin claim redirects to SETUP_BASE_URL, so setup stays on the
-    # setup listener; match the address the operator's browser uses for it.
-    local setup_key
-    for setup_key in SETUP_SITE_ADDRESS SETUP_ALLOWED_PEERS SETUP_BASE_URL; do
-        if [ -n "${!setup_key}" ]; then
-            update_env_value "$setup_key" "${!setup_key}"
-        fi
-    done
     update_env_value "CORS_ALLOWED_ORIGINS" "$web_url,http://$DOMAIN_NAME,https://$DOMAIN_NAME"
 
     # update database url
@@ -221,15 +208,8 @@ main(){
     check_pre_requisites
     update_env_file
 
-    # load pi_dash.env as exported variables (the migrator reads them too). SETUP_ALLOWED_PEERS may hold
-    # space-separated ranges, which the word-split export would break, so it
-    # is exported verbatim on its own.
-    export $(grep -v -e '^#' -e '^SETUP_ALLOWED_PEERS=' pi_dash.env | xargs)
-    local setup_allowed_peers
-    setup_allowed_peers=$(sed -n 's/^SETUP_ALLOWED_PEERS=//p' pi_dash.env | tail -n 1)
-    if [ -n "$setup_allowed_peers" ]; then
-        export SETUP_ALLOWED_PEERS="$setup_allowed_peers"
-    fi
+    # load pi_dash.env as exported variables (the migrator reads them too)
+    export $(grep -v '^#' pi_dash.env | xargs)
 
     run_migrations
 

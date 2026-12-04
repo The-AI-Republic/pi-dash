@@ -1543,21 +1543,6 @@ fn admin_base(state: &AppState) -> Result<String, Denial> {
     ))
 }
 
-/// `base_host(request, is_admin=True, is_setup=True)`: the first-admin
-/// claim's redirect base. `SETUP_BASE_URL` (trailing `/` stripped) plus the
-/// admin path when configured, so the claim stays on the setup listener;
-/// otherwise [`admin_base`].
-fn setup_base(state: &AppState) -> Result<String, Denial> {
-    let urls = &state.settings().urls;
-    match urls.setup_base_url.as_deref().filter(|s| !s.is_empty()) {
-        Some(setup) => Ok(forms::setup_base_url(
-            setup,
-            Some(urls.admin_base_path.as_str()),
-        )),
-        None => admin_base(state),
-    }
-}
-
 /// `get_random_string(22)` over the Django alphabet
 /// (`BasePasswordHasher.salt()`), drawn from UUID4 bytes with rejection
 /// (`auth_session/magic.rs` `django_random_string`).
@@ -2094,7 +2079,7 @@ async fn sign_up(State(state): State<AppState>, req: Request) -> Result<Response
         )));
     }
     let pool = pools(&state)?;
-    let base = setup_base(&state)?;
+    let base = admin_base(&state)?;
     let form = forms::SignupForm {
         email: form_last(&pairs, "email"),
         password: form_last(&pairs, "password"),
