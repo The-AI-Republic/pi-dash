@@ -6,14 +6,10 @@
 // the views row, keeping bookmarks and deep links working. Nothing
 // renders here — the redirect fires before the page paints.
 
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 
-import { projectFeatureAnchor } from "../../../../../../../features/project-features/lib/registry.js";
+import { retiredFeatureRedirect } from "../../../../../../../features/project-features/lib/retiredFeatureRedirect.js";
 
 export const Route = createFileRoute("/$ws/_gated/settings/projects/$projectId/features/views")({
-  beforeLoad: ({ params }) => {
-    throw redirect({
-      href: `/${params.ws}/settings/projects/${params.projectId}/features#${projectFeatureAnchor("views")}`,
-    });
-  },
+  beforeLoad: retiredFeatureRedirect("views"),
 });

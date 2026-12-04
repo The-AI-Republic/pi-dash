@@ -83,14 +83,10 @@ export const PROJECT_FEATURE_LIST: readonly ProjectFeatureDef[] = PROJECT_FEATUR
   (key) => PROJECT_FEATURES[key]
 );
 
-/**
- * Anchor id of one feature row on the merged Features page. The retired
- * per-feature addresses forward here with this fragment, so bookmarks and
- * deep links keep working.
- */
-export function projectFeatureAnchor(key: ProjectFeatureKey): string {
-  return `feature-${key}`;
-}
+// The row anchor lives in its own leaf so the eager retired-route
+// redirects can read it without pulling this registry into the initial
+// chunk (size gate).
+export { projectFeatureAnchor } from "./anchor.js";
 
 /** Whether the project row carries the flag switched on. */
 export function isFeatureEnabled(
