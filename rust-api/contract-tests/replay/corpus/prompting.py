@@ -19,19 +19,70 @@ from ._csrf import prime as _prime
 _BASE = "/api/workspaces/{ws}/prompt-sections"
 _MISSING = "00000000-0000-0000-0000-000000000000"
 
-# The preview mints a fresh PIDASH_RUN_ID per render and weaves it
-# through the prompt (3 spots in coding-task). Context-anchored so the
-# stable issue/project uuids in the same text still compare exactly.
-_RUN_ID_PATTERNS = [
-    r'agent-run-id "[0-9a-f-]{36}"',
-    r"agent run \(`[0-9a-f-]{36}`\)",
-]
-# The scheduler prompt carries the --agent-run-id spot plus a
-# "Run id:" line instead of the backtick context.
-_RUN_ID_CLI_PATTERN = [
-    r'agent-run-id "[0-9a-f-]{36}"',
-    r"Run id: [0-9a-f-]{36}",
-]
+# DIFF-54 (lean agent workflow, #3403): the issue-run recipes (coding-task,
+# review, test) are composed from different sections on each backend, and
+# the Rust section files no longer mirror the Django tree, so neither
+# side's section list or rendered prompt is an oracle for the other's.
+# Those subtrees blank on the requests that return them; every other key
+# still compares, and presence pins require the behaviour the request
+# exercises (the override just written, the draft being previewed) on
+# both sides. The DB, jobs and sinks compare fully. The trade-off: a Rust-
+# or Django-only change to a section's text, or to the section order, does
+# not fail the replay; the contract suite pins each backend's own section
+# order (prompting/test_section_list.py) and the rendered fixtures do the
+# Rust text (rust-api/fixtures/prompting/rendered/).
+_DIFF54_SECTIONS = [("sections", "DIFF-54")]
+_DIFF54_PROMPT = [("prompt", "DIFF-54")]
+# DIFF-61 (lean pidash-cli core and This-run block): the scheduler recipe
+# keeps its sections, but Rust renders the lean pidash-cli core and a
+# leading This-run block, so its prompt is not Django's either. The
+# preview's per-render run id lives inside the blanked prompt.
+_DIFF61_PROMPT = [("prompt", "DIFF-61")]
+
+
+# The implementation section's resolved body in a section list (both
+# backends render compact JSON, key first, body fourth): the override
+# just written, or the default after the delete.
+# (Pins render as templates, so the literal brace is doubled once more.)
+_IMPLEMENTATION_BODY = (
+    '{{{{"key":"implementation","title":"Implementation & validation",'
+    '"customizable":"overridable","body":"{}'
+)
+_DEFAULT_IMPLEMENTATION_START = "## Step 2 — Implementation and validation"
+
+
+_ADMIN_MARKER = "ADMIN-ONLY-MARKER"
+
+
+def _user_source(user: str) -> str:
+    """The resolved section's `source` for a personal override.
+
+    The prompts UI recognises a personal override by the `user:` prefix,
+    so the blanked section list must still label the caller's override
+    as theirs. The caller has exactly one personal override (on
+    `implementation`), so this label can only come from that row.
+    """
+    return '"source":"user:' + user + '"'
+
+
+def _admin_user_list() -> Request:
+    """The admin's user-scope list: their seeded override must resolve."""
+    return Request(
+        "GET", _BASE,
+        params={"kind": "coding-task", "scope": "user"},
+        route="/api/workspaces/{}/prompt-sections",
+        auth="admin", expect_status=200,
+        known_body_blanks=_DIFF54_SECTIONS,
+        body_contains=(
+            _both(_IMPLEMENTATION_BODY.format(_ADMIN_MARKER))
+            + _both(_user_source("{admin}"))
+        ),
+    )
+
+
+def _both(text: str) -> list:
+    """One presence pin that must hold on each side."""
+    return [(text, text)]
 
 
 def _preview(kind: str) -> str:
@@ -69,7 +120,7 @@ def _seed_extras(conn) -> None:
     seed.issue(other_ws, other_project, name="Foreign", state_id=other_state)
     sched = seed.scheduler(ws_id)
     seed.scheduler_binding(ws_id, project, sched, admin_id)
-    seed.override(ws_id, "implementation", "ADMIN-ONLY-MARKER", user_id=admin_id)
+    seed.override(ws_id, "implementation", _ADMIN_MARKER, user_id=admin_id)
     conn.commit()
 
 
@@ -100,10 +151,18 @@ def _setup(world, config) -> dict:
         )
         out["foreign_issue"] = str(cur.fetchone()[0])
         cur.execute(
-            "SELECT b.id FROM scheduler_bindings b WHERE b.workspace_id = %s",
+            "SELECT b.id, s.slug, p.name, p.identifier FROM scheduler_bindings b"
+            " JOIN schedulers s ON s.id = b.scheduler_id"
+            " JOIN projects p ON p.id = b.project_id"
+            " WHERE b.workspace_id = %s",
             (ws_id,),
         )
-        out["binding"] = str(cur.fetchone()[0])
+        binding, sched_slug, project_name, project_identifier = cur.fetchone()
+        out["binding"] = str(binding)
+        # The scheduler preview pins its framing to the seeded binding.
+        out["sched_slug"] = sched_slug
+        out["project_name"] = project_name
+        out["project_identifier"] = project_identifier
     return out
 
 
@@ -115,7 +174,10 @@ SESSIONS = (
         auth_users=("admin", "member", "outsider"),
         seed=_seed_extras,
         setup=_setup,
-        setup_keys=("issue", "handler", "parser", "foreign_issue", "binding"),
+        setup_keys=(
+            "issue", "handler", "parser", "foreign_issue", "binding",
+            "sched_slug", "project_name", "project_identifier",
+        ),
         requests=(
             # One CSRF prime for the whole session: no login/logout
             # rotates the secret in this flow, and 30+ anonymous
@@ -130,9 +192,15 @@ SESSIONS = (
                 **_csrf("p0"),
             ),
             Request(
-                "GET", _BASE + "?kind=coding-task&scope=workspace",
+                "GET", _BASE,
+                params={"kind": "coding-task", "scope": "workspace"},
                 route="/api/workspaces/{}/prompt-sections",
                 auth="admin", expect_status=200,
+                known_body_blanks=_DIFF54_SECTIONS,
+                # The workspace list resolves the workspace override just
+                # written (no user overrides at workspace scope).
+                body_contains=_both(_IMPLEMENTATION_BODY.format("Custom workspace guidance.")),
+                body_lacks=[_ADMIN_MARKER],
             ),
             Request(
                 "PUT", _BASE + "/implementation",
@@ -163,13 +231,24 @@ SESSIONS = (
                 auth="member", capture={"ov_user": "id"}, expect_status=200,
                 **_csrf("p0"),
             ),
-            # The member's list resolves their own user override while
-            # the seeded admin-only marker stays invisible to them.
+            # The member's list resolves their own user override as the
+            # implementation body, while the admin's seeded user
+            # override stays invisible to them.
             Request(
-                "GET", _BASE + "?kind=coding-task&scope=user",
+                "GET", _BASE,
+                params={"kind": "coding-task", "scope": "user"},
                 route="/api/workspaces/{}/prompt-sections",
                 auth="member", expect_status=200,
+                known_body_blanks=_DIFF54_SECTIONS,
+                body_contains=(
+                    _both(_IMPLEMENTATION_BODY.format("My personal guidance."))
+                    + _both(_user_source("{member}"))
+                ),
+                body_lacks=[_ADMIN_MARKER],
             ),
+            # The admin's own user override outranks the workspace
+            # override (v2) in their user-scope list.
+            _admin_user_list(),
             Request(
                 "PUT", _BASE + "/pidash-cli",
                 route="/api/workspaces/{}/prompt-sections/{}",
@@ -244,10 +323,18 @@ SESSIONS = (
                 **_csrf("p0"),
             ),
             Request(
-                "GET", _BASE + "?kind=coding-task&scope=workspace",
+                "GET", _BASE,
+                params={"kind": "coding-task", "scope": "workspace"},
                 route="/api/workspaces/{}/prompt-sections",
                 auth="admin", expect_status=200,
+                known_body_blanks=_DIFF54_SECTIONS,
+                # Delete-to-default: the section resolves to its default.
+                body_contains=_both(_IMPLEMENTATION_BODY.format(_DEFAULT_IMPLEMENTATION_START)),
+                body_lacks=[_ADMIN_MARKER],
             ),
+            # ... while the admin's own user override survives the
+            # workspace delete and still wins in their user-scope list.
+            _admin_user_list(),
             Request(
                 "DELETE", _BASE + "/implementation",
                 params={"scope": "workspace"},
@@ -262,13 +349,17 @@ SESSIONS = (
                 auth="outsider", expect_status=403,
                 **_csrf("p0"),
             ),
-            # -- preview renders per kind (full prompt text compares) --
+            # -- preview renders per kind (prompt blanked; presence pins) --
             Request(
                 "POST", _preview("coding-task"),
                 route="/api/workspaces/{}/prompts/{}/preview",
                 json={"issue_id": "{issue}"},
                 auth="admin", expect_status=200,
-                body_regex_blanks=_RUN_ID_PATTERNS,
+                known_body_blanks=_DIFF54_PROMPT,
+                body_contains=_both("Prompting plain"),
+                # The preview renders workspace scope: the admin's own
+                # user override must not leak into it.
+                body_lacks=[_ADMIN_MARKER],
                 **_csrf("p0"),
             ),
             Request(
@@ -276,7 +367,14 @@ SESSIONS = (
                 route="/api/workspaces/{}/prompts/{}/preview",
                 json={"issue_id": "{handler}"},
                 auth="admin", expect_status=200,
-                body_regex_blanks=_RUN_ID_PATTERNS,
+                known_body_blanks=_DIFF54_PROMPT,
+                # Both relationship directions and the open-blocker
+                # warning (prompting/test_preview.py relationships case).
+                body_contains=_both("Blocked by (must be done first):")
+                + _both("-12: Model layer (Todo)")
+                + _both("-12 is still open")
+                + _both("Blocking (waiting on this item):")
+                + _both("-13: Follow-up"),
                 **_csrf("p0"),
             ),
             Request(
@@ -284,7 +382,10 @@ SESSIONS = (
                 route="/api/workspaces/{}/prompts/{}/preview",
                 json={"issue_id": "{issue}"},
                 auth="admin", expect_status=200,
-                body_regex_blanks=_RUN_ID_PATTERNS,
+                known_body_blanks=_DIFF54_PROMPT,
+                body_contains=_both("Prompting plain")
+                # The review recipe, not another kind's.
+                + _both("reviewing the work product"),
                 **_csrf("p0"),
             ),
             Request(
@@ -292,7 +393,15 @@ SESSIONS = (
                 route="/api/workspaces/{}/prompts/{}/preview",
                 json={"issue_id": "{parser}"},
                 auth="admin", expect_status=200,
-                body_regex_blanks=_RUN_ID_PATTERNS,
+                known_body_blanks=_DIFF54_PROMPT,
+                # The test recipe: its project block carries the project
+                # description, worded per side (DIFF-54).
+                body_contains=_both("Port the parser")
+                + _both("Reject stubs; run two independent review passes.")
+                + [(
+                    "Project-level instructions in the description apply to this test pass",
+                    "Project-level instructions in the description apply to this test as well",
+                )],
                 **_csrf("p0"),
             ),
             Request(
@@ -300,7 +409,17 @@ SESSIONS = (
                 route="/api/workspaces/{}/prompts/{}/preview",
                 json={"binding_id": "{binding}"},
                 auth="admin", expect_status=200,
-                body_regex_blanks=_RUN_ID_CLI_PATTERN,
+                known_body_blanks=_DIFF61_PROMPT,
+                # The shared scheduler-intro framing for the seeded
+                # binding (scheduler, purpose, project, run id) plus the
+                # task; Rust also opens with its This-run block (DIFF-61).
+                body_contains=_both("Scan repo.")
+                + _both("woken by a **scheduled job**")
+                + _both("- Scheduler: CT18 {sched_slug} (`{sched_slug}`)")
+                + _both("- Purpose: contract scheduler")
+                + _both("- Project: {project_name} ({project_identifier})")
+                + _both("- Run id: ")
+                + [("Scheduled-run context:", "- Project: `{project_identifier}`; run id: `")],
                 **_csrf("p0"),
             ),
             # -- preview validation --
@@ -359,7 +478,11 @@ SESSIONS = (
                 route="/api/workspaces/{}/prompts/{}/preview",
                 json={"issue_id": "{issue}", "scope": "user"},
                 auth="member", expect_status=200,
-                body_regex_blanks=_RUN_ID_PATTERNS,
+                known_body_blanks=_DIFF54_PROMPT,
+                body_contains=_both("My personal guidance."),
+                # The member's preview must not render the admin's
+                # user override (cross-user leak; the blank hides it).
+                body_lacks=[_ADMIN_MARKER],
                 **_csrf("p0"),
             ),
             Request(
@@ -382,7 +505,8 @@ SESSIONS = (
                 json={"issue_id": "{issue}", "section_key": "implementation",
                       "body": "DRAFT-PREVIEW-MARKER"},
                 auth="admin", expect_status=200,
-                body_regex_blanks=_RUN_ID_PATTERNS,
+                known_body_blanks=_DIFF54_PROMPT,
+                body_contains=_both("DRAFT-PREVIEW-MARKER"),
                 **_csrf("p0"),
             ),
             Request(

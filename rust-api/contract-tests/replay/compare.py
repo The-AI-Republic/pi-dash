@@ -610,6 +610,50 @@ def _sub_regex_blanks(node, pattern: str) -> tuple[object, int]:
     return walk(node), hits
 
 
+def _json_kind(value) -> str:
+    """The JSON type name of a decoded value (bool before int: True is an int)."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, list):
+        return "array"
+    return "object"
+
+
+def known_blank_kind_mismatch(dj_resp, rs_resp, pointers) -> str | None:
+    """A redesign blank (``known_body_blanks``) hides a subtree's content,
+    never its JSON type: both sides must hold the same kind at each
+    pointer, or a client-breaking shape change (``prompt`` turned into
+    an object holding the pinned text) would be erased by the blank.
+    None when every pointer agrees; missing pointers are left to the
+    blank-path check in ``compare_response``."""
+    if not pointers:
+        return None
+    try:
+        dj_json = dj_resp.json()
+        rs_json = rs_resp.json()
+    except ValueError:
+        return None
+    for pointer in pointers:
+        dj_found, dj_have = _json_pointer_get(dj_json, pointer)
+        rs_found, rs_have = _json_pointer_get(rs_json, pointer)
+        if not dj_found or not rs_found:
+            continue
+        dj_kind, rs_kind = _json_kind(dj_have), _json_kind(rs_have)
+        if dj_kind != rs_kind:
+            return (
+                f"known body blank {pointer}: JSON type differs "
+                f"(Django {dj_kind}, Rust {rs_kind}); a redesign blank "
+                "covers content, not the field's type"
+            )
+    return None
+
+
 def compare_response(
     dj_resp,
     rs_resp,
@@ -622,6 +666,7 @@ def compare_response(
     skip_body: bool = False,
     body_contains: list | None = None,
     known_body_aliases: list | None = None,
+    body_lacks: list | None = None,
     known_status: tuple | None = None,
 ) -> str | None:
     """Compare status, content-type, location/cookies, and body.
@@ -651,6 +696,11 @@ def compare_response(
     content-type and body-bytes compares (framework-rendered error
     scaffolding) while still enforcing status, location, cookies, and
     every ``body_contains`` ([(dj_substr, rs_substr)]) presence pin.
+    ``body_lacks`` ([substr, ...]) are absence pins: neither side's
+    body text may contain the rendered substring (checked under
+    skip_body too).
+    Presence pins also run on a compared body (a request whose
+    redesigned subtrees blank via ``known_body_blanks``).
     """
     from .session import ABSENT, render_template
 
@@ -733,28 +783,38 @@ def compare_response(
         rs_cookies = _parse_set_cookie(rs_resp.headers)
         if dj_cookies != rs_cookies:
             return f"set-cookie differs: django={dj_cookies!r} rust={rs_cookies!r}"
+    for entry in body_contains or []:
+        dj_sub, rs_sub = entry
+        try:
+            dj_sub = render_template(dj_sub, gap_ctx or {})
+            rs_sub = render_template(rs_sub, gap_ctx or {})
+        except KeyError as exc:
+            return f"body-contains pin {entry!r}: unrenderable match: {exc}"
+        if not dj_sub or not rs_sub:
+            return f"body-contains pin {entry!r}: rendered empty (a pin that matches everything excuses everything)"
+        if dj_sub not in dj_resp.text:
+            return (
+                f"body-contains pin: Django body lacks {dj_sub!r} "
+                f"(a different failure than the pinned one): "
+                f"{dj_resp.text[:500]!r}"
+            )
+        if rs_sub not in rs_resp.text:
+            return (
+                f"body-contains pin: Rust body lacks {rs_sub!r} "
+                f"(a different failure than the pinned one): "
+                f"{rs_resp.text[:500]!r}"
+            )
+    for entry in body_lacks or []:
+        try:
+            sub = render_template(entry, gap_ctx or {})
+        except KeyError as exc:
+            return f"body-lacks pin {entry!r}: unrenderable match: {exc}"
+        if not sub:
+            return f"body-lacks pin {entry!r}: rendered empty"
+        for side, resp in (("Django", dj_resp), ("Rust", rs_resp)):
+            if sub in resp.text:
+                return f"body-lacks pin: {side} body contains {sub!r}"
     if skip_body:
-        for entry in body_contains or []:
-            dj_sub, rs_sub = entry
-            try:
-                dj_sub = render_template(dj_sub, gap_ctx or {})
-                rs_sub = render_template(rs_sub, gap_ctx or {})
-            except KeyError as exc:
-                return f"body-contains pin {entry!r}: unrenderable match: {exc}"
-            if not dj_sub or not rs_sub:
-                return f"body-contains pin {entry!r}: rendered empty (a pin that matches everything excuses everything)"
-            if dj_sub not in dj_resp.text:
-                return (
-                    f"body-contains pin: Django body lacks {dj_sub!r} "
-                    f"(a different failure than the pinned one): "
-                    f"{dj_resp.text[:500]!r}"
-                )
-            if rs_sub not in rs_resp.text:
-                return (
-                    f"body-contains pin: Rust body lacks {rs_sub!r} "
-                    f"(a different failure than the pinned one): "
-                    f"{rs_resp.text[:500]!r}"
-                )
         return None
     if (
         dj_resp.content == rs_resp.content

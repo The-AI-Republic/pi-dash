@@ -163,6 +163,16 @@ class Request:
     # derive from per-backend randomness — where a capture (exact
     # occurrences of one response value) cannot reach.
     body_blank_paths: list = field(default_factory=list)
+    # Documented redesign subtrees for THIS request only: [(pointer,
+    # ledger_row)], e.g. ("sections", "DIFF-54"). For a ledger row that
+    # makes one backend the source of truth for a subtree's content (the
+    # Rust prompt sections no longer mirror the Django tree), so neither
+    # side's bytes are an oracle for the other's. Same mechanics as
+    # body_blank_paths (both sides must resolve the pointer, then both
+    # blank); the rest of the body still compares exactly. Pair it with
+    # body_contains presence pins for the behaviour the request exercises
+    # (e.g. the override it just wrote shows up on both sides).
+    known_body_blanks: list = field(default_factory=list)
     # Regex blanks over string leaves for THIS request only: [pattern,
     # ...] (Python ``re``). Each pattern must match at least once on
     # EACH side (a side with no match fails loudly) and every match
@@ -184,13 +194,19 @@ class Request:
     # This mirrors the contract suite, which pins status-only (plus the
     # persisted DB half) on exactly these endpoints.
     skip_body: bool = False
-    # Required presence pins when skip_body is set: [(dj_substr,
+    # Required presence pins when skip_body or known_body_blanks is set: [(dj_substr,
     # rs_substr), ...]. Each side's raw body text must contain its
     # substring (templates over the gap ctx); a missing side fails
     # loudly. Names the exception kind the skipped page renders (e.g.
     # "<title>ValidationError"), so a backend that starts failing a
     # DIFFERENT way still fails the replay.
     body_contains: list = field(default_factory=list)
+    # Absence pins for THIS request: [substr, ...] (templates over the
+    # gap ctx). Neither side's raw body text may contain the substring.
+    # The other half of a presence pin where a blank hides the subtree:
+    # e.g. a member's section list must not leak another user's
+    # override. Runs before the body compare, like body_contains.
+    body_lacks: list = field(default_factory=list)
     # Known DB cell divergences introduced BY this request: [(table,
     # fix_issue, match_dict, column, dj_value, rs_value)] — same shape
     # as Session.known_cell_diffs. Unlike body/job pins, cell pins
