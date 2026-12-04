@@ -431,6 +431,15 @@ pub enum BridgeEvent {
     },
 }
 
+/// Why [`AgentBridge::spawn_sample`] did not produce a bridge.
+#[derive(Debug)]
+pub enum SampleLaunchError {
+    /// The sample cannot run safely here; nothing was launched.
+    Rejected(crate::sample::SampleError),
+    /// The policy was accepted but the agent process failed to start.
+    Spawn(anyhow::Error),
+}
+
 #[derive(Debug, Clone)]
 pub struct RunPayload {
     pub run_id: Uuid,
@@ -567,6 +576,102 @@ impl AgentBridge {
         log_dir: Option<&Path>,
     ) -> Result<Self> {
         Self::spawn_from_config_with_resume(runner, cwd, model_override, None, None, log_dir).await
+    }
+
+    /// Spawn a fresh agent process and session for a sample run, under the
+    /// bridge's sample launch policy (`crate::sample::policy`). Only Claude
+    /// Code and Codex support the sample; any other agent, or an installed
+    /// version too old (or unreadable) to enforce the policy, is rejected
+    /// before anything is launched.
+    pub async fn spawn_sample(
+        runner: &RunnerConfig,
+        cwd: &Path,
+        model_override: Option<String>,
+        spec: &crate::sample::SampleSpec,
+        run_id: Uuid,
+        scratch_dir: &Path,
+    ) -> std::result::Result<Self, SampleLaunchError> {
+        use crate::sample::version::{SampleProvider, check_provider_version};
+        let (provider, binary) = match runner.agent.kind {
+            AgentKind::ClaudeCode => (SampleProvider::ClaudeCode, &runner.claude_code.binary),
+            AgentKind::Codex => (SampleProvider::Codex, &runner.codex.binary),
+            other => {
+                return Err(SampleLaunchError::Rejected(
+                    crate::sample::SampleError::Rejected(format!(
+                        "the sample supports Claude Code and Codex; this runner uses {}",
+                        other.display_name()
+                    )),
+                ));
+            }
+        };
+        spec.validate().map_err(SampleLaunchError::Rejected)?;
+        // The version is probed with exactly the environment the launch
+        // below uses, so it is the same binary: Claude Code launches with no
+        // Pi Dash environment, Codex with the runner's environment under the
+        // sample-only `CODEX_HOME`.
+        let codex_policy = crate::sample::policy::CodexSamplePolicy::new();
+        let (env, codex_home) = match provider {
+            SampleProvider::ClaudeCode => (crate::util::shell::AgentEnv::default(), None),
+            SampleProvider::Codex => {
+                let operator = crate::sample::codex_home::operator_codex_home(
+                    runner.codex.codex_home.as_deref(),
+                );
+                let home = crate::sample::codex_home::SampleCodexHome::create(
+                    scratch_dir,
+                    run_id,
+                    operator.as_deref(),
+                    &codex_policy,
+                )
+                .map_err(|e| {
+                    SampleLaunchError::Spawn(
+                        anyhow::Error::new(e).context("create the sample CODEX_HOME"),
+                    )
+                })?;
+                let mut env = agent_env_for_config(runner);
+                env.codex_home = Some(home.path().to_path_buf());
+                (env, Some(home))
+            }
+        };
+        let version = crate::sample::version::probe_version(binary, &env).await;
+        check_provider_version(provider, version.as_deref())
+            .map_err(SampleLaunchError::Rejected)?;
+        let bridge = match provider {
+            SampleProvider::ClaudeCode => {
+                let policy = crate::sample::policy::ClaudeSamplePolicy::for_spec(spec);
+                crate::claude_code::bridge::Bridge::spawn_sample(
+                    binary,
+                    cwd,
+                    selected_model(
+                        model_override.clone(),
+                        runner.claude_code.model_default.clone(),
+                    ),
+                    selected_effort(
+                        model_override.as_deref(),
+                        runner.claude_code.model_default.as_deref(),
+                        runner.claude_code.effort_default.clone(),
+                    ),
+                    &policy,
+                )
+                .await
+                .map(AgentBridge::ClaudeCode)
+            }
+            SampleProvider::Codex => crate::codex::bridge::Bridge::spawn_sample(
+                binary,
+                cwd,
+                selected_model(model_override.clone(), runner.codex.model_default.clone()),
+                selected_effort(
+                    model_override.as_deref(),
+                    runner.codex.model_default.as_deref(),
+                    runner.codex.effort_default.clone(),
+                ),
+                &env,
+                codex_policy,
+                codex_home.expect("codex sample home"),
+            )
+            .await
+            .map(AgentBridge::Codex),
+        };
+        bridge.map_err(SampleLaunchError::Spawn)
     }
 
     /// Spawn the configured agent, optionally resuming a session and, for the

@@ -5,8 +5,10 @@
 // PSET-005–009). One form reads the project row behind a skeleton, dims and
 // disables itself for non-admins, validates per field, asks the identifier
 // availability endpoint only when the short code changed, maps write-time
-// conflicts onto their fields, and keeps repository binding and emblem
-// upload on their own controls. Written from the spec; no old code reused.
+// conflicts onto their fields, and keeps the repository list and emblem
+// upload on their own controls. The legacy single repository URL + Bind
+// row is hidden until binding works (NEWPIDASH-413 follow-up); the list is
+// the only repository surface here. Written from the spec; no old code reused.
 
 import { Button, Skeleton } from "@pidash/kit";
 import { useQueryClient } from "@tanstack/react-query";
@@ -24,23 +26,15 @@ import { GeneralDetailsFields } from "./components/GeneralDetailsFields.js";
 import { GeneralDangerZone } from "./components/GeneralDangerZone.js";
 import { GeneralIdentity } from "./components/GeneralIdentity.js";
 import { RepositoriesSection } from "./components/RepositoriesSection.js";
-import { RepositoryRow } from "./components/RepositoryRow.js";
 import {
   EMBLEM_UPLOAD_FAILED_MESSAGE,
   EMBLEM_UPLOAD_FAILED_TITLE,
   PROJECT_SAVE_FAILED_TITLE,
-  useBindRepository,
   useSaveProjectGeneral,
   useSaveProjectRepos,
   useUploadEmblem,
 } from "./api/mutations.js";
-import {
-  identifierQueryOptions,
-  seedProjectRow,
-  useGeneralDetail,
-  useIdentifierCheck,
-  useRepositoryStatus,
-} from "./api/queries.js";
+import { identifierQueryOptions, seedProjectRow, useGeneralDetail, useIdentifierCheck } from "./api/queries.js";
 import {
   buildGeneralPayload,
   generalConflictError,
@@ -96,9 +90,7 @@ function GeneralTabBody({
   const save = useSaveProjectGeneral(workspaceSlug, projectId);
   const reposSave = useSaveProjectRepos(workspaceSlug, projectId);
   const [reposErrors, setReposErrors] = React.useState<ReposServerErrors>({ rows: new Map(), general: [] });
-  const bind = useBindRepository(workspaceSlug, projectId);
   const upload = useUploadEmblem(workspaceSlug, projectId);
-  const status = useRepositoryStatus(workspaceSlug, projectId, true);
 
   // A stored row arriving after the first render (or replaced by a save)
   // wins over the draft; a save in flight never resets the form. Comparing
@@ -259,15 +251,6 @@ function GeneralTabBody({
         saving={reposSave.isPending}
         serverErrors={reposErrors}
         onCommit={commitRepos}
-      />
-      <RepositoryRow
-        value={values.repoUrl}
-        disabled={!canEdit}
-        status={status.data}
-        statusLoading={status.isPending}
-        binding={bind.isPending}
-        onChange={(repoUrl) => update({ repoUrl })}
-        onBind={(repoUrl) => bind.mutate({ repoUrl })}
       />
       <ExecutionSection values={values} errors={errors} disabled={!canEdit} onChange={update} />
       {canEdit ? (

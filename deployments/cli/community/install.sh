@@ -55,21 +55,21 @@ function spinner() {
 
 # >>> verified release download >>>
 # Kept identical in setup.sh and swarm.sh (deployments/checks/release-download.test.mjs
-# compares them). The release workflow stamps the three values below
-# (deployments/cli/community/pin_release.py), so a published script installs
-# exactly its own platform release and runs only the release verifier it was
-# published with. Nothing is installed until the signed release manifest,
-# the assets and the image digests have been checked; there is no
-# "latest release" lookup and no fallback to files from a branch.
+# compares them). It only pins and loads the shared download logic, which
+# lives in release/verify/release-download.sh. The release workflow stamps
+# the values below (deployments/cli/community/pin_release.py), so a published
+# script installs exactly its own platform release and runs only the
+# download library and release verifier it was published with.
 PI_DASH_RELEASE_TAG="@PI_DASH_RELEASE_TAG@"
+PI_DASH_RELEASE_LIB_SHA256="@PI_DASH_SHA256:release/verify/release-download.sh@"
 PI_DASH_VERIFIER_SHA256="@PI_DASH_SHA256:release/verify/release_manifest.py@"
 PI_DASH_VERIFIER_DOCKERFILE_SHA256="@PI_DASH_SHA256:release/verify/Dockerfile@"
-PI_DASH_RELEASE_ASSETS="docker-compose.yml variables.env"
 PI_DASH_IMAGES_FILE=docker-compose.images.yaml
 
 # Print the stamped release tag, or explain how to get a stamped script.
 function releaseTag() {
     if [[ ! $PI_DASH_RELEASE_TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+)?$ ]] ||
+       [[ ! $PI_DASH_RELEASE_LIB_SHA256 =~ ^[0-9a-f]{64}$ ]] ||
        [[ ! $PI_DASH_VERIFIER_SHA256 =~ ^[0-9a-f]{64}$ ]] ||
        [[ ! $PI_DASH_VERIFIER_DOCKERFILE_SHA256 =~ ^[0-9a-f]{64}$ ]]; then
         local self
@@ -96,129 +96,29 @@ function releaseFetch() {
     curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$2" "$1"
 }
 
-# fetchVerifiedRelease DIR: download the stamped release into DIR/release and
-# verify it; on success write the signed image references to DIR/images.txt.
-# Uses a local cosign and python3 when both are on PATH, otherwise the
-# verifier container built from the digest-checked release/verify files
-# (PI_DASH_VERIFY_WITH=local|container forces one).
-function fetchVerifiedRelease() {
-    local stage=$1 tag name out
+# loadReleaseLib: fetch release/verify/release-download.sh from the stamped
+# tag and source it (stageVerifiedRelease, writeImagesOverride) only if it
+# matches the stamped digest. Call it in the shell that uses them.
+function loadReleaseLib() {
+    local tag lib
+    [ -n "${PI_DASH_RELEASE_LIB_LOADED:-}" ] && return 0
     tag=$(releaseTag) || return 1
-    mkdir -p "$stage/release" "$stage/verifier" || return 1
-
-    echo "Downloading Pi Dash $tag..." >&2
-    for name in release-manifest.json release-manifest.json.sigstore.json $PI_DASH_RELEASE_ASSETS; do
-        if ! releaseFetch "https://github.com/$GH_REPO/releases/download/$tag/$name" "$stage/release/$name"; then
-            echo "Could not download $name from release $tag ❌" >&2
-            return 1
-        fi
-    done
-    for name in release_manifest.py Dockerfile; do
-        if ! releaseFetch "https://raw.githubusercontent.com/$GH_REPO/$tag/release/verify/$name" "$stage/verifier/$name"; then
-            echo "Could not download the release verifier ($name) for $tag ❌" >&2
-            return 1
-        fi
-    done
-    if [ "$(releaseSha256 "$stage/verifier/release_manifest.py")" != "$PI_DASH_VERIFIER_SHA256" ] ||
-       [ "$(releaseSha256 "$stage/verifier/Dockerfile")" != "$PI_DASH_VERIFIER_DOCKERFILE_SHA256" ]; then
-        echo "The release verifier for $tag is not the one this script was published with ❌" >&2
-        return 1
-    fi
-
-    local args=(--family platform --tag "$tag" --repository "$GH_REPO" --print-images)
-    for name in $PI_DASH_RELEASE_ASSETS; do
-        args+=(--asset "$name")
-    done
-    local mode=${PI_DASH_VERIFY_WITH:-}
-    if [ -z "$mode" ]; then
-        if command -v cosign > /dev/null 2>&1 && command -v python3 > /dev/null 2>&1; then
-            mode=local
-        else
-            mode=container
-        fi
-    fi
-    echo "Verifying the signature and digests of Pi Dash $tag ($mode verifier)..." >&2
-    case "$mode" in
-        local)
-            out=$(python3 -I "$stage/verifier/release_manifest.py" verify "${args[@]}" "$stage/release") || return 1
-            ;;
-        container)
-            if ! docker build -q -t "pi-dash-release-verify:$tag" "$stage/verifier" > /dev/null; then
-                echo "Could not build the release verifier image ❌" >&2
-                return 1
-            fi
-            # The verifier runs as an unprivileged user; it only reads.
-            chmod -R a+rX "$stage/release" || return 1
-            out=$(docker run --rm -v "$stage/release:/release:ro" "pi-dash-release-verify:$tag" "${args[@]}" /release) || return 1
-            ;;
-        *)
-            echo "PI_DASH_VERIFY_WITH must be local or container ❌" >&2
-            return 1
-            ;;
-    esac
-    printf '%s\n' "$out" | grep -E '^[A-Za-z0-9.-]+(/[A-Za-z0-9._-]+)+@sha256:[0-9a-f]{64}$' > "$stage/images.txt"
-    if [ ! -s "$stage/images.txt" ]; then
-        echo "The signed manifest of $tag lists no images ❌" >&2
-        return 1
-    fi
-    echo "Pi Dash $tag verifies ✅" >&2
-}
-
-# stageVerifiedRelease: download and verify into a new directory under the
-# install directory and print its path; on failure remove it.
-function stageVerifiedRelease() {
-    local stage
     mkdir -p "$PI_DASH_INSTALL_DIR" || return 1
-    stage=$(mktemp -d "$PI_DASH_INSTALL_DIR/.release.XXXXXX") || return 1
-    if ! fetchVerifiedRelease "$stage"; then
-        rm -rf "$stage"
-        echo "Pi Dash ${PI_DASH_RELEASE_TAG} does not verify, so nothing was installed or changed ❌" >&2
+    lib=$(mktemp "$PI_DASH_INSTALL_DIR/.release-download.XXXXXX") || return 1
+    if ! releaseFetch "https://raw.githubusercontent.com/$GH_REPO/$tag/release/verify/release-download.sh" "$lib"; then
+        rm -f "$lib"
+        echo "Could not download the release download library for $tag, so nothing was installed or changed ❌" >&2
         return 1
     fi
-    echo "$stage"
-}
-
-# writeImagesOverride COMPOSE IMAGES OUT: a compose override that pins every
-# Pi Dash service image in COMPOSE to its signed digest from IMAGES. Fails if
-# COMPOSE names a Pi Dash image the manifest does not sign.
-function writeImagesOverride() {
-    local compose=$1 images=$2 out=$3 svc image name ref line missing=""
-    {
-        echo "# Written by setup.sh or swarm.sh from the signed release manifest of Pi Dash ${PI_DASH_RELEASE_TAG}:"
-        echo "# each Pi Dash image is pulled by its signed digest. Do not edit."
-        echo "services:"
-        while read -r svc image; do
-            image=${image//\"/}
-            image=${image//\'/}
-            image=${image#docker.io/}
-            case "$image" in airepublic/*) ;; *) continue ;; esac
-            name=${image#airepublic/}
-            name=${name%%[:@]*}
-            ref=""
-            while IFS= read -r line; do
-                # docker.io/airepublic/<name>@sha256:...
-                if [ "${line%@*}" = "${line%/*}/$name" ]; then
-                    ref=$line
-                    break
-                fi
-            done < "$images"
-            if [ -z "$ref" ]; then
-                missing+=" $svc ($image)"
-                continue
-            fi
-            printf '  %s:\n    image: %s\n' "$svc" "$ref"
-        done < <(awk '
-            /^services:[[:space:]]*$/ { s = 1; next }
-            /^[^[:space:]#]/ { s = 0 }
-            s && /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ { svc = $1; sub(/:$/, "", svc) }
-            s && /^    image:/ { print svc, $2 }
-        ' "$compose")
-    } > "$out" || return 1
-    if [ -n "$missing" ]; then
-        rm -f "$out"
-        echo "The signed manifest has no digest for:$missing ❌" >&2
+    if [ "$(releaseSha256 "$lib")" != "$PI_DASH_RELEASE_LIB_SHA256" ]; then
+        rm -f "$lib"
+        echo "The release download library for $tag is not the one this script was published with, so nothing was installed or changed ❌" >&2
         return 1
     fi
+    # shellcheck source=/dev/null
+    source "$lib" || { rm -f "$lib"; return 1; }
+    rm -f "$lib"
+    PI_DASH_RELEASE_LIB_LOADED=1
 }
 # <<< verified release download <<<
 
@@ -378,6 +278,43 @@ function ensureGeneratedSecret() {
     fi
 }
 
+# Fernet keys are urlsafe-base64 32-byte secrets (the `cryptography` format
+# the Rust api reads), NOT hex: reuse setup.sh's generation (prefer python3
+# cryptography, else openssl base64 translated to the urlsafe alphabet).
+function generateFernetKey() {
+    if python3 -c "import cryptography.fernet" 2>/dev/null; then
+        python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    else
+        # openssl emits standard base64; Fernet needs the urlsafe alphabet.
+        openssl rand -base64 32 2>/dev/null | tr '+/' '-_'
+    fi
+}
+
+function ensureFernetSecret() {
+    local key=$1
+    local file=$2
+
+    if [ -z "$key" ] || [ -z "$file" ]; then
+        echo "ensureFernetSecret: invalid arguments" >&2
+        exit 1
+    fi
+
+    local current
+    current=$(getEnvValue "$key" "$file")
+
+    if [ -z "$current" ]; then
+        local generated
+        generated=$(generateFernetKey)
+        if [ -z "$generated" ]; then
+            echo "Failed to auto-generate a Fernet value for $key (install python3-cryptography or openssl)." >&2
+            echo "Set $key manually in $file and re-run." >&2
+            exit 1
+        fi
+        updateEnvFile "$key" "$generated" "$file"
+        echo "Generated a unique $key and stored it in $file" >&2
+    fi
+}
+
 function updateCustomVariables(){
     local file=${1:-$DOCKER_ENV_PATH}
     echo "Updating custom variables..." >&2
@@ -490,6 +427,7 @@ function install() {
     local tag stage=${1:-}
     tag=$(releaseTag) || exit 1
     export APP_RELEASE=$tag
+    loadReleaseLib || exit 1
 
     if [ -z "$stage" ]; then
         stage=$(stageVerifiedRelease) || exit 1
@@ -530,6 +468,7 @@ function download() {
     fi
     export APP_RELEASE
     APP_RELEASE=$(releaseTag) || exit 1
+    loadReleaseLib || exit 1
 
     if [ "$LOCAL_BUILD" != "true" ]; then
         if ! writeImagesOverride "$rel/docker-compose.yml" "$stage/images.txt" "$stage/$PI_DASH_IMAGES_FILE"; then
@@ -558,6 +497,7 @@ function download() {
     # so this only fires on the initial install.
     ensureGeneratedSecret "SECRET_KEY" "$DOCKER_ENV_PATH"
     ensureGeneratedSecret "LIVE_SERVER_SECRET_KEY" "$DOCKER_ENV_PATH"
+    ensureFernetSecret "ASSISTANT_ENCRYPTION_KEY" "$DOCKER_ENV_PATH"
 
     if [ "$LOCAL_BUILD" == "true" ]; then
         export DOCKERHUB_USER="mypidash"
@@ -595,30 +535,24 @@ function download() {
 READINESS_TIMEOUT=${READINESS_TIMEOUT:-300}
 READINESS_INTERVAL=${READINESS_INTERVAL:-5}
 
-# Ask the API container whether the instance is ready: database reachable, all
-# migrations applied, cache reachable and the API answering HTTP. Prints the
-# reason on failure. Images that predate `check_readiness` get the same
-# migration and HTTP checks through stock Django and Python.
+# Ask the API container whether the instance is ready: database reachable,
+# all migrations applied and the API answering HTTP. Prints the reason on
+# failure. The Rust image has no Python, curl or wget (NEWPIDASH-383), so
+# this uses its own read-only `pidash-api migrate check` (the gate the api
+# entrypoint runs, NEWPIDASH-380) and bash's /dev/tcp against /healthz, the
+# same probe as the compose healthcheck.
 function checkReadiness() {
     local api_container_id=$1
     local output
-    output=$(docker exec "$api_container_id" python manage.py check_readiness --http http://localhost:8000/ 2>&1)
-    local status=$?
-    if [ $status -ne 0 ] && grep -q "Unknown command" <<< "$output"; then
-        output=$(docker exec "$api_container_id" python manage.py migrate --check 2>&1) || {
-            echo "unapplied migrations"
-            return 1
-        }
-        output=$(docker exec "$api_container_id" python3 -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/', timeout=3)" 2>&1) || {
-            echo "API is not answering HTTP"
-            return 1
-        }
-        return 0
-    fi
-    [ $status -eq 0 ] && return 0
-    # The last line carries the reason ("not ready: ...").
-    tail -n 1 <<< "$output"
-    return 1
+    output=$(docker exec "$api_container_id" pidash-api migrate check 2>&1) || {
+        echo "not ready: $(tail -n 1 <<< "$output")"
+        return 1
+    }
+    docker exec "$api_container_id" bash -c 'exec 3<>/dev/tcp/127.0.0.1/8000 && printf "GET /healthz HTTP/1.0\r\n\r\n" >&3 && head -c 64 <&3 | grep -q " 200 "' > /dev/null 2>&1 || {
+        echo "not ready: API is not answering HTTP"
+        return 1
+    }
+    return 0
 }
 
 function migrationFailed() {
@@ -632,222 +566,62 @@ function migrationFailed() {
     exit 1
 }
 
-# Credential probe, run in a one-off `api` container by checkBundledCredentials
-# (Python, so its source is kept at column 0).
+# Credential probe, run in a one-off `api` container by
+# checkBundledCredentials (bash, fed on stdin).
 IFS= read -r -d '' CREDENTIAL_PROBE <<'PROBE' || true
-# Runs inside a one-off `api` container: same image, environment and
-# network as the app, so URLs are parsed by the app's own libraries
-# (dj-database-url, Kombu) and logins take the app's network path.
-# Prints one "credential-check<TAB>STATUS<TAB>SERVICE<TAB>DETAIL" line per
-# bundled service; STATUS is OK, SKIP, MISMATCH or NOTREADY.
-import os
-import re
-import signal
-import time
-
-SERVICES = os.environ.get("CREDENTIAL_CHECK_SERVICES", "").split()
-SECONDS = max(1, int(os.environ.get("CREDENTIAL_CHECK_SECONDS") or "120"))
-INTERVAL = float(os.environ.get("CREDENTIAL_CHECK_INTERVAL") or "2")
-TIMEOUT = 5
-
-
-def say(status, service, detail=""):
-    detail = " ".join(str(detail).split())
-    print(f"credential-check\t{status}\t{service}\t{detail}", flush=True)
-
-
-class Deadline(BaseException):
-    """Raised by the alarm when one attempt hangs past every client timeout.
-    A BaseException, so an attempt's `except Exception` cannot swallow it."""
-
-
-def give_up(signum, frame):
-    raise Deadline()
-
-
-def retry(service, attempt):
-    """Run attempt() until it returns a result or the deadline passes."""
-    end = time.monotonic() + SECONDS
-    signal.signal(signal.SIGALRM, give_up)
-    signal.alarm(SECONDS + 3 * TIMEOUT)
-    last = ""
-    try:
-        while True:
-            result = attempt()
-            if result[0] != "RETRY":
-                say(result[0], service, result[1])
-                return
-            last = result[1]
-            if time.monotonic() + INTERVAL >= end:
-                say("NOTREADY", service, last)
-                return
-            time.sleep(INTERVAL)
-    except Deadline:
-        # Ends this service's check only; the next one still runs.
-        say("NOTREADY", service, f"no answer within {SECONDS}s")
-    finally:
-        signal.alarm(0)
-
-
-# The server's own login rejections, as libpq reports them ("FATAL:  ...").
-# Client-side failures (a missing TLS file, a refused connection) are not
-# about the volume's credentials and must not match.
-POSTGRES_REFUSAL = re.compile(
-    r"FATAL:\s+("
-    r"password authentication failed for user "
-    r'|role "[^"]*" does not exist'
-    r'|database "[^"]*" does not exist'
-    r'|role "[^"]*" is not permitted to log in'
-    r"|no pg_hba\.conf entry for "
-    r'|permission denied for database "'
-    r")"
-)
-
-
-def postgres_refusal(text):
-    return POSTGRES_REFUSAL.search(text) is not None
-
-
-def django_connection_params(cfg):
-    """libpq parameters as Django 4.2's PostgreSQL backend builds them:
-    OPTIONS override the database name; USER, PASSWORD, HOST and PORT
-    override OPTIONS. Django-only options are dropped."""
-    options = {k: v for k, v in (cfg.get("OPTIONS") or {}).items() if isinstance(v, (str, int))}
-    name = cfg.get("NAME")
-    if name:
-        params = {"dbname": name, **options}
-    elif name is None:
-        options.pop("service", None)
-        params = {"dbname": "postgres", **options}
-    else:
-        params = dict(options)
-    for key in ("assume_role", "isolation_level", "server_side_binding", "prepare_threshold", "pool", "cursor_factory"):
-        params.pop(key, None)
-    params["client_encoding"] = "UTF8"
-    for setting, key in (("USER", "user"), ("PASSWORD", "password"), ("HOST", "host"), ("PORT", "port")):
-        if cfg.get(setting):
-            params[key] = str(cfg[setting])
-    return params
-
-
-def check_postgres():
-    import dj_database_url
-    import psycopg
-
-    # As pi_dash/settings/common.py: DATABASE_URL, else the POSTGRES_* values.
-    if os.environ.get("DATABASE_URL"):
-        cfg = dj_database_url.parse(os.environ["DATABASE_URL"])
-    else:
-        cfg = {
-            "NAME": os.environ.get("POSTGRES_DB"),
-            "USER": os.environ.get("POSTGRES_USER"),
-            "PASSWORD": os.environ.get("POSTGRES_PASSWORD"),
-            "HOST": os.environ.get("POSTGRES_HOST"),
-            "PORT": os.environ.get("POSTGRES_PORT", "5432"),
-        }
-    params = django_connection_params(cfg)
-    # With no host in the URL or POSTGRES_HOST, libpq connects to PGHOST,
-    # which the community Compose file sets to pi-dash-db.
-    host = str(params.get("host") or os.environ.get("PGHOST") or "")
-    if not host:
-        say("SKIP", "PostgreSQL", "no host set")
-        return
-    if host != "pi-dash-db":
-        say("SKIP", "PostgreSQL", f"external host {host}")
-        return
-    params["connect_timeout"] = TIMEOUT
-
-    def attempt():
-        try:
-            psycopg.connect(**params).close()
-            return ("OK", "")
-        except psycopg.OperationalError as error:
-            text = str(error)
-            # Over TCP these only come from the final server: the image's
-            # first-boot init server listens on the socket only.
-            if postgres_refusal(text):
-                return ("MISMATCH", text.split("FATAL:")[-1].strip())
-            return ("RETRY", text)
-
-    retry("PostgreSQL", attempt)
-
-
-def rabbit_refusal(text):
-    """The 530 replies to connection.open that mean the vhost is missing or
-    closed to the user (rabbit_reader.erl and rabbit_access_control.erl,
-    3.13.6). The limit replies add ": ..." after the user, so the anchored
-    end keeps them out."""
-    return bool(
-        re.search(r"NOT_ALLOWED - vhost .* not found$", text)
-        or re.search(r"NOT_ALLOWED - access to vhost '.*' refused for user '[^']*'$", text)
-    )
-
-
-def check_rabbitmq():
-    import amqp.exceptions
-    from kombu import Connection
-
-    # As pi_dash/settings/common.py: AMQP_URL, else the RABBITMQ_* values.
-    url = os.environ.get("AMQP_URL") or "amqp://{}:{}@{}:{}/{}".format(
-        os.environ.get("RABBITMQ_USER", "guest"),
-        os.environ.get("RABBITMQ_PASSWORD", "guest"),
-        os.environ.get("RABBITMQ_HOST"),
-        os.environ.get("RABBITMQ_PORT", "5672"),
-        os.environ.get("RABBITMQ_VHOST", "/"),
-    )
-    conn = Connection(
-        url,
-        connect_timeout=TIMEOUT,
-        transport_options={"read_timeout": TIMEOUT, "write_timeout": TIMEOUT},
-    )
-    if conn.hostname != "pi-dash-mq":
-        say("SKIP", "RabbitMQ", f"external host {conn.hostname}")
-        return
-
-    def attempt():
-        try:
-            conn.connect()
-            conn.release()
-            return ("OK", "")
-        except Exception as error:
-            chain, seen = error, set()
-            while chain is not None and id(chain) not in seen:
-                seen.add(id(chain))
-                # 403 ACCESS_REFUSED: bad user or password. 530 NOT_ALLOWED
-                # is a refusal only for a missing vhost or no permissions on
-                # it; RabbitMQ also sends 530 for connection limits and a
-                # limit lookup timeout, which stay on the retry path.
-                code = getattr(chain, "code", None)
-                if isinstance(chain, amqp.exceptions.AccessRefused) or code == 403:
-                    return ("MISMATCH", f"{chain} (user {conn.userid!r}, vhost {conn.virtual_host!r})")
-                if isinstance(chain, amqp.exceptions.NotAllowed) or code == 530:
-                    if rabbit_refusal(str(getattr(chain, "reply_text", "") or chain)):
-                        return ("MISMATCH", f"{chain} (user {conn.userid!r}, vhost {conn.virtual_host!r})")
-                    break
-                chain = chain.__cause__ or chain.__context__
-            return ("RETRY", f"{type(error).__name__}: {error}")
-
-    retry("RabbitMQ", attempt)
-
-
-def guarded(service, variable, check):
-    """A crash in one check must not hide another's result. Its message is
-    not printed: URL parsers quote their input, which holds the password."""
-    try:
-        check()
-    except Exception as error:
-        say(
-            "ERROR",
-            service,
-            f"{type(error).__name__} while reading {variable}; check its format and"
-            " percent-encode special characters in the user and password",
-        )
-
-
-if "db" in SERVICES:
-    guarded("PostgreSQL", "DATABASE_URL", check_postgres)
-if "mq" in SERVICES:
-    guarded("RabbitMQ", "AMQP_URL", check_rabbitmq)
+# Runs inside a one-off `api` container: the app's image, environment and
+# network, so the login is the app's own (`pidash-api migrate status`, a
+# read-only probe that connects with DATABASE_URL) over the app's network
+# path. Prints one "credential-check<TAB>STATUS<TAB>SERVICE<TAB>DETAIL"
+# line; STATUS is OK, SKIP, MISMATCH or NOTREADY. (The active system has no
+# message broker, so PostgreSQL is the only bundled service checked.)
+say() { printf 'credential-check\t%s\t%s\t%s\n' "$1" "$2" "$3"; }
+case " ${CREDENTIAL_CHECK_SERVICES:-} " in *" db "*) ;; *) exit 0 ;; esac
+seconds=${CREDENTIAL_CHECK_SECONDS:-120}
+# scheme://[user[:password]@]host[:port]/db: the host is after the last "@".
+authority=${DATABASE_URL:-}
+authority=${authority#*://}
+authority=${authority%%/*}
+authority=${authority##*@}
+host=${authority%%:*}
+if [ -z "$host" ]; then
+    say SKIP PostgreSQL "no host set"
+    exit 0
+fi
+if [ "$host" != "pi-dash-db" ]; then
+    say SKIP PostgreSQL "external host $host"
+    exit 0
+fi
+# The server's own login rejections. Client-side failures (a refused
+# connection, a name that does not resolve yet) are not about the volume's
+# credentials and must not match: they are retried.
+refusals='password authentication failed for user "[^"]*"|role "[^"]*" does not exist|database "[^"]*" does not exist|role "[^"]*" is not permitted to log in|no pg_hba\.conf entry for [^,]*|permission denied for database "[^"]*"'
+not_yet='[Cc]onnection refused|could not translate host|failed to lookup address|[Nn]ame or service not known|[Tt]emporary failure in name resolution|timed out|starting up|shutting down|[Cc]onnection reset|No route to host'
+deadline=$((SECONDS + seconds))
+while :; do
+    if out=$(pidash-api migrate status 2>&1); then
+        say OK PostgreSQL ""
+        exit 0
+    fi
+    # The CLI prints its error in Debug form, quotes escaped (\"): unescape.
+    out=${out//\\\"/\"}
+    refusal=$(grep -oE -- "$refusals" <<< "$out" | head -n 1)
+    if [ -n "$refusal" ]; then
+        say MISMATCH PostgreSQL "$refusal"
+        exit 0
+    fi
+    if ! grep -qE -- "$not_yet" <<< "$out"; then
+        # Logged in, but the status itself failed (for example a database
+        # migrated by a newer release): not a credential problem.
+        say OK PostgreSQL ""
+        exit 0
+    fi
+    if [ "$SECONDS" -ge "$deadline" ]; then
+        say NOTREADY PostgreSQL "no answer within ${seconds}s"
+        exit 0
+    fi
+    sleep 2
+done
 PROBE
 
 function credentialMismatch() {
@@ -859,8 +633,8 @@ function credentialMismatch() {
     echo "   is first created, so this volume was created with other values." >&2
     echo "   Installs created from older templates used 'pi dash' for all of them." >&2
     echo "   Set $variable in $DOCKER_ENV_PATH to the credentials the volume was" >&2
-    echo "   created with, then start again. See \"Database and RabbitMQ" >&2
-    echo "   credentials\" in the self-hosting README." >&2
+    echo "   created with, then start again. See \"Database credentials\"" >&2
+    echo "   in the self-hosting README." >&2
     echo "   Stop the data services with: ./setup.sh stop" >&2
 }
 
@@ -873,21 +647,20 @@ function credentialCheckSkipped() {
     echo "" >&2
 }
 
-# Postgres and RabbitMQ only take their credentials from the environment
-# when their volume is first created. Before the app starts, check that the
-# bundled services accept the credentials the app will connect with, so an
-# old volume fails here with a clear message instead of an auth error in
-# the API logs. The probe runs in a one-off `api` container: the app's
-# image, resolved environment, network and client libraries. External
-# services (another host in the URL) are skipped. Only a refused login
-# stops the start; a slow service or a probe that cannot run only warns.
+# Postgres only takes its credentials from the environment when its volume
+# is first created. Before the app starts, check that the bundled database
+# accepts the credentials the app will connect with, so an old volume fails
+# here with a clear message instead of an auth error in the API logs. The
+# probe runs in a one-off `api` container: the app's image, resolved
+# environment and network (see CREDENTIAL_PROBE). An external database
+# (another host in the URL) is skipped. Only a refused login stops the
+# start; a slow database or a probe that cannot run only warns.
 function checkBundledCredentials() {
     local seconds=${CREDENTIAL_CHECK_SECONDS:-120}
     local compose="$COMPOSE_CMD $(composeFiles) --env-file=$DOCKER_ENV_PATH"
     local services check=""
     services=$($compose config --services 2>/dev/null)
     grep -qx "pi-dash-db" <<< "$services" && check+=" db"
-    grep -qx "pi-dash-mq" <<< "$services" && check+=" mq"
     if [ -z "$check" ] || ! grep -qx "api" <<< "$services"; then
         return 0
     fi
@@ -895,7 +668,7 @@ function checkBundledCredentials() {
     local out run_status
     out=$(printf '%s\n' "$CREDENTIAL_PROBE" | $compose run --rm --no-deps -T \
         -e CREDENTIAL_CHECK_SERVICES="${check# }" -e CREDENTIAL_CHECK_SECONDS="$seconds" \
-        api python3 - 2>&1)
+        api bash -s 2>&1)
     run_status=$?
 
     # Act on every result the probe reported, even if the container failed
@@ -912,17 +685,8 @@ function checkBundledCredentials() {
                     echo "   $service: $detail ❌" >&2
                     echo "   Run GRANT CONNECT ON DATABASE <name> TO <role> as the database owner," >&2
                     echo "   or set DATABASE_URL in $DOCKER_ENV_PATH to a role that may connect." >&2
-                elif [[ $service == "RabbitMQ" && $detail == *"NOT_ALLOWED - access to vhost"* ]]; then
-                    # The login works; the user has no permissions on the vhost.
-                    echo "" >&2
-                    echo "   $service: $detail ❌" >&2
-                    echo "   Grant the user access to the vhost, for example:" >&2
-                    echo "   $COMPOSE_CMD $(composeFiles) --env-file=$DOCKER_ENV_PATH exec -u rabbitmq pi-dash-mq rabbitmqctl set_permissions -p <vhost> <user> '.*' '.*' '.*'" >&2
-                    echo "   or set AMQP_URL in $DOCKER_ENV_PATH to a vhost the user may use." >&2
-                elif [ "$service" == "PostgreSQL" ]; then
-                    credentialMismatch "$service" "$detail" "DATABASE_URL"
                 else
-                    credentialMismatch "$service" "$detail" "AMQP_URL"
+                    credentialMismatch "$service" "$detail" "DATABASE_URL"
                 fi
                 failed=1
                 ;;
@@ -951,7 +715,7 @@ function startServices() {
     # Data services first: their volumes must accept the app's credentials.
     # Only the bundled ones this compose file still defines.
     local data_services
-    data_services=$($COMPOSE_CMD $(composeFiles) --env-file=$DOCKER_ENV_PATH config --services 2>/dev/null | grep -xE "pi-dash-db|pi-dash-mq" | tr '\n' ' ')
+    data_services=$($COMPOSE_CMD $(composeFiles) --env-file=$DOCKER_ENV_PATH config --services 2>/dev/null | grep -xE "pi-dash-db" | tr '\n' ' ')
     if [ -n "$data_services" ]; then
         if ! /bin/bash -c "$COMPOSE_CMD $(composeFiles) --env-file=$DOCKER_ENV_PATH up -d --pull if_not_present --quiet-pull $data_services"; then
             echo "" >&2
@@ -1065,6 +829,7 @@ function upgrade() {
         exit 0
     fi
 
+    loadReleaseLib || exit 1
     stage=$(stageVerifiedRelease) || exit 1
     export APP_RELEASE=$tag
 
@@ -1099,23 +864,21 @@ function viewLogs(){
     then
         echo
         echo "Select a Service you want to view the logs for:"
-        echo "   1) Web"
-        echo "   2) Space"
-        echo "   3) API"
-        echo "   4) Worker"
-        echo "   5) Beat-Worker"
-        echo "   6) Migrator"
-        echo "   7) Proxy"
-        echo "   8) Redis"
-        echo "   9) Postgres"
-        echo "   10) Minio"
-        echo "   11) RabbitMQ"
+        echo "   1) Web-New"
+        echo "   2) API"
+        echo "   3) Worker"
+        echo "   4) Migrator"
+        echo "   5) Live"
+        echo "   6) Proxy"
+        echo "   7) Redis"
+        echo "   8) Postgres"
+        echo "   9) Minio"
         echo "   0) Back to Main Menu"
-        echo 
+        echo
         read -p "Service: " DOCKER_SERVICE_NAME
 
-        until (( DOCKER_SERVICE_NAME >= 0 && DOCKER_SERVICE_NAME <= 11 )); do
-            echo "Invalid selection. Please enter a number between 0 and 11."
+        until (( DOCKER_SERVICE_NAME >= 0 && DOCKER_SERVICE_NAME <= 9 )); do
+            echo "Invalid selection. Please enter a number between 0 and 9."
             read -p "Service: " DOCKER_SERVICE_NAME
         done
 
@@ -1124,17 +887,15 @@ function viewLogs(){
             echo "INVALID SERVICE NAME SUPPLIED"
         else
             case $DOCKER_SERVICE_NAME in
-                1) viewSpecificLogs "web";;
-                2) viewSpecificLogs "space";;
-                3) viewSpecificLogs "api";;
-                4) viewSpecificLogs "worker";;
-                5) viewSpecificLogs "beat-worker";;
-                6) viewSpecificLogs "migrator";;
-                7) viewSpecificLogs "proxy";;
-                8) viewSpecificLogs "pi-dash-redis";;
-                9) viewSpecificLogs "pi-dash-db";;
-                10) viewSpecificLogs "pi-dash-minio";;
-                11) viewSpecificLogs "pi-dash-mq";;
+                1) viewSpecificLogs "web_new";;
+                2) viewSpecificLogs "api";;
+                3) viewSpecificLogs "worker";;
+                4) viewSpecificLogs "migrator";;
+                5) viewSpecificLogs "live";;
+                6) viewSpecificLogs "proxy";;
+                7) viewSpecificLogs "pi-dash-redis";;
+                8) viewSpecificLogs "pi-dash-db";;
+                9) viewSpecificLogs "pi-dash-minio";;
                 0) askForAction;;
                 *) echo "INVALID SERVICE NAME SUPPLIED";;
             esac
@@ -1143,17 +904,15 @@ function viewLogs(){
     then
         ARG_SERVICE_NAME=$(echo "$ARG_SERVICE_NAME" | tr '[:upper:]' '[:lower:]')
         case $ARG_SERVICE_NAME in
-            web) viewSpecificLogs "web";;
-            space) viewSpecificLogs "space";;
+            web-new|web_new) viewSpecificLogs "web_new";;
             api) viewSpecificLogs "api";;
             worker) viewSpecificLogs "worker";;
-            beat-worker) viewSpecificLogs "beat-worker";;
             migrator) viewSpecificLogs "migrator";;
+            live) viewSpecificLogs "live";;
             proxy) viewSpecificLogs "proxy";;
             redis) viewSpecificLogs "pi-dash-redis";;
             postgres) viewSpecificLogs "pi-dash-db";;
             minio) viewSpecificLogs "pi-dash-minio";;
-            rabbitmq) viewSpecificLogs "pi-dash-mq";;
             *) echo "INVALID SERVICE NAME SUPPLIED";;
         esac
     else
@@ -1217,7 +976,8 @@ function backupData() {
 
     backup_container_dir "$BACKUP_FOLDER" "pi-dash-db" "/var/lib/postgresql/data" "pgdata" || exit 1
     backup_container_dir "$BACKUP_FOLDER" "pi-dash-minio" "/export" "uploads" || exit 1
-    backup_container_dir "$BACKUP_FOLDER" "pi-dash-mq" "/var/lib/rabbitmq" "rabbitmq_data" || exit 1
+    # (No RabbitMQ: the Rust worker queues in Postgres, so there is no
+    # rabbitmq_data volume to back up.)
     backup_container_dir "$BACKUP_FOLDER" "pi-dash-redis" "/data" "redisdata" || exit 1
 
     echo ""

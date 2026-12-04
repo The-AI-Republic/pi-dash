@@ -1340,6 +1340,10 @@ export {
   resumeRunner,
   reconfigureRunner,
   revokeRunner,
+  RunnerSampleIssue,
+  RunnerSampleResult,
+  RunnerSampleStart,
+  startRunnerSample,
   updateRunner,
 } from "./contracts/runners.js";
 export type {

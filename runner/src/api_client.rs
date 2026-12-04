@@ -22,6 +22,11 @@ pub const EXIT_AUTH: i32 = 3;
 pub const EXIT_NOT_FOUND: i32 = 4;
 pub const EXIT_SERVER: i32 = 5;
 pub const EXIT_THROTTLED: i32 = 6;
+/// The write was committed (the server confirmed it with a success response)
+/// but the CLI could not produce the output asked for — today, `issue create
+/// --output id` when the new item's identifier cannot be determined. Distinct
+/// from `EXIT_SERVER` so retry logic can stop without risking a duplicate.
+pub const EXIT_COMMITTED_INCOMPLETE: i32 = 7;
 pub const EXIT_UNKNOWN: i32 = 1;
 
 /// Error type that remembers a suggested process exit code.

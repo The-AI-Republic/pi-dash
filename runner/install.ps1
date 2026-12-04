@@ -40,7 +40,8 @@
 # `return`; only a file invocation (`powershell -File install.ps1`) turns
 # that into a process exit code. Preferences like $ErrorActionPreference
 # stay scoped to the block instead of leaking into the user's session; the
-# one deliberate change to the session is putting pidash on its PATH.
+# deliberate changes to the session are putting pidash on its PATH and
+# allowing TLS 1.2 for downloads (see the top of the block).
 #
 # Test seam: PIDASH_RELEASE_DOWNLOAD_URL overrides where releases are
 # downloaded from (an https mirror, or a local directory, laid out as
@@ -52,6 +53,17 @@
     $ErrorActionPreference = 'Stop'
     # Windows PowerShell's progress bar slows a large download to a crawl.
     $ProgressPreference = 'SilentlyContinue'
+    # Windows PowerShell 5.1 on an older .NET Framework allows only SSL 3 and
+    # TLS 1.0, which GitHub refuses, so every download would fail with a bare
+    # "could not download". Add TLS 1.2 to what the session allows. Only add:
+    # TLS 1.3 stays allowed where it is, and a session on the OS default
+    # (SystemDefault, 0) is left to the OS. This is a process-wide setting, so
+    # it outlives the script block; allowing TLS 1.2 is the only change.
+    $tls12 = [Net.SecurityProtocolType]::Tls12
+    $protocols = [Net.ServicePointManager]::SecurityProtocol
+    if ([int]$protocols -ne 0 -and -not ($protocols -band $tls12)) {
+        [Net.ServicePointManager]::SecurityProtocol = $protocols -bor $tls12
+    }
 
     # Stamped at release time. The copy in the source tree is not a release.
     $releaseTag = '@PIDASH_RELEASE_TAG@'

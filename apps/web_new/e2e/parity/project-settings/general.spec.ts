@@ -294,11 +294,12 @@ test(
 
     expect(await driver.settingsGeneralFormVisible()).toBe(true);
     expect(await driver.settingsGeneralFormDimmed()).toBe(true);
-    // NEWPIDASH-413: the new app renders branches per repository row, so
-    // it has no base-branch field to disable.
+    // NEWPIDASH-413: the new app renders repositories (and their branches)
+    // as a list, and hides the legacy repository URL + Bind row, so it has
+    // no repoUrl or base-branch field to disable.
     const fields =
       driver.target === "web_new"
-        ? (["name", "description", "identifier", "repoUrl"] as const)
+        ? (["name", "description", "identifier"] as const)
         : (["name", "description", "identifier", "repoUrl", "baseBranch"] as const);
     for (const field of fields) {
       expect(await driver.settingsGeneralFieldDisabled(field)).toBe(true);

@@ -25,7 +25,6 @@ SECRET_KEYS = (
     "SECRET_KEY",
     "LIVE_SERVER_SECRET_KEY",
     "POSTGRES_PASSWORD",
-    "RABBITMQ_PASSWORD",
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",
 )
@@ -178,15 +177,19 @@ class QuickstartTest(unittest.TestCase):
             self.assertRegex(env.get(key, ""), r"^[0-9a-f]{40,}$", key)
         self.assertEqual(len({env[k] for k in SECRET_KEYS}), len(SECRET_KEYS))
         self.assertIn(env["POSTGRES_PASSWORD"], env["DATABASE_URL"])
-        self.assertIn(env["RABBITMQ_PASSWORD"], env["AMQP_URL"])
         self.assertEqual(env["WEB_URL"], f"http://localhost:{self.port}")
+        # The active system has no message broker (NEWPIDASH-383).
+        self.assertNotIn("RABBITMQ_PASSWORD", env)
+        self.assertNotIn("AMQP_URL", env)
+        # The assistant key is a Fernet key, not hex.
+        self.assertRegex(env.get("ASSISTANT_ENCRYPTION_KEY", ""), r"^[A-Za-z0-9_-]{43}=$")
 
     def test_secrets_never_in_argv_or_output(self):
         r = self.run_qs()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         env = read_env(self.env_file())
         seen = r.stdout + r.stderr + self.log.read_text()
-        for key in SECRET_KEYS:
+        for key in (*SECRET_KEYS, "ASSISTANT_ENCRYPTION_KEY"):
             self.assertNotIn(env[key], seen, key)
 
     def test_rerun_keeps_secrets_and_volumes(self):
@@ -194,8 +197,9 @@ class QuickstartTest(unittest.TestCase):
         first = read_env(self.env_file())
         r = self.run_qs()  # stack now "running": port check is skipped
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual({k: read_env(self.env_file())[k] for k in SECRET_KEYS},
-                         {k: first[k] for k in SECRET_KEYS})
+        kept = (*SECRET_KEYS, "ASSISTANT_ENCRYPTION_KEY")
+        self.assertEqual({k: read_env(self.env_file())[k] for k in kept},
+                         {k: first[k] for k in kept})
         calls = self.docker_calls()
         compose = [c for c in calls if c.startswith("compose") and c != "compose version"]
         self.assertTrue(all("-p pidash-quickstart" in c for c in compose), compose)
@@ -212,7 +216,7 @@ class QuickstartTest(unittest.TestCase):
         env = read_env(self.env_file())
         self.assertEqual(env["SECRET_KEY"], "ab" * 32)
         self.assertEqual(env["POSTGRES_PASSWORD"], "cd" * 32)
-        self.assertRegex(env["RABBITMQ_PASSWORD"], r"^[0-9a-f]{64}$")
+        self.assertRegex(env["AWS_SECRET_ACCESS_KEY"], r"^[0-9a-f]{64}$")
         self.assertEqual(stat.S_IMODE(self.home.stat().st_mode), 0o700)
         self.assertEqual(stat.S_IMODE(self.env_file().stat().st_mode), 0o600)
 

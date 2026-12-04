@@ -176,7 +176,8 @@ describe("cloud home reads", () => {
   });
 });
 
-const CLI_MSI = "https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-x86_64-pc-windows-msvc.msi";
+const CLI_MSI =
+  "https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/pidash-x86_64-pc-windows-msvc.msi";
 const REPOSITORY = "https://github.com/The-AI-Republic/pi-dash";
 
 /** A locator whose first() is a link carrying href (or missing/absent). */
@@ -207,7 +208,7 @@ describe("cloud docs reads", () => {
 
   it("reads concepts, steps, code blocks, links and trust notes", async () => {
     const blocks = [
-      "curl --proto '=https' --tlsv1.2 -LsSf https://github.com/The-AI-Republic/pi-dash/releases/latest/download/install.sh | sh",
+      "curl --proto '=https' --tlsv1.2 -LsSf https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/install.sh | sh",
       "pidash auth login",
     ].map((text) => locator({ innerText: async () => text }));
     const page = docsPage(

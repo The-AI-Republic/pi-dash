@@ -36,21 +36,21 @@ EOF
 
 # >>> verified release download >>>
 # Kept identical in setup.sh and swarm.sh (deployments/checks/release-download.test.mjs
-# compares them). The release workflow stamps the three values below
-# (deployments/cli/community/pin_release.py), so a published script installs
-# exactly its own platform release and runs only the release verifier it was
-# published with. Nothing is installed until the signed release manifest,
-# the assets and the image digests have been checked; there is no
-# "latest release" lookup and no fallback to files from a branch.
+# compares them). It only pins and loads the shared download logic, which
+# lives in release/verify/release-download.sh. The release workflow stamps
+# the values below (deployments/cli/community/pin_release.py), so a published
+# script installs exactly its own platform release and runs only the
+# download library and release verifier it was published with.
 PI_DASH_RELEASE_TAG="@PI_DASH_RELEASE_TAG@"
+PI_DASH_RELEASE_LIB_SHA256="@PI_DASH_SHA256:release/verify/release-download.sh@"
 PI_DASH_VERIFIER_SHA256="@PI_DASH_SHA256:release/verify/release_manifest.py@"
 PI_DASH_VERIFIER_DOCKERFILE_SHA256="@PI_DASH_SHA256:release/verify/Dockerfile@"
-PI_DASH_RELEASE_ASSETS="docker-compose.yml variables.env"
 PI_DASH_IMAGES_FILE=docker-compose.images.yaml
 
 # Print the stamped release tag, or explain how to get a stamped script.
 function releaseTag() {
     if [[ ! $PI_DASH_RELEASE_TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+)?$ ]] ||
+       [[ ! $PI_DASH_RELEASE_LIB_SHA256 =~ ^[0-9a-f]{64}$ ]] ||
        [[ ! $PI_DASH_VERIFIER_SHA256 =~ ^[0-9a-f]{64}$ ]] ||
        [[ ! $PI_DASH_VERIFIER_DOCKERFILE_SHA256 =~ ^[0-9a-f]{64}$ ]]; then
         local self
@@ -77,129 +77,29 @@ function releaseFetch() {
     curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$2" "$1"
 }
 
-# fetchVerifiedRelease DIR: download the stamped release into DIR/release and
-# verify it; on success write the signed image references to DIR/images.txt.
-# Uses a local cosign and python3 when both are on PATH, otherwise the
-# verifier container built from the digest-checked release/verify files
-# (PI_DASH_VERIFY_WITH=local|container forces one).
-function fetchVerifiedRelease() {
-    local stage=$1 tag name out
+# loadReleaseLib: fetch release/verify/release-download.sh from the stamped
+# tag and source it (stageVerifiedRelease, writeImagesOverride) only if it
+# matches the stamped digest. Call it in the shell that uses them.
+function loadReleaseLib() {
+    local tag lib
+    [ -n "${PI_DASH_RELEASE_LIB_LOADED:-}" ] && return 0
     tag=$(releaseTag) || return 1
-    mkdir -p "$stage/release" "$stage/verifier" || return 1
-
-    echo "Downloading Pi Dash $tag..." >&2
-    for name in release-manifest.json release-manifest.json.sigstore.json $PI_DASH_RELEASE_ASSETS; do
-        if ! releaseFetch "https://github.com/$GH_REPO/releases/download/$tag/$name" "$stage/release/$name"; then
-            echo "Could not download $name from release $tag ❌" >&2
-            return 1
-        fi
-    done
-    for name in release_manifest.py Dockerfile; do
-        if ! releaseFetch "https://raw.githubusercontent.com/$GH_REPO/$tag/release/verify/$name" "$stage/verifier/$name"; then
-            echo "Could not download the release verifier ($name) for $tag ❌" >&2
-            return 1
-        fi
-    done
-    if [ "$(releaseSha256 "$stage/verifier/release_manifest.py")" != "$PI_DASH_VERIFIER_SHA256" ] ||
-       [ "$(releaseSha256 "$stage/verifier/Dockerfile")" != "$PI_DASH_VERIFIER_DOCKERFILE_SHA256" ]; then
-        echo "The release verifier for $tag is not the one this script was published with ❌" >&2
-        return 1
-    fi
-
-    local args=(--family platform --tag "$tag" --repository "$GH_REPO" --print-images)
-    for name in $PI_DASH_RELEASE_ASSETS; do
-        args+=(--asset "$name")
-    done
-    local mode=${PI_DASH_VERIFY_WITH:-}
-    if [ -z "$mode" ]; then
-        if command -v cosign > /dev/null 2>&1 && command -v python3 > /dev/null 2>&1; then
-            mode=local
-        else
-            mode=container
-        fi
-    fi
-    echo "Verifying the signature and digests of Pi Dash $tag ($mode verifier)..." >&2
-    case "$mode" in
-        local)
-            out=$(python3 -I "$stage/verifier/release_manifest.py" verify "${args[@]}" "$stage/release") || return 1
-            ;;
-        container)
-            if ! docker build -q -t "pi-dash-release-verify:$tag" "$stage/verifier" > /dev/null; then
-                echo "Could not build the release verifier image ❌" >&2
-                return 1
-            fi
-            # The verifier runs as an unprivileged user; it only reads.
-            chmod -R a+rX "$stage/release" || return 1
-            out=$(docker run --rm -v "$stage/release:/release:ro" "pi-dash-release-verify:$tag" "${args[@]}" /release) || return 1
-            ;;
-        *)
-            echo "PI_DASH_VERIFY_WITH must be local or container ❌" >&2
-            return 1
-            ;;
-    esac
-    printf '%s\n' "$out" | grep -E '^[A-Za-z0-9.-]+(/[A-Za-z0-9._-]+)+@sha256:[0-9a-f]{64}$' > "$stage/images.txt"
-    if [ ! -s "$stage/images.txt" ]; then
-        echo "The signed manifest of $tag lists no images ❌" >&2
-        return 1
-    fi
-    echo "Pi Dash $tag verifies ✅" >&2
-}
-
-# stageVerifiedRelease: download and verify into a new directory under the
-# install directory and print its path; on failure remove it.
-function stageVerifiedRelease() {
-    local stage
     mkdir -p "$PI_DASH_INSTALL_DIR" || return 1
-    stage=$(mktemp -d "$PI_DASH_INSTALL_DIR/.release.XXXXXX") || return 1
-    if ! fetchVerifiedRelease "$stage"; then
-        rm -rf "$stage"
-        echo "Pi Dash ${PI_DASH_RELEASE_TAG} does not verify, so nothing was installed or changed ❌" >&2
+    lib=$(mktemp "$PI_DASH_INSTALL_DIR/.release-download.XXXXXX") || return 1
+    if ! releaseFetch "https://raw.githubusercontent.com/$GH_REPO/$tag/release/verify/release-download.sh" "$lib"; then
+        rm -f "$lib"
+        echo "Could not download the release download library for $tag, so nothing was installed or changed ❌" >&2
         return 1
     fi
-    echo "$stage"
-}
-
-# writeImagesOverride COMPOSE IMAGES OUT: a compose override that pins every
-# Pi Dash service image in COMPOSE to its signed digest from IMAGES. Fails if
-# COMPOSE names a Pi Dash image the manifest does not sign.
-function writeImagesOverride() {
-    local compose=$1 images=$2 out=$3 svc image name ref line missing=""
-    {
-        echo "# Written by setup.sh or swarm.sh from the signed release manifest of Pi Dash ${PI_DASH_RELEASE_TAG}:"
-        echo "# each Pi Dash image is pulled by its signed digest. Do not edit."
-        echo "services:"
-        while read -r svc image; do
-            image=${image//\"/}
-            image=${image//\'/}
-            image=${image#docker.io/}
-            case "$image" in airepublic/*) ;; *) continue ;; esac
-            name=${image#airepublic/}
-            name=${name%%[:@]*}
-            ref=""
-            while IFS= read -r line; do
-                # docker.io/airepublic/<name>@sha256:...
-                if [ "${line%@*}" = "${line%/*}/$name" ]; then
-                    ref=$line
-                    break
-                fi
-            done < "$images"
-            if [ -z "$ref" ]; then
-                missing+=" $svc ($image)"
-                continue
-            fi
-            printf '  %s:\n    image: %s\n' "$svc" "$ref"
-        done < <(awk '
-            /^services:[[:space:]]*$/ { s = 1; next }
-            /^[^[:space:]#]/ { s = 0 }
-            s && /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ { svc = $1; sub(/:$/, "", svc) }
-            s && /^    image:/ { print svc, $2 }
-        ' "$compose")
-    } > "$out" || return 1
-    if [ -n "$missing" ]; then
-        rm -f "$out"
-        echo "The signed manifest has no digest for:$missing ❌" >&2
+    if [ "$(releaseSha256 "$lib")" != "$PI_DASH_RELEASE_LIB_SHA256" ]; then
+        rm -f "$lib"
+        echo "The release download library for $tag is not the one this script was published with, so nothing was installed or changed ❌" >&2
         return 1
     fi
+    # shellcheck source=/dev/null
+    source "$lib" || { rm -f "$lib"; return 1; }
+    rm -f "$lib"
+    PI_DASH_RELEASE_LIB_LOADED=1
 }
 # <<< verified release download <<<
 
@@ -348,6 +248,43 @@ function ensureGeneratedSecret() {
     fi
 }
 
+# Fernet keys are urlsafe-base64 32-byte secrets (the `cryptography` format
+# the Rust api reads), NOT hex: same generation as setup.sh and install.sh
+# (prefer python3 cryptography, else openssl base64 in the urlsafe alphabet).
+function generateFernetKey() {
+    if python3 -c "import cryptography.fernet" 2>/dev/null; then
+        python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    else
+        # openssl emits standard base64; Fernet needs the urlsafe alphabet.
+        openssl rand -base64 32 2>/dev/null | tr '+/' '-_'
+    fi
+}
+
+function ensureFernetSecret() {
+    local key=$1
+    local file=$2
+
+    if [ -z "$key" ] || [ -z "$file" ]; then
+        echo "ensureFernetSecret: invalid arguments" >&2
+        exit 1
+    fi
+
+    local current
+    current=$(getEnvValue "$key" "$file")
+
+    if [ -z "$current" ]; then
+        local generated
+        generated=$(generateFernetKey)
+        if [ -z "$generated" ]; then
+            echo "Failed to auto-generate a Fernet value for $key (install python3-cryptography or openssl)." >&2
+            echo "Set $key manually in $file and re-run." >&2
+            exit 1
+        fi
+        updateEnvFile "$key" "$generated" "$file"
+        echo "Generated a unique $key and stored it in $file" >&2
+    fi
+}
+
 # download [STAGE]: install the configuration of the release this script was
 # published for, verified first (or already verified into STAGE). The compose
 # file and variables.env are the exact signed bytes; the image digests go
@@ -356,6 +293,7 @@ function download() {
     local tag stage=${1:-}
     cd $SCRIPT_DIR || exit 1
     tag=$(releaseTag) || exit 1
+    loadReleaseLib || exit 1
     if [ -z "$stage" ]; then
         stage=$(stageVerifiedRelease) || exit 1
     fi
@@ -390,6 +328,7 @@ function download() {
     # so this only fires on the initial install.
     ensureGeneratedSecret "SECRET_KEY" "$DOCKER_ENV_PATH"
     ensureGeneratedSecret "LIVE_SERVER_SECRET_KEY" "$DOCKER_ENV_PATH"
+    ensureFernetSecret "ASSISTANT_ENCRYPTION_KEY" "$DOCKER_ENV_PATH"
 
     updateEnvFile "APP_RELEASE" "$APP_RELEASE" "$DOCKER_ENV_PATH"
 
@@ -453,22 +392,36 @@ function deployStack() {
 
     # Check API service
     local api_service=$(docker service ls --filter name=${stack_name}_api -q)
-    while docker service ls --filter name=${stack_name}_api | grep -q "running"; do
-        local running_container=$(docker ps --filter "name=${stack_name}_api" --filter "status=running" -q)
-        if [ -n "$running_container" ]; then
-            if docker container logs $running_container 2>/dev/null | grep -q "Application Startup Complete"; then
-                break
-            fi
-        fi
-        sleep 2
-    done
-
     if [ -z "$api_service" ]; then
         echo "Pi Dash Server failed to start ❌"
         echo "Please check the logs for the 'api' service and resolve the issue(s)."
         echo "Stop the services by running the command: ./swarm.sh stop"
         exit 1
     fi
+
+    # The Rust image has no Python (and no curl/wget) and logs no uvicorn
+    # banner, so probe /healthz from inside the task container over bash's
+    # /dev/tcp — the same probe as install.sh and the compose healthcheck.
+    # (serve answers {"status":"ok",...} there on PORT 8000.)
+    local api_start=$(date +%s)
+    local api_max_wait=300  # 5 minutes timeout
+    while true; do
+        local running_container=$(docker ps --filter "name=${stack_name}_api" --filter "status=running" -q | head -n 1)
+        if [ -n "$running_container" ]; then
+            if docker exec "$running_container" bash -c 'exec 3<>/dev/tcp/127.0.0.1/8000 && printf "GET /healthz HTTP/1.0\r\n\r\n" >&3 && head -c 64 <&3 | grep -q " 200 "' > /dev/null 2>&1; then
+                break
+            fi
+        fi
+        local now=$(date +%s)
+        if [ $((now - api_start)) -gt $api_max_wait ]; then
+            echo "Pi Dash Server failed to start ❌"
+            echo "API did not pass the /healthz check within 5 minutes."
+            echo "Please check the logs for the 'api' service and resolve the issue(s)."
+            echo "Stop the services by running the command: ./swarm.sh stop"
+            exit 1
+        fi
+        sleep 2
+    done
     echo "   Pi Dash Server started successfully ✅"
     echo ""
     echo "   You can access the application at $WEB_URL"
@@ -541,6 +494,7 @@ function upgrade() {
         exit 0
     fi
 
+    loadReleaseLib || exit 1
     stage=$(stageVerifiedRelease) || exit 1
 
     # check if stack exists
@@ -656,23 +610,21 @@ function viewLogs(){
     then
         echo
         echo "Select a Service you want to view the logs for:"
-        echo "   1) Web"
-        echo "   2) Space"
-        echo "   3) API"
-        echo "   4) Worker"
-        echo "   5) Beat-Worker"
-        echo "   6) Migrator"
-        echo "   7) Proxy"
-        echo "   8) Redis"
-        echo "   9) Postgres"
-        echo "   10) Minio"
-        echo "   11) RabbitMQ"
+        echo "   1) Web-New"
+        echo "   2) API"
+        echo "   3) Worker"
+        echo "   4) Migrator"
+        echo "   5) Live"
+        echo "   6) Proxy"
+        echo "   7) Redis"
+        echo "   8) Postgres"
+        echo "   9) Minio"
         echo "   0) Back to Main Menu"
-        echo 
-        read -p "Service: " DOCKER_SERVICE_NAME 
+        echo
+        read -p "Service: " DOCKER_SERVICE_NAME
 
-        until (( DOCKER_SERVICE_NAME >= 0 && DOCKER_SERVICE_NAME <= 11 )); do
-            echo "Invalid selection. Please enter a number between 0 and 11."
+        until (( DOCKER_SERVICE_NAME >= 0 && DOCKER_SERVICE_NAME <= 9 )); do
+            echo "Invalid selection. Please enter a number between 0 and 9."
             read -p "Service: " DOCKER_SERVICE_NAME
         done
 
@@ -681,17 +633,15 @@ function viewLogs(){
             echo "INVALID SERVICE NAME SUPPLIED"
         else
             case $DOCKER_SERVICE_NAME in
-                1) viewSpecificLogs "web";;
-                2) viewSpecificLogs "space";;
-                3) viewSpecificLogs "api";;
-                4) viewSpecificLogs "worker";;
-                5) viewSpecificLogs "beat-worker";;
-                6) viewSpecificLogs "migrator";;
-                7) viewSpecificLogs "proxy";;
-                8) viewSpecificLogs "pi-dash-redis";;
-                9) viewSpecificLogs "pi-dash-db";;
-                10) viewSpecificLogs "pi-dash-minio";;
-                11) viewSpecificLogs "pi-dash-mq";;
+                1) viewSpecificLogs "web_new";;
+                2) viewSpecificLogs "api";;
+                3) viewSpecificLogs "worker";;
+                4) viewSpecificLogs "migrator";;
+                5) viewSpecificLogs "live";;
+                6) viewSpecificLogs "proxy";;
+                7) viewSpecificLogs "pi-dash-redis";;
+                8) viewSpecificLogs "pi-dash-db";;
+                9) viewSpecificLogs "pi-dash-minio";;
                 0) askForAction;;
                 *) echo "INVALID SERVICE NAME SUPPLIED";;
             esac
@@ -700,17 +650,15 @@ function viewLogs(){
     then
         ARG_SERVICE_NAME=$(echo "$ARG_SERVICE_NAME" | tr '[:upper:]' '[:lower:]')
         case $ARG_SERVICE_NAME in
-            web) viewSpecificLogs "web";;
-            space) viewSpecificLogs "space";;
+            web-new|web_new) viewSpecificLogs "web_new";;
             api) viewSpecificLogs "api";;
             worker) viewSpecificLogs "worker";;
-            beat-worker) viewSpecificLogs "beat-worker";;
             migrator) viewSpecificLogs "migrator";;
+            live) viewSpecificLogs "live";;
             proxy) viewSpecificLogs "proxy";;
             redis) viewSpecificLogs "pi-dash-redis";;
             postgres) viewSpecificLogs "pi-dash-db";;
             minio) viewSpecificLogs "pi-dash-minio";;
-            rabbitmq) viewSpecificLogs "pi-dash-mq";;
             *) echo "INVALID SERVICE NAME SUPPLIED";;
         esac
     else

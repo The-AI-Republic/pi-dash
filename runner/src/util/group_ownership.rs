@@ -258,9 +258,31 @@ impl GroupOwner {
         proof
     }
 
-    /// Take a fresh kernel snapshot and [`accept`](Self::accept) it.
+    /// Take a fresh kernel snapshot and [`accept`](Self::accept) it. An
+    /// empty verdict is confirmed by a scan no process creation raced.
     pub fn observe(&mut self) -> Proof {
-        self.observe_with(procinfo::group_members, procinfo::info)
+        self.observe_settling_with(
+            procinfo::group_members,
+            procinfo::group_members_settled,
+            procinfo::info,
+        )
+    }
+
+    /// [`observe_with`](Self::observe_with) `scan`, and when that finds the
+    /// group empty, again with `settled` (PDASHOSS01-420): a scan lists the
+    /// processes before it reads them, so a member that forked and exited
+    /// in between hides its child, and the group would look empty while
+    /// the child runs. Only a settled scan can say empty.
+    pub fn observe_settling_with(
+        &mut self,
+        scan: impl FnOnce(i32) -> std::io::Result<Vec<ProcInfo>>,
+        settled: impl FnOnce(i32) -> std::io::Result<Vec<ProcInfo>>,
+        reread: impl Fn(i32) -> Option<ProcInfo>,
+    ) -> Proof {
+        match self.observe_with(scan, &reread) {
+            Proof::Empty => self.observe_with(settled, reread),
+            other => other,
+        }
     }
 
     /// [`observe`](Self::observe) with the kernel reads injected: `scan`
@@ -398,6 +420,101 @@ mod tests {
             Proof::Ours(_)
         ));
         assert!(matches!(owner.accept(vec![p(13, 10, 700)]), Proof::Ours(_)));
+    }
+
+    #[test]
+    fn an_empty_scan_is_confirmed_by_a_settled_scan() {
+        // PDASHOSS01-420 (review of #3497): the Linux scan lists /proc
+        // before it reads any entry. The last live member forked a child
+        // and exited in between, so the first scan saw only the anchor.
+        // "Empty" is only accepted from a scan no process creation raced.
+        let anchor = ProcId {
+            pid: 20,
+            start: 700,
+        };
+        let mut owner = GroupOwner::claim(&p(10, 10, 500))
+            .unwrap()
+            .with_anchor_id(anchor);
+        let proof = owner.observe_settling_with(
+            |_| Ok(vec![p(20, 10, 700)]),
+            |_| Ok(vec![p(20, 10, 700), p(13, 10, 800)]),
+            |pid| (pid == 20).then(|| p(20, 10, 700)),
+        );
+        assert_eq!(proof, Proof::Ours(vec![p(13, 10, 800)]));
+        // A settled scan that cannot complete leaves the group unknown.
+        let proof = owner.observe_settling_with(
+            |_| Ok(vec![p(20, 10, 700)]),
+            |_| Err(std::io::Error::from(std::io::ErrorKind::Interrupted)),
+            |pid| (pid == 20).then(|| p(20, 10, 700)),
+        );
+        assert_eq!(proof, Proof::Unknown);
+        // A settled scan that agrees confirms the group empty.
+        let proof = owner.observe_settling_with(
+            |_| Ok(vec![p(20, 10, 700)]),
+            |_| Ok(vec![p(20, 10, 700)]),
+            |pid| (pid == 20).then(|| p(20, 10, 700)),
+        );
+        assert_eq!(proof, Proof::Empty);
+    }
+
+    /// PDASHOSS01-468 (review of #3654): [`GroupOwner::observe`] itself,
+    /// on a real anchored group, takes its empty verdict from the real
+    /// settled scan, and a live member is proven by the first scan alone.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn observe_confirms_an_empty_group_with_the_real_settled_scan() {
+        use std::os::unix::process::CommandExt;
+        let mut owner = GroupOwner::new_anchored().expect("anchored group");
+        let pgid = owner.pgid();
+        let scans = procinfo::settled_scans;
+
+        // Only the anchor: empty, and only after a settled scan agreed.
+        let before = scans();
+        assert_eq!(owner.observe(), Proof::Empty);
+        assert_eq!(scans(), before + 1, "empty must come from the settled scan");
+
+        let mut child = std::process::Command::new("sleep")
+            .arg("300")
+            .process_group(pgid)
+            .spawn()
+            .expect("spawn a member");
+        let cpid = child.id() as i32;
+        let pids = |proof: &Proof| match proof {
+            Proof::Ours(live) => live.iter().map(|p| p.pid).collect::<Vec<_>>(),
+            other => panic!("expected the member to be proven: {other:?}"),
+        };
+
+        // A live member is proven by the first scan; no settled scan runs.
+        let before = scans();
+        assert_eq!(pids(&owner.observe()), vec![cpid]);
+        assert_eq!(scans(), before, "a non-empty scan needs no settling");
+
+        // A first scan that raced the member's creation and missed it: the
+        // real settled scan finds it, so the group is not called empty.
+        let proof = owner.observe_settling_with(
+            |_| Ok(Vec::new()),
+            procinfo::group_members_settled,
+            procinfo::info,
+        );
+        assert_eq!(pids(&proof), vec![cpid]);
+
+        // The member exited but is not reaped: a zombie needs no signal, so
+        // the group is empty again, confirmed by a settled scan.
+        let _ = child.kill();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !procinfo::info(cpid).is_some_and(|p| p.zombie) {
+            assert!(std::time::Instant::now() < deadline, "member never exited");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let before = scans();
+        let zombie = owner.observe();
+        let after = scans();
+        let _ = child.wait();
+        assert_eq!(zombie, Proof::Empty);
+        assert_eq!(after, before + 1, "empty must come from the settled scan");
+
+        // Reaped: still empty.
+        assert_eq!(owner.observe(), Proof::Empty);
     }
 
     #[test]

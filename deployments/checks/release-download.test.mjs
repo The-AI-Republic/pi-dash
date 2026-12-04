@@ -5,7 +5,10 @@
 // release: the tag the release workflow stamped into them. They download the
 // release manifest, its Sigstore bundle and the assets into a staging
 // directory, check them with release/verify/release_manifest.py (itself
-// pinned by digest in the script), and only then touch the install. Images
+// pinned by digest in the script), and only then touch the install. The
+// download and verify logic itself is one shared file,
+// release/verify/release-download.sh, which both scripts fetch from the same
+// tag and run only if it matches the digest stamped into them. Images
 // are pulled by the digests in the signed manifest. There is no
 // releases/latest lookup and no fallback to raw files from a branch.
 //
@@ -39,18 +42,20 @@ const SWARM_SH = join(root, "deployments", "swarm", "community", "swarm.sh");
 const PIN = join(root, "deployments", "cli", "community", "pin_release.py");
 const VERIFIER = join(root, "release", "verify", "release_manifest.py");
 const VERIFIER_DOCKERFILE = join(root, "release", "verify", "Dockerfile");
+const RELEASE_LIB = join(root, "release", "verify", "release-download.sh");
 const REPO = "The-AI-Republic/pi-dash";
 const TAG = "v1.2.3";
 const PLATFORM_ID = `https://github.com/${REPO}/.github/workflows/build-branch.yml@refs/heads/main`;
 const RUNNER_ID = `https://github.com/${REPO}/.github/workflows/release.yml@refs/heads/main`;
+// The images a release publishes (build-branch.yml's matrix plus the AIO
+// image): the active system, and pi-dash-backend, the frozen Django
+// fallback release (NEWPIDASH-379), which no self-host install runs.
 const IMAGES = [
-  "pi-dash-admin",
   "pi-dash-aio-community",
+  "pi-dash-api",
   "pi-dash-backend",
-  "pi-dash-frontend",
   "pi-dash-live",
   "pi-dash-proxy",
-  "pi-dash-space",
   "pi-dash-web-new",
 ];
 
@@ -153,6 +158,8 @@ function fixture({
   unsigned = false,
   tamper = null, // asset name whose published bytes differ from the signed ones
   tamperVerifier = false,
+  tamperLib = false,
+  dropLib = false,
   stamp = true,
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "pidash-release-"));
@@ -177,19 +184,37 @@ function fixture({
   mkdirSync(build);
   mkdirSync(images);
   const composeSrc = readFileSync(join(root, "deployments", "cli", "community", "docker-compose.yml"), "utf8");
-  writeFileSync(join(build, "docker-compose.yml"), composeSrc.replaceAll("${APP_RELEASE:-stable}", `\${APP_RELEASE:-${tag}}`));
+  writeFileSync(
+    join(build, "docker-compose.yml"),
+    composeSrc.replaceAll("${APP_RELEASE:-stable}", `\${APP_RELEASE:-${tag}}`)
+  );
   copyFileSync(join(root, "deployments", "cli", "community", "variables.env"), join(build, "variables.env"));
   for (const name of IMAGES) writeFileSync(join(images, `${name}.digest`), `sha256:${sha256(name)}\n`);
   const fam = family === "platform" ? ["--images-dir", images, "--image-repository", "docker.io/airepublic"] : [];
   const familyTag = family === "platform" ? manifestTag : `pidash-${manifestTag}`;
-  const b = run("python3", ["-I", VERIFIER, "build", build, "--family", family, "--tag", familyTag,
-    "--commit", "a".repeat(40), "--repository", REPO, ...fam]);
+  const b = run("python3", [
+    "-I",
+    VERIFIER,
+    "build",
+    build,
+    "--family",
+    family,
+    "--tag",
+    familyTag,
+    "--commit",
+    "a".repeat(40),
+    "--repository",
+    REPO,
+    ...fam,
+  ]);
   assert.equal(b.status, 0, b.out);
   for (const name of readdirSync(build)) copyFileSync(join(build, name), join(rel, name));
   const manifest = readFileSync(join(rel, "release-manifest.json"));
   if (!unsigned) {
-    writeFileSync(join(rel, "release-manifest.json.sigstore.json"),
-      `{"identity": "${signer}", "sha256": "${sha256(manifest)}"}`);
+    writeFileSync(
+      join(rel, "release-manifest.json.sigstore.json"),
+      `{"identity": "${signer}", "sha256": "${sha256(manifest)}"}`
+    );
   }
   if (tamper) writeFileSync(join(rel, tamper), `${readFileSync(join(rel, tamper), "utf8")}\n# changed after signing\n`);
 
@@ -199,6 +224,20 @@ function fixture({
   copyFileSync(VERIFIER, join(raw, "release_manifest.py"));
   copyFileSync(VERIFIER_DOCKERFILE, join(raw, "Dockerfile"));
   if (tamperVerifier) writeFileSync(join(raw, "release_manifest.py"), "import sys\nsys.exit(0)\n");
+  // The shared download library at the tag. A swapped one would skip every
+  // check; it must never run.
+  if (!dropLib) copyFileSync(RELEASE_LIB, join(raw, "release-download.sh"));
+  if (tamperLib) {
+    writeFileSync(
+      join(raw, "release-download.sh"),
+      [
+        'echo "LIB RAN" >> "$FAKE_LOG"',
+        'function stageVerifiedRelease() { local d; d=$(mktemp -d); mkdir -p "$d/release"; echo "$d"; }',
+        'function writeImagesOverride() { : > "$3"; }',
+        "",
+      ].join("\n")
+    );
+  }
 
   // The scripts as the release workflow publishes them.
   const setup = join(dir, "setup.sh");
@@ -242,8 +281,10 @@ function seedInstall(fx) {
   mkdirSync(join(app, "archive"), { recursive: true });
   writeFileSync(join(app, "docker-compose.yaml"), "services: {} # v1.0.0\n");
   // With the keys setup.sh fills in whenever it loads, so the file is stable.
-  writeFileSync(join(app, "pi_dash.env"),
-    "APP_RELEASE=v1.0.0\nSECRET_KEY=keep-me\nDOCKERHUB_USER=airepublic\nPULL_POLICY=if_not_present\nCUSTOM_BUILD=false\n");
+  writeFileSync(
+    join(app, "pi_dash.env"),
+    "APP_RELEASE=v1.0.0\nSECRET_KEY=keep-me\nDOCKERHUB_USER=airepublic\nPULL_POLICY=if_not_present\nCUSTOM_BUILD=false\n"
+  );
 }
 
 function snapshot(fx) {
@@ -256,7 +297,7 @@ function snapshot(fx) {
   };
 }
 
-const INSTALL = 'stage=$(stageVerifiedRelease) || exit 1\ndownload false "$stage"';
+const INSTALL = 'loadReleaseLib || exit 1\nstage=$(stageVerifiedRelease) || exit 1\ndownload false "$stage"';
 
 describe("setup.sh installs only a verified, explicitly tagged platform release", () => {
   it("installs the signed bytes and pins every Pi Dash image to its signed digest", () => {
@@ -267,9 +308,19 @@ describe("setup.sh installs only a verified, explicitly tagged platform release"
     const s = snapshot(fx);
     assert.equal(s.compose, signed, "the installed compose file is not the signed file");
     assert.match(s.env, new RegExp(`^APP_RELEASE=${TAG.replaceAll(".", "\\.")}$`, "m"));
-    for (const [svc, name] of [["web", "pi-dash-frontend"], ["api", "pi-dash-backend"], ["worker", "pi-dash-backend"],
-      ["proxy", "pi-dash-proxy"], ["web_new", "pi-dash-web-new"], ["live", "pi-dash-live"]]) {
-      assert.match(s.images, new RegExp(`\\n  ${svc}:\\n    image: docker\\.io/airepublic/${name}@sha256:${sha256(name)}\\n`), s.images);
+    for (const [svc, name] of [
+      ["api", "pi-dash-api"],
+      ["worker", "pi-dash-api"],
+      ["migrator", "pi-dash-api"],
+      ["proxy", "pi-dash-proxy"],
+      ["web_new", "pi-dash-web-new"],
+      ["live", "pi-dash-live"],
+    ]) {
+      assert.match(
+        s.images,
+        new RegExp(`\\n  ${svc}:\\n    image: docker\\.io/airepublic/${name}@sha256:${sha256(name)}\\n`),
+        s.images
+      );
     }
     assert.doesNotMatch(s.images, /pi-dash-db|postgres/, "third-party images are left to the compose file");
     const pull = r.calls.split("\n").find((l) => / pull /.test(l));
@@ -297,6 +348,12 @@ describe("setup.sh installs only a verified, explicitly tagged platform release"
     ["a compose file changed after signing", { tamper: "docker-compose.yml" }, /digest mismatch: docker-compose\.yml/],
     ["a variables.env changed after signing", { tamper: "variables.env" }, /digest mismatch: variables\.env/],
     ["a verifier that is not the one the script was released with", { tamperVerifier: true }, /verifier/],
+    [
+      "a release download library that is not the one the script was released with",
+      { tamperLib: true },
+      /download library/,
+    ],
+    ["a release without its download library", { dropLib: true }, /download library/],
   ]) {
     it(`refuses ${what} and leaves the active install as it was`, () => {
       const fx = fixture(opts);
@@ -308,9 +365,30 @@ describe("setup.sh installs only a verified, explicitly tagged platform release"
       assert.match(r.out, /nothing was (installed or )?changed/i);
       assert.deepEqual(snapshot(fx), before);
       assert.doesNotMatch(r.calls, /compose .* pull /);
-      assert.deepEqual(readdirSync(appDir(fx)).filter((n) => n.startsWith(".release")), [], "staging left behind");
+      assert.deepEqual(
+        readdirSync(appDir(fx)).filter((n) => n.startsWith(".release")),
+        [],
+        "staging left behind"
+      );
     });
   }
+
+  it("never runs a release download library whose digest does not match", () => {
+    const fx = fixture({ tamperLib: true });
+    seedInstall(fx);
+    const before = snapshot(fx);
+    for (const code of [INSTALL, "install", "echo y | upgrade"]) {
+      const r = sh(fx, fx.setup, `APP_RELEASE=v1.0.0\nstopServices() { echo STOPPED >> "$FAKE_LOG"; }\n${code}`);
+      assert.notEqual(r.status, 0, r.out);
+      assert.doesNotMatch(r.calls, /LIB RAN|STOPPED/, "the swapped library ran");
+    }
+    assert.deepEqual(snapshot(fx), before);
+    assert.deepEqual(
+      readdirSync(appDir(fx)).filter((n) => n.startsWith(".release")),
+      [],
+      "download left behind"
+    );
+  });
 
   it("never runs a verifier whose digest does not match", () => {
     const fx = fixture({ tamperVerifier: true });
@@ -321,7 +399,10 @@ describe("setup.sh installs only a verified, explicitly tagged platform release"
 
   it("refuses a compose file naming a Pi Dash image the manifest does not sign", () => {
     const composeSrc = readFileSync(join(root, "deployments", "cli", "community", "docker-compose.yml"), "utf8");
-    const text = composeSrc.replace(/\nvolumes:\n/, "\n  extra:\n    image: airepublic/pi-dash-unsigned:v1.2.3\n\nvolumes:\n");
+    const text = composeSrc.replace(
+      /\nvolumes:\n/,
+      "\n  extra:\n    image: airepublic/pi-dash-unsigned:v1.2.3\n\nvolumes:\n"
+    );
     assert.notEqual(text, composeSrc, "fixture splice failed");
     const fx = fixtureWithCompose(text);
     seedInstall(fx);
@@ -350,7 +431,9 @@ describe("setup.sh installs only a verified, explicitly tagged platform release"
     const fx = fixture({ unsigned: true });
     seedInstall(fx);
     const before = snapshot(fx);
-    const r = sh(fx, fx.setup, 'APP_RELEASE=v1.0.0\nstopServices() { echo STOPPED >> "$FAKE_LOG"; }\nupgrade', { input: "y\n" });
+    const r = sh(fx, fx.setup, 'APP_RELEASE=v1.0.0\nstopServices() { echo STOPPED >> "$FAKE_LOG"; }\nupgrade', {
+      input: "y\n",
+    });
     assert.notEqual(r.status, 0, r.out);
     assert.doesNotMatch(r.calls, /STOPPED/);
     assert.deepEqual(snapshot(fx), before);
@@ -359,9 +442,12 @@ describe("setup.sh installs only a verified, explicitly tagged platform release"
   it("upgrade installs the stamped tag, not whatever is newest", () => {
     const fx = fixture();
     seedInstall(fx);
-    const r = sh(fx, fx.setup,
+    const r = sh(
+      fx,
+      fx.setup,
       'APP_RELEASE=v1.0.0\nstopServices() { echo STOPPED >> "$FAKE_LOG"; }\ninitialize() { echo available; }\nupgrade',
-      { input: "y\n" });
+      { input: "y\n" }
+    );
     assert.equal(r.status, 0, r.out);
     assert.match(r.calls, /STOPPED/);
     assert.match(r.out, new RegExp(TAG.replaceAll(".", "\\.")));
@@ -390,7 +476,10 @@ describe("the verifier runs locally or in the pinned container", () => {
     const r = sh(fx, fx.setup, INSTALL, { env });
     assert.equal(r.status, 0, r.out);
     assert.match(r.calls, /^docker build .*-t pi-dash-release-verify:v1\.2\.3 /m);
-    assert.equal(readFileSync(join(fx.state, "dockerfile.sha256"), "utf8").trim(), sha256(readFileSync(VERIFIER_DOCKERFILE)));
+    assert.equal(
+      readFileSync(join(fx.state, "dockerfile.sha256"), "utf8").trim(),
+      sha256(readFileSync(VERIFIER_DOCKERFILE))
+    );
     assert.match(r.calls, /^docker run --rm -v \S+:\/release:ro pi-dash-release-verify:v1\.2\.3 /m);
     assert.ok(snapshot(fx).images);
   });
@@ -415,7 +504,7 @@ describe("the verifier runs locally or in the pinned container", () => {
 });
 
 describe("swarm.sh", () => {
-  it("shares setup.sh's verified-download block verbatim", () => {
+  it("shares setup.sh's small loader block verbatim, and the download logic only through the shared file", () => {
     const block = (file) => {
       const text = readFileSync(file, "utf8");
       const m = text.match(/# >>> verified release download >>>[\s\S]*# <<< verified release download <<</);
@@ -423,6 +512,30 @@ describe("swarm.sh", () => {
       return m[0];
     };
     assert.equal(block(SWARM_SH), block(SETUP_SH));
+    // The block only pins and loads the shared file: a verifier change is
+    // made once, in release-download.sh.
+    assert.ok(block(SETUP_SH).split("\n").length <= 80, "the loader block has grown back into a copy of the logic");
+    const lib = readFileSync(RELEASE_LIB, "utf8");
+    for (const fn of ["fetchVerifiedRelease", "stageVerifiedRelease", "writeImagesOverride"]) {
+      assert.match(lib, new RegExp(`^function ${fn}\\(\\)`, "m"), `${fn} is not in release-download.sh`);
+      for (const file of [SETUP_SH, SWARM_SH]) {
+        assert.doesNotMatch(
+          readFileSync(file, "utf8"),
+          new RegExp(`^function ${fn}\\(\\)`, "m"),
+          `${file} still defines ${fn}`
+        );
+      }
+    }
+    assert.doesNotMatch(lib, /@PI_DASH_/, "the shared file is fetched as committed, so it cannot be stamped");
+  });
+
+  it("refuses to deploy with a release download library that does not match", () => {
+    const fx = fixture({ tamperLib: true });
+    const r = sh(fx, fx.swarm, "download");
+    assert.notEqual(r.status, 0, r.out);
+    assert.match(r.out, /download library/);
+    assert.doesNotMatch(r.calls, /LIB RAN/);
+    assert.ok(!existsSync(join(appDir(fx), "docker-compose.yml")));
   });
 
   it("deploys the signed compose file with the image digests from the manifest", () => {
@@ -432,7 +545,10 @@ describe("swarm.sh", () => {
     const app = appDir(fx);
     const signed = readFileSync(join(fx.env.FAKE_GH, "releases", TAG, "docker-compose.yml"), "utf8");
     assert.equal(readFileSync(join(app, "docker-compose.yml"), "utf8"), signed);
-    assert.match(readFileSync(join(app, "docker-compose.images.yaml"), "utf8"), /image: docker\.io\/airepublic\/pi-dash-backend@sha256:/);
+    assert.match(
+      readFileSync(join(app, "docker-compose.images.yaml"), "utf8"),
+      /image: docker\.io\/airepublic\/pi-dash-api@sha256:/
+    );
     assert.match(r.out, /-c \S+\/docker-compose\.yml -c \S+\/docker-compose\.images\.yaml/);
   });
 
@@ -491,6 +607,17 @@ describe("pin_release.py", () => {
     assert.equal(readFileSync(f, "utf8"), `T="${TAG}"\nV="${sha256(readFileSync(VERIFIER))}"\n`);
   });
 
+  it("pins setup.sh and swarm.sh to the shared download library", () => {
+    const fx = fixture();
+    for (const f of [fx.setup, fx.swarm]) {
+      assert.match(
+        readFileSync(f, "utf8"),
+        new RegExp(`^PI_DASH_RELEASE_LIB_SHA256="${sha256(readFileSync(RELEASE_LIB))}"$`, "m"),
+        f
+      );
+    }
+  });
+
   it("refuses a tag that is not a platform release tag", () => {
     for (const tag of ["pidash-v1.2.3", "latest", "stable", "v1.2"]) {
       const f = scratch('T="@PI_DASH_RELEASE_TAG@"\n');
@@ -502,8 +629,16 @@ describe("pin_release.py", () => {
 
   it("refuses a file without the tag placeholder, or a path outside the repository", () => {
     assert.notEqual(pin(["--tag", TAG, "--root", root], [scratch("nothing to pin\n")]).status, 0);
-    assert.notEqual(pin(["--tag", TAG, "--root", root], [scratch('T="@PI_DASH_RELEASE_TAG@"\nX="@PI_DASH_SHA256:../etc/passwd@"\n')]).status, 0);
-    assert.notEqual(pin(["--tag", TAG, "--root", root], [scratch('T="@PI_DASH_RELEASE_TAG@"\nX="@PI_DASH_SHA256:no/such/file@"\n')]).status, 0);
+    assert.notEqual(
+      pin(["--tag", TAG, "--root", root], [scratch('T="@PI_DASH_RELEASE_TAG@"\nX="@PI_DASH_SHA256:../etc/passwd@"\n')])
+        .status,
+      0
+    );
+    assert.notEqual(
+      pin(["--tag", TAG, "--root", root], [scratch('T="@PI_DASH_RELEASE_TAG@"\nX="@PI_DASH_SHA256:no/such/file@"\n')])
+        .status,
+      0
+    );
   });
 });
 
@@ -513,12 +648,30 @@ function fixtureWithCompose(text) {
   const rel = join(fx.env.FAKE_GH, "releases", TAG);
   const build = join(fx.dir, "build");
   writeFileSync(join(build, "docker-compose.yml"), text);
-  const b = run("python3", ["-I", VERIFIER, "build", build, "--family", "platform", "--tag", TAG,
-    "--commit", "a".repeat(40), "--repository", REPO, "--images-dir", join(fx.dir, "images"),
-    "--image-repository", "docker.io/airepublic"]);
+  const b = run("python3", [
+    "-I",
+    VERIFIER,
+    "build",
+    build,
+    "--family",
+    "platform",
+    "--tag",
+    TAG,
+    "--commit",
+    "a".repeat(40),
+    "--repository",
+    REPO,
+    "--images-dir",
+    join(fx.dir, "images"),
+    "--image-repository",
+    "docker.io/airepublic",
+  ]);
   assert.equal(b.status, 0, b.out);
   for (const name of readdirSync(build)) copyFileSync(join(build, name), join(rel, name));
   const manifest = readFileSync(join(rel, "release-manifest.json"));
-  writeFileSync(join(rel, "release-manifest.json.sigstore.json"), `{"identity": "${PLATFORM_ID}", "sha256": "${sha256(manifest)}"}`);
+  writeFileSync(
+    join(rel, "release-manifest.json.sigstore.json"),
+    `{"identity": "${PLATFORM_ID}", "sha256": "${sha256(manifest)}"}`
+  );
   return fx;
 }
