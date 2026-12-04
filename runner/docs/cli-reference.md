@@ -602,6 +602,14 @@ result reference.
     runs switched off is refused with the list of valid states.
   - A repeated call changes nothing: re-running the same call after a
     success is a no-op.
+  - Draft pull requests: with `--result done` into a review, test or
+    completed state, the run's open draft pull requests (the GitHub
+    reviews attached to the issue and the current branch's pull request)
+    are marked ready for review with `gh pr ready` after the move. Any
+    other finish keeps them drafts and appends to the comment (when the
+    run sends one) which pull requests stay drafts and why. The runner setting
+    `[runner.pull_requests] mark_ready_on_finish = false` turns both off.
+    Failures are notes on stderr and never fail the finish.
 - `pidash run yield --outcome <outcome> [--note <line>] [--stop-ticking] [--run-id <uuid>]` —
   report a scheduler run's outcome. Optional; when you send it, make it
   your **last** `pidash` command. The outcome is recorded on the run for

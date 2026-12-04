@@ -120,6 +120,7 @@ mod tests {
             antigravity: Default::default(),
             muse_code: Default::default(),
             approval_policy: Default::default(),
+            pull_requests: Default::default(),
         };
         let home = PathBuf::from("/data/engine/u1/codex-home");
         let out = engine_runner_config(
