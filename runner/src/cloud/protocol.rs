@@ -360,6 +360,12 @@ pub enum ServerMsg {
         /// `0` legacy, `1` machine queue.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         assignment_protocol: Option<u16>,
+        /// Present only for the first-run sample ticket: the file the run
+        /// must produce in the working directory. The daemon launches the
+        /// agent under the sample policy and checks the output itself
+        /// (`crate::sample`). Additive: old servers never send it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sample: Option<Box<crate::sample::SampleSpec>>,
     },
     Cancel {
         run_id: Uuid,
@@ -636,6 +642,14 @@ pub enum FailureReason {
     /// requeue semantics but with a distinct wire name (`agent_auth_missing`)
     /// so the case is distinguishable in telemetry.
     AgentAuthMissing,
+    /// A sample run could not be started safely: the agent is not one the
+    /// sample supports, its installed version cannot enforce the sample's
+    /// permission policy, or the sample spec is invalid. Nothing ran.
+    SampleRejected,
+    /// A sample run finished, but the runner's own check of the output
+    /// failed: the file is missing, not a regular file inside the working
+    /// directory, or holds the wrong content.
+    SampleVerificationFailed,
     /// The engine never came up: the startup handshake (e.g. Muse's
     /// `run.lifecycle.started`, Claude's `system/init`) did not arrive
     /// within `ENGINE_STARTUP_TIMEOUT`. The run produced nothing, so the
@@ -813,11 +827,48 @@ mod tests {
             deadline: None,
             assignment_token: None,
             assignment_protocol: None,
+            sample: None,
         };
         let env = Envelope::new(msg);
         let s = serde_json::to_string(&env).unwrap();
         let back: Envelope<ServerMsg> = serde_json::from_str(&s).unwrap();
         assert_eq!(back.version, WIRE_VERSION);
+    }
+
+    /// The sample field is additive: an assign without it parses to `None`,
+    /// and one with it carries the spec through.
+    #[test]
+    fn assign_sample_field_is_additive() {
+        let mut body = serde_json::json!({
+            "type": "assign",
+            "run_id": "11111111-1111-1111-1111-111111111111",
+            "work_item_id": null,
+            "prompt": "do the thing",
+            "repo_url": null,
+            "repo_ref": null,
+        });
+        let ServerMsg::Assign { sample, .. } = serde_json::from_value(body.clone()).unwrap() else {
+            panic!("expected assign")
+        };
+        assert!(sample.is_none());
+        body["sample"] =
+            serde_json::json!({"file_name": "hello-pidash.txt", "expected_content": "hi"});
+        let ServerMsg::Assign { sample, .. } = serde_json::from_value(body).unwrap() else {
+            panic!("expected assign")
+        };
+        assert_eq!(sample.unwrap().file_name, "hello-pidash.txt");
+    }
+
+    #[test]
+    fn sample_failure_reasons_have_stable_wire_names() {
+        assert_eq!(
+            serde_json::to_value(FailureReason::SampleRejected).unwrap(),
+            "sample_rejected"
+        );
+        assert_eq!(
+            serde_json::to_value(FailureReason::SampleVerificationFailed).unwrap(),
+            "sample_verification_failed"
+        );
     }
 
     /// NEWPIDASH-320 §6.1, §6.3: run-context fields are additive — an old

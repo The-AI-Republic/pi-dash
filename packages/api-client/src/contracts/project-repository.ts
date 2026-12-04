@@ -1,11 +1,10 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// Project repository binding (parity/specs/project-settings-general.md §8,
-// project-settings-part-f.md §PSET-050/051): the General tab's bind row and
-// the Repository tab's status card, sync switch and unbind control. The
-// endpoint answers an unbound marker (`{ bound: false }`) when the project
-// has no binding, and a full binding row once one exists.
+// Project repository binding (parity/specs/project-settings-general.md §8):
+// the General tab's bind row and binding-status read. The endpoint answers
+// an unbound marker (`{ bound: false }`) when the project has no binding,
+// and a full binding row once one exists.
 import * as z from "zod/mini";
 import { ApiClient } from "../client.js";
 import { nullableDateTime, nullableUuid, uuid } from "./fields.js";
@@ -100,35 +99,4 @@ export async function bindProjectRepository(
   const path = `/api/workspaces/${slug}/projects/${projectId}/repository/bind/`;
   const envelope = await client.sendJson<unknown>("POST", path, { json: input });
   return client.parse(ProjectRepositoryBound, envelope.data, `POST ${path}`);
-}
-
-/**
- * PATCH .../repository/ with the sync switch. The server requires a real
- * boolean and a live binding (404 when unbound); the answer is the binding
- * row with the new `is_sync_enabled` value.
- */
-export async function setProjectRepositorySync(
-  client: ApiClient,
-  slug: string,
-  projectId: string,
-  enabled: boolean
-): Promise<ProjectRepositoryBinding> {
-  const path = `/api/workspaces/${slug}/projects/${projectId}/repository/`;
-  const envelope = await client.sendJson<unknown>("PATCH", path, { json: { enabled } });
-  return client.parse(ProjectRepositoryBinding, envelope.data, `PATCH ${path}`);
-}
-
-/**
- * DELETE .../repository/ drops the binding and its GitHub sync rows and
- * answers 200 with the unbound marker. Already-unbound projects answer the
- * same marker.
- */
-export async function unbindProjectRepository(
-  client: ApiClient,
-  slug: string,
-  projectId: string
-): Promise<ProjectRepositoryUnbound> {
-  const path = `/api/workspaces/${slug}/projects/${projectId}/repository/`;
-  const envelope = await client.sendJson<unknown>("DELETE", path, { json: {} });
-  return client.parse(ProjectRepositoryUnbound, envelope.data, `DELETE ${path}`);
 }

@@ -33,7 +33,6 @@ export type ProjectSettingsTabKey =
   | "estimates"
   | "issue_execution"
   | "automations"
-  | "github"
   | "schedulers"
   | "ai_workers";
 
@@ -42,7 +41,7 @@ export type ProjectSettingsStanding = "everyone" | "member" | "admin";
 
 export interface ProjectSettingsTabDef {
   key: ProjectSettingsTabKey;
-  /** Navigation label. Repository stands in for the github suffix. */
+  /** Navigation label. */
   label: string;
   /** Address suffix under the settings root; "" is General. */
   suffix: string;
@@ -74,7 +73,6 @@ export const PROJECT_SETTINGS_TABS: readonly ProjectSettingsTabDef[] = [
     visibleTo: "everyone",
   },
   { key: "automations", label: "Automations", suffix: "/automations", group: "execution", visibleTo: "admin" },
-  { key: "github", label: "Repository", suffix: "/github", group: "execution", visibleTo: "admin" },
   { key: "schedulers", label: "Schedulers", suffix: "/schedulers", group: "execution", visibleTo: "admin" },
   { key: "ai_workers", label: "AI Workers", suffix: "/ai-workers", group: "execution", visibleTo: "member" },
 ];
@@ -211,9 +209,8 @@ export function findVisibleTab(key: ProjectSettingsTabKey, role: ProjectRole): P
 /**
  * Which page screen a tab renders for a role: the tab itself, the
  * not-authorized body, or the general form. Page gates follow the sidebar
- * except for the two pinned mismatches (PSET-004): the Members page is
- * stricter than its sidebar entry (guest refused, sidebar kept), and the
- * Repository page is wider (members admitted though the sidebar hides it).
+ * except for the one pinned mismatch (PSET-004): the Members page is
+ * stricter than its sidebar entry (guest refused, sidebar kept).
  */
 export type ProjectSettingsPageGate = "allowed" | "denied";
 
@@ -221,8 +218,7 @@ export type ProjectSettingsPageGate = "allowed" | "denied";
  * Page gate for one tab, driven by the project role alone (PSET-004; the
  * oracle pins the Members page refusing a project guest even when that
  * person administers the workspace). General and Issue Execution never
- * refuse; the Members page is stricter than its sidebar entry, and
- * Repository wider.
+ * refuse; the Members page is stricter than its sidebar entry.
  */
 export function decidePageGate(tab: ProjectSettingsTabDef, role: ProjectRole): ProjectSettingsPageGate {
   if (role === null || role < ROLE_GUEST) return "denied";
@@ -234,8 +230,6 @@ export function decidePageGate(tab: ProjectSettingsTabDef, role: ProjectRole): P
       return isMemberStanding(role) ? "allowed" : "denied";
     case "states":
     case "labels":
-      return isMemberStanding(role) ? "allowed" : "denied";
-    case "github":
     case "ai_workers":
       return isMemberStanding(role) ? "allowed" : "denied";
     default:
