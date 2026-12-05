@@ -14,6 +14,7 @@
 import type { ChatEvent, ChatMessage, ChatSession, Runner, RunnerStatus } from "@pidash/api-client";
 
 import type { LocalChatApi, LocalChatDecision, LocalChatFrame } from "../../../core/platform/index.js";
+import { PidashAgentNotReadyError, setupRefusalNote } from "../runtime/service.js";
 import type { ChatSubscriptionHandlers, ChatTransport } from "./transport.js";
 
 /** Route id of the bundled engine; it is not a cloud runner id. */
@@ -581,6 +582,16 @@ export function createLocalChatTransport(deps: LocalTransportDeps): LocalChatTra
       } catch (error) {
         // Nothing reached the engine, so no terminal frame will release it.
         if (activeTurns.get(sessionId) === turn) activeTurns.delete(sessionId);
+        if (error instanceof PidashAgentNotReadyError) {
+          // The transcript is the surface the page re-reads on failure:
+          // leave the section pointer there beside the reason, then rethrow
+          // for the toast above the composer. Best-effort like every note.
+          try {
+            await api.appendEvent(account(), sessionId, { role: "system", content: setupRefusalNote(error) });
+          } catch {
+            // The refusal still reaches the page through the rethrow.
+          }
+        }
         throw error;
       }
     },
