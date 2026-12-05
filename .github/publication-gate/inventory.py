@@ -15,7 +15,11 @@ Subcommands (all exit non-zero on findings):
   history [--denylist-env VAR] [REF...]    every reachable blob passes it
                                            (default: all local refs)
   design-docs                              every .ai_design/ file has a
-                                           disposition and obeys it
+                                           disposition and obeys it; kept and
+                                           redacted docs carry no private detail
+
+history refuses a shallow clone, which would hide old commits. A clean result
+says when no denylist was applied: the generic rules alone are not clearance.
 
 Findings name the rule, the commit and the path, never the matched value.
 """
@@ -38,6 +42,23 @@ INVENTORY_PATH = ".github/publication-gate/INVENTORY.md"
 DESIGN_DIR = ".ai_design/"
 DISPOSITIONS = {"keep", "redacted", "removed"}
 _ROW = re.compile(r"^\|\s*`(\.ai_design/[^`]+)`\s*\|\s*(\w+)\s*\|")
+
+# The private detail INVENTORY.md's redaction rules name, as patterns a kept or
+# redacted doc must not match. The overlay's names are public (see INVENTORY.md,
+# "keep"); a source line inside it, its issue keys and its secret-store
+# parameters are not. The key prefix is joined so this file never matches it.
+_OVERLAY_ROOT = r"(?:rust-cloud|cloud-api|pidash-cloud|pi_dash_cloud)/"
+PRIVATE_DETAIL = (
+    ("private-issue-key", re.compile(r"\b" + "PRIVATE" + "PI1" + r"-\d+\b")),
+    ("overlay-source-line", re.compile(
+        r"\b" + _OVERLAY_ROOT + r"[^\s`|]*:\d|\b[Oo]verlay\s+`[^`]+:\d")),
+    ("secret-store-parameter", re.compile(
+        r"\bSSM\s+`[A-Z][A-Z0-9_*]*`|`[A-Z][A-Z0-9_*]*` parameters? (?:from|in) SSM\b")),
+)
+
+
+class ShallowClone(RuntimeError):
+    """History in a shallow clone stops at the graft, so a scan would miss commits."""
 
 
 def _git(repo_root, *args, input=None):
@@ -72,13 +93,20 @@ def scan_tree(repo_root=REPO_ROOT, denylist=(), allowlist=None):
     return gate._withhold_marked_locations(findings, list(denylist))
 
 
+def is_shallow(repo_root):
+    return _git(repo_root, "rev-parse", "--is-shallow-repository").strip() == b"true"
+
+
 def _reachable_blobs(repo_root, refs):
-    """(blob sha, first path seen) for every blob reachable from refs."""
+    """(blob sha, first path seen or "") for every blob reachable from refs.
+
+    A blob a tag or ref points at directly has no path; it is still scanned.
+    """
     out = _git(repo_root, "rev-list", "--objects", *refs)
     seen = {}
     for line in out.decode("utf-8", "surrogateescape").splitlines():
         sha, _, path = line.partition(" ")
-        if path and sha not in seen:
+        if sha not in seen or (path and not seen[sha]):
             seen[sha] = path
     kinds = _git(repo_root, "cat-file", "--batch-check=%(objectname) %(objecttype)",
                  input="\n".join(seen).encode()).decode().split("\n")
@@ -93,8 +121,15 @@ def _blob_commit(repo_root, refs, path, blob):
 
 
 def scan_history(repo_root=REPO_ROOT, refs=("--all",), denylist=(), allowlist=None, progress=None):
-    """Scan every blob reachable from refs. Returns (blob count, findings)."""
+    """Scan every blob reachable from refs. Returns (blob count, findings).
+
+    Only digest allowlist entries apply: a path entry vouches for the file at
+    that path today, not for every older blob that once sat there.
+    """
+    if is_shallow(repo_root):
+        raise ShallowClone(f"{repo_root} is a shallow clone; fetch full history (git fetch --unshallow)")
     allowlist = gate.load_allowlist(repo_root) if allowlist is None else allowlist
+    allowlist = [(rule, target) for rule, target in allowlist if target.startswith("sha256:")]
     blobs = _reachable_blobs(repo_root, list(refs))
     findings = []
     proc = subprocess.Popen(["git", "-C", str(repo_root), "cat-file", "--batch"],
@@ -104,14 +139,19 @@ def scan_history(repo_root=REPO_ROOT, refs=("--all",), denylist=(), allowlist=No
             proc.stdin.write(sha.encode() + b"\n")
             proc.stdin.flush()
             header = proc.stdout.readline().split()
+            if len(header) != 3:
+                raise RuntimeError(f"git cat-file could not read blob {sha}: {b' '.join(header).decode()}")
             data = proc.stdout.read(int(header[2]))
             proc.stdout.read(1)
             found = []
             ctx = {"denylist": list(denylist), "allowlist": allowlist, "findings": found}
-            gate._scan_name(path, path, ctx)
-            gate._scan_stream(io.BytesIO(data), path, ctx)
+            location = path or f"(blob {sha[:12]}, no path)"
+            if path:
+                gate._scan_name(path, path, ctx)
+            gate._scan_stream(io.BytesIO(data), location, ctx)
             for f in gate._withhold_marked_locations(found, list(denylist)):
-                f.detail += f"; blob {sha[:12]}, first in commit {_blob_commit(repo_root, list(refs), path, sha)[:12]}"
+                commit = _blob_commit(repo_root, list(refs), path, sha)[:12] if path else "(a ref)"
+                f.detail += f"; blob {sha[:12]}, first in commit {commit}"
                 findings.append(f)
             if progress and n % 5000 == 0:
                 progress(f"{n}/{len(blobs)} blobs")
@@ -144,7 +184,19 @@ def design_doc_problems(repo_root=REPO_ROOT):
             problems.append(f"{path}: marked removed but still in the tree")
         elif disposition != "removed" and path not in present:
             problems.append(f"{path}: marked {disposition} but not in the tree")
+        elif disposition != "removed":
+            text = (pathlib.Path(repo_root) / path).read_text(errors="replace")
+            for number, line in enumerate(text.splitlines(), 1):
+                for rule, pattern in PRIVATE_DETAIL:
+                    if pattern.search(line):
+                        problems.append(f"{path}:{number}: {rule} (marked {disposition})")
     return problems
+
+
+def summary(label, findings, denylist):
+    if findings:
+        return f"{label}: {len(findings)} finding(s)"
+    return f"{label}: clean" if denylist else f"{label}: clean (generic rules only; no denylist applied)"
 
 
 def main(argv=None):
@@ -169,12 +221,17 @@ def main(argv=None):
         findings = scan_tree(denylist=denylist)
         label = "tracked tree"
     else:
-        count, findings = scan_history(refs=args.refs or ["--all"], denylist=denylist,
-                                       progress=lambda m: print(m, file=sys.stderr))
-        label = f"{count} reachable blobs"
+        refs = args.refs or ["--all"]
+        try:
+            count, findings = scan_history(refs=refs, denylist=denylist,
+                                           progress=lambda m: print(m, file=sys.stderr))
+        except ShallowClone as exc:
+            print(f"::error::{exc}")
+            return 2
+        label = f"{count} reachable blobs from {' '.join(refs)}"
     for f in findings:
         print(f"::error::{f}")
-    print(f"{label}: clean" if not findings else f"{label}: {len(findings)} finding(s)")
+    print(summary(label, findings, denylist))
     return 1 if findings else 0
 
 

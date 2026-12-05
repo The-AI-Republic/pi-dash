@@ -20,7 +20,10 @@ owners and was not available to this pass. Re-running each scan with
 `inventory.py history` over every branch, tag and pull request head fetched
 from the public remote on 2026-12-02 (265 branches, 47 tags, 3,577 pull
 request heads): 54,298 distinct blobs, every one scanned, archives and
-compressed blobs opened.
+compressed blobs opened. The counts are this pass's record; rerunning
+`inventory.py history` after fetching the same refs reproduces the scan.
+Since this pass the tool also scans blobs a ref points at directly, applies
+only digest allowlist entries to history, and refuses a shallow clone.
 
 Result: no findings.
 
@@ -31,8 +34,10 @@ history is handled by rotating the credential, not by rewriting.
 ## Public refs
 
 The 265 branches, 47 tags and 3,577 pull request heads above are all covered
-by the history scan. Branch and tag names were also scanned: clean. Release
-notes and titles of all 48 GitHub releases were scanned: clean.
+by the history scan. Branch and tag names, and the release notes and titles
+of all 48 GitHub releases, were exported as text and scanned with `gate.py
+scan` during this pass: clean. `inventory.py` does not repeat these scans,
+nor scan commit messages.
 
 Four public branches carry the cloud edition's internal project key in
 their names (three have open pull requests from September 2026, one was
@@ -86,6 +91,9 @@ Every file under `.ai_design/` was read for private implementation detail.
 - **redacted** (R): private source paths with line numbers, private commit
   hashes, private issue keys and deployment details (secret-store paths,
   compose files) were replaced by neutral wording. The design text stays.
+  `inventory.py design-docs` fails when a kept or redacted doc still carries
+  a private issue key, a source line in the cloud overlay or a named
+  secret-store parameter.
 - **removed**: moved out of the public tree. None in this pass.
 
 The full documents, before redaction, remain in public history, which the
@@ -95,7 +103,7 @@ New design docs default to the private repository. `test_inventory.py`
 fails for any file under `.ai_design/` without a row below, so a doc is
 public only once it is reviewed and marked `keep` here.
 
-**Disposition:** 21 docs redacted, 156 kept, none removed.
+**Disposition:** 22 docs redacted, 155 kept, none removed.
 
 | Path                                                                                       | Disposition | Reason                           |
 | ------------------------------------------------------------------------------------------ | ----------- | -------------------------------- |
@@ -133,7 +141,7 @@ public only once it is reviewed and marked `keep` here.
 | `.ai_design/integrate_ai_agent/02-backend.md`                                              | redacted    | Private internals removed (R)    |
 | `.ai_design/integrate_ai_agent/03-frontend.md`                                             | keep        | No private detail                |
 | `.ai_design/integrate_ai_agent/04-cloud.md`                                                | redacted    | Private internals removed (R)    |
-| `.ai_design/integrate_ai_agent/05-rollout.md`                                              | keep        | No private detail                |
+| `.ai_design/integrate_ai_agent/05-rollout.md`                                              | redacted    | Private internals removed (R)    |
 | `.ai_design/integrate_ai_agent/06-chat-ui-refactor.md`                                     | keep        | No private detail                |
 | `.ai_design/integrate_ai_agent/README.md`                                                  | keep        | No private detail                |
 | `.ai_design/issue_run_improve/design.md`                                                   | keep        | No private detail                |

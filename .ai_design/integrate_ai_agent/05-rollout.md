@@ -36,7 +36,8 @@
 
 **Phase 3 — Cloud enablement (private repo) — minimal after the BYOK-only decision**
 
-- SSM `ASSISTANT_ENCRYPTION_KEY`, `ASSISTANT_BLOCK_PRIVATE_URLS=True`, (optionally) tighter
+- The assistant's encryption key and private-URL blocking, set through the cloud deployment's
+  existing secret pipeline, (optionally) tighter
   message-throttle env, observability dashboards. **No quota / plan / billing work in MVP**
   (deferred design parked in 04-cloud.md §2).
 
