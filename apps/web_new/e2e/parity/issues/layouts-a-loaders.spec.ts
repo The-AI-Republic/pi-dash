@@ -212,7 +212,7 @@ test(
 );
 
 test(
-  specTitle(["ISS-006"], "bug:NEWFRONT-170 quick-add reconciles with no temp row while pending"),
+  specTitle(["ISS-006"], "bug:NEWFRONT-170 create reconciles with no temp row while pending"),
   { tag: specTags(["ISS-006"]) },
   async ({ driver, seed }) => {
     test.setTimeout(720_000);
@@ -227,11 +227,16 @@ test(
     // confirms. Actual on the oracle: no temp row renders at any point;
     // the row appears only at confirm (bug:NEWFRONT-170). The new app
     // renders the temp row, so its leg pins presence below (spec §10
-    // gate alignment).
+    // gate alignment). Creation goes through the group-header modal:
+    // the list quick-add is removed (PDASHOSS01-452).
     const title = `Parity optimistic ${uniqueSuffix()}`;
     await driver.layoutsStallIssueMutation(20_000);
     try {
-      const settled = driver.layoutsListQuickAdd(title, "All work items");
+      const settled = (async () => {
+        await driver.layoutsGroupHeaderAddChoose("All work items", null);
+        await driver.layoutsWorkItemModalSetTitle(title);
+        await driver.layoutsWorkItemModalSubmit();
+      })();
       // The stall holds the POST a full 20s from fire; the count proves
       // the request fired and pended, so the temp watch below covers a
       // real pend window however late the request fires.

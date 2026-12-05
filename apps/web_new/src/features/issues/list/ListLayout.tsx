@@ -5,8 +5,8 @@
 // one section for the flat list or one per group value; sections collapse
 // through the shared stored set, empty sections follow the display flag,
 // grouped sections page with an explicit row while the flat list loads
-// the next page from a scroll sentinel, and each section ends with its
-// quick-add. Rows own peek and expansion.
+// the next page from a scroll sentinel. Rows own peek and expansion;
+// the group header owns creation.
 
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import type { IssueListItem } from "@pidash/api-client";
@@ -20,12 +20,7 @@ import { projectDetailsQueryOptions, projectsQueryOptions } from "../../projects
 import { isCollapsed, readCollapsedGroups, useToggleCollapsedGroup } from "./collapse.js";
 import { partitionFresh } from "../freshness/fresh.js";
 
-import {
-  creationDisabledForGroup,
-  quickAddDisabledReason,
-  sectionPrefill,
-  type IssueGroupSection,
-} from "./grouping.js";
+import { creationDisabledForGroup, sectionPrefill, type IssueGroupSection } from "./grouping.js";
 import { GroupHeader } from "./GroupHeader.js";
 
 import { ListRow } from "./ListRow.js";
@@ -61,7 +56,6 @@ const LazyIssuePeek = React.lazy(() =>
 const LazyCreateDialog = React.lazy(() =>
   import("../components/WorkItemCreateDialog.js").then((module) => ({ default: module.WorkItemCreateDialog }))
 );
-const LazyQuickAdd = React.lazy(() => import("./QuickAdd.js").then((module) => ({ default: module.QuickAdd })));
 
 /** Flat-list sentinel that loads the next page when scrolled into view. */
 function useSentinel(onIntersect: () => void, enabled: boolean): React.RefObject<HTMLDivElement | null> {
@@ -118,8 +112,6 @@ export interface ListLayoutProps extends LayoutPeekProps {
   onRegisterOverlays?: ((overlays: ListLayoutOverlays) => void) | undefined;
   /** Stored rich filters scoping every page (ISS-095–099). */
   richFilters?: RichExpression | undefined;
-  /** Whether this view offers inline quick-add (ISS-011). */
-  enableQuickAdd?: boolean | undefined;
   /**
    * Project-aware edit permission from the host route. Archived projects
    * and project guests are read-only even when the workspace role allows
@@ -211,7 +203,6 @@ export function ListLayout({
   compact = false,
   onRegisterOverlays,
   richFilters = {},
-  enableQuickAdd = true,
   canEdit,
   creationBlockedReason,
   enableSelection = true,
@@ -363,14 +354,6 @@ export function ListLayout({
     if (creationBlockedReason !== undefined) return creationBlockedReason;
     return creationBlockedInColumn({ projectId, groupDimension: prefs.groupBy, columnKey: sectionKey });
   }
-  const quickAddReason = quickAddDisabledReason({
-    canEdit: editAllowed,
-    completedCycle,
-    completedModule,
-    enableQuickAdd,
-    groupBy: prefs.groupBy,
-  });
-  const quickAddDisabled = quickAddReason !== undefined;
   const canAdd = editAllowed && !completedContext && !creationDisabledForGroup(prefs.groupBy);
   const menu = cycleId !== undefined || moduleId !== undefined;
 
@@ -571,20 +554,6 @@ export function ListLayout({
                     Load more
                   </button>
                 ) : null}
-                <React.Suspense fallback={null}>
-                  <LazyQuickAdd
-                    workspaceSlug={workspaceSlug}
-                    projectId={projectId}
-                    projectIdentifier={projectIdentifier}
-                    cycleId={cycleId}
-                    moduleId={moduleId}
-                    prefill={sectionPrefill(prefs.groupBy, section)}
-                    {...(pages.grouped ? { groupKey: section.key } : {})}
-                    defaultStateId={projectDetails?.default_state ?? null}
-                    disabled={quickAddDisabled || creationReasonFor(section.key) !== undefined}
-                    disabledReason={quickAddReason ?? creationReasonFor(section.key)}
-                  />
-                </React.Suspense>
               </>
             )}
           </section>
