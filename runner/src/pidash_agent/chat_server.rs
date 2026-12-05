@@ -1774,6 +1774,7 @@ fn turn_id_of(value: &serde_json::Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::codex::gateway::CHAT_MODEL_AUTH_FAILED;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     /// Recording sink: captures every streamed frame per session.
@@ -2117,6 +2118,89 @@ done
         assert!(
             !seen.contains("## Pi Dash CLI"),
             "sinks stay free of guidance"
+        );
+    }
+
+    /// Fake whose first turn meets the gateway's 401 refusal the way the
+    /// bundled engine reports it (an `error` willRetry notice), and whose
+    /// later turns complete. `printf` logging, as in `guidance_script`:
+    /// the first prompt carries multi-line guidance.
+    fn refusal_then_complete_script() -> String {
+        PRELUDE.to_string()
+            + r#"
+refused=0
+while read -r line; do
+  printf '%s\n' "$line" >> "$DIR/requests.log"
+  case "$line" in
+    *'"method":"thread/start"'*)
+      id=$(rid "$line")
+            printf '{"jsonrpc":"2.0","id":%s,"result":{"threadId":"th-1"}}\n' "$id";;
+    *'"method":"thread/resume"'*)
+      id=$(rid "$line"); t=$(tidp "$line")
+            printf '{"jsonrpc":"2.0","id":%s,"result":{"threadId":"%s"}}\n' "$id" "$t";;
+    *'"method":"turn/start"'*)
+      id=$(rid "$line"); t=$(tidp "$line")
+      if [ "$refused" -eq 0 ]; then
+        refused=1
+            printf '{"jsonrpc":"2.0","id":%s,"result":{"turn":{"id":"turn-1"}}}\n' "$id"
+            printf '{"jsonrpc":"2.0","method":"error","params":{"error":{"message":"Reconnecting... 1/5","codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":401}},"additionalDetails":"unexpected status 401 Unauthorized: bad credentials, url: https://gateway.test/v1/responses, request id: req_1"},"willRetry":true,"threadId":"%s","turnId":"turn-1"}}\n' "$t"
+      else
+            printf '{"jsonrpc":"2.0","id":%s,"result":{"turn":{"id":"turn-2"}}}\n' "$id"
+            printf '{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"threadId":"%s","text":"hi"}}\n' "$t"
+            printf '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"%s","turn":{"id":"turn-2","status":"completed"},"done":{"text":"done"}}}\n' "$t"
+      fi;;
+    *'"method":"turn/interrupt"'*)
+      id=$(rid "$line")
+            printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id";;
+    *'"method":"thread/unsubscribe"'*)
+      id=$(rid "$line")
+            printf '{"jsonrpc":"2.0","id":%s,"result":{"status":"unsubscribed"}}\n' "$id";;
+  esac
+done
+"#
+    }
+
+    /// PIDESKAPP-161: after the gateway refuses the credential (401), the
+    /// desktop retries with an empty continuation instead of resending the
+    /// prompt. That retry must run as a new turn on the same resumed thread
+    /// and complete: the engine saw the original prompt exactly once.
+    #[tokio::test]
+    async fn auth_failed_retry_with_empty_continuation_completes_on_the_same_thread() {
+        let probe = Probe::new(vec![&refusal_then_complete_script()]);
+        let id = Uuid::new_v4();
+        let mut sink = RecSink::default();
+        let first = run_send(&probe.server, id, probe.send_spec("summarise X"), &mut sink).await;
+        assert!(
+            matches!(first, TurnTerminal::Failed { ref code, .. } if code == CHAT_MODEL_AUTH_FAILED),
+            "first turn fails as model_auth_failed, got {first:?}"
+        );
+        let second = run_send(&probe.server, id, probe.send_spec(""), &mut sink).await;
+        assert!(
+            matches!(second, TurnTerminal::Completed { .. }),
+            "empty continuation completes, got {second:?}"
+        );
+        let log = probe.log();
+        let turns: Vec<String> = log
+            .lines()
+            .filter(|line| line.contains("\"method\":\"turn/start\""))
+            .map(str::to_string)
+            .collect();
+        assert_eq!(turns.len(), 2, "two turns started, log:\n{log}");
+        assert!(
+            turns[0].contains("summarise X"),
+            "first turn carries the prompt"
+        );
+        assert!(
+            !turns[1].contains("summarise X") && turns[1].contains("\"text\":\"\""),
+            "retry adds no prompt text, second turn/start:\n{}",
+            turns[1]
+        );
+        // One thread for both turns: the retry resumed it, not replaced it.
+        let starts = log.matches("\"method\":\"thread/start\"").count();
+        assert_eq!(starts, 1, "single thread/start, log:\n{log}");
+        assert!(
+            turns.iter().all(|t| t.contains("\"threadId\":\"th-1\"")),
+            "both turns on th-1:\n{turns:?}"
         );
     }
 
