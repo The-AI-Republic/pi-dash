@@ -169,15 +169,12 @@ describe("DevMachinesTable", () => {
     const engine: Partial<DevMachine> = {
       engine_paused_by_owner: true,
       engine_auto_pause_reason: "",
-      engine_team_runs: false,
       engine_sign_in_state: "expiring",
     };
     setup({ machines: [machine("one", engine)], onSetting, runners: [runner("e1", "one", "desktop_bundled", "P")] });
     fireEvent.click(screen.getByRole("button", { name: MACHINE_DETAILS_SHOW }));
     fireEvent.click(screen.getByRole("button", { name: "Resume the Pi Dash Agent" }));
     expect(onSetting).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "pause", paused: false }));
-    fireEvent.click(screen.getByRole("switch"));
-    expect(onSetting).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "team-runs", enabled: true }));
     // The engine has no sign-in of its own: no machine setting signs it out.
     expect(screen.queryByRole("button", { name: "Sign out Pi Dash Agent" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));

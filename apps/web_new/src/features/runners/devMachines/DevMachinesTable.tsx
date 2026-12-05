@@ -9,7 +9,7 @@
 // failure and empty each occupy a full-width row inside the same table,
 // so the page chrome never collapses while the list is unsettled.
 
-import { Badge, Button, IconButton, Switch } from "@pidash/kit";
+import { Badge, Button, IconButton } from "@pidash/kit";
 import type { DevMachine, Runner } from "@pidash/api-client";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import * as React from "react";
@@ -56,9 +56,6 @@ export const MACHINE_RUNNERS_LOADING = "Loading runners…";
 export const MACHINE_RENAME_LABEL = "Rename";
 export const MACHINE_PAUSE_LABEL = "Pause the Pi Dash Agent";
 export const MACHINE_RESUME_LABEL = "Resume the Pi Dash Agent";
-export const MACHINE_TEAM_RUNS_LABEL = "Teammates can start runs on my issues";
-export const MACHINE_TEAM_RUNS_HINT =
-  "Off: only your own runs, and automatic runs on your issues, use this computer's Pi Dash Agent and your wallet.";
 
 /** "Replaced by <machine>": the merge offer for a wiped computer. */
 export function replacedByLabel(targetName: string): string {
@@ -69,7 +66,6 @@ export function replacedByLabel(targetName: string): string {
 export type MachineSettingRequest =
   | { kind: "rename"; machine: DevMachine }
   | { kind: "pause"; machine: DevMachine; paused: boolean }
-  | { kind: "team-runs"; machine: DevMachine; enabled: boolean }
   | { kind: "replace"; machine: DevMachine; target: DevMachine }
   | { kind: "remove-pidash-agent"; machine: DevMachine; runner: Runner };
 
@@ -229,20 +225,6 @@ function MachineDetails({
           label={(runner) => `${runner.name} · ${runnerProject(runner)}`}
         />
       </div>
-      {settings.teamRuns ? (
-        <div className="flex flex-col gap-(--space-1)">
-          <div className="flex items-center gap-(--space-2)">
-            <Switch
-              checked={machine.engine_team_runs === true}
-              label={MACHINE_TEAM_RUNS_LABEL}
-              disabled={disabled}
-              onCheckedChange={(enabled) => request({ kind: "team-runs", machine, enabled })}
-            />
-            <span className="text-body text-(--text)">{MACHINE_TEAM_RUNS_LABEL}</span>
-          </div>
-          <p className="text-meta text-(--text-muted)">{MACHINE_TEAM_RUNS_HINT}</p>
-        </div>
-      ) : null}
       <div className="flex flex-wrap gap-(--space-2)">
         {settings.rename ? (
           <Button

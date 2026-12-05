@@ -186,18 +186,17 @@ export function pidashAgentState(
 export interface MachineSettings {
   rename: boolean;
   pause: boolean;
-  teamRuns: boolean;
 }
 
 /**
  * Settings available for one machine. A revoked machine offers none.
- * Pause and the team-runs opt-in govern the machine's engine, so they
- * need a live engine runner on it and their field on the payload (an
- * older server simply hides them). The engine has no sign-in of its own
+ * Pause governs the machine's engine, so it needs a live engine
+ * runner on it and its field on the payload (an older server simply
+ * hides it). The engine has no sign-in of its own
  * (desktop_unified_signin U-3), so no machine setting signs it out.
  */
 export function machineSettings(
-  machine: Pick<DevMachine, "revoked_at" | "engine_paused_by_owner" | "engine_team_runs">,
+  machine: Pick<DevMachine, "revoked_at" | "engine_paused_by_owner">,
   context: MachinePidashAgentContext
 ): MachineSettings {
   const live = machine.revoked_at === null;
@@ -205,7 +204,6 @@ export function machineSettings(
   return {
     rename: live,
     pause: engine && machine.engine_paused_by_owner !== undefined,
-    teamRuns: engine && machine.engine_team_runs !== undefined,
   };
 }
 

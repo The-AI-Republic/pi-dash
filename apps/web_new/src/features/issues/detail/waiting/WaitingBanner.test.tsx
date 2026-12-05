@@ -323,6 +323,29 @@ describe("WaitingBanner", () => {
     expect(screen.getByRole("button", { name: "Cancel run" })).toBeInTheDocument();
   });
 
+  it("states plainly when none of the starter's runners is available", async () => {
+    const { queryClient } = harness();
+    renderBanner(
+      queryClient,
+      waitingIssue({
+        wait: {
+          reason: "no_starter_runner_available",
+          pin_kind: "locality",
+          runner: null,
+          runner_name: "Bob",
+          runner_last_seen_at: null,
+          runs_ahead: 0,
+          releasable: false,
+        },
+        activeRun: { pinned_runner: null, pinned_runner_name: null, pin_kind: "locality" },
+      })
+    );
+    await screen.findByText("None of your runners is available.");
+    expect(screen.queryByRole("button", { name: /Run on any runner in/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change runner" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel run" })).toBeInTheDocument();
+  });
+
   it("releases the run to the pod with one POST", async () => {
     const { calls, queryClient } = harness();
     renderBanner(queryClient, waitingIssue({ wait: { pin_kind: "locality" }, activeRun: { pin_kind: "locality" } }));
