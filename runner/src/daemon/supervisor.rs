@@ -489,9 +489,16 @@ impl Supervisor {
         }
 
         spawn_ctx.abort_all_tasks();
-        // Stop the shared chat server: running turns fail with
-        // `daemon_stopping` and the child is reaped with the daemon.
-        spawn_ctx.local_chat.server().shutdown().await;
+        // Stop the shared chat server and empty every aborted run's
+        // containment unit before exiting (PIDESKAPP-31): shutdown used to
+        // return while the chat child was still stopping and aborted runs'
+        // TERM → grace → KILL cleanups were still queued, so engine
+        // children survived the daemon. Both waits are bounded; a service
+        // manager SIGKILL past its stop timeout is the backstop.
+        tokio::join!(
+            spawn_ctx.local_chat.server().shutdown(),
+            containment::await_shutdown_cleanups(containment::SHUTDOWN_CLEANUP_TIMEOUT),
+        );
         if let Some(h) = machine_handle {
             h.abort();
         }
