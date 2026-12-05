@@ -118,3 +118,58 @@ def test_daemon_desktop_enroll_denies_web_session(user_client, daemon_world):
         "error": "desktop_session_required",
         "detail": "This endpoint is available to the Pi Dash desktop app.",
     }
+
+
+def _bare_session_client(settings, daemon_world):
+    """Session-cookie client with no CSRF cookie or header (PIDESKAPP-230).
+
+    The sign-in jar carries both ``session-id`` and ``csrftoken`` cookies, so
+    a bare client is built from the session cookie alone: exactly what a
+    forged cross-site request (or a client that dropped the header) sends.
+    """
+    import os
+
+    from _harness.auth import api_client as bare_session_client
+    from _harness.auth import login_session
+    from _harness.http import api_client
+
+    with api_client(settings.base_url) as client:
+        login_session(
+            client,
+            email=daemon_world["owner"]["email"],
+            password=daemon_world["owner"]["password"],
+        )
+        cookie_name = os.environ.get("SESSION_COOKIE_NAME", "session-id")
+        session_cookie = client.cookies.get(cookie_name) or client.cookies.get("sessionid")
+    assert session_cookie, "sign-in set no session cookie"
+    return bare_session_client(settings.base_url, session_cookie)
+
+
+def test_daemon_desktop_enroll_rejects_tokenless_post(settings, daemon_world):
+    """DRF ``SessionAuthentication.enforce_csrf`` runs before ``IsDesktopSession``.
+
+    A session POST with no CSRF cookie/token is 403 ``CSRF Failed``, not the
+    desktop gate (PIDESKAPP-230).
+    """
+    with _bare_session_client(settings, daemon_world) as bare:
+        response = bare.post(
+            f"{DAEMON}/dev-machines/desktop-enroll/",
+            json={
+                "workspace_slug": daemon_world["workspace"]["slug"],
+                "host_label": "my-macbook",
+                "app_version": "9.9.9",
+            },
+        )
+    assert response.status_code == 403
+    assert response.json() == {"detail": "CSRF Failed: CSRF cookie not set."}
+
+
+def test_daemon_desktop_enroll_rejects_tokenless_delete(settings, daemon_world):
+    """Same CSRF gate for DELETE (PIDESKAPP-230)."""
+    with _bare_session_client(settings, daemon_world) as bare:
+        response = bare.delete(
+            f"{DAEMON}/dev-machines/desktop-enroll/",
+            params={"host_label": "my-macbook"},
+        )
+    assert response.status_code == 403
+    assert response.json() == {"detail": "CSRF Failed: CSRF cookie not set."}
