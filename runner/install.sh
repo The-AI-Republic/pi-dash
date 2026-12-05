@@ -291,6 +291,21 @@ if [ ! -x "$PIDASH_BIN" ]; then
   exit 1
 fi
 
+# The `opendash` alias (design §5 P2: a symlink on Unix, refreshed by
+# `pidash update` on every update). Under Git Bash the installed file is
+# `pidash.exe`, where a bare symlink would not resolve: install a real
+# `opendash.exe` copy there instead, mirroring what the MSI lays down.
+case "$PIDASH_BIN" in
+  *.exe)
+    cp -f "$PIDASH_BIN" "$INSTALL_DIR/opendash.exe" ||
+      fail "could not write $INSTALL_DIR/opendash.exe."
+    ;;
+  *)
+    ln -sfn pidash "$INSTALL_DIR/opendash" ||
+      fail "could not link $INSTALL_DIR/opendash."
+    ;;
+esac
+
 # The downloads are no longer needed, and `exec` below skips the EXIT trap.
 rm -rf "$WORK"
 trap - EXIT

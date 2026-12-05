@@ -13,7 +13,9 @@ const TASK_NAME: &str = "PiDash";
 /// the interactive user who installed Pi Dash.
 pub async fn write_unit(paths: &Paths) -> Result<()> {
     paths.ensure()?;
-    let exe = std::env::current_exe().context("resolving current pidash.exe path")?;
+    // The alias resolves to its `pidash` sibling, so `opendash install`
+    // writes the pidash path (design §5 P2).
+    let exe = crate::util::self_exe::self_exe();
     let exe = validate_exe_path(&exe)?;
     let task_run = format!("\"{exe}\" __run");
     run_schtasks(&[
