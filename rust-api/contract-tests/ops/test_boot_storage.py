@@ -104,7 +104,7 @@ EXPECTED_LEAVES = [
     ("contenttypes", "0002_remove_content_type_name"),
     ("db", "0184_paused_state_is_hidden"),
     ("django_celery_beat", "0018_improve_crontab_helptext"),
-    ("license", "0006_instance_is_current_version_deprecated"),
+    ("license", "0007_instance_setup_proof"),
     ("prompting", "0007_reseed_directional_relations"),
     ("runner", "0044_agentrun_queue_columns"),
     ("sessions", "0001_initial"),

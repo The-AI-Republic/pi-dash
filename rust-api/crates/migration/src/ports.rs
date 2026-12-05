@@ -1,8 +1,8 @@
 //! Forward ports after the baseline (NEWPIDASH-380).
 //!
-//! Only for the pre-decision Django-authored tail — `db/0184`
-//! (NEWPIDASH-417) and `runner/0044` (NEWPIDASH-372) — the last changes
-//! authored with a Django half. Each port checks `django_migrations`
+//! Only for changes that ship with a Django half: the pre-decision tail —
+//! `db/0184` (NEWPIDASH-417) and `runner/0044` (NEWPIDASH-372) — and
+//! `license/0007` (PDASHOSS01-390, the setup proof columns). Each port checks `django_migrations`
 //! first: on adopted databases the Django row is already there, so the
 //! port imports it (records only the migrator's own history row, never
 //! reruns it); on fresh databases it applies its SQL file — DDL plus any
@@ -37,6 +37,13 @@ pub async fn apply(manager: &SchemaManager<'_>, index: usize) -> Result<(), DbEr
             // raw-sql: forward-port DDL has no SeaORM builder form, like the baseline snapshot.
             db.execute_unprepared(include_str!(
                 "../sql/ports/runner_0044_agentrun_queue_columns.sql"
+            ))
+            .await?;
+        }
+        2 => {
+            // raw-sql: forward-port DDL has no SeaORM builder form, like the baseline snapshot.
+            db.execute_unprepared(include_str!(
+                "../sql/ports/license_0007_instance_setup_proof.sql"
             ))
             .await?;
         }

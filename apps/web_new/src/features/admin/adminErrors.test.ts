@@ -36,6 +36,18 @@ describe("resolveSetupError", () => {
     }
   });
 
+  it("renders a rejected setup proof under the proof field (PDASHOSS01-390)", () => {
+    expect(resolveSetupError("5195", "INVALID_SETUP_PROOF")).toEqual({
+      placement: "inline-proof",
+      text: "INVALID_SETUP_PROOF",
+    });
+    expect(resolveSetupError("INVALID_SETUP_PROOF", "parity-probe-proof")).toEqual({
+      placement: "inline-proof",
+      text: "parity-probe-proof",
+    });
+    expect(resolveSetupError("5195", undefined).text).not.toBeNull();
+  });
+
   it("places the numeric codes the server sends like their named counterparts (NEWFRONT-457)", () => {
     expect(resolveSetupError("5160", "5160-message")).toEqual({ placement: "inline-email", text: "5160-message" });
     expect(resolveSetupError("5021", "5021-message")).toEqual({ placement: "inline-password", text: "5021-message" });

@@ -67,9 +67,13 @@ update_env_value(){
         return 0
     fi
 
-    # if key and value are not empty, update the value
+    # if key and value are not empty, update the value. Escape the
+    # characters sed treats specially in the replacement (\\, & and the |
+    # delimiter) so the value is written verbatim.
     if [ -n "$key" ] && [ -n "$value" ]; then
-        sed -i "s|^$key=.*|$key=$value|" pi_dash.env
+        local escaped
+        escaped=$(printf '%s' "$value" | sed -e 's/[\\&|]/\\&/g')
+        sed -i "s|^$key=.*|$key=$escaped|" pi_dash.env
         return 0
     fi
 

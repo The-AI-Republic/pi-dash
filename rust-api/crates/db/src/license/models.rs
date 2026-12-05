@@ -162,6 +162,8 @@ pub mod instance {
         "is_telemetry_enabled",
         "is_support_required",
         "is_setup_done",
+        "setup_proof_hash",
+        "setup_proof_issued_at",
         "is_signup_screen_visited",
         "is_verified",
         "is_test",

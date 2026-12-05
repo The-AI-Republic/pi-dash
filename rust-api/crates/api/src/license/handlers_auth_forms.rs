@@ -38,6 +38,12 @@
 //!   `on`/`yes` (trimmed, any case) stores `true`; a missing field and
 //!   anything else store `false` (see [`coerce_telemetry`]). Error
 //!   redirects echo the parsed value as `True`/`False`.
+//!   The claim is one transaction with the instance row locked
+//!   (`transaction.atomic` + `select_for_update`, PDASHOSS01-390), so a
+//!   failure after the User, Profile and InstanceAdmin rows rolls them back.
+//! * The claim needs the one-time setup proof (`INVALID_SETUP_PROOF`,
+//!   checked after the instance and admin checks, before any field or
+//!   user check); success clears the stored digest.
 //! * `ADMIN_ALREADY_EXIST` fires when *any* `InstanceAdmin` row exists
 //!   (`first()`, `admin.py:108`), regardless of instance.
 //! * `ADMIN_USER_DEACTIVATED` carries no payload; every other sign-in error
@@ -83,6 +89,9 @@ pub const ADMIN_USER_ALREADY_EXIST: i64 = 5180;
 pub const ADMIN_USER_DOES_NOT_EXIST: i64 = 5185;
 /// The `User` row is inactive (sign-in; carries no payload).
 pub const ADMIN_USER_DEACTIVATED: i64 = 5190;
+/// The sign-up's one-time setup proof is missing, wrong, rotated away or
+/// already used (no payload).
+pub const INVALID_SETUP_PROOF: i64 = 5195;
 
 /// `HttpResponseRedirect.status_code`.
 pub const REDIRECT_STATUS: u16 = 302;
@@ -588,7 +597,8 @@ pub struct SigninForm {
 /// Row state the sign-up branches read: `Instance.objects.first()` is
 /// `None`, `InstanceAdmin.objects.first()`, `User.objects.filter(email)`
 /// existence, the `validate_email` verdict on the normalized email, and
-/// `zxcvbn(password)["score"]`.
+/// `zxcvbn(password)["score"]`, plus whether the posted `setup_proof`
+/// matches the instance's stored digest ([`setup_proof_matches`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignupSnapshot {
     pub instance_exists: bool,
@@ -596,6 +606,30 @@ pub struct SignupSnapshot {
     pub user_exists: bool,
     pub email_valid: bool,
     pub password_score: u8,
+    pub setup_proof_ok: bool,
+}
+
+/// SHA-256 lowercase hex of a setup proof: the only form the instance row
+/// stores (`license/utils/setup_proof.py`).
+pub fn digest_setup_proof(proof: &str) -> String {
+    pidash_services::ops::instance::digest_setup_proof(proof)
+}
+
+/// `setup_proof_matches`: a missing or empty submission, or no issued
+/// proof, never matches; otherwise the digests compare in constant time.
+pub fn setup_proof_matches(submitted: Option<&str>, stored_digest: Option<&str>) -> bool {
+    let (Some(submitted), Some(stored)) = (submitted, stored_digest) else {
+        return false;
+    };
+    if submitted.is_empty() || stored.is_empty() {
+        return false;
+    }
+    let computed = digest_setup_proof(submitted);
+    let (a, b) = (computed.as_bytes(), stored.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 /// Row state the sign-in branches read, plus the two computed checks.
@@ -625,6 +659,35 @@ pub struct AuthOutcome {
     pub message: Option<&'static str>,
 }
 
+/// The first three sign-up checks, in Python order: instance, any admin,
+/// then the one-time setup proof. `Some` is the redirect for a claim that
+/// stops here. The proof gates everything after this point, so the handler
+/// looks up no user and scores no password (under the instance lock) for
+/// an unproven claim, and nothing about the form or existing users is
+/// revealed.
+pub fn decide_signup_gate(
+    base: &str,
+    instance_exists: bool,
+    admin_exists: bool,
+    setup_proof_ok: bool,
+) -> Option<AuthOutcome> {
+    let error = |code: i64, message: &'static str| AuthOutcome {
+        location: error_location(base, code, message, &[]),
+        code: Some(code),
+        message: Some(message),
+    };
+    if !instance_exists {
+        return Some(error(INSTANCE_NOT_CONFIGURED, "INSTANCE_NOT_CONFIGURED"));
+    }
+    if admin_exists {
+        return Some(error(ADMIN_ALREADY_EXIST, "ADMIN_ALREADY_EXIST"));
+    }
+    if !setup_proof_ok {
+        return Some(error(INVALID_SETUP_PROOF, "INVALID_SETUP_PROOF"));
+    }
+    None
+}
+
 /// `InstanceAdminSignUpEndpoint.post` (`admin.py:93-239`). `base` is the
 /// admin base URL (§3). The success arm returns the redirect target; the
 /// row writes it implies are specified in §7 (the wiring executes them,
@@ -635,11 +698,13 @@ pub fn decide_signup(base: &str, form: &SignupForm, snap: &SignupSnapshot) -> Au
         code: Some(code),
         message: Some(message),
     };
-    if !snap.instance_exists {
-        return error(INSTANCE_NOT_CONFIGURED, "INSTANCE_NOT_CONFIGURED", vec![]);
-    }
-    if snap.admin_exists {
-        return error(ADMIN_ALREADY_EXIST, "ADMIN_ALREADY_EXIST", vec![]);
+    if let Some(outcome) = decide_signup_gate(
+        base,
+        snap.instance_exists,
+        snap.admin_exists,
+        snap.setup_proof_ok,
+    ) {
+        return outcome;
     }
     if !form_field_is_present(&form.email)
         || !form_field_is_present(&form.password)
@@ -865,9 +930,10 @@ pub fn admin_session_payload(
 }
 
 /// The success-path writes, in order, with the exact values `admin.py`
-/// assigns. The wiring executes them (each ORM call is its own autocommit
-/// statement — there is no `transaction.atomic`), then calls `user_login`
-/// and redirects to [`success_location`].
+/// assigns. The wiring executes them; sign-up runs them in one transaction
+/// with the instance row locked (`transaction.atomic`), sign-in as
+/// autocommit statements. Then it calls `user_login` and redirects to
+/// [`success_location`].
 ///
 /// Sign-up (`admin.py:210-237`):
 /// * `users`: `first_name`, `last_name`, `email` (normalized),
@@ -884,7 +950,8 @@ pub fn admin_session_payload(
 ///   `is_verified` to `False`).
 /// * `instances`: `is_setup_done = True`, `instance_name = company_name`
 ///   verbatim (may be `""`), `is_telemetry_enabled` per
-///   [`coerce_telemetry`].
+///   [`coerce_telemetry`],
+///   `setup_proof_hash = setup_proof_issued_at = NULL` (proof consumed).
 ///
 /// Sign-in (`admin.py:346-353`): the same stamp set on the existing user
 /// (including the NULL `last_login_ip`/`last_login_uagent` hazard), then
@@ -928,6 +995,7 @@ mod tests {
             user_exists: false,
             email_valid: true,
             password_score: 4,
+            setup_proof_ok: true,
         }
     }
 
@@ -947,6 +1015,7 @@ mod tests {
         assert_eq!(ADMIN_USER_ALREADY_EXIST, 5180);
         assert_eq!(ADMIN_USER_DOES_NOT_EXIST, 5185);
         assert_eq!(ADMIN_USER_DEACTIVATED, 5190);
+        assert_eq!(INVALID_SETUP_PROOF, 5195);
         assert_eq!(REDIRECT_STATUS, 302);
     }
 
@@ -1255,6 +1324,78 @@ mod tests {
             out.location,
             "http://localhost:8000/god-mode/?error_code=5150&error_message=ADMIN_ALREADY_EXIST"
         );
+    }
+
+    #[test]
+    fn signup_bad_setup_proof_rejected_before_field_checks() {
+        // After the instance and admin checks, before anything about the
+        // form or existing users: no payload echo at all.
+        let snap = SignupSnapshot {
+            setup_proof_ok: false,
+            user_exists: true,
+            ..open_signup_snapshot()
+        };
+        let form = SignupForm {
+            email: None,
+            ..full_signup_form()
+        };
+        let out = decide_signup(BASE, &form, &snap);
+        assert_eq!(out.code, Some(5195));
+        assert_eq!(
+            out.location,
+            "http://localhost:8000/god-mode/?error_code=5195&error_message=INVALID_SETUP_PROOF"
+        );
+        // Claim after setup still answers ADMIN_ALREADY_EXIST, proof or not.
+        let snap = SignupSnapshot {
+            setup_proof_ok: false,
+            admin_exists: true,
+            ..open_signup_snapshot()
+        };
+        assert_eq!(
+            decide_signup(BASE, &full_signup_form(), &snap).code,
+            Some(5150)
+        );
+    }
+
+    #[test]
+    fn signup_gate_settles_unproven_claims_before_any_user_lookup() {
+        // The handler runs the user lookup and the zxcvbn score only when
+        // the gate passes, so an unproven claim does neither under the
+        // instance lock. The gate's verdicts match decide_signup's.
+        assert_eq!(
+            decide_signup_gate(BASE, false, false, true).map(|o| o.code),
+            Some(Some(5000))
+        );
+        assert_eq!(
+            decide_signup_gate(BASE, true, true, true).map(|o| o.code),
+            Some(Some(5150))
+        );
+        let denied = decide_signup_gate(BASE, true, false, false).expect("bad proof");
+        let snap = SignupSnapshot {
+            setup_proof_ok: false,
+            ..open_signup_snapshot()
+        };
+        assert_eq!(denied, decide_signup(BASE, &full_signup_form(), &snap));
+        assert_eq!(denied.code, Some(5195));
+        assert_eq!(decide_signup_gate(BASE, true, false, true), None);
+    }
+
+    #[test]
+    fn setup_proof_matches_only_the_stored_digest() {
+        // hashlib.sha256(b"proof-one").hexdigest(), what Django stores.
+        let digest = "d015044725828aa304907fb9ad48fc01961687900d94e1cc42f31b8a9323bb13";
+        assert_eq!(digest_setup_proof("proof-one"), digest);
+        assert!(setup_proof_matches(Some("proof-one"), Some(digest)));
+        assert!(!setup_proof_matches(Some("proof-two"), Some(digest)));
+        assert!(!setup_proof_matches(None, Some(digest)));
+        assert!(!setup_proof_matches(Some(""), Some(digest)));
+        assert!(!setup_proof_matches(Some("proof-one"), None));
+        assert!(!setup_proof_matches(Some("proof-one"), Some("")));
+        // Case matters: the stored digest is lowercase hex.
+        assert!(!setup_proof_matches(
+            Some("proof-one"),
+            Some(&digest.to_uppercase())
+        ));
     }
 
     #[test]

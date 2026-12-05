@@ -3853,6 +3853,34 @@ describe("instance admin auth contracts", () => {
     expect(body.get("confirm_password")).toBe("StrongPass123!xyz");
     // Telemetry is opt-in: an omitted choice posts off.
     expect(body.get("is_telemetry_enabled")).toBe("False");
+    expect(body.get("setup_proof")).toBe("");
+  });
+
+  it("sends the one-time setup proof with the setup form", async () => {
+    const transport = csrfThen(() => ({ status: 200, body: "<html>", url: "https://web.test/god-mode/general/" }));
+    const client = createClient({ baseUrl: "https://api.test", transport });
+    await adminSignUp(client, {
+      firstName: "Ada",
+      email: "ada@example.com",
+      password: "StrongPass123!xyz",
+      setupProof: "proof-abc",
+    });
+    const postCall = transport.calls.find((call) => call.url.endsWith("/api/instances/admins/sign-up/"));
+    const body = new URLSearchParams(postCall?.init.body ?? "");
+    expect(body.get("setup_proof")).toBe("proof-abc");
+  });
+
+  it("reads a refused setup proof from its error code", async () => {
+    const location = "https://web.test/god-mode/?error_code=5195&error_message=INVALID_SETUP_PROOF";
+    const transport = csrfThen(() => ({ status: 200, body: "<html>", url: location }));
+    const client = createClient({ baseUrl: "https://api.test", transport });
+    const result = await adminSignUp(client, {
+      firstName: "Ada",
+      email: "ada@example.com",
+      password: "StrongPass123!xyz",
+      setupProof: "stale",
+    });
+    expect(result).toEqual({ ok: false, location, code: "5195", message: "INVALID_SETUP_PROOF" });
   });
 
   it("posts an opted-in setup with explicit fields", async () => {

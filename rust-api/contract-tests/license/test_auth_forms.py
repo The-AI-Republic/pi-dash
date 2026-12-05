@@ -44,7 +44,10 @@ def test_signout_without_csrf_token(admin_api):
 # Behind-token redirect branches (PIDASHCONV-827).
 # ---------------------------------------------------------------------------
 
+import hashlib
 import re
+import secrets
+import threading
 
 import httpx
 import pytest
@@ -78,10 +81,32 @@ def _cookie_from(res, name):
     raise AssertionError(f"no {name} cookie in {res.headers.get_list('set-cookie')!r}")
 
 
+def _issue_setup_proof(db, instance_id):
+    """What `manage.py rotate_setup_proof` stores: only the SHA-256 hex
+    digest of a fresh token. Returns the token (the operator's copy)."""
+    proof = secrets.token_urlsafe(32)
+    with db.connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "update instances set setup_proof_hash = %s, setup_proof_issued_at = now() where id = %s;",
+                (hashlib.sha256(proof.encode()).hexdigest(), instance_id),
+            )
+        conn.commit()
+    return proof
+
+
+def _stored_proof(db):
+    with db.connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT setup_proof_hash, setup_proof_issued_at FROM instances;")
+            return cur.fetchone()
+
+
 @pytest.fixture
 def bare_world(db):
-    """Instance with no admin yet: sign-up's happy path."""
-    return {"db": db, "instance": db.make_instance()}
+    """Instance with no admin yet and an issued setup proof: sign-up's happy path."""
+    instance = db.make_instance()
+    return {"db": db, "instance": instance, "proof": _issue_setup_proof(db, instance["id"])}
 
 
 @pytest.fixture
@@ -96,6 +121,7 @@ def test_signup_success_creates_admin_and_logs_in(bare_world):
     res = client.post(
         "/api/instances/admins/sign-up/",
         data={
+            "setup_proof": bare_world["proof"],
             "email": "Fresh@Example.COM",
             "password": STRONG_PASSWORD,
             "first_name": "Fresh",
@@ -166,6 +192,7 @@ def test_signup_nulls_both_instance_audit_columns(bare_world):
     res = client.post(
         "/api/instances/admins/sign-up/",
         data={
+            "setup_proof": bare_world["proof"],
             "email": "auditnull@example.com",
             "password": STRONG_PASSWORD,
             "first_name": "Audit",
@@ -184,7 +211,7 @@ def test_signup_minimal_form_uses_defaults(bare_world):
     client = _primed_client()
     res = client.post(
         "/api/instances/admins/sign-up/",
-        data={"email": "plain@example.com", "password": STRONG_PASSWORD, "first_name": "Plain"},
+        data={"setup_proof": bare_world["proof"], "email": "plain@example.com", "password": STRONG_PASSWORD, "first_name": "Plain"},
     )
     assert_success_redirect(res, base=_admin_base())
     with db.connect() as conn:
@@ -199,7 +226,7 @@ def test_signup_missing_fields_echoes_payload(bare_world):
     from urllib.parse import parse_qs, urlparse
 
     client = _primed_client()
-    res = client.post("/api/instances/admins/sign-up/", data={"email": "a@example.com"})
+    res = client.post("/api/instances/admins/sign-up/", data={"setup_proof": bare_world["proof"], "email": "a@example.com"})
     location = assert_error_redirect(res, base=_admin_base(), error_code=5155)
     # keep_blank_values: the "" last_name/company_name echoes are in the URL.
     params = {k: v[0] for k, v in parse_qs(urlparse(location).query, keep_blank_values=True).items()}
@@ -218,7 +245,7 @@ def test_signup_weak_password(bare_world):
     client = _primed_client()
     res = client.post(
         "/api/instances/admins/sign-up/",
-        data={"email": "weak@example.com", "password": "password", "first_name": "Weak"},
+        data={"setup_proof": bare_world["proof"], "email": "weak@example.com", "password": "password", "first_name": "Weak"},
     )
     location = assert_error_redirect(res, base=_admin_base(), error_code=5021)
     assert query_of(location)["email"] == "weak@example.com"
@@ -230,7 +257,7 @@ def test_signup_existing_user(bare_world):
     client = _primed_client()
     res = client.post(
         "/api/instances/admins/sign-up/",
-        data={"email": "Dup@Example.COM", "password": STRONG_PASSWORD, "first_name": "Dup"},
+        data={"setup_proof": bare_world["proof"], "email": "Dup@Example.COM", "password": STRONG_PASSWORD, "first_name": "Dup"},
     )
     location = assert_error_redirect(res, base=_admin_base(), error_code=5180)
     assert query_of(location)["email"] == "dup@example.com"
@@ -240,7 +267,7 @@ def test_signup_invalid_email(bare_world):
     client = _primed_client()
     res = client.post(
         "/api/instances/admins/sign-up/",
-        data={"email": "not-an-email", "password": STRONG_PASSWORD, "first_name": "Bad"},
+        data={"setup_proof": bare_world["proof"], "email": "not-an-email", "password": STRONG_PASSWORD, "first_name": "Bad"},
     )
     assert_error_redirect(res, base=_admin_base(), error_code=5160)
 
@@ -264,6 +291,18 @@ def test_signup_no_instance(empty_db):
     assert_error_redirect(res, base=_admin_base(), error_code=5000)
 
 
+def _claim_rows(db, email):
+    with db.connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM users WHERE email = %s;", (email,))
+            users = cur.fetchone()[0]
+            cur.execute("SELECT COUNT(*) FROM instance_admins;")
+            admins = cur.fetchone()[0]
+            cur.execute("SELECT is_setup_done, instance_name FROM instances;")
+            instance = cur.fetchone()
+    return users, admins, instance
+
+
 @pytest.mark.parametrize(
     "posted, stored",
     [("true", True), ("on", True), ("false", False), ("banana", False), ("", False)],
@@ -276,6 +315,7 @@ def test_signup_telemetry_is_opt_in(bare_world, posted, stored):
     res = client.post(
         "/api/instances/admins/sign-up/",
         data={
+            "setup_proof": bare_world["proof"],
             "email": "tele@example.com",
             "password": STRONG_PASSWORD,
             "first_name": "Tele",
@@ -293,40 +333,144 @@ def test_signup_error_echoes_parsed_telemetry(bare_world):
     client = _primed_client()
     res = client.post(
         "/api/instances/admins/sign-up/",
-        data={"email": "a@example.com", "is_telemetry_enabled": "on"},
+        data={"setup_proof": bare_world["proof"], "email": "a@example.com", "is_telemetry_enabled": "on"},
     )
     location = assert_error_redirect(res, base=_admin_base(), error_code=5155)
     assert query_of(location)["is_telemetry_enabled"] == "True"
 
 
-def test_signup_missing_user_agent_is_500_with_no_admin_row(bare_world):
-    # last_login_uagent is NOT NULL, so Django's user.save() raises before
-    # the InstanceAdmin insert: the 500 leaves a user+profile but no admin
-    # row — and a retry then reports the taken email (5180), not "admin
-    # exists" (5150). Both backends answer 500 (bodies differ by design:
-    # DEBUG page vs JSON), so this pins status + DB + the retry code.
+# Claim rows for an email plus the instance row, when nothing was written:
+# no user, no admin, the seeded instance name (make_instance seeds
+# is_setup_done=True; only the name tells a claim happened).
+UNTOUCHED = (0, 0, (True, "Contract Instance"))
+
+
+def test_signup_missing_user_agent_is_500_and_rolls_back(bare_world):
+    # last_login_uagent is NOT NULL, so user.save() raises mid-claim. The
+    # whole claim rolls back: no user, no admin, the proof still valid, and
+    # a retry with a User-Agent claims the instance.
     db = bare_world["db"]
     client = _primed_client()
     del client.headers["user-agent"]
     payload = {
+        "setup_proof": bare_world["proof"],
         "email": "noua@example.com",
         "password": STRONG_PASSWORD,
         "first_name": "NoUa",
     }
     res = client.post("/api/instances/admins/sign-up/", data=payload)
     assert res.status_code == 500
+    assert _claim_rows(db, "noua@example.com") == UNTOUCHED
+    retry = _primed_client().post("/api/instances/admins/sign-up/", data=payload)
+    assert_success_redirect(retry, base=_admin_base())
+    assert _claim_rows(db, "noua@example.com")[:2] == (1, 1)
+
+
+# ---------------------------------------------------------------------------
+# One-time setup proof (PDASHOSS01-390).
+# ---------------------------------------------------------------------------
+
+INVALID_SETUP_PROOF = 5195
+
+
+def _claim_payload(email, proof=None):
+    data = {"email": email, "password": STRONG_PASSWORD, "first_name": "Claim"}
+    if proof is not None:
+        data["setup_proof"] = proof
+    return data
+
+
+@pytest.mark.parametrize("proof", [None, "", "not-the-proof"], ids=["missing", "empty", "wrong"])
+def test_signup_without_the_setup_proof_is_rejected(bare_world, proof):
+    db = bare_world["db"]
+    res = _primed_client().post("/api/instances/admins/sign-up/", data=_claim_payload("noproof@example.com", proof))
+    location = assert_error_redirect(res, base=_admin_base(), error_code=INVALID_SETUP_PROOF)
+    assert query_of(location) == {"error_code": "5195", "error_message": "INVALID_SETUP_PROOF"}
+    assert _claim_rows(db, "noproof@example.com") == UNTOUCHED
+    # A failed attempt does not burn the proof.
+    assert _stored_proof(db)[0] is not None
+
+
+def test_signup_proof_check_precedes_field_and_user_checks(bare_world):
+    # Without the proof nothing about existing users leaks: an existing
+    # email or missing fields still answer INVALID_SETUP_PROOF.
+    db = bare_world["db"]
+    db.make_user("taken@example.com")
+    client = _primed_client()
+    res = client.post("/api/instances/admins/sign-up/", data=_claim_payload("taken@example.com", "wrong"))
+    assert_error_redirect(res, base=_admin_base(), error_code=INVALID_SETUP_PROOF)
+    res = client.post("/api/instances/admins/sign-up/", data={"setup_proof": "wrong"})
+    assert_error_redirect(res, base=_admin_base(), error_code=INVALID_SETUP_PROOF)
+
+
+def test_signup_without_an_issued_proof_is_rejected(db):
+    db.make_instance()
+    res = _primed_client().post("/api/instances/admins/sign-up/", data=_claim_payload("nobody@example.com", "anything"))
+    assert_error_redirect(res, base=_admin_base(), error_code=INVALID_SETUP_PROOF)
+
+
+def test_signup_consumes_the_proof(bare_world):
+    db = bare_world["db"]
+    res = _primed_client().post(
+        "/api/instances/admins/sign-up/", data=_claim_payload("first@example.com", bare_world["proof"])
+    )
+    assert_success_redirect(res, base=_admin_base())
+    assert _stored_proof(db) == (None, None)
+    # Claim after setup: the used proof gets ADMIN_ALREADY_EXIST.
+    res = _primed_client().post(
+        "/api/instances/admins/sign-up/", data=_claim_payload("again@example.com", bare_world["proof"])
+    )
+    assert_error_redirect(res, base=_admin_base(), error_code=5150)
+    assert _claim_rows(db, "again@example.com")[:2] == (0, 1)
+
+
+def test_signup_rotation_invalidates_the_old_proof(bare_world):
+    db = bare_world["db"]
+    old = bare_world["proof"]
+    new = _issue_setup_proof(db, bare_world["instance"]["id"])
+    client = _primed_client()
+    res = client.post("/api/instances/admins/sign-up/", data=_claim_payload("rot@example.com", old))
+    assert_error_redirect(res, base=_admin_base(), error_code=INVALID_SETUP_PROOF)
+    res = client.post("/api/instances/admins/sign-up/", data=_claim_payload("rot@example.com", new))
+    assert_success_redirect(res, base=_admin_base())
+
+
+def test_concurrent_claims_create_exactly_one_admin(bare_world):
+    # The claim locks the instance row: concurrent claims serialize, the
+    # first wins, the rest see its admin and answer ADMIN_ALREADY_EXIST.
+    db = bare_world["db"]
+    contenders = 6
+    clients = [_primed_client() for _ in range(contenders)]
+    barrier = threading.Barrier(contenders)
+    results = [None] * contenders
+
+    def claim(n):
+        barrier.wait()
+        results[n] = clients[n].post(
+            "/api/instances/admins/sign-up/",
+            data=_claim_payload(f"racer{n}@example.com", bare_world["proof"]),
+        )
+
+    threads = [threading.Thread(target=claim, args=(n,)) for n in range(contenders)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=60)
+    codes = sorted(query_of(r.headers["location"]).get("error_code", "ok") for r in results)
+    assert all(r.status_code == 302 for r in results), [r.status_code for r in results]
+    assert codes == ["5150"] * (contenders - 1) + ["ok"], codes
     with db.connect() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT COUNT(*) FROM users WHERE email = %s;", ("noua@example.com",))
-            assert cur.fetchone()[0] == 1
-            cur.execute(
-                "SELECT last_login_time FROM users WHERE email = %s;", ("noua@example.com",)
-            )
-            assert cur.fetchone()[0] is None
             cur.execute("SELECT COUNT(*) FROM instance_admins;")
-            assert cur.fetchone()[0] == 0
-    retry = client.post("/api/instances/admins/sign-up/", data=payload)
-    assert_error_redirect(retry, base=_admin_base(), error_code=5180)
+            assert cur.fetchone()[0] == 1
+            cur.execute("SELECT COUNT(*) FROM users WHERE email LIKE 'racer%%@example.com';")
+            assert cur.fetchone()[0] == 1
+
+
+def test_instance_api_never_exposes_the_proof_digest(bare_world, anon_api):
+    body = anon_api.get("/api/instances/").json()
+    assert "setup_proof_hash" not in body["instance"]
+    assert "setup_proof_issued_at" not in body["instance"]
 
 
 def test_signin_success(world):

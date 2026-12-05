@@ -340,9 +340,72 @@ pub fn iso_utc(moment: &chrono::DateTime<chrono::Utc>) -> String {
     }
 }
 
+// ---------------------------------------------------------------------------
+// rotate_setup_proof (PDASHOSS01-390)
+// ---------------------------------------------------------------------------
+
+/// `PROOF_BYTES` (`license/utils/setup_proof.py`).
+pub const SETUP_PROOF_BYTES: usize = 32;
+
+/// The non-tty refusal, checked before anything is generated.
+pub const SETUP_PROOF_NOT_A_TTY: &str =
+    "Refusing to print a setup proof to a non-interactive output. \
+Run this command from an interactive terminal.";
+/// No instance row yet.
+pub const SETUP_PROOF_NO_INSTANCE: &str = "The instance is not registered yet.";
+/// `is_setup_done` or an admin already exists.
+pub const SETUP_PROOF_SETUP_DONE: &str = "Setup is already complete; there is nothing to claim.";
+/// The line before the proof.
+pub const SETUP_PROOF_HEADER: &str = "Setup proof (shown once; any earlier proof no longer works):";
+/// The line after the proof.
+pub const SETUP_PROOF_FOOTER: &str =
+    "Enter it in the setup form to create the first admin account.";
+
+/// `digest_setup_proof`: SHA-256 lowercase hex, the only form the
+/// instance row stores.
+pub fn digest_setup_proof(proof: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(proof.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// `new_setup_proof`: `secrets.token_urlsafe(32)` (43 urlsafe-base64
+/// chars, padding stripped) and its digest.
+pub fn new_setup_proof() -> (String, String) {
+    use base64::Engine as _;
+    use rand::RngCore as _;
+    let mut buf = [0u8; SETUP_PROOF_BYTES];
+    rand::rng().fill_bytes(&mut buf);
+    let proof = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buf);
+    let digest = digest_setup_proof(&proof);
+    (proof, digest)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn setup_proof_is_token_urlsafe_32_with_its_digest() {
+        let (proof, digest) = new_setup_proof();
+        assert_eq!(proof.len(), 43);
+        assert!(proof
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
+        assert_eq!(digest, digest_setup_proof(&proof));
+        assert_ne!(new_setup_proof().0, proof);
+    }
+
+    #[test]
+    fn setup_proof_digest_is_sha256_hex() {
+        // hashlib.sha256(b"proof-one").hexdigest()
+        assert_eq!(
+            digest_setup_proof("proof-one"),
+            "d015044725828aa304907fb9ad48fc01961687900d94e1cc42f31b8a9323bb13"
+        );
+    }
 
     #[test]
     fn template_matches_vendored_copy() {

@@ -132,6 +132,7 @@ describe("AdminSetupForm", () => {
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "short" } });
     expect(screen.getByTestId("admin-setup-submit")).toBeDisabled();
     expect(screen.getByTestId("admin-setup-strength-message")).toHaveTextContent(/8 or more characters/);
+    fireEvent.change(screen.getByLabelText("Setup proof"), { target: { value: "proof-1" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: STRONG } });
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: STRONG } });
     await waitFor(() => expect(screen.getByTestId("admin-setup-submit")).toBeEnabled());
@@ -274,12 +275,50 @@ describe("AdminSetupForm", () => {
     expect(screen.getByLabelText("Company")).toHaveValue("Bug Co");
   });
 
+  it("posts the setup proof and stays shut without it (PDASHOSS01-390)", async () => {
+    renderForm();
+    const proof = screen.getByLabelText("Setup proof");
+    expect(proof).toHaveAttribute("name", "setup_proof");
+    // A secret: masked like the password fields, never shown in clear.
+    expect(proof).toHaveAttribute("type", "password");
+    expect(proof).toBeRequired();
+    expect(proof).toHaveValue("");
+    fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Parity" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "a@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: STRONG } });
+    fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: STRONG } });
+    const submit = screen.getByTestId("admin-setup-submit");
+    await waitFor(() =>
+      expect(screen.getByTestId("admin-setup-form").querySelector('input[name="csrfmiddlewaretoken"]')).toHaveAttribute(
+        "value",
+        "csrf-1"
+      )
+    );
+    expect(submit).toBeDisabled();
+    fireEvent.change(proof, { target: { value: "proof-1" } });
+    await waitFor(() => expect(submit).toBeEnabled());
+  });
+
+  it("renders a rejected proof under the proof field and never prefills it", () => {
+    renderForm({ error_code: "5195", error_message: "parity-probe-proof", setup_proof: "leaked" } as AdminEntrySearch);
+    expect(screen.getByText("parity-probe-proof")).toHaveAttribute("id", "setup_proof-error");
+    expect(screen.queryByTestId("admin-setup-banner")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Setup proof")).toHaveValue("");
+  });
+
+  it("trims a pasted setup proof, as the terminal copy often carries whitespace", () => {
+    renderForm();
+    fireEvent.change(screen.getByLabelText("Setup proof"), { target: { value: "  proof-1\n" } });
+    expect(screen.getByLabelText("Setup proof")).toHaveValue("proof-1");
+  });
+
   it("shows the busy state while the native POST is in flight", async () => {
     renderForm();
     fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Parity" } });
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "a@example.com" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: STRONG } });
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: STRONG } });
+    fireEvent.change(screen.getByLabelText("Setup proof"), { target: { value: "proof-1" } });
     const submit = screen.getByTestId("admin-setup-submit");
     await waitFor(() => expect(submit).toBeEnabled());
     fireEvent.submit(screen.getByTestId("admin-setup-form"));
