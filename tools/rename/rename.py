@@ -1,0 +1,951 @@
+# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+"""Bulk rename tool for the Pi Dash -> Open Dash rename.
+
+Python 3.9+ stdlib only; run with `python3 -I` (isolated: no env, no cwd
+dependence, no user site). Idempotent: re-running over its own output
+changes nothing. `--dry-run` changes nothing and prints a per-folder table
+plus every distinct rewrite.
+
+    rename.py --phase code [--root DIR] [--dry-run] [--compat-aliases]
+    rename.py --phase text --list LIST.toml [--root DIR] [--dry-run]
+
+`--phase code` (P4) rewrites only these slots (design §6.1), using
+`code-map.toml` beside this script:
+
+- `Cargo.toml`: `[package] name` for mapped packages, and dependency
+  `package =` keys (dependency keys are kept, so `use pidash_db::…` lines
+  stay untouched; `[[bin]]` names are never touched).
+- `package.json`: `name` and dependency entries (with `--compat-aliases`,
+  the old names stay as aliases for the P4a -> P4b window).
+- `tsconfig*.json` paths, `vite.config.*` aliases, and
+  `import … from "@pidash/…"` specifiers (incl. dynamic `import()` and
+  `require()`).
+- `cargo -p <name>` / `--filter <name>` arguments in CI, Dockerfiles and
+  scripts.
+
+Anything else it finds (an old name in any other slot) is reported, not
+changed. Lock files are never edited (regenerated per design §6.4).
+
+`--phase text` (P3/P5) applies a reviewed `--list` TOML:
+
+    [[rewrite]]
+    files = ["apps/web_new/src/**", "docs/**"]
+    old = "Pi Dash"
+    new = "Open Dash"
+
+A line is never touched when it contains a frozen string (see
+`docs/rename/frozen-identifiers.md`, parsed from its ```frozen blocks),
+matches a frozen pattern (```frozen-re blocks), is a copyright header, or
+lies in an excluded path (design §3: contract-tests, the frozen frontend
+and packages, `release/`, history). Skipped matches are reported.
+A list entry whose `new` contains `old` is refused (it could not be
+idempotent).
+"""
+
+import argparse
+import fnmatch
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+TOOL_DIR = Path(__file__).resolve().parent
+DEFAULT_MAP = TOOL_DIR / "code-map.toml"
+DEFAULT_DOC = TOOL_DIR / ".." / ".." / "docs" / "rename" / "frozen-identifiers.md"
+
+COPYRIGHT_RE = re.compile(r"Copyright\s+\(c\)")
+FROZEN_OPEN_RE = re.compile(r"^(`{3,})frozen\s*$")
+FROZEN_RE_OPEN_RE = re.compile(r"^(`{3,})frozen-re\s*$")
+
+# Design §3: never touched by either phase (repo-relative prefixes).
+EXCLUDED_PREFIXES = (
+    ".git/",
+    "node_modules/",
+    "target/",
+    "cargo-target",
+    ".venv",
+    "rust-api/contract-tests/",
+    "apps/api/",
+    "apps/web/",
+    "apps/space/",
+    "apps/admin/",
+    "apps/live/",
+    "release/",
+    ".ai_design/",
+    "tools/rename/tests/",
+)
+
+# Excluded package subtrees (only kit/api-client survive; everything else
+# under packages/ is deleted soon). Checked as path components so both
+# repos' layouts are covered; matched against repo-relative posix paths.
+EXCLUDED_PACKAGE_DIRS = (
+    "packages/ui/",
+    "packages/propel/",
+    "packages/editor/",
+    "packages/utils/",
+    "packages/services/",
+    "packages/types/",
+    "packages/constants/",
+    "packages/i18n/",
+    "packages/hooks/",
+    "packages/shared-state/",
+    "packages/decorators/",
+    "packages/logger/",
+    "packages/codemods/",
+    "packages/tailwind-config/",
+    "packages/typescript-config/",
+)
+
+LOCK_FILES = {"Cargo.lock", "pnpm-lock.yaml"}
+
+# Text files the code phase may rewrite `cargo -p` / `--filter` args in.
+FLAG_REWRITE_SUFFIXES = (
+    ".yml", ".yaml", ".sh", ".ps1", ".bash", ".zsh",
+    "Dockerfile", ".dockerfile", "Makefile", "justfile",
+    ".mk", ".toml", ".cfg", ".ini",
+)
+
+TS_CONFIG_NAMES = ("tsconfig.json",)
+
+
+def fail(message):
+    print(f"rename: error: {message}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+def repo_files(root):
+    """Yield repo-relative posix paths of tracked files, else walked files."""
+    out = []
+    try:
+        import subprocess
+
+        proc = subprocess.run(
+            ["git", "ls-files", "-z"],
+            cwd=str(root),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if proc.returncode == 0:
+            out = [p for p in proc.stdout.decode("utf-8", "replace").split("\0") if p]
+            return [p.replace(os.sep, "/") for p in out]
+    except OSError:
+        pass
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in (".git", "node_modules", "target")]
+        for name in filenames:
+            full = Path(dirpath) / name
+            out.append(full.relative_to(root).as_posix())
+    return sorted(out)
+
+
+def is_excluded(rel):
+    if rel.startswith(EXCLUDED_PREFIXES):
+        return True
+    if "/packages/" in rel or rel.startswith("packages/"):
+        for prefix in EXCLUDED_PACKAGE_DIRS:
+            if rel.startswith(prefix) or f"/{prefix}" in rel:
+                return True
+    return False
+
+
+def read_text(path):
+    try:
+        with open(path, "r", encoding="utf-8", newline="") as f:
+            return f.read()
+    except (UnicodeDecodeError, OSError):
+        return None
+
+
+def write_text(path, text):
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+
+
+def split_kept(text):
+    return text.splitlines(keepends=True)
+
+
+def split_line(line):
+    if line.endswith("\r\n"):
+        return line[:-2], "\r\n"
+    if line.endswith("\n") or line.endswith("\r"):
+        return line[:-1], line[-1]
+    return line, ""
+
+
+# ---------------------------------------------------------------------------
+# Frozen list (parsed from the doc; single source of truth)
+# ---------------------------------------------------------------------------
+
+def parse_frozen_doc(text):
+    """Return (exact_strings, pattern_strings) from fenced blocks.
+
+    Order-preserving deduplication: one string may be frozen under several
+    rows (different owners, e.g. `pidash-cloud` as a user agent and as a
+    prod binary); it still counts once."""
+    exact, patterns = [], []
+    fence = None
+    kind = None
+    buf = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if fence is None:
+            m = FROZEN_OPEN_RE.match(line)
+            if m:
+                fence, kind, buf = m.group(1), "exact", []
+                continue
+            m = FROZEN_RE_OPEN_RE.match(line)
+            if m:
+                fence, kind, buf = m.group(1), "re", []
+                continue
+        else:
+            if line.startswith(fence) and set(line) == {"`"}:
+                # One block is one string (lines joined); multi-name rows use
+                # one single-line block per string so each counts separately.
+                # Empty blocks parse as nothing.
+                joined = "\n".join(buf)
+                if joined:
+                    (exact if kind == "exact" else patterns).append(joined)
+                fence = None
+                continue
+            buf.append(raw.rstrip("\n"))
+    if fence is not None:
+        fail("unterminated fenced block in frozen-identifiers.md")
+    return list(dict.fromkeys(exact)), list(dict.fromkeys(patterns))
+
+
+def load_frozen(doc_path):
+    text = read_text(doc_path)
+    if text is None:
+        fail(f"cannot read frozen list {doc_path}")
+    exact, patterns = parse_frozen_doc(text)
+    if not exact:
+        fail(f"no frozen strings parsed from {doc_path}")
+    compiled = []
+    for pat in patterns:
+        try:
+            compiled.append(re.compile(pat))
+        except re.error as e:
+            fail(f"bad frozen-re pattern {pat!r}: {e}")
+    return exact, compiled
+
+
+# ---------------------------------------------------------------------------
+# Code map
+# ---------------------------------------------------------------------------
+
+def load_code_map(path):
+    try:
+        import tomllib
+    except ImportError:
+        tomllib = None
+    if tomllib is not None:
+        with open(path, "rb") as f:
+            data = tomllib.load(f)
+    else:
+        data = _toml_minimal(read_text(path) or "")
+    cargo = dict(data.get("cargo", {}))
+    npm = dict(data.get("npm", {}))
+    compat = bool(data.get("compat_aliases", {}).get("enabled", False))
+    if not cargo and not npm:
+        fail(f"no rename map in {path}")
+    return cargo, npm, compat
+
+
+def _toml_minimal(text):
+    """Section/key parser for the flat code-map shape (pre-3.11 fallback)."""
+    data, section = {}, None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip()
+            data.setdefault(section, {})
+            continue
+        m = re.match(r'^"((?:[^"\\]|\\.)*)"\s*=\s*(.+)$', line)
+        if not m or section is None:
+            continue
+        key = m.group(1)
+        val = m.group(2).strip()
+        if val == "true":
+            data[section][key] = True
+        elif val == "false":
+            data[section][key] = False
+        else:
+            vm = re.match(r'^"((?:[^"\\]|\\.)*)"$', val)
+            if vm:
+                data[section][key] = vm.group(1)
+    return data
+
+
+# ---------------------------------------------------------------------------
+# --phase code
+# ---------------------------------------------------------------------------
+
+class CodeEdit:
+    def __init__(self):
+        self.rewrites = []  # (old, new)
+        self.reports = []  # (rel, lineno, detail)
+        self.files_changed = set()
+        self.folders = {}
+
+    def record(self, rel, old, new, count=1):
+        self.rewrites.append((old, new, count))
+        self.files_changed.add(rel)
+        folder = rel.rsplit("/", 1)[0] if "/" in rel else "."
+        self.folders[folder] = self.folders.get(folder, 0) + count
+
+    def report(self, rel, lineno, detail):
+        self.reports.append((rel, lineno, detail))
+
+
+TOML_DEPS_SECTIONS = ("dependencies", "dev-dependencies", "build-dependencies")
+
+
+def toml_section_kind(header):
+    """Classify a `[…]` header for Cargo.toml slot detection."""
+    name = header.strip().strip("[]").strip()
+    if name == "package":
+        return "package"
+    if name in ("workspace.dependencies", "workspace"):
+        return "workspace"
+    parts = name.split(".")
+    if parts[-1] in TOML_DEPS_SECTIONS or (
+        len(parts) >= 2 and parts[-2] in TOML_DEPS_SECTIONS
+    ):
+        return "deps"
+    if len(parts) >= 2 and parts[-2] == "dependencies" and parts[-1] not in (
+        "dependencies",
+    ):
+        # `[dependencies.foo]` style is handled separately.
+        return "deps-table"
+    return None
+
+
+def rewrite_cargo(text, cargo_map, rel, edit):
+    """Rewrite `[package] name` and dependency `package =` keys."""
+    lines = split_kept(text)
+    out = []
+    section = None
+    i = 0
+    changed = False
+    # Multiline `[dependencies.foo]` tables: collect, then insert package key.
+    pending_table = None  # (old_name, header_index)
+    pending_has_package = False
+    pending_buf = []
+    while i < len(lines):
+        body, ending = split_line(lines[i])
+        stripped = body.strip()
+        if stripped.startswith("[") and stripped.rstrip().endswith("]"):
+            if pending_table is not None:
+                changed |= flush_deps_table(out, edit, rel, cargo_map,
+                                            pending_table,
+                                            pending_has_package, pending_buf)
+                pending_table, pending_buf = None, []
+                pending_has_package = False
+            section = stripped
+            kind = toml_section_kind(stripped)
+            parts = stripped.strip("[]").strip().split(".")
+            if kind == "deps-table" or (
+                len(parts) >= 2 and parts[-2] == "dependencies"
+            ):
+                dep = parts[-1].strip().strip("\"'")
+                if dep in cargo_map:
+                    pending_table = (dep, len(out))
+                    pending_has_package = False
+                    pending_buf = []
+                    out.append(lines[i])
+                    i += 1
+                    continue
+            out.append(lines[i])
+            i += 1
+            continue
+        if pending_table is not None:
+            if re.match(r'^\s*package\s*=', body):
+                pending_has_package = True
+            pending_buf.append(lines[i])
+            i += 1
+            if stripped in ("",) or (i < len(lines) and split_line(lines[i])[0].strip().startswith("[")):
+                changed |= flush_deps_table(out, edit, rel, cargo_map,
+                                            pending_table,
+                                            pending_has_package, pending_buf)
+                pending_table, pending_buf = None, []
+                pending_has_package = False
+            continue
+        kind = toml_section_kind(section or "")
+        if kind == "package":
+            m = re.match(r'^(\s*name\s*=\s*")([^"]*)(".*)$', body)
+            if m and m.group(2) in cargo_map:
+                new = cargo_map[m.group(2)]
+                edit.record(rel, m.group(2), new)
+                out.append(f"{m.group(1)}{new}{m.group(3)}{ending}")
+                changed = True
+                i += 1
+                continue
+        if kind in ("deps", "workspace"):
+            m = re.match(r"^(\s*)([A-Za-z0-9_.-]+)(\s*=\s*)(.*)$", body)
+            if m and m.group(2) in cargo_map:
+                old, new = m.group(2), cargo_map[m.group(2)]
+                rest = m.group(4)
+                if rest.startswith("{") and rest.rstrip().endswith("}"):
+                    pm = re.search(r'package\s*=\s*"([^"]*)"', rest)
+                    if pm:
+                        if pm.group(1) != new:
+                            edit.report(rel, i + 1,
+                                        f"dependency {old} has package "
+                                        f"{pm.group(1)!r}, expected {new!r}; left alone")
+                        out.append(lines[i])
+                    else:
+                        inner = rest.rstrip()
+                        assert inner.endswith("}")
+                        content = inner[1:-1].strip()
+                        if content:
+                            rebuilt = "{ " + content + f", package = \"{new}\" }}"
+                        else:
+                            rebuilt = "{ " + f"package = \"{new}\"" + " }"
+                        trailing = rest[len(rest.rstrip()):]
+                        edit.record(rel, old, new)
+                        out.append(f"{m.group(1)}{old}{m.group(3)}{rebuilt}{trailing}{ending}")
+                        changed = True
+                    i += 1
+                    continue
+                if rest.startswith("{"):
+                    # Multiline inline table: accumulate to the closing brace.
+                    buf = [lines[i]]
+                    j = i + 1
+                    depth = rest.count("{") - rest.count("}")
+                    while j < len(lines) and depth > 0:
+                        b, _ = split_line(lines[j])
+                        depth += b.count("{") - b.count("}")
+                        buf.append(lines[j])
+                        j += 1
+                    joined = "".join(split_line(b)[0] for b in buf)
+                    pm = re.search(r'package\s*=\s*"([^"]*)"', joined)
+                    if pm:
+                        if pm.group(1) != new:
+                            edit.report(rel, i + 1,
+                                        f"dependency {old} has package "
+                                        f"{pm.group(1)!r}, expected {new!r}; left alone")
+                        out.extend(buf)
+                    else:
+                        last_body, last_end = split_line(buf[-1])
+                        stripped_last = last_body.rstrip()
+                        assert stripped_last.endswith("}")
+                        head = stripped_last[:-1].rstrip()
+                        sep = ", " if re.search(r"\S", head[head.find("{") + 1:]) else ""
+                        buf[-1] = f"{head}{sep}package = \"{new}\"}}" + last_end
+                        edit.record(rel, old, new)
+                        out.extend(buf)
+                        changed = True
+                    i = j
+                    continue
+                # Plain version string or workspace flag: nothing to rewrite.
+                out.append(lines[i])
+                i += 1
+                continue
+        out.append(lines[i])
+        i += 1
+    if pending_table is not None:
+        changed |= flush_deps_table(out, edit, rel, cargo_map,
+                                    pending_table,
+                                    pending_has_package, pending_buf)
+    return ("".join(out), changed)
+
+
+def flush_deps_table(out, edit, rel, cargo_map, pending, has_package, buf):
+    old, _ = pending
+    new = cargo_map.get(old, old)
+    if has_package:
+        out.extend(buf)
+        return False
+    if not buf:
+        out.append('package = "%s"\n' % new)
+    else:
+        first_body, first_end = split_line(buf[0])
+        out.append(first_body + first_end)
+        out.append('package = "%s"\n' % new)
+        out.extend(buf[1:])
+    if new != old:
+        edit.record(rel, old, new)
+    return True
+
+
+def rewrite_package_json(text, npm_map, rel, edit, compat_aliases):
+    """Rename `name` and dependency entries; old names stay as aliases iff
+    compat_aliases (the P4a window). Text-based so formatting is preserved."""
+    found = set()
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        edit.report(rel, 0, "package.json does not parse; left alone")
+        return text, False
+    if data.get("name") in npm_map:
+        found.add(data["name"])
+    for section in ("dependencies", "devDependencies", "peerDependencies",
+                    "optionalDependencies"):
+        for key in data.get(section, {}):
+            if key in npm_map:
+                found.add(key)
+    if not found:
+        return text, False
+    lines = split_kept(text)
+    out = []
+    changed = False
+    new_values = set(npm_map.values())
+    for index, line in enumerate(lines):
+        body, ending = split_line(line)
+        # A compat-alias line is output, not input: with aliases on it is
+        # kept verbatim; with aliases off (P4b) it is removed, restoring the
+        # previous line's comma.
+        alias_value = re.search(r':\s*"workspace:([^"]+)@\*"\s*,?\s*$', body)
+        if alias_value and alias_value.group(1) in new_values:
+            key = re.match(r'\s*"([^"]+)"\s*:', body)
+            if compat_aliases:
+                out.append(line)
+                continue
+            edit.record(rel, key.group(1) if key else body.strip(), "(alias removed)")
+            if not body.rstrip().endswith(",") and out:
+                prev_body, prev_end = split_line(out[-1])
+                stripped = prev_body.rstrip()
+                if stripped.endswith(","):
+                    out[-1] = stripped[:-1] + prev_end
+            changed = True
+            continue
+        replaced = body
+        renamed_here = []
+        for old in sorted(found, key=len, reverse=True):
+            new = npm_map[old]
+            # Quoted token only: never touches comments or prose.
+            token = re.compile(r'"' + re.escape(old) + r'"')
+            if token.search(replaced):
+                replaced = token.sub(f'"{new}"', replaced)
+                edit.record(rel, old, new)
+                changed = True
+                if compat_aliases and old != data.get("name"):
+                    m = re.search(r'"' + re.escape(new) + r'"\s*:\s*"([^"]*)"',
+                                  replaced)
+                    if m and m.group(1).startswith("workspace:"):
+                        renamed_here.append((old, f"workspace:{new}@*"))
+        if renamed_here and not replaced.rstrip().endswith(","):
+            # Last entry in its object: take the comma so the alias line
+            # below stays valid JSON.
+            replaced = replaced.rstrip() + ","
+            if ending == "":
+                ending = "\n"
+        out.append(replaced + ending)
+        for old_key, alias_spec in renamed_here:
+            nxt = next_nonblank(lines, index + 1)
+            indent = replaced[:len(replaced) - len(replaced.lstrip())]
+            # The alias is the last entry only when the next original line
+            # closes the object; otherwise it takes a comma too.
+            last = nxt is not None and nxt.lstrip().startswith(("}", "]"))
+            comma = "" if last else ","
+            out.append(f'{indent}"{old_key}": "{alias_spec}"{comma}{ending}')
+            edit.record(rel, old_key, alias_spec)
+            changed = True
+    return "".join(out), changed
+
+
+def next_nonblank(lines, start):
+    for i in range(start, len(lines)):
+        body, _ = split_line(lines[i])
+        if body.strip():
+            return body
+    return None
+
+
+def brace_region(text, key):
+    """Return (start, end) offsets of the `{…}` object after `"key"`, with
+    balanced braces, or None. Used to confine rewrites to tsconfig `paths`
+    and Vite `alias` objects."""
+    m = re.search(r'"' + re.escape(key) + r'"\s*:', text)
+    if not m:
+        return None
+    i = m.end()
+    while i < len(text) and text[i] != "{":
+        if text[i] == "[":
+            break
+        i += 1
+    if i >= len(text) or text[i] != "{":
+        # Array form (`alias: [...]`): balance brackets instead.
+        if i < len(text) and text[i] == "[":
+            return bracket_region(text, i)
+        return None
+    depth = 0
+    in_str = None
+    start = i
+    while i < len(text):
+        c = text[i]
+        if in_str:
+            if c == "\\":
+                i += 1
+            elif c == in_str:
+                in_str = None
+        elif c in ("'", '"'):
+            in_str = c
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return (start, i + 1)
+        i += 1
+    return None
+
+
+def bracket_region(text, start):
+    depth = 0
+    in_str = None
+    i = start
+    while i < len(text):
+        c = text[i]
+        if in_str:
+            if c == "\\":
+                i += 1
+            elif c == in_str:
+                in_str = None
+        elif c in ("'", '"'):
+            in_str = c
+        elif c == "[":
+            depth += 1
+        elif c == "]":
+            depth -= 1
+            if depth == 0:
+                return (start, i + 1)
+        i += 1
+    return None
+
+
+def npm_spec_re(npm_map):
+    alts = sorted(npm_map, key=len, reverse=True)
+    return re.compile(r'"(' + "|".join(re.escape(a) for a in alts) + r')((?:/[^"]*)?)"')
+
+
+def rewrite_spec_tokens(text, npm_map, rel, edit, region_key):
+    """Rewrite quoted `@pidash/…` specifiers, confined to the `region_key`
+    object (`paths` in tsconfig, `alias` in Vite configs). Anything matching
+    outside that region is reported, not changed."""
+    region = brace_region(text, region_key)
+    if region is None:
+        # No such section: report mapped specifiers rather than guessing.
+        pattern = npm_spec_re(npm_map)
+        for m in pattern.finditer(text):
+            lineno = text.count("\n", 0, m.start()) + 1
+            edit.report(rel, lineno,
+                        f"{m.group(1)} outside {region_key}; left alone")
+        return text, False
+    start, end = region
+    head, body, tail = text[:start], text[start:end], text[end:]
+    pattern = npm_spec_re(npm_map)
+
+    def sub(m):
+        old, rest = m.group(1), m.group(2)
+        new = npm_map[old]
+        edit.record(rel, old + rest, new + rest)
+        return f'"{new}{rest}"'
+
+    new_body, n = pattern.subn(sub, body)
+    return head + new_body + tail, n > 0
+
+
+IMPORT_RE = re.compile(
+    r"(from\s+|import\s*\(\s*|require\s*\(\s*)([\"'])"
+    r"(@pidash/[A-Za-z0-9-]+)((?:/[^\"']*)?)\2"
+)
+
+
+def rewrite_imports(text, npm_map, rel, edit):
+    def sub(m):
+        prefix, quote, scope_name, rest = (
+            m.group(1), m.group(2), m.group(3), m.group(4))
+        if scope_name not in npm_map:
+            return m.group(0)
+        new = npm_map[scope_name]
+        edit.record(rel, scope_name + rest, new + rest)
+        return f"{prefix}{quote}{new}{rest}{quote}"
+
+    new_text, n = IMPORT_RE.subn(sub, text)
+    return new_text, n > 0
+
+
+def rewrite_flag_args(text, cargo_map, npm_map, rel, edit):
+    """Rewrite `cargo -p <name>` and `--filter <name>` argument tokens."""
+    changed = False
+    for old, new in sorted({**cargo_map, **npm_map}.items(),
+                           key=lambda kv: len(kv[0]), reverse=True):
+        token = re.escape(old)
+        for pattern in (
+            re.compile(r"(cargo(?:\s+[^\s]+)*\s+-p\s+)" + token + r"(?![^\s\"'\]]*[\w.-])"),
+            re.compile(r"(--filter[=\s]+)" + token + r"(?=[\s\"'.\]]|$)"),
+        ):
+            def sub(m, new=new, old=old):
+                edit.record(rel, old, new)
+                return m.group(1) + new
+
+            text, n = pattern.subn(sub, text)
+            changed |= n > 0
+    return text, changed
+
+
+def code_slot_for(rel):
+    base = rel.rsplit("/", 1)[-1]
+    if base == "Cargo.toml":
+        return "cargo"
+    if base == "package.json":
+        return "package.json"
+    if base.startswith("tsconfig") and base.endswith(".json"):
+        return "tsconfig"
+    if base.startswith("vite.config."):
+        return "vite"
+    if base.endswith((".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs")):
+        return "imports"
+    if base.endswith(FLAG_REWRITE_SUFFIXES):
+        return "flags"
+    short = base.rsplit("/", 1)[-1]
+    if short in ("Dockerfile", "Makefile", "justfile") or short.startswith(
+        ("Dockerfile.", "Makefile.", "justfile.")
+    ):
+        return "flags"
+    return None
+
+
+def run_code_phase(root, cargo_map, npm_map, compat_aliases, dry_run):
+    edit = CodeEdit()
+    results = {}
+    for rel in repo_files(root):
+        if is_excluded(rel):
+            continue
+        if rel.rsplit("/", 1)[-1] in LOCK_FILES:
+            continue
+        slot = code_slot_for(rel)
+        text = read_text(root / rel)
+        if text is None:
+            continue
+        changed = False
+        if slot == "cargo":
+            text, changed = rewrite_cargo(text, cargo_map, rel, edit)
+        elif slot == "package.json":
+            text, changed = rewrite_package_json(text, npm_map, rel, edit,
+                                                 compat_aliases)
+        elif slot == "tsconfig":
+            text, changed = rewrite_spec_tokens(text, npm_map, rel, edit,
+                                                "paths")
+        elif slot == "vite":
+            text, changed = rewrite_spec_tokens(text, npm_map, rel, edit,
+                                                "alias")
+        elif slot == "imports":
+            text, changed = rewrite_imports(text, npm_map, rel, edit)
+        elif slot == "flags":
+            text, changed = rewrite_flag_args(text, cargo_map, npm_map, rel,
+                                              edit)
+        else:
+            scan_leftovers(text, cargo_map, npm_map, rel, edit)
+            continue
+        # A file in a managed slot may also carry flag args (CI scripts in
+        # package.json `scripts`, yml-adjacent ts files, …): sweep them.
+        if slot in ("package.json", "tsconfig", "vite", "imports"):
+            text, more = rewrite_flag_args(text, cargo_map, npm_map, rel,
+                                           edit)
+            changed |= more
+        if changed:
+            results[rel] = text
+    if not dry_run:
+        for rel, text in results.items():
+            write_text(root / rel, text)
+    return edit
+
+
+def scan_leftovers(text, cargo_map, npm_map, rel, edit):
+    """Report old names found outside any managed slot; never changes."""
+    names = sorted(set(cargo_map) | set(npm_map), key=len, reverse=True)
+    if not names:
+        return
+    pattern = re.compile("|".join(re.escape(n) for n in names))
+    for lineno, line in enumerate(text.splitlines(), 1):
+        for m in pattern.finditer(line):
+            before = line[m.start() - 1] if m.start() > 0 else " "
+            after = line[m.end()] if m.end() < len(line) else " "
+            # Skip URL/path components (`…/pi-dash`, `.pi-dash/`, `@scope/…`):
+            # those are not package slots.
+            if before in "/@." or after in "/.-_":
+                continue
+            if len(edit.reports) >= 500:
+                return
+            edit.report(rel, lineno, f"{m.group(0)} outside a managed slot")
+
+
+# ---------------------------------------------------------------------------
+# --phase text
+# ---------------------------------------------------------------------------
+
+def load_text_list(path):
+    text = read_text(path)
+    if text is None:
+        fail(f"cannot read text-rewrites list {path}")
+    entries = []
+    current = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line == "[[rewrite]]":
+            if current is not None:
+                entries.append(current)
+            current = {"files": [], "old": None, "new": None}
+            continue
+        if current is None:
+            fail(f"text-rewrites list {path}: content before [[rewrite]]")
+        if line.startswith("files"):
+            m = re.match(r'files\s*=\s*\[(.*)\]\s*$', line)
+            if not m:
+                fail(f"text-rewrites list {path}: bad files line: {raw}")
+            current["files"] = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))
+            continue
+        m = re.match(r'^(old|new)\s*=\s*"((?:[^"\\]|\\.)*)"\s*$', line)
+        if m:
+            current[m.group(1)] = m.group(2)
+            continue
+        fail(f"text-rewrites list {path}: cannot parse line: {raw}")
+    if current is not None:
+        entries.append(current)
+    for entry in entries:
+        if not entry["files"] or not entry["old"] or entry["new"] is None:
+            fail(f"text-rewrites list {path}: incomplete entry {entry}")
+        if entry["old"] in entry["new"]:
+            fail(f"text-rewrites list {path}: new contains old "
+                 f"({entry['old']!r}); refusing (not idempotent)")
+    return entries
+
+
+def match_globs(rel, patterns):
+    return any(fnmatch.fnmatchcase(rel, pat) for pat in patterns)
+
+
+def run_text_phase(root, entries, frozen_exact, frozen_res, dry_run):
+    edit = CodeEdit()
+    results = {}
+    frozen_set = list(frozen_exact)
+    frozen_res = [rx if hasattr(rx, "search") else re.compile(rx)
+                  for rx in frozen_res]
+    for rel in repo_files(root):
+        if is_excluded(rel):
+            continue
+        if rel.rsplit("/", 1)[-1] in LOCK_FILES:
+            continue
+        applicable = [e for e in entries if match_globs(rel, e["files"])]
+        if not applicable:
+            continue
+        text = read_text(root / rel)
+        if text is None:
+            continue
+        lines = split_kept(text)
+        out = []
+        changed = False
+        for lineno, line in enumerate(lines, 1):
+            body, ending = split_line(line)
+            if COPYRIGHT_RE.search(body):
+                out.append(line)
+                continue
+            frozen_hit = None
+            for frozen in frozen_set:
+                if frozen and frozen in body:
+                    frozen_hit = frozen
+                    break
+            if frozen_hit is None:
+                for rx in frozen_res:
+                    if rx.search(body):
+                        frozen_hit = rx.pattern
+                        break
+            if frozen_hit is not None:
+                for entry in applicable:
+                    if entry["old"] in body:
+                        edit.report(rel, lineno,
+                                    f"skipped (frozen {frozen_hit!r}): {entry['old']!r}")
+                out.append(line)
+                continue
+            for entry in applicable:
+                if entry["old"] in body:
+                    count = body.count(entry["old"])
+                    body = body.replace(entry["old"], entry["new"])
+                    edit.record(rel, entry["old"], entry["new"], count)
+                    changed = True
+            out.append(body + ending)
+        if changed:
+            results[rel] = "".join(out)
+    if not dry_run:
+        for rel, text in results.items():
+            write_text(root / rel, text)
+    return edit
+
+
+# ---------------------------------------------------------------------------
+# Reporting and CLI
+# ---------------------------------------------------------------------------
+
+def print_report(edit, dry_run):
+    folders = sorted(edit.folders.items())
+    if folders:
+        width = max(len(folder) for folder, _ in folders)
+        print("folder changes:")
+        for folder, count in folders:
+            print(f"  {folder:<{width}}  {count} rewrite(s)")
+    else:
+        print("no rewrites")
+    distinct = {}
+    for old, new, count in edit.rewrites:
+        distinct[(old, new)] = distinct.get((old, new), 0) + count
+    if distinct:
+        print("distinct rewrites:")
+        for (old, new), count in sorted(distinct.items()):
+            print(f"  {old!r} -> {new!r}  ({count})")
+    if edit.reports:
+        print(f"reports ({len(edit.reports)}; found, not changed):")
+        for rel, lineno, detail in edit.reports[:50]:
+            print(f"  {rel}:{lineno}: {detail}")
+        if len(edit.reports) > 50:
+            print(f"  … and {len(edit.reports) - 50} more")
+    if dry_run:
+        print("(dry run: nothing written)")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Pi Dash -> Open Dash bulk rename tool (idempotent).")
+    parser.add_argument("--phase", choices=("code", "text"), required=True)
+    parser.add_argument("--root", default=".",
+                        help="repo root to rewrite (default: cwd)")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--list", dest="text_list", default=None,
+                        help="reviewed text-rewrites.toml (required for --phase text)")
+    parser.add_argument("--code-map", default=str(DEFAULT_MAP))
+    parser.add_argument("--frozen-doc", default=None,
+                        help="frozen-identifiers.md (default: <root>/docs/rename/…)")
+    parser.add_argument("--compat-aliases", action="store_true",
+                        help="keep old npm names as aliases (P4a window)")
+    args = parser.parse_args(argv)
+
+    root = Path(args.root).resolve()
+    if args.phase == "code":
+        cargo_map, npm_map, compat_file = load_code_map(args.code_map)
+        compat = compat_file or args.compat_aliases
+        edit = run_code_phase(root, cargo_map, npm_map, compat, args.dry_run)
+    else:
+        if not args.text_list:
+            fail("--phase text requires --list text-rewrites.toml")
+        entries = load_text_list(args.text_list)
+        doc = Path(args.frozen_doc) if args.frozen_doc else (
+            root / "docs" / "rename" / "frozen-identifiers.md")
+        frozen_exact, frozen_res = load_frozen(doc)
+        edit = run_text_phase(root, entries, frozen_exact, frozen_res,
+                              args.dry_run)
+    print_report(edit, args.dry_run)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
