@@ -259,5 +259,14 @@ class FrozenParseTest(unittest.TestCase):
         self.assertIn("so.pidash.daemon", exact)
 
 
+class ShippedMapTest(unittest.TestCase):
+    def test_shipped_code_map_loads(self):
+        shipped = Path(rename.__file__).resolve().parent / "code-map.toml"
+        cargo, npm, compat = rename.load_code_map(str(shipped))
+        self.assertIn("pidash-api", cargo)
+        self.assertIn("@pidash/kit", npm)
+        self.assertFalse(compat)
+
+
 if __name__ == "__main__":
     unittest.main()
