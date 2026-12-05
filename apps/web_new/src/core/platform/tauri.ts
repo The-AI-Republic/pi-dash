@@ -9,7 +9,7 @@
 
 import { desktopShareUrl } from "./shareUrl.js";
 import { createPersistentStore } from "./storage.js";
-import { isWebAddress } from "./urls.js";
+import { isSystemHandlerAddress, isWebAddress } from "./urls.js";
 import type {
   AboutApi,
   AboutInfo,
@@ -998,7 +998,7 @@ export const platform: Platform = {
   fetch: (input, init) => desktopFetch(input, init),
   stream: (url, init) => desktopStream(url, init),
   openExternal: (url) => {
-    if (!isWebAddress(url)) {
+    if (!isWebAddress(url) && !isSystemHandlerAddress(url)) {
       return Promise.reject(new Error("refusing to open a non-web address"));
     }
     const core = nativeApiOrigin()?.core;

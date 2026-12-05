@@ -69,5 +69,5 @@ export {
   webShareUrl,
 } from "./shareUrl.js";
 export { toApiTransport } from "./transport.js";
-export { isWebAddress } from "./urls.js";
+export { isSystemHandlerAddress, isWebAddress } from "./urls.js";
 export { createIndexedDbStore, createLocalStorageStore, createMemoryStore, createPersistentStore } from "./storage.js";
