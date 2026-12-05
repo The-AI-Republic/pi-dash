@@ -8,10 +8,10 @@ name: Rename guard
 
 on:
     workflow_dispatch:
+    # No `branches` filter: rename PRs may stack on each other (P2 on P1,
+    # P4 follow-ups), so the base is often a feature branch. The
+    # `rename`-label gate below keeps this cheap.
     pull_request:
-        branches:
-            - "main"
-            - "preview"
         types:
             - "opened"
             - "synchronize"
