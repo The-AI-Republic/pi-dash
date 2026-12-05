@@ -349,6 +349,21 @@ function Test-IexCase([string] $shell, [string] $name, [string] $installerBody, 
     }
 }
 
+# The wrapper lays a real `opendash.exe` copy beside pidash.exe
+# (design §5 P2): no .cmd shim, refreshed by `pidash update`.
+function Test-OpendashAliasCopy([string] $shell, [string] $installerBody) {
+    $release = New-FakeRelease $installerBody
+    Set-CaseEnv $release.Base 0 ''
+    $expectedDir = Join-Path $script:caseHome '.local\bin'
+    $r = Invoke-ViaIex $shell $release.Wrapper
+    $pidashExe = Join-Path $expectedDir 'pidash.exe'
+    $aliasExe = Join-Path $expectedDir 'opendash.exe'
+    $same = (Test-Path -PathType Leaf -LiteralPath $aliasExe) -and `
+        ((Get-FileHash -Algorithm SHA256 -LiteralPath $aliasExe).Hash -eq `
+         (Get-FileHash -Algorithm SHA256 -LiteralPath $pidashExe).Hash)
+    Assert-Case "install + opendash.exe copy matches pidash.exe" $same $r.Output
+}
+
 # ---------------------------------------------------------------- cases
 
     Test-DriveRootPathUpdate
@@ -398,6 +413,7 @@ function Test-IexCase([string] $shell, [string] $name, [string] $installerBody, 
         # An MSI copy on the system PATH would shadow the new install: warn.
         Test-IexCase $shell 'older MSI copy present' $installerOk 0 0 @('another copy of pidash', 'pidash\bin\pidash.exe', 'Installed apps') -NeedsInteractive `
             -MsiCopy -ExpectOnPath
+        Test-OpendashAliasCopy $shell $installerOk
 
         # The installer cargo-dist really generates, not the fake: the
         # wrapper's file:// hand-off must work with it, it must install where

@@ -362,7 +362,45 @@ pub(crate) fn copy_bundled_cli(bundled: &Path, dest_dir: &Path) -> Result<PathBu
         }
         format!("installing {}: {e}", dest.display())
     })?;
+    // The `opendash` alias next to it (design §5 P2). Best-effort: the alias
+    // is a convenience refreshed on every update, so its failure must not
+    // fail the install. The profile marker text is unchanged (C14).
+    install_alias(&dest);
     Ok(dest)
+}
+
+/// Install the `opendash` alias next to an installed `pidash`: a symlink on
+/// Unix, a real copy on Windows (no `.cmd` shim). Best-effort; failures are
+/// swallowed so the install they accompany never fails for the alias.
+fn install_alias(installed: &Path) {
+    #[cfg(unix)]
+    {
+        let alias = installed.with_file_name("opendash");
+        let target = installed.file_name().unwrap_or_default();
+        let _ = std::fs::remove_file(&alias);
+        let _ = std::os::unix::fs::symlink(target, &alias);
+    }
+    #[cfg(windows)]
+    {
+        // A running `opendash.exe` cannot be overwritten; move it aside
+        // first like the main binary, and put it back if the copy fails.
+        let alias = installed.with_file_name("opendash.exe");
+        let aside = aside_path(&alias);
+        let _ = std::fs::remove_file(&aside);
+        let moved = if alias.exists() {
+            std::fs::rename(&alias, &aside).is_ok()
+        } else {
+            false
+        };
+        if std::fs::copy(installed, &alias).is_err() {
+            let _ = std::fs::remove_file(&alias);
+            if moved {
+                let _ = std::fs::rename(&aside, &alias);
+            }
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    let _ = installed;
 }
 
 /// Where a replaced binary is moved aside: `pidash.exe` → `pidash.exe.old`.
@@ -1009,6 +1047,35 @@ mod bundle_install_tests {
         std::fs::write(dest_dir.join("pidash"), b"old").unwrap();
         let installed = copy_bundled_cli(&src, &dest_dir).unwrap();
         assert_eq!(std::fs::read(&installed).unwrap(), b"new");
+    }
+
+    #[test]
+    fn copy_installs_the_opendash_alias_beside_pidash() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("pidash");
+        std::fs::write(&src, b"new").unwrap();
+        let dest_dir = tmp.path().join("bin");
+        let installed = copy_bundled_cli(&src, &dest_dir).unwrap();
+        assert_eq!(installed, dest_dir.join("pidash"));
+        #[cfg(unix)]
+        {
+            let alias = dest_dir.join("opendash");
+            assert_eq!(
+                std::fs::read_link(&alias).expect("alias link exists"),
+                std::path::Path::new("pidash"),
+                "desktop install must link opendash -> pidash"
+            );
+            assert_eq!(std::fs::read(&alias).unwrap(), b"new");
+        }
+        #[cfg(windows)]
+        {
+            let alias = dest_dir.join("opendash.exe");
+            assert_eq!(
+                std::fs::read(&alias).expect("alias copy exists"),
+                b"new",
+                "desktop install must copy opendash.exe"
+            );
+        }
     }
 }
 

@@ -231,6 +231,19 @@
         return
     }
 
+    # The `opendash` alias (design §5 P2): a real opendash.exe copy beside
+    # pidash.exe (no .cmd shim — cmd.exe rewrites % ^ & | < > ! in arguments
+    # agents pass), refreshed by `pidash update` on every update.
+    try {
+        Copy-Item -Force -LiteralPath $pidashBin -Destination (Join-Path $installDir 'opendash.exe')
+    } catch {
+        Write-Host ''
+        Write-Host "Could not write opendash.exe next to $pidashBin"
+        Write-Host "  $_"
+        $global:LASTEXITCODE = 1
+        return
+    }
+
     # An older copy on PATH — typically the MSI's Program Files\pidash\bin,
     # which the MSI adds to the *system* PATH that Windows searches before
     # the user PATH cargo-dist just edited — would silently keep running in
