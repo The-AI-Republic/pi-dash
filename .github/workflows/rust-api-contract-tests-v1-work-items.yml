@@ -56,11 +56,6 @@ jobs:
       API_KEY_RATE_LIMIT: 100000/minute
       DJANGO_SETTINGS_MODULE: pi_dash.settings.test
       BASE_URL: http://127.0.0.1:8000
-      # DIFF-44 transition (PDASHOSS01-407): this checkout's Django predates the
-      # single-issue active_run block, so the contract cases pin its absence.
-      # Delete this line when the Django half (#3493) is on main; the cases
-      # then require the block on Django.
-      PIDASH_CONTRACT_DJANGO_ACTIVE_RUN: "0"
       # Stub live-document server the page-create tests bind (PIDASHCONV-1503):
       # the backend converts through it only while a test holds it up; with
       # the stub down conversion fails and the 503 tests still pass.

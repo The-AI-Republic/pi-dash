@@ -2,8 +2,9 @@
 
 The gate must not infer Django's support from anything a Django change could
 remove together with the block (the response, the serializer source). The
-legacy expectation is taken only when the CI job says so explicitly with
-``PIDASH_CONTRACT_DJANGO_ACTIVE_RUN=0``; by default the block is required.
+legacy expectation is taken only on an explicit
+``PIDASH_CONTRACT_DJANGO_ACTIVE_RUN=0`` (a pre-#3493 Django checkout); by
+default, and in CI, the block is required.
 """
 
 from pathlib import Path
@@ -56,8 +57,8 @@ def test_rust_never_takes_the_legacy_path(monkeypatch):
     assert django_lacks_active_run() is False
 
 
-def test_ci_job_states_the_django_expectation_explicitly():
-    # The pre-#3493 Django job opts out by name; deleting this line once the
-    # Django half is on main makes the job require the block.
+def test_ci_job_requires_the_block_on_django():
+    # The Django half (#3493) is on main, so the contract job must not opt
+    # out: a Django read that drops active_run has to fail CI.
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert f'{conftest.DJANGO_ACTIVE_RUN_ENV}: "0"' in text
+    assert conftest.DJANGO_ACTIVE_RUN_ENV not in text

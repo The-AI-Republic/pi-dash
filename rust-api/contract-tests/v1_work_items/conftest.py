@@ -150,14 +150,14 @@ DJANGO_ACTIVE_RUN_ENV = "PIDASH_CONTRACT_DJANGO_ACTIVE_RUN"
 def django_lacks_active_run() -> bool:
     """DIFF-44 transition for PDASHOSS01-407's two PRs.
 
-    The Django half of the single-issue ``active_run`` block ships in the
-    Old-system PR (#3493), the Rust half and these expectations in the
-    New-system PR. Nothing Django could drop along with the block (the
-    response, the serializer source) selects the legacy expectation: only an
-    explicit ``PIDASH_CONTRACT_DJANGO_ACTIVE_RUN=0`` on the CI job does, and
-    then the cases assert the key is absent. Unset (or any other value) means
-    the block is required, so once the job's opt-out line is deleted a Django
-    read that drops the key fails. Never true on Rust.
+    The Django half of the single-issue ``active_run`` block landed in the
+    Old-system PR (#3493), so by default the block is required on Django and
+    a Django read that drops the key fails. Nothing Django could drop along
+    with the block (the response, the serializer source) selects the legacy
+    expectation: only an explicit ``PIDASH_CONTRACT_DJANGO_ACTIVE_RUN=0``
+    does (for running the cases against a pre-#3493 Django checkout; no CI
+    job sets it), and then the cases assert the key is absent. Never true on
+    Rust.
     """
     if not is_django():
         return False
