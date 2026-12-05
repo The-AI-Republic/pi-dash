@@ -49,6 +49,9 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pidash_contract
       REDIS_URL: redis://localhost:6379/0
+      # Host-reachable Redis of the backend under test (_harness/redis.py),
+      # needed by test_tree.py's shared-throttle case.
+      CONTRACT_REDIS_URL: redis://localhost:6379/0
       AMQP_URL: redis://localhost:6379/1
       WEB_URL: http://localhost
       APP_BASE_URL: http://localhost
