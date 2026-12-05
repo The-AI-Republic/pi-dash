@@ -274,10 +274,13 @@ python3 -I .github/publication-gate/inventory.py design-docs   # .ai_design/ dis
 ```
 
 Both scans take `--denylist-env PUBLICATION_DENYLIST` to add the private
-markers. `test_inventory.py` fails when a file under `.ai_design/` has no
-row in `INVENTORY.md`, so a new design doc is public only once someone
-marks it `keep` there; design docs belong in the private repository by
-default.
+markers; without it a clean result says "generic rules only". `history`
+refuses a shallow clone and applies only digest allowlist entries.
+`test_inventory.py` fails when a file under `.ai_design/` has no row in
+`INVENTORY.md`, so a new design doc is public only once someone marks it
+`keep` there; design docs belong in the private repository by default. It
+also fails when a kept or redacted doc carries a private issue key, a source
+line in the cloud overlay or a named secret-store parameter.
 
 ## Running it locally
 
