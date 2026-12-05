@@ -39,7 +39,12 @@
     "targets": ["deb", "appimage", "dmg", "app", "msi", "nsis"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "createUpdaterArtifacts": false,
-    "resources": ["bin/*", "licenses/*"]
+    "resources": ["bin/*", "licenses/*"],
+    "windows": {
+      "wix": {
+        "upgradeCode": "c0ff1a95-c156-5632-bbac-108c1634ba84"
+      }
+    }
   },
   "plugins": {
     "deep-link": {
