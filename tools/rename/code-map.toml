@@ -1,21 +1,20 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
-"""Rename map for `tools/rename/rename.py --phase code`.
-
-Data for design §4 (name map), reviewed with the design. The tool only
-rewrites the slots listed in §6.1; this file decides old -> new spellings.
-
-- `[cargo]`: Cargo package names. The runner package `pidash` is frozen
-  (C1) and deliberately absent. `[[bin]]` names are never touched: package
-  renames do not change binaries.
-- `[npm]`: npm package names, including the repo root (`pi-dash`).
-- `[compat_aliases]`: the P4a -> P4b window. `enabled = false` is the
-  steady state (pure rename). The P4a PR flips it to `true` (or passes
-  `--compat-aliases`), so `package.json` keeps the old names as aliases
-  pointing at the new ones; the guard re-runs the tool with this same file
-  and the P4b PR flips it back. See README.md.
-"""
+# Rename map for `tools/rename/rename.py --phase code`.
+#
+# Data for design §4 (name map), reviewed with the design. The tool only
+# rewrites the slots listed in §6.1; this file decides old -> new spellings.
+#
+# - `[cargo]`: Cargo package names. The runner package `pidash` is frozen
+#   (C1) and deliberately absent. `[[bin]]` names are never touched: package
+#   renames do not change binaries.
+# - `[npm]`: npm package names, including the repo root (`pi-dash`).
+# - `[compat_aliases]`: the P4a -> P4b window. `enabled = false` is the
+#   steady state (pure rename). The P4a PR flips it to `true` (or passes
+#   `--compat-aliases`), so `package.json` keeps the old names as aliases
+#   pointing at the new ones; the guard re-runs the tool with this same file
+#   and the P4b PR flips it back. See README.md.
 
 [cargo]
 "pidash-api" = "opendash-api"
