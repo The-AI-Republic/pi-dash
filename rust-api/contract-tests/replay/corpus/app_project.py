@@ -16,7 +16,7 @@ estimate-point endpoints.
 from psycopg.rows import dict_row
 
 from ..session import Request, Session
-from ._settings import SETTINGS_DEFAULTS_JOB_PINS, SETTINGS_DEFAULTS_PIN
+from ._settings import REPOS_PIN, SETTINGS_DEFAULTS_JOB_PINS, SETTINGS_DEFAULTS_PIN
 
 # Fixed newcomer id (seeded by _seed_extras, addressed as {newcomer}).
 NEWCOMER_ID = "bbbbbbbb-0000-4000-8000-000000000002"
@@ -165,7 +165,8 @@ SESSIONS = (
                 route="/api/workspaces/{slug}/projects/",
                 json={"name": "Replay Proj2", "identifier": "RPJ2"},
                 auth="admin", capture={"proj2": "id"}, expect_status=201,
-                known_body_diffs=[SETTINGS_DEFAULTS_PIN],
+                # DIFF-75: Rust renders the project's repository list.
+                known_body_diffs=[SETTINGS_DEFAULTS_PIN, REPOS_PIN],
             ),
             Request(
                 "POST", "/api/workspaces/{ws}/projects/",

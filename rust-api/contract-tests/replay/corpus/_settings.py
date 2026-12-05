@@ -15,6 +15,8 @@ empty when the project has no repo). The values mirror the defaults in
 ``app_project/test_project_settings.py`` arms.
 """
 
+from ..session import ABSENT
+
 RUST_SETTINGS_DEFAULTS = {
     "agent_stages": {"mode": "auto", "review": True, "test": True},
     "issue_run_policy": "creator_and_assignees",
@@ -23,6 +25,11 @@ RUST_SETTINGS_DEFAULTS = {
 
 # known_body_diffs entry for a response whose top-level object is the project.
 SETTINGS_DEFAULTS_PIN = ("settings", "NEWPIDASH-278", {}, RUST_SETTINGS_DEFAULTS)
+
+# DIFF-75 (NEWPIDASH-409): Rust project payloads render the repository
+# list (``settings.repos`` merged with the legacy repo_url); Django has no
+# such key. A freshly created project has none.
+REPOS_PIN = ("repos", "NEWPIDASH-409", ABSENT, [])
 
 # payload_value_diffs entry for the project webhook's before-image: Rust
 # serialises ``current_instance`` from the same rendered project, so the
