@@ -1,4 +1,4 @@
-//! Call shapes the private overlay (private-pi-dash `rust-cloud`) uses
+//! Call shapes that downstream SDK consumers (the overlay build) use
 //! today must keep compiling (PDASHOSS01-407 review): the MCP reader
 //! builds `RenderRequest` with its six pre-407 fields, and the MCP write
 //! paths call the four-argument `render_write_response`. This test only
