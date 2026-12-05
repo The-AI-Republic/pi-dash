@@ -1,0 +1,86 @@
+name: Pilot feedback
+description: Report a problem or share feedback from the private self-host pilot
+title: "[pilot]: "
+labels: [pilot]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for piloting Pi Dash. The guide is docs/pilot/README.md.
+
+        **Never paste** your `pidash.env`, a setup proof, tokens, passwords, or logs you have not read (logs can carry signed URLs). Report security problems privately as described in SECURITY.md, not here.
+  - type: input
+    id: pin
+    attributes:
+      label: Pinned commit
+      description: The full 40-character commit you installed (`git rev-parse HEAD` in your checkout)
+      placeholder: 0123456789abcdef0123456789abcdef01234567
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of feedback
+      options:
+        - Something failed
+        - Something was confusing or slow
+        - Suggestion
+    validations:
+      required: true
+  - type: dropdown
+    id: step
+    attributes:
+      label: Where it happened
+      description: The guide section or smoke test step
+      options:
+        - Requirements / preflight
+        - Fetching the pinned commit
+        - Building images
+        - Starting Pi Dash (quickstart)
+        - Readiness
+        - First admin and setup proof
+        - Telemetry choice
+        - Setup checklist
+        - Connecting a runner
+        - Sample ticket
+        - Backup or restore
+        - Upgrade (moving the pin)
+        - Using Pi Dash after setup
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      placeholder: |
+        I ran <command>, and <what happened>. I expected <what you expected>.
+    validations:
+      required: true
+  - type: textarea
+    id: host
+    attributes:
+      label: Host
+      description: Output of `uname -srm` and `docker version --format '{{.Server.Version}}'`, plus memory and disk if relevant. Say if the runner runs on another machine (and its OS).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: smoke
+    attributes:
+      label: Smoke test summary
+      description: If you ran deployments/pilot/smoke.sh, paste its summary.md (it holds no secrets).
+      render: markdown
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error output
+      description: The error message or a short log excerpt, read and redacted first.
+      render: text
+  - type: checkboxes
+    id: no-secrets
+    attributes:
+      label: Before you submit
+      options:
+        - label: I have not pasted secrets, setup proofs, tokens or unread logs
+          required: true
