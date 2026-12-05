@@ -578,7 +578,8 @@ def instance_row(db_url):
     return dbh.fetchone(
         db_url,
         "select instance_name, instance_id, current_version, latest_version,"
-        " last_checked_at, is_test, edition from instances",
+        " last_checked_at, is_test, edition, is_telemetry_enabled, is_setup_done"
+        " from instances",
     )
 
 
@@ -658,8 +659,13 @@ def test_register_create_fallback_update_and_traces(scratch_pair):
         "latest_version",
         "is_test",
         "edition",
+        "is_telemetry_enabled",
+        "is_setup_done",
     ):
         assert django_row[key] == rust_row[key], key
+    # A fresh, unclaimed instance starts with telemetry off (opt-in).
+    assert rust_row["is_setup_done"] is False
+    assert rust_row["is_telemetry_enabled"] is False
     assert django_row["latest_version"] == django_row["current_version"]  # fallback
     assert len(rust_row["instance_id"]) == 24  # token_hex(12)
     assert (

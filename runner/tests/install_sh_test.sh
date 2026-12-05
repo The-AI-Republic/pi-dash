@@ -364,6 +364,79 @@ case_real_cargo_dist_installer() {
   pass "$name"
 }
 
+# The same wrapper with a terminal (util-linux `script`), so it reaches
+# `pidash auth login`. Extra env (PIDASH_URL) comes from the caller.
+run_wrapper_tty() {
+  # $1: wrapper path
+  set +e
+  HOME="$WORK/home" \
+    PIDASH_RELEASE_DOWNLOAD_URL="file://$WORK/releases" \
+    FAKE_LOG="$WORK/log" FAKE_INSTALLER_LOG="$WORK/installer.log" \
+    script -qec "sh '$1'" /dev/null </dev/null >"$WORK/out.raw" 2>&1
+  status=$?
+  set -e
+  tr -d '\r' <"$WORK/out.raw" >"$WORK/out"
+  return 0
+}
+
+# The new pidash's `auth login` call, as the fake logged it.
+login_call() { grep ' auth login' "$WORK/log" | sed 's|^[^ ]* ||' || true; }
+
+case_self_host_url_reaches_login() {
+  name="PIDASH_URL reaches \`pidash auth login --url\` unchanged"
+  # BSD/macOS `script` takes different options; only util-linux's fits.
+  if ! script -V 2>/dev/null | grep -q util-linux; then
+    echo "skip - $name (util-linux script not installed)"
+    return
+  fi
+  make_release
+  make_home
+  PIDASH_URL="https://pd.example.test" run_wrapper_tty "$WORK/releases/$TAG/install.sh"
+  if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
+  call="$(login_call)"
+  if [ "$call" != "auth login --url https://pd.example.test" ]; then
+    fail "$name: login was called as: $call"
+    return
+  fi
+  pass "$name"
+
+  name="without PIDASH_URL the wrapper names no server and never adds --force"
+  make_home
+  run_wrapper_tty "$WORK/releases/$TAG/install.sh"
+  if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
+  call="$(login_call)"
+  if [ "$call" != "auth login" ]; then fail "$name: login was called as: $call"; return; fi
+  pass "$name"
+}
+
+case_self_host_url_headless_hint() {
+  make_release
+  make_home
+  PIDASH_URL="https://pd.example.test" run_wrapper "$WORK/releases/$TAG/install.sh"
+  name="headless, the sign-in hint names PIDASH_URL and nothing is signed in"
+  if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
+  if ! grep -qF 'pidash auth login --no-browser --url https://pd.example.test' "$WORK/out"; then
+    fail "$name: no --url hint"
+    return
+  fi
+  if grep -q ' auth login' "$WORK/log"; then fail "$name: login ran without a terminal"; return; fi
+  pass "$name"
+}
+
+# Neither wrapper chooses a server: no hosted address (read from the
+# binary's own default) and no `--force` outside comments.
+case_wrappers_never_select_a_server() {
+  hosted="$(sed -n 's/^pub const DEFAULT_CLOUD_URL: &str = "\(.*\)";$/\1/p' "$RUNNER/src/lib.rs")"
+  if [ -z "$hosted" ]; then fail "could not read DEFAULT_CLOUD_URL from src/lib.rs"; return; fi
+  hosted_host="${hosted#https://}"
+  for w in "$RUNNER/install.sh" "$RUNNER/install.ps1"; do
+    name="$(basename "$w") names no hosted server and never adds --force"
+    if grep -qiF "$hosted_host" "$w"; then fail "$name: names $hosted_host"; continue; fi
+    if grep -v '^[[:space:]]*#' "$w" | grep -q -- '--force'; then fail "$name: passes --force"; continue; fi
+    pass "$name"
+  done
+}
+
 case_good_release
 if [ -n "${CARGO_DIST_INSTALLER:-}" ]; then
   [ -f "$CARGO_DIST_INSTALLER" ] || { echo "CARGO_DIST_INSTALLER=$CARGO_DIST_INSTALLER is not a file"; exit 1; }
@@ -381,6 +454,9 @@ case_signature_or_payload_fails
 case_glibc_floor_follows_the_installer
 case_installer_fails_after_the_agent
 case_unstamped_wrapper
+case_self_host_url_reaches_login
+case_self_host_url_headless_hint
+case_wrappers_never_select_a_server
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures case(s) failed"

@@ -26,7 +26,7 @@ describe("addresses and title", () => {
     expect(MODULES_CRUMB).toBe("Modules");
     expect(modulesListHref("acme", "p1")).toBe("/acme/projects/p1/modules/");
     expect(moduleDetailHref("acme", "p1", "m1")).toBe("/acme/projects/p1/modules/m1");
-    expect(modulesFeatureHref("acme", "p1")).toBe("/acme/settings/projects/p1/features/modules");
+    expect(modulesFeatureHref("acme", "p1")).toBe("/acme/settings/projects/p1/features");
   });
 
   it("reads the tab title as the project name followed by Modules", () => {

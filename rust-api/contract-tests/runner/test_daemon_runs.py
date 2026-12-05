@@ -262,10 +262,31 @@ def test_daemon_run_fail_on_issue_posts_reason_comment_and_notifies(
             "UPDATE users SET username = 'pi_dash_agent', is_bot = true WHERE id = %s",
             (agent["id"],),
         )
-    issue = seeder.create_issue(daemon_world["workspace"]["id"], daemon_world["project"]["id"])
+    # Only an armed clock on an issue in the ticking bucket is stopped
+    # (failure_clock_effect / _run_ended_guard): the issue is In Progress
+    # with an enabled ticker, as a real agent run's issue is.
+    state = seeder.create_state(
+        daemon_world["workspace"]["id"],
+        daemon_world["project"]["id"],
+        name="In Progress",
+        group="started",
+    )
+    issue = seeder.create_issue(
+        daemon_world["workspace"]["id"], daemon_world["project"]["id"], state["id"]
+    )
     seeder.db.execute(
         "UPDATE agent_run SET work_item_id = %s WHERE id = %s", (issue["id"], daemon_run["id"])
     )
+    ticker_id = str(uuid.uuid4())
+    seeder.db.execute(
+        "INSERT INTO issue_agent_ticker (id, issue_id, user_disabled, used, enabled,"
+        " next_run_at, last_tick_at, disarm_reason, granted, pending_entry,"
+        " pending_entry_free, pending_entry_actor_id, pending_entry_trigger,"
+        " resume_parent_run_id, waited, created_at, updated_at)"
+        " VALUES (%s,%s,false,0,true,NULL,NULL,'',0,false,false,NULL,'',NULL,0,now(),now())",
+        (ticker_id, issue["id"]),
+    )
+    seeder._put("issue_agent_ticker", ticker_id)
     try:
         response = machine_client.post(
             f"{DAEMON}/runs/{daemon_run['id']}/fail/",

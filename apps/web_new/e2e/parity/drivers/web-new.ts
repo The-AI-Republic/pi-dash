@@ -25303,13 +25303,13 @@ export class WebNewDriver implements ParityDriver {
   // --- Settings toggle and flag gate (NEWFRONT-806, MOD-036) ---
 
   /**
-   * Open one project's Modules feature tab and settle on whichever body it
-   * shows: the modules switch (admin standing) or the settings shell's
-   * not-authorized body. Both counts are stable, so a direct address never
-   * leaves the caller reading a half-mounted screen.
+   * Open the project's merged Features page and settle on whichever body
+   * it shows: the modules switch (admin standing) or the settings
+   * shell's not-authorized body. Both counts are stable, so a direct
+   * address never leaves the caller reading a half-mounted screen.
    */
   async modulesXOpenSettingsModules(workspaceSlug: string, projectId: string): Promise<void> {
-    const path = `/${workspaceSlug}/settings/projects/${projectId}/features/modules`;
+    const path = `/${workspaceSlug}/settings/projects/${projectId}/features`;
     await this.page.goto(path, {
       waitUntil: "domcontentloaded",
       timeout: 120_000,
@@ -38729,9 +38729,10 @@ export class WebNewDriver implements ParityDriver {
   }
 
   // --- Project-settings feature flags oracle (NEWFRONT-393, PSET-043..047,
-  // --- PSET-061 slice). The dedicated tabs mount the settings shell
-  // --- around one switch that reads the loaded project; the switch PATCHes
-  // --- one boolean and the answered row repaints the project navigation.
+  // --- PSET-061 slice). The merged Features page mounts the settings shell
+  // --- around five switches that read the loaded project; each switch
+  // --- PATCHes one boolean and the answered row repaints the project
+  // --- navigation. The tab names which switch the oracle settles on.
   private static readonly projectFeaturesSwitchLabel = {
     views: "Enable views",
     cycles: "Enable cycles",
@@ -38740,8 +38741,11 @@ export class WebNewDriver implements ParityDriver {
     pages: "Enable pages",
   } as const;
 
+  private projectFeaturesTab: keyof typeof WebNewDriver.projectFeaturesSwitchLabel = "views";
+
   private projectFeatureSwitch(): Locator {
-    return this.page.getByRole("switch").first();
+    const label = WebNewDriver.projectFeaturesSwitchLabel[this.projectFeaturesTab];
+    return this.page.getByRole("switch", { name: label, exact: true }).first();
   }
 
   async projectFeaturesOpenTab(
@@ -38749,9 +38753,10 @@ export class WebNewDriver implements ParityDriver {
     projectId: string,
     tab: "views" | "cycles" | "intake" | "modules" | "pages"
   ): Promise<void> {
+    this.projectFeaturesTab = tab;
     const label = WebNewDriver.projectFeaturesSwitchLabel[tab];
     for (let round = 0; round < 2; round++) {
-      await this.page.goto(`/${workspaceSlug}/settings/projects/${projectId}/features/${tab}`);
+      await this.page.goto(`/${workspaceSlug}/settings/projects/${projectId}/features`);
       await this.page.waitForLoadState("domcontentloaded");
       const settled = await Promise.race([
         this.page
@@ -50300,7 +50305,7 @@ export class WebNewDriver implements ParityDriver {
     let installRefsReleaseDownload = false;
     for (let index = 0; index < codeBlocks; index++) {
       const text = (await blocks.nth(index).innerText()) ?? "";
-      if (text.includes("releases/latest/download")) installRefsReleaseDownload = true;
+      if (text.includes("releases/download/pidash-v")) installRefsReleaseDownload = true;
     }
     const msi = main.locator('a[href$=".msi"]').first();
     const msiHref = (await msi.count()) > 0 ? ((await msi.getAttribute("href")) ?? null) : null;
@@ -53418,6 +53423,45 @@ export class WebNewDriver implements ParityDriver {
   }
   async aiWorkersSkeletonVisible(): Promise<boolean> {
     return (await this.page.getByTestId("project-settings-ai-workers-skeleton").count()) > 0;
+  }
+
+  // --- Project settings Issue Execution (PSET-009). The automated-run
+  // --- policy form; the run controls moved here from the General tab, so
+  // --- the page owns its open and save while the control selectors (kept
+  // --- stable across the move) stay shared with the General surface.
+
+  private issueExecutionForm(): Locator {
+    return this.page.getByRole("form", { name: "Issue Execution settings" });
+  }
+
+  async issueExecutionOpen(workspaceSlug: string, projectId: string): Promise<void> {
+    await this.page.goto(`/${workspaceSlug}/settings/projects/${projectId}/issue-execution`);
+    await this.page.waitForLoadState("domcontentloaded");
+    // Settles on the policy form or either denial view; callers assert
+    // which one they got.
+    const settle = (target: { waitFor: (options: { timeout: number }) => Promise<boolean> }): Promise<boolean> =>
+      target.waitFor({ timeout: 60_000 }).then(
+        () => true,
+        () => false
+      );
+    const settled = await Promise.race([
+      settle(this.issueExecutionForm()),
+      settle(this.page.getByRole("heading", { name: /not authorized/i }).first()),
+      settle(this.page.getByRole("heading", { name: /don.t have access/i }).first()),
+    ]);
+    if (!settled) throw new Error("[parity] Issue Execution settled on neither the form nor the denial view.");
+  }
+  async issueExecutionSave(): Promise<void> {
+    const submit = this.issueExecutionForm().getByRole("button", { name: /^(Save changes|Saving)$/ });
+    await submit.click({ timeout: WebNewDriver.WAIT_MS });
+    // A save that starts flips the button to its loading label; a save
+    // blocked by client-side validation never does. Either way this
+    // resolves once the button is back at rest (or never left it).
+    await this.issueExecutionForm()
+      .getByRole("button", { name: "Saving" })
+      .waitFor({ state: "hidden", timeout: 30_000 })
+      .catch(() => {});
+    await this.page.waitForTimeout(500);
   }
 
   // --- Nested pages (D17, PAGE-084-090). Real selectors and real server

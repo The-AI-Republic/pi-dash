@@ -2128,15 +2128,12 @@ async fn sign_up(State(state): State<AppState>, req: Request) -> Result<Response
     .map_err(|_| Denial::ServerError)?;
     // `user.save()` (`admin.py:220-227`) lands BEFORE the admin insert
     // (`admin.py:229`): a NULL User-Agent 500s with NO admin row (a retry
-    // then 5180s, not 5150s), and a bad-telemetry 500 leaves a stamped
-    // user — both exactly as in Python.
+    // then 5180s, not 5150s), exactly as in Python.
     let (ip, user_agent) = client_ip_ua(headers, peer.as_deref());
     apply_login_stamps(pool, &user_id, now, ip.as_deref(), user_agent.as_deref()).await?;
     let instance_id = instance_id.ok_or(Denial::ServerError)?;
     insert_signup_admin(pool, now, &user_id, &instance_id).await?;
-    let forms::TelemetryStored::Bool(telemetry) = forms::coerce_telemetry(&form.telemetry) else {
-        return Err(Denial::ServerError);
-    };
+    let telemetry = forms::coerce_telemetry(&form.telemetry);
     apply_instance_setup(pool, &instance_id, now, &form.company_name, telemetry).await?;
     finish_login(
         &state,

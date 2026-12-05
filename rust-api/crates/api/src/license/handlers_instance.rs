@@ -1391,7 +1391,8 @@ async fn insert_instance(
     let mut whitelist_emails_val: Option<String> = None;
     let last_checked_at_val = now_tz;
     // defaults for flags
-    let mut is_telemetry_enabled = true;
+    let mut is_telemetry_enabled =
+        pidash_db::license::models::instance::IS_TELEMETRY_ENABLED_DEFAULT;
     let mut is_support_required = true;
     let mut is_setup_done = false;
     let mut is_signup_screen_visited = false;

@@ -16,7 +16,7 @@ no old web/space/admin frontends, no beat worker, no RabbitMQ):
 
 ## Compose Bundle (no external services)
 
-`docker-compose.yml` in this directory runs the AIO image together with its own PostgreSQL, Valkey, RabbitMQ and MinIO on a private network, with data in named volumes. Only the proxy is published, on `127.0.0.1:${PI_DASH_HTTP_PORT:-8080}`, which is also the canonical origin (`http://localhost:8080` by default).
+`docker-compose.yml` in this directory runs the AIO image together with its own PostgreSQL, Valkey and MinIO on a private network, with data in named volumes. Only the proxy is published, on `127.0.0.1:${PI_DASH_HTTP_PORT:-8080}`, which is also the canonical origin (`http://localhost:8080` by default).
 
 ```bash
 cd deployments/aio/community

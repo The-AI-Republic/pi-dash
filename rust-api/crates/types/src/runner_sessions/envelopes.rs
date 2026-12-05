@@ -378,6 +378,13 @@ pub fn build_assign_msg(
         get("approval_policy_overrides"),
     );
     msg.insert("deadline".to_string(), Value::Null);
+    // The first-run sample (PDASHOSS01-395): the runner launches the agent
+    // under its sample policy and checks the output itself. Sent only when
+    // the run's `run_config.sample` is truthy (`if sample:`), so every other
+    // assign frame is unchanged.
+    if let Some(sample) = run_config.get("sample").filter(|value| py_truthy(value)) {
+        msg.insert("sample".to_string(), sample.clone());
+    }
     for key in [
         "issue_identifier",
         "project_identifier",
@@ -392,6 +399,18 @@ pub fn build_assign_msg(
         }
     }
     msg
+}
+
+/// Python truthiness of a JSON value (`bool(value)` after `json.loads`).
+fn py_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(flag) => *flag,
+        Value::Number(number) => number.as_f64().is_some_and(|n| n != 0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(map) => !map.is_empty(),
+    }
 }
 
 /// `cancel` reason when the in-flight run does not exist
@@ -966,6 +985,46 @@ mod tests {
         legacy.insert("issue_identifier".to_string(), Value::Null);
         let msg = build_assign_msg("run-4", Some("item-1"), "do it", &legacy);
         assert!(!msg.contains_key("issue_identifier"));
+    }
+
+    #[test]
+    fn build_assign_msg_carries_sample_only_on_a_sample_run() {
+        // PDASHOSS01-395: `matcher._build_assign_msg` adds `sample` after
+        // `deadline` only when `run_config.sample` is truthy.
+        let sample = serde_json::json!({
+            "file_name": "hello-pidash.txt",
+            "expected_content": "Hello from Pi Dash!",
+        });
+        let mut config = Map::new();
+        config.insert("sample".to_string(), sample.clone());
+        let msg = build_assign_msg("run-s", Some("item-s"), "write it", &config);
+        let keys: Vec<&str> = msg.keys().map(String::as_str).collect();
+        assert_eq!(
+            keys,
+            [
+                "v",
+                "type",
+                "run_id",
+                "work_item_id",
+                "prompt",
+                "repo_url",
+                "repo_ref",
+                "repos",
+                "git_work_branch",
+                "expected_codex_model",
+                "approval_policy_overrides",
+                "deadline",
+                "sample",
+            ]
+        );
+        assert_eq!(msg["sample"], sample);
+        for falsy in [Value::Null, serde_json::json!({}), Value::Bool(false)] {
+            let mut config = Map::new();
+            config.insert("sample".to_string(), falsy);
+            let msg = build_assign_msg("run-n", None, "p", &config);
+            assert!(!msg.contains_key("sample"));
+        }
+        assert!(!build_assign_msg("run-0", None, "p", &Map::new()).contains_key("sample"));
     }
 
     #[test]

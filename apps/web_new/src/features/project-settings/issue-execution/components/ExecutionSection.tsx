@@ -21,8 +21,8 @@ import {
   cadenceLabel,
   CUSTOM_CADENCE_VALUE,
   EXECUTION_TARGET_NOTE,
-  type GeneralFieldErrors,
-  type GeneralFormValues,
+  type IssueExecutionFieldErrors,
+  type IssueExecutionFormValues,
   shapeBudget,
   STAGES_HELP,
   STAGES_MODE_OPTIONS,
@@ -30,10 +30,10 @@ import {
 } from "../rules.js";
 
 export interface ExecutionSectionProps {
-  values: GeneralFormValues;
-  errors: GeneralFieldErrors;
+  values: IssueExecutionFormValues;
+  errors: IssueExecutionFieldErrors;
   disabled: boolean;
-  onChange: (patch: Partial<GeneralFormValues>) => void;
+  onChange: (patch: Partial<IssueExecutionFormValues>) => void;
 }
 
 /**
@@ -46,7 +46,7 @@ export function cadenceChoices(): Array<{ id: string; label: string }> {
 }
 
 /** Short label for the stage-toggle trigger: the stages that run. */
-export function enabledStagesLabel(values: Pick<GeneralFormValues, "reviewStage" | "testStage">): string {
+export function enabledStagesLabel(values: Pick<IssueExecutionFormValues, "reviewStage" | "testStage">): string {
   const names = ["In Progress"];
   if (values.reviewStage) names.push("In Review");
   if (values.testStage) names.push("In Test");

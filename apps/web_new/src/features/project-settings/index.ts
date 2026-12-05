@@ -69,34 +69,6 @@ export { ProjectSettingsScreen } from "./components/ProjectSettingsScreen.js";
 export type { ProjectSettingsScreenProps } from "./components/ProjectSettingsScreen.js";
 export * from "./members/index.js";
 export { EstimatesTab } from "./estimates/EstimatesTab.js";
-export { RepositoryTab } from "./repository/RepositoryTab.js";
-export {
-  cadenceLine,
-  providerLabel,
-  REPOSITORY_BOUND_PREFIX,
-  REPOSITORY_CADENCE,
-  REPOSITORY_CARD_HEADING,
-  REPOSITORY_CONTRACT,
-  REPOSITORY_GUIDANCE_BODY,
-  REPOSITORY_LAST_ERROR_PREFIX,
-  REPOSITORY_SYNC_LABEL,
-  REPOSITORY_UNBIND_LABEL,
-  RepositorySyncCard,
-} from "./repository/RepositorySyncCard.js";
-export type { RepositorySyncCardProps } from "./repository/RepositorySyncCard.js";
-export {
-  repositoryKeys,
-  repositoryQueryOptions,
-  SYNC_FAILED_BODY,
-  SYNC_FAILED_TITLE,
-  SYNC_UPDATED_BODY,
-  SYNC_UPDATED_TITLE,
-  UNBOUND_BODY,
-  UNBOUND_TITLE,
-  useRepositoryStatus,
-  useToggleRepositorySync,
-  useUnbindRepository,
-} from "./repository/api.js";
 export {
   DEFAULT_EMBLEM_ICON_COLOR,
   EMBLEM_EMOJI_GROUPS,
@@ -111,6 +83,8 @@ export type { EmblemEmoji, EmblemEmojiGroup, EmblemIcon } from "./general/emblem
 export { markEmblem } from "./general/rules.js";
 export { GeneralSkeleton, ProjectSettingsGeneralTab, SAVE_LABEL, SAVING_LABEL } from "./general/GeneralTabScreen.js";
 export type { GeneralTabProps } from "./general/GeneralTabScreen.js";
+export { IssueExecutionSkeleton, ProjectSettingsIssueExecutionTab } from "./issue-execution/IssueExecutionTabScreen.js";
+export type { IssueExecutionTabProps } from "./issue-execution/IssueExecutionTabScreen.js";
 export { RepositoriesSection } from "./general/components/RepositoriesSection.js";
 export type { RepoRow, ReposServerErrors } from "./general/rules.js";
 export {

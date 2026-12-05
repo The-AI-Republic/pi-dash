@@ -175,6 +175,25 @@ class Seed:
                     "DELETE FROM modules WHERE workspace_id = ANY(%s)",
                     (workspaces,),
                 )
+                # Cycles the suite POSTs through the API (e.g. the DST
+                # create cases) are untracked and hold the project FK.
+                cur.execute(
+                    "DELETE FROM cycle_user_properties"
+                    " WHERE workspace_id = ANY(%s)",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM cycle_issues WHERE workspace_id = ANY(%s)",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM draft_issue_cycles WHERE workspace_id = ANY(%s)",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM cycles WHERE workspace_id = ANY(%s)",
+                    (workspaces,),
+                )
                 cur.execute(
                     "DELETE FROM user_favorites WHERE workspace_id = ANY(%s)",
                     (workspaces,),

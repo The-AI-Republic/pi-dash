@@ -103,7 +103,9 @@ describe("reservedTopLevelOf", () => {
 
 describe("buildCeLines", () => {
   it("emits an empty note for an empty list", () => {
-    assert.deepEqual(buildCeLines([]), ["\t# (none — the list is empty, so every path routes to web_new via the catch-all)"]);
+    assert.deepEqual(buildCeLines([]), [
+      "\t# (none — the list is empty, so every path routes to web_new via the catch-all)",
+    ]);
   });
 
   it("routes a literal entry to web_new with an exact-path redir, unchanged", () => {
@@ -563,9 +565,7 @@ describe("the repo's generated Caddyfiles", () => {
       .filter((entry) => !entry.name.startsWith("."))
       .map((entry) => (entry.isDirectory() ? `/${entry.name}/*` : `/${entry.name}`));
     assert.ok(wanted.includes("/icon.svg") && wanted.includes("/illustrations/*"), wanted.join(" "));
-    for (const [name, matcher] of [
-      ["Caddyfile.aio.ce", /@web_new_static \{\n\s+path (.+)$/m],
-    ]) {
+    for (const [name, matcher] of [["Caddyfile.aio.ce", /@web_new_static \{\n\s+path (.+)$/m]]) {
       const found = matcher.exec(readFileSync(join(proxyDir, name), "utf8"));
       assert.ok(found !== null, `${name} has no @web_new_static matcher`);
       const routed = found[1].split(" ");

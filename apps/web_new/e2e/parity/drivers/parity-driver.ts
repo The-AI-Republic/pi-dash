@@ -8158,15 +8158,15 @@ export interface ParityDriver {
   // --- flag under promise toasts; the project sidebar hides or restores
   // --- each area's nav link with its flag. Appended; existing methods
   // --- above are untouched per the shared driver contract.
-  /** Open a dedicated feature tab; settles on its switch or the denial view. */
+  /** Open the Features page; settles on the named switch or the denial view. */
   projectFeaturesOpenTab(
     workspaceSlug: string,
     projectId: string,
     tab: "views" | "cycles" | "intake" | "modules" | "pages"
   ): Promise<void>;
-  /** Whether the dedicated tab's switch is currently on. */
+  /** Whether the opened tab's switch is currently on. */
   projectFeaturesSwitchOn(): Promise<boolean>;
-  /** Whether the dedicated tab's switch is currently disabled. */
+  /** Whether the opened tab's switch is currently disabled. */
   projectFeaturesSwitchDisabled(): Promise<boolean>;
   /** Flip the dedicated tab's switch; resolves once the project write settles. */
   projectFeaturesToggle(): Promise<void>;
@@ -9584,6 +9584,14 @@ export interface SpaceBoardStability {
   aiWorkersRuleDisabled(): Promise<boolean>;
   /** Whether the loading skeleton shows. */
   aiWorkersSkeletonVisible(): Promise<boolean>;
+
+  // --- Project settings Issue Execution (PSET-009). New-app first after
+  // --- the move from General: the old app has no such tab, so the web
+  // --- driver throws.
+  /** Open the Issue Execution tab; settles on the form or a denial view. */
+  issueExecutionOpen(workspaceSlug: string, projectId: string): Promise<void>;
+  /** Save the Issue Execution form and settle. */
+  issueExecutionSave(): Promise<void>;
 }
 
 /** One Apps catalog card (NEWFRONT-439, CLOUD-028). */

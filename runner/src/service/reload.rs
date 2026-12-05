@@ -654,6 +654,7 @@ mod tests {
             next_retry_at: None,
             cloud_deleted_confirmations: 0,
             workspace_signed_out: false,
+            readiness: None,
             observability: None,
         }
     }

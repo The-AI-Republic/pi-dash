@@ -57966,7 +57966,7 @@ export class WebDriver implements ParityDriver {
     let installRefsReleaseDownload = false;
     for (let index = 0; index < codeBlocks; index++) {
       const text = (await blocks.nth(index).innerText()) ?? "";
-      if (text.includes("releases/latest/download")) installRefsReleaseDownload = true;
+      if (text.includes("releases/download/pidash-v")) installRefsReleaseDownload = true;
     }
     const msi = main.locator('a[href$=".msi"]').first();
     const msiHref = (await msi.count()) > 0 ? ((await msi.getAttribute("href")) ?? null) : null;
@@ -60668,6 +60668,19 @@ export class WebDriver implements ParityDriver {
   }
   async aiWorkersSkeletonVisible(): Promise<boolean> {
     this.aiWorkersMissing();
+  }
+
+  // --- Project settings Issue Execution (PSET-009). The old app keeps the
+  // --- run policy on its own settings page: no such tab exists there, so
+  // --- every method throws.
+  private issueExecutionMissing(): never {
+    throw new Error("[parity] the old app has no Issue Execution tab (moved from General on web_new).");
+  }
+  async issueExecutionOpen(_workspaceSlug: string, _projectId: string): Promise<void> {
+    this.issueExecutionMissing();
+  }
+  async issueExecutionSave(): Promise<void> {
+    this.issueExecutionMissing();
   }
 
   // --- Nested pages (D17, PAGE-084-090). The old app cannot show nested

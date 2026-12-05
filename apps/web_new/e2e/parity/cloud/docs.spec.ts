@@ -30,7 +30,7 @@ test(
     expect(facts.codeBlocks).toBe(5);
     expect(facts.installRefsReleaseDownload).toBe(true);
     expect(facts.msiHref).toBe(
-      "https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-x86_64-pc-windows-msvc.msi"
+      "https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/pidash-x86_64-pc-windows-msvc.msi"
     );
     expect(facts.footerItems).toBe(3);
   }

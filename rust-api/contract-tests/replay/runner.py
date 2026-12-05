@@ -528,7 +528,9 @@ class Runner:
         # This request's response blank rules ride along for the
         # process_logs echo; pin values render against the same
         # world/static/capture context as the gap pins.
-        ctx.body_blank_paths = list(req.body_blank_paths or ())
+        ctx.body_blank_paths = list(req.body_blank_paths or ()) + [
+            pointer for pointer, _row in req.known_body_blanks or ()
+        ]
         ctx.body_regex_blanks = list(req.body_regex_blanks or ())
         ctx.echo_free_pass = bool(req.skip_body)
         ctx.pin_ctx = self._gap_ctx(sess, captures)
@@ -608,6 +610,11 @@ class Runner:
 
         label = f"session {sess.name} request {index} {req.method} {req.route_template()}"
         ctx.capture_pointers = dict(req.capture or {})
+        kind_error = compare.known_blank_kind_mismatch(
+            dj_resp, rs_resp, [pointer for pointer, _row in req.known_body_blanks or ()]
+        )
+        if kind_error is not None:
+            raise Divergence(f"{label}: {kind_error}")
         error = compare.compare_response(
             dj_resp,
             rs_resp,
@@ -615,11 +622,13 @@ class Runner:
             req.known_headers,
             self._gap_ctx(sess, captures),
             req.known_body_diffs,
-            req.body_blank_paths,
+            ctx.body_blank_paths,
             req.body_regex_blanks,
             req.skip_body,
             req.body_contains,
             req.known_body_aliases,
+            req.body_lacks,
+            req.known_status,
         )
         if error is not None:
             raise Divergence(f"{label}: {error}")

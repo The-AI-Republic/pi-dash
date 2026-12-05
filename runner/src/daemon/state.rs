@@ -10,7 +10,9 @@ use crate::approval::ApprovalRouter;
 use crate::cloud::protocol::RunnerStatus;
 use crate::config::schema::{AgentWatchdogConfig, Config};
 use crate::daemon::observability::TokenUsage;
+use crate::daemon::readiness::ReadinessTracker;
 use crate::ipc::protocol::{CurrentRunSummary, RunnerStatusSnapshot};
+use pidash_ipc::dto::{Check, ReadinessReport};
 
 static AUTO_SWAP_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
@@ -169,6 +171,8 @@ struct Inner {
     /// regardless of `agent_observability_v1` (it is lifecycle, not optional
     /// telemetry). Wiped with `run_snapshot` on run-id change.
     agent_health: Mutex<AgentHealthReport>,
+    /// Service-context readiness of this runner (`daemon::readiness`).
+    readiness: std::sync::Mutex<ReadinessTracker>,
 }
 
 /// Activity-watchdog health of the in-flight run, as the supervisor last
@@ -231,6 +235,7 @@ impl StateHandle {
                 on_disk_version: Mutex::new(None),
                 run_snapshot: Mutex::new(ObservabilitySnapshot::default()),
                 agent_health: Mutex::new(AgentHealthReport::default()),
+                readiness: std::sync::Mutex::new(ReadinessTracker::default()),
             }),
             tx_tick,
             rx_tick,
@@ -321,7 +326,45 @@ impl StateHandle {
 
     pub async fn set_connected(&self, v: bool) {
         *self.inner.connected.lock().await = v;
+        if !v {
+            // Readiness is only good for the session it was checked in.
+            self.readiness()
+                .expire("the runner went offline since the last check");
+        }
         self.tick();
+    }
+
+    fn readiness(&self) -> std::sync::MutexGuard<'_, ReadinessTracker> {
+        self.inner
+            .readiness
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Store a readiness check result (`explicit` for `pidash recheck`).
+    pub fn record_readiness(&self, fingerprint: u64, checks: Vec<Check>, explicit: bool) {
+        self.readiness()
+            .record(Utc::now(), fingerprint, checks, explicit);
+        self.tick();
+    }
+
+    /// A run failed on the provider sign-in: unready until a recheck.
+    pub fn mark_readiness_auth_failed(&self, detail: &str) {
+        self.readiness().mark_auth_failed(detail);
+        self.tick();
+    }
+
+    /// This runner's readiness now, given its config fingerprint on disk.
+    pub async fn readiness_report(&self, fingerprint: Option<u64>) -> ReadinessReport {
+        let connected = *self.inner.connected.lock().await;
+        self.readiness().report(Utc::now(), fingerprint, connected)
+    }
+
+    /// Whether the daemon should re-run the readiness checks on its own.
+    pub async fn readiness_wants_auto_recheck(&self, fingerprint: Option<u64>) -> bool {
+        let connected = *self.inner.connected.lock().await;
+        self.readiness()
+            .wants_auto_recheck(Utc::now(), fingerprint, connected)
     }
 
     pub async fn set_heartbeat(&self, ts: DateTime<Utc>) {
@@ -362,6 +405,10 @@ impl StateHandle {
     /// it DISCONNECTED with when the next poll is due.
     pub async fn note_poll_failure(&self, next_retry_at: DateTime<Utc>, reason: String) {
         *self.inner.connected.lock().await = false;
+        // Offline, like `set_connected(false)`: readiness must be checked
+        // again once a poll gets through.
+        self.readiness()
+            .expire("the runner went offline since the last check");
         *self.inner.retry.lock().await = RetryStatus {
             next_retry_at: Some(next_retry_at),
             reason: Some(reason),
@@ -636,6 +683,7 @@ impl StateHandle {
             disconnect_reason: if connected { None } else { retry.reason },
             cloud_deleted_confirmations: retry.cloud_deleted_confirmations,
             workspace_signed_out: false,
+            readiness: None,
             observability,
         }
     }

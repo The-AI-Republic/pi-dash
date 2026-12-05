@@ -430,7 +430,7 @@ describe("IntakeScreen gate (INT-002)", () => {
     installServer(server);
     renderScreen({ currentTab: "open" });
     (await screen.findByRole("button", { name: "Manage features" })).click();
-    expect(navigate).toHaveBeenCalledWith({ to: `/acme/settings/projects/${PROJECT_ID}/features/intake` });
+    expect(navigate).toHaveBeenCalledWith({ to: `/acme/settings/projects/${PROJECT_ID}/features` });
   });
 
   it("keeps the shortcut disabled for a non-admin member", async () => {
