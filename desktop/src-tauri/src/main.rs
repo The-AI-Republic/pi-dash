@@ -102,9 +102,6 @@ struct AppConfig {
     /// hot-reload mode, where the webview *is* the server host and there is
     /// no bundle to bounce back to.
     bundle_root: Option<Url>,
-    /// Public origin of the hosted web app — what an in-app path becomes
-    /// when it has to leave the window (see `browser_url_for_new_window`).
-    web_base: Url,
 }
 
 /// Where Tauri serves `WebviewUrl::App` from. Windows is plain `http`
@@ -235,6 +232,21 @@ fn bundle_url(bundle_root: &Url, path_and_query: &str) -> Url {
         .unwrap_or_else(|_| bundle_root.clone())
 }
 
+/// Same origin for link routing: scheme, host and effective port match.
+/// Checked before any http rule — on Windows the bundle origin is itself
+/// an `http://tauri.localhost` URL. The host compares case-insensitively:
+/// the `url` crate only lowercases hosts of special schemes, so the
+/// `tauri:` bundle host would otherwise miss on case.
+fn same_origin(a: &Url, b: &Url) -> bool {
+    a.scheme() == b.scheme()
+        && match (a.host_str(), b.host_str()) {
+            (Some(x), Some(y)) => x.eq_ignore_ascii_case(y),
+            (None, None) => true,
+            _ => false,
+        }
+        && a.port_or_known_default() == b.port_or_known_default()
+}
+
 /// The desktop window never shows the server's hosted web app — only the
 /// bundled SPA. The one legitimate trip to the server host is the sign-in
 /// hand-off (`/api/auth/desktop-exchange/`, navigated by `handle_deep_link`
@@ -244,10 +256,7 @@ fn bundle_url(bundle_root: &Url, path_and_query: &str) -> Url {
 /// whatever web UI the server hosts — inside the app. Map any non-API
 /// navigation on the server host to the same path on the bundle.
 fn bundle_redirect_for(url: &Url, server: &Url, bundle_root: &Url) -> Option<Url> {
-    let same_host = url.scheme() == server.scheme()
-        && url.host_str() == server.host_str()
-        && url.port_or_known_default() == server.port_or_known_default();
-    if !same_host || url.path().starts_with("/api/") {
+    if !same_origin(url, server) || url.path().starts_with("/api/") {
         return None;
     }
     let path_and_query = match url.query() {
@@ -257,33 +266,61 @@ fn bundle_redirect_for(url: &Url, server: &Url, bundle_root: &Url) -> Option<Url
     Some(bundle_url(bundle_root, &path_and_query))
 }
 
-/// Where a new-window request (`window.open(…, "_blank")`, a
-/// `target="_blank"` link) goes in the user's default browser.
+/// What the shell does with a link that leaves the current page.
+#[derive(Debug)]
+enum LinkRoute {
+    /// Part of the web frontend: load this bundle URL in the main window.
+    InApp(Url),
+    /// Outside the app: the OS opens it — the default browser for
+    /// http(s), the mail/phone handler for `mailto:`/`tel:`.
+    External(Url),
+    /// Refuse and log.
+    Refused,
+}
+
+/// One rule for every link that leaves the page, in both `on_new_window`
+/// (`target="_blank"`, `window.open`) and `on_navigation` (same-window
+/// clicks), so the two paths can never disagree about where a URL goes.
 ///
-/// The desktop app is a single window: the webview has no tab or popup
-/// surface, and without a handler wry drops these requests on every
-/// platform, so "Open in new tab" silently did nothing. An in-app path
-/// resolves against the bundle origin, which nothing outside the app can
-/// load — map it to the same path on the hosted web app, as
-/// `desktop-overlay`'s `desktopWebUrl` does for copied links. Any other
-/// http(s) URL opens unchanged. `None` means refuse: the same http/https
-/// restriction as `open_in_browser`.
-fn browser_url_for_new_window(url: &Url, bundle_root: Option<&Url>, web_base: &Url) -> Option<Url> {
+/// The desktop is a single window showing the bundled SPA: any link that
+/// is part of the web frontend stays in it, anything else that names a
+/// scheme the OS can open leaves through the opener, and the rest is
+/// refused. `server` is the sign-in target origin (the hosted Pi Dash web
+/// host in production). `bundle_root` is `None` in hot-reload mode, where
+/// the webview *is* the server host and there is no bundle to stay in —
+/// a new window there has nowhere in-app to go, so it leaves through the
+/// browser exactly as before.
+///
+/// Deliberately not the opener plugin's injected click script (see the
+/// plugin registration): that script swallows `_blank` anchors into
+/// `plugin:opener|open_url`, which the capabilities do not grant, so every
+/// external anchor would die before reaching this rule.
+fn route_link(url: &Url, bundle_root: Option<&Url>, server: &Url) -> LinkRoute {
     // Checked first: on Windows the bundle origin is itself an http URL.
-    let on_bundle = bundle_root.is_some_and(|root| {
-        url.scheme() == root.scheme()
-            && url.host_str() == root.host_str()
-            && url.port_or_known_default() == root.port_or_known_default()
-    });
-    let target = if on_bundle {
-        let mut target = web_base.join(url.path()).ok()?;
-        target.set_query(url.query());
+    if bundle_root.is_some_and(|root| same_origin(url, root)) {
+        return LinkRoute::InApp(url.clone());
+    }
+    if let Some(root) = bundle_root
+        && let Some(mut target) = bundle_redirect_for(url, server, root)
+    {
+        // A hosted Pi Dash link (e.g. pasted into a comment) maps to the
+        // same path on the bundle and stays in the app. The bounce drops
+        // the fragment; put it back — a comment permalink must still land
+        // on its comment.
         target.set_fragment(url.fragment());
-        target
-    } else {
-        url.clone()
-    };
-    matches!(target.scheme(), "http" | "https").then_some(target)
+        return LinkRoute::InApp(target);
+    }
+    match url.scheme() {
+        "http" | "https" | "mailto" | "tel" => LinkRoute::External(url.clone()),
+        _ => LinkRoute::Refused,
+    }
+}
+
+/// Same-window navigations the webview itself must keep loading: the
+/// bundled SPA, and the sign-in hand-off on the server host
+/// (`/api/auth/desktop-exchange/`, whose cookies land in this jar).
+fn loads_in_place(url: &Url, bundle_root: &Url, server: &Url) -> bool {
+    same_origin(url, bundle_root) || (same_origin(url, server) && url.path().starts_with("/api/"))
 }
 
 /// Whether this executable runs from an installed MSIX package; Windows
@@ -528,14 +565,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         WebviewUrl::App("index.html".into())
     };
-    // Same fallback as `dev-prep.sh` and build.rs's `validate_baked_web_base`:
-    // the web app lives on the sign-in origin unless the build says otherwise.
-    let web_base = option_env!("VITE_WEB_BASE_URL")
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-        .and_then(|v| Url::parse(v).ok())
-        .unwrap_or_else(|| target_url.clone());
-
     // Loud-warning safety net for the cargo-not-tauri-cli debug path. A
     // dev who runs `cargo build` / `cargo run` / IDE Run-binary on a fresh
     // clone bypasses tauri.conf's beforeDevCommand entirely; build.rs only
@@ -585,7 +614,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             show_main_window(app);
         }))
         .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_opener::init())
+        // PIDESKAPP-57: never inject the opener's click script. With the
+        // defaults it swallows every `_blank` (and Ctrl/Shift-clicked)
+        // anchor for http(s)/mailto:/tel: into `plugin:opener|open_url`,
+        // which the capabilities deliberately do not grant — so the click
+        // dies before `on_new_window` ever runs. With it off, every such
+        // click raises a real new-window request and goes through
+        // `route_link` below. (Do not grant `opener:allow-open-url`
+        // instead: page script could then call `open_url` directly.)
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init());
     if updater_enabled {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
@@ -608,7 +649,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .manage(AppConfig {
             target_url,
             bundle_root,
-            web_base,
         })
         .manage(chat::ChatState::default())
         .manage(<updates::UpdateState>::default())
@@ -772,20 +812,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let open_app = app.handle().clone();
             window = window.on_new_window(move |url, _features| {
                 let config = open_app.state::<AppConfig>();
-                match browser_url_for_new_window(
-                    &url,
-                    config.bundle_root.as_ref(),
-                    &config.web_base,
-                ) {
-                    Some(target) => {
-                        if let Err(e) = open_app.opener().open_url(target.as_str(), None::<&str>) {
-                            eprintln!("new-window: opening {target} in the browser failed: {e}");
+                match route_link(&url, config.bundle_root.as_ref(), &config.target_url) {
+                    LinkRoute::InApp(target) => {
+                        // An in-app `_blank` link stays in the app: the
+                        // desktop is a single window, so navigate the main
+                        // window instead of opening a second one. (This is
+                        // a behaviour change: these used to open the hosted
+                        // web app in the browser.)
+                        if let Some(main) = open_app.get_webview_window("main")
+                            && let Err(e) = main.navigate(target)
+                        {
+                            eprintln!("new-window: navigate failed: {e}");
                         }
                     }
-                    None => eprintln!("new-window: refused {url}"),
+                    LinkRoute::External(target) => {
+                        if let Err(e) = open_app.opener().open_url(target.as_str(), None::<&str>) {
+                            eprintln!("new-window: opening {target} failed: {e}");
+                        }
+                    }
+                    LinkRoute::Refused => eprintln!("new-window: refused {url}"),
                 }
-                // Never a second in-app window: the request is either handed
-                // to the browser or dropped.
+                // Never a second in-app window: the request is either loaded
+                // in the main window, handed to the OS, or dropped.
                 NewWindowResponse::Deny
             });
             if !hot_reload {
@@ -795,21 +843,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let Some(root) = &config.bundle_root else {
                         return true;
                     };
-                    let Some(target) = bundle_redirect_for(url, &config.target_url, root) else {
+                    // The bundle itself and the sign-in hand-off load as usual.
+                    if loads_in_place(url, root, &config.target_url) {
                         return true;
-                    };
-                    eprintln!("nav: blocked server host navigation to {url}, bouncing to bundle");
-                    let app = bounce_app.clone();
-                    // Deferred: navigating from inside the policy callback
-                    // would re-enter the webview mid-decision.
-                    tauri::async_runtime::spawn(async move {
-                        if let Some(w) = app.get_webview_window("main")
-                            && let Err(e) = w.navigate(target)
-                        {
-                            eprintln!("nav: bounce failed: {e}");
+                    }
+                    match route_link(url, Some(root), &config.target_url) {
+                        LinkRoute::InApp(target) => {
+                            // Server-host page → same path on the bundle
+                            // (the pre-existing bounce, now via route_link).
+                            eprintln!(
+                                "nav: blocked server host navigation to {url}, bouncing to bundle"
+                            );
+                            let app = bounce_app.clone();
+                            // Deferred: navigating from inside the policy
+                            // callback would re-enter the webview mid-decision.
+                            tauri::async_runtime::spawn(async move {
+                                if let Some(w) = app.get_webview_window("main")
+                                    && let Err(e) = w.navigate(target)
+                                {
+                                    eprintln!("nav: bounce failed: {e}");
+                                }
+                            });
+                            false
                         }
-                    });
-                    false
+                        LinkRoute::External(target) => {
+                            // An external or mailto:/tel: link without
+                            // target="_blank" (e.g. in a description) would
+                            // otherwise load inside the app window, which
+                            // has no back button: hand it to the OS instead.
+                            if let Err(e) =
+                                bounce_app.opener().open_url(target.as_str(), None::<&str>)
+                            {
+                                eprintln!("nav: opening {target} failed: {e}");
+                            }
+                            false
+                        }
+                        // about:blank and friends keep loading as before.
+                        LinkRoute::Refused => true,
+                    }
                 });
             }
             window.build()?;
@@ -1049,18 +1120,57 @@ mod tests {
         Url::parse("tauri://localhost").unwrap()
     }
 
-    fn web() -> Url {
-        Url::parse("https://pidash.airepublic.com").unwrap()
+    /// `route_link` against `server()` with the given bundle origin.
+    /// `None` is hot-reload mode: the webview is already on the server
+    /// host and there is no bundle.
+    fn route(url: &str, bundle_root: Option<&str>) -> LinkRoute {
+        let root = bundle_root.map(|r| Url::parse(r).unwrap());
+        route_link(&Url::parse(url).unwrap(), root.as_ref(), &server())
     }
-    fn new_window(url: &str, bundle_root: &str) -> Option<String> {
-        let root = Url::parse(bundle_root).unwrap();
-        browser_url_for_new_window(&Url::parse(url).unwrap(), Some(&root), &web()).map(String::from)
+    fn in_app(url: &str, bundle_root: Option<&str>) -> String {
+        match route(url, bundle_root) {
+            LinkRoute::InApp(target) => target.to_string(),
+            other => panic!("{url} must stay in the app, routed {other:?}"),
+        }
+    }
+    fn external(url: &str, bundle_root: Option<&str>) -> String {
+        match route(url, bundle_root) {
+            LinkRoute::External(target) => target.to_string(),
+            other => panic!("{url} must leave through the OS, routed {other:?}"),
+        }
+    }
+    fn refused(url: &str, bundle_root: Option<&str>) {
+        match route(url, bundle_root) {
+            LinkRoute::Refused => {}
+            other => panic!("{url} must be refused, routed {other:?}"),
+        }
     }
 
     #[test]
-    fn open_in_new_tab_on_an_in_app_path_goes_to_the_hosted_web_app() {
+    fn opener_plugin_does_not_intercept_link_clicks() {
+        // PIDESKAPP-57: the opener's injected click script swallows every
+        // `_blank` anchor into `plugin:opener|open_url`, which the
+        // capabilities do not grant. The registration must keep it off so
+        // clicks reach `on_new_window` / `route_link` instead. The needle
+        // is split so this test's own source does not satisfy the search.
+        let source = include_str!("main.rs");
+        let production = source.split("\nmod tests {").next().unwrap_or(source);
+        assert!(
+            production.contains(concat!("open_js_links_on", "_click(false)")),
+            "opener Builder must disable open_js_links_on_click"
+        );
+        let needle = concat!("tauri_plugin_opener", "::init()");
+        assert!(
+            !production.contains(needle),
+            "default opener init() re-injects the click script"
+        );
+    }
+
+    #[test]
+    fn in_app_blank_links_stay_in_the_app_window() {
         // `window.open("/acme/browse/PROJ-12/", "_blank")` as the webview
-        // resolves it on macOS/Linux and on Windows.
+        // resolves it on macOS/Linux and on Windows: the main window
+        // navigates instead of a browser tab opening.
         for (url, bundle_root) in [
             (
                 "tauri://localhost/acme/browse/PROJ-12/",
@@ -1071,73 +1181,167 @@ mod tests {
                 "http://tauri.localhost",
             ),
         ] {
-            assert_eq!(
-                new_window(url, bundle_root).as_deref(),
-                Some("https://pidash.airepublic.com/acme/browse/PROJ-12/"),
-                "{url}"
-            );
+            assert_eq!(in_app(url, Some(bundle_root)), url, "{url}");
         }
     }
 
     #[test]
-    fn new_window_in_app_path_keeps_query_and_fragment() {
+    fn in_app_blank_link_keeps_query_and_fragment() {
         assert_eq!(
-            new_window(
+            in_app(
                 "tauri://localhost/acme/projects/p1/cycles/c1?peek=1#comment",
-                "tauri://localhost"
-            )
-            .as_deref(),
-            Some("https://pidash.airepublic.com/acme/projects/p1/cycles/c1?peek=1#comment")
+                Some("tauri://localhost")
+            ),
+            "tauri://localhost/acme/projects/p1/cycles/c1?peek=1#comment"
         );
     }
 
     #[test]
-    fn new_window_external_links_open_unchanged() {
+    fn hosted_web_link_maps_to_the_bundle_and_stays_in_the_app() {
+        // A Pi Dash link pasted in a comment opens in the app window.
+        assert_eq!(
+            in_app(
+                "https://pidash.example.com/acme/browse/PROJ-57/",
+                Some("tauri://localhost")
+            ),
+            "tauri://localhost/acme/browse/PROJ-57/"
+        );
+    }
+
+    #[test]
+    fn hosted_web_link_keeps_query_and_comment_fragment() {
+        assert_eq!(
+            in_app(
+                "https://pidash.example.com/acme/browse/PROJ-57/?peek=1#c42",
+                Some("tauri://localhost")
+            ),
+            "tauri://localhost/acme/browse/PROJ-57/?peek=1#c42"
+        );
+    }
+
+    #[test]
+    fn api_urls_leave_through_the_browser_unchanged() {
+        // Attachments and editor images open at absolute API URLs.
         for u in [
-            "https://example.com/docs?a=1#b",
-            "http://intranet.example/wiki",
+            "https://pidash.example.com/api/auth/desktop-exchange/?code=x&state=y",
+            "https://pidash.example.com/api/uploads/a.png",
         ] {
-            assert_eq!(
-                new_window(u, "tauri://localhost").as_deref(),
-                Some(u),
-                "{u}"
-            );
-            assert_eq!(
-                new_window(u, "http://tauri.localhost").as_deref(),
-                Some(u),
-                "{u}"
-            );
+            assert_eq!(external(u, Some("tauri://localhost")), u, "{u}");
+            assert_eq!(external(u, Some("http://tauri.localhost")), u, "{u}");
         }
     }
 
     #[test]
-    fn new_window_refuses_non_web_schemes() {
+    fn external_links_leave_through_the_browser_unchanged() {
+        for u in [
+            "https://example.com/docs?a=1#b",
+            "http://intranet.example/wiki",
+            "https://github.com/The-AI-Republic/pi-dash",
+        ] {
+            assert_eq!(external(u, Some("tauri://localhost")), u, "{u}");
+            assert_eq!(external(u, Some("http://tauri.localhost")), u, "{u}");
+        }
+    }
+
+    #[test]
+    fn mailto_and_tel_leave_through_the_os_handler() {
+        for u in [
+            "mailto:sales@example.com",
+            "mailto:help@example.com?subject=Hi",
+            "tel:+15551234567",
+        ] {
+            assert_eq!(external(u, Some("tauri://localhost")), u, "{u}");
+        }
+    }
+
+    #[test]
+    fn anything_else_is_refused() {
         for u in [
             "file:///etc/passwd",
             "javascript:alert(1)",
-            "mailto:sales@example.com",
+            "data:text/html,hi",
+            "pidash://auth/callback?code=x",
             "tauri://elsewhere/x",
             // The web flows reserve `about:blank` / "" synchronously, then
             // steer the tab after an await. The shell never creates a second
             // window, so a blank reservation is always refused (PIDESKAPP-186).
             "about:blank",
         ] {
-            assert_eq!(new_window(u, "tauri://localhost"), None, "{u}");
+            refused(u, Some("tauri://localhost"));
+            refused(u, Some("http://tauri.localhost"));
         }
     }
 
     #[test]
-    fn new_window_in_hot_reload_mode_opens_the_server_url_as_is() {
-        // No bundle: the webview is already on the server host.
-        let url = Url::parse("http://localhost:3000/acme/browse/PROJ-12/").unwrap();
-        assert_eq!(browser_url_for_new_window(&url, None, &web()), Some(url));
+    fn routing_ignores_case_and_trailing_slashes() {
+        // Schemes and hosts are case-insensitive; a trailing slash on the
+        // bundle root changes nothing. (A bundle URL keeps its own
+        // spelling — the webview always produces the exact bundle host —
+        // so this asserts the route, not a normalized string.)
+        assert!(matches!(
+            route(
+                "TAURI://LOCALHOST/acme/browse/PROJ-57/",
+                Some("tauri://localhost/")
+            ),
+            LinkRoute::InApp(_)
+        ));
+        assert_eq!(
+            in_app(
+                "HTTPS://PIDASH.EXAMPLE.COM/Acme/browse/PROJ-57/",
+                Some("tauri://localhost")
+            ),
+            "tauri://localhost/Acme/browse/PROJ-57/"
+        );
+        // Only the scheme lowercases here (`mailto:` has no host to
+        // compare); the address itself passes through untouched.
+        assert_eq!(
+            external("MAILTO:Foo@Example.COM", Some("tauri://localhost")),
+            "mailto:Foo@Example.COM"
+        );
     }
 
     #[test]
-    fn new_window_in_app_path_is_refused_when_the_web_base_is_not_http() {
-        let root = Url::parse("tauri://localhost").unwrap();
-        let url = Url::parse("tauri://localhost/acme/").unwrap();
-        assert_eq!(browser_url_for_new_window(&url, Some(&root), &root), None);
+    fn hot_reload_without_a_bundle_sends_new_windows_to_the_browser() {
+        // No bundle: the webview is already on the server host, so a new
+        // window has nowhere in-app to go.
+        assert_eq!(
+            external("http://localhost:3000/acme/browse/PROJ-12/", None),
+            "http://localhost:3000/acme/browse/PROJ-12/"
+        );
+        assert_eq!(
+            external("https://example.com/docs", None),
+            "https://example.com/docs"
+        );
+        assert_eq!(
+            external("mailto:sales@example.com", None),
+            "mailto:sales@example.com"
+        );
+    }
+
+    #[test]
+    fn loads_in_place_allows_the_bundle_and_the_sign_in_handoff() {
+        let root = root();
+        assert!(loads_in_place(
+            &Url::parse("tauri://localhost/acme/").unwrap(),
+            &root,
+            &server()
+        ));
+        assert!(loads_in_place(
+            &Url::parse("https://pidash.example.com/api/auth/desktop-exchange/?code=x&state=y")
+                .unwrap(),
+            &root,
+            &server()
+        ));
+        for u in [
+            "https://pidash.example.com/acme/browse/PROJ-57/",
+            "https://example.com/docs",
+            "mailto:sales@example.com",
+        ] {
+            assert!(
+                !loads_in_place(&Url::parse(u).unwrap(), &root, &server()),
+                "{u}"
+            );
+        }
     }
 
     #[test]
