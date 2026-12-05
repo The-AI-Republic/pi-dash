@@ -196,6 +196,11 @@ SKIP_TABLES = frozenset(
         # so the table stays empty on the rust side and absent on the
         # django side — skipping is the same precedent as the queues.
         "rust_runner_model_catalog",
+        # Native migrator history (crates/migration, NEWPIDASH-380): the
+        # release migrator's `migrate up` writes it on the rust copy
+        # only; it records which Rust migrations ran, never product
+        # state, so it has no Django counterpart to compare against.
+        "pidash_schema_migrations",
     }
 )
 

@@ -48,6 +48,9 @@ from ._csrf import prime as _prime
 _SESSION_OPEN_PINS = [
     ("welcome/capabilities", "NEWPIDASH-241", ABSENT, ["machine_run_queue_v1"]),
     ("redeliver/assignment_protocol", "NEWPIDASH-241", ABSENT, 0),
+    # DIFF-75 (NEWPIDASH-409): the assign envelope carries the project's
+    # repository list after repo_ref; the seeded project has none.
+    ("redeliver/repos", "NEWPIDASH-409", ABSENT, []),
 ]
 
 DAEMON = "/api/v1/runner"
