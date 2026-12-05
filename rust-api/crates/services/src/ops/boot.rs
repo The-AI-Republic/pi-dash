@@ -81,7 +81,9 @@ pub const CACHE_FAILED: &str = "Failed to clear cache";
 /// `runner/0043_desktop_handoff` on top of `runner/0042`, then
 /// `db/0184_paused_state_is_hidden` (NEWPIDASH-417) on top of `db/0183` and
 /// `runner/0044_agentrun_queue_columns` (NEWPIDASH-372) on top of
-/// `runner/0043`, so the leaves become `db/0184` and `runner/0044`:
+/// `runner/0043`, so the leaves become `db/0184` and `runner/0044`, and
+/// `license/0007_instance_setup_proof` (PDASHOSS01-390) on top of
+/// `license/0006`, whose columns the instance model reads:
 /// no `run_before`, `replaces`, `__first__` or `__latest__` markers exist in
 /// any `pi_dash` migration, so the five first-party leaves are also exactly
 /// what an `ast` parse of the `dependencies` lists in `apps/api` yields
@@ -92,7 +94,7 @@ pub const LEAF_MIGRATIONS: &[(&str, &str)] = &[
     ("contenttypes", "0002_remove_content_type_name"),
     ("db", "0184_paused_state_is_hidden"),
     ("django_celery_beat", "0018_improve_crontab_helptext"),
-    ("license", "0006_instance_is_current_version_deprecated"),
+    ("license", "0007_instance_setup_proof"),
     ("prompting", "0007_reseed_directional_relations"),
     ("runner", "0044_agentrun_queue_columns"),
     ("sessions", "0001_initial"),
@@ -419,7 +421,7 @@ mod tests {
                 ("contenttypes", "0002_remove_content_type_name"),
                 ("db", "0184_paused_state_is_hidden"),
                 ("django_celery_beat", "0018_improve_crontab_helptext"),
-                ("license", "0006_instance_is_current_version_deprecated"),
+                ("license", "0007_instance_setup_proof"),
                 ("prompting", "0007_reseed_directional_relations"),
                 ("runner", "0044_agentrun_queue_columns"),
                 ("sessions", "0001_initial"),

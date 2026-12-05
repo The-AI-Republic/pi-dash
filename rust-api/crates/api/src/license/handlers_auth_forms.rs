@@ -659,6 +659,35 @@ pub struct AuthOutcome {
     pub message: Option<&'static str>,
 }
 
+/// The first three sign-up checks, in Python order: instance, any admin,
+/// then the one-time setup proof. `Some` is the redirect for a claim that
+/// stops here. The proof gates everything after this point, so the handler
+/// looks up no user and scores no password (under the instance lock) for
+/// an unproven claim, and nothing about the form or existing users is
+/// revealed.
+pub fn decide_signup_gate(
+    base: &str,
+    instance_exists: bool,
+    admin_exists: bool,
+    setup_proof_ok: bool,
+) -> Option<AuthOutcome> {
+    let error = |code: i64, message: &'static str| AuthOutcome {
+        location: error_location(base, code, message, &[]),
+        code: Some(code),
+        message: Some(message),
+    };
+    if !instance_exists {
+        return Some(error(INSTANCE_NOT_CONFIGURED, "INSTANCE_NOT_CONFIGURED"));
+    }
+    if admin_exists {
+        return Some(error(ADMIN_ALREADY_EXIST, "ADMIN_ALREADY_EXIST"));
+    }
+    if !setup_proof_ok {
+        return Some(error(INVALID_SETUP_PROOF, "INVALID_SETUP_PROOF"));
+    }
+    None
+}
+
 /// `InstanceAdminSignUpEndpoint.post` (`admin.py:93-239`). `base` is the
 /// admin base URL (§3). The success arm returns the redirect target; the
 /// row writes it implies are specified in §7 (the wiring executes them,
@@ -669,16 +698,13 @@ pub fn decide_signup(base: &str, form: &SignupForm, snap: &SignupSnapshot) -> Au
         code: Some(code),
         message: Some(message),
     };
-    if !snap.instance_exists {
-        return error(INSTANCE_NOT_CONFIGURED, "INSTANCE_NOT_CONFIGURED", vec![]);
-    }
-    if snap.admin_exists {
-        return error(ADMIN_ALREADY_EXIST, "ADMIN_ALREADY_EXIST", vec![]);
-    }
-    // The proof gates everything after this point, so without it nothing
-    // about the form or existing users is revealed.
-    if !snap.setup_proof_ok {
-        return error(INVALID_SETUP_PROOF, "INVALID_SETUP_PROOF", vec![]);
+    if let Some(outcome) = decide_signup_gate(
+        base,
+        snap.instance_exists,
+        snap.admin_exists,
+        snap.setup_proof_ok,
+    ) {
+        return outcome;
     }
     if !form_field_is_present(&form.email)
         || !form_field_is_present(&form.password)
@@ -1329,6 +1355,29 @@ mod tests {
             decide_signup(BASE, &full_signup_form(), &snap).code,
             Some(5150)
         );
+    }
+
+    #[test]
+    fn signup_gate_settles_unproven_claims_before_any_user_lookup() {
+        // The handler runs the user lookup and the zxcvbn score only when
+        // the gate passes, so an unproven claim does neither under the
+        // instance lock. The gate's verdicts match decide_signup's.
+        assert_eq!(
+            decide_signup_gate(BASE, false, false, true).map(|o| o.code),
+            Some(Some(5000))
+        );
+        assert_eq!(
+            decide_signup_gate(BASE, true, true, true).map(|o| o.code),
+            Some(Some(5150))
+        );
+        let denied = decide_signup_gate(BASE, true, false, false).expect("bad proof");
+        let snap = SignupSnapshot {
+            setup_proof_ok: false,
+            ..open_signup_snapshot()
+        };
+        assert_eq!(denied, decide_signup(BASE, &full_signup_form(), &snap));
+        assert_eq!(denied.code, Some(5195));
+        assert_eq!(decide_signup_gate(BASE, true, false, true), None);
     }
 
     #[test]

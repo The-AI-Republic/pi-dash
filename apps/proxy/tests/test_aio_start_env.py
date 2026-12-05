@@ -65,7 +65,8 @@ class AioStartEnvTest(unittest.TestCase):
             timeout=60,
             check=False,
         )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        output = result.stdout + result.stderr
+        self.assertEqual(0, result.returncode, msg=output)
         self.env_file = (work / "pi_dash.env").read_text()
         pairs = dump.read_text().split("\0")
         return dict(p.split("=", 1) for p in pairs if "=" in p)

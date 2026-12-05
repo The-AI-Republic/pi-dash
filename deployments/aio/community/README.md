@@ -130,7 +130,7 @@ The first person to submit the admin sign-up form becomes the instance admin, so
 1. Issue a setup proof. It is printed once, to an interactive terminal only, and replaces any earlier proof:
 
    ```bash
-   docker exec -it -w /app/backend pi-dash-aio python manage.py rotate_setup_proof
+   docker exec -it pi-dash-aio pidash-api ops instance rotate-setup-proof
    ```
 
 2. Open `http://<your-domain>/god-mode/` and enter the proof together with the admin's details. A successful claim uses the proof up, and once an admin exists the form accepts no further claims. If the proof may have been seen by someone else, run the command again: the old proof stops working.

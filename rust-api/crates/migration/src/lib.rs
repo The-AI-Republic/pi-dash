@@ -53,13 +53,16 @@ pub const LOCK_ID: i64 = 0x5049_4441_5348_4D4F;
 /// Forward ports after the baseline: `(django_app, django_name)` pairs in
 /// application order. Only for the pre-decision Django-authored tail —
 /// `db/0184` (NEWPIDASH-417) and `runner/0044` (NEWPIDASH-372), the last
-/// changes authored with a Django half, each of which imports its
-/// `django_migrations` row on adopted databases and applies its SQL file
-/// on fresh ones (see `ports`). New schema changes are written natively
-/// in Rust (`NATIVE` below), never as ports.
+/// changes authored with a Django half — plus `license/0007` (PDASHOSS01-390,
+/// the setup proof columns), which also ships a Django half. Each imports
+/// its `django_migrations` row on adopted databases and applies its SQL
+/// file on fresh ones (see `ports`), so a fallback Django sees nothing to
+/// apply. Schema changes with no Django half are written natively in Rust
+/// (`NATIVE` below), never as ports.
 pub const FORWARDS: &[(&str, &str)] = &[
     ("db", "0184_paused_state_is_hidden"),
     ("runner", "0044_agentrun_queue_columns"),
+    ("license", "0007_instance_setup_proof"),
 ];
 
 /// Native-only migrations: no Django `(app, name)` history entry is stamped
@@ -727,15 +730,17 @@ mod tests {
                 BASELINE_VERSION.to_string(),
                 version(0),
                 version(1),
+                version(2),
                 native_version(0)
             ]
         );
-        // Only the pre-decision Django-authored tail lands as ports.
+        // Only migrations that also have a Django half land as ports.
         assert_eq!(
             FORWARDS,
             &[
                 ("db", "0184_paused_state_is_hidden"),
-                ("runner", "0044_agentrun_queue_columns")
+                ("runner", "0044_agentrun_queue_columns"),
+                ("license", "0007_instance_setup_proof")
             ]
         );
         assert_eq!(NATIVE, &[("rust", "0002_ensure_schema_tables")]);

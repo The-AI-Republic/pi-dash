@@ -2094,7 +2094,9 @@ async fn sign_up(State(state): State<AppState>, req: Request) -> Result<Response
     // Snapshots in Python-evaluation order, all under the instance lock:
     // instance, any-admin, the setup proof, then (presence is form-only)
     // the normalized email's validity, user existence, and the raw
-    // password's zxcvbn score.
+    // password's zxcvbn score. A claim the first three stop returns before
+    // the user lookup and the score, as in Django (dropping `txn` releases
+    // the lock).
     let orm = state.orm().ok_or(Denial::ServerError)?;
     let txn = orm.begin().await.map_err(|_| Denial::ServerError)?;
     let instance = instance_first_locked(&txn).await?;
@@ -2104,6 +2106,11 @@ async fn sign_up(State(state): State<AppState>, req: Request) -> Result<Response
         setup_proof.as_deref(),
         instance.as_ref().and_then(|(_, digest)| digest.as_deref()),
     );
+    if let Some(outcome) =
+        forms::decide_signup_gate(&base, instance.is_some(), admin_exists, setup_proof_ok)
+    {
+        return redirect_response(&outcome.location, Vec::new());
+    }
     let email = form
         .email
         .as_deref()
