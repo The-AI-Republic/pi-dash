@@ -17,7 +17,8 @@ line (a block may span lines for multi-line fragments). Every fenced
 entry on its own line(s) with no extra quoting.
 
 Ownership: each row names its owner. `private-pi-dash` links to this file
-instead of copying it.
+instead of copying it. One string may appear under several rows (different
+owners); the guard counts each distinct string once.
 
 Evolving this list (all must hold, otherwise the guard fails the PR):
 

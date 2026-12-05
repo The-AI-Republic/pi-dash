@@ -182,7 +182,11 @@ def split_line(line):
 # ---------------------------------------------------------------------------
 
 def parse_frozen_doc(text):
-    """Return (exact_strings, pattern_strings) from fenced blocks."""
+    """Return (exact_strings, pattern_strings) from fenced blocks.
+
+    Order-preserving deduplication: one string may be frozen under several
+    rows (different owners, e.g. `pidash-cloud` as a user agent and as a
+    prod binary); it still counts once."""
     exact, patterns = [], []
     fence = None
     kind = None
@@ -211,7 +215,7 @@ def parse_frozen_doc(text):
             buf.append(raw.rstrip("\n"))
     if fence is not None:
         fail("unterminated fenced block in frozen-identifiers.md")
-    return exact, patterns
+    return list(dict.fromkeys(exact)), list(dict.fromkeys(patterns))
 
 
 def load_frozen(doc_path):
