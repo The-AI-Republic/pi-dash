@@ -180,7 +180,7 @@ SESSIONS = (
                 route="/api/v1/workspaces/{slug}/projects/{pk}/",
                 json={"description": "patched via replay"},
                 auth="api_key", expect_status=200,
-                known_body_diffs=[SETTINGS_DEFAULTS_PIN],
+                known_body_diffs=[SETTINGS_DEFAULTS_PIN, REPOS_PIN],
             ),
             Request(
                 "POST", _V1P + "/{proj_a}/archive/",

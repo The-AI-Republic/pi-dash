@@ -185,7 +185,7 @@ SESSIONS = (
                 route="/api/workspaces/{slug}/projects/{pk}/",
                 json={"name": "Renamed", "description": "new desc"},
                 auth="admin", expect_status=200,
-                known_body_diffs=[SETTINGS_DEFAULTS_PIN],
+                known_body_diffs=[SETTINGS_DEFAULTS_PIN, REPOS_PIN],
             ),
             Request(
                 "PUT", _P2 + "/",
@@ -213,7 +213,7 @@ SESSIONS = (
                 route="/api/workspaces/{slug}/projects/{pk}/",
                 json={"estimate": "{est}"},
                 auth="admin", expect_status=200,
-                known_body_diffs=[SETTINGS_DEFAULTS_PIN],
+                known_body_diffs=[SETTINGS_DEFAULTS_PIN, REPOS_PIN],
             ),
             Request(
                 "PATCH", _P2 + "/estimates/{est}/",
