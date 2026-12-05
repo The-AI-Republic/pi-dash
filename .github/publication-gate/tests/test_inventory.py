@@ -9,8 +9,11 @@
 2. Every file under .ai_design/ has a disposition in INVENTORY.md, and the
    tree obeys it: a removed file is gone, a kept or redacted one is present.
    A new design doc fails here until someone marks it public.
+   A kept or redacted doc carries no private detail the redaction rules
+   name: private issue keys, overlay source lines, secret-store parameters.
 3. The inventory dispositions history, public refs, releases and images.
-4. The history scan finds a leak that only an old commit holds.
+4. The history scan finds a leak that only an old commit holds, or a blob
+   only a tag reaches, and refuses a shallow clone.
 
 Run with: python -m unittest discover -s .github/publication-gate/tests
 """
@@ -37,6 +40,7 @@ def _git(repo, *args):
 
 def _repo(tmp):
     repo = pathlib.Path(tmp)
+    repo.mkdir(parents=True, exist_ok=True)
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "config", "user.email", "test@example.com")
     _git(repo, "config", "user.name", "test")
@@ -58,6 +62,7 @@ def _commit(repo, files, message):
 
 # Joined at runtime so this file never holds a match itself.
 FAKE_KEY = "".join(["AKIA", "Q7ZW" * 4])
+PRIVATE_KEY_PREFIX = "".join(["PRIVATE", "PI1"])
 
 
 class PublicTree(unittest.TestCase):
@@ -98,6 +103,34 @@ class DesignDocs(unittest.TestCase):
                 ".ai_design/b/design.md: marked removed but still in the tree",
             ])
 
+    def test_kept_or_redacted_docs_carry_no_private_detail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _repo(tmp)
+            table = (
+                "| Path | Disposition | Reason |\n| --- | --- | --- |\n"
+                "| `.ai_design/a/design.md` | keep | public |\n"
+                "| `.ai_design/b/design.md` | redacted | private detail |\n"
+                "| `.ai_design/c/design.md` | keep | public |\n"
+            )
+            _commit(repo, {
+                inventory.INVENTORY_PATH: table,
+                ".ai_design/a/design.md": f"Follows {PRIVATE_KEY_PREFIX}-136.\nShipped as PDASHOSS01-12.\n",
+                ".ai_design/b/design.md": (
+                    "Drop it (`rust-cloud/crates/x/src/lib.rs:12`).\n"
+                    "- Overlay `.github/workflows/release.yml:480`: drop it.\n"
+                    "- SSM `SOME_SECRET_KEY`, tighter limits.\n"
+                    "- Remove the `OLD_*` parameters from SSM.\n"
+                ),
+                ".ai_design/c/design.md": "The cloud may later move secrets to AWS SSM.\nSee `runner/src/main.rs:10`.\n",
+            }, "docs")
+            self.assertEqual(inventory.design_doc_problems(repo), [
+                ".ai_design/a/design.md:1: private-issue-key (marked keep)",
+                ".ai_design/b/design.md:1: overlay-source-line (marked redacted)",
+                ".ai_design/b/design.md:2: overlay-source-line (marked redacted)",
+                ".ai_design/b/design.md:3: secret-store-parameter (marked redacted)",
+                ".ai_design/b/design.md:4: secret-store-parameter (marked redacted)",
+            ])
+
     def test_inventory_covers_every_public_surface(self):
         text = (REPO / inventory.INVENTORY_PATH).read_text()
         for section in ("## Reachable history", "## Public refs", "## Releases", "## Images", "## Design docs"):
@@ -107,6 +140,46 @@ class DesignDocs(unittest.TestCase):
 
 
 class History(unittest.TestCase):
+    def test_a_blob_only_a_tag_reaches_is_scanned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _repo(tmp)
+            _commit(repo, {"README.md": "hi\n"}, "init")
+            blob = subprocess.run(["git", "-C", str(repo), "hash-object", "-w", "--stdin"],
+                                  input=f"key={FAKE_KEY}\n", capture_output=True, text=True,
+                                  check=True).stdout.strip()
+            _git(repo, "tag", "loose", blob)
+            count, findings = inventory.scan_history(repo, refs=["--all"], allowlist=[])
+            self.assertEqual(count, 2)
+            self.assertEqual([f.rule for f in findings], ["aws-access-key"])
+            self.assertIn(blob[:12], str(findings[0]))
+
+    def test_history_allowlist_applies_digests_only(self):
+        # A path entry added for today's placeholder must not hide an old key at that path.
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _repo(tmp)
+            _commit(repo, {"app/settings.env": f"key={FAKE_KEY}\n"}, "leak")
+            _commit(repo, {"app/settings.env": "key=\n"}, "fix")
+            _, findings = inventory.scan_history(repo, allowlist=[("aws-access-key", "app/settings.env")])
+            self.assertEqual([f.rule for f in findings], ["aws-access-key"])
+
+    def test_a_shallow_clone_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _repo(pathlib.Path(tmp) / "full")
+            _commit(repo, {"a.txt": "1\n"}, "one")
+            _commit(repo, {"a.txt": "2\n"}, "two")
+            shallow = pathlib.Path(tmp) / "shallow"
+            subprocess.run(["git", "clone", "-q", "--depth", "1", repo.as_uri(), str(shallow)],
+                           check=True, capture_output=True)
+            self.assertFalse(inventory.is_shallow(repo))
+            self.assertTrue(inventory.is_shallow(shallow))
+            with self.assertRaises(inventory.ShallowClone):
+                inventory.scan_history(shallow, allowlist=[])
+
+    def test_a_clean_result_says_when_no_denylist_was_applied(self):
+        self.assertEqual(inventory.summary("tracked tree", [], []),
+                         "tracked tree: clean (generic rules only; no denylist applied)")
+        self.assertEqual(inventory.summary("tracked tree", [], ["m"]), "tracked tree: clean")
+
     def test_a_leak_only_in_an_old_commit_is_found(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = _repo(tmp)
