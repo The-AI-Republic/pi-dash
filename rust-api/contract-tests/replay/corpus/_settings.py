@@ -42,5 +42,8 @@ SETTINGS_DEFAULTS_JOB_PINS = {
             {},
             RUST_SETTINGS_DEFAULTS,
         ),
+        # DIFF-75 (NEWPIDASH-409): Rust's activity snapshot carries the
+        # project's repository list; Django's has no such key.
+        ("kwargs/current_instance/repos", "NEWPIDASH-409", ABSENT, []),
     ],
 }

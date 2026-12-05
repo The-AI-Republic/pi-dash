@@ -1250,6 +1250,8 @@ def _blank_value_diffs(args, kwargs, task: str, side: str, ctx: CompareContext):
         return args, kwargs
     import copy
 
+    from .session import ABSENT
+
     _MISSING = object()
 
     def _child(node, part):
@@ -1311,9 +1313,15 @@ def _blank_value_diffs(args, kwargs, task: str, side: str, ctx: CompareContext):
         if value is _MISSING:
             continue
         want = dj_value if side == "django" else rs_value
+        other = rs_value if side == "django" else dj_value
         if value != want:
             continue
-        _set_child(node, parts[-1], effects.VOLATILE_PLACEHOLDER)
+        if other is ABSENT and isinstance(node, dict):
+            # The other side pins the key as absent (a one-sided key):
+            # drop it here so both payloads lack it.
+            del node[parts[-1]]
+        else:
+            _set_child(node, parts[-1], effects.VOLATILE_PLACEHOLDER)
         while stack:
             parent, part, parsed = stack.pop()
             _set_child(
