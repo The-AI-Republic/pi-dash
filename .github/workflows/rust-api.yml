@@ -9,6 +9,10 @@ on:
       - "Cargo.toml"
   pull_request:
     branches: [main]
+    # labeled/unlabeled re-runs the quarantine gate when the
+    # django-schema-change override label is added or removed
+    # (NEWPIDASH-435, same pattern as cloud-migration-port-check.yml).
+    types: [opened, synchronize, reopened, labeled, unlabeled]
     paths:
       - "rust-api/**"
       - ".github/workflows/rust-api.yml"
@@ -26,6 +30,15 @@ jobs:
         with:
           fetch-depth: 0
       - name: Fail when the PR touches anything outside rust-api/ and the allowlist
+        # The database schema is still owned by Django migrations, so a Rust
+        # port that adds or alters a column must also touch the Django
+        # migration, model, and Python tests. The django-schema-change label
+        # marks such a PR as an intended schema change and lets the gate pass
+        # with a notice (NEWPIDASH-435, same pattern as the cloud-port-tracked
+        # label in cloud-migration-port-check.yml). Guarded on the event name
+        # because push events carry no pull_request payload.
+        env:
+          SCHEMA_OVERRIDE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'django-schema-change') }}
         run: |
           SHA="${{ github.sha }}"
           # Maintainer main->rust-dev sync merges touch the whole tree by design
@@ -70,8 +83,25 @@ jobs:
           # packages/api-client/: a new-system PR may touch it next to rust-api/.
           BAD=$(echo "$CHANGED" | grep -v -e '^rust-api/' -e '^runner/' -e '^pidash-ipc/' -e '^skill/' -e '^apps/web_new/' -e '^apps/proxy/' -e '^packages/api-client/' -e '^packages/kit/' -e '^\.github/workflows/rust-api.*\.yml$' -e '^Cargo\.toml$' -e '^Cargo\.lock$' -e '^\.ai_design/validation/' -e '^\.ai_design/dev_machine_run_queue/' -e '^\.ai_design/new_frontend_implementation/parity/' -e '^$' || true)
           if [ -n "$BAD" ]; then
+            if [ "$SCHEMA_OVERRIDE" = "true" ]; then
+              {
+                echo "## Django schema-change override"
+                echo
+                echo "This PR carries the \`django-schema-change\` label: the"
+                echo "files below ride with the Rust port as an intended Django"
+                echo "schema change (NEWPIDASH-435)."
+                echo
+                echo '```'
+                echo "$BAD"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "django-schema-change label present; non-Rust files pass with notice:"
+              echo "$BAD"
+              exit 0
+            fi
             echo "::error::Files outside rust-api/ and the allowlist:"
             echo "$BAD"
+            echo "::error::If these files are an intended Django schema change (migration + model + tests riding with the Rust port), add the 'django-schema-change' label and re-run."
             exit 1
           fi
           # The only root-level file a rust-api PR may touch is Cargo.toml,
