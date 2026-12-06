@@ -657,7 +657,8 @@ def test_wait_for_migrations_down_db_exits_1_without_output():
 # --------------------------------------------------------------------------
 
 # The pre-merge heads the stale gate waited for: a database migrated this
-# far still misses db/0183 and runner/0043, so the check must fail on it.
+# far still misses db/0183 and runner/0043 (so the db/0184 and runner/0044
+# leaves) and license/0007 (PDASHOSS01-390), so the check must fail on it.
 STALE_LEAVES = [
     ("assistant", "0004_usersttconfig"),
     ("auth", "0012_alter_user_first_name_max_length"),
@@ -701,8 +702,9 @@ def test_check_migrations_empty_db_exits_1_with_all_leaves():
 
 def test_check_migrations_stale_db_names_missing_leaves():
     """Migrated only to the pre-merge heads (``db/0182_project_settings``,
+    ``license/0006_instance_is_current_version_deprecated``,
     ``runner/0042_agentrun_work_type``): exit 1 at once naming exactly the
-    two leaves it is missing."""
+    three leaves it is missing."""
     conn = db_connect()
     try:
         reset_migrations(conn, STALE_LEAVES)
@@ -713,6 +715,7 @@ def test_check_migrations_stale_db_names_missing_leaves():
     assert proc.stdout == ""
     assert proc.stderr == (
         "Pending migrations: db.0184_paused_state_is_hidden, "
+        "license.0007_instance_setup_proof, "
         "runner.0044_agentrun_queue_columns\n"
     )
 
