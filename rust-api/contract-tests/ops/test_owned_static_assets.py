@@ -21,6 +21,7 @@ Static only: no database, no broker, no binary, no daemon. Every case
 here reads the checkout and fails — never skips — when the wiring drifts.
 """
 
+import fnmatch
 import re
 from pathlib import Path
 
@@ -79,14 +80,27 @@ def test_every_rendered_logo_url_resolves_to_a_vendored_file():
     assert refs <= EXPECTED_LOGOS, f"templates reference unvendored logos: {refs - EXPECTED_LOGOS}"
 
 
-def test_caddy_ce_routes_logos_to_web_new_before_api_static():
+def test_caddy_ce_routes_logos_to_web_new_first():
+    # NEWPIDASH-382 (#3465) dropped the old `/static/* -> api:8000` rule:
+    # the Rust API serves no static files. Caddy sends a request to the
+    # first matching `reverse_proxy`, so the logos route must come before
+    # every other path rule that would also match a logo URL (today the
+    # `/* -> web_new` catch-all below it; any future `/static/*` rule too).
     text = CADDY_CE.read_text()
     logos = "reverse_proxy /static/logos/* web_new:3000"
-    api_static = "reverse_proxy /static/* api:8000"
     assert logos in text, "CE Caddyfile must route /static/logos/* to web_new"
-    assert text.index(logos) < text.index(api_static), (
-        "logos route must precede the /static/* -> api rule (first match wins)"
+    assert "reverse_proxy /static/* api:8000" not in text, (
+        "CE must not route /static/* to the Rust API, which serves no static files"
     )
+    logos_at = text.index(logos)
+    sample = "/static/logos/Logo.png"
+    rules = list(re.finditer(r"^\s*reverse_proxy\s+(/\S*)\s+(\S+)", text, re.MULTILINE))
+    shadowing = [
+        m.group(0).strip()
+        for m in rules
+        if m.start(1) < logos_at and fnmatch.fnmatchcase(sample, m.group(1))
+    ]
+    assert not shadowing, f"rules ahead of the logos route capture {sample}: {shadowing}"
 
 
 def test_caddy_aio_serves_logos_from_web_new_bundle():
