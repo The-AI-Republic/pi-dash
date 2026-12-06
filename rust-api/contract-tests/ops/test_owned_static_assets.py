@@ -25,6 +25,8 @@ import fnmatch
 import re
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 RUST_TEMPLATES = REPO_ROOT / "rust-api" / "templates" / "emails"
 FROZEN_TEMPLATES = REPO_ROOT / "apps" / "api" / "templates" / "emails"
@@ -80,199 +82,269 @@ def test_every_rendered_logo_url_resolves_to_a_vendored_file():
     assert refs <= EXPECTED_LOGOS, f"templates reference unvendored logos: {refs - EXPECTED_LOGOS}"
 
 
-# --- Caddy CE effective-route model -------------------------------------
+# --- Caddy CE routing guard ----------------------------------------------
 #
-# Outside a `route` block Caddy does not use file order. It sorts the
-# directives of a site block by the global directive order (`redir` before
-# `reverse_proxy`, ...). Among `reverse_proxy` routes it puts single-path
-# matchers first, longest (most specific) path first, with `/a/` before
-# `/a/*`. A named matcher (`@x`) has no single path, and Caddy gives it no
-# reliable order against path routes. The model below follows those rules
-# for the directives the CE snippet uses and fails on anything it does not
-# model, so a new kind of rule makes the test fail until the model covers it.
+# Caddy does not route in file order: it sorts directives by type, then by
+# matcher specificity. Rather than emulate that order, the guard asks a
+# question whose answer is the same under any order: could any rule other
+# than one going to web_new handle a /static/logos/ URL? It
+# over-approximates what each matcher can match (ignoring `not` and
+# non-path clauses, treating a regexp or an unknown placeholder as "may
+# match"), so it can report a harmless rule but cannot miss a capturing one.
+# Directives and syntax it does not model fail the test instead of passing.
 
-# Top-level directives the model understands. `request_body` handles no
-# request, so it cannot capture one.
-_MODELLED_DIRECTIVES = {"reverse_proxy", "redir", "request_body"}
-# Placeholder values used by the shipped deployments (the documented default
-# bucket is `uploads`). An unset placeholder with no default becomes a value
-# that matches nothing.
+# Directives that handle no request themselves, so cannot capture one.
+_PASSIVE_DIRECTIVES = {"request_body"}
+_ROUTING_DIRECTIVES = {"reverse_proxy", "redir"}
+# Values for env placeholders used by the shipped deployments (the
+# documented default bucket is `uploads`).
 _PLACEHOLDER_VALUES = {"BUCKET_NAME": "uploads"}
-_NO_MATCH = "\x00unset\x00"
+_LOGO_PREFIX = "/static/logos/"
 
 
-def _expand_placeholders(token):
+def _caddy_tokens(line):
+    """Split one Caddyfile line the way Caddy's lexer does: whitespace
+    separates tokens, "..." and `...` quote (\\" escapes in "..."), and `#`
+    starts a comment only at the start of a token."""
+    tokens, cur, quote, in_token, i = [], [], None, False, 0
+    while i < len(line):
+        ch = line[i]
+        if quote:
+            if quote == '"' and ch == "\\" and i + 1 < len(line) and line[i + 1] == '"':
+                cur.append('"')
+                i += 1
+            elif ch == quote:
+                quote = None
+            else:
+                cur.append(ch)
+        elif ch in " \t":
+            if in_token:
+                tokens.append("".join(cur))
+                cur, in_token = [], False
+        elif ch == "#" and not in_token:
+            break
+        elif ch in "\"`" and not in_token:
+            quote, in_token = ch, True
+        else:
+            cur.append(ch)
+            in_token = True
+        i += 1
+    assert not quote, f"unterminated quote in Caddyfile line: {line!r}"
+    if in_token:
+        tokens.append("".join(cur))
+    return tokens
+
+
+def _caddy_tree(text):
+    """Top-level entries as (tokens, children); children is None for a
+    one-line directive and a list of entries for a `{ ... }` block."""
+    root = []
+    stack = [root]
+    for raw in text.splitlines():
+        toks = _caddy_tokens(raw)
+        if not toks:
+            continue
+        if toks == ["}"]:
+            assert len(stack) > 1, "unbalanced `}` in Caddyfile"
+            stack.pop()
+            continue
+        assert "{" not in toks[:-1] and "}" not in toks, f"unsupported brace layout: {raw!r}"
+        if toks[-1] == "{":
+            children = []
+            stack[-1].append((toks[:-1], children))
+            stack.append(children)
+        else:
+            stack[-1].append((toks, None))
+    assert len(stack) == 1, "unclosed `{` in Caddyfile"
+    return root
+
+
+def _expand(token):
     def sub(m):
         name, _, default = m.group(1).partition(":")
-        return _PLACEHOLDER_VALUES.get(name, default or _NO_MATCH)
+        return _PLACEHOLDER_VALUES.get(name, default or "*")
 
-    return re.sub(r"\{\$([^}]+)\}", sub, token)
-
-
-def _snippet_lines(text, name):
-    """Top-level lines of the `(name) { ... }` snippet, with nested blocks
-    folded into the line that opens them."""
-    lines = text.splitlines()
-    start = next(i for i, l in enumerate(lines) if l.strip() == f"({name}) {{")
-    out, depth = [], 1
-    for raw in lines[start + 1 :]:
-        line = raw.split("#", 1)[0].strip() if not raw.strip().startswith("#") else ""
-        if not line:
-            continue
-        if depth == 1:
-            if line == "}":
-                return out
-            out.append([line])
-        else:
-            out[-1].append(line)
-        depth += line.count("{") - line.count("}")
-    raise AssertionError(f"snippet ({name}) is not closed")
+    token = re.sub(r"\{\$([^}]+)\}", sub, token)
+    return re.sub(r"\{[^}]*\}", "*", token)  # runtime placeholder: anything
 
 
-def _caddy_path_match(pattern, path):
-    # Caddy path matching ignores case. `fnmatch` lets `*` cross `/`, which
-    # can only make a rule match more URLs, never fewer.
-    return fnmatch.fnmatchcase(path.lower(), pattern.lower())
+def _ce_site_directives(text):
+    """Directives of every site block, with `import pi_dash_proxy` inlined.
+    Each site must import the snippet."""
+    tree = _caddy_tree(text)
+    snippets = {t[0][1:-1]: c for t, c in tree if c is not None and len(t) == 1 and t[0].startswith("(")}
+    assert "pi_dash_proxy" in snippets, "CE Caddyfile has no (pi_dash_proxy) snippet"
+    sites = [c for t, c in tree if c is not None and t and not t[0].startswith("(")]
+    assert sites, "CE Caddyfile has no site block"
+    out = []
+    for site in sites:
+        imports = [t for t, _ in site if t[0] == "import"]
+        assert ["import", "pi_dash_proxy"] in imports, "a CE site block does not import pi_dash_proxy"
+        for toks, children in site:
+            if toks[0] == "import":
+                assert toks == ["import", "pi_dash_proxy"], f"unmodelled import: {toks}"
+                out.extend(snippets["pi_dash_proxy"])
+            else:
+                out.append((toks, children))
+    return out
 
 
-def _parse_named_matcher(body):
-    """List of (negated, kind, args) clauses, ANDed together."""
-    clauses = []
-    for line in body:
-        if line in ("{", "}"):
-            continue
-        toks = line.split()
-        negated = toks[0] == "not"
-        if negated:
-            toks = toks[1:]
-        clauses.append((negated, toks[0], [_expand_placeholders(t) for t in toks[1:]]))
-    return clauses
+def _path_may_match(pattern, prefix):
+    """Could Caddy's path matcher `pattern` match some path under `prefix`
+    (or the bare prefix without its trailing slash)?"""
+    p = _expand(pattern).lower()
+    head = p.split("*", 1)[0]
+    if "*" not in p:
+        return p.startswith(prefix) or p == prefix.rstrip("/")
+    return head.startswith(prefix) or prefix.startswith(head)
 
 
-def _named_matches(clauses, path):
-    for negated, kind, args in clauses:
-        if kind == "path":
-            hit = any(_caddy_path_match(a, path) for a in args)
-        elif kind == "path_regexp":
-            pattern = args[-1]  # optional leading name
-            hit = re.search(pattern, path) is not None
-        else:
-            # header, method, host, ...: unknown for a bare URL, so assume it
-            # can match (fail closed). A negated unknown clause can match too.
-            hit = not negated
-        if hit == negated:
+def _matcher_may_match(matcher, named, prefix):
+    if matcher is None or matcher == "*":
+        return True
+    if not matcher.startswith("@"):
+        return _path_may_match(matcher, prefix)
+    assert matcher in named, f"undefined matcher {matcher}"
+    # ANDed clauses: only positive path clauses can rule a prefix out.
+    for kind, args in named[matcher]:
+        if kind == "path" and not any(_path_may_match(a, prefix) for a in args):
             return False
     return True
 
 
-def _ce_routes():
-    """(directive, matcher, upstream, source line) for each handling rule in
-    the CE snippet. `matcher` is ("path", p), ("named", clauses) or ("all",)."""
-    entries = _snippet_lines(CADDY_CE.read_text(), "pi_dash_proxy")
-    named, routes = {}, []
-    for entry in entries:
-        head = entry[0]
-        toks = head.rstrip("{").split()
+def _upstream_host(addr):
+    host = re.sub(r"^[a-z0-9+]+://", "", _expand(addr).lower())
+    return re.split(r"[:/]", host, maxsplit=1)[0]
+
+
+def _ce_rules(text):
+    """(directive, matcher, upstream hosts, source) for each routing rule,
+    plus the named matchers. Unmodelled directives fail here."""
+    named, rules = {}, []
+    for toks, children in _ce_site_directives(text):
+        head = " ".join(toks)
         if toks[0].startswith("@"):
-            name = toks[0]
-            body = entry[1:] if head.endswith("{") else [" ".join(toks[1:])]
-            named[name] = _parse_named_matcher(body)
+            body = [t for t, _ in children] if children is not None else [toks[1:]]
+            named[toks[0]] = [(t[0], t[1:]) for t in body if t and t[0] != "not"]
             continue
-        directive = toks[0]
-        assert directive in _MODELLED_DIRECTIVES, (
-            f"CE Caddyfile uses `{directive}`, which this test does not model; "
-            f"extend _ce_routes so logo routing is still checked: {head!r}"
+        if toks[0] in _PASSIVE_DIRECTIVES:
+            continue
+        assert toks[0] in _ROUTING_DIRECTIVES, (
+            f"CE Caddyfile uses `{toks[0]}`, which this guard does not model; "
+            f"extend it so logo routing is still checked: {head!r}"
         )
-        if directive == "request_body":
-            continue
         args = toks[1:]
-        if args and (args[0].startswith("/") or args[0].startswith("@") or args[0] == "*"):
-            m, rest = args[0], args[1:]
-            if m.startswith("@"):
-                matcher = ("named", m)
-            elif m == "*":
-                matcher = ("all",)
-            else:
-                matcher = ("path", _expand_placeholders(m))
-        else:
-            matcher, rest = ("all",), args
-        routes.append((directive, matcher, " ".join(rest), head))
-    resolved = []
-    for directive, matcher, upstream, head in routes:
-        if matcher[0] == "named":
-            assert matcher[1] in named, f"undefined matcher in {head!r}"
-            matcher = ("named", named[matcher[1]])
-        resolved.append((directive, matcher, upstream, head))
-    return resolved
+        matcher = None
+        if args and (args[0].startswith(("/", "@")) or args[0] == "*"):
+            matcher, args = args[0], args[1:]
+        hosts = []
+        if toks[0] == "reverse_proxy":
+            addrs = list(args) + [a for t, _ in children or [] if t[0] == "to" for a in t[1:]]
+            assert addrs, f"reverse_proxy without an upstream: {head!r}"
+            hosts = [_upstream_host(a) for a in addrs]
+        rules.append((toks[0], matcher, hosts, head))
+    return rules, named
 
 
-def _route_matches(matcher, path):
-    if matcher[0] == "all":
-        return True
-    if matcher[0] == "path":
-        return _caddy_path_match(matcher[1], path)
-    return _named_matches(matcher[1], path)
+def _logo_offenders(text):
+    """Rules that could hand a /static/logos/ URL to something other than
+    web_new, whatever order Caddy puts them in."""
+    rules, named = _ce_rules(text)
+    return [
+        head
+        for directive, matcher, hosts, head in rules
+        if _matcher_may_match(matcher, named, _LOGO_PREFIX)
+        and not (directive == "reverse_proxy" and hosts and set(hosts) == {"web_new"})
+    ]
 
 
-def _path_sort_key(route):
-    # Single-path routes first, longest path first; for the same path with
-    # and without a trailing `*`, the shorter (exact) one first.
-    matcher = route[1]
-    if matcher[0] != "path":
-        return (1, 0, 0)
-    return (0, -len(matcher[1].rstrip("*")), len(matcher[1]))
-
-
-def _effective_ce_route(path):
-    """The rule Caddy would hand `path` to, and every other matching rule
-    whose order against it Caddy does not define."""
-    matching = [r for r in _ce_routes() if _route_matches(r[1], path)]
-    # `redir` sorts before `reverse_proxy`, so any matching redir wins.
-    redirs = [r for r in matching if r[0] == "redir"]
-    if redirs:
-        return redirs[0], []
-    proxies = [r for r in matching if r[0] == "reverse_proxy"]
-    assert proxies, f"no CE rule handles {path}"
-    path_routes = sorted((r for r in proxies if r[1][0] == "path"), key=_path_sort_key)
-    named = [r for r in proxies if r[1][0] == "named"]
-    catch_all = [r for r in proxies if r[1][0] == "all"]
-    winner = (path_routes or named or catch_all)[0]
-    # A named-matcher route has no defined order against path routes.
-    ambiguous = [r for r in named if r is not winner] if path_routes else named[1:]
-    return winner, ambiguous
+def _static_api_offenders(text):
+    """Rules that could send a /static or /static/... URL to the Rust API.
+    An upstream whose host cannot be read counts as the API."""
+    rules, named = _ce_rules(text)
+    return [
+        head
+        for directive, matcher, hosts, head in rules
+        if directive == "reverse_proxy"
+        and any(h in ("api", "*") or "*" in h for h in hosts)
+        and _matcher_may_match(matcher, named, "/static/")
+    ]
 
 
 def test_caddy_ce_routes_every_email_logo_to_web_new():
     # NEWPIDASH-382 (#3465) dropped the old `/static/* -> api:8000` rule:
     # the Rust API serves no static files. Every logo URL an email links to
-    # must reach the web_new bundle through the dedicated logos rule.
+    # must reach the web_new bundle through the dedicated logos rule, and no
+    # other rule may capture one first.
+    text = CADDY_CE.read_text()
+    rules, _ = _ce_rules(text)
+    dedicated = [r for r in rules if r[0] == "reverse_proxy" and r[1] == "/static/logos/*" and r[2] == ["web_new"]]
+    assert dedicated, "CE Caddyfile must route /static/logos/* to web_new"
     for name in sorted(EXPECTED_LOGOS):
-        path = f"/static/logos/{name}"
-        winner, ambiguous = _effective_ce_route(path)
-        assert winner[0] == "reverse_proxy" and winner[1] == ("path", "/static/logos/*"), (
-            f"{path} is handled by {winner[3]!r}, not the /static/logos/* route"
-        )
-        assert winner[2] == "web_new:3000", f"{path} goes to {winner[2]!r}, not web_new:3000"
-        others = [r[3] for r in ambiguous if r[2] != "web_new:3000"]
-        assert not others, f"named-matcher rules may capture {path} first: {others}"
+        assert fnmatch.fnmatchcase(f"/static/logos/{name}", dedicated[0][1])
+    offenders = _logo_offenders(text)
+    assert not offenders, f"these CE rules may capture /static/logos/ URLs before web_new: {offenders}"
 
 
 def test_caddy_ce_routes_no_static_path_to_rust_api():
-    # Whatever the spelling (spacing, a named matcher, a trailing slash),
-    # no rule may send a /static/ URL to the Rust API.
-    samples = ["/static", "/static/", "/static/app.css", "/static/logos/Logo.png"]
-    offenders = sorted(
-        {
-            r[3]
-            for r in _ce_routes()
-            if r[0] == "reverse_proxy"
-            and r[2].split()[0].startswith("api:")
-            and any(_route_matches(r[1], s) for s in samples)
-        }
-    )
+    offenders = _static_api_offenders(CADDY_CE.read_text())
     assert not offenders, (
         f"CE must not route /static/ URLs to the Rust API, which serves no static files: {offenders}"
     )
+
+
+# Each mutation of the shipped CE Caddyfile must trip the named guard. Most
+# come from the PR #3673 dual reviews.
+_SNIPPET_ANCHOR = "\treverse_proxy /live/* live:3000\n"
+_SITE_ANCHOR = "\timport pi_dash_proxy\n"
+_GUARD_MUTATIONS = [
+    ("logo", _SNIPPET_ANCHOR, "reverse_proxy /static/logos/Logo.png api:8000"),
+    ("logo", _SNIPPET_ANCHOR, "redir /static/logos/* /elsewhere"),
+    ("logo", _SITE_ANCHOR, "redir /static/logos/* /elsewhere"),
+    ("logo", _SNIPPET_ANCHOR, '@logos path_regexp "^/static/logos/"\n\tredir @logos /elsewhere'),
+    ("logo", _SNIPPET_ANCHOR, "@s path /static/*\n\treverse_proxy @s api:8000"),
+    ("logo", _SNIPPET_ANCHOR, "handle /static/* {\n\t\treverse_proxy web_new:3000\n\t}"),
+    ("logo", _SNIPPET_ANCHOR, "reverse_proxy /static/* web_new:3000 api:8000"),
+    ("logo", _SNIPPET_ANCHOR, "reverse_proxy /static/logos/* {$LOGO_UPSTREAM}"),
+    ("api", _SNIPPET_ANCHOR, "reverse_proxy /static/css/* api:8000"),
+    ("api", _SNIPPET_ANCHOR, "reverse_proxy\t /static/*\t\tapi:8000"),
+    ("api", _SNIPPET_ANCHOR, "reverse_proxy /static/css/* http://api:8000"),
+    ("api", _SNIPPET_ANCHOR, "reverse_proxy /static/css/* web_new:3000 api:8000"),
+    ("api", _SITE_ANCHOR, "reverse_proxy /static/css/* {\n\t\tto http://api:8000\n\t}"),
+    ("api", _SNIPPET_ANCHOR, "reverse_proxy /static api:8000"),
+    ("api", _SNIPPET_ANCHOR, "reverse_proxy /static/css/* {$STATIC_UPSTREAM}"),
+]
+
+
+@pytest.mark.parametrize(("guard", "anchor", "rule"), _GUARD_MUTATIONS)
+def test_caddy_ce_guards_catch_rerouted_static_urls(guard, anchor, rule):
+    text = CADDY_CE.read_text()
+    assert text.count(anchor) == 1, f"mutation anchor {anchor!r} not found once"
+    mutated = text.replace(anchor, f"{anchor}\t{rule}\n")
+    check = _logo_offenders if guard == "logo" else _static_api_offenders
+    try:
+        offenders = check(mutated)
+    except AssertionError as err:
+        # An unmodelled directive fails the guard outright: caught.
+        assert "does not model" in str(err), f"guard broke on {rule!r}: {err}"
+        return
+    assert offenders, f"{guard} guard missed: {rule!r}"
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "reverse_proxy /static/logos/* web_new:3000",
+        "reverse_proxy /static/* web_new:3000",
+        "reverse_proxy /static/logos/* http://web_new:3000",
+        "reverse_proxy /assets/* api:8000",
+        "# reverse_proxy /static/* api:8000",
+    ],
+)
+def test_caddy_ce_guards_accept_harmless_rules(rule):
+    mutated = CADDY_CE.read_text().replace(_SNIPPET_ANCHOR, f"{_SNIPPET_ANCHOR}\t{rule}\n")
+    assert not _logo_offenders(mutated)
+    assert not _static_api_offenders(mutated)
 
 
 def test_caddy_aio_serves_logos_from_web_new_bundle():
