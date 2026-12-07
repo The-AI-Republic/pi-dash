@@ -79,8 +79,13 @@ export function splitMarkdown(text) {
 
 /** GitHub's heading id: lower case, punctuation and emoji dropped, spaces to '-'. */
 export function slug(heading) {
-  return heading
-    .replace(/<[^>]+>/g, "")
+  // Strip tags until none are left: one pass leaves "<<b>i>" as "<i>".
+  let text = heading;
+  for (let prev = null; prev !== text;) {
+    prev = text;
+    text = text.replace(/<[^<>]*>/g, "");
+  }
+  return text
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/[`*_]{1,3}([^`*_]+)[`*_]{1,3}/g, "$1")
     .trim()
@@ -420,8 +425,9 @@ function setupModes() {
     modes.set(match[1], new Set());
   const quickstart = "deployments/quickstart/quickstart.sh";
   if (modes.has("quickstart") && existsSync(join(root, quickstart))) {
+    // One flag, then "|flag" repeats: each split of the text matches one way only.
     for (const match of read(quickstart).matchAll(
-      /^\s*((?:-[\w-]+\|?)+)\)/gm,
+      /^\s*(-[\w-]+(?:\|-[\w-]+)*)\)/gm,
     )) {
       for (const flag of match[1].split("|")) modes.get("quickstart").add(flag);
     }
