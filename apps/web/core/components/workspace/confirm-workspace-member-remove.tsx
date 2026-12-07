@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useState } from "react";
 import { observer } from "mobx-react";
@@ -59,7 +62,9 @@ export const ConfirmWorkspaceMemberRemove = observer(function ConfirmWorkspaceMe
             <div className="mt-2">
               {currentUser?.id === userDetails.id ? (
                 <p className="text-body-xs-regular text-secondary">
-                  {t("Are you sure you want to leave the workspace? You will no longer have access to this workspace. This action cannot be undone.")}
+                  {t(
+                    "Are you sure you want to leave the workspace? You will no longer have access to this workspace. This action cannot be undone."
+                  )}
                 </p>
               ) : (
                 <p className="text-body-xs-regular text-secondary">

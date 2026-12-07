@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useState } from "react";
 import { observer } from "mobx-react";
@@ -62,7 +65,11 @@ export const UninstallSchedulerBindingModal = observer(function UninstallSchedul
       title={t("Uninstall scheduler?")}
       content={
         <>
-          <p>{t("The scheduler stops firing on this project. The workspace definition is unaffected and can be re-installed later.")}</p>
+          <p>
+            {t(
+              "The scheduler stops firing on this project. The workspace definition is unaffected and can be re-installed later."
+            )}
+          </p>
           {binding && <p className="mt-2 font-medium text-primary">{binding.scheduler_name}</p>}
         </>
       }

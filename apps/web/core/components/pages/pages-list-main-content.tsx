@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useState } from "react";
 import { observer } from "mobx-react";
@@ -81,7 +84,9 @@ export const PagesListMainContent = observer(function PagesListMainContent(props
         <EmptyStateDetailed
           assetKey="page"
           title={t("Document everything — from notes to PRDs")}
-          description={t("Pages let you capture and organize information in one place. Write meeting notes, project documentation, and PRDs, embed work items, and structure them with ready-to-use components.")}
+          description={t(
+            "Pages let you capture and organize information in one place. Write meeting notes, project documentation, and PRDs, embed work items, and structure them with ready-to-use components."
+          )}
           actions={[
             {
               label: t("Create your first Page"),
@@ -100,7 +105,9 @@ export const PagesListMainContent = observer(function PagesListMainContent(props
         <EmptyStateDetailed
           assetKey="page"
           title={t("Document everything — from notes to PRDs")}
-          description={t("Pages let you capture and organize information in one place. Write meeting notes, project documentation, and PRDs, embed work items, and structure them with ready-to-use components.")}
+          description={t(
+            "Pages let you capture and organize information in one place. Write meeting notes, project documentation, and PRDs, embed work items, and structure them with ready-to-use components."
+          )}
           actions={[
             {
               label: t("Create your first Page"),
@@ -118,7 +125,9 @@ export const PagesListMainContent = observer(function PagesListMainContent(props
         <EmptyStateDetailed
           assetKey="page"
           title={t("Document everything — from notes to PRDs")}
-          description={t("Pages let you capture and organize information in one place. Write meeting notes, project documentation, and PRDs, embed work items, and structure them with ready-to-use components.")}
+          description={t(
+            "Pages let you capture and organize information in one place. Write meeting notes, project documentation, and PRDs, embed work items, and structure them with ready-to-use components."
+          )}
           actions={[
             {
               label: t("Create your first Page"),

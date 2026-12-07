@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { observer } from "mobx-react";
 import { AlertOctagon, BarChart4, CircleDashed, Folder, Microscope } from "lucide-react";
@@ -88,7 +91,11 @@ export const WorkspaceActiveCyclesUpgrade = observer(function WorkspaceActiveCyc
         <div className="relative flex flex-col justify-center gap-7 px-14 lg:w-1/2">
           <div className="flex max-w-64 flex-col gap-2">
             <h2 className="text-20 font-semibold">{t("On-demand snapshots of all your cycles")}</h2>
-            <p className="text-14 font-medium text-tertiary">{t("Monitor cycles across projects, track high-priority work items, and zoom in cycles that need attention.")}</p>
+            <p className="text-14 font-medium text-tertiary">
+              {t(
+                "Monitor cycles across projects, track high-priority work items, and zoom in cycles that need attention."
+              )}
+            </p>
           </div>
           <div className="flex items-center gap-3">
             <a

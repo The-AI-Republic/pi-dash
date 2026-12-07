@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { Fragment, useCallback, useRef, useState } from "react";
 import { isEmpty } from "lodash-es";
@@ -360,7 +363,10 @@ export const ActiveCycleStats = observer(function ActiveCycleStats(props: Active
                 ))
               ) : (
                 <div className="flex h-full w-full items-center justify-center">
-                  <SimpleEmptyState title={t("Add labels to work items to see the breakdown of work by labels.")} assetPath={labelsResolvedPath} />
+                  <SimpleEmptyState
+                    title={t("Add labels to work items to see the breakdown of work by labels.")}
+                    assetPath={labelsResolvedPath}
+                  />
                 </div>
               )
             ) : (

@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { observer } from "mobx-react";
 // pi dash imports
@@ -52,7 +55,9 @@ export const GlobalViewEmptyState = observer(function GlobalViewEmptyState() {
   return (
     <EmptyStateDetailed
       title={t("No Views yet")}
-      description={t("Add work items to your project and use views to filter, sort, and monitor progress effortlessly.")}
+      description={t(
+        "Add work items to your project and use views to filter, sort, and monitor progress effortlessly."
+      )}
       assetKey="project"
       assetClassName="size-40"
       actions={[

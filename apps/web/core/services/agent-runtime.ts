@@ -2,6 +2,9 @@
  * Whether this is the Tauri desktop build. The desktop overlay replaces this
  * file with one that detects the native bridge; always false everywhere else.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 export function isDesktop(): boolean {
   return false;
 }

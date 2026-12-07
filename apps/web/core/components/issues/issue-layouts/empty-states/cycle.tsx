@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useState } from "react";
 import { isEmpty } from "lodash-es";
@@ -87,7 +90,9 @@ export const CycleEmptyState = observer(function CycleEmptyState() {
           <EmptyStateDetailed
             assetKey="work-item"
             title={t("No work items in the cycle")}
-            description={t("No work items in the cycle. Work items are either transferred or hidden. To see hidden work items if any, update your display properties accordingly.")}
+            description={t(
+              "No work items in the cycle. Work items are either transferred or hidden. To see hidden work items if any, update your display properties accordingly."
+            )}
           />
         ) : cycleWorkItemFilter?.hasActiveFilters ? (
           <EmptyStateDetailed
@@ -107,7 +112,9 @@ export const CycleEmptyState = observer(function CycleEmptyState() {
           <EmptyStateDetailed
             assetKey="work-item"
             title={t("No work items to show in this cycle")}
-            description={t("Create work items to begin monitoring your team's progress this cycle and achieve your goals on time.")}
+            description={t(
+              "Create work items to begin monitoring your team's progress this cycle and achieve your goals on time."
+            )}
             actions={[
               {
                 label: t("Create work item"),

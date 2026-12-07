@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useTheme } from "next-themes";
 // pi dash imports
@@ -25,9 +28,7 @@ export function PageNavigationPaneAssetsTabEmptyState() {
         <img src={resolvedPath} className="size-40 object-contain" alt="depicts the assets of a page" />
         <div className="space-y-2.5">
           <h4 className="text-14 font-medium">{t("Missing images")}</h4>
-          <p className="text-13 font-medium text-secondary">
-            {t("Add images to see them here.")}
-          </p>
+          <p className="text-13 font-medium text-secondary">{t("Add images to see them here.")}</p>
         </div>
       </div>
     </div>

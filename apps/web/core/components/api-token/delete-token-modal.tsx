@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useState } from "react";
 import { mutate } from "swr";
@@ -74,7 +77,13 @@ export function DeleteApiTokenModal(props: Props) {
       isSubmitting={deleteLoading}
       isOpen={isOpen}
       title={t("Delete personal access token")}
-      content={<>{t("Any application using this token will no longer have the access to Pi Dash data. This action cannot be undone.")} </>}
+      content={
+        <>
+          {t(
+            "Any application using this token will no longer have the access to Pi Dash data. This action cannot be undone."
+          )}{" "}
+        </>
+      }
     />
   );
 }

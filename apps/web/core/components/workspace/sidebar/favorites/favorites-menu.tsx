@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/combine";
@@ -197,11 +200,7 @@ export const SidebarFavoritesMenu = observer(function SidebarFavoritesMenu() {
               }
             )}
             onClick={() => toggleFavoriteMenu(!isFavoriteMenuOpen)}
-            aria-label={t(
-              isFavoriteMenuOpen
-                ? "Close favorites menu"
-                : "Open favorites menu"
-            )}
+            aria-label={t(isFavoriteMenuOpen ? "Close favorites menu" : "Open favorites menu")}
           >
             <span className="text-13 font-semibold">{t("Favorites")}</span>
           </Disclosure.Button>
@@ -223,11 +222,7 @@ export const SidebarFavoritesMenu = observer(function SidebarFavoritesMenu() {
               type="button"
               className="grid flex-shrink-0 place-items-center rounded-sm p-0.5 hover:bg-layer-transparent-hover"
               onClick={() => toggleFavoriteMenu(!isFavoriteMenuOpen)}
-              aria-label={t(
-                isFavoriteMenuOpen
-                  ? "Close favorites menu"
-                  : "Open favorites menu"
-              )}
+              aria-label={t(isFavoriteMenuOpen ? "Close favorites menu" : "Open favorites menu")}
             >
               <ChevronRightIcon
                 className={cn("size-3 flex-shrink-0 transition-all", {

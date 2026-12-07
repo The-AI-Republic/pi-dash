@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { observer } from "mobx-react";
 import { EUserPermissions, EUserPermissionsLevel } from "@pi-dash/constants";
@@ -74,7 +77,9 @@ function StatesSettingsPage({ params }: Route.ComponentProps) {
           <div className="mt-6">
             <SettingsBoxedControlItem
               title={t("Let members edit states")}
-              description={t("When enabled, project members can add, edit, reorder, and delete workflow states. When disabled, only admins can manage states.")}
+              description={t(
+                "When enabled, project members can add, edit, reorder, and delete workflow states. When disabled, only admins can manage states."
+              )}
               control={
                 <ToggleSwitch value={membersCanEditStates} onChange={handleMembersCanEditStatesToggle} size="sm" />
               }

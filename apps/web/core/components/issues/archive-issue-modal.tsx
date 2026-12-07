@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useState } from "react";
 // i18n
@@ -73,7 +76,9 @@ export function ArchiveIssueModal(props: Props) {
         <h3 className="text-18 font-medium 2xl:text-20">
           {t("Archive Work item")} {projectDetails?.identifier} {issue.sequence_id}
         </h3>
-        <p className="mt-3 text-13 text-secondary">{t("Are you sure you want to archive the work item? All your archived work items can be restored later.")}</p>
+        <p className="mt-3 text-13 text-secondary">
+          {t("Are you sure you want to archive the work item? All your archived work items can be restored later.")}
+        </p>
         <div className="mt-3 flex justify-end gap-2">
           <Button variant="secondary" size="lg" onClick={onClose}>
             {t("Cancel")}

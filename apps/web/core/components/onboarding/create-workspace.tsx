@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useState } from "react";
 import { observer } from "mobx-react";
@@ -124,7 +127,9 @@ export const CreateWorkspace = observer(function CreateWorkspace(props: Props) {
       )}
       <div className="mx-auto space-y-1 py-4 text-center">
         <h3 className="text-24 font-bold text-primary">{t("Create your workspace")}</h3>
-        <p className="font-medium text-placeholder">{t("To start using Pi Dash, you need to create or join a workspace.")}</p>
+        <p className="font-medium text-placeholder">
+          {t("To start using Pi Dash, you need to create or join a workspace.")}
+        </p>
       </div>
       <form className="mx-auto mt-2 w-full space-y-4" onSubmit={handleSubmit(handleCreateWorkspace)}>
         <div className="space-y-1">
@@ -214,13 +219,11 @@ export const CreateWorkspace = observer(function CreateWorkspace(props: Props) {
             )}
           />
           <p className="text-13 text-tertiary">{t("You can only edit the slug of the URL")}</p>
-          {slugError && (
-            <p className="-mt-3 text-13 text-danger-primary">
-              {t("Workspace URL is already taken!")}
-            </p>
-          )}
+          {slugError && <p className="-mt-3 text-13 text-danger-primary">{t("Workspace URL is already taken!")}</p>}
           {invalidSlug && (
-            <p className="text-13 text-danger-primary">{t("URLs can contain only ('-') and alphanumeric characters.")}</p>
+            <p className="text-13 text-danger-primary">
+              {t("URLs can contain only ('-') and alphanumeric characters.")}
+            </p>
           )}
           {errors.slug && <span className="text-13 text-danger-primary">{errors.slug.message}</span>}
         </div>
@@ -243,9 +246,7 @@ export const CreateWorkspace = observer(function CreateWorkspace(props: Props) {
                   onChange={onChange}
                   label={
                     ORGANIZATION_SIZE.find((c) => c === value) ?? (
-                      <span className="text-placeholder">
-                        {t("Select a range")}
-                      </span>
+                      <span className="text-placeholder">{t("Select a range")}</span>
                     )
                   }
                   buttonClassName="border border-subtle bg-layer-2 !shadow-none !rounded-md"

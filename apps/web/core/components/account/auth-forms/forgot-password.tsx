@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { observer } from "mobx-react";
 import Link from "next/link";
@@ -65,7 +68,9 @@ export const ForgotPasswordForm = observer(function ForgotPasswordForm() {
         setToast({
           type: TOAST_TYPE.SUCCESS,
           title: t("Email sent"),
-          message: t("Check your inbox for a link to reset your password. If it doesn't appear within a few minutes, check your spam folder."),
+          message: t(
+            "Check your inbox for a link to reset your password. If it doesn't appear within a few minutes, check your spam folder."
+          ),
         });
         setResendCodeTimer(30);
       })
@@ -124,9 +129,7 @@ export const ForgotPasswordForm = observer(function ForgotPasswordForm() {
           disabled={!isValid}
           loading={isSubmitting || resendTimerCode > 0}
         >
-          {resendTimerCode > 0
-            ? t("Resend in {seconds} seconds", { seconds: resendTimerCode })
-            : t("Send reset link")}
+          {resendTimerCode > 0 ? t("Resend in {seconds} seconds", { seconds: resendTimerCode }) : t("Send reset link")}
         </Button>
         <Link href="/" className={cn("w-full", getButtonStyling("link", "lg"))}>
           {t("Back to sign in")}

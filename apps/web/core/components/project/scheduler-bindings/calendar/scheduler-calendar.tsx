@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useMemo, useState } from "react";
 import { observer } from "mobx-react";
@@ -170,7 +173,9 @@ function EmptyState() {
   return (
     <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-12 text-center">
       <h3 className="text-16 font-semibold text-primary">{t("No schedulers installed")}</h3>
-      <p className="max-w-md text-13 text-secondary">{t("Install a scheduler from the List tab to see its occurrences on the calendar.")}</p>
+      <p className="max-w-md text-13 text-secondary">
+        {t("Install a scheduler from the List tab to see its occurrences on the calendar.")}
+      </p>
     </div>
   );
 }

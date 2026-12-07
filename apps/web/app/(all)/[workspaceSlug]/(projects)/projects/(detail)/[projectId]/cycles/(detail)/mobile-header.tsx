@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useCallback, useState } from "react";
 import { observer } from "mobx-react";
@@ -101,9 +104,7 @@ export const CycleIssuesMobileHeader = observer(function CycleIssuesMobileHeader
           maxHeight={"md"}
           className="flex flex-grow justify-center text-13 text-secondary"
           placement="bottom-start"
-          customButton={
-            <span className="flex flex-grow justify-center text-13 text-secondary">{t("Layout")}</span>
-          }
+          customButton={<span className="flex flex-grow justify-center text-13 text-secondary">{t("Layout")}</span>}
           customButtonClassName="flex flex-grow justify-center text-secondary text-13"
           closeOnSelect
         >

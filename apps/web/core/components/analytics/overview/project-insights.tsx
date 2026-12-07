@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { lazy, Suspense } from "react";
 import { observer } from "mobx-react";
@@ -64,7 +67,9 @@ const ProjectInsights = observer(function ProjectInsights() {
           assetKey="unknown"
           assetClassName="size-20"
           rootClassName="border border-subtle px-5 py-10 md:py-20 md:px-20"
-          title={t("Create projects with work items and assignees to start tracking performance, progress, and team impact here.")}
+          title={t(
+            "Create projects with work items and assignees to start tracking performance, progress, and team impact here."
+          )}
         />
       ) : (
         <div className="gap-8 lg:flex">

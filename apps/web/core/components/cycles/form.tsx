@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useEffect } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -96,9 +99,7 @@ export function CycleForm(props: Props) {
               )}
             />
           )}
-          <h3 className="text-18 font-medium text-secondary">
-            {status ? t("Update cycle") : t("Create cycle")}
-          </h3>
+          <h3 className="text-18 font-medium text-secondary">{status ? t("Update cycle") : t("Create cycle")}</h3>
         </div>
         <div className="space-y-3">
           <div className="space-y-1">
@@ -188,13 +189,7 @@ export function CycleForm(props: Props) {
           {t("Cancel")}
         </Button>
         <Button variant="primary" size="lg" type="submit" loading={isSubmitting} tabIndex={getIndex("submit")}>
-          {data
-            ? isSubmitting
-              ? t("Updating")
-              : t("Update cycle")
-            : isSubmitting
-              ? t("Creating")
-              : t("Create cycle")}
+          {data ? (isSubmitting ? t("Updating") : t("Update cycle")) : isSubmitting ? t("Creating") : t("Create cycle")}
         </Button>
       </div>
     </form>

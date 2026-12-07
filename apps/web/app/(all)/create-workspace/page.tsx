@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useState } from "react";
 import { observer } from "mobx-react";
@@ -43,11 +46,14 @@ const CreateWorkspacePage = observer(function CreateWorkspacePage() {
   // methods
   const getMailtoHref = () => {
     const subject = t("Requesting a new workspace");
-    const body = t("Hi instance admin(s),\n\nPlease create a new workspace with the URL [/workspace-name] for [purpose of creating the workspace].\n\nThanks,\n{firstName} {lastName}\n{email}", {
-      firstName: currentUser?.first_name || "",
-      lastName: currentUser?.last_name || "",
-      email: currentUser?.email || "",
-    });
+    const body = t(
+      "Hi instance admin(s),\n\nPlease create a new workspace with the URL [/workspace-name] for [purpose of creating the workspace].\n\nThanks,\n{firstName} {lastName}\n{email}",
+      {
+        firstName: currentUser?.first_name || "",
+        lastName: currentUser?.last_name || "",
+        email: currentUser?.email || "",
+      }
+    );
 
     return `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   };
@@ -83,7 +89,9 @@ const CreateWorkspacePage = observer(function CreateWorkspacePage() {
                 {t("Only your instance admin can create workspaces")}
               </div>
               <p className="text-center text-13 break-words text-tertiary">
-                {t("If you know your instance admin's email address, click the button below to get in touch with them.")}
+                {t(
+                  "If you know your instance admin's email address, click the button below to get in touch with them."
+                )}
               </p>
               <div className="mt-6 flex gap-4">
                 <Button variant="primary" onClick={() => router.back()}>

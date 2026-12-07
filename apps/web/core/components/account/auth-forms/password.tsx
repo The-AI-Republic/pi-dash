@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
@@ -220,9 +223,7 @@ export const AuthPasswordForm = observer(function AuthPasswordForm(props: Props)
               type="button"
               onClick={() => handleShowPassword("password")}
               className="absolute right-3 grid size-5 place-items-center"
-              aria-label={t(
-                showPassword?.password ? "Hide password" : "Show password"
-              )}
+              aria-label={t(showPassword?.password ? "Hide password" : "Show password")}
             >
               {showPassword?.password ? (
                 <EyeOff className="size-5 stroke-placeholder" />
@@ -255,11 +256,7 @@ export const AuthPasswordForm = observer(function AuthPasswordForm(props: Props)
               <button
                 type="button"
                 className="absolute right-3 grid size-5 place-items-center"
-                aria-label={t(
-                  showPassword?.retypePassword
-                    ? "Hide password"
-                    : "Show password"
-                )}
+                aria-label={t(showPassword?.retypePassword ? "Hide password" : "Show password")}
                 onClick={() => handleShowPassword("retypePassword")}
               >
                 {showPassword?.retypePassword ? (

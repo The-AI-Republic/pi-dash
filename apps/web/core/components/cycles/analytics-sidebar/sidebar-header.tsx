@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useEffect } from "react";
 import { observer } from "mobx-react";
@@ -108,7 +111,9 @@ export const CycleSidebarHeader = observer(function CycleSidebarHeader(props: Pr
       setToast({
         type: TOAST_TYPE.ERROR,
         title: t("Error!"),
-        message: t("You already have a cycle on the given dates, if you want to create a draft cycle, you can do that by removing both the dates."),
+        message: t(
+          "You already have a cycle on the given dates, if you want to create a draft cycle, you can do that by removing both the dates."
+        ),
       });
     }
     return isDateValid;

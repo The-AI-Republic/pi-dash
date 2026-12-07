@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import React, { useCallback } from "react";
 import { observer } from "mobx-react";
@@ -79,7 +82,9 @@ export const ArchivedModuleLayoutRoot = observer(function ArchivedModuleLayoutRo
           <EmptyStateDetailed
             assetKey="archived-module"
             title={t("No archived Modules yet")}
-            description={t("To tidy up your project, archive completed or cancelled modules. Find them here once archived.")}
+            description={t(
+              "To tidy up your project, archive completed or cancelled modules. Find them here once archived."
+            )}
           />
         </div>
       ) : (

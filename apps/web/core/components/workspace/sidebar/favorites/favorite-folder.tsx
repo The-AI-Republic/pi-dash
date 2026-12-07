@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useEffect, useRef, useState } from "react";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/combine";
@@ -247,9 +250,7 @@ export function FavoriteFolder(props: Props) {
                   className={cn("hidden rounded-sm p-0.5 group-hover/project-item:inline-block hover:bg-layer-1", {
                     "inline-block": isMenuActive,
                   })}
-                  aria-label={t(
-                    open ? "Close folder" : "Open folder"
-                  )}
+                  aria-label={t(open ? "Close folder" : "Open folder")}
                 >
                   <ChevronRightIcon
                     className={cn("size-3 flex-shrink-0 text-placeholder transition-transform", {

@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useState } from "react";
 import { useTranslation } from "@pi-dash/i18n";
@@ -74,7 +77,9 @@ export function DeactivateAccountModal(props: Props) {
             <div>
               <h3 className="my-4 text-20 leading-6 font-medium text-primary">{t("Deactivate your account")}</h3>
               <p className="mt-6 list-disc pr-4 text-14 font-regular text-secondary">
-                {t("Once deactivated, you can't be assigned work items and be billed for your workspace. To reactivate your account, you will need an invite to a workspace at this email address.")}
+                {t(
+                  "Once deactivated, you can't be assigned work items and be billed for your workspace. To reactivate your account, you will need an invite to a workspace at this email address."
+                )}
               </p>
             </div>
           </div>

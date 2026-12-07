@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { observer } from "mobx-react";
 import { EUserPermissions, EUserPermissionsLevel } from "@pi-dash/constants";
@@ -31,9 +34,7 @@ function ExportsPage() {
     [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
     EUserPermissionsLevel.WORKSPACE
   );
-  const pageTitle = currentWorkspace?.name
-    ? `${currentWorkspace.name} - ${t("Exports")}`
-    : undefined;
+  const pageTitle = currentWorkspace?.name ? `${currentWorkspace.name} - ${t("Exports")}` : undefined;
 
   // if user is not authorized to view this page
   if (workspaceUserInfo && !canPerformWorkspaceMemberActions) {
@@ -50,7 +51,9 @@ function ExportsPage() {
       >
         <SettingsHeading
           title={t("Exports")}
-          description={t("Export your project data in various formats and access your export history with download links.")}
+          description={t(
+            "Export your project data in various formats and access your export history with download links."
+          )}
         />
         <ExportGuide />
       </div>

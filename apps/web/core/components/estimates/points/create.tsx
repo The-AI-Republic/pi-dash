@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import type { FormEvent } from "react";
 import { useState } from "react";
@@ -159,11 +162,9 @@ export const EstimatePointCreate = observer(function EstimatePointCreate(props: 
             );
         }
       } else
-        handleEstimatePointError &&
-          handleEstimatePointError(estimateInputValue, t("Estimate value already exists."));
+        handleEstimatePointError && handleEstimatePointError(estimateInputValue, t("Estimate value already exists."));
     } else
-      handleEstimatePointError &&
-        handleEstimatePointError(estimateInputValue, t("Estimate value cannot be empty."));
+      handleEstimatePointError && handleEstimatePointError(estimateInputValue, t("Estimate value cannot be empty."));
   };
 
   return (

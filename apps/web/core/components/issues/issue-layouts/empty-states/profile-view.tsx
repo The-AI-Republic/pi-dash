@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
@@ -25,7 +28,8 @@ const PROFILE_EMPTY_STATE_I18N = {
   },
   activity: {
     title: "No activities yet",
-    description: "Get started by creating a new work item! Add details and properties to it. Explore more in Pi Dash to see your activity.",
+    description:
+      "Get started by creating a new work item! Add details and properties to it. Explore more in Pi Dash to see your activity.",
   },
 } as const;
 
@@ -41,10 +45,6 @@ export const ProfileViewEmptyState = observer(function ProfileViewEmptyState() {
   if (!emptyState) return null;
 
   return (
-    <EmptyStateDetailed
-      assetKey="work-item"
-      title={t(emptyState.title)}
-      description={t(emptyState.description)}
-    />
+    <EmptyStateDetailed assetKey="work-item" title={t(emptyState.title)} description={t(emptyState.description)} />
   );
 });

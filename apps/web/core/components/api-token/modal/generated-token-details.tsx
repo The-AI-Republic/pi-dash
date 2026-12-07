@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useTranslation } from "@pi-dash/i18n";
 import { Button } from "@pi-dash/propel/button";
@@ -40,7 +43,11 @@ export function GeneratedTokenDetails(props: Props) {
     <div className="w-full p-5">
       <div className="w-full space-y-3 text-wrap">
         <h3 className="text-16 leading-6 font-medium text-primary">{t("Key created")}</h3>
-        <p className="text-13 text-placeholder">{t("Copy and save this secret key in Pi Dash Pages. You can't see this key after you hit Close. A CSV file containing the key has been downloaded.")}</p>
+        <p className="text-13 text-placeholder">
+          {t(
+            "Copy and save this secret key in Pi Dash Pages. You can't see this key after you hit Close. A CSV file containing the key has been downloaded."
+          )}
+        </p>
       </div>
       <button
         type="button"

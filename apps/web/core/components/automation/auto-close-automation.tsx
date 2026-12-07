@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useMemo, useState } from "react";
 import { observer } from "mobx-react";
@@ -115,9 +118,7 @@ export const AutoCloseAutomation = observer(function AutoCloseAutomation(props: 
             <div className="ml-13">
               <div className="flex flex-col rounded-sm border border-subtle bg-surface-2">
                 <div className="flex w-full items-center justify-between gap-2 px-5 py-4">
-                  <div className="w-1/2 text-13 font-medium">
-                    {t("Auto-close work items that are inactive for")}
-                  </div>
+                  <div className="w-1/2 text-13 font-medium">{t("Auto-close work items that are inactive for")}</div>
                   <div className="w-1/2">
                     <CustomSelect
                       value={currentProjectDetails?.close_in}
@@ -147,9 +148,7 @@ export const AutoCloseAutomation = observer(function AutoCloseAutomation(props: 
                 </div>
 
                 <div className="ppy flex w-full items-center justify-between gap-2 px-5 py-4 sm:py-10">
-                  <div className="w-1/2 text-13 font-medium">
-                    {t("Auto-close status")}
-                  </div>
+                  <div className="w-1/2 text-13 font-medium">{t("Auto-close status")}</div>
                   <div className="w-1/2">
                     <CustomSearchSelect
                       value={currentProjectDetails?.default_state ?? defaultState}

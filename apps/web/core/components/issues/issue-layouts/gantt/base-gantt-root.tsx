@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import React, { useCallback, useEffect } from "react";
 import { observer } from "mobx-react";
@@ -130,8 +133,16 @@ export const BaseGanttRoot = observer(function BaseGanttRoot(props: IBaseGanttRo
         <div className="h-full w-full">
           <GanttChartRoot
             border={false}
-            title={isEpic ? t("{count, plural, one {Epic} other {Epics}}", { count: 2 }) : t("{count, plural, one {Work item} other {Work items}}", { count: 2 })}
-            loaderTitle={isEpic ? t("{count, plural, one {Epic} other {Epics}}", { count: 2 }) : t("{count, plural, one {Work item} other {Work items}}", { count: 2 })}
+            title={
+              isEpic
+                ? t("{count, plural, one {Epic} other {Epics}}", { count: 2 })
+                : t("{count, plural, one {Work item} other {Work items}}", { count: 2 })
+            }
+            loaderTitle={
+              isEpic
+                ? t("{count, plural, one {Epic} other {Epics}}", { count: 2 })
+                : t("{count, plural, one {Work item} other {Work items}}", { count: 2 })
+            }
             blockIds={issuesIds}
             blockUpdateHandler={updateIssueBlockStructure}
             blockToRender={(data: TIssue) => <IssueGanttBlock issueId={data.id} isEpic={isEpic} />}

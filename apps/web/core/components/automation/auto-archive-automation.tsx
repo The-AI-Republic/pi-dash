@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useMemo, useState } from "react";
 import { observer } from "mobx-react";
@@ -84,9 +87,7 @@ export const AutoArchiveAutomation = observer(function AutoArchiveAutomation(pro
           autoArchiveStatus && (
             <div className="ml-13">
               <div className="flex w-full items-center justify-between gap-2 rounded-sm border border-subtle bg-surface-2 px-5 py-4">
-                <div className="w-1/2 text-13 font-medium">
-                  {t("Auto-archive work items that are closed for")}
-                </div>
+                <div className="w-1/2 text-13 font-medium">{t("Auto-archive work items that are closed for")}</div>
                 <div className="w-1/2">
                   <CustomSelect
                     value={currentProjectDetails?.archive_in}

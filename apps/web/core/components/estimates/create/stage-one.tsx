@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { Info } from "lucide-react";
 // pi dash imports
@@ -76,9 +79,7 @@ export function EstimateCreateStageOne(props: TEstimateCreateStageOne) {
       {ESTIMATE_SYSTEMS[estimateSystem]?.is_available && !ESTIMATE_SYSTEMS[estimateSystem]?.is_ee && (
         <>
           <div className="space-y-1.5">
-            <div className="text-13 font-medium text-secondary">
-              {t("Start from scratch")}
-            </div>
+            <div className="text-13 font-medium text-secondary">{t("Start from scratch")}</div>
             <button
               className="block w-full space-y-1 rounded-md border border-subtle p-3 py-2.5 text-left hover:bg-layer-transparent-hover"
               onClick={() => handleEstimatePoints("custom")}
@@ -92,9 +93,7 @@ export function EstimateCreateStageOne(props: TEstimateCreateStageOne) {
           </div>
 
           <div className="space-y-1.5">
-            <div className="text-13 font-medium text-secondary">
-              {t("Choose a template")}
-            </div>
+            <div className="text-13 font-medium text-secondary">{t("Choose a template")}</div>
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
               {Object.keys(currentEstimateSystem.templates).map((name) =>
                 currentEstimateSystem.templates[name]?.hide ? null : (

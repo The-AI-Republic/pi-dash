@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
@@ -53,7 +56,9 @@ export const ProjectEmptyState = observer(function ProjectEmptyState() {
         <EmptyStateDetailed
           assetKey="work-item"
           title={t("Start with your first work item.")}
-          description={t("Work items are the building blocks of your project — assign owners, set priorities, and track progress easily.")}
+          description={t(
+            "Work items are the building blocks of your project — assign owners, set priorities, and track progress easily."
+          )}
           actions={[
             {
               label: t("Create your first work item"),

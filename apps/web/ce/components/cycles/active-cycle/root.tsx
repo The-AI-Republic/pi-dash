@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { observer } from "mobx-react";
 import { useTheme } from "next-themes";
@@ -59,7 +62,9 @@ const ActiveCyclesComponent = observer(function ActiveCyclesComponent({
       <EmptyStateDetailed
         assetKey="cycle"
         title={t("No active cycle")}
-        description={t("An active cycle includes any period that encompasses today's date within its range. Find the progress and details of the active cycle here.")}
+        description={t(
+          "An active cycle includes any period that encompasses today's date within its range. Find the progress and details of the active cycle here."
+        )}
         rootClassName="py-10 h-auto"
       />
     );

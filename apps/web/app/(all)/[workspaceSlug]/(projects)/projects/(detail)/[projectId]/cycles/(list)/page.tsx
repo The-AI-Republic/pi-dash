@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useState } from "react";
 import { observer } from "mobx-react";
@@ -76,7 +79,9 @@ function ProjectCyclesPage({ params }: Route.ComponentProps) {
       <div className="flex h-full w-full items-center justify-center">
         <DetailedEmptyState
           title={t("Cycles is not enabled for this project.")}
-          description={t("Break work down by timeboxed chunks, work backwards from your project deadline to set dates, and make tangible progress as a team. Enable the cycles feature for your project to start using them.")}
+          description={t(
+            "Break work down by timeboxed chunks, work backwards from your project deadline to set dates, and make tangible progress as a team. Enable the cycles feature for your project to start using them."
+          )}
           assetPath={resolvedEmptyState}
           primaryButton={{
             text: t("Manage features"),
@@ -106,7 +111,9 @@ function ProjectCyclesPage({ params }: Route.ComponentProps) {
             <EmptyStateDetailed
               assetKey="cycle"
               title={t("Group and timebox your work in Cycles.")}
-              description={t("Break work down by timeboxed chunks, work backwards from your project deadline to set dates, and make tangible progress as a team.")}
+              description={t(
+                "Break work down by timeboxed chunks, work backwards from your project deadline to set dates, and make tangible progress as a team."
+              )}
               actions={[
                 {
                   label: t("Set your first cycle"),

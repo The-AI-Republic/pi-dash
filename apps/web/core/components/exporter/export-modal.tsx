@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import React, { useState } from "react";
 import { intersection } from "lodash-es";
@@ -147,18 +150,14 @@ export const Exporter = observer(function Exporter(props: Props) {
         </div>
         <div className="flex max-w-min cursor-pointer items-center gap-2">
           <Checkbox checked={multiple} onChange={() => setMultiple(!multiple)} />
-          <div className="text-13 whitespace-nowrap">
-            {t("Export the data into separate files")}
-          </div>
+          <div className="text-13 whitespace-nowrap">{t("Export the data into separate files")}</div>
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={handleClose}>
             {t("Cancel")}
           </Button>
           <Button variant="primary" onClick={ExportCSVToMail} disabled={exportLoading} loading={exportLoading}>
-            {exportLoading
-              ? `${t("Exporting")}...`
-              : t("Exports")}
+            {exportLoading ? `${t("Exporting")}...` : t("Exports")}
           </Button>
         </div>
       </div>

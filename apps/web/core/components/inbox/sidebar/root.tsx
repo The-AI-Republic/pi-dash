@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { observer } from "mobx-react";
@@ -149,7 +152,9 @@ export const InboxSidebar = observer(function InboxSidebar(props: IInboxSidebarP
                   <EmptyStateDetailed
                     assetKey="inbox"
                     title={t("Log Intake requests")}
-                    description={t("Submit new requests to be reviewed, prioritized, and tracked within your project's workflow.")}
+                    description={t(
+                      "Submit new requests to be reviewed, prioritized, and tracked within your project's workflow."
+                    )}
                     assetClassName="size-20"
                     actions={[
                       {

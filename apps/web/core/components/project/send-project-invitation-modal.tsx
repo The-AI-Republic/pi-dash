@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import React, { useEffect } from "react";
 import { observer } from "mobx-react";
@@ -175,9 +178,7 @@ export const SendProjectInvitationModal = observer(function SendProjectInvitatio
     <ModalCore isOpen={isOpen} handleClose={handleClose} position={EModalPosition.CENTER} width={EModalWidth.XXL}>
       <form onSubmit={handleSubmit(onSubmit)} className="p-5">
         <div className="space-y-5">
-          <h3 className="text-16 leading-6 font-medium text-primary">
-            {t("Invite members")}
-          </h3>
+          <h3 className="text-16 leading-6 font-medium text-primary">{t("Invite members")}</h3>
           <div className="mt-2">
             <p className="text-13 text-secondary">{t("Invite members to work on your project.")}</p>
           </div>

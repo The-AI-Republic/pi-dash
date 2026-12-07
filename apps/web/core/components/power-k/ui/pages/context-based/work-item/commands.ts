@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useCallback } from "react";
 import { useParams } from "next/navigation";
@@ -124,9 +127,7 @@ export const usePowerKWorkItemContextBasedCommands = (): TPowerKCommandConfig[] 
       setToast({
         type: TOAST_TYPE.SUCCESS,
         title: t("Success!"),
-        message: isSubscribed
-          ? t("Work item unsubscribed successfully")
-          : t("Work item subscribed successfully"),
+        message: isSubscribed ? t("Work item unsubscribed successfully") : t("Work item subscribed successfully"),
       });
     } catch {
       setToast({
@@ -255,9 +256,7 @@ export const usePowerKWorkItemContextBasedCommands = (): TPowerKCommandConfig[] 
     },
     {
       id: "assign_work_item_to_me",
-      i18n_title: isCurrentUserAssigned
-        ? "Un-assign from me"
-        : "Assign to me",
+      i18n_title: isCurrentUserAssigned ? "Un-assign from me" : "Assign to me",
       icon: isCurrentUserAssigned ? UserMinus2 : UserPlus2,
       group: "contextual",
       contextType: "work-item",
@@ -388,9 +387,7 @@ export const usePowerKWorkItemContextBasedCommands = (): TPowerKCommandConfig[] 
     },
     {
       id: "subscribe_work_item",
-      i18n_title: isSubscribed
-        ? "Unsubscribe from notifications"
-        : "Subscribe to notifications",
+      i18n_title: isSubscribed ? "Unsubscribe from notifications" : "Subscribe to notifications",
       icon: isSubscribed ? BellOff : Bell,
       group: "contextual",
       contextType: "work-item",

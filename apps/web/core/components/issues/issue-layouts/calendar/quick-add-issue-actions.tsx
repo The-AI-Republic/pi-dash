@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useState } from "react";
 import { differenceInCalendarDays } from "date-fns/differenceInCalendarDays";
@@ -62,7 +65,10 @@ export const CalendarQuickAddIssueActions = observer(function CalendarQuickAddIs
       loading: t("Adding work item", { count: issueIds.length }),
       success: {
         title: t("Success!"),
-        message: () => t("{entity} added successfully", { entity: t("{count, plural, one {Work item} other {Work items}}", { count: 2 }) }),
+        message: () =>
+          t("{entity} added successfully", {
+            entity: t("{count, plural, one {Work item} other {Work items}}", { count: 2 }),
+          }),
       },
       error: {
         title: t("Error!"),

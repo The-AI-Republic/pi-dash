@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useState } from "react";
 import { range } from "lodash-es";
@@ -102,9 +105,7 @@ export const WebhookSecretKey = observer(function WebhookSecretKey(props: Props)
     <>
       {(data || webhookSecretKey) && (
         <div className="space-y-2">
-          {webhookId && (
-            <div className="text-13 font-medium">{t("Secret key")}</div>
-          )}
+          {webhookId && <div className="text-13 font-medium">{t("Secret key")}</div>}
           <div className="text-11 text-placeholder">{t("Generate a token to sign-in to the webhook payload")}</div>
           <div className="flex flex-col gap-4 md:flex-row md:items-center">
             <div className="flex h-8 max-w-lg flex-grow items-center justify-between self-stretch rounded-sm border border-subtle px-2">

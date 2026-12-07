@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useEffect, useState } from "react";
 import { observer } from "mobx-react";
@@ -216,9 +219,7 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
               {errors.name && <p className="text-caption-sm-regular text-danger-primary">{errors.name.message}</p>}
             </div>
             <div className="flex flex-col gap-2">
-              <h4 className="text-body-sm-medium text-tertiary">
-                {t("Company size")}
-              </h4>
+              <h4 className="text-body-sm-medium text-tertiary">{t("Company size")}</h4>
               <Controller
                 name="organization_size"
                 control={control}
@@ -226,10 +227,7 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
                   <CustomSelect
                     value={value}
                     onChange={onChange}
-                    label={
-                      ORGANIZATION_SIZE.find((c) => c === value) ??
-                      t("Select organization size")
-                    }
+                    label={ORGANIZATION_SIZE.find((c) => c === value) ?? t("Select organization size")}
                     buttonClassName="border border-subtle bg-layer-2 !shadow-none !rounded-md"
                     input
                     disabled={!isAdmin}
@@ -267,9 +265,7 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
               />
             </div>
             <div className="flex flex-col gap-2">
-              <h4 className="text-body-sm-medium text-tertiary">
-                {t("Workspace Timezone")}
-              </h4>
+              <h4 className="text-body-sm-medium text-tertiary">{t("Workspace Timezone")}</h4>
               <Controller
                 name="timezone"
                 control={control}

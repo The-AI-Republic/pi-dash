@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/combine";
@@ -331,11 +334,7 @@ export const SidebarProjectsListItem = observer(function SidebarProjectsListItem
                     as="button"
                     type="button"
                     className={cn("flex w-full flex-grow items-center gap-1.5 text-left select-none", {})}
-                    aria-label={
-                      isProjectListOpen
-                        ? t("Close project menu")
-                        : t("Open project menu")
-                    }
+                    aria-label={isProjectListOpen ? t("Close project menu") : t("Open project menu")}
                   >
                     <div className="grid size-4 flex-shrink-0 place-items-center">
                       <Logo logo={project.logo_props} size={16} />
@@ -456,11 +455,7 @@ export const SidebarProjectsListItem = observer(function SidebarProjectsListItem
                     iconClassName={cn("transition-transform", {
                       "rotate-90": isProjectListOpen,
                     })}
-                    aria-label={t(
-                      isProjectListOpen
-                        ? "Close project menu"
-                        : "Open project menu"
-                    )}
+                    aria-label={t(isProjectListOpen ? "Close project menu" : "Open project menu")}
                   />
                 )}
               </div>

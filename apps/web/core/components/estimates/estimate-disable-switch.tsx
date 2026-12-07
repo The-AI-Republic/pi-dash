@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { observer } from "mobx-react";
 import { useTranslation } from "@pi-dash/i18n";
@@ -37,12 +40,8 @@ export const EstimateDisableSwitch = observer(function EstimateDisableSwitch(pro
       });
       setToast({
         type: TOAST_TYPE.SUCCESS,
-        title: currentProjectActiveEstimate
-          ? t("Success!")
-          : t("Success!"),
-        message: currentProjectActiveEstimate
-          ? t("Estimates have been disabled.")
-          : t("Estimates have been enabled."),
+        title: currentProjectActiveEstimate ? t("Success!") : t("Success!"),
+        message: currentProjectActiveEstimate ? t("Estimates have been disabled.") : t("Estimates have been enabled."),
       });
     } catch (_err) {
       setToast({
