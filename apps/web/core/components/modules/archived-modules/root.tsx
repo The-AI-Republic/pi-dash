@@ -82,9 +82,7 @@ export const ArchivedModuleLayoutRoot = observer(function ArchivedModuleLayoutRo
           <EmptyStateDetailed
             assetKey="archived-module"
             title={t("No archived Modules yet")}
-            description={t(
-              "To tidy up your project, archive completed or cancelled modules. Find them here once archived."
-            )}
+            description={t("To tidy up your project, archive completed or cancelled modules. Find them here once archived.")}
           />
         </div>
       ) : (

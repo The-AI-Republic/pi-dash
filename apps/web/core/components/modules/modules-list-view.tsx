@@ -61,9 +61,7 @@ export const ModulesListView = observer(function ModulesListView() {
       <EmptyStateDetailed
         assetKey="module"
         title={t("Map your project goals to Modules and track easily.")}
-        description={t(
-          "Modules are made up of interconnected work items. They assist in monitoring progress through project phases, each with specific deadlines and analytics to indicate how close you are to achieving those phases."
-        )}
+        description={t("Modules are made up of interconnected work items. They assist in monitoring progress through project phases, each with specific deadlines and analytics to indicate how close you are to achieving those phases.")}
         actions={[
           {
             label: t("Set your first module"),

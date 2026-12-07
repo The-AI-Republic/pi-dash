@@ -334,7 +334,11 @@ export const SidebarProjectsListItem = observer(function SidebarProjectsListItem
                     as="button"
                     type="button"
                     className={cn("flex w-full flex-grow items-center gap-1.5 text-left select-none", {})}
-                    aria-label={isProjectListOpen ? t("Close project menu") : t("Open project menu")}
+                    aria-label={
+                      isProjectListOpen
+                        ? t("Close project menu")
+                        : t("Open project menu")
+                    }
                   >
                     <div className="grid size-4 flex-shrink-0 place-items-center">
                       <Logo logo={project.logo_props} size={16} />
@@ -455,7 +459,11 @@ export const SidebarProjectsListItem = observer(function SidebarProjectsListItem
                     iconClassName={cn("transition-transform", {
                       "rotate-90": isProjectListOpen,
                     })}
-                    aria-label={t(isProjectListOpen ? "Close project menu" : "Open project menu")}
+                    aria-label={t(
+                      isProjectListOpen
+                        ? "Close project menu"
+                        : "Open project menu"
+                    )}
                   />
                 )}
               </div>

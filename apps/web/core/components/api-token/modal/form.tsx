@@ -129,7 +129,9 @@ export function CreateApiTokenForm(props: Props) {
   return (
     <form onSubmit={handleSubmit(handleFormSubmit)}>
       <div className="space-y-5 p-5">
-        <h3 className="text-18 font-medium text-secondary">{t("Create token")}</h3>
+        <h3 className="text-18 font-medium text-secondary">
+          {t("Create token")}
+        </h3>
         <div className="space-y-3">
           <div className="space-y-1">
             <Controller
@@ -250,7 +252,9 @@ export function CreateApiTokenForm(props: Props) {
             {t("Cancel")}
           </Button>
           <Button variant="primary" type="submit" loading={isSubmitting}>
-            {isSubmitting ? t("Generating") : t("Generate token")}
+            {isSubmitting
+              ? t("Generating")
+              : t("Generate token")}
           </Button>
         </div>
       </div>

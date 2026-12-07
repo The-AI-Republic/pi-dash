@@ -139,7 +139,9 @@ export const usePowerKModuleContextBasedActions = (): TPowerKCommandConfig[] => 
     },
     {
       id: "toggle_module_favorite",
-      i18n_title: isFavorite ? "Remove from favorites" : "Add to favorites",
+      i18n_title: isFavorite
+        ? "Remove from favorites"
+        : "Add to favorites",
       icon: isFavorite ? StarOff : Star,
       group: "contextual",
       contextType: "module",

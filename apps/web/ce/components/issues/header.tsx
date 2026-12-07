@@ -128,9 +128,7 @@ export const IssuesHeader = observer(function IssuesHeader() {
             }}
             data-ph-element={WORK_ITEM_TRACKER_ELEMENTS.HEADER_ADD_BUTTON.WORK_ITEMS}
           >
-            <div className="block sm:hidden">
-              {t("{count, plural, one {Work item} other {Work items}}", { count: 1 })}
-            </div>
+            <div className="block sm:hidden">{t("{count, plural, one {Work item} other {Work items}}", { count: 1 })}</div>
             <div className="hidden sm:block">{t("Add work item")}</div>
           </Button>
         )}

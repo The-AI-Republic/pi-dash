@@ -32,7 +32,9 @@ const getInsightLabel = (
   t: (key: string, params?: Record<string, unknown>) => string
 ) => {
   if (analyticsType === "work-items") {
-    return isEpic ? t(item.i18nKey, { entity: t("Epics") }) : t(item.i18nKey, { entity: t("Work items") });
+    return isEpic
+      ? t(item.i18nKey, { entity: t("Epics") })
+      : t(item.i18nKey, { entity: t("Work items") });
   }
 
   // Get the base translation with entity

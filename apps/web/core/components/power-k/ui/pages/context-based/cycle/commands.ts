@@ -74,7 +74,9 @@ export const usePowerKCycleContextBasedActions = (): TPowerKCommandConfig[] => {
   return [
     {
       id: "toggle_cycle_favorite",
-      i18n_title: isFavorite ? "Remove from favorites" : "Add to favorites",
+      i18n_title: isFavorite
+        ? "Remove from favorites"
+        : "Add to favorites",
       icon: isFavorite ? StarOff : Star,
       group: "contextual",
       contextType: "cycle",

@@ -97,10 +97,7 @@ export const ActiveCycleProductivity = observer(function ActiveCycleProductivity
         ) : (
           <>
             <div className="flex h-full w-full items-center justify-center">
-              <SimpleEmptyState
-                title={t("Add work items to the cycle to view the burndown chart.")}
-                assetPath={resolvedPath}
-              />
+              <SimpleEmptyState title={t("Add work items to the cycle to view the burndown chart.")} assetPath={resolvedPath} />
             </div>
           </>
         )}

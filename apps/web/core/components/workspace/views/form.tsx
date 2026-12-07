@@ -198,7 +198,13 @@ export const WorkspaceViewForm = observer(function WorkspaceViewForm(props: Prop
           {t("Cancel")}
         </Button>
         <Button variant="primary" type="submit" loading={isSubmitting}>
-          {data ? (isSubmitting ? t("Updating") : t("Update View")) : isSubmitting ? t("Creating") : t("Create View")}
+          {data
+            ? isSubmitting
+              ? t("Updating")
+              : t("Update View")
+            : isSubmitting
+              ? t("Creating")
+              : t("Create View")}
         </Button>
       </div>
     </form>

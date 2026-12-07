@@ -90,9 +90,7 @@ export const CycleEmptyState = observer(function CycleEmptyState() {
           <EmptyStateDetailed
             assetKey="work-item"
             title={t("No work items in the cycle")}
-            description={t(
-              "No work items in the cycle. Work items are either transferred or hidden. To see hidden work items if any, update your display properties accordingly."
-            )}
+            description={t("No work items in the cycle. Work items are either transferred or hidden. To see hidden work items if any, update your display properties accordingly.")}
           />
         ) : cycleWorkItemFilter?.hasActiveFilters ? (
           <EmptyStateDetailed
@@ -112,9 +110,7 @@ export const CycleEmptyState = observer(function CycleEmptyState() {
           <EmptyStateDetailed
             assetKey="work-item"
             title={t("No work items to show in this cycle")}
-            description={t(
-              "Create work items to begin monitoring your team's progress this cycle and achieve your goals on time."
-            )}
+            description={t("Create work items to begin monitoring your team's progress this cycle and achieve your goals on time.")}
             actions={[
               {
                 label: t("Create work item"),

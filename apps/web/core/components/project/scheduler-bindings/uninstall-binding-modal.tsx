@@ -65,11 +65,7 @@ export const UninstallSchedulerBindingModal = observer(function UninstallSchedul
       title={t("Uninstall scheduler?")}
       content={
         <>
-          <p>
-            {t(
-              "The scheduler stops firing on this project. The workspace definition is unaffected and can be re-installed later."
-            )}
-          </p>
+          <p>{t("The scheduler stops firing on this project. The workspace definition is unaffected and can be re-installed later.")}</p>
           {binding && <p className="mt-2 font-medium text-primary">{binding.scheduler_name}</p>}
         </>
       }

@@ -49,7 +49,9 @@ function WebhooksListPage({ params }: Route.ComponentProps) {
     canPerformWorkspaceAdminActions ? () => fetchWebhooks(workspaceSlug) : null
   );
 
-  const pageTitle = currentWorkspace?.name ? `${currentWorkspace.name} - ${t("Webhooks")}` : undefined;
+  const pageTitle = currentWorkspace?.name
+    ? `${currentWorkspace.name} - ${t("Webhooks")}`
+    : undefined;
 
   // clear secret key when modal is closed.
   useEffect(() => {

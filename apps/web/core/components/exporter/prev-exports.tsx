@@ -121,9 +121,7 @@ export const PrevExports = observer(function PrevExports(props: Props) {
               <EmptyStateCompact
                 assetKey="export"
                 title={t("No exports yet")}
-                description={t(
-                  "You don't have any export records right now. Once you export data, all records will appear here."
-                )}
+                description={t("You don't have any export records right now. Once you export data, all records will appear here.")}
                 align="start"
                 rootClassName="py-20"
               />

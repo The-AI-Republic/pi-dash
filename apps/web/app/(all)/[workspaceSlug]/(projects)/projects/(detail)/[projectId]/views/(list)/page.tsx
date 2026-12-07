@@ -75,9 +75,7 @@ function ProjectViewsPage({ params }: Route.ComponentProps) {
       <div className="flex h-full w-full items-center justify-center">
         <DetailedEmptyState
           title={t("Views are not enabled for the project.")}
-          description={t(
-            "Views are the building blocks of your project. Enable views from project settings to start using them."
-          )}
+          description={t("Views are the building blocks of your project. Enable views from project settings to start using them.")}
           assetPath={resolvedPath}
           primaryButton={{
             text: t("Manage features"),

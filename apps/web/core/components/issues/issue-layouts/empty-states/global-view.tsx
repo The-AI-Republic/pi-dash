@@ -55,9 +55,7 @@ export const GlobalViewEmptyState = observer(function GlobalViewEmptyState() {
   return (
     <EmptyStateDetailed
       title={t("No Views yet")}
-      description={t(
-        "Add work items to your project and use views to filter, sort, and monitor progress effortlessly."
-      )}
+      description={t("Add work items to your project and use views to filter, sort, and monitor progress effortlessly.")}
       assetKey="project"
       assetClassName="size-40"
       actions={[

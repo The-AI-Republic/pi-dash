@@ -54,7 +54,9 @@ export const PageNavigationPaneInfoTabActorsInfo = observer(function PageNavigat
         </div>
       </div>
       <div>
-        <p className="text-11 font-medium text-tertiary">{t("Created by")}</p>
+        <p className="text-11 font-medium text-tertiary">
+          {t("Created by")}
+        </p>
         <div className="mt-2 flex items-center justify-between gap-2 text-13 font-medium">
           <Link href={`/${workspaceSlug?.toString()}/profile/${page.created_by}`} className="flex items-center gap-1">
             <Avatar

@@ -37,7 +37,9 @@ export const ProjectAccessRestriction = observer(function ProjectAccessRestricti
           assetClassName="size-40"
           actions={[
             {
-              label: isJoinButtonDisabled ? t("Joining project") : t("Join project"),
+              label: isJoinButtonDisabled
+                ? t("Joining project")
+                : t("Join project"),
               onClick: handleJoinProject,
               disabled: isJoinButtonDisabled,
             },

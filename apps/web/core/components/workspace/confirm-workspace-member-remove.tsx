@@ -62,9 +62,7 @@ export const ConfirmWorkspaceMemberRemove = observer(function ConfirmWorkspaceMe
             <div className="mt-2">
               {currentUser?.id === userDetails.id ? (
                 <p className="text-body-xs-regular text-secondary">
-                  {t(
-                    "Are you sure you want to leave the workspace? You will no longer have access to this workspace. This action cannot be undone."
-                  )}
+                  {t("Are you sure you want to leave the workspace? You will no longer have access to this workspace. This action cannot be undone.")}
                 </p>
               ) : (
                 <p className="text-body-xs-regular text-secondary">

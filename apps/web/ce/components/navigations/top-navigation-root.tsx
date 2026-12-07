@@ -44,7 +44,9 @@ export const TopNavigationRoot = observer(function TopNavigationRoot() {
     !!workspaceSlugString &&
     !pathname?.startsWith(`/${workspaceSlugString}/settings`) &&
     !pathname?.startsWith(`/${workspaceSlugString}/notifications`);
-  const sidebarToggleTooltip = sidebarCollapsed ? t("Expand sidebar") : t("Collapse sidebar");
+  const sidebarToggleTooltip = sidebarCollapsed
+    ? t("Expand sidebar")
+    : t("Collapse sidebar");
 
   // Fetch notification count
   useSWR(

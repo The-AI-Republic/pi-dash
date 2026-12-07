@@ -34,7 +34,9 @@ function ExportsPage() {
     [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
     EUserPermissionsLevel.WORKSPACE
   );
-  const pageTitle = currentWorkspace?.name ? `${currentWorkspace.name} - ${t("Exports")}` : undefined;
+  const pageTitle = currentWorkspace?.name
+    ? `${currentWorkspace.name} - ${t("Exports")}`
+    : undefined;
 
   // if user is not authorized to view this page
   if (workspaceUserInfo && !canPerformWorkspaceMemberActions) {
@@ -51,9 +53,7 @@ function ExportsPage() {
       >
         <SettingsHeading
           title={t("Exports")}
-          description={t(
-            "Export your project data in various formats and access your export history with download links."
-          )}
+          description={t("Export your project data in various formats and access your export history with download links.")}
         />
         <ExportGuide />
       </div>

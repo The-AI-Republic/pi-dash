@@ -129,9 +129,7 @@ export const StickiesList = observer(function StickiesList(props: TProps) {
             ) : (
               <DetailedEmptyState
                 title={t("Stickies are quick notes and to-dos you take down on the fly.")}
-                description={t(
-                  "Capture your thoughts and ideas effortlessly by creating stickies that you can access anytime and from anywhere."
-                )}
+                description={t("Capture your thoughts and ideas effortlessly by creating stickies that you can access anytime and from anywhere.")}
                 assetPath={stickiesResolvedPath}
                 primaryButton={{
                   prependIcon: <PlusIcon className="size-4" />,

@@ -72,7 +72,11 @@ export const WebhookForm = observer(function WebhookForm(props: Props) {
   return (
     <form onSubmit={handleSubmit(handleFormSubmit)}>
       <div className="space-y-5">
-        <div className="text-18 font-medium text-secondary">{data ? t("Webhook details") : t("Create webhook")}</div>
+        <div className="text-18 font-medium text-secondary">
+          {data
+            ? t("Webhook details")
+            : t("Create webhook")}
+        </div>
         <div className="space-y-3">
           <div className="space-y-1">
             <Controller

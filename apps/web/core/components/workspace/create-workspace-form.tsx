@@ -194,11 +194,13 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
               )}
             />
           </div>
-          {slugError && <p className="-mt-3 text-13 text-danger-primary">{t("Workspace URL is already taken!")}</p>}
-          {invalidSlug && (
-            <p className="text-13 text-danger-primary">
-              {t("URLs can contain only ('-') and alphanumeric characters.")}
+          {slugError && (
+            <p className="-mt-3 text-13 text-danger-primary">
+              {t("Workspace URL is already taken!")}
             </p>
+          )}
+          {invalidSlug && (
+            <p className="text-13 text-danger-primary">{t("URLs can contain only ('-') and alphanumeric characters.")}</p>
           )}
           {errors.slug && <span className="text-11 text-danger-primary">{errors.slug.message}</span>}
         </div>
@@ -218,7 +220,9 @@ export const CreateWorkspaceForm = observer(function CreateWorkspaceForm(props: 
                   onChange={onChange}
                   label={
                     ORGANIZATION_SIZE.find((c) => c === value) ?? (
-                      <span className="text-placeholder">{t("Select a range")}</span>
+                      <span className="text-placeholder">
+                        {t("Select a range")}
+                      </span>
                     )
                   }
                   buttonClassName="border border-subtle bg-layer-2 !shadow-none !rounded-md"

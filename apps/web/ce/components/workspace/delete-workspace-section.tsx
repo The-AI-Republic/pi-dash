@@ -39,9 +39,7 @@ export const DeleteWorkspaceSection = observer(function DeleteWorkspaceSection(p
       />
       <SettingsBoxedControlItem
         title={t("Delete this workspace")}
-        description={t(
-          "When deleting a workspace, all of the data and resources within that workspace will be permanently removed and cannot be recovered."
-        )}
+        description={t("When deleting a workspace, all of the data and resources within that workspace will be permanently removed and cannot be recovered.")}
         control={
           <Button
             variant="error-outline"

@@ -60,7 +60,9 @@ export const IssueSubscription = observer(function IssueSubscription(props: TIss
       setToast({
         type: TOAST_TYPE.SUCCESS,
         title: t("Success!"),
-        message: isSubscribed ? t("Work item unsubscribed successfully") : t("Work item subscribed successfully"),
+        message: isSubscribed
+          ? t("Work item unsubscribed successfully")
+          : t("Work item subscribed successfully"),
       });
       setLoading(false);
     } catch {

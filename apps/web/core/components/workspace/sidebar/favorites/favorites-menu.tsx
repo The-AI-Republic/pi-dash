@@ -200,7 +200,11 @@ export const SidebarFavoritesMenu = observer(function SidebarFavoritesMenu() {
               }
             )}
             onClick={() => toggleFavoriteMenu(!isFavoriteMenuOpen)}
-            aria-label={t(isFavoriteMenuOpen ? "Close favorites menu" : "Open favorites menu")}
+            aria-label={t(
+              isFavoriteMenuOpen
+                ? "Close favorites menu"
+                : "Open favorites menu"
+            )}
           >
             <span className="text-13 font-semibold">{t("Favorites")}</span>
           </Disclosure.Button>
@@ -222,7 +226,11 @@ export const SidebarFavoritesMenu = observer(function SidebarFavoritesMenu() {
               type="button"
               className="grid flex-shrink-0 place-items-center rounded-sm p-0.5 hover:bg-layer-transparent-hover"
               onClick={() => toggleFavoriteMenu(!isFavoriteMenuOpen)}
-              aria-label={t(isFavoriteMenuOpen ? "Close favorites menu" : "Open favorites menu")}
+              aria-label={t(
+                isFavoriteMenuOpen
+                  ? "Close favorites menu"
+                  : "Open favorites menu"
+              )}
             >
               <ChevronRightIcon
                 className={cn("size-3 flex-shrink-0 transition-all", {

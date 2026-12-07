@@ -173,9 +173,7 @@ function EmptyState() {
   return (
     <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-12 text-center">
       <h3 className="text-16 font-semibold text-primary">{t("No schedulers installed")}</h3>
-      <p className="max-w-md text-13 text-secondary">
-        {t("Install a scheduler from the List tab to see its occurrences on the calendar.")}
-      </p>
+      <p className="max-w-md text-13 text-secondary">{t("Install a scheduler from the List tab to see its occurrences on the calendar.")}</p>
     </div>
   );
 }

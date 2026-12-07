@@ -68,9 +68,7 @@ export const ForgotPasswordForm = observer(function ForgotPasswordForm() {
         setToast({
           type: TOAST_TYPE.SUCCESS,
           title: t("Email sent"),
-          message: t(
-            "Check your inbox for a link to reset your password. If it doesn't appear within a few minutes, check your spam folder."
-          ),
+          message: t("Check your inbox for a link to reset your password. If it doesn't appear within a few minutes, check your spam folder."),
         });
         setResendCodeTimer(30);
       })
@@ -129,7 +127,9 @@ export const ForgotPasswordForm = observer(function ForgotPasswordForm() {
           disabled={!isValid}
           loading={isSubmitting || resendTimerCode > 0}
         >
-          {resendTimerCode > 0 ? t("Resend in {seconds} seconds", { seconds: resendTimerCode }) : t("Send reset link")}
+          {resendTimerCode > 0
+            ? t("Resend in {seconds} seconds", { seconds: resendTimerCode })
+            : t("Send reset link")}
         </Button>
         <Link href="/" className={cn("w-full", getButtonStyling("link", "lg"))}>
           {t("Back to sign in")}

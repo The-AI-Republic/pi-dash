@@ -46,7 +46,9 @@ export const NotificationItemArchiveOption = observer(function NotificationItemA
 
   return (
     <NotificationItemOptionButton
-      tooltipContent={data.archived_at ? t("Un archive") : t("Archive")}
+      tooltipContent={
+        data.archived_at ? t("Un archive") : t("Archive")
+      }
       callBack={handleNotificationUpdate}
     >
       {data.archived_at ? (

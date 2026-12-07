@@ -84,9 +84,7 @@ export const PagesListMainContent = observer(function PagesListMainContent(props
         <EmptyStateDetailed
           assetKey="page"
           title={t("Document everything — from notes to PRDs")}
-          description={t(
-            "Pages let you capture and organize information in one place. Write meeting notes, project documentation, and PRDs, embed work items, and structure them with ready-to-use components."
-          )}
+          description={t("Pages let you capture and organize information in one place. Write meeting notes, project documentation, and PRDs, embed work items, and structure them with ready-to-use components.")}
           actions={[
             {
               label: t("Create your first Page"),
@@ -105,9 +103,7 @@ export const PagesListMainContent = observer(function PagesListMainContent(props
         <EmptyStateDetailed
           assetKey="page"
           title={t("Document everything — from notes to PRDs")}
-          description={t(
-            "Pages let you capture and organize information in one place. Write meeting notes, project documentation, and PRDs, embed work items, and structure them with ready-to-use components."
-          )}
+          description={t("Pages let you capture and organize information in one place. Write meeting notes, project documentation, and PRDs, embed work items, and structure them with ready-to-use components.")}
           actions={[
             {
               label: t("Create your first Page"),
@@ -125,9 +121,7 @@ export const PagesListMainContent = observer(function PagesListMainContent(props
         <EmptyStateDetailed
           assetKey="page"
           title={t("Document everything — from notes to PRDs")}
-          description={t(
-            "Pages let you capture and organize information in one place. Write meeting notes, project documentation, and PRDs, embed work items, and structure them with ready-to-use components."
-          )}
+          description={t("Pages let you capture and organize information in one place. Write meeting notes, project documentation, and PRDs, embed work items, and structure them with ready-to-use components.")}
           actions={[
             {
               label: t("Create your first Page"),

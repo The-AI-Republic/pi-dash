@@ -363,10 +363,7 @@ export const ActiveCycleStats = observer(function ActiveCycleStats(props: Active
                 ))
               ) : (
                 <div className="flex h-full w-full items-center justify-center">
-                  <SimpleEmptyState
-                    title={t("Add labels to work items to see the breakdown of work by labels.")}
-                    assetPath={labelsResolvedPath}
-                  />
+                  <SimpleEmptyState title={t("Add labels to work items to see the breakdown of work by labels.")} assetPath={labelsResolvedPath} />
                 </div>
               )
             ) : (

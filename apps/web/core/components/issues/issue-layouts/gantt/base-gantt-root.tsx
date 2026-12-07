@@ -133,16 +133,8 @@ export const BaseGanttRoot = observer(function BaseGanttRoot(props: IBaseGanttRo
         <div className="h-full w-full">
           <GanttChartRoot
             border={false}
-            title={
-              isEpic
-                ? t("{count, plural, one {Epic} other {Epics}}", { count: 2 })
-                : t("{count, plural, one {Work item} other {Work items}}", { count: 2 })
-            }
-            loaderTitle={
-              isEpic
-                ? t("{count, plural, one {Epic} other {Epics}}", { count: 2 })
-                : t("{count, plural, one {Work item} other {Work items}}", { count: 2 })
-            }
+            title={isEpic ? t("{count, plural, one {Epic} other {Epics}}", { count: 2 }) : t("{count, plural, one {Work item} other {Work items}}", { count: 2 })}
+            loaderTitle={isEpic ? t("{count, plural, one {Epic} other {Epics}}", { count: 2 }) : t("{count, plural, one {Work item} other {Work items}}", { count: 2 })}
             blockIds={issuesIds}
             blockUpdateHandler={updateIssueBlockStructure}
             blockToRender={(data: TIssue) => <IssueGanttBlock issueId={data.id} isEpic={isEpic} />}

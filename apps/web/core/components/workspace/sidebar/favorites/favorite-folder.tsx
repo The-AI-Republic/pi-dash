@@ -250,7 +250,9 @@ export function FavoriteFolder(props: Props) {
                   className={cn("hidden rounded-sm p-0.5 group-hover/project-item:inline-block hover:bg-layer-1", {
                     "inline-block": isMenuActive,
                   })}
-                  aria-label={t(open ? "Close folder" : "Open folder")}
+                  aria-label={t(
+                    open ? "Close folder" : "Open folder"
+                  )}
                 >
                   <ChevronRightIcon
                     className={cn("size-3 flex-shrink-0 text-placeholder transition-transform", {

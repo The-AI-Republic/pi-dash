@@ -90,9 +90,7 @@ export const IssuePeekOverview = observer(function IssuePeekOverview(props: IWor
               setToast({
                 title: t("Error!"),
                 type: TOAST_TYPE.ERROR,
-                message: t("{entity} update failed", {
-                  entity: t("{count, plural, one {Work item} other {Work items}}", { count: 1 }),
-                }),
+                message: t("{entity} update failed", { entity: t("{count, plural, one {Work item} other {Work items}}", { count: 1 }) }),
               });
             });
         }
@@ -107,9 +105,7 @@ export const IssuePeekOverview = observer(function IssuePeekOverview(props: IWor
           setToast({
             title: t("Error!"),
             type: TOAST_TYPE.ERROR,
-            message: t("{entity} delete failed", {
-              entity: t("{count, plural, one {Work item} other {Work items}}", { count: 1 }),
-            }),
+            message: t("{entity} delete failed", { entity: t("{count, plural, one {Work item} other {Work items}}", { count: 1 }) }),
           });
         }
       },

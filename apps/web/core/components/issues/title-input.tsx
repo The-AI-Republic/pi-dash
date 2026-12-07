@@ -181,7 +181,9 @@ export const IssueTitleInput = observer(function IssueTitleInput(props: IssueTit
           /255
         </div>
       </div>
-      {title?.length === 0 && <span className="text-13 font-medium text-danger-primary">{t("Title is required")}</span>}
+      {title?.length === 0 && (
+        <span className="text-13 font-medium text-danger-primary">{t("Title is required")}</span>
+      )}
     </div>
   );
 });

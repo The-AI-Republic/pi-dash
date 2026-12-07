@@ -106,7 +106,10 @@ export const usePowerKPageContextBasedActions = (): TPowerKCommandConfig[] => {
     },
     {
       id: "toggle_page_access",
-      i18n_title: access === EPageAccess.PUBLIC ? "Make private" : "Make public",
+      i18n_title:
+        access === EPageAccess.PUBLIC
+          ? "Make private"
+          : "Make public",
       icon: access === EPageAccess.PUBLIC ? LockIcon : GlobeIcon,
       group: "contextual",
       contextType: "page",
@@ -150,7 +153,9 @@ export const usePowerKPageContextBasedActions = (): TPowerKCommandConfig[] => {
     },
     {
       id: "toggle_page_favorite",
-      i18n_title: isFavorite ? "Remove from favorites" : "Add to favorites",
+      i18n_title: isFavorite
+        ? "Remove from favorites"
+        : "Add to favorites",
       icon: isFavorite ? StarOff : Star,
       group: "contextual",
       contextType: "page",

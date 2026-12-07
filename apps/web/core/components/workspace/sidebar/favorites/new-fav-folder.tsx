@@ -149,7 +149,12 @@ export const NewFavoriteFolder = observer(function NewFavoriteFolder(props: TPro
           control={control}
           rules={{ required: true }}
           render={({ field }) => (
-            <Input className="w-full" placeholder={t("New folder")} aria-label={t("Enter folder name")} {...field} />
+            <Input
+              className="w-full"
+              placeholder={t("New folder")}
+              aria-label={t("Enter folder name")}
+              {...field}
+            />
           )}
         />
       </form>

@@ -178,7 +178,9 @@ export const SendProjectInvitationModal = observer(function SendProjectInvitatio
     <ModalCore isOpen={isOpen} handleClose={handleClose} position={EModalPosition.CENTER} width={EModalWidth.XXL}>
       <form onSubmit={handleSubmit(onSubmit)} className="p-5">
         <div className="space-y-5">
-          <h3 className="text-16 leading-6 font-medium text-primary">{t("Invite members")}</h3>
+          <h3 className="text-16 leading-6 font-medium text-primary">
+            {t("Invite members")}
+          </h3>
           <div className="mt-2">
             <p className="text-13 text-secondary">{t("Invite members to work on your project.")}</p>
           </div>

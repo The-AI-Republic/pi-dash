@@ -287,7 +287,13 @@ export const ProjectViewForm = observer(function ProjectViewForm(props: Props) {
           {t("Cancel")}
         </Button>
         <Button variant="primary" size="lg" type="submit" tabIndex={getIndex("submit")} loading={isSubmitting}>
-          {data ? (isSubmitting ? t("Updating") : t("Update View")) : isSubmitting ? t("Creating") : t("Create View")}
+          {data
+            ? isSubmitting
+              ? t("Updating")
+              : t("Update View")
+            : isSubmitting
+              ? t("Creating")
+              : t("Create View")}
         </Button>
       </div>
     </form>

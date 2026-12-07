@@ -41,9 +41,7 @@ export const WorkspaceDraftEmptyState = observer(function WorkspaceDraftEmptySta
       <div className="relative h-full w-full overflow-y-auto">
         <EmptyStateDetailed
           title={t("Half-written work items")}
-          description={t(
-            "To try this out, start adding a work item and leave it mid-way or create your first draft below. 😉"
-          )}
+          description={t("To try this out, start adding a work item and leave it mid-way or create your first draft below. 😉")}
           assetKey="draft"
           actions={[
             {

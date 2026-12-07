@@ -81,7 +81,9 @@ export const IssueLinkCreateUpdateModal = observer(function IssueLinkCreateUpdat
     <ModalCore isOpen={isModalOpen} handleClose={onClose}>
       <form onSubmit={handleSubmit(handleFormSubmit)}>
         <div className="space-y-5 p-5">
-          <h3 className="text-h4-medium text-secondary">{preloadedData?.id ? t("Update link") : t("Add link")}</h3>
+          <h3 className="text-h4-medium text-secondary">
+            {preloadedData?.id ? t("Update link") : t("Add link")}
+          </h3>
           <div className="mt-2 space-y-3">
             <div>
               <label htmlFor="url" className="mb-2 text-secondary">
@@ -106,7 +108,9 @@ export const IssueLinkCreateUpdateModal = observer(function IssueLinkCreateUpdat
                   />
                 )}
               />
-              {errors.url && <span className="text-caption-sm-regular text-danger-primary">{t("URL is invalid")}</span>}
+              {errors.url && (
+                <span className="text-caption-sm-regular text-danger-primary">{t("URL is invalid")}</span>
+              )}
             </div>
             <div>
               <label htmlFor="title" className="mb-2 text-secondary">
@@ -138,7 +142,13 @@ export const IssueLinkCreateUpdateModal = observer(function IssueLinkCreateUpdat
           </Button>
           <Button variant="primary" size="lg" type="submit" loading={isSubmitting}>
             {`${
-              preloadedData?.id ? (isSubmitting ? t("Updating") : t("Update")) : isSubmitting ? t("Adding") : t("Add")
+              preloadedData?.id
+                ? isSubmitting
+                  ? t("Updating")
+                  : t("Update")
+                : isSubmitting
+                  ? t("Adding")
+                  : t("Add")
             } ${t("Link")}`}
           </Button>
         </div>

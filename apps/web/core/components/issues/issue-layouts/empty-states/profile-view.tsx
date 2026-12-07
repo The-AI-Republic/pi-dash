@@ -28,8 +28,7 @@ const PROFILE_EMPTY_STATE_I18N = {
   },
   activity: {
     title: "No activities yet",
-    description:
-      "Get started by creating a new work item! Add details and properties to it. Explore more in Pi Dash to see your activity.",
+    description: "Get started by creating a new work item! Add details and properties to it. Explore more in Pi Dash to see your activity.",
   },
 } as const;
 
@@ -45,6 +44,10 @@ export const ProfileViewEmptyState = observer(function ProfileViewEmptyState() {
   if (!emptyState) return null;
 
   return (
-    <EmptyStateDetailed assetKey="work-item" title={t(emptyState.title)} description={t(emptyState.description)} />
+    <EmptyStateDetailed
+      assetKey="work-item"
+      title={t(emptyState.title)}
+      description={t(emptyState.description)}
+    />
   );
 });

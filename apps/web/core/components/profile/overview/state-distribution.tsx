@@ -81,7 +81,11 @@ export function ProfileStateDistribution({ stateDistribution, userProfile }: Pro
             </div>
           </div>
         ) : (
-          <EmptyStateCompact assetKey="priority" assetClassName="size-20" title={t("No work item assigned yet")} />
+          <EmptyStateCompact
+            assetKey="priority"
+            assetClassName="size-20"
+            title={t("No work item assigned yet")}
+          />
         )}
       </Card>
     </div>

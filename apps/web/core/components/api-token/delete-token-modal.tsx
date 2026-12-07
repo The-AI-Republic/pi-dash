@@ -77,13 +77,7 @@ export function DeleteApiTokenModal(props: Props) {
       isSubmitting={deleteLoading}
       isOpen={isOpen}
       title={t("Delete personal access token")}
-      content={
-        <>
-          {t(
-            "Any application using this token will no longer have the access to Pi Dash data. This action cannot be undone."
-          )}{" "}
-        </>
-      }
+      content={<>{t("Any application using this token will no longer have the access to Pi Dash data. This action cannot be undone.")} </>}
     />
   );
 }

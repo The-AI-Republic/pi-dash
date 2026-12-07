@@ -77,9 +77,7 @@ function StatesSettingsPage({ params }: Route.ComponentProps) {
           <div className="mt-6">
             <SettingsBoxedControlItem
               title={t("Let members edit states")}
-              description={t(
-                "When enabled, project members can add, edit, reorder, and delete workflow states. When disabled, only admins can manage states."
-              )}
+              description={t("When enabled, project members can add, edit, reorder, and delete workflow states. When disabled, only admins can manage states.")}
               control={
                 <ToggleSwitch value={membersCanEditStates} onChange={handleMembersCanEditStatesToggle} size="sm" />
               }

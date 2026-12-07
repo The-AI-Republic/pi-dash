@@ -27,7 +27,7 @@ type Props = {
   isArchived?: boolean;
 };
 
-const MEMBERS_FILTERS = new Set(["lead", "members"]);
+const MEMBERS_FILTERS = ["lead", "members"];
 const DATE_FILTERS = ["start_date", "target_date"];
 
 export function ModuleAppliedFiltersList(props: Props) {
@@ -74,7 +74,7 @@ export function ModuleAppliedFiltersList(props: Props) {
                     values={value}
                   />
                 )}
-                {MEMBERS_FILTERS.has(filterKey) && (
+                {MEMBERS_FILTERS.includes(filterKey) && (
                   <AppliedMembersFilters
                     editable={isEditingAllowed}
                     handleRemove={(val) => handleRemoveFilter(filterKey, val)}

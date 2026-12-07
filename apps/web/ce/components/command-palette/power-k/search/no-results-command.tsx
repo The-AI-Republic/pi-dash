@@ -34,7 +34,8 @@ export function PowerKModalNoSearchResultsCommand(props: TPowerKModalNoSearchRes
         value="no-results"
         label={
           <p className="flex items-center gap-2">
-            {t("No results found")} <span className="shrink-0 text-13 text-tertiary">{t("Clear search")}</span>
+            {t("No results found")}{" "}
+            <span className="shrink-0 text-13 text-tertiary">{t("Clear search")}</span>
           </p>
         }
         onSelect={() => updateSearchTerm("")}

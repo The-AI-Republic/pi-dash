@@ -65,10 +65,7 @@ export const CalendarQuickAddIssueActions = observer(function CalendarQuickAddIs
       loading: t("Adding work item", { count: issueIds.length }),
       success: {
         title: t("Success!"),
-        message: () =>
-          t("{entity} added successfully", {
-            entity: t("{count, plural, one {Work item} other {Work items}}", { count: 2 }),
-          }),
+        message: () => t("{entity} added successfully", { entity: t("{count, plural, one {Work item} other {Work items}}", { count: 2 }) }),
       },
       error: {
         title: t("Error!"),

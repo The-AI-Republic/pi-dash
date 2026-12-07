@@ -187,7 +187,10 @@ describe("CreatePodModal", () => {
 
     await user.selectOptions(screen.getByTestId("select"), "proj-1");
     await user.type(screen.getByPlaceholderText("beefy"), "beefy");
-    await user.type(screen.getByPlaceholderText("Where this pod runs, what it's for, etc."), "the spare laptop");
+    await user.type(
+      screen.getByPlaceholderText("Where this pod runs, what it's for, etc."),
+      "the spare laptop"
+    );
     await user.click(screen.getByRole("button", { name: "Create pod" }));
 
     await waitFor(() => {

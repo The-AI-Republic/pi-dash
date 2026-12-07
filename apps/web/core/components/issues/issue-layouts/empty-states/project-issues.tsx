@@ -56,9 +56,7 @@ export const ProjectEmptyState = observer(function ProjectEmptyState() {
         <EmptyStateDetailed
           assetKey="work-item"
           title={t("Start with your first work item.")}
-          description={t(
-            "Work items are the building blocks of your project — assign owners, set priorities, and track progress easily."
-          )}
+          description={t("Work items are the building blocks of your project — assign owners, set priorities, and track progress easily.")}
           actions={[
             {
               label: t("Create your first work item"),

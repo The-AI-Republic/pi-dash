@@ -152,9 +152,7 @@ export const InboxSidebar = observer(function InboxSidebar(props: IInboxSidebarP
                   <EmptyStateDetailed
                     assetKey="inbox"
                     title={t("Log Intake requests")}
-                    description={t(
-                      "Submit new requests to be reviewed, prioritized, and tracked within your project's workflow."
-                    )}
+                    description={t("Submit new requests to be reviewed, prioritized, and tracked within your project's workflow.")}
                     assetClassName="size-20"
                     actions={[
                       {

@@ -62,9 +62,7 @@ const ActiveCyclesComponent = observer(function ActiveCyclesComponent({
       <EmptyStateDetailed
         assetKey="cycle"
         title={t("No active cycle")}
-        description={t(
-          "An active cycle includes any period that encompasses today's date within its range. Find the progress and details of the active cycle here."
-        )}
+        description={t("An active cycle includes any period that encompasses today's date within its range. Find the progress and details of the active cycle here.")}
         rootClassName="py-10 h-auto"
       />
     );

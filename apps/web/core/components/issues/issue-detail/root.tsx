@@ -115,9 +115,7 @@ export const IssueDetailRoot = observer(function IssueDetailRoot(props: TIssueDe
           setToast({
             title: t("Success!"),
             type: TOAST_TYPE.SUCCESS,
-            message: t("{entity} deleted successfully", {
-              entity: t("{count, plural, one {Work item} other {Work items}}"),
-            }),
+            message: t("{entity} deleted successfully", { entity: t("{count, plural, one {Work item} other {Work items}}") }),
           });
         } catch (error) {
           console.log("Error in deleting issue:", error);

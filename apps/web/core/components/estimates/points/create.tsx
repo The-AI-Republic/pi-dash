@@ -162,9 +162,11 @@ export const EstimatePointCreate = observer(function EstimatePointCreate(props: 
             );
         }
       } else
-        handleEstimatePointError && handleEstimatePointError(estimateInputValue, t("Estimate value already exists."));
+        handleEstimatePointError &&
+          handleEstimatePointError(estimateInputValue, t("Estimate value already exists."));
     } else
-      handleEstimatePointError && handleEstimatePointError(estimateInputValue, t("Estimate value cannot be empty."));
+      handleEstimatePointError &&
+        handleEstimatePointError(estimateInputValue, t("Estimate value cannot be empty."));
   };
 
   return (

@@ -72,9 +72,7 @@ export const ProjectsBaseHeader = observer(function ProjectsBaseHeader() {
             className="items-center gap-1"
           >
             <span className="hidden sm:inline-block">{t("Add Project")}</span>
-            <span className="inline-block sm:hidden">
-              {t("{count, plural, one {Project} other {Projects}}", { count: 1 })}
-            </span>
+            <span className="inline-block sm:hidden">{t("{count, plural, one {Project} other {Projects}}", { count: 1 })}</span>
           </Button>
         ) : (
           <></>

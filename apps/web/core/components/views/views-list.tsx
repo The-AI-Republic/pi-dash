@@ -68,9 +68,7 @@ export const ProjectViewsList = observer(function ProjectViewsList() {
         <EmptyStateDetailed
           assetKey="view"
           title={t("Save custom views for your project")}
-          description={t(
-            "Views are saved filters that help you quickly access the information you use most. Collaborate effortlessly as teammates share and tailor views to their specific needs."
-          )}
+          description={t("Views are saved filters that help you quickly access the information you use most. Collaborate effortlessly as teammates share and tailor views to their specific needs.")}
           actions={[
             {
               label: t("Create view"),

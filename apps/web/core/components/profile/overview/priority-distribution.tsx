@@ -66,7 +66,11 @@ export function ProfilePriorityDistribution({ userProfile }: Props) {
               barSize={20}
             />
           ) : (
-            <EmptyStateCompact assetKey="priority" assetClassName="size-20" title={t("No work item assigned yet")} />
+            <EmptyStateCompact
+              assetKey="priority"
+              assetClassName="size-20"
+              title={t("No work item assigned yet")}
+            />
           )}
         </Card>
       ) : (

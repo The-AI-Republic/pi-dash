@@ -53,9 +53,7 @@ export function ForgotPasswordPopover() {
             {...attributes.popper}
           >
             <span className="flex-shrink-0">🤥</span>
-            <p className="text-11">
-              {t("We see that your god hasn't enabled SMTP, we will not be able to send a password reset link")}
-            </p>
+            <p className="text-11">{t("We see that your god hasn't enabled SMTP, we will not be able to send a password reset link")}</p>
             <button
               type="button"
               className="grid size-3 flex-shrink-0 place-items-center"

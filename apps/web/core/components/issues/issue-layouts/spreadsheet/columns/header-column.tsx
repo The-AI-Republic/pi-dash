@@ -59,9 +59,7 @@ export function HeaderColumn(props: Props) {
         <Row className="flex w-full cursor-pointer items-center justify-between gap-1.5 py-2 text-13 text-secondary hover:text-primary">
           <div className="flex items-center gap-1.5">
             {<SpreadSheetPropertyIcon iconKey={propertyDetails.icon} className="h-4 w-4 text-placeholder" />}
-            {property === "sub_issue_count" && isEpic
-              ? t("{count, plural, one {Work item} other {Work items}}", { count: 2 })
-              : t(propertyDetails.i18n_title)}
+            {property === "sub_issue_count" && isEpic ? t("{count, plural, one {Work item} other {Work items}}", { count: 2 }) : t(propertyDetails.i18n_title)}
           </div>
           <div className="ml-3 flex">
             {activeSortingProperty === property && (

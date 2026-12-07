@@ -223,7 +223,9 @@ export const AuthPasswordForm = observer(function AuthPasswordForm(props: Props)
               type="button"
               onClick={() => handleShowPassword("password")}
               className="absolute right-3 grid size-5 place-items-center"
-              aria-label={t(showPassword?.password ? "Hide password" : "Show password")}
+              aria-label={t(
+                showPassword?.password ? "Hide password" : "Show password"
+              )}
             >
               {showPassword?.password ? (
                 <EyeOff className="size-5 stroke-placeholder" />
@@ -256,7 +258,11 @@ export const AuthPasswordForm = observer(function AuthPasswordForm(props: Props)
               <button
                 type="button"
                 className="absolute right-3 grid size-5 place-items-center"
-                aria-label={t(showPassword?.retypePassword ? "Hide password" : "Show password")}
+                aria-label={t(
+                  showPassword?.retypePassword
+                    ? "Hide password"
+                    : "Show password"
+                )}
                 onClick={() => handleShowPassword("retypePassword")}
               >
                 {showPassword?.retypePassword ? (

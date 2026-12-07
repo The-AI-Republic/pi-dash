@@ -66,9 +66,7 @@ function AutomationSettingsPage({ params }: Route.ComponentProps) {
       <section className={`w-full ${canPerformProjectAdminActions ? "" : "opacity-60"}`}>
         <SettingsHeading
           title={t("Automations")}
-          description={t(
-            "Configure automated actions to streamline your project management workflow and reduce manual tasks."
-          )}
+          description={t("Configure automated actions to streamline your project management workflow and reduce manual tasks.")}
         />
         <div className="mt-6">
           <AutoArchiveAutomation handleChange={handleChange} />

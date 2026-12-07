@@ -129,8 +129,7 @@ export const CreateEstimateModal = observer(function CreateEstimateModal(props: 
             delete newError[currentKey];
           } else {
             newError[currentKey].message =
-              newError[currentKey].message ||
-              t("Estimate can't be empty. Enter a value in each field or remove those you don't have values for.");
+              newError[currentKey].message || t("Estimate can't be empty. Enter a value in each field or remove those you don't have values for.");
           }
         });
         return newError;

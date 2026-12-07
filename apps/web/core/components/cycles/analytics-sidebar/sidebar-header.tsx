@@ -111,9 +111,7 @@ export const CycleSidebarHeader = observer(function CycleSidebarHeader(props: Pr
       setToast({
         type: TOAST_TYPE.ERROR,
         title: t("Error!"),
-        message: t(
-          "You already have a cycle on the given dates, if you want to create a draft cycle, you can do that by removing both the dates."
-        ),
+        message: t("You already have a cycle on the given dates, if you want to create a draft cycle, you can do that by removing both the dates."),
       });
     }
     return isDateValid;

@@ -34,7 +34,11 @@ export const NotificationSidebarHeader = observer(function NotificationSidebarHe
         <Breadcrumbs>
           <Breadcrumbs.Item
             component={
-              <BreadcrumbLink label={t("Inbox")} icon={<InboxIcon className="h-4 w-4 text-primary" />} disableTooltip />
+              <BreadcrumbLink
+                label={t("Inbox")}
+                icon={<InboxIcon className="h-4 w-4 text-primary" />}
+                disableTooltip
+              />
             }
           />
         </Breadcrumbs>

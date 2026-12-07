@@ -43,11 +43,7 @@ export function GeneratedTokenDetails(props: Props) {
     <div className="w-full p-5">
       <div className="w-full space-y-3 text-wrap">
         <h3 className="text-16 leading-6 font-medium text-primary">{t("Key created")}</h3>
-        <p className="text-13 text-placeholder">
-          {t(
-            "Copy and save this secret key in Pi Dash Pages. You can't see this key after you hit Close. A CSV file containing the key has been downloaded."
-          )}
-        </p>
+        <p className="text-13 text-placeholder">{t("Copy and save this secret key in Pi Dash Pages. You can't see this key after you hit Close. A CSV file containing the key has been downloaded.")}</p>
       </div>
       <button
         type="button"

@@ -56,9 +56,7 @@ export const ProjectArchivedEmptyState = observer(function ProjectArchivedEmptyS
         <EmptyStateDetailed
           assetKey="archived-work-item"
           title={t("No archived work items yet")}
-          description={t(
-            "Manually or through automation, you can archive work items that are completed or cancelled. Find them here once archived."
-          )}
+          description={t("Manually or through automation, you can archive work items that are completed or cancelled. Find them here once archived.")}
           actions={[
             {
               label: t("Set automation"),

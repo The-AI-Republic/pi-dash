@@ -63,9 +63,7 @@ export const APITokensProfileSettings = observer(function APITokensProfileSettin
             assetKey="token"
             assetClassName="size-20"
             title={t("No Personal token yet")}
-            description={t(
-              "Generate secure API tokens to connect your workspace with external systems and applications."
-            )}
+            description={t("Generate secure API tokens to connect your workspace with external systems and applications.")}
             actions={[
               {
                 label: t("Add API token"),

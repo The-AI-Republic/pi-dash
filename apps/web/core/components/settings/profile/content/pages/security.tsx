@@ -266,7 +266,9 @@ export const SecurityProfileSettings = observer(function SecurityProfileSettings
           </div>
           <div>
             <Button variant="primary" size="xl" type="submit" loading={isSubmitting} disabled={isButtonDisabled}>
-              {isSubmitting ? `${t("Changing password")}` : t("Change password")}
+              {isSubmitting
+                ? `${t("Changing password")}`
+                : t("Change password")}
             </Button>
           </div>
         </div>

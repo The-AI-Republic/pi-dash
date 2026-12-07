@@ -40,8 +40,12 @@ export const EstimateDisableSwitch = observer(function EstimateDisableSwitch(pro
       });
       setToast({
         type: TOAST_TYPE.SUCCESS,
-        title: currentProjectActiveEstimate ? t("Success!") : t("Success!"),
-        message: currentProjectActiveEstimate ? t("Estimates have been disabled.") : t("Estimates have been enabled."),
+        title: currentProjectActiveEstimate
+          ? t("Success!")
+          : t("Success!"),
+        message: currentProjectActiveEstimate
+          ? t("Estimates have been disabled.")
+          : t("Estimates have been enabled."),
       });
     } catch (_err) {
       setToast({
