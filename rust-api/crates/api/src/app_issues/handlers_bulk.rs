@@ -49,6 +49,7 @@ use pidash_services::domain::issues::{
     bulk_update_issue_scalars, insert_bulk_assignees, to_spaced_json, BulkAssigneeUnion,
     BulkIssueScalars,
 };
+use pidash_services::domain::social as social_domain;
 
 /// Bulk path in `app/urls/issue.py:119-123` form.
 pub const BULK_OPERATION_PATH: &str =
@@ -261,31 +262,21 @@ async fn subscribe_issues(
         .map(|issue| issue.id)
         .filter(|id| !subscribed.contains(id))
         .collect();
-    if !fresh.is_empty() {
-        let now: DateTimeWithTimeZone = Utc::now().into();
-        // `bulk_create(..., ignore_conflicts=True)`.
-        for chunk in fresh.chunks(INSERT_CHUNK) {
-            let rows = chunk
-                .iter()
-                .map(|&issue_id| issue_subscribers::ActiveModel {
-                    id: Set(Uuid::new_v4()),
-                    created_at: Set(now),
-                    updated_at: Set(now),
-                    created_by_id: Set(Some(base.user_id)),
-                    updated_by_id: Set(Some(base.user_id)),
-                    issue_id: Set(issue_id),
-                    project_id: Set(base.project_id),
-                    subscriber_id: Set(base.user_id),
-                    workspace_id: Set(project.workspace_id),
-                    deleted_at: Set(None),
-                });
-            issue_subscribers::Entity::insert_many(rows)
-                .on_conflict(OnConflict::new().do_nothing().to_owned())
-                .exec_without_returning(&db)
-                .await
-                .map_err(|_| Denial::ServerError)?;
-        }
-    }
+    // `bulk_create(..., ignore_conflicts=True)` (no transaction, no
+    // activity). The `issue_ids` are the scoped bulk selection above
+    // (slug + project + live), and the domain rows carry that same scope
+    // (chunking lives with that domain write).
+    social_domain::insert_subscribers_many(
+        &db,
+        project.workspace_id,
+        base.project_id,
+        base.user_id,
+        base.user_id,
+        Utc::now(),
+        &fresh,
+    )
+    .await
+    .map_err(|_| Denial::ServerError)?;
     Ok(fresh)
 }
 
