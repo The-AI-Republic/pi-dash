@@ -258,6 +258,27 @@ class FrozenParseTest(unittest.TestCase):
         self.assertIn("pidash_schema_migrations", exact)
         self.assertIn("so.pidash.daemon", exact)
 
+    def test_frozen_forms_survive_code_phase(self):
+        # Guard code-phase e2e (NEWPIDASH-451): these entries must be precise
+        # enough that `tools/rename --phase code` output keeps their counts.
+        # Bare `pidash/`, `pidash-api`, `pidash-cloud`, `pidash-migrate` are
+        # substrings of renamed package/import slots and must not be frozen.
+        doc = Path(__file__).resolve().parent.parent.parent.parent / "docs" / "rename" / "frozen-identifiers.md"
+        if not doc.exists():
+            self.skipTest("frozen doc not present")
+        exact, _ = rename.parse_frozen_doc(
+            doc.read_text(encoding="utf-8"))
+        self.assertIn('format!("pidash/{}", crate::RUNNER_VERSION)', exact)
+        self.assertIn('format!("pidash-cli/{}", crate::RUNNER_VERSION)', exact)
+        self.assertIn('[[bin]]\nname = "pidash-api"', exact)
+        self.assertIn('"pidash-cloud"', exact)
+        self.assertIn('[[bin]]\nname = "pidash-migrate"', exact)
+        self.assertNotIn("pidash/", exact)
+        self.assertNotIn("pidash-cli/", exact)
+        self.assertNotIn("pidash-api", exact)
+        self.assertNotIn("pidash-cloud", exact)
+        self.assertNotIn("pidash-migrate", exact)
+
 
 class ShippedMapTest(unittest.TestCase):
     def test_shipped_code_map_loads(self):

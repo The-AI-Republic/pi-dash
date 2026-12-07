@@ -96,6 +96,84 @@ class MigrationTest(SyntheticRepo):
         head = self.commit_head()
         self.assertEqual(self.run_guard(head), 1)
 
+    def stage_migration_cargo(self):
+        cargo = self.repo / "rust-api" / "crates" / "migration" / "Cargo.toml"
+        cargo.parent.mkdir(parents=True)
+        cargo.write_text('[package]\nname = "migration"\n\n[dependencies]\n'
+                         'aaa = { path = "x" }\n')
+        return cargo
+
+    def test_cargo_toml_dep_keys_pass_for_code_phase(self):
+        # The code phase necessarily adds `package =` dep keys to the
+        # migration crates' Cargo.toml (design §6.1 slot); check 3 pins the
+        # exact content, so check 1 exempts it for code-phase PRs.
+        cargo = self.stage_migration_cargo()
+        self.base = self.commit_head()
+        edit = rename.CodeEdit()
+        cargo_map, _, _ = rename.load_code_map(
+            str(self.repo / "tools" / "rename" / "code-map.toml"))
+        out, _ = rename.rewrite_cargo(cargo.read_text(), cargo_map,
+                                       "rust-api/crates/migration/Cargo.toml",
+                                       edit)
+        cargo.write_text(out)
+        head = self.commit_head()
+        self.assertEqual(
+            self.run_guard(head, body="x\nrename-phase: code\n"), 0)
+
+    def test_cargo_toml_edit_fails_without_code_phase(self):
+        cargo = self.stage_migration_cargo()
+        self.base = self.commit_head()
+        cargo.write_text(cargo.read_text() + 'aaa = { path = "x" }\n')
+        head = self.commit_head()
+        self.assertEqual(self.run_guard(head), 1)
+
+    def test_cargo_toml_edit_fails_for_text_phase_body(self):
+        # A body without the code-phase marker gets no exemption.
+        cargo = self.stage_migration_cargo()
+        self.base = self.commit_head()
+        cargo.write_text(cargo.read_text() + "# touch\n")
+        head = self.commit_head()
+        self.assertEqual(self.run_guard(head, body="plain text PR"), 1)
+
+
+class MultilineBlockTest(SyntheticRepo):
+    BIN_DOC = DOC_V1 + '\n```frozen\n[[bin]]\nname = "my-bin"\n```\n'
+    CARGO = ('[package]\nname = "my-bin"\n\n[[bin]]\nname = "my-bin"\n'
+             'path = "src/main.rs"\n')
+
+    def stage_block(self):
+        (self.repo / "docs" / "rename" / "frozen-identifiers.md").write_text(
+            self.BIN_DOC)
+        app = self.repo / "app" / "Cargo.toml"
+        app.parent.mkdir(parents=True)
+        app.write_text(self.CARGO)
+        self.base = self.commit_head()
+        return app
+
+    def test_package_rename_keeps_block_count(self):
+        # Same shape as D3/E1: `[package] name` equals the `[[bin]]` name.
+        # Renaming the package must not move the whole-block count.
+        app = self.stage_block()
+        app.write_text(self.CARGO.replace('name = "my-bin"',
+                                          'name = "my-new"', 1))
+        head = self.commit_head()
+        self.assertEqual(self.run_guard(head), 0)
+
+    def test_bin_rename_fails(self):
+        app = self.stage_block()
+        app.write_text(self.CARGO.replace('[[bin]]\nname = "my-bin"',
+                                          '[[bin]]\nname = "my-new"'))
+        head = self.commit_head()
+        self.assertEqual(self.run_guard(head), 1)
+
+    def test_count_block_counts_blobs(self):
+        self.stage_block()
+        exact, _ = rename.parse_frozen_doc(self.BIN_DOC)
+        block = "[[bin]]\nname = \"my-bin\""
+        self.assertIn(block, exact)
+        # The block occurs once in app/Cargo.toml and once in the doc itself.
+        self.assertEqual(guard.count_block(self.repo, self.base, block), 2)
+
 
 class FrozenCountTest(SyntheticRepo):
     def test_equal_counts_pass(self):
