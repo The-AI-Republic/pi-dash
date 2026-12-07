@@ -42,8 +42,8 @@ pub enum IssueSearchSort {
 }
 
 /// Parsed `search_issues` inputs: the membership scope, the FTS options,
-/// and the cutoff. `query` travels separately (bound three times: rank,
-/// headline, filter).
+/// and the page window. `query` travels separately (bound three times:
+/// rank, headline, filter).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IssueSearchParams<'a> {
     /// The workspace slug (`$1`).
@@ -62,6 +62,8 @@ pub struct IssueSearchParams<'a> {
     pub include_comments: bool,
     /// The row cutoff (clamped `1..=max` by the caller).
     pub limit: i64,
+    /// Rows to skip before the cutoff (page start, `>= 0` by the caller).
+    pub offset: i64,
 }
 
 /// One search row: the issue payload columns plus the joined refs
@@ -249,13 +251,14 @@ fn search_filter(
 const HEADLINE_OPTIONS: &str =
     "StartSel='<<', StopSel='>>', MaxWords=20, MinWords=10, ShortWord=3, HighlightAll=false";
 
-/// Build the search statement. The scope is the membership issue
+/// Filter half of [`search_issues_statement`]: the membership issue
 /// scope line for line (membership `EXISTS`, null-safe triage
-/// exclusion, archived / draft guards, `DISTINCT`) over the full-row
-/// select list plus the `rank` / `headline` annotations; then the
-/// optional project narrowing, status, and since predicates, the FTS
-/// filter, and the sort + limit.
-pub fn search_issues_statement(
+/// exclusion, archived / draft guards) plus the optional project
+/// narrowing, status, and since predicates and the FTS filter. No
+/// projection, order, limit or offset — shared by the row query and
+/// [`count_search_issues`] so the total counts exactly the rows the
+/// pages walk.
+fn search_issues_base(
     query: &str,
     like: &str,
     sequence: &[i32],
@@ -270,6 +273,64 @@ pub fn search_issues_statement(
     );
 
     let mut select = issues::Entity::find()
+        .join(JoinType::InnerJoin, issues::Relation::Workspaces.def())
+        .join(JoinType::InnerJoin, issues::Relation::Projects.def())
+        .join(JoinType::LeftJoin, issues::Relation::States.def())
+        .filter(issues::Column::DeletedAt.is_null())
+        .filter(workspaces::Column::Slug.eq(params.workspace_slug))
+        .filter(member_exists(
+            (issues::Entity, issues::Column::ProjectId),
+            &params.user_id,
+        ))
+        .filter(
+            Expr::col((states::Entity, states::Column::Group))
+                .is_null()
+                .or(Expr::col((states::Entity, states::Column::Group)).ne("triage")),
+        )
+        .filter(issues::Column::ArchivedAt.is_null())
+        .filter(projects::Column::ArchivedAt.is_null())
+        .filter(issues::Column::IsDraft.eq(false))
+        .filter(filter);
+
+    if let Some(project_id) = params.project_id {
+        select = select.filter(issues::Column::ProjectId.eq(project_id));
+    }
+    match params.status {
+        IssueSearchStatus::All => {}
+        // `.exclude(state__group__in=[...])` renders `NOT (... IN ...)`:
+        // NULL-group rows evaluate to NULL and drop out, exactly like
+        // Django — stateless issues only surface under `all`.
+        IssueSearchStatus::Open => {
+            select = select.filter(
+                Expr::col((states::Entity, states::Column::Group))
+                    .is_in(["completed", "cancelled"])
+                    .not(),
+            );
+        }
+        IssueSearchStatus::Closed => {
+            select = select.filter(
+                Expr::col((states::Entity, states::Column::Group))
+                    .is_in(["completed", "cancelled"]),
+            );
+        }
+    }
+    if let Some(since) = params.since {
+        select = select.filter(issues::Column::UpdatedAt.gte(since));
+    }
+    select
+}
+
+/// Build the search statement: [`search_issues_base`] over the full-row
+/// select list plus the `rank` / `headline` annotations (`DISTINCT`),
+/// then the sort (with an `issues.id` tiebreak so pages are stable)
+/// and the limit + offset window.
+pub fn search_issues_statement(
+    query: &str,
+    like: &str,
+    sequence: &[i32],
+    params: &IssueSearchParams<'_>,
+) -> sea_orm::Select<issues::Entity> {
+    let mut select = search_issues_base(query, like, sequence, params)
         .select_only()
         .columns([
             issues::Column::Id,
@@ -329,65 +390,29 @@ pub fn search_issues_statement(
             ),
             "headline",
         )
-        .distinct()
-        .join(JoinType::InnerJoin, issues::Relation::Workspaces.def())
-        .join(JoinType::InnerJoin, issues::Relation::Projects.def())
-        .join(JoinType::LeftJoin, issues::Relation::States.def())
-        .filter(issues::Column::DeletedAt.is_null())
-        .filter(workspaces::Column::Slug.eq(params.workspace_slug))
-        .filter(member_exists(
-            (issues::Entity, issues::Column::ProjectId),
-            &params.user_id,
-        ))
-        .filter(
-            Expr::col((states::Entity, states::Column::Group))
-                .is_null()
-                .or(Expr::col((states::Entity, states::Column::Group)).ne("triage")),
-        )
-        .filter(issues::Column::ArchivedAt.is_null())
-        .filter(projects::Column::ArchivedAt.is_null())
-        .filter(issues::Column::IsDraft.eq(false))
-        .filter(filter);
-
-    if let Some(project_id) = params.project_id {
-        select = select.filter(issues::Column::ProjectId.eq(project_id));
-    }
-    match params.status {
-        IssueSearchStatus::All => {}
-        // `.exclude(state__group__in=[...])` renders `NOT (... IN ...)`:
-        // NULL-group rows evaluate to NULL and drop out, exactly like
-        // Django — stateless issues only surface under `all`.
-        IssueSearchStatus::Open => {
-            select = select.filter(
-                Expr::col((states::Entity, states::Column::Group))
-                    .is_in(["completed", "cancelled"])
-                    .not(),
-            );
-        }
-        IssueSearchStatus::Closed => {
-            select = select.filter(
-                Expr::col((states::Entity, states::Column::Group))
-                    .is_in(["completed", "cancelled"]),
-            );
-        }
-    }
-    if let Some(since) = params.since {
-        select = select.filter(issues::Column::UpdatedAt.gte(since));
-    }
+        .distinct();
     select = match params.sort {
         IssueSearchSort::Rank => select
             .order_by(Expr::col(Alias::new("rank")), sea_query::Order::Desc)
-            .order_by_desc(issues::Column::UpdatedAt),
-        IssueSearchSort::Created => select.order_by_desc(issues::Column::CreatedAt),
-        IssueSearchSort::Updated => select.order_by_desc(issues::Column::UpdatedAt),
+            .order_by_desc(issues::Column::UpdatedAt)
+            .order_by_asc(issues::Column::Id),
+        IssueSearchSort::Created => select
+            .order_by_desc(issues::Column::CreatedAt)
+            .order_by_asc(issues::Column::Id),
+        IssueSearchSort::Updated => select
+            .order_by_desc(issues::Column::UpdatedAt)
+            .order_by_asc(issues::Column::Id),
     };
-    select.limit(u64::try_from(params.limit).unwrap_or(0))
+    select
+        .limit(u64::try_from(params.limit).unwrap_or(0))
+        .offset(u64::try_from(params.offset).unwrap_or(0))
 }
 
 /// `search_issues` (`tools.py:1304-1361`): full-text search over the
-/// membership scope. Returns the full rows with `rank` (`ts_rank`,
-/// `real`) and `headline` annotations; the caller shapes snippets,
-/// ranks, urls and per-row summaries.
+/// membership scope. Returns the page window (`limit` rows past
+/// `offset`) with `rank` (`ts_rank`, `real`) and `headline`
+/// annotations; the caller shapes snippets, ranks, urls and per-row
+/// summaries.
 pub async fn search_issues(
     pool: &PgPool,
     query: &str,
@@ -405,6 +430,41 @@ pub async fn search_issues(
         .await
         .map_err(|error| DbError::from_orm("issue-search", error))?;
     Ok(rows)
+}
+
+/// Filtered total for the page envelope (`total_count`): `COUNT(DISTINCT
+/// issues.id)` over [`search_issues_base`]. The joins are many-to-one,
+/// so one joined row per issue — the count matches the `SELECT
+/// DISTINCT` row count exactly.
+pub async fn count_search_issues(
+    pool: &PgPool,
+    query: &str,
+    params: &IssueSearchParams<'_>,
+) -> Result<i64, Error> {
+    #[derive(Debug, FromQueryResult)]
+    struct SearchCount {
+        total: i64,
+    }
+    let like = fts::escape_like(query);
+    let sequence: Vec<i32> = fts::sequence_tokens(query)
+        .into_iter()
+        .filter_map(|token| i32::try_from(token).ok())
+        .collect();
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    let row = search_issues_base(query, &like, &sequence, params)
+        .select_only()
+        .column_as(
+            SimpleExpr::from(Func::count_distinct(Expr::col((
+                issues::Entity,
+                issues::Column::Id,
+            )))),
+            "total",
+        )
+        .into_model::<SearchCount>()
+        .one(&db)
+        .await
+        .map_err(|error| DbError::from_orm("issue-search-count", error))?;
+    Ok(row.map(|count| count.total).unwrap_or(0))
 }
 
 #[cfg(test)]
@@ -431,6 +491,7 @@ mod tests {
                 sort: IssueSearchSort::Rank,
                 include_comments: true,
                 limit: 10,
+                offset: 0,
             },
         )
         .build(DbBackend::Postgres)
@@ -449,7 +510,9 @@ mod tests {
         );
         assert!(full.contains(r#""issues"."updated_at" >= "#), "{full}");
         assert!(
-            full.contains(r#"ORDER BY "rank" DESC, "issues"."updated_at" DESC"#),
+            full.contains(
+                r#"ORDER BY "rank" DESC, "issues"."updated_at" DESC, "issues"."id" ASC"#,
+            ),
             "{full}"
         );
         assert!(full.contains("LIMIT 10"), "{full}");
@@ -494,6 +557,7 @@ mod tests {
                 sort: IssueSearchSort::Updated,
                 include_comments: false,
                 limit: 8,
+                offset: 0,
             },
         )
         .build(DbBackend::Postgres)
@@ -502,7 +566,7 @@ mod tests {
         assert!(!bare.contains("IN ('completed', 'cancelled')"), "{bare}");
         assert!(!bare.contains(r#""issues"."updated_at" >= "#), "{bare}");
         assert!(
-            bare.contains(r#"ORDER BY "issues"."updated_at" DESC"#),
+            bare.contains(r#"ORDER BY "issues"."updated_at" DESC, "issues"."id" ASC"#,),
             "{bare}"
         );
         // Empty sequence list: `IN ()` would be a syntax error; the
@@ -523,6 +587,7 @@ mod tests {
                 sort: IssueSearchSort::Created,
                 include_comments: false,
                 limit: 5,
+                offset: 0,
             },
         )
         .build(DbBackend::Postgres)
@@ -532,7 +597,7 @@ mod tests {
             "{created}"
         );
         assert!(
-            created.contains(r#"ORDER BY "issues"."created_at" DESC"#),
+            created.contains(r#"ORDER BY "issues"."created_at" DESC, "issues"."id" ASC"#,),
             "{created}"
         );
     }
@@ -571,6 +636,7 @@ mod live {
             sort: IssueSearchSort::Updated,
             include_comments: false,
             limit: 10,
+            offset: 0,
         }
     }
 
@@ -621,5 +687,38 @@ mod live {
             .await
             .expect("narrowed away");
         assert!(rows.is_empty());
+    }
+
+    #[tokio::test]
+    async fn search_paging_counts_and_windows() {
+        let Some(db) = pool().await else { return };
+        let world = seed_world(&db).await;
+        seed_member(&db, &world).await;
+        let total = count_search_issues(&db, "seed", &params(&world))
+            .await
+            .expect("total");
+        assert_eq!(total, 1);
+        let mut first = params(&world);
+        first.limit = 1;
+        first.offset = 0;
+        let rows = search_issues(&db, "seed", &first)
+            .await
+            .expect("first page");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, world.issue_id);
+        let mut second = params(&world);
+        second.limit = 1;
+        second.offset = 1;
+        let rows = search_issues(&db, "seed", &second)
+            .await
+            .expect("second page");
+        assert!(rows.is_empty());
+        // A filter matching nothing counts zero.
+        let mut elsewhere = params(&world);
+        elsewhere.project_id = Some(Uuid::new_v4());
+        let total = count_search_issues(&db, "seed", &elsewhere)
+            .await
+            .expect("empty total");
+        assert_eq!(total, 0);
     }
 }

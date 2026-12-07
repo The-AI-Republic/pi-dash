@@ -20,7 +20,7 @@ use pidash_db::entity::{
 use sea_orm::sea_query::{Alias, Expr, Func, SimpleExpr};
 use sea_orm::{
     ColumnTrait, Condition, ConnectionTrait, DbBackend, EntityTrait, FromQueryResult, JoinType,
-    QueryFilter, QueryOrder, QuerySelect, RelationTrait,
+    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, RelationTrait,
 };
 
 use super::{DbError, Error};
@@ -2410,9 +2410,11 @@ pub async fn fetch_comment_list_ascending(
     project_id: Uuid,
     issue_id: Uuid,
     limit: i64,
+    offset: i64,
 ) -> Result<Vec<CommentDbRow>, Error> {
     // Django slices `[:limit]` and raises on a negative limit (the old
     // driver also errored); keep the failure instead of clamping.
+    // `offset` is the page start (`>= 0` by the caller).
     if limit < 0 {
         return Err(Error::Failed("comment-list-ascending"));
     }
@@ -2428,12 +2430,40 @@ pub async fn fetch_comment_list_ascending(
         .filter(issue_comments::Column::IssueId.eq(issue_id))
         .filter(issue_comments::Column::DeletedAt.is_null())
         .order_by_asc(issue_comments::Column::CreatedAt)
+        .order_by_asc(issue_comments::Column::Id)
         .limit(u64::try_from(limit).unwrap_or(u64::MAX))
+        .offset(u64::try_from(offset).unwrap_or(0))
         .into_model::<CommentDbRow>()
         .all(&db)
         .await
         .map_err(|error| DbError::from_orm("comment-list-ascending", error))?;
     Ok(rows)
+}
+
+/// Filtered total for the page envelope (`total_count`): live comments
+/// on the issue in the workspace scope — the same filters
+/// [`fetch_comment_list_ascending`] pages over, without the window.
+pub async fn count_comment_list(
+    pool: &PgPool,
+    workspace_slug: &str,
+    project_id: Uuid,
+    issue_id: Uuid,
+) -> Result<i64, Error> {
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    let total = issue_comments::Entity::find()
+        .join(
+            JoinType::InnerJoin,
+            issue_comments::Relation::Workspaces.def(),
+        )
+        .filter(workspaces::Column::Slug.eq(workspace_slug))
+        .filter(issue_comments::Column::ProjectId.eq(project_id))
+        .filter(issue_comments::Column::IssueId.eq(issue_id))
+        .filter(issue_comments::Column::DeletedAt.is_null())
+        .paginate(&db, u64::MAX)
+        .num_items()
+        .await
+        .map_err(|error| DbError::from_orm("comment-list-count", error))?;
+    Ok(i64::try_from(total).unwrap_or(i64::MAX))
 }
 
 /// One decoded comment row: owned strings the [`CommentRow`] borrows.
@@ -3158,23 +3188,42 @@ mod live {
             world.project_id,
             world.issue_id,
             10,
+            0,
         )
         .await
         .expect("hit");
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].id, world.comment_id);
         assert_eq!(rows[1].id, second);
+        let total =
+            count_comment_list(&db, &world.workspace_slug, world.project_id, world.issue_id)
+                .await
+                .expect("total");
+        assert_eq!(total, 2);
         let one = fetch_comment_list_ascending(
             &db,
             &world.workspace_slug,
             world.project_id,
             world.issue_id,
             1,
+            0,
         )
         .await
         .expect("limited");
         assert_eq!(one.len(), 1);
         assert_eq!(one[0].id, world.comment_id);
+        let page_two = fetch_comment_list_ascending(
+            &db,
+            &world.workspace_slug,
+            world.project_id,
+            world.issue_id,
+            1,
+            1,
+        )
+        .await
+        .expect("offset");
+        assert_eq!(page_two.len(), 1);
+        assert_eq!(page_two[0].id, second);
     }
 
     #[tokio::test]
