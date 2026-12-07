@@ -1263,41 +1263,179 @@ def test_rust_hard_delete_due_comment_resolves_after_activity(
     assert not _missing(db_conn, "issues", chain["issue"]["id"])
 
 
-def test_rust_hard_delete_protect_fails_loudly(db_conn):
-    """PIDASHCONV-928 replay: tombstoned pod + LIVE assigned issue.
+def _seed_runner(db_conn, chain, pod_id, name):
+    """Runner row bound to a pod (mirrors the ``seed.runner`` column set)."""
+    return insert_row(
+        db_conn,
+        "runner",
+        {
+            "name": name,
+            "host_label": "",
+            "refresh_token_hash": "",
+            "refresh_token_fingerprint": "",
+            "refresh_token_generation": 0,
+            "previous_refresh_token_hash": "",
+            "access_token_signing_key_version": 1,
+            "enrollment_token_hash": "",
+            "enrollment_token_fingerprint": "",
+            "revoked_reason": "",
+            "dev_metadata": {},
+            "provisioning": "manual",
+            "pod_dispatch": "pod_member",
+            "capabilities": [],
+            "status": "offline",
+            "os": "",
+            "arch": "",
+            "runner_version": "",
+            "protocol_version": 1,
+            "owner_id": str(chain["owner"]["id"]),
+            "workspace_id": str(chain["workspace"]["id"]),
+            "pod_id": str(pod_id),
+            "dev_machine_id": None,
+            "visibility": 0,
+        },
+    )
 
-    Mirrors ``test_hard_delete_protect_fails_loudly``: the ``PROTECT``
-    pre-check aborts before any write of the pod model's pass and the queue
-    row parks with the protected-key message.
+
+def _seed_chat_session(db_conn, chain, runner_id, pod_id):
+    """Open chat session on a pod (every nullable column omitted)."""
+    return insert_row(
+        db_conn,
+        "agent_chat_session",
+        {
+            "workspace_id": str(chain["workspace"]["id"]),
+            "runner_id": str(runner_id),
+            "created_by_id": str(chain["owner"]["id"]),
+            "pod_id": str(pod_id),
+            "status": "open",
+            "agent_kind": "",
+            "local_thread_id": "",
+            "local_session_id": "",
+            "cwd": "",
+            "model": "",
+            "active_turn_id": "",
+            "close_requested": False,
+            "error": "",
+        },
+    )
+
+
+def _seed_chat_message(db_conn, session_id, seq=1):
+    return insert_row(
+        db_conn,
+        "agent_chat_message",
+        {
+            "session_id": str(session_id),
+            "role": "user",
+            "content": "hello",
+            "content_parts": [],
+            "status": "completed",
+            "local_item_id": "",
+            "local_turn_id": "",
+            "seq": seq,
+        },
+    )
+
+
+def _seed_agent_run(db_conn, chain, pod_id, issue_id):
+    """Queued run on a pod (mirrors the oracle's agent_run column set)."""
+    return insert_row(
+        db_conn,
+        "agent_run",
+        {
+            "status": "queued",
+            "prompt": "457 probe",
+            "run_config": {},
+            "required_capabilities": [],
+            "thread_id": uuid.uuid4().hex,
+            "error_details": {},
+            "workspace_id": str(chain["workspace"]["id"]),
+            "pod_id": str(pod_id),
+            "created_by_id": str(chain["owner"]["id"]),
+            "llm_model": "",
+            "trigger": "manual",
+            "executor_kind": "local_runner",
+            "dispatch_attempts": 0,
+            "cancel_reason": "",
+            "tool_plan": {},
+            "phase_kind": "",
+            "agent_metadata": {},
+            "usage": {},
+            "pin_kind": "locality",
+            "work_item_id": str(issue_id),
+        },
+    )
+
+
+def test_rust_hard_delete_pod_unassigns_live_issue(db_conn):
+    """NEWPIDASH-457 replay (DIFF-80): tombstoned pod + LIVE assigned issue.
+
+    Diverges from ``test_hard_delete_protect_fails_loudly`` (which keeps
+    pinning the frozen Django ``ProtectedError``): Django declares
+    ``issues.assigned_pod_id`` ``PROTECT`` but the column is nullable, so
+    the Rust hard-delete emulation nulls the assignment — the pod goes and
+    the live issue survives unassigned — instead of failing the pass.
     """
     tag = uuid.uuid4().hex[:8]
-    chain = seed_helpers.issue_chain(db_conn, f"928rpro{tag}")
-    pod = _seed_pod(db_conn, chain, f"928 pod {tag}")
+    chain = seed_helpers.issue_chain(db_conn, f"457rpod{tag}")
+    pod = _seed_pod(db_conn, chain, f"457 pod {tag}")
     with db_conn.cursor() as cur:
         cur.execute(
             "UPDATE issues SET assigned_pod_id = %s::uuid WHERE id = %s::uuid",
             (str(pod["id"]), str(chain["issue"]["id"])),
         )
     _tombstone(db_conn, "pod", pod["id"])
-    celery_id = rust_queue.publish(f"{M}.deletion_task.hard_delete")
-    try:
-        failure = wait_for(
-            lambda: _queue_failure(db_conn, celery_id),
-            what="rust hard_delete parked as failed on PROTECT remnant",
+    rust_queue.publish(f"{M}.deletion_task.hard_delete")
+    wait_for(
+        lambda: _missing(db_conn, "pod", pod["id"]),
+        what="tombstoned pod row hard-deleted by rust worker",
+    )
+    assert not _missing(db_conn, "issues", chain["issue"]["id"])
+    wait_for(
+        lambda: _column_is_null(db_conn, "issues", chain["issue"]["id"], "assigned_pod_id"),
+        what="live issue unassigned from its deleted pod",
+    )
+
+
+def test_rust_hard_delete_project_with_chat_session(db_conn):
+    """NEWPIDASH-457 replay (DIFF-80): due project whose pod has a session.
+
+    The prod shape: a soft-deleted project past retention whose pod still
+    owns an agent chat session (plus a run, a runner and an assigned
+    issue). Django's ``PROTECT`` edges (``agent_chat_session.pod_id``,
+    ``agent_run.pod_id``, ``runner.pod_id``, ``issues.assigned_pod_id``)
+    abort every backend's pass with ``ProtectedError``. The Rust emulation
+    deletes the non-nullable pod dependents with the pod (CASCADE,
+    transitively) and unassigns the issue (SET_NULL) instead, so one pass
+    settles with the whole project subtree gone and no queue failure.
+    """
+    tag = uuid.uuid4().hex[:8]
+    chain = seed_helpers.issue_chain(db_conn, f"457rprj{tag}")
+    pod = _seed_pod(db_conn, chain, f"457 pod {tag}")
+    runner = _seed_runner(db_conn, chain, pod["id"], f"457 runner {tag}")
+    session = _seed_chat_session(db_conn, chain, runner["id"], pod["id"])
+    message = _seed_chat_message(db_conn, session["id"])
+    run = _seed_agent_run(db_conn, chain, pod["id"], chain["issue"]["id"])
+    with db_conn.cursor() as cur:
+        cur.execute(
+            "UPDATE issues SET assigned_pod_id = %s::uuid WHERE id = %s::uuid",
+            (str(pod["id"]), str(chain["issue"]["id"])),
         )
-        assert "protected foreign key" in (failure or ""), (
-            f"expected a protected-key message in last_error, got: {failure!r}"
+    _tombstone(db_conn, "projects", chain["project"]["id"])
+    rust_queue.publish(f"{M}.deletion_task.hard_delete")
+    for table, pk, what in (
+        ("agent_chat_message", message["id"], "session message"),
+        ("agent_chat_session", session["id"], "chat session"),
+        ("agent_run", run["id"], "agent run"),
+        ("runner", runner["id"], "runner"),
+        ("issues", chain["issue"]["id"], "assigned issue"),
+        ("pod", pod["id"], "pod"),
+        ("projects", chain["project"]["id"], "project"),
+    ):
+        wait_for(
+            lambda table=table, pk=pk: _missing(db_conn, table, pk),
+            what=f"due {what} hard-deleted by rust worker",
         )
-        assert not _missing(db_conn, "pod", pod["id"])
-        assert not _missing(db_conn, "issues", chain["issue"]["id"])
-    finally:
-        _drop_queue_row(db_conn, celery_id)
-        with db_conn.cursor() as cur:
-            cur.execute(
-                'DELETE FROM "issues" WHERE id = %s::uuid',
-                (str(chain["issue"]["id"]),),
-            )
-            cur.execute('DELETE FROM "pod" WHERE id = %s::uuid', (str(pod["id"]),))
 
 
 def test_rust_hard_delete_due_protect_child_resolves_in_order(

@@ -742,8 +742,10 @@ pub fn sweep_tables_in_django_order(schema: &SchemaInfo) -> Vec<String> {
 
 /// `(child_table, fk_column)` pairs whose Django `on_delete` is
 /// `SET_NULL`, beyond the audit-column rule in
-/// [`ReverseRelation::is_set_null`]: 43 pairs across every app, frozen
-/// from `_meta` (PIDASHCONV-900). Django emits bare FK constraints (`NO
+/// [`ReverseRelation::is_set_null`]: 44 pairs across every app, frozen
+/// from `_meta` (PIDASHCONV-900) plus `issues.assigned_runner_id` (the
+/// dedicated-runner assignment postdates that freeze; Django declares it
+/// `SET_NULL`). Django emits bare FK constraints (`NO
 /// ACTION`) for every `on_delete`, so the catalog cannot drive the
 /// walk's branch dispatch — this table is the `_meta` mirror, in the same
 /// maintenance class as [`ENTRY_TABLES`]: a migration adding a
@@ -784,6 +786,7 @@ const SET_NULL_FKS: &[(&str, &str)] = &[
     ("issue_agent_ticker", "resume_parent_run_id"),
     ("issue_sequences", "issue_id"),
     ("issue_versions", "activity_id"),
+    ("issues", "assigned_runner_id"),
     ("issues", "estimate_point_id"),
     ("issues", "type_id"),
     ("loop_targets", "last_run_id"),
@@ -844,6 +847,40 @@ const PROTECT_FKS: &[(&str, &str)] = &[
     ("issues", "assigned_pod_id"),
     ("runner", "pod_id"),
 ];
+
+/// `(child_table, fk_column)` pairs the hard-delete Collector emulation
+/// treats as CASCADE although Django declares them `PROTECT` (DIFF-80):
+/// the pod-scoped non-nullable dependents. A tombstoned pod's project can
+/// never be hard-deleted while these block it — the nightly job fails on
+/// `agent_chat_session.pod_id`, then would fail the same way on
+/// `agent_run.pod_id` and `runner.pod_id` — and the rows reference nothing
+/// outside the pod (a session, run, or runner belongs to exactly one
+/// pod), so the emulation collects and deletes them with the pod,
+/// transitively (their CASCADE subtrees — messages, events, approvals,
+/// dedupes, sessions, force-refresh rows — ride along in the same pass).
+/// The `_meta` mirror above keeps the Django ground truth on purpose:
+/// the soft-delete walk still stamps through these on the CASCADE branch
+/// (parity with Python's `else`), and the remaining `PROTECT` edges still
+/// abort the pass. Consulted only by [`classify_delete_edges`]; the
+/// soft-delete walk never reads it.
+/// Same `_meta`-mirror maintenance class as [`PROTECT_FKS`].
+const HARD_DELETE_CASCADE_FKS: &[(&str, &str)] = &[
+    ("agent_chat_session", "pod_id"),
+    ("agent_run", "pod_id"),
+    ("runner", "pod_id"),
+];
+
+/// `(child_table, fk_column)` pairs the hard-delete Collector emulation
+/// treats as SET_NULL although Django declares them `PROTECT` (DIFF-80):
+/// nullable pod references that must survive the pod. Unassigning a live
+/// issue from its deleted pod is the established shape
+/// (`scheduler_bindings.pod_id` is `SET_NULL` in `_meta` for exactly this
+/// reason); deleting live issues with a lone due pod would be data loss,
+/// so the emulation nulls the assignment — seed and collected forms,
+/// unscoped like every Collector null — instead of blocking. Consulted
+/// only by [`classify_delete_edges`]; the soft-delete walk never reads it.
+/// Same maintenance class as [`HARD_DELETE_CASCADE_FKS`].
+const HARD_DELETE_SET_NULL_FKS: &[(&str, &str)] = &[("issues", "assigned_pod_id")];
 
 /// `(child_table, fk_column)` pairs whose reverse relation is hidden
 /// (`related_name='+'`): Python's `instance._meta.get_fields()` defaults to
@@ -925,15 +962,38 @@ impl ReverseRelation {
 
     /// True for the 7 [`PROTECT_FKS`] pairs. The soft-delete walk ignores
     /// this (Python's `else` stamps through `PROTECT`); the hard-delete
-    /// Collector emulation fails the model pass on any referencing row.
+    /// Collector emulation fails the model pass on any referencing row —
+    /// except the [`HARD_DELETE_CASCADE_FKS`] / [`HARD_DELETE_SET_NULL_FKS`]
+    /// overrides (DIFF-80), which [`classify_delete_edges`] routes before
+    /// consulting this.
     pub fn is_protect(&self) -> bool {
         PROTECT_FKS
             .iter()
             .any(|(table, column)| *table == self.child_table && *column == self.fk_column)
     }
 
+    /// True for the [`HARD_DELETE_CASCADE_FKS`] pairs (DIFF-80):
+    /// pod-scoped `PROTECT` edges the hard-delete emulation collects as
+    /// CASCADE. Hard-delete-only: consulted solely by
+    /// [`classify_delete_edges`], never by the soft-delete walk (which
+    /// keeps the parity `PROTECT`-is-`else` branch via [`Self::is_protect`]).
+    pub fn is_hard_delete_cascade(&self) -> bool {
+        HARD_DELETE_CASCADE_FKS
+            .iter()
+            .any(|(table, column)| *table == self.child_table && *column == self.fk_column)
+    }
+
+    /// True for the [`HARD_DELETE_SET_NULL_FKS`] pairs (DIFF-80):
+    /// nullable `PROTECT` edges the hard-delete emulation nulls instead
+    /// of blocking on. Hard-delete-only, like [`Self::is_hard_delete_cascade`].
+    pub fn is_hard_delete_set_null(&self) -> bool {
+        HARD_DELETE_SET_NULL_FKS
+            .iter()
+            .any(|(table, column)| *table == self.child_table && *column == self.fk_column)
+    }
+
     /// True for genuine `CASCADE` edges: anything the other three
-    /// classifiers reject (341 of 620 FKs). A migration adding a
+    /// classifiers reject (340 of 620 FKs). A migration adding a
     /// non-`CASCADE` FK without extending the mirrors above silently lands
     /// here — the same maintenance class as [`ENTRY_TABLES`].
     pub fn is_cascade(&self) -> bool {
@@ -1497,7 +1557,10 @@ pub async fn load_fk_details(pool: &PgPool) -> Result<Vec<FkEdge>, sqlx::Error> 
 
 /// Bucket every edge by Django `on_delete` as `(cascade, set_null,
 /// protect)`, using the [`ReverseRelation`] classifiers (the `_meta`
-/// mirrors, not the bare `NO ACTION` DDL). `DO_NOTHING` edges are
+/// mirrors, not the bare `NO ACTION` DDL) — with the DIFF-80 hard-delete
+/// overrides routed first: [`HARD_DELETE_CASCADE_FKS`] pod edges collect
+/// as CASCADE, [`HARD_DELETE_SET_NULL_FKS`] nullable edges null instead
+/// of blocking. `DO_NOTHING` edges are
 /// dropped: the Collector never collects through them and the deferred
 /// commit check enforces them for free.
 pub fn classify_delete_edges(
@@ -1511,7 +1574,11 @@ pub fn classify_delete_edges(
         let relation = edge.as_relation(schema);
         if relation.is_do_nothing() {
             continue;
-        } else if relation.is_set_null() {
+        } else if relation.is_hard_delete_cascade() {
+            // DIFF-80: pod-scoped PROTECTs collect with the pod.
+            cascade.push(edge.clone());
+        } else if relation.is_hard_delete_set_null() || relation.is_set_null() {
+            // DIFF-80 nullable pod references null like any SET_NULL edge.
             set_null.push(edge.clone());
         } else if relation.is_protect() {
             protect.push(edge.clone());
@@ -2591,7 +2658,11 @@ mod tests {
         let edges = vec![
             fk_edge("loop_targets", "job_id", "loop_jobs"),
             fk_edge("projects", "default_state_id", "states"),
-            fk_edge("issues", "assigned_pod_id", "pod"),
+            fk_edge(
+                "git_repository_bindings",
+                "provider_account_id",
+                "git_provider_accounts",
+            ),
             fk_edge("issue_activities", "issue_id", "issues"),
             fk_edge("webhook_logs", "created_by_id", "users"),
         ];
@@ -2600,9 +2671,82 @@ mod tests {
         assert_eq!(cascade[0].child_table, "loop_targets");
         assert_eq!(set_null.len(), 2);
         assert_eq!(protect.len(), 1);
-        assert_eq!(protect[0].child_table, "issues");
+        assert_eq!(protect[0].child_table, "git_repository_bindings");
         // DO_NOTHING edges are dropped (never collected, commit-enforced).
         assert_eq!(cascade.len() + set_null.len() + protect.len(), 4);
+    }
+
+    #[test]
+    fn classify_routes_pod_protect_overrides_to_delete_and_null() {
+        // NEWPIDASH-457 (DIFF-80): the pod-scoped PROTECT edges no longer
+        // block hard-delete. Non-nullable dependents collect as CASCADE;
+        // the nullable issue assignment nulls instead.
+        let schema = SchemaInfo::default();
+        let edges = vec![
+            fk_edge("agent_chat_session", "pod_id", "pod"),
+            fk_edge("agent_run", "pod_id", "pod"),
+            fk_edge("runner", "pod_id", "pod"),
+            fk_edge("issues", "assigned_pod_id", "pod"),
+            fk_edge("issues", "assigned_runner_id", "runner"),
+        ];
+        let (cascade, set_null, protect) = classify_delete_edges(&edges, &schema);
+        assert!(
+            protect.is_empty(),
+            "pod PROTECTs must not block: {protect:?}"
+        );
+        let cascade_tables: Vec<&str> = cascade.iter().map(|e| e.child_table.as_str()).collect();
+        assert_eq!(
+            cascade_tables,
+            ["agent_chat_session", "agent_run", "runner"]
+        );
+        let null_tables: Vec<&str> = set_null.iter().map(|e| e.child_table.as_str()).collect();
+        assert_eq!(null_tables, ["issues", "issues"]);
+        assert_eq!(set_null[0].fk_column, "assigned_pod_id");
+        // The dedicated-runner assignment is Django SET_NULL (postdates the
+        // PIDASHCONV-900 freeze): without the mirror row the issue would
+        // CASCADE-collect with its runner.
+        assert_eq!(set_null[1].fk_column, "assigned_runner_id");
+    }
+
+    #[test]
+    fn pod_overrides_keep_protect_ground_truth_at_relation_level() {
+        // DIFF-80 routes in classify_delete_edges only: the `_meta` mirror
+        // still reports PROTECT, so the soft-delete walk keeps its parity
+        // CASCADE branch for these edges.
+        for (table, column) in HARD_DELETE_CASCADE_FKS
+            .iter()
+            .chain(HARD_DELETE_SET_NULL_FKS.iter())
+        {
+            let relation = ReverseRelation {
+                child_table: (*table).to_owned(),
+                fk_column: (*column).to_owned(),
+                child_pk: "id".to_owned(),
+                delete_rule: "NO ACTION".to_owned(),
+                one_to_one: false,
+            };
+            assert!(relation.is_protect(), "{table}.{column}");
+            assert!(
+                relation.is_hard_delete_cascade() != relation.is_hard_delete_set_null(),
+                "{table}.{column} takes exactly one override arm"
+            );
+        }
+        // The remaining PROTECT edges take neither arm.
+        for (table, column) in [
+            ("agent_chat_session", "created_by_id"),
+            ("agent_run", "created_by_id"),
+            ("git_repository_bindings", "provider_account_id"),
+        ] {
+            let relation = ReverseRelation {
+                child_table: table.to_owned(),
+                fk_column: column.to_owned(),
+                child_pk: "id".to_owned(),
+                delete_rule: "NO ACTION".to_owned(),
+                one_to_one: false,
+            };
+            assert!(relation.is_protect(), "{table}.{column}");
+            assert!(!relation.is_hard_delete_cascade(), "{table}.{column}");
+            assert!(!relation.is_hard_delete_set_null(), "{table}.{column}");
+        }
     }
 
     #[test]
