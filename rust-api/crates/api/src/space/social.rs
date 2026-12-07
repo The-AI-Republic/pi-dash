@@ -544,7 +544,7 @@ async fn fetch_board(pool: &sqlx::PgPool, anchor: &str) -> Result<Option<BoardRo
     row.map(|value| BoardRow::from_value(&value)).transpose()
 }
 
-/// `ProjectBaseModel.save` forces `workspace` from `project.workspace`
+// `ProjectBaseModel.save` forces `workspace` from `project.workspace`
 
 // ---------------------------------------------------------------------------
 // `json.dumps` with CPython defaults (Celery `requested_data` payloads)
