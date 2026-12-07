@@ -5,33 +5,6 @@ MCP-capable AI clients (e.g. Claude) as tools. It is a thin wrapper over the sam
 public REST surface (`/api/v1/`) that the `pidash` CLI uses, so tool responses
 mirror the REST serializers documented below.
 
-## Paging list results
-
-Every list and search tool pages. A call with no paging arguments returns the
-first page; nothing is silently cut off, because each response says how many
-items matched and whether more pages exist.
-
-| Tool | Default page size | Maximum page size |
-| ---- | ----------------- | ----------------- |
-| `pidash_list_projects`, `pidash_list_all_projects` | 50 | 100 |
-| `pidash_list_issues` | 50 | 100 |
-| `pidash_list_comments` | 50 | 100 |
-| `pidash_list_github_pull_requests` | 50 | 100 |
-| `pidash_search_issues` | 10 | 50 |
-
-Each response carries `count` (rows on this page), `total_count` (rows
-matched by the filters across all pages), `next_cursor`
-(the cursor for the next page, or `null` on the last page) and
-`next_page_results` (`true` when another page exists). To fetch the next
-page, call the tool again with the same arguments plus
-`cursor: <next_cursor>`. Keep `limit` and the sort (`order_by` / `sort`)
-the same while walking pages; each page sorts stably (an ID tiebreak),
-so rows neither skip nor repeat.
-
-`cursor` is opaque: pass back the `next_cursor` value unchanged. Omitting
-`cursor` (or passing `""`) starts from the first page. A `cursor` that is
-not a non-negative integer string is rejected as invalid arguments.
-
 ## Issue web URL (`url`)
 
 Every issue-returning tool includes an absolute, human-clickable `url` pointing
