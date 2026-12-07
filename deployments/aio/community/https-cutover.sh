@@ -10,7 +10,7 @@
 # 1. Writes DOMAIN_NAME (and CERT_EMAIL) to .env next to this script.
 # 2. Recreates the stack with docker-compose.https.yml: the canonical origin
 #    becomes https://<domain> and the proxy obtains a certificate for it.
-# 3. Runs `manage.py https_cutover --yes` in the AIO container: every browser
+# 3. Runs `pidash-api ops https_cutover --yes` in the AIO container: every browser
 #    session, pending approval, machine credential and runner connection
 #    issued over HTTP ends. Users sign in again; each computer runs
 #    `pidash auth login --url https://<domain> --force`.
@@ -79,7 +79,7 @@ compose=(docker compose -f docker-compose.yml -f docker-compose.https.yml)
 
 # The API restarts with the new origin and may still be migrating.
 for attempt in $(seq 1 60); do
-    if "${compose[@]}" exec -T aio sh -c 'cd /app/backend && python manage.py https_cutover --yes'; then
+    if "${compose[@]}" exec -T aio pidash-api ops https_cutover --yes; then
         echo ""
         echo "Pi Dash now answers on https://$domain. Every user signs in again there."
         echo "On each computer running the Pi Dash daemon, run:"

@@ -127,6 +127,9 @@ class CutoverScriptTest(unittest.TestCase):
         cutover = [c for c in calls if "https_cutover" in c]
         self.assertEqual(len(cutover), 1, calls)
         self.assertIn("--yes", cutover[0])
+        # The AIO image is Rust-only: no Python, no manage.py.
+        self.assertIn("pidash-api ops https_cutover", cutover[0])
+        self.assertNotIn("python", cutover[0])
         # The config switch happens first: nothing new is issued over HTTP.
         self.assertLess(calls.index(up[0]), calls.index(cutover[0]))
         self.assertIn("pidash auth login --url https://pidash.example.com", proc.stdout)

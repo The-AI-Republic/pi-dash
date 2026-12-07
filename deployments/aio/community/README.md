@@ -50,7 +50,7 @@ cd deployments/aio/community
 ./https-cutover.sh pidash.example.com --email ops@example.com
 ```
 
-The script writes `DOMAIN_NAME` (and `CERT_EMAIL`) to `.env` and recreates the stack with `docker-compose.https.yml`, so `https://<domain>` becomes the canonical origin. Session cookies become `Secure` and upload URLs are signed for `https://`. It then runs `python manage.py https_cutover --yes` in the AIO container. Anything issued over plain HTTP may have been read on the network, so that command ends all of it:
+The script writes `DOMAIN_NAME` (and `CERT_EMAIL`) to `.env` and recreates the stack with `docker-compose.https.yml`, so `https://<domain>` becomes the canonical origin. Session cookies become `Secure` and upload URLs are signed for `https://`. It then runs `pidash-api ops https_cutover --yes` in the AIO container (the image has no Python). Anything issued over plain HTTP may have been read on the network, so that command ends all of it:
 
 - every browser session (everyone signs in again);
 - pending approvals (runs waiting on one are cancelled);
