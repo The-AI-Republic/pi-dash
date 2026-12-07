@@ -3397,6 +3397,7 @@ async fn link_post_inner(
             created_by: Some(pre.actor.id),
             title: title.clone(),
             url: validated.url.clone(),
+            metadata: serde_json::json!({}),
         },
     )
     .await
