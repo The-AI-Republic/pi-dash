@@ -439,6 +439,12 @@ class QuickstartTest(unittest.TestCase):
                     env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                     text=True, cwd=self.tmp, start_new_session=True,
                 ) for _ in range(3)]
+                # Wait for the winner (a slow runner can take more than a
+                # second or two to get through preflight), then give any
+                # second run that wrongly got past the lock time to show up.
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline and not any(" up " in c for c in self.docker_calls()):
+                    time.sleep(0.1)
                 time.sleep(1.5)
                 ups = sum(" up " in c for c in self.docker_calls())
                 for p in procs:
