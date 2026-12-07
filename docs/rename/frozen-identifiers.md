@@ -472,13 +472,16 @@ pi_dash_runs_failed_by_reason
 ### A14. User agents and originator
 
 Owner: OSS and Private. Reason: low risk individually, frozen to avoid
-surprises with third-party allowlists.
+surprises with third-party allowlists. Frozen as the exact emission
+literals (and the exact wire value for the originator): the bare `pidash/`
+prefix is a substring of the `@pidash/` npm imports and `lib/pidash/`
+paths that P4 renames, so it cannot be frozen as a substring.
 
 ```frozen
-pidash/
+format!("pidash/{}", crate::RUNNER_VERSION)
 ```
 ```frozen
-pidash-cli/
+format!("pidash-cli/{}", crate::RUNNER_VERSION)
 ```
 ```frozen
 pi-dash-github-sync
@@ -490,8 +493,13 @@ pi-dash-gitlab-sync
 pi-dash-github-app
 ```
 ```frozen
-pidash-cloud
+"pidash-cloud"
 ```
+
+The originator is frozen with its quoting: the bare value is a substring
+of the `pidash-cloud-*` package names that P4 renames, while the quoted
+wire value appears only where the binary or originator is meant
+(originator emission, clap command name, tests, compose healthcheck).
 
 ## B. Stored data
 
@@ -1040,16 +1048,24 @@ The `pidash:` localStorage prefix is frozen with its colon for precision.
 ### E1. Binaries inside images
 
 Owner: Private (`rust-cloud`, compose). Reason: prod compose runs them by
-name (`exec pidash-migrate up`).
+name (`exec pidash-migrate up`). Frozen as the `[[bin]]` name fragments
+(D3 precedent: the P4 package rename changes `[package] name`, which these
+fragments do not contain) and as the quoted invoked name: the bare package
+names are substrings of the renamed `[package] name` and `cargo -p` lines,
+so they cannot be frozen as substrings. The `pidash-migrate` `[[bin]]`
+already exists in `rust-cloud/crates/cloud-migration/Cargo.toml`, so no
+prep edit is needed before P4.
 
 ```frozen
-pidash-api
+[[bin]]
+name = "pidash-api"
 ```
 ```frozen
-pidash-cloud
+"pidash-cloud"
 ```
 ```frozen
-pidash-migrate
+[[bin]]
+name = "pidash-migrate"
 ```
 ```frozen
 exec pidash-migrate up

@@ -6,11 +6,16 @@
 Fail (exit 1) when, between `--base` and `--head`:
 
 1. a migration file is added or edited (`rust-api/crates/migration/`,
-   `rust-cloud/crates/cloud-migration/`, or any `migrations/` directory);
+   `rust-cloud/crates/cloud-migration/`, or any `migrations/` directory).
+   For a `--phase code` PR only, a `Cargo.toml` directly under those dirs is
+   exempt: the code phase necessarily adds dependency `package =` keys there
+   (design §6.1 slot), and check 3 below pins its exact content;
 2. the occurrence count of any frozen string changes. Frozen strings come
    from `docs/rename/frozen-identifiers.md` (see `tools/rename/rename.py`).
-   Strings listed in both the base and head docs must count equally; added
-   or removed entries are reported for reviewer attention but do not fail;
+   Single-line strings count per match; a block spanning lines (e.g. a
+   `[[bin]]` name fragment) counts whole-block occurrences. Strings listed
+   in both the base and head docs must count equally; added or removed
+   entries are reported for reviewer attention but do not fail;
 3. (only when the PR body contains `rename-phase: code`) the PR's non-lock,
    non-tooling diff differs from `tools/rename/rename.py --phase code`
    output. Extra flags for that run come from a `rename-flags:` body line
@@ -97,18 +102,51 @@ def is_migration(path):
     return any(rx.search(path) for rx in MIGRATION_RES)
 
 
-def check_migrations(entries):
+def check_migrations(entries, allow_cargo_toml=False):
     bad = [(s, p) for s, p, _ in entries
-           if s[0] in "ACMRTU" and is_migration(p)]
+           if s[0] in "ACMRTU" and is_migration(p)
+           and not (allow_cargo_toml
+                    and p.rsplit("/", 1)[-1] == "Cargo.toml")]
     return [f"migration file {s} {p}" for s, p in bad]
+
+
+def count_block(repo, rev, block):
+    """Whole-block occurrences of a multi-line frozen string at rev.
+
+    git grep splits an embedded newline into OR patterns, so a spanning
+    block (e.g. `[[bin]]` + its `name =` line) cannot be counted that way.
+    Instead list the candidate files holding the first line, then count the
+    block in each blob in Python.
+    """
+    first = block.split("\n", 1)[0]
+    proc = subprocess.run(
+        ["git", "-C", str(repo), "grep", "-l", "-F", "-I",
+         "-e", first, rev, "--"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode not in (0, 1):
+        fail(f"git grep failed: "
+             f"{proc.stderr.decode('utf-8', 'replace').strip()}")
+    needle = block.encode("utf-8")
+    total = 0
+    prefix = f"{rev}:"
+    for line in proc.stdout.decode("utf-8", "replace").splitlines():
+        # `-l` on a rev prints `<rev>:<path>`; the path itself may hold
+        # colons, so strip the known rev prefix only.
+        path = line[len(prefix):] if line.startswith(prefix) else line
+        blob = show_blob(repo, rev, path)
+        if blob is None:
+            continue
+        total += blob.count(needle)
+    return total
 
 
 def count_occurrences(repo, rev, exact, patterns):
     """Total substring/regex matches per string in the tracked tree at rev."""
     counts = {}
-    if exact:
+    single = [s for s in exact if "\n" not in s]
+    if single:
         args = ["grep", "-o", "-F", "-I"]
-        for s in exact:
+        for s in single:
             args += ["-e", s]
         args += [rev, "--"]
         try:
@@ -125,6 +163,9 @@ def count_occurrences(repo, rev, exact, patterns):
             # colons, so split off the first two fields only.
             _, _, match = line.split(":", 2)
             counts[match] = counts.get(match, 0) + 1
+    for block in exact:
+        if "\n" in block:
+            counts[block] = count_block(repo, rev, block)
     for pat in patterns:
         proc = subprocess.run(
             ["git", "-C", str(repo), "grep", "-o", "-E", "-I",
@@ -328,7 +369,12 @@ def main(argv=None):
     entries = changed_files(repo, args.base, args.head)
 
     failures = []
-    failures += check_migrations(entries)
+    # Parsed before the migration check: a `--phase code` PR's Cargo.toml
+    # edits under the migration dirs are the tool's own dep-key additions
+    # (design §6.1 slot), pinned exactly by check 3 below, so they are
+    # exempt from check 1. Any other PR still fails on any migration edit.
+    is_code, extra = pr_flags(args.pr_body_file)
+    failures += check_migrations(entries, allow_cargo_toml=is_code)
 
     if args.frozen_doc:
         doc_text = Path(args.frozen_doc).read_text(encoding="utf-8")
@@ -348,7 +394,6 @@ def main(argv=None):
 
     failures += check_workflows(entries, repo, args.base, args.head)
 
-    is_code, extra = pr_flags(args.pr_body_file)
     if is_code:
         tool_dir = Path(args.tool_dir) if args.tool_dir else (
             repo / "tools" / "rename")
