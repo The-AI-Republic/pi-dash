@@ -111,13 +111,13 @@ pub fn vote_none_sql() -> String {
 // C1 comment list
 // ---------------------------------------------------------------------------
 
-/// C1 comment list (`views/issue.py:231-252`): workspace + project + issue
-/// + `EXTERNAL` filter with the `is_member` Exists annotation, ordered
-/// ascending. The project conjunct is NEWPIDASH-459: Django filtered only
-/// workspace + issue, so any published board's anchor exposed `EXTERNAL`
-/// comments on any issue in the workspace — including other projects'.
-/// A `NULL` board project (`$2` bound `NULL`) matches nothing, like the
-/// member annotation below it.
+/// C1 comment list (`views/issue.py:231-252`): workspace, project, and issue
+/// scoping with the `EXTERNAL` filter and the `is_member` Exists annotation,
+/// ordered ascending. The project conjunct is NEWPIDASH-459: Django filtered
+/// only by workspace and issue, so any published board's anchor exposed
+/// `EXTERNAL` comments on any issue in the workspace — including other
+/// projects'. A `NULL` board project (`$2` bound `NULL`) matches nothing,
+/// like the member annotation below it.
 ///
 /// `$1` = workspace id (board row), `$2` = project id (board row), `$3` =
 /// requesting user id — `NULL` for anonymous `AllowAny` reads, which makes
