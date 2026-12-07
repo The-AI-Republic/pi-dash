@@ -1,0 +1,32 @@
+# Copyright (c) Pi Dash contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+#
+# HTTPS for the compose bundle: layered on docker-compose.yml, it makes
+# https://${DOMAIN_NAME} the canonical origin. The proxy gets a certificate
+# for the domain (ACME on ports 80 and 443, which must be reachable from the
+# internet) and keeps it in the caddy_data volume.
+#
+# Do not switch by hand: ./https-cutover.sh <domain> applies this file and
+# then ends every session and credential issued over plain HTTP.
+#
+# Run: docker compose -f docker-compose.yml -f docker-compose.https.yml up -d
+services:
+  aio:
+    ports:
+      - "${PI_DASH_PUBLIC_BIND:-0.0.0.0}:80:80"
+      - "${PI_DASH_PUBLIC_BIND:-0.0.0.0}:443:443"
+    environment:
+      APP_PROTOCOL: https
+      WEB_URL: https://${DOMAIN_NAME:?set DOMAIN_NAME to the public domain}
+      SITE_ADDRESS: ${DOMAIN_NAME:?set DOMAIN_NAME to the public domain}
+      # "email <address>" for ACME account notices; empty is allowed.
+      CERT_EMAIL: ${CERT_EMAIL:-}
+      # The proxy talks plain HTTP to the API, so the API cannot see the
+      # scheme; force https:// on signed upload URLs.
+      MINIO_ENDPOINT_SSL: "1"
+    volumes:
+      - caddy_data:/root/.local/share/caddy
+
+volumes:
+  caddy_data:
