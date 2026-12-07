@@ -27,7 +27,7 @@
 
 Pi Dash is an open-source AI agent orchestration platform built for **As Coding (asynchronous vibe coding)** — a workflow where you define what needs to be built, and coding agents handle the implementation in the background. Instead of babysitting agent runs and watching terminals scroll, Pi Dash lets you focus on the work that matters: scoping tasks, reviewing results, and shipping products.
 
-Try it now at **[pidash.airepublic.com](https://pidash.airepublic.com)** — no installation required.
+Run it on your own machine with one command (see [Installation](#-installation)), or try the hosted version at **[pidash.airepublic.com](https://pidash.airepublic.com)** with no installation.
 
 > Pi Dash is evolving every day. Your suggestions, ideas, and reported bugs help us immensely. Do not hesitate to open a [GitHub discussion](https://github.com/The-AI-Republic/pi-dash/discussions) or [raise an issue](https://github.com/The-AI-Republic/pi-dash/issues). We read everything and respond to most.
 
@@ -57,58 +57,52 @@ Pi Dash is agent-agnostic — bring your own coding agent. Today the runner ship
 
 ## 🚀 Installation
 
-> **Pi Dash Cloud** is now live at **[pidash.airepublic.com](https://pidash.airepublic.com)** — sign up to get started without running your own infrastructure. Prefer to self-host? Follow the steps below.
+Pi Dash is built to run on your own machine. You need the platform (step 1), a runner on the machine where your coding agent works (step 2) and the agent itself (step 3).
 
 ### 1. Pi Dash Platform (self-hosted)
 
-The platform is the Rust API (`rust-api/`, which also runs the background worker and the database migrator), the React web app (`apps/web_new/`, which also serves instance admin and public spaces) and the realtime server (`apps/live/`), behind a Caddy proxy. Background jobs queue in Postgres, so there is no message broker. The Django backend and the old frontends are frozen and are not part of any install.
+The platform is the Rust API (`rust-api/`, which also runs the background worker and the database migrator), the React web app (`apps/web_new/`, which also serves instance admin and public spaces) and the realtime server (`apps/live/`), behind a Caddy proxy. Background jobs queue in Postgres, so there is no message broker.
 
-#### Requirements
+#### Quickstart
 
-- Docker Engine with Compose v2, installed and running
-- Node.js version 22+ [LTS version](https://nodejs.org/en/about/previous-releases) (`setup.sh` installs the workspace packages)
-- Postgres v15+, Valkey v7+ (or Redis 7+) and MinIO are started by the Compose files; nothing else to install
-- **Memory**: Minimum **12 GB RAM** recommended
-  > Running the project on a system with only 8 GB RAM may lead to setup failures or memory crashes (especially during Docker container build/start or dependency install). Use cloud environments like GitHub Codespaces or upgrade local RAM if possible.
+You need:
 
-#### Setup
-
-1. Clone the repo
+- Docker Engine with the Compose v2 plugin (`docker compose version` works), and a user that can run `docker`
+- At least 4 GB of memory available to Docker and 10 GB of free disk
+- `git`
 
 ```bash
-git clone https://github.com/The-AI-Republic/pi-dash.git [folder-name]
-cd [folder-name]
-chmod +x setup.sh
+git clone https://github.com/The-AI-Republic/pi-dash.git
+cd pi-dash
+./setup.sh quickstart
 ```
 
-2. Run setup.sh
+The quickstart checks the machine first (Docker running, Compose installed, enough memory and disk, a free port) and stops with a clear message before it changes anything. It then generates the secrets once, writes them with the rest of the settings to an owner-only file outside the checkout (`~/.local/share/pidash/quickstart/pidash.env` by default) and starts the [Docker Compose stack](./deployments/cli/community/docker-compose.yml). Secrets are never printed.
 
-```bash
-./setup.sh
-```
+When the containers are up:
 
-`setup.sh` creates `.env` (Postgres, Valkey, MinIO and proxy ports), `rust-api/.env` (the Rust API, worker, migrator and live) and `apps/live/.env` from their `.env.example` files, never overwriting a file that exists. It generates `SECRET_KEY`, `LIVE_SERVER_SECRET_KEY` and `ASSISTANT_ENCRYPTION_KEY` once and keeps them on re-runs. Then it builds the Rust image and runs the database migrator (`pidash-api migrate up`); if the migration fails, setup stops and nothing is started. Last, it runs `pnpm install`. The defaults work for a loopback install on port 80. To use another port, set `LISTEN_HTTP_PORT` in `.env` and the same origin in `WEB_URL` and `CORS_ALLOWED_ORIGINS` in `rust-api/.env` (for example `http://localhost:8080`).
+1. Print the one-time setup code that proves you control this install: `./setup.sh quickstart --setup-code`
+2. Open http://localhost:8080/god-mode/, create the instance admin and enter the setup code.
+3. Open http://localhost:8080 and sign in with the same account.
 
-3. Start the stack
+Running the command again replaces the code; only the newest one works, and it stops working once the admin exists.
 
-```bash
-docker compose up -d
-```
+Pi Dash listens on `127.0.0.1` only, so other machines cannot reach it, including the god-mode page before the instance admin exists. To serve it on your network, create the instance admin first, then set `LISTEN_ADDRESS` (for example `0.0.0.0`) in the settings file and re-run the quickstart.
 
-This builds and starts `web_new`, the Rust `api` and `worker`, `live`, the `proxy`, Postgres, Valkey and MinIO. `api` and `worker` start only after the migrator has completed. To upgrade after pulling new code, run `docker compose run --rm migrator && docker compose up -d --build`.
+Pass `--port <port>` (and `--https-port <port>`) to use other ports. Re-run `./setup.sh quickstart` whenever you like, including after Ctrl-C or a reboot: it resumes the same installation and keeps your settings, secrets and data. Run `./setup.sh quickstart --help` for the other options.
 
-4. Open your browser to http://localhost/god-mode/ and register yourself as instance admin
-5. Open your browser to http://localhost and log in using the same credentials
+#### Other ways to run it
 
-For development with hot reload (`docker-compose-local.yml`: the Rust API on port 8000 and the `web_new` dev server on port 3010), see [Getting Started Locally](./docs/wiki/04-getting-started.md).
+- **[All-in-one compose bundle](./deployments/aio/community/README.md#compose-bundle-no-external-services)**: one Pi Dash container plus its own PostgreSQL, Valkey and MinIO, with the data in Docker volumes and Pi Dash served on `127.0.0.1` only. Already running the all-in-one image against your own database and storage? [Move its data onto the bundle](./deployments/aio/community/MIGRATING.md).
+- **[All-in-one image on its own](./deployments/aio/community/README.md#quick-start)**: a single `docker run` against PostgreSQL, Valkey (or Redis) and S3-compatible storage that you run.
+- **[Docker Compose / Swarm](./deployments/cli/community/README.md)**: the full stack, one container per service, with independent scaling and rolling updates. This is the stack the quickstart starts.
+- **Kubernetes / Helm**: a Helm chart is planned but not yet shipped; see [`deployments/kubernetes/community/README.md`](./deployments/kubernetes/community/README.md).
 
-#### Production deployment
+To work on Pi Dash itself, set up a development environment instead: see [Local development](./CONTRIBUTING.md#local-development) in CONTRIBUTING.md.
 
-For real self-hosted deployments (not local development), pick the path that matches how much you want to manage yourself:
+#### Prefer not to host it?
 
-- **[All-in-One Docker image](./deployments/aio/community/README.md)** — one container that bundles every Pi Dash service, managed by `supervisord` internally. Simplest path: the compose bundle next to it (with its own Postgres, Valkey and MinIO) or a single `docker run` against your own Postgres, Valkey and S3-compatible storage. Best for demos, homelab setups, evaluation, and small teams.
-- **[Docker Compose / Swarm self-hosting](./deployments/cli/community/README.md)** — the full microservices stack (`web_new`, the Rust API, worker and migrator, `live`, the Caddy proxy, plus database, cache and storage). More configuration, but gives you independent scaling and rolling updates per service. Recommended for anything beyond evaluation.
-- **Kubernetes / Helm** — Helm chart publishing is planned but not yet shipped; see [`deployments/kubernetes/community/README.md`](./deployments/kubernetes/community/README.md).
+**Pi Dash Cloud** runs the platform for you at **[pidash.airepublic.com](https://pidash.airepublic.com)**. Sign up and continue with step 2.
 
 ### 2. Pi Dash CLI & Runner Daemon
 
@@ -119,28 +113,26 @@ Install the CLI on any machine where you want agents to pick up and execute task
 - **Linux** — arm64 and x86_64
 - **Windows** — x86_64
 
-Each command installs one release, `pidash-v0.1.38`. Its `install.sh` / `install.ps1` carries that tag and the SHA-256 of every archive, checks the release's Sigstore-signed manifest and the Pi Dash Agent payload, and installs nothing if a check fails. Then it starts the device-code login.
-
 On macOS and Linux, run the following command in your dev machine terminal:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/install.sh | sh
+  https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-installer.sh | sh
 ```
 
-On Windows, in PowerShell:
+On Windows, download and run the MSI installer:
 
-```powershell
-irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/install.ps1 | iex
-```
+<https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-x86_64-pc-windows-msvc.msi>
 
-To check the wrapper before you run it, to use the MSI, or to install another release or a prerelease, see [`runner/README.md`](./runner/README.md#install).
+To pin to a specific version (or install a prerelease), swap `latest` for the tag, e.g. `.../releases/download/pidash-v0.1.4/pidash-installer.sh`. Prereleases are excluded from `/latest/`, so the one-liners above always serve the last stable release. Full pinning recipes — wrapper, bare installer, Windows variants — are in [`runner/README.md`](./runner/README.md#installing-a-specific-version-pinning--prereleases).
 
 Then authenticate the machine and register a runner. The standard flow is two commands:
 
 ```bash
 # 1. Browser-based device-code login (like `gh auth login` / `stripe login`).
-#    Stores a CLI token at ~/.config/pidash/config.toml.
+#    Stores a CLI token at ~/.config/pidash/config.toml. Use your
+#    instance's address: http://localhost:8080 for a quickstart install on
+#    this machine, https://pidash.airepublic.com for Pi Dash Cloud.
 pidash login --url https://your-pidash-instance.com
 
 # 2. Register this host as a runner. Uses the token from step 1 — no

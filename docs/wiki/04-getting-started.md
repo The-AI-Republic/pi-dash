@@ -63,10 +63,11 @@ This starts Postgres, Valkey, MinIO, the Rust `migrator`, `api` (port 8000) and 
 
 ## First-run flow
 
-1. Open **`/god-mode/`** on your origin (`http://localhost/god-mode/`, or `http://localhost:3010/god-mode/` on the dev stack) and register yourself as the **instance admin**. You only do this once per instance.
-2. Open the origin root (`http://localhost`) and log in with the same credentials. This is the actual product.
-3. Create a workspace → create a project → invite yourself.
-4. (Optional, for runner work) install the `pidash` CLI and point it at your origin — see [11 — Authentication](./11-authentication.md) for device-code login.
+1. Print a one-time setup code: `docker compose exec api pidash-api ops instance rotate-setup-proof` (add `-f docker-compose-local.yml` on the dev stack). It shows only in a terminal, and running it again replaces the code.
+2. Open **`/god-mode/`** on your origin (`http://localhost/god-mode/`, or `http://localhost:3010/god-mode/` on the dev stack), register yourself as the **instance admin** and enter the setup code. You only do this once per instance.
+3. Open the origin root (`http://localhost`) and log in with the same credentials. This is the actual product.
+4. Create a workspace → create a project → invite yourself.
+5. (Optional, for runner work) install the `pidash` CLI and point it at your origin — see [11 — Authentication](./11-authentication.md) for device-code login.
 
 ## Common gotchas
 
