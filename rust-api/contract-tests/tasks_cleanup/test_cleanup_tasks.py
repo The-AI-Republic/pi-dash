@@ -918,6 +918,10 @@ def test_hard_delete_protect_fails_loudly(db_conn, broker_url):
     ``issues.assigned_pod_id`` is ``PROTECT``: the Collector raises
     ``ProtectedError`` during collection (before that model's deletes) and
     the task fails with both rows remaining.
+
+    NEWPIDASH-457 (DIFF-80): the Rust worker deliberately diverges here —
+    see ``test_rust_hard_delete_pod_unassigns_live_issue`` — while this
+    oracle keeps pinning the frozen Django behaviour.
     """
     tag = uuid.uuid4().hex[:8]
     chain = seed_helpers.issue_chain(db_conn, f"928pro{tag}")
