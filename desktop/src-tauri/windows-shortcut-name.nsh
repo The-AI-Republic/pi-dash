@@ -1,8 +1,8 @@
 ; Open Dash shortcut display names for the NSIS installer.
 ;
 ; productName stays "Pi Dash" (frozen D1: NSIS install folder, uninstall key,
-; ARP entry), the binary stays pi-dash-desktop (D3), pidash:// stays (D4).
-; Only the shortcut (*.lnk) display names become "Open Dash".
+; ARP entry), the desktop binary name stays (D3), the deep-link scheme
+; stays (D4). Only the shortcut (*.lnk) display names become "Open Dash".
 ;
 ; Wired in via bundle.windows.nsis.installerHooks in tauri.conf.json.
 ; The template includes this file at the top of installer.nsi and calls each

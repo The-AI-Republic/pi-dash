@@ -4,8 +4,8 @@
 
   productName stays "Pi Dash" (frozen D1: INSTALLDIR folder, ARP entry,
   registry keys), UpgradeCode is pinned in tauri.conf.json (C9/P1), the
-  binary stays pi-dash-desktop (D3), pidash:// stays (D4). Only the two
-  shortcut (*.lnk) display names become "Open Dash".
+  desktop binary name stays (D3), the deep-link scheme stays (D4). Only
+  the two shortcut (*.lnk) display names become "Open Dash".
 
   Wired in via bundle.windows.wix.fragmentPaths in tauri.conf.json. WiX
   merges this fragment's InstallExecuteSequence entries with the main
