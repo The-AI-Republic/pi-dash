@@ -11,6 +11,7 @@ import type { DevMachine, Runner } from "@pidash/api-client";
 import type { BadgeTone } from "@pidash/kit";
 
 import { PIDASH_AGENT_AUTO_PAUSE_TEXT, isPidashAgentRunner } from "../../../shared/lib/runnerIdentity.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 
 export const DEV_MACHINE_STATUSES = ["active", "offline", "registered", "revoked"] as const;
 export type DevMachineStatus = (typeof DEV_MACHINE_STATUSES)[number];
@@ -104,7 +105,7 @@ export const MACHINE_ACTION_COPY: Record<MachineAction, MachineActionCopy> = {
   },
   delete: {
     title: "Remove this computer?",
-    body: "This revokes both of the computer's credentials (Pi Dash and the Pi Dash Agent) and every runner on it, Pi Dash Agent included, and removes the computer from this list. Pi Dash on that computer shows as signed out. Nothing is uninstalled from the computer itself.",
+    body: `This revokes both of the computer's credentials (${PRODUCT_NAME} and the ${PRODUCT_NAME} Agent) and every runner on it, ${PRODUCT_NAME} Agent included, and removes the computer from this list. ${PRODUCT_NAME} on that computer shows as signed out. Nothing is uninstalled from the computer itself.`,
     confirm: "Remove this computer",
   },
 };

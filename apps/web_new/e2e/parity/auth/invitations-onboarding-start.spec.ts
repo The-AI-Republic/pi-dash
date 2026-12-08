@@ -18,6 +18,7 @@
 // role and use-case steps; their choose-and-require UI only exists on
 // non-self-managed instances and stays covered by the driver methods.
 import { test, expect } from "../fixtures";
+import { PRODUCT_NAME } from "../../../src/features/instance/brand";
 import {
   answerSingleInvitation,
   createAccountSession,
@@ -44,14 +45,18 @@ async function freshAccount(prefix: string): Promise<{ email: string; session: s
 
 /**
  * Whether a page is parked on the CLI-install step. Its heading is each
- * app's own copy: the rebuild says "Connect your AI agents with Pi Dash"
- * (main#357 / a41baf3a4, NEWFRONT-1029) while the oracle built from this
- * checkout still renders the earlier "Install the Pi Dash CLI". Scenarios
- * pin intent — the step the user lands on — not one sentence
- * (NEWFRONT-934).
+ * app's own copy: the rebuild says "Connect your AI agents with …"
+ * (rendered from PRODUCT_NAME; main#357 / a41baf3a4, NEWFRONT-1029)
+ * while the oracle built from this checkout still renders the earlier
+ * "Install the Pi Dash CLI". Scenarios pin intent — the step the user
+ * lands on — not one sentence (NEWFRONT-934).
  */
 function isOnCliStep(text: string): boolean {
-  return text.includes("Connect your AI agents with Pi Dash") || text.includes("Install the Pi Dash CLI");
+  return (
+    text.includes(`Connect your AI agents with ${PRODUCT_NAME}`) ||
+    text.includes("Connect your AI agents with Pi Dash") ||
+    text.includes("Install the Pi Dash CLI")
+  );
 }
 
 async function expectCliStep(driver: { pageText(): Promise<string> }): Promise<void> {
@@ -289,7 +294,11 @@ test(
   async ({ driver, seed }) => {
     await test.step("signed-out visitors bounce to sign-in", async () => {
       await driver.openOnboarding();
-      await expect.poll(() => driver.pageText(), { timeout: 60_000 }).toContain("Welcome back to Pi Dash");
+      // The rebuild renders the greeting from PRODUCT_NAME; the oracle
+      // keeps the pre-rename wording.
+      await expect
+        .poll(() => driver.pageText(), { timeout: 60_000 })
+        .toContain(driver.target === "web_new" ? `Welcome back to ${PRODUCT_NAME}` : "Welcome back to Pi Dash");
     });
 
     await test.step("a fresh account lands in onboarding", async () => {
@@ -363,7 +372,7 @@ test(
         // The rebuild's own heading and explanation (main#357 intent):
         // the CLI is what connects the agents, and it belongs on the
         // machine that runs them.
-        expect(text).toContain("Connect your AI agents with Pi Dash");
+        expect(text).toContain(`Connect your AI agents with ${PRODUCT_NAME}`);
         expect(text).toMatch(/hand tasks to those agents/);
         expect(text).toMatch(/whichever machine hosts your coding agent/);
       }

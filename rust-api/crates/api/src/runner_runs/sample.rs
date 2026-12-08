@@ -382,7 +382,7 @@ async fn start_locked(
         return Err(refusal(
             StatusCode::CONFLICT,
             "runner_outdated",
-            "the runner's Pi Dash CLI is too old to run the sample safely; update it and try again",
+            "the runner's Open Dash CLI is too old to run the sample safely; update it and try again",
         ));
     }
 

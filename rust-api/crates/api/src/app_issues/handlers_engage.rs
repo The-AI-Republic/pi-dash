@@ -6749,7 +6749,7 @@ async fn render_worklog(
 /// only. Saturates past `i64` (the min/max arms below keep their
 /// verdicts — any saturating magnitude is out of range either way).
 /// Non-ASCII decimal digits are rejected (Tier 3: `int()` accepts
-/// them; no Pi Dash client sends them).
+/// them; no Open Dash client sends them).
 fn parse_worklog_int(text: &str) -> Option<i64> {
     let text = text.trim_matches(is_py_strip_ws);
     let (negative, digits) = match text.strip_prefix(['+', '-']) {

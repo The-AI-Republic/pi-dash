@@ -19,6 +19,7 @@ import {
 } from "@playwright/test";
 
 import { sessionBrowserCookies, signInSessionRetry } from "../helpers/api";
+import { PRODUCT_NAME } from "../../../src/features/instance/brand";
 import { bridgeParityAssetBucket } from "../helpers/asset-bucket.js";
 import { calendarDayLabel, isoDayOffset, localTodayISO } from "../helpers/calendar-dates.js";
 import { isCloudNewEdition, parityApiUrl } from "../helpers/parity-env.js";
@@ -17254,7 +17255,7 @@ export class WebNewDriver implements ParityDriver {
     if (id === null || !id.startsWith("prompt-section-")) return null;
 
     const badgeLabels = new Set([
-      "Pi Dash default",
+      `${PRODUCT_NAME} default`,
       "Workspace override",
       "Your override",
       "Locked",
@@ -17277,7 +17278,7 @@ export class WebNewDriver implements ParityDriver {
 
     const sourceBadge =
       badgeTexts.find(
-        (text) => text === "Pi Dash default" || text === "Workspace override" || text === "Your override"
+        (text) => text === `${PRODUCT_NAME} default` || text === "Workspace override" || text === "Your override"
       ) ?? "";
     const kinds = badgeTexts.filter((text) => text === "Coding task" || text === "Review" || text === "Scheduler");
     const badges = badgeTexts.filter((text) => text !== sourceBadge);

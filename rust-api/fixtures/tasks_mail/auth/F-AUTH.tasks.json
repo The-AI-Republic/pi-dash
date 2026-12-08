@@ -21,7 +21,7 @@
         "forgot_password_url": "abs_url"
       },
       "relative_link": "/accounts/reset-password/?uidb64={uidb64}&token={token}&email={email}",
-      "subject": "A new password to your Pi Dash account has been requested",
+      "subject": "A new password to your Open Dash account has been requested",
       "template": "emails/auth/forgot_password.html"
     },
     "magic_link(email, key, token)": {
@@ -30,7 +30,7 @@
         "code": "token",
         "email": "email"
       },
-      "subject": "Your unique Pi Dash login code is {token}",
+      "subject": "Your unique Open Dash login code is {token}",
       "template": "emails/auth/magic_signin.html"
     },
     "send_email_update_confirmation(email)": {
@@ -38,7 +38,7 @@
         "email": "email"
       },
       "log": "f'Email update confirmation sent successfully to {email}.' (only task with interpolated log)",
-      "subject": "Pi Dash email address successfully updated",
+      "subject": "Open Dash email address successfully updated",
       "template": "emails/user/email_updated.html"
     },
     "send_email_update_magic_code(email, token)": {

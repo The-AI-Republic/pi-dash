@@ -15210,7 +15210,7 @@ export async function serverPageRequestStatus(
 // Appended; existing helpers above are untouched per the shared harness
 // contract. POST /api/workspaces/ unconditionally queues the workspace_seed
 // celery task, which creates exactly one project NAMED AFTER THE WORKSPACE
-// seconds to minutes later (the seed file's "Pi Dash Demo Project" title is
+// seconds to minutes later (the seed file's "Open Dash Demo Project" title is
 // discarded; only its description and demo content survive). Specs that
 // provision a fresh workspace and then assert emptiness or exact counts race
 // that task: on a fast worker the seed lands before the assertion and fails

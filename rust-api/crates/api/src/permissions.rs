@@ -20,7 +20,7 @@
 //!   `{"detail":"You do not have permission to perform this action."}`
 //! - desktop gate (`IsDesktopSession.message`, key order `error`, `detail`):
 //!   `{"error":"desktop_session_required","detail":"This endpoint is
-//!   available to the Pi Dash desktop app."}`
+//!   available to the Open Dash desktop app."}`
 //!
 //! The bodies are string constants on purpose: building them through
 //! `serde_json::json!` would re-sort object keys alphabetically (`detail`
@@ -40,7 +40,7 @@ pub const PERMISSION_DENIED_BODY: &str = r#"{"error":"You don't have the require
 pub const DEFAULT_DENIED_BODY: &str =
     r#"{"detail":"You do not have permission to perform this action."}"#;
 /// Exact bytes of the `IsDesktopSession` 403 body (key order preserved).
-pub const DESKTOP_REQUIRED_BODY: &str = r#"{"error":"desktop_session_required","detail":"This endpoint is available to the Pi Dash desktop app."}"#;
+pub const DESKTOP_REQUIRED_BODY: &str = r#"{"error":"desktop_session_required","detail":"This endpoint is available to the Open Dash desktop app."}"#;
 
 fn json_forbidden(body: &'static str) -> Response {
     Response::builder()

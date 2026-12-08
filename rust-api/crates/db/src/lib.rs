@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Database kernel for the Pi Dash Rust backend.
+//! Database kernel for the Open Dash Rust backend.
 //!
 //! The data layer every port builds on:
 //!

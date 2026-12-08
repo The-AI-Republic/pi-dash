@@ -3183,7 +3183,7 @@ mod part2_tests {
                     port: serde_json::json!(587),
                     use_tls: serde_json::json!("1"),
                     use_ssl: serde_json::json!("0"),
-                    from_email: "Team Pi Dash <team@airepublic.com>".to_owned(),
+                    from_email: "Team Open Dash <team@airepublic.com>".to_owned(),
                 },
                 mark_sent: Mutex::new(Vec::new()),
                 actor_calls: Mutex::new(Vec::new()),
@@ -3234,7 +3234,7 @@ mod part2_tests {
         let envelope = &envelopes[0];
         assert_eq!(envelope.subject, "PROJ-12 Fix login");
         assert_eq!(envelope.to.as_deref(), Some("recv@example.com"));
-        assert_eq!(envelope.from_email, "Team Pi Dash <team@airepublic.com>");
+        assert_eq!(envelope.from_email, "Team Open Dash <team@airepublic.com>");
         assert_eq!(envelope.port, 587);
         assert!(envelope.use_tls);
         assert!(!envelope.use_ssl);

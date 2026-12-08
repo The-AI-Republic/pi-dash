@@ -4,6 +4,7 @@
 import type { ResolvedPromptSection } from "@pidash/api-client";
 import { describe, expect, it } from "vitest";
 
+import { PRODUCT_NAME } from "../../instance/index.js";
 import {
   CUSTOMIZE_PERSONAL_LABEL,
   CUSTOMIZE_WORKSPACE_LABEL,
@@ -106,7 +107,7 @@ describe("mergePromptSections", () => {
 
 describe("sourceBadgeFor", () => {
   it("badges the default rung", () => {
-    expect(sourceBadgeFor("default")).toBe("Pi Dash default");
+    expect(sourceBadgeFor("default")).toBe(`${PRODUCT_NAME} default`);
   });
 
   it("badges the workspace rung", () => {
@@ -118,7 +119,7 @@ describe("sourceBadgeFor", () => {
   });
 
   it("falls back to the default badge for unknown rungs", () => {
-    expect(sourceBadgeFor("archived")).toBe("Pi Dash default");
+    expect(sourceBadgeFor("archived")).toBe(`${PRODUCT_NAME} default`);
   });
 });
 

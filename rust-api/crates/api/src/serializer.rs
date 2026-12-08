@@ -1,4 +1,4 @@
-//! DRF-compatible JSON kernel for the Pi Dash Rust backend.
+//! DRF-compatible JSON kernel for the Open Dash Rust backend.
 //!
 //! Mirrors the output half of `DynamicBaseSerializer`
 //! (`pi_dash/app/serializers/base.py`, also `pi_dash/space/serializer/base.py`)

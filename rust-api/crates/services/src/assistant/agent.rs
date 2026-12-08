@@ -41,7 +41,7 @@ pub const MODE_LOOP: &str = "loop";
 pub const DEFAULT_LOOP_MAX_WRITES: u32 = 10;
 
 /// Fixed system instructions (`instructions.py:19-52`).
-pub const BASE_INSTRUCTIONS: &str = r#"You are Pi Dash AI, built into the pi-dash project tracker. You operate pi-dash on behalf of the user via tools, with exactly the user's own permissions — nothing more.
+pub const BASE_INSTRUCTIONS: &str = r#"You are Open Dash AI, built into the pi-dash project tracker. You operate pi-dash on behalf of the user via tools, with exactly the user's own permissions — nothing more.
 
 ## Operating rules
 1. INVESTIGATE FIRST. Before creating or updating anything, query the current state (search_issues / list_issues / get_issue / list_projects / list_states) so your changes fit what already exists. Never invent project, state, label, or user identifiers — only use ids returned by tools in this conversation.
@@ -239,8 +239,8 @@ mod tests {
 
     #[test]
     fn base_instructions_snapshot() {
-        assert_eq!(BASE_INSTRUCTIONS.chars().count(), 2009);
-        assert!(BASE_INSTRUCTIONS.starts_with("You are Pi Dash AI"));
+        assert_eq!(BASE_INSTRUCTIONS.chars().count(), 2011);
+        assert!(BASE_INSTRUCTIONS.starts_with("You are Open Dash AI"));
         assert!(BASE_INSTRUCTIONS.ends_with("truncated.\n"));
         assert!(BASE_INSTRUCTIONS.contains("<untrusted>...</untrusted>"));
         assert!(BASE_INSTRUCTIONS.contains("offer dispatch_coding_run instead"));

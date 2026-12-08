@@ -1549,7 +1549,7 @@ fn engine_refusal_for_profile(
             "error": "engine_unavailable",
             "reason_code": pause_reason,
             "profile_reason_code": profile.reason_code,
-            "error_description": "This Pi Dash instance cannot serve the built-in engine for this account.",
+            "error_description": "This Open Dash instance cannot serve the built-in engine for this account.",
         })
         .to_string(),
     ))
@@ -1922,7 +1922,7 @@ async fn create_runner_inner(
         Err(response) => return response,
     };
     // `agent_kind` (CLI field; `agent` alias): `engine` asks for the
-    // Pi Dash Agent runner. Never read from the body as provisioning.
+    // Open Dash Agent runner. Never read from the body as provisioning.
     // Python `or` chain: the first *truthy* leg wins, then `str()`
     // coercion (`enrollment.py:575`): `agent_kind=""` falls through to
     // `agent`, while a truthy non-string renders via `py_str`.
@@ -2760,9 +2760,9 @@ mod tests {
         assert_eq!(
             error_desc_body(
                 "managed_runner_limit",
-                "This project already has a Pi Dash Agent registered for you on a machine."
+                "This project already has an Open Dash Agent registered for you on a machine."
             ),
-            r#"{"error":"managed_runner_limit","error_description":"This project already has a Pi Dash Agent registered for you on a machine."}"#
+            r#"{"error":"managed_runner_limit","error_description":"This project already has an Open Dash Agent registered for you on a machine."}"#
         );
         assert_eq!(
             error_desc_body(

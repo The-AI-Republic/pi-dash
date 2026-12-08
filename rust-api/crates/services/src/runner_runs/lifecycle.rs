@@ -396,7 +396,7 @@ impl CommentPlan {
     }
 
     /// Failure comment (`_post_failure_comment:390-399`): `SYSTEM` /
-    /// `"Pi Dash"` / run id.
+    /// `"Open Dash"` / run id.
     pub fn failure(comment_html: String, run_id: Uuid) -> Self {
         Self {
             comment_stripped: ml_strip_tags(&comment_html),
@@ -2682,7 +2682,7 @@ mod tests {
         );
         assert_eq!(
             gold["comment"].get("speaker_label").and_then(Value::as_str),
-            Some("Pi Dash")
+            Some("Open Dash")
         );
         assert_eq!(plan.speaker, CommentSpeaker::System);
         // Detail is stripped before render.

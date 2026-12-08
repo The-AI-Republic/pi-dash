@@ -43,6 +43,7 @@
 // seats whatever member/guest it needs, all through the public API, so
 // scenarios never share server state.
 import { test, expect } from "../fixtures";
+import { PRODUCT_NAME } from "../../../src/features/instance/brand";
 import {
   ROLE,
   browserSessionCookies,
@@ -207,9 +208,12 @@ test(
 
     await driver.wsSettingsServeInstanceNotReady();
     await driver.openAuthenticated(sectionPath(world.workspaceSlug, "members"), cookies);
+    // The rebuild renders the heading from PRODUCT_NAME; the oracle keeps
+    // the pre-rename wording.
+    const notReadyHeading = driver.target === "web_new" ? `Welcome to ${PRODUCT_NAME}` : "Welcome to Pi Dash";
     await expect
       .poll(() => driver.wsSettingsNotReadyFacts().then((facts) => facts.heading), { timeout: 60_000 })
-      .toBe("Welcome to Pi Dash");
+      .toBe(notReadyHeading);
 
     const facts = await driver.wsSettingsNotReadyFacts();
     expect(facts.getStartedHref).toContain("/god-mode");

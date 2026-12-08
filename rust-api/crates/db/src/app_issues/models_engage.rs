@@ -115,7 +115,7 @@
 //!   space-list filtering and create-time forcing of `EXTERNAL` live in
 //!   the space views, not here. The model stores whatever it is given.
 //! * The `labels` array (`size=8`, 32-char elements) carries behavior
-//!   markers such as `fold`, which is opt-in (`:564-566`): Pi Dash never
+//!   markers such as `fold`, which is opt-in (`:564-566`): Open Dash never
 //!   infers it from the body or speaker. No inference here.
 //! * `edited_at` is set by the comment view iff `comment_html` changed
 //!   (`app/views/issue/comment.py:124-127`), never by the model. No

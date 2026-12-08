@@ -118,7 +118,7 @@ fn has_key_fn(presence: Arc<HashMap<Uuid, bool>>) -> impl Fn(Uuid) -> bool + Clo
 /// universe: one installed-seam consult per user over the key bits
 /// (`user_has_llm_config`, `agent_execution.py:69-80`). The CE default
 /// answers the key bit; the overlay routes OpenHub/Codex/BYOK through
-/// the same single switch point Pi Dash AI uses (PIDASHCONV-1051,
+/// the same single switch point Open Dash AI uses (PIDASHCONV-1051,
 /// installed worker-side in PIDASHCONV-1054). The worker closures are
 /// sync, so the async consult happens here at prefetch time and the
 /// driver reads the verdict map.

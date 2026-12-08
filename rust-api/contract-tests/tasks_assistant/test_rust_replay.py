@@ -605,7 +605,7 @@ def test_complete_turn_streams_and_prunes(db_conn):
         assert names == list(EXPECTED_LOCAL_TOOL_NAMES), f"registration order, got {names!r}"
         system = [m for m in body["messages"] if m["role"] == "system"]
         assert len(system) == 2, "base instructions + loop appendix"
-        assert "Pi Dash" in system[0]["content"]
+        assert "Open Dash" in system[0]["content"]
         user_messages = [
             m
             for m in body["messages"]

@@ -189,14 +189,14 @@ pub const INFINITE_MAX_TICKS: i64 = -1;
 
 /// Work-mode directive for `create_issue` outcome mode
 /// (`scheduler.py:53-61`).
-pub const OUTCOME_CREATE_ISSUE_DIRECTIVE: &str = "## Work mode: create issues\n\nFor each distinct finding, file a Pi Dash issue with the `pidash` CLI:\n    pidash issue create --project <PROJ> --title \"<short summary>\" \\\n        --description \"<file path, line range, evidence, severity, suggested fix>\"\nBefore creating an issue, list existing open issues and skip any finding that already has a corresponding open issue (de-dupe by file + root cause, not by exact title). Do NOT modify code.";
+pub const OUTCOME_CREATE_ISSUE_DIRECTIVE: &str = "## Work mode: create issues\n\nFor each distinct finding, file an Open Dash issue with the `pidash` CLI:\n    pidash issue create --project <PROJ> --title \"<short summary>\" \\\n        --description \"<file path, line range, evidence, severity, suggested fix>\"\nBefore creating an issue, list existing open issues and skip any finding that already has a corresponding open issue (de-dupe by file + root cause, not by exact title). Do NOT modify code.";
 
 /// Work-mode directive for `apply_fix` outcome mode (`scheduler.py:63-69`).
-pub const OUTCOME_APPLY_FIX_DIRECTIVE: &str = "## Work mode: apply fix\n\nFor each finding you are confident about, implement the fix and open a pull request for human review — do NOT merge it. Keep one PR per logical fix where practical. If a fix is risky, ambiguous, or larger than a focused change, do NOT force it: create a Pi Dash issue describing the finding instead (same form as create-issue mode).";
+pub const OUTCOME_APPLY_FIX_DIRECTIVE: &str = "## Work mode: apply fix\n\nFor each finding you are confident about, implement the fix and open a pull request for human review — do NOT merge it. Keep one PR per logical fix where practical. If a fix is risky, ambiguous, or larger than a focused change, do NOT force it: create an Open Dash issue describing the finding instead (same form as create-issue mode).";
 
 /// Work-mode directive for `fix_and_review` outcome mode
 /// (`scheduler.py:70-84`).
-pub const OUTCOME_FIX_AND_REVIEW_DIRECTIVE: &str = "## Work mode: file issue and delegate fix\n\nDo NOT modify code or open a pull request in this run — the fix is delegated to the issue agent. For each distinct finding, do ALL of the following:\n1. File a Pi Dash issue with the `pidash` CLI (de-dupe against existing open issues by file + root cause, as in create-issue mode), and note the issue identifier it returns. Write the description so an AI agent can implement the fix without re-investigating: file path(s) and line range, the evidence you observed, root cause, severity, a concrete suggested fix, and how to validate it:\n    pidash issue create --project <PROJ> --title \"<short summary>\" \\\n        --description \"<agent-ready technical details>\"\n2. Move the issue to In Progress — this automatically delegates it to the coding agent, which implements the fix and opens a pull request for human review:\n    pidash issue patch <IDENT> --state \"In Progress\"\nIf a finding is risky, ambiguous, or larger than a focused change, still file the issue but leave it in its default state (do NOT move it to In Progress) and describe the open questions in the issue description instead.";
+pub const OUTCOME_FIX_AND_REVIEW_DIRECTIVE: &str = "## Work mode: file issue and delegate fix\n\nDo NOT modify code or open a pull request in this run — the fix is delegated to the issue agent. For each distinct finding, do ALL of the following:\n1. File an Open Dash issue with the `pidash` CLI (de-dupe against existing open issues by file + root cause, as in create-issue mode), and note the issue identifier it returns. Write the description so an AI agent can implement the fix without re-investigating: file path(s) and line range, the evidence you observed, root cause, severity, a concrete suggested fix, and how to validate it:\n    pidash issue create --project <PROJ> --title \"<short summary>\" \\\n        --description \"<agent-ready technical details>\"\n2. Move the issue to In Progress — this automatically delegates it to the coding agent, which implements the fix and opens a pull request for human review:\n    pidash issue patch <IDENT> --state \"In Progress\"\nIf a finding is risky, ambiguous, or larger than a focused change, still file the issue but leave it in its default state (do NOT move it to In Progress) and describe the open questions in the issue description instead.";
 
 // CLOUD_SCHEDULER_DIRECTIVE and DIRECT_TASK_HEAD deleted in P3 step B.
 
@@ -483,7 +483,7 @@ pub fn assignee_display(display_name: Option<&str>, email: Option<&str>) -> Stri
 
 /// Audience-friendly speaker label for a comment (`context.py:268-294`).
 ///
-/// Bot comments flatten to one `Pi Dash Agent`-family label; explicit
+/// Bot comments flatten to one `Open Dash Agent`-family label; explicit
 /// speaker metadata wins over the actor because agent CLI comments may be
 /// submitted with a human token. Empty `speaker_type` means `"human"`
 /// (Python `or`), and the label is stripped.
@@ -510,7 +510,7 @@ pub fn comment_author_label(
             }
         }
         "system" => {
-            let name = if label.is_empty() { "Pi Dash" } else { label };
+            let name = if label.is_empty() { "Open Dash" } else { label };
             format!("System: {name}")
         }
         "integration" => {
@@ -523,7 +523,7 @@ pub fn comment_author_label(
         }
         _ => match actor {
             None => "Unknown".to_owned(),
-            Some(view) if view.is_bot => "AI agent: Pi Dash Bot".to_owned(),
+            Some(view) if view.is_bot => "AI agent: Open Dash Bot".to_owned(),
             _ => format!("Human: {actor_name}"),
         },
     }

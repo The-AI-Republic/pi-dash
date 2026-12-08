@@ -21,7 +21,7 @@ import {
 } from "../contracts/desktop-runtime.js";
 import { CONTRACT_WORKSPACE, contractEnabled, sharedDesktopSignedIn, sharedSignedIn } from "./setup.js";
 
-const DESKTOP_REFUSAL = "This endpoint is available to the Pi Dash desktop app.";
+const DESKTOP_REFUSAL = "This endpoint is available to the Open Dash desktop app.";
 const HOST_LABEL = "contract-desktop";
 
 async function refusal(call: Promise<unknown>): Promise<ApiError> {
@@ -81,9 +81,7 @@ describe.skipIf(!contractEnabled)("desktop enrollment success contract", () => {
 
   it("refuses enrollment in a workspace you are not in", async () => {
     const client = await sharedDesktopSignedIn();
-    const error = await refusal(
-      createDesktopEnroll(client, { workspaceSlug: "someone-elses", hostLabel: HOST_LABEL })
-    );
+    const error = await refusal(createDesktopEnroll(client, { workspaceSlug: "someone-elses", hostLabel: HOST_LABEL }));
     expect(error.status).toBe(404);
   });
 });

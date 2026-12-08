@@ -11,6 +11,7 @@
 // asserts both targets so the row proves the target, not the old bug.
 // Row: AGT-028.
 import { test, expect } from "../../fixtures";
+import { PRODUCT_NAME } from "../../../../src/features/instance/brand";
 import { serverPromptCompiled, serverPromptSections } from "../../helpers/api";
 import { specTags, specTitle } from "../../helpers/tags";
 import { schedulerHarness, seatMember } from "../support";
@@ -66,7 +67,7 @@ test(
         card.sections.forEach((section, index) => {
           expect(section.num).toBe(String(index + 1).padStart(2, "0"));
           expect(section.title).toBe(expected[index]?.title ?? "");
-          expect(section.sourceBadge).toBe("Pi Dash default");
+          expect(section.sourceBadge).toBe(driver.target === "web_new" ? `${PRODUCT_NAME} default` : "Pi Dash default");
         });
         expect(await driver.promptsReceiptExpanded(card.kind)).toBe(false);
         expect(await driver.promptsReceiptTemplate(card.kind)).toBeNull();

@@ -18,6 +18,7 @@
 // scrub their markers while keeping other query params; non-admins see
 // the no-admin view.
 import { test, expect } from "../fixtures";
+import { PRODUCT_NAME } from "../../../src/features/instance/brand";
 import {
   browserSessionCookies,
   createWorkspaceForProjects,
@@ -215,7 +216,13 @@ test(
         const facts = await driver.settingsProfileIntegrationsFacts();
         expect(facts.loading).toBe(false);
         expect(facts.noAdmin).toBe(false);
-        expect(facts.configuredWarning).toBe("GitHub App configuration is missing on this Pi Dash instance.");
+        // The rebuild renders the warning from PRODUCT_NAME; the oracle
+        // keeps the pre-rename wording.
+        const configuredWarning =
+          driver.target === "web_new"
+            ? `GitHub App configuration is missing on this ${PRODUCT_NAME} instance.`
+            : "GitHub App configuration is missing on this Pi Dash instance.";
+        expect(facts.configuredWarning).toBe(configuredWarning);
         const slugs = facts.workspaceOptions.map((option) => option.slug);
         expect(slugs).toContain(seed.workspaceSlug);
         expect(slugs).toContain(ws2.slug);
@@ -279,7 +286,10 @@ test(
         .poll(() => toastPoll(driver), { timeout: 15_000 })
         .toEqual({
           title: "GitHub connection failed",
-          message: "This install session was started by a different Pi Dash user.",
+          message:
+            driver.target === "web_new"
+              ? `This install session was started by a different ${PRODUCT_NAME} user.`
+              : "This install session was started by a different Pi Dash user.",
         });
       expect(await driver.settingsProfileCurrentQuery()).toBe("");
     });
@@ -305,7 +315,10 @@ test(
         .poll(() => toastPoll(driver), { timeout: 15_000 })
         .toEqual({
           title: "GitHub connection failed",
-          message: "Sign in to Pi Dash and start the GitHub App install again.",
+          message:
+            driver.target === "web_new"
+              ? `Sign in to ${PRODUCT_NAME} and start the GitHub App install again.`
+              : "Sign in to Pi Dash and start the GitHub App install again.",
         });
       expect(await driver.settingsProfileCurrentQuery()).toBe("foo=bar");
     });

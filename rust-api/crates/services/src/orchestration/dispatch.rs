@@ -112,7 +112,7 @@ pub const REASON_DEDICATED_RUNNER_REVOKED: &str = "dedicated-runner-revoked";
 
 /// The `no-llm-config` bounce body (`:1064-1070`), byte-verbatim.
 /// `format_html` with no args is a plain literal.
-pub const BOUNCE_BODY_NO_LLM_CONFIG: &str = "<p><strong>Agent run skipped — no AI provider configured.</strong></p><p>This project uses the Pi Dash Cloud Agent, which runs against the triggering user's AI provider. Configure one in Pi Dash AI settings, or assign this issue to a member who has one configured.</p>";
+pub const BOUNCE_BODY_NO_LLM_CONFIG: &str = "<p><strong>Agent run skipped — no AI provider configured.</strong></p><p>This project uses the Open Dash Cloud Agent, which runs against the triggering user's AI provider. Configure one in Open Dash AI settings, or assign this issue to a member who has one configured.</p>";
 
 /// The default bounce body (`:1002-1007`), byte-verbatim: every reason
 /// except `no-llm-config`.

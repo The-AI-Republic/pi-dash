@@ -1272,7 +1272,7 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
                     "error": "engine_unavailable",
                     "reason_code": pause_reason,
                     "engine_sign_in_state": state,
-                    "error_description": "This Pi Dash instance cannot serve the built-in engine for this account.",
+                    "error_description": "This Open Dash instance cannot serve the built-in engine for this account.",
                 })
                 .to_string(),
             )

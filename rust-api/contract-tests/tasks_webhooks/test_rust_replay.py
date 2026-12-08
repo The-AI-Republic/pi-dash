@@ -1682,7 +1682,7 @@ def test_rust_issue_activity_closed_to_writes_state_row_and_notifies(db_conn):
     (same auto-close payload): the Rust worker resolves ``closed_to``
     through the project-scoped states snapshot
     (``activity_dispatch.rs``), writes the one
-    ``"Pi Dash updated the state to "`` row, and enqueues + executes
+    ``"Open Dash updated the state to "`` row, and enqueues + executes
     ``notifications`` for the subscriber. Settlement plus the row
     diffs is the proof: with the Django worker stopped, a forward
     could never produce local rows.
@@ -1714,7 +1714,7 @@ def test_rust_issue_activity_closed_to_writes_state_row_and_notifies(db_conn):
     )
     assert row["field"] == "state"
     assert row["verb"] == "updated"
-    assert row["comment"] == "Pi Dash updated the state to "
+    assert row["comment"] == "Open Dash updated the state to "
     assert row["new_value"] == close_state["name"]
     assert row["new_identifier"] == str(close_state["id"])
     assert row["old_value"] is None
@@ -1731,7 +1731,7 @@ def test_rust_issue_activity_closed_to_writes_state_row_and_notifies(db_conn):
     assert note["receiver_id"] == str(sub["id"])
     assert note["entity_identifier"] == str(issue["id"])
     assert note["sender"] == "in_app:issue_activities:subscribed"
-    assert note["title"] == "Pi Dash updated the state to "
+    assert note["title"] == "Open Dash updated the state to "
     assert note["triggered_by_id"] == str(owner["id"])
     assert len(_added_rows(db_conn, "email_notification_logs", before)) == 1
 

@@ -50,7 +50,7 @@ pub const EMAIL_KEYS: [&str; 7] = [
     "EMAIL_FROM",
 ];
 
-const EMAIL_FROM_DEFAULT: &str = "Team Pi Dash <team@airepublic.com>";
+const EMAIL_FROM_DEFAULT: &str = "Team Open Dash <team@airepublic.com>";
 
 /// Where `key` is read from: its registry source, or `env` when unregistered
 /// (port of `_source`, `instance_value.py:14-18`).
@@ -69,7 +69,7 @@ pub fn source_of(registry: &ConfigRegistry, key: &str) -> ConfigSource {
 ///   env value or `None` when unset;
 /// * `EMAIL_PORT` defaults to the env value or integer `587`;
 /// * `EMAIL_USE_TLS` / `EMAIL_USE_SSL` default to `"1"` / `"0"`;
-/// * `EMAIL_FROM` defaults to `"Team Pi Dash <team@airepublic.com>"`.
+/// * `EMAIL_FROM` defaults to `"Team Open Dash <team@airepublic.com>"`.
 ///
 /// The reader is generic over a `Send + Sync` closure so callers can inject a
 /// map-backed stub in tests while the async composition below stays `Send`
@@ -339,7 +339,7 @@ mod tests {
                 ConfigValue::Int(587),
                 ConfigValue::Str("1".to_owned()),
                 ConfigValue::Str("0".to_owned()),
-                ConfigValue::Str("Team Pi Dash <team@airepublic.com>".to_owned()),
+                ConfigValue::Str("Team Open Dash <team@airepublic.com>".to_owned()),
             ]
         );
     }
@@ -401,7 +401,7 @@ mod tests {
                 ConfigValue::Int(587),
                 ConfigValue::Str("1".to_owned()),
                 ConfigValue::Str("0".to_owned()),
-                ConfigValue::Str("Team Pi Dash <team@airepublic.com>".to_owned()),
+                ConfigValue::Str("Team Open Dash <team@airepublic.com>".to_owned()),
             ]
         );
     }

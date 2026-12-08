@@ -1,11 +1,11 @@
 ---
 key: pidash-cli
-title: Pi Dash CLI usage
+title: Open Dash CLI usage
 customizable: locked
 ---
-## Pi Dash CLI (`pidash`)
+## Open Dash CLI (`pidash`)
 
-`pidash` is your only channel to Pi Dash. It is already authenticated **as this runner's owner**; your writes carry their identity{% if run.kind != "chat" %} plus this run's id{% endif %}. Do not use `curl` or raw HTTP. Never print, log or record any `PIDASH_*` value or anything from the pidash config.
+`pidash` is your only channel to Open Dash. It is already authenticated **as this runner's owner**; your writes carry their identity{% if run.kind != "chat" %} plus this run's id{% endif %}. Do not use `curl` or raw HTTP. Never print, log or record any `PIDASH_*` value or anything from the pidash config.
 
 {% if run.kind != "scheduler" and run.kind != "chat" %}
 `PIDASH_ISSUE_IDENTIFIER`, `PIDASH_PROJECT` and `PIDASH_RUN_ID` are set, so commands default to this issue and run. (If a bare command says the issue identifier is missing, pass `{{ issue.identifier }}`.)
@@ -61,7 +61,7 @@ Run `pidash docs <topic>` (or `pidash <command> --help`) before first use. If `p
 - `context`: the `context.md` files that list the projects on this machine
 - `workspace`: me
 
-You don't need to load a `pidash` / `pi-dash` skill: this section and `pidash docs` are the reference. Commands that manage the runner itself are refused inside a run;{% if run.kind != "scheduler" and run.kind != "chat" %} if one seems necessary, the run is blocked (see "Blocking the run").{% else %}{% if run.kind == "chat" %} if one seems necessary, say so in chat instead of calling it.{% else %} if one seems necessary, file a Pi Dash issue describing the blocker instead (see "Ending the scheduled run").{% endif %}{% endif %} `pidash issue re-tick` is a human decision; never call it.
+You don't need to load a `pidash` / `pi-dash` skill: this section and `pidash docs` are the reference. Commands that manage the runner itself are refused inside a run;{% if run.kind != "scheduler" and run.kind != "chat" %} if one seems necessary, the run is blocked (see "Blocking the run").{% else %}{% if run.kind == "chat" %} if one seems necessary, say so in chat instead of calling it.{% else %} if one seems necessary, file an Open Dash issue describing the blocker instead (see "Ending the scheduled run").{% endif %}{% endif %} `pidash issue re-tick` is a human decision; never call it.
 
 ### Available states
 

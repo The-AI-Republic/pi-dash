@@ -43,6 +43,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test, expect } from "../fixtures";
+import { PRODUCT_NAME } from "../../../src/features/instance/brand";
 import {
   serverAdminCreateLoopJob,
   serverAdminDeleteLoopJobsBySlugPrefix,
@@ -484,11 +485,14 @@ test(
   async ({ driver, seed }: { driver: ParityDriver; seed: ParitySeedFacts }) => {
     await openDashboard(driver, seed);
     await ensureExpanded(driver);
+    // The rebuild renders the redirect label from PRODUCT_NAME; the oracle
+    // keeps the pre-rename wording.
+    const redirectLabel = driver.target === "web_new" ? `Redirect to ${PRODUCT_NAME}` : "Redirect to Pi Dash";
     // Expanded, the redirect link carries its own text, so its tooltip
     // stays disabled.
-    expect(await driver.adminFooterTooltip("redirect", "Redirect to Pi Dash")).toBe(null);
+    expect(await driver.adminFooterTooltip("redirect", redirectLabel)).toBe(null);
     await driver.adminSidebarToggleCollapse();
-    expect(await driver.adminFooterTooltip("redirect", "Redirect to Pi Dash")).toBe("Redirect to Pi Dash");
+    expect(await driver.adminFooterTooltip("redirect", redirectLabel)).toBe(redirectLabel);
     expect(await driver.adminFooterTooltip("help", "Help")).toBe("Help");
     expect(await driver.adminFooterTooltip("toggle", "Toggle sidebar")).toBe("Toggle sidebar");
   }

@@ -35,6 +35,7 @@
 // Loading shows five-bar skeletons on both the landing and the provider
 // body.
 import { test, expect } from "../fixtures";
+import { PRODUCT_NAME } from "../../../src/features/instance/brand";
 import { serverAdminGetConfigurations, serverAdminSession, serverAdminUpdateConfigurations } from "../helpers/api";
 import { specTags, specTitle } from "../helpers/tags";
 import type { ParityDriver, ParitySeedFacts } from "../drivers/parity-driver";
@@ -78,6 +79,15 @@ const METHOD_DESCRIPTIONS: Record<string, string> = {
   GitLab: "Allow members to log in or sign up to pi dash with their GitLab accounts.",
   Gitea: "Allow members to log in or sign up to pi dash with their Gitea accounts.",
 };
+
+/**
+ * The rebuild renders these strings from PRODUCT_NAME; the oracle keeps
+ * the pre-rename wording (including its lowercase "pi dash"). Mirror the
+ * rename for the web_new target only.
+ */
+function newBrandCopy(oracle: string): string {
+  return oracle.replaceAll("Pi Dash", PRODUCT_NAME).replaceAll("pi dash", PRODUCT_NAME);
+}
 
 /** Per-provider sub-page facts as rendered. */
 const PROVIDERS = [
@@ -298,7 +308,9 @@ test(
     expect(facts.cards.map((card) => card.name)).toEqual([...METHOD_ORDER]);
     for (const card of facts.cards) {
       expect(card.hasIcon).toBe(true);
-      expect(card.description).toBe(METHOD_DESCRIPTIONS[card.name]);
+      expect(card.description).toBe(
+        driver.target === "web_new" ? newBrandCopy(METHOD_DESCRIPTIONS[card.name]) : METHOD_DESCRIPTIONS[card.name]
+      );
     }
     // The magic-link card notes the SMTP prerequisite.
     expect(facts.cards[0]?.description ?? "").toContain("SMTP");
@@ -497,7 +509,9 @@ test(
         else await gotoProvider(driver, provider.key);
         const shell = await driver.adminAuthProviderFacts();
         expect(shell.name).toBe(provider.name);
-        expect(shell.description).toBe(provider.description);
+        expect(shell.description).toBe(
+          driver.target === "web_new" ? newBrandCopy(provider.description) : provider.description
+        );
         expect(shell.hasIcon).toBe(true);
         expect(shell.title).toBe(provider.title);
         expect(shell.toggleOn).toBe(false);

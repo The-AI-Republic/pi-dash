@@ -1167,7 +1167,8 @@ async fn ensure_github_integration(
     }
     let now = chrono::Utc::now();
     let id = uuid::Uuid::new_v4();
-    let description = serde_json::json!({"summary": "Mirror GitHub issues into Pi Dash projects."});
+    let description =
+        serde_json::json!({"summary": "Mirror GitHub issues into Open Dash projects."});
     let stamped: sea_orm::prelude::DateTimeWithTimeZone = now.into();
     let created = integrations::ActiveModel {
         id: Set(id),

@@ -1,4 +1,4 @@
-//! Cursor paginator kernel for the Pi Dash Rust backend.
+//! Cursor paginator kernel for the Open Dash Rust backend.
 //!
 //! Ports `pi_dash/utils/paginator.py` one for one: [`Cursor`] (the
 //! `value:offset:is_prev` format), [`OffsetPaginator`] math,

@@ -15,6 +15,7 @@
 // after copying the link, an error notice after a failed post),
 // never the sentences below.
 import { readStoredLanguage } from "../../../core/i18n/locales.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 
 /** Stable identifiers for every public-chrome string. */
 export const SPACE_MESSAGE_KEYS = [
@@ -127,7 +128,7 @@ const ENGLISH: Record<SpaceMessageKey, string> = {
   "loading.board": "Loading board",
   "loading.legacy": "Resolving board",
   "loading.instance": "Loading instance",
-  "failure.anchor.docTitle": "Pi Dash — Board not found",
+  "failure.anchor.docTitle": `${PRODUCT_NAME} — Board not found`,
   "failure.anchor.heading": "We couldn't find this board",
   "failure.anchor.body": "The board may have been withdrawn or the address may be mistyped.",
   "failure.anchor.art": "An empty notice board",

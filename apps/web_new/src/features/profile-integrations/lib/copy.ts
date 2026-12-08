@@ -4,6 +4,7 @@
 // Wording for the integrations tab (parity/specs/profile.md §11, PROF-025).
 // The headings, banners, status-field labels, install/refresh labels and
 // callback notices are pinned by the oracle.
+import { PRODUCT_NAME } from "../../instance/index.js";
 
 export const INTEGRATIONS_TAB_HEADING = "Integrations";
 export const INTEGRATIONS_TAB_INTRO = "Connect external services to workspaces you administer.";
@@ -14,7 +15,7 @@ export const NO_ADMIN_HEADING = "No admin workspaces";
 export const NO_ADMIN_COPY = "You need workspace admin access before you can install GitHub for a Pi Dash workspace.";
 
 export const GITHUB_PANEL_HEADING = "GitHub App";
-export const CONFIG_MISSING_WARNING = "GitHub App configuration is missing on this Pi Dash instance.";
+export const CONFIG_MISSING_WARNING = `GitHub App configuration is missing on this ${PRODUCT_NAME} instance.`;
 export const UNCONNECTED_COPY =
   "No GitHub App installation is connected for this workspace yet. Pi Dash will verify installation access after GitHub redirects you back.";
 export const SUSPENDED_BANNER = "This GitHub App installation is suspended or removed in GitHub.";

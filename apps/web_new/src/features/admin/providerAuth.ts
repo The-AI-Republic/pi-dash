@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 
 import { GOD_MODE_MOUNT } from "./adminShell.js";
 import type { ConfigMap } from "./authMethods.js";
+import { PRODUCT_NAME } from "../instance/index.js";
 
 export type AuthProviderSlug = "github" | "gitlab" | "gitea" | "google";
 
@@ -40,7 +41,7 @@ export interface AuthProviderDef {
 const GITHUB_PROVIDER: AuthProviderDef = {
   slug: "github",
   name: "GitHub",
-  description: "Allow members to login or sign up to pi dash with their GitHub accounts.",
+  description: `Allow members to login or sign up to ${PRODUCT_NAME} with their GitHub accounts.`,
   title: "GitHub Authentication - God Mode",
   enableKey: "IS_GITHUB_ENABLED",
   syncKey: "ENABLE_GITHUB_SYNC",
@@ -52,7 +53,7 @@ const GITHUB_PROVIDER: AuthProviderDef = {
 const GITLAB_PROVIDER: AuthProviderDef = {
   slug: "gitlab",
   name: "GitLab",
-  description: "Allow members to login or sign up to pi dash with their GitLab accounts.",
+  description: `Allow members to login or sign up to ${PRODUCT_NAME} with their GitLab accounts.`,
   title: "GitLab Authentication - God Mode",
   enableKey: "IS_GITLAB_ENABLED",
   syncKey: "ENABLE_GITLAB_SYNC",
@@ -64,7 +65,7 @@ const GITLAB_PROVIDER: AuthProviderDef = {
 const GITEA_PROVIDER: AuthProviderDef = {
   slug: "gitea",
   name: "Gitea",
-  description: "Allow members to login or sign up to pi dash with their Gitea accounts.",
+  description: `Allow members to login or sign up to ${PRODUCT_NAME} with their Gitea accounts.`,
   title: "Gitea Authentication - God Mode",
   enableKey: "IS_GITEA_ENABLED",
   syncKey: "ENABLE_GITEA_SYNC",
@@ -76,7 +77,7 @@ const GITEA_PROVIDER: AuthProviderDef = {
 const GOOGLE_PROVIDER: AuthProviderDef = {
   slug: "google",
   name: "Google",
-  description: "Allow members to login or sign up to pi dash with their Google accounts.",
+  description: `Allow members to login or sign up to ${PRODUCT_NAME} with their Google accounts.`,
   title: "Google Authentication - God Mode",
   enableKey: "IS_GOOGLE_ENABLED",
   syncKey: "ENABLE_GOOGLE_SYNC",

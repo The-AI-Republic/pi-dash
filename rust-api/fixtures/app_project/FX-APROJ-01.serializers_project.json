@@ -164,7 +164,7 @@
       "exc": "CloudAgentUnavailableAPI",
       "status_code": 409,
       "detail": {
-        "error": "Pi Dash Cloud Agent is not currently available",
+        "error": "Open Dash Cloud Agent is not currently available",
         "code": "cloud_agent_unavailable"
       },
       "default_code": null
@@ -223,7 +223,7 @@
     "class": "CloudAgentUnavailableAPI",
     "status_code": 409,
     "detail": {
-      "error": "Pi Dash Cloud Agent is not currently available",
+      "error": "Open Dash Cloud Agent is not currently available",
       "code": "cloud_agent_unavailable"
     },
     "default_code": "cloud_agent_unavailable"

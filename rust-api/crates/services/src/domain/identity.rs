@@ -673,15 +673,16 @@ pub async fn update_user_fields(
 pub const AGENT_USERNAME: &str = "pi_dash_agent";
 /// Bot email (`workpad.py:30`).
 pub const AGENT_USER_EMAIL: &str = "agent@example.com";
-/// Bot first name (`workpad.py:31`). Unchanged by P6a: the pair is
-/// "Pi Dash" / "Bot" (full "Pi Dash Bot").
+/// Bot first name (`workpad.py:31`). Unchanged by P6a and by the P5 rename:
+/// the pair is "Pi Dash" / "Bot" (the agent display name alone becomes
+/// "Open Dash Bot").
 pub const AGENT_USER_FIRST_NAME: &str = "Pi Dash";
 /// Bot last name (`workpad.py:32`, P6a: "Agent" → "Bot").
 pub const AGENT_USER_LAST_NAME: &str = "Bot";
 /// `display_name` the create path sets explicitly (P6a, decision 1):
-/// "Pi Dash Bot" — the full bot name, no longer the email-prefix
+/// "Open Dash Bot" — the full bot name, no longer the email-prefix
 /// derivation `User.save()` applies when the field is blank.
-pub const AGENT_DISPLAY_NAME: &str = "Pi Dash Bot";
+pub const AGENT_DISPLAY_NAME: &str = "Open Dash Bot";
 
 /// A real human account holds the reserved agent username
 /// (`workpad.py:35-41`). The message is verbatim.
@@ -3339,8 +3340,8 @@ mod tests {
             parsed["constants"]["AGENT_USER_LAST_NAME"]
         );
         // The create path sets the display name explicitly (P6a):
-        // "Pi Dash Bot", no longer the email-prefix derivation.
-        assert_eq!(AGENT_DISPLAY_NAME, "Pi Dash Bot");
+        // "Open Dash Bot", no longer the email-prefix derivation.
+        assert_eq!(AGENT_DISPLAY_NAME, "Open Dash Bot");
         assert_eq!(
             AgentUserCollisionError.to_string(),
             parsed["collision_error"].as_str().expect("collision_error")

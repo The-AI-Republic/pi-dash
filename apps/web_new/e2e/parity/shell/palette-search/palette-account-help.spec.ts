@@ -25,13 +25,16 @@ test.describe("command palette account + help", () => {
       await driver.pressPaletteOpenChord();
       await expect.poll(() => driver.isCommandPaletteOpen()).toBe(true);
 
+      // The rebuild drops the brand from the docs entry (the "Open" verb
+      // collides with it); the oracle keeps the branded title.
+      const docsLabel = driver.target === "web_new" ? "Open documentation" : "Open Pi Dash documentation";
       for (const label of [
         "Workspace invites",
         "Sign out",
         "Toggle app sidebar",
         "Copy current page URL",
         "Open keyboard shortcuts",
-        "Open Pi Dash documentation",
+        docsLabel,
         "Report a bug",
       ]) {
         expect(await driver.paletteHasCommand(label), `palette lists "${label}"`).toBe(true);
@@ -71,7 +74,8 @@ test.describe("command palette account + help", () => {
       await expect.poll(() => driver.isCommandPaletteOpen()).toBe(true);
 
       const newTab = driver.page.context().waitForEvent("page");
-      await driver.activatePaletteCommand("Open Pi Dash documentation");
+      const docsLabel = driver.target === "web_new" ? "Open documentation" : "Open Pi Dash documentation";
+      await driver.activatePaletteCommand(docsLabel);
       const tab = await newTab;
       await tab.waitForLoadState("domcontentloaded").catch(() => undefined);
       expect(tab.url()).toContain("github.com/The-AI-Republic/pi-dash");

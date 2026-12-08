@@ -9,6 +9,8 @@
 // parity scenarios; everything else here is fresh structure.
 import type { InstanceConfigurationList } from "@pidash/api-client";
 
+import { PRODUCT_NAME } from "../instance/index.js";
+
 /** Own method ids in registry order; testids derive from these. */
 export type AuthMethodKey = "unique-codes" | "passwords" | "google" | "github" | "gitlab" | "gitea";
 
@@ -30,16 +32,16 @@ export interface AuthMethodDef {
 
 /**
  * Method cards in fixed render order: email magic-link codes,
- * passwords, Google, GitHub, GitLab, Gitea. Names and descriptions
- * match the parity scenario exactly, including its lowercase
- * "pi dash" in the GitLab and Gitea lines.
+ * passwords, Google, GitHub, GitLab, Gitea. Descriptions render the
+ * product name from PRODUCT_NAME; the parity scenario pins the
+ * pre-rename wording ("Pi Dash", lowercase "pi dash" on GitLab/Gitea)
+ * for the oracle target only.
  */
 export const AUTH_METHODS: readonly AuthMethodDef[] = [
   {
     key: "unique-codes",
     name: "Unique codes",
-    description:
-      "Log in or sign up for Pi Dash using codes sent via email. You need to have set up SMTP to use this method.",
+    description: `Log in or sign up for ${PRODUCT_NAME} using codes sent via email. You need to have set up SMTP to use this method.`,
     enableKey: "ENABLE_MAGIC_LINK_LOGIN",
     control: "toggle",
     credentialKeys: [],
@@ -55,7 +57,7 @@ export const AUTH_METHODS: readonly AuthMethodDef[] = [
   {
     key: "google",
     name: "Google",
-    description: "Allow members to log in or sign up for Pi Dash with their Google accounts.",
+    description: `Allow members to log in or sign up for ${PRODUCT_NAME} with their Google accounts.`,
     enableKey: "IS_GOOGLE_ENABLED",
     control: "oauth",
     providerSlug: "google",
@@ -64,7 +66,7 @@ export const AUTH_METHODS: readonly AuthMethodDef[] = [
   {
     key: "github",
     name: "GitHub",
-    description: "Allow members to log in or sign up for Pi Dash with their GitHub accounts.",
+    description: `Allow members to log in or sign up for ${PRODUCT_NAME} with their GitHub accounts.`,
     enableKey: "IS_GITHUB_ENABLED",
     control: "oauth",
     providerSlug: "github",
@@ -73,7 +75,7 @@ export const AUTH_METHODS: readonly AuthMethodDef[] = [
   {
     key: "gitlab",
     name: "GitLab",
-    description: "Allow members to log in or sign up to pi dash with their GitLab accounts.",
+    description: `Allow members to log in or sign up to ${PRODUCT_NAME} with their GitLab accounts.`,
     enableKey: "IS_GITLAB_ENABLED",
     control: "oauth",
     providerSlug: "gitlab",
@@ -82,7 +84,7 @@ export const AUTH_METHODS: readonly AuthMethodDef[] = [
   {
     key: "gitea",
     name: "Gitea",
-    description: "Allow members to log in or sign up to pi dash with their Gitea accounts.",
+    description: `Allow members to log in or sign up to ${PRODUCT_NAME} with their Gitea accounts.`,
     enableKey: "IS_GITEA_ENABLED",
     control: "oauth",
     providerSlug: "gitea",

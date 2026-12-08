@@ -10,6 +10,7 @@ import { Button } from "@pidash/kit";
 import * as React from "react";
 
 import { notifyError } from "../../../shared/shell/index.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 import { CLI_INSTALL_TABS, copyInstallCommand, detectCliInstallTab, type CliInstallTab } from "../onboarding.js";
 
 export const CLI_COPY_FAILED_TITLE = "Could not copy the command";
@@ -37,7 +38,7 @@ export function CliInstallStep({ onAdvance }: CliInstallStepProps): React.ReactE
     <section aria-labelledby="cli-install-heading" className="flex flex-col gap-(--space-6)">
       <div className="flex flex-col gap-(--space-2)">
         <h1 id="cli-install-heading" className="text-h2 text-(--text)">
-          Connect your AI agents with Pi Dash
+          Connect your AI agents with {PRODUCT_NAME}
         </h1>
         <p className="text-body text-(--text-muted)">
           The Pi Dash CLI is the link between your AI agents and Pi Dash: it is how you hand tasks to those agents. It

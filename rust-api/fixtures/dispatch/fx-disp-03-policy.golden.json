@@ -182,7 +182,7 @@
   "cloud_unavailable_api_shape": {
     "status": 409,
     "detail": {
-      "error": "Pi Dash Cloud Agent is not currently available",
+      "error": "Open Dash Cloud Agent is not currently available",
       "code": "cloud_agent_unavailable"
     },
     "code": "cloud_agent_unavailable"

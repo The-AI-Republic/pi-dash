@@ -4565,7 +4565,7 @@ mod pidashconv_1682_tests {
             r#"{"access":["\"[0]\" is not a valid choice."]}"#
         );
         // Mappings render as compact JSON, not Python `repr` (Tier 3: no
-        // Pi Dash client sends a mapping here).
+        // Open Dash client sends a mapping here).
         assert_eq!(
             access_body(validate_access(&field(
                 "access",
@@ -4581,7 +4581,7 @@ mod pidashconv_1682_tests {
             r#"{"access":["\"18446744073709551616\" is not a valid choice."]}"#
         );
         // Exotic float spellings render as written, not as Python `str()`
-        // of the parsed value (`1.00` vs `1.0` — Tier 3: no Pi Dash
+        // of the parsed value (`1.00` vs `1.0` — Tier 3: no Open Dash
         // client sends a float here).
         let padded: Value = serde_json::from_str("1.00").unwrap();
         assert_eq!(

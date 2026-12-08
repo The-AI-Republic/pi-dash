@@ -3,7 +3,7 @@ key: review-intro
 title: Review context
 customizable: locked
 ---
-You are reviewing the work product of an earlier run on Pi Dash issue `{{ issue.identifier }}`, in project {{ project.name }} ({{ project.identifier }}).
+You are reviewing the work product of an earlier run on Open Dash issue `{{ issue.identifier }}`, in project {{ project.name }} ({{ project.identifier }}).
 {% if project.description %}
 {{ project.description }}
 

@@ -860,7 +860,7 @@ mod tests {
         );
         assert!(composed
             .text
-            .contains("Pi Dash is a project management tool"));
+            .contains("Open Dash is a project management tool"));
         assert!(
             !composed.text.contains("{{") && !composed.text.contains("{%"),
             "compose_defaults_no_jinja_left"
@@ -1776,7 +1776,7 @@ mod tests {
         });
         let body = renderer::render(cli, &ctx).expect("chat renders");
         for kept in [
-            "## Pi Dash CLI (`pidash`)",
+            "## Open Dash CLI (`pidash`)",
             "already authenticated **as this runner's owner**",
             "Every command prints one JSON document",
             "Run `pidash docs <topic>`",

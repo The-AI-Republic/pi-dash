@@ -11,6 +11,7 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 
 const { contractMocks } = vi.hoisted(() => ({ contractMocks: { previewPrompt: vi.fn() } }));
 
@@ -87,7 +88,7 @@ describe("ReceiptCard", () => {
     expect(items).toHaveLength(2);
     expect(within(items[0] as HTMLElement).getByText("01")).toBeInTheDocument();
     expect(within(items[0] as HTMLElement).getByText("Intro")).toBeInTheDocument();
-    expect(within(items[0] as HTMLElement).getByText("Pi Dash default")).toBeInTheDocument();
+    expect(within(items[0] as HTMLElement).getByText(`${PRODUCT_NAME} default`)).toBeInTheDocument();
     expect(within(items[1] as HTMLElement).getByText("02")).toBeInTheDocument();
     expect(within(items[1] as HTMLElement).getByText("Your override")).toBeInTheDocument();
   });

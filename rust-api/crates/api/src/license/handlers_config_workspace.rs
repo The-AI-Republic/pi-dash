@@ -940,8 +940,8 @@ mod smtp {
     pub const DUMMY_BACKEND: &str = "django.core.mail.backends.dummy.EmailBackend";
 
     /// Fixed probe content (`configuration.py:170-171`).
-    const SUBJECT: &str = "Email Notification from Pi Dash";
-    const BODY: &str = "This is a sample email notification sent from Pi Dash application.";
+    const SUBJECT: &str = "Email Notification from Open Dash";
+    const BODY: &str = "This is a sample email notification sent from Open Dash application.";
     /// Django's global default (`DEFAULT_FROM_EMAIL`): the project does not
     /// override it, so a `NULL` `EMAIL_FROM` row falls back here
     /// (`EmailMessage.from_email` → `settings.DEFAULT_FROM_EMAIL`).
@@ -1686,7 +1686,7 @@ mod smtp {
         fn envelope_sanitizes_like_django_send() {
             let envelope = pidash_jobs::tasks_mail::mail_send::envelope_address;
             assert_eq!(
-                envelope("Team Pi Dash <team@airepublic.com>").expect("valid"),
+                envelope("Team Open Dash <team@airepublic.com>").expect("valid"),
                 "<team@airepublic.com>"
             );
             assert_eq!(
@@ -1698,7 +1698,7 @@ mod smtp {
                 "<bracketed@example.com>"
             );
             assert_eq!(
-                envelope("Équipe Pi Dash <team@x.com>").expect("valid"),
+                envelope("Équipe Open Dash <team@x.com>").expect("valid"),
                 "<team@x.com>"
             );
             assert_eq!(
@@ -1718,10 +1718,10 @@ mod smtp {
         fn message_bytes_encodes_headers_like_django() {
             let to = ["invite@münchen.de".to_owned()];
             let bytes =
-                message_bytes("Équipe Pi Dash <team@x.com>", &to).expect("encodable headers");
+                message_bytes("Équipe Open Dash <team@x.com>", &to).expect("encodable headers");
             let text = String::from_utf8(bytes).expect("DATA must stay valid UTF-8");
             assert!(
-                text.contains("From: =?utf-8?q?=C3=89quipe_Pi_Dash?= <team@x.com>"),
+                text.contains("From: =?utf-8?q?=C3=89quipe_Open_Dash?= <team@x.com>"),
                 "From display name not RFC 2047-encoded:\n{text}"
             );
             assert!(
@@ -1729,7 +1729,7 @@ mod smtp {
                 "To domain not punycoded:\n{text}"
             );
             assert!(
-                text.contains("Subject: Email Notification from Pi Dash"),
+                text.contains("Subject: Email Notification from Open Dash"),
                 "Subject changed:\n{text}"
             );
         }
@@ -1757,7 +1757,7 @@ mod smtp {
                 password: None,
                 use_tls: false,
                 use_ssl: false,
-                from_email: Some("Équipe Pi Dash <team@münchen.de>"),
+                from_email: Some("Équipe Open Dash <team@münchen.de>"),
                 recipients: &to,
             })
             .await;

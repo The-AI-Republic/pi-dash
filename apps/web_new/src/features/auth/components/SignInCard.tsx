@@ -18,6 +18,7 @@ import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { edition } from "../../../core/edition/index.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 import { platform } from "../../../core/platform/index.js";
 import { useInstanceConfig } from "../../../core/session/hooks.js";
 import {
@@ -403,7 +404,9 @@ export function SignInCard({
       ) : (
         <div className="flex flex-col gap-(--space-1)">
           <h1 className="text-h2 text-(--text)">Sign in to Pi Dash</h1>
-          <p className="text-body text-(--text-muted)">Welcome back to Pi Dash. Enter your work address to continue.</p>
+          <p className="text-body text-(--text-muted)">
+            Welcome back to {PRODUCT_NAME}. Enter your work address to continue.
+          </p>
         </div>
       )}
       {noMethods ? (

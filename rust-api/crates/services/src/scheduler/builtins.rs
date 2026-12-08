@@ -108,7 +108,7 @@ pub const SECURITY_AUDIT_PROMPT: &str = r#"Scan this project's source code for p
 (injection, auth bypass, secret leakage, unsafe deserialization, SSRF,
 insecure defaults).
 
-For each finding, create a Pi Dash issue using the `pi-dash` CLI:
+For each finding, create an Open Dash issue using the `pi-dash` CLI:
     pi-dash issue create \
       --title "[security] <short summary>" \
       --description "<file path, line range, vulnerable snippet,
@@ -153,7 +153,7 @@ path and line range, category (security|correctness) and a specific subtype,
 severity (high|medium|low), confidence (high|medium|low), a 1-3 sentence
 explanation of the exploit path or failure mode, and a concrete fix.
 
-For each NEW finding, create a Pi Dash issue with the `pi-dash` CLI. Use the
+For each NEW finding, create an Open Dash issue with the `pi-dash` CLI. Use the
 title prefix "[fable-security]" for security findings and "[fable-bug]" for
 correctness findings (a dedicated namespace so this audit does not collide with
 the basic "[security]" Security Audit scheduler):
@@ -459,14 +459,14 @@ mod tests {
         );
         assert_eq!(
             sha_hex(SECURITY_AUDIT_PROMPT),
-            "6cba8b5a8c04221b8dfdc4a23a8de31c60abe14ec6e1483d7e814a39ff35376f"
+            "7a855525bf65878414eaafc8aa5101a4a564d3ef3e5798580c24dc9d62a18eba"
         );
         assert_eq!(
             sha_hex(FABLE_AUDIT_PROMPT),
-            "63a696e7115b1724dd72b30ef575e76e4603a14c482aacdb48bef5f89f3b5b36"
+            "53044d46998c6e978bc8ee3e5f8f935d6ec0cb71147c05902183668571427eee"
         );
-        assert_eq!(SECURITY_AUDIT_PROMPT.chars().count(), 634);
-        assert_eq!(FABLE_AUDIT_PROMPT.chars().count(), 2962);
+        assert_eq!(SECURITY_AUDIT_PROMPT.chars().count(), 637);
+        assert_eq!(FABLE_AUDIT_PROMPT.chars().count(), 2965);
         assert_eq!(SOURCE_BUILTIN, "builtin");
         assert_eq!(
             SEED_DISPATCH_UID,

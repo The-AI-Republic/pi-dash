@@ -8,6 +8,8 @@
 // selection, and the marker keys disappear from the address while every
 // unrelated parameter stays exactly where it was.
 
+import { PRODUCT_NAME } from "../../instance/index.js";
+
 import { CALLBACK_FAILED_FALLBACK } from "./copy.js";
 
 export interface InstallCallback {
@@ -20,9 +22,9 @@ export interface InstallCallback {
 
 /** Failure codes the host can send, with the wording the member sees. */
 export const INSTALL_ERROR_MESSAGES: Readonly<Record<string, string>> = {
-  actor_mismatch: "This install session was started by a different Pi Dash user.",
+  actor_mismatch: `This install session was started by a different ${PRODUCT_NAME} user.`,
   github_verification_failed: "Pi Dash could not verify the GitHub installation.",
-  login_required: "Sign in to Pi Dash and start the GitHub App install again.",
+  login_required: `Sign in to ${PRODUCT_NAME} and start the GitHub App install again.`,
   installation_not_visible_to_user: "Your GitHub account cannot access that installation.",
   missing_installation_id: "GitHub did not return an installation id.",
   missing_oauth_code: "GitHub did not return a setup authorization code.",
