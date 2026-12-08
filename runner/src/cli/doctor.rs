@@ -742,7 +742,7 @@ fn detach_from_terminal(cmd: &mut Command) {
         cmd.pre_exec(|| {
             let fd = libc::open(c"/dev/tty".as_ptr(), libc::O_RDWR | libc::O_NOCTTY);
             if fd >= 0 {
-                libc::ioctl(fd, libc::TIOCNOTTY);
+                libc::ioctl(fd, libc::TIOCNOTTY as _);
                 libc::close(fd);
             }
             Ok(())

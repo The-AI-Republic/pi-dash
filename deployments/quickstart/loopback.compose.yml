@@ -1,0 +1,23 @@
+# Copyright (c) Pi Dash contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+#
+# Added by ./setup.sh quickstart on top of deployments/cli/community/docker-compose.yml.
+# It publishes the proxy on LISTEN_ADDRESS (127.0.0.1 unless you change it in
+# the quickstart's env file) instead of every interface, so a fresh install,
+# whose god-mode page is open until the instance admin exists, cannot be
+# reached from other machines. `!override` replaces the base file's port list
+# (Docker Compose 2.24.4 or newer; the quickstart checks this).
+services:
+  proxy:
+    ports: !override
+      - target: 80
+        published: ${LISTEN_HTTP_PORT:-80}
+        host_ip: ${LISTEN_ADDRESS:-127.0.0.1}
+        protocol: tcp
+        mode: host
+      - target: 443
+        published: ${LISTEN_HTTPS_PORT:-443}
+        host_ip: ${LISTEN_ADDRESS:-127.0.0.1}
+        protocol: tcp
+        mode: host

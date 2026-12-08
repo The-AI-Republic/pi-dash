@@ -53,6 +53,7 @@ import httpx
 import pytest
 
 from _harness import admin_client
+from _harness.diffs import expect, is_rust
 from _harness.redirects import assert_error_redirect, assert_success_redirect, query_of
 from _harness.settings import base_url
 
@@ -217,9 +218,10 @@ def test_signup_minimal_form_uses_defaults(bare_world):
     with db.connect() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT is_telemetry_enabled, instance_name FROM instances;")
-            # Telemetry is opt-in: a missing is_telemetry_enabled stores
-            # off; missing company_name arrives as "" and is stored verbatim.
-            assert cur.fetchone() == (False, "")
+            # DIFF-78: the new system's telemetry is opt-in (a missing
+            # is_telemetry_enabled stores off); the frozen Django stores its
+            # old "True" default. Missing company_name is stored verbatim.
+            assert cur.fetchone() == (expect("DIFF-78", django=True, rust=False), "")
 
 
 def test_signup_missing_fields_echoes_payload(bare_world):
@@ -237,7 +239,9 @@ def test_signup_missing_fields_echoes_payload(bare_world):
         "first_name": "False",
         "last_name": "",
         "company_name": "",
-        "is_telemetry_enabled": "False",
+        # DIFF-78: the new system echoes its parsed opt-in (off); the frozen
+        # Django echoes its old "True" default.
+        "is_telemetry_enabled": expect("DIFF-78", django="True", rust="False"),
     }
 
 
@@ -322,6 +326,12 @@ def test_signup_telemetry_is_opt_in(bare_world, posted, stored):
             "is_telemetry_enabled": posted,
         },
     )
+    if not is_rust():
+        # DIFF-78: the frozen Django saves the raw form value into the
+        # boolean column; anything but Python's exact "True"/"False"
+        # spellings fails model validation and the sign-up 500s.
+        assert res.status_code == 500, res.text[:300]
+        return
     assert_success_redirect(res, base=_admin_base())
     with db.connect() as conn:
         with conn.cursor() as cur:
@@ -336,7 +346,9 @@ def test_signup_error_echoes_parsed_telemetry(bare_world):
         data={"setup_proof": bare_world["proof"], "email": "a@example.com", "is_telemetry_enabled": "on"},
     )
     location = assert_error_redirect(res, base=_admin_base(), error_code=5155)
-    assert query_of(location)["is_telemetry_enabled"] == "True"
+    # DIFF-78: the new system echoes the parsed opt-in; the frozen Django
+    # echoes the raw value.
+    assert query_of(location)["is_telemetry_enabled"] == expect("DIFF-78", django="on", rust="True")
 
 
 # Claim rows for an email plus the instance row, when nothing was written:

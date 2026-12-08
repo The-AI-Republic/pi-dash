@@ -1,0 +1,65 @@
+# Copyright (c) Pi Dash contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+# Link and command checks for the self-host and contributor docs: every
+# relative link and anchor resolves, and every command names a script, mode,
+# flag, path, compose service or crate that exists. Runs when the docs change
+# and when a file they point at could have moved. Plain node:test over the
+# checkout, offline, no install step.
+name: docs-checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "README.md"
+      - "CONTRIBUTING.md"
+      - "SECURITY.md"
+      - "RELEASING.md"
+      - "AGENTS.md"
+      - "docs/**"
+      - "deployments/**"
+      - "setup.sh"
+      - "package.json"
+      - "turbo.json"
+      - "apps/*/package.json"
+      - "packages/*/package.json"
+      - "docker-compose*.yml"
+      - "rust-api/**/Cargo.toml"
+      - "runner/Cargo.toml"
+      - "runner/README.md"
+      - ".github/workflows/docs-checks.yml"
+  push:
+    branches: [main]
+    paths:
+      - "README.md"
+      - "CONTRIBUTING.md"
+      - "SECURITY.md"
+      - "RELEASING.md"
+      - "AGENTS.md"
+      - "docs/**"
+      - "deployments/**"
+      - "setup.sh"
+      - "package.json"
+      - "turbo.json"
+      - "apps/*/package.json"
+      - "packages/*/package.json"
+      - "docker-compose*.yml"
+      - "rust-api/**/Cargo.toml"
+      - "runner/Cargo.toml"
+      - "runner/README.md"
+      - ".github/workflows/docs-checks.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  docs-checks:
+    name: docs links and commands
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test docs/checks/*.test.mjs

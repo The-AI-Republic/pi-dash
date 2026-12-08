@@ -29,10 +29,12 @@ Workflow file *contents* may otherwise change (P4 updates `cargo -p` /
 Usage (run with `python3 -I`):
 
     guard.py --repo ROOT --base SHA --head SHA [--pr-body-file FILE]
-             [--frozen-doc PATH] [--tool-dir DIR]
+             [--frozen-doc PATH ...] [--tool-dir DIR]
 
-`--frozen-doc` pins the list for both sides (private-pi-dash reads the OSS
-file); without it, base and head docs are compared for evolution.
+`--frozen-doc` pins the list for both sides and may be repeated: the lists
+are combined (private-pi-dash reads the OSS file plus its own file of
+private-only rows); without it, base and head docs are compared for
+evolution.
 `--tool-dir` pins the rename tool for check 3 (private runs the OSS tool).
 """
 
@@ -361,7 +363,7 @@ def main(argv=None):
     parser.add_argument("--base", required=True)
     parser.add_argument("--head", required=True)
     parser.add_argument("--pr-body-file", default=None)
-    parser.add_argument("--frozen-doc", default=None)
+    parser.add_argument("--frozen-doc", action="append", default=None)
     parser.add_argument("--tool-dir", default=None)
     args = parser.parse_args(argv)
 
@@ -377,7 +379,8 @@ def main(argv=None):
     failures += check_migrations(entries, allow_cargo_toml=is_code)
 
     if args.frozen_doc:
-        doc_text = Path(args.frozen_doc).read_text(encoding="utf-8")
+        doc_text = "\n".join(Path(doc).read_text(encoding="utf-8")
+                             for doc in args.frozen_doc)
         frozen_failures, notices = check_frozen_counts(
             repo, args.base, args.head, doc_text, doc_text)
     else:

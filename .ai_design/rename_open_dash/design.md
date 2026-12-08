@@ -16,7 +16,7 @@ Rename the product, and the code that will survive, from **Pi Dash** to **Open D
 ### Non-goals
 
 - **Code being deleted soon** (§3, excluded): Python backend and the old frontend stay "Pi Dash" until deleted.
-- Renaming prod or self-host infra, stored data, migration history, or historical text (`.ai_design/`, issue identifiers `PIDASHCONV-*`/`PIDESKAPP-*`/`NEWPIDASH-*`, changelogs).
+- Renaming prod or self-host infra, stored data, migration history, or historical text (`.ai_design/`, issue identifiers, changelogs).
 - Renaming the OSS GitHub repo (§5 P5, §2.3 R1).
 - Switching the CLI name used in prompts, skills or env vars to `opendash` (rev 1's P6 is dropped).
 
@@ -30,7 +30,7 @@ Rename the product, and the code that will survive, from **Pi Dash** to **Open D
 | OSS in scope (§3) | ~7.1k | ~44k | ~53 |
 | private (whole repo) | 584 | ~9.4k | 165 |
 
-In scope, by area: `rust-api/` ~2.1k files / 28k mentions (≈10.8k crate imports `pidash_db`, `pidash_services`, …; ≈4.9k `PIDASHCONV` refs); `apps/web_new` ~4.5k / 9.4k (≈4.5k copyright headers; 2,162 `@pidash/*` imports); `runner/` ~180 / 3.7k; `packages/{kit,api-client}` ~315 / 460; `desktop/` + `pidash-ipc/` ~45 / 700.
+In scope, by area: `rust-api/` ~2.1k files / 28k mentions (≈10.8k crate imports `pidash_db`, `pidash_services`, …; ≈4.9k issue-key refs); `apps/web_new` ~4.5k / 9.4k (≈4.5k copyright headers; 2,162 `@pidash/*` imports); `runner/` ~180 / 3.7k; `packages/{kit,api-client}` ~315 / 460; `desktop/` + `pidash-ipc/` ~45 / 700.
 
 ### 2.2 Spelling variants
 
@@ -44,26 +44,26 @@ Every row is a string that crosses a process, machine, storage or version bounda
 
 | # | String | Where | Why frozen |
 |---|---|---|---|
-| A1 | Job names `pi_dash.bgtasks.*`, `pi_dash.license.bgtasks.*` (~64) | `rust-api/crates/jobs`, `services`; private `rust-cloud/.../mcp/tools_relations_comments.rs:2474`, `platform/workspaces.rs:402` | Stored in the Postgres job table `rust_job_queue` (no broker, `jobs/src/worker.rs:4-10`). During a rolling deploy a row written by an old pod and claimed by a new worker fails with `unknown task <name>` (`worker.rs:218-235`). Also diffed by `contract-tests/parity/job_inventory.py`. |
+| A1 | Job names `pi_dash.bgtasks.*`, `pi_dash.license.bgtasks.*` (~64) | `rust-api/crates/jobs`, `services`; the cloud edition's MCP and platform code | Stored in the Postgres job table `rust_job_queue` (no broker, `jobs/src/worker.rs:4-10`). During a rolling deploy a row written by an old pod and claimed by a new worker fails with `unknown task <name>` (`worker.rs:218-235`). Also diffed by `contract-tests/parity/job_inventory.py`. |
 | A2 | `iss "pi-dash-cloud"` | `rust-api/crates/auth/src/jwt.rs:27,163`; `services/src/runner_enroll/tokens.rs:312` | Runner access tokens (≈1 h), minted and verified by rust-api. A rename rejects tokens in flight during the deploy (runners refresh, but it's a needless blip). |
-| A3 | `aud "pi-dash"` (default of `PLATFORM_IOS_AUDIENCE`) | `rust-cloud/crates/cloud-api/src/platform/token.rs:40,357`; `cloud-db/src/config.rs:358` | iOS platform-federation token audience; the issuer side is outside these repos. |
-| A4 | Cookies `pidash_access`, `pidash_refresh` | `rust-cloud` (configurable via `AIREPUBLIC_{ACCESS,REFRESH}_COOKIE`, `cloud-db/src/config.rs:290`) | Live browser sessions. |
+| A3 | `aud "pi-dash"` (default of `PLATFORM_IOS_AUDIENCE`) | Cloud edition platform-federation code and config | iOS platform-federation token audience; the issuer side is outside these repos. |
+| A4 | Cookies `pidash_access`, `pidash_refresh` | Cloud edition (names are configurable) | Live browser sessions. |
 | A5 | Header `X-Pi-Dash-Run-Id` | `runner/src/api_client.rs:112`; `rust-api/.../v1_projects/handlers_project.rs:3454` | Sent by every installed runner; run lock. |
 | A6 | Header `x-pi-dash-skip-immediate-dispatch` | `rust-api/.../app_issues/handlers_core.rs:232` | No in-repo caller; callers may be external. |
 | A7 | Webhook headers `X-Pi Dash-Event`, `X-Pi Dash-Delivery`, `X-Pi Dash-Signature` | `rust-api/crates/jobs/src/tasks_webhooks/webhook_send.rs:264-268` | Users' webhook receivers match and verify them. |
 | A8 | Done-signal fence ```` ```pi-dash-done ```` | `rust-api/crates/types/src/orchestration/done_signal.rs:69` | Server parses it from agent output; prompts and agents emit it. |
-| A9 | MCP tool names `pidash_*` (31), `serverInfo.name "pidash-cloud"` | `rust-cloud/crates/cloud-api/src/mcp/` (`protocol.rs:310`) | Claude.ai connector and users' MCP configs. |
-| A10 | API-key prefix `pi_dash_api_`; webhook secret prefix `pi_dash_wh_` | minted at `app_integrations/handlers_github_ws.rs:1266`, `auth_oauth/device_flow.rs:1397`, `db/.../models_webhook.rs:90`; **checked** at private `rust-cloud/.../mcp/oauth.rs:1512` | MCP OAuth userinfo refuses tokens without the prefix; changing the minting side alone breaks MCP sign-in for new keys. |
+| A9 | MCP tool names `pidash_*` (31), `serverInfo.name "pidash-cloud"` | Cloud edition MCP server | Claude.ai connector and users' MCP configs. |
+| A10 | API-key prefix `pi_dash_api_`; webhook secret prefix `pi_dash_wh_` | minted at `app_integrations/handlers_github_ws.rs:1266`, `auth_oauth/device_flow.rs:1397`, `db/.../models_webhook.rs:90`; **checked** by the cloud edition's MCP OAuth | MCP OAuth userinfo refuses tokens without the prefix; changing the minting side alone breaks MCP sign-in for new keys. |
 | A11 | Wire values: `RunErrorSource` `pidash_runner`/`pidash_cloud` (serde snake_case of the variant name), error code `pidash_agent_not_editable`, reserved slugs `pi-dash-{pro,ultimate,enterprise}` | `types/src/runner_runs/diagnostics.rs:304-318`; `api/src/runner_enroll/delete_cmds.rs:1513`; `types/src/license/serializers_workspace.rs:121` | Old desktop builds bundle their own web_new. **Renaming the Rust variant changes the serialized value** — variant renames are forbidden in P4 (rule 3 covers it). |
 | A12 | Session key `pidash_client` | `rust-api/.../auth_oauth/handoff.rs:55`; `assistant/agent_profile.rs:106` | Stored in live sessions; distinguishes desktop from browser sessions. |
 | A13 | Prometheus metrics `pi_dash_runner_*`, `pi_dash_runs_*`, `pi_dash_approvals_pending` | `rust-api/.../runner_runs/metrics.rs:147-177` | External scrapers/dashboards. |
-| A14 | User agents `pidash/<v>`, `pidash-cli/<v>`, `pi-dash-github-sync`, `pi-dash-gitlab-sync`, `pi-dash-github-app`; Codex originator `pidash-cloud` | `runner/src/cloud/http.rs:174`; `api_client.rs:244`; `db/.../queries_github.rs:263`; `cloud-db/src/config.rs:667` | Low risk; frozen to avoid surprises with third-party allowlists. |
+| A14 | User agents `pidash/<v>`, `pidash-cli/<v>`, `pi-dash-github-sync`, `pi-dash-gitlab-sync`, `pi-dash-github-app`; Codex originator `pidash-cloud` | `runner/src/cloud/http.rs:174`; `api_client.rs:244`; `db/.../queries_github.rs:263`; cloud edition config | Low risk; frozen to avoid surprises with third-party allowlists. |
 
 **B. Stored data**
 
 | # | String | Where | Why frozen |
 |---|---|---|---|
-| B1 | Migration history tables `pidash_schema_migrations`, `pidash_cloud_schema_migrations` | `rust-api/crates/migration/src/lib.rs:45`; `rust-cloud/crates/cloud-migration/src/lib.rs:20` | **Critical.** Renaming makes the migrator see no history and re-apply the baseline. |
+| B1 | Migration history tables: `pidash_schema_migrations` and the cloud edition's equivalent | `rust-api/crates/migration/src/lib.rs:45`; cloud edition migrator | **Critical.** Renaming makes the migrator see no history and re-apply the baseline. |
 | B2 | Bot username `pi_dash_agent` | `services/src/domain/identity.rs:673` | Bot is looked up by username; a rename creates a second bot. |
 | B3 | `pidash_sample` | `services/src/runner_runs/sample.rs:33` | Stored in `issues.external_source`, used as a filter. |
 | B4 | `"Issued by pidash auth login (device-code flow)."` | `db/src/auth_oauth/models.rs:375`; filter at `services/src/domain/tokens.rs:413` | Stored in `api_tokens.description` and matched; a text edit orphans every existing CLI token. |
@@ -95,24 +95,24 @@ Every row is a string that crosses a process, machine, storage or version bounda
 
 | # | String | Where | Why frozen |
 |---|---|---|---|
-| D1 | Tauri `productName "Pi Dash"` (and "Pi Dash Test") | `desktop/src-tauri/tauri.conf.json:3`; private `tauri.test.json` | Tauri derives the Windows MSI upgrade code (not pinned here) and the NSIS install folder/uninstall key from it, and Linux deb package names; release workflows hardcode `"Pi Dash.app"` (`release-desktop.yml:588`, `release-mac-app-store.yml:375`). Changing it installs a second app on Windows/Linux and breaks releases. Visible name changes go elsewhere (§5 P3). |
-| D2 | Identifiers `com.airepublic.pidash.oss`, `com.airepublic.pidash`, `com.airepublic.pidash.test`; `PiDash.entitlements`; MSIX `Identity Name="AIRepublic.PiDash"`, `Application Id="PiDash"`, `uap:Protocol Name="pidash"` | `desktop/` both repos; private `desktop/store/AppxManifest.xml` | Store listings, signing, keychain, data dir. |
-| D3 | Desktop binary `pi-dash-desktop` (`[[bin]]` and Tauri main binary) | `desktop/src-tauri/Cargo.toml:13`; private `AppxManifest.xml:26`, `package-store-msix.ps1:39,131` | MSIX packaging and installed exe name. |
-| D4 | Deep-link scheme `pidash://` (desktop, mobile), `pidash://auth/callback` | `tauri.conf.json:47`; `apps/mobile/app.json`; `cloud-db/src/config.rs:284` | OS registration by installed apps; OAuth redirect allowlists. |
-| D5 | Updater manifest on `pidash.airepublic.com`; bucket `pidash-desktop-releases` | private `desktop/tauri.cloud.json` | Installed apps' update channel. |
-| D6 | Build-time env `PIDASH_DESKTOP_SESSION_REFRESH_PATH`, `PIDASH_DESKTOP_CSP_CONNECT_SRC` (read via `option_env!`) | `desktop/src-tauri/src/main.rs:522,558`; private `release-desktop.yml:96-99` | A rename on one side compiles fine and silently disables session refresh / blocks S3. |
-| D7 | Mobile `bundleIdentifier`/`package` `com.airepublic.pidash`, slug `pidash-mobile`, `scheme` | private `apps/mobile/app.json` | Store identity. |
-| D8 | Mobile SecureStore keys `pidash.access_token`, `pidash.refresh_token`, `pidash.selected_workspace_id`, `pidash.preference.*` | private `apps/mobile/src/auth/session-store.ts:5-6`, `src/state/*.ts` | Renaming signs out every installed app. |
+| D1 | Tauri `productName "Pi Dash"` (and "Pi Dash Test") | `desktop/src-tauri/tauri.conf.json:3`; cloud edition test config | Tauri derives the Windows MSI upgrade code (not pinned here) and the NSIS install folder/uninstall key from it, and Linux deb package names; the cloud edition's desktop and Mac App Store release workflows hardcode `"Pi Dash.app"`. Changing it installs a second app on Windows/Linux and breaks releases. Visible name changes go elsewhere (§5 P3). |
+| D2 | Identifiers `com.airepublic.pidash.oss`, `com.airepublic.pidash`, `com.airepublic.pidash.test`; `PiDash.entitlements`; MSIX `Identity Name="AIRepublic.PiDash"`, `Application Id="PiDash"`, `uap:Protocol Name="pidash"` | `desktop/` in both repos, including the cloud edition's Store manifest | Store listings, signing, keychain, data dir. |
+| D3 | Desktop binary `pi-dash-desktop` (`[[bin]]` and Tauri main binary) | `desktop/src-tauri/Cargo.toml:13`; the cloud edition's MSIX packaging | MSIX packaging and installed exe name. |
+| D4 | Deep-link scheme `pidash://` (desktop, mobile), `pidash://auth/callback` | `tauri.conf.json:47`; mobile app config; cloud OAuth redirect config | OS registration by installed apps; OAuth redirect allowlists. |
+| D5 | Updater manifest on `pidash.airepublic.com`; the desktop release bucket | Cloud edition desktop config | Installed apps' update channel. |
+| D6 | Build-time env `PIDASH_DESKTOP_SESSION_REFRESH_PATH`, `PIDASH_DESKTOP_CSP_CONNECT_SRC` (read via `option_env!`) | `desktop/src-tauri/src/main.rs:522,558`; the cloud edition's desktop release workflow | A rename on one side compiles fine and silently disables session refresh / blocks S3. |
+| D7 | Mobile `bundleIdentifier`/`package` `com.airepublic.pidash`, slug `pidash-mobile`, `scheme` | Mobile app config (cloud edition) | Store identity. |
+| D8 | Mobile SecureStore keys `pidash.access_token`, `pidash.refresh_token`, `pidash.selected_workspace_id`, `pidash.preference.*` | Mobile app session and state stores (cloud edition) | Renaming signs out every installed app. |
 | D9 | web_new storage: IndexedDB `pidash-web-new`, stores `pidash.web`/`pidash.desktop`, localStorage keys `pidash:*`, `pidash-builtin`, `pidash-install-log` | `apps/web_new/src/core/platform/storage.ts:91`, `web.ts:124`, `tauri.ts:1019` | Users' saved state. |
 
 **E. Prod infra (private)**
 
 | # | String | Where | Why frozen |
 |---|---|---|---|
-| E1 | Binaries inside images: `pidash-api`, `pidash-cloud`, `pidash-migrate` | `rust-api/bin/*`; private `docker-compose.rust.ecr.yaml:73` (`exec pidash-migrate up`), `rust-cloud/Dockerfile:49-91` | Prod compose runs them by name. |
-| E2 | Compose project `rust-pidash-prod`; ECR repos `airepublic/rust-pidash`, `rust-pidash-web`, `rust-pidash-live`, `airepublic/pidash*`; CI runners `pidash-ci-runners` | private `.github/workflows/release.yml:107-108`, `deployments/` | Prod (EC2 + docker compose). |
-| E3 | SSM `/pidash/config/{prod,test,rust-prod,rust-test}/`; env keys `PIDASH_*`/`PI_DASH_*` (`PIDASH_CONFIG_ENV_KEYS`, `PIDASH_EDITION_MODULE`, `PIDASH_BEAT_ONLY`, `PI_DASH_URL`, …) | config registry; OSS `release.yml:677`; private `deployments/` | Prod config. |
-| E4 | Domains `pidash.airepublic.com`, `apipidash.airepublic.com`; buckets `pidash-desktop-releases`, `pi-dash-marketing` (image URLs in email templates) | everywhere; `rust-api/templates/emails/` | Users, OAuth, CORS, updater, already-sent emails. Buckets cannot be renamed. |
+| E1 | Binaries inside images: `pidash-api`, `pidash-cloud`, `pidash-migrate` | `rust-api/bin/*`; the cloud edition's image and prod compose | Prod compose runs them by name. |
+| E2 | Prod compose project, container registry repositories and CI runner group names | Cloud edition deployment config | Prod. The exact names are listed in the private repository. |
+| E3 | Secret-store config paths; env keys `PIDASH_*`/`PI_DASH_*` (`PIDASH_CONFIG_ENV_KEYS`, `PIDASH_EDITION_MODULE`, `PIDASH_BEAT_ONLY`, `PI_DASH_URL`, …) | config registry; OSS `release.yml:677`; cloud edition deployment config | Prod config. |
+| E4 | Domains `pidash.airepublic.com`, `apipidash.airepublic.com`; the desktop release bucket and `pi-dash-marketing` (image URLs in email templates) | everywhere; `rust-api/templates/emails/` | Users, OAuth, CORS, updater, already-sent emails. Buckets cannot be renamed. |
 
 **F. Self-hosted installs (OSS `deployments/`)**
 
@@ -126,7 +126,7 @@ Every row is a string that crosses a process, machine, storage or version bounda
 
 | # | String | Where | Why frozen |
 |---|---|---|---|
-| G1 | Skill name `pidash` (`skill/pidash/SKILL.md`, install path `~/.claude/skills/pidash`); plugin `name: "pidash"`; `pi-dash-skill` installer `REPO` and `skills/codex/pidash` folder | `skill/install.mjs:24`; private `plugins/*/pidash/.*-plugin/plugin.json`; `pi-dash-skill/install.mjs:35-36,172,187` | Renaming installs a second skill beside the old one. |
+| G1 | Skill name `pidash` (`skill/pidash/SKILL.md`, install path `~/.claude/skills/pidash`); plugin `name: "pidash"`; `pi-dash-skill` installer `REPO` and `skills/codex/pidash` folder | `skill/install.mjs:24`; the cloud edition's plugin manifests; the `pi-dash-skill` installer | Renaming installs a second skill beside the old one. |
 | G2 | Workflow file names and job IDs (required checks); in particular `.github/workflows/release.yml` (C4) | `.github/workflows/` both repos | Branch protection matches check names; C4 matches the file name. |
 
 ### 2.4 Parity suites compare visible text against code being deleted
@@ -140,9 +140,9 @@ Every row is a string that crosses a process, machine, storage or version bounda
 
 - web_new centralizes the brand in `apps/web_new/src/features/instance/brand.ts:9` (`PRODUCT_NAME`).
 - web_new's only workspace deps are `@pidash/api-client` and `@pidash/kit` (`apps/web_new/package.json:47-48`); `check-boundaries.mjs` bans `@pi-dash/*`.
-- `rust-cloud` depends on OSS Rust only through `pidash-sdk` at `OSS_PIN`. **But** private CI (`ci.yml:86`), `release-desktop.yml:116`, `release-mac-app-store.yml:42` (`OSS_REF: main`) and `docker/Dockerfile.web_new:55` (`pnpm --filter @pidash/kit build`) build against OSS **main HEAD**, so they break the moment an OSS rename merges, not when the pin moves. `ci.yml` already supports pointing `OSS_REF` at a branch.
-- private `ee-overlay/apps/web_new` imports `@pidash/api-client` (`src/core/edition/cloud.ts:21`) and the Vite alias `@pidash/edition` (driven by `PIDASH_EDITION_MODULE`).
-- private `apps/mobile` uses its own `@pi-dash/types` alias to a vendored copy (`tsconfig.json`, `babel.config.js:11`).
+- `rust-cloud` depends on OSS Rust only through `pidash-sdk` at `OSS_PIN`. **But** private CI, the desktop and Mac App Store release workflows (`OSS_REF: main`) and the cloud web image build (`pnpm --filter @pidash/kit build`) build against OSS **main HEAD**, so they break the moment an OSS rename merges, not when the pin moves. Private CI already supports pointing `OSS_REF` at a branch.
+- private `ee-overlay/apps/web_new` imports `@pidash/api-client` and the Vite alias `@pidash/edition` (driven by `PIDASH_EDITION_MODULE`).
+- private `apps/mobile` uses its own `@pi-dash/types` alias to a vendored copy.
 - `min_runner_version` is **advisory only** (server echoes it, `runner_open.rs:1529-1535`; runner shows a banner, `supervisor.rs:3129-3137`). The server does store each runner's version (`runner.runner_version`). The plan no longer depends on either.
 - Rust binaries already pin their names with `[[bin]]` (`rust-api/bin/pidash-api/Cargo.toml:8-10` → `pidash-api`; `desktop/src-tauri/Cargo.toml:12-14` → `pi-dash-desktop`), so package renames do not change binary names. Private `pidash-migrate` (package = binary) needs an explicit `[[bin]]` added before its package is renamed.
 - Two copyright header variants in scope: `Copyright (c) Pi Dash contributors` (~4.8k files) and `Copyright (c) 2023-present Pi Dash Software, Inc. and contributors` (~313 files, e.g. `desktop/src-tauri/src/main.rs:1`). §9.
@@ -163,7 +163,7 @@ Every row is a string that crosses a process, machine, storage or version bounda
 | Private `pi_dash_cloud/`, `pi_dash_cloud.egg-info/`, `ee-overlay/apps/{api,web,admin}`, `ee-overlay/packages/` | Deleted soon. |
 | OSS `rust-api/contract-tests/` | Imports the Django code (`_harness/contract_eager_settings.py:15 from pi_dash.settings.test import *`, `parity/job_inventory.py:59`); dies with Django. |
 | OSS `release/` | Release-verification identities (C4). |
-| Private `rust-cloud/crates/cloud-migration/src/sources.rs:16-18`, `rust-cloud/Dockerfile:36-37,58` (paths into `apps/api/pi_dash`, `pi_dash_cloud`) | Read excluded code at build time. |
+| The cloud edition's migration sources and image build steps that read `apps/api/pi_dash` and `pi_dash_cloud` | Read excluded code at build time. |
 | `packages/api-client/src/contracts/agent-run-wire.test.ts:56-58` (imports `apps/api/pi_dash/...py?raw`) | Coupled to Django; fix or delete with `apps/api`. |
 | `.ai_design/`, issue identifiers, changelogs | History. |
 
@@ -244,7 +244,7 @@ pidash-db = { path = "../db", package = "opendash-db" }
 
 **npm: alias, switch, remove.** pnpm supports workspace aliases (`"name": "workspace:other@*"`).
 
-1. **Private prep (before P4a):** switch name-based filters that build OSS packages to path filters (`docker/Dockerfile.web_new:55`: `pnpm --filter ./packages/kit build`), which work before and after.
+1. **Private prep (before P4a):** switch name-based filters that build OSS packages to path filters (in the cloud web image build: `pnpm --filter ./packages/kit build`), which work before and after.
 2. **OSS P4a:** rename `packages/kit` → `@open-dash/kit`, `packages/api-client` → `@open-dash/api-client`. `apps/web_new/package.json` lists both names, the old as aliases: `"@open-dash/api-client": "workspace:*"`, `"@pidash/api-client": "workspace:@open-dash/api-client@*"` (same for kit); tsconfig paths / Vite aliases accept both. Rewrite OSS imports to `@open-dash/*`. Private builds against OSS main keep working because `@pidash/*` still resolves.
 3. **Private switch:** `ee-overlay/apps/web_new` imports → `@open-dash/*`; `@pidash/edition` alias → `@open-dash/edition` with both accepted in OSS Vite config during the window; run private CI with `OSS_REF` = OSS main after P4a.
 4. **OSS P4b:** remove the `@pidash/*` aliases. Run private CI with `OSS_REF` = the P4b branch before merging.
@@ -315,7 +315,7 @@ In the test environment before prod. "Previous" = the release before the phase.
 | `rename-guard` green; frozen-string counts unchanged; no migration in diff | ✓ | ✓ | ✓ | ✓ |
 | Builds: rust-api, rust-cloud, runner (`dist plan`, all targets), desktop (all bundles), web_new, mobile | ✓ | ✓ | ✓ | |
 | Contract tests (Django + Rust matrix), `KNOWN_RUST_FAILURES.md` unchanged | | | ✓ | |
-| Migrator reports nothing pending on a copy of prod schema (`pidash_schema_migrations`, `pidash_cloud_schema_migrations` intact) | | | ✓ | ✓ |
+| Migrator reports nothing pending on a copy of prod schema (both migration history tables intact) | | | ✓ | ✓ |
 | A `rust_job_queue` row written by the previous server version runs after the deploy | | | ✓ | |
 | `pidash` and `opendash` both work on Linux, macOS (symlink), Windows (copy); `opendash update` updates `pidash`; `opendash install` writes `pidash` into launchd/systemd/scheduled task; `opendash` visible inside an agent run | ✓ | | | |
 | `pidash update` from the **previous** release succeeds; previous-release runner still enrolls, runs an issue, sends `X-Pi-Dash-Run-Id`, writes the workpad, finishes with `pi-dash-done` | ✓ | | ✓ | ✓ |
@@ -373,7 +373,7 @@ Two in-scope variants: `Copyright (c) Pi Dash contributors` (~4.8k files: web_ne
 | F6 said Claude/Codex plugins use MCP tool names | Plugins use the CLI; plugin/skill names frozen (G1) |
 | F15 froze private Django labels for tables | Those apps have no tables; row dropped (code excluded anyway) |
 | F17 treated `pidash_cli_login` as storage | Tauri command names; bundled together, not a contract |
-| F16 described ECS / RabbitMQ / private `pi-dash-db` | EC2 compose, ECR repos as listed (E2); `pi-dash-*` services are self-host (F2) |
+| F16 described ECS / RabbitMQ / private `pi-dash-db` | Compose on the cloud hosts, registry repos (E2); `pi-dash-*` services are self-host (F2) |
 | ~25 contracts missing | Added: B1 migration history tables, A7 webhook headers, A5/A6 headers, A8 done fence, A12 session key, B2–B7 stored values, A13 metrics, C2/C3 release layout, C4 signer identity, C7 Windows task, C13 Codex provider, C14 profile markers, D3 desktop binary, D6 build-time env, D8 mobile keys, D9 web storage, F1–F3 self-host, G1 skill names, G2 workflow names |
 | P2 symlink alias, "binary is argv[0]-agnostic" | `self_exe()` canonicalization at every self-path site; Windows `.exe` copy refreshed on update; alias in `runtime/bin`, desktop CLI and Homebrew |
 | P2 `OPENDASH_*` env aliases | Dropped |

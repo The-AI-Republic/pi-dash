@@ -203,6 +203,35 @@ class FrozenCountTest(SyntheticRepo):
         self.assertEqual(self.run_guard(head), 0)
 
 
+class PinnedDocsTest(SyntheticRepo):
+    """Repeated --frozen-doc combines the lists (private reads OSS + own)."""
+
+    def run_pinned(self, head):
+        first = self.tmp / "oss.md"
+        first.write_text(DOC_V1)
+        second = self.tmp / "private.md"
+        second.write_text("```frozen\nprivate-only\n```\n")
+        return guard.main([
+            "--repo", str(self.repo), "--base", self.base, "--head", head,
+            "--frozen-doc", str(first), "--frozen-doc", str(second),
+        ])
+
+    def test_second_doc_entry_is_counted(self):
+        (self.repo / "note.txt").write_text("private-only\n")
+        head = self.commit_head()
+        self.assertEqual(self.run_pinned(head), 1)
+
+    def test_first_doc_entry_is_counted(self):
+        (self.repo / "note.txt").write_text("frozen-one\n")
+        head = self.commit_head()
+        self.assertEqual(self.run_pinned(head), 1)
+
+    def test_unchanged_counts_pass(self):
+        (self.repo / "note.txt").write_text("nothing frozen here\n")
+        head = self.commit_head()
+        self.assertEqual(self.run_pinned(head), 0)
+
+
 class WorkflowTest(SyntheticRepo):
     WF = "on: push\njobs:\n  build:\n    runs-on: ubuntu\n  lint:\n    runs-on: ubuntu\n"
 
