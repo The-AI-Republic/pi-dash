@@ -10,7 +10,7 @@
 // checkmarks, the overflow menu three rows whose checkmarks follow the
 // active modes.
 import { Check, ChevronDown, MoreVertical, RefreshCw } from "lucide-react";
-import { Button, IconButton, Menu, Spinner, Tooltip } from "@pidash/kit";
+import { Button, IconButton, Menu, Spinner, Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import {

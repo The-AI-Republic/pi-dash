@@ -8,7 +8,7 @@
 // swaps it out in one commit once the read settles, and a background
 // refetch never brings it back.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 const PLACEHOLDER_ROWS = 4;

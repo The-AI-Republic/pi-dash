@@ -9,8 +9,8 @@
 // them. Re-tick follows the server's flag, so a refusal case never shows
 // an affordance.
 
-import { Button } from "@pidash/kit";
-import type { Issue } from "@pidash/api-client";
+import { Button } from "@open-dash/kit";
+import type { Issue } from "@open-dash/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import { Play, RotateCcw, RotateCw } from "lucide-react";
 import * as React from "react";

@@ -9,7 +9,7 @@ import { Ban, CheckCircle2, Circle, CircleDashed, CircleDot, Eye, FlaskConical, 
 import type { LucideIcon } from "lucide-react";
 import * as React from "react";
 
-import type { SpaceBoardState } from "@pidash/api-client";
+import type { SpaceBoardState } from "@open-dash/api-client";
 
 const GROUP_GLYPHS: Record<string, LucideIcon> = {
   backlog: CircleDashed,

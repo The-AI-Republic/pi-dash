@@ -7,7 +7,7 @@
 // map, the last-method-disable guard, and the OAuth configured check.
 // Card names, descriptions, and the guard scope are pinned by the
 // parity scenarios; everything else here is fresh structure.
-import type { InstanceConfigurationList } from "@pidash/api-client";
+import type { InstanceConfigurationList } from "@open-dash/api-client";
 
 /** Own method ids in registry order; testids derive from these. */
 export type AuthMethodKey = "unique-codes" | "passwords" | "google" | "github" | "gitlab" | "gitea";

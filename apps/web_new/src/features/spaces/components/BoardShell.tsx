@@ -8,8 +8,8 @@
 // this slice owns the composition points and the loading/failure states
 // around them.
 
-import { Spinner } from "@pidash/kit";
-import type { SpaceBoardIssue, SpaceBoardSettings } from "@pidash/api-client";
+import { Spinner } from "@open-dash/kit";
+import type { SpaceBoardIssue, SpaceBoardSettings } from "@open-dash/api-client";
 import * as React from "react";
 
 import { spaceSignInHref, type SpaceBoardSearch } from "../lib/address.js";

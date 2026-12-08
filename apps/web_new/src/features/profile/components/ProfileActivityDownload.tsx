@@ -8,7 +8,7 @@
 // caller only mounts this for workspace admins and members, so guests
 // never see the control.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { Download } from "lucide-react";
 import * as React from "react";
 

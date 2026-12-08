@@ -9,7 +9,7 @@
 // list host (NEWFRONT-656), whose suspense reads need no prefetch.
 
 import type { QueryClient } from "@tanstack/react-query";
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 
 import { projectsQueryOptions } from "../../projects/index.js";
 

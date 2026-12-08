@@ -7,7 +7,7 @@
 // breakdown-entry filter toggle. Components read these; storage and
 // queries stay with the callers so every rule unit-tests without a DOM.
 
-import type { CycleCompletionChart, CycleDistribution, CycleProgress } from "@pidash/api-client";
+import type { CycleCompletionChart, CycleDistribution, CycleProgress } from "@open-dash/api-client";
 
 import type { AreaPoint } from "../../../shared/charts/series.js";
 import { isCompletedCycle } from "../../../shared/pickers/cycles.js";

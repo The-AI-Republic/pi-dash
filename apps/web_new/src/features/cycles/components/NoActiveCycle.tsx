@@ -6,7 +6,7 @@
 // the row and cards; members and admins get the creation shortcut,
 // guests get the explanation alone.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { CreateCycleDialog, type CycleProjectRef } from "../dialog/CycleDialog.js";

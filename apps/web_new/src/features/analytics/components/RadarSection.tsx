@@ -8,7 +8,7 @@
 // covers the fetch, a guidance panel covers a successful-but-empty
 // read, and a failed read keeps the headers with neither plot,
 // summary rows, nor guidance.
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import { RadarChart } from "../../../shared/charts/index.js";

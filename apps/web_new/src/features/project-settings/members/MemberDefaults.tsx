@@ -8,7 +8,7 @@
 // once. The guest-visibility switch flips the project flag the same way.
 // Non-admins see all three controls, disabled.
 
-import { Button, Combobox, Skeleton, Switch, cn, type ComboboxOption } from "@pidash/kit";
+import { Button, Combobox, Skeleton, Switch, cn, type ComboboxOption } from "@open-dash/kit";
 import * as React from "react";
 
 import type { ProjectDefaultsFields } from "./api.js";

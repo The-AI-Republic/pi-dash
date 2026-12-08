@@ -9,8 +9,8 @@
 // the active row's own figure. The panel component owns polling and
 // the re-tick/abort writes; everything decidable from one issue read
 // lives here so tests pin it without mounting anything.
-import type { BadgeTone } from "@pidash/kit";
-import type { AgentRunSummary, AgentStatus, AgentTicker, Issue } from "@pidash/api-client";
+import type { BadgeTone } from "@open-dash/kit";
+import type { AgentRunSummary, AgentStatus, AgentTicker, Issue } from "@open-dash/api-client";
 
 /** Live poll while a run is in flight. */
 export const AGENT_STATUS_POLL_MS = 15_000;

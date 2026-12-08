@@ -5,7 +5,7 @@
 // sections in picker order, the allowed effort values, the table copy,
 // the reorder maths, and the move-button boundaries. The agent list
 // stays in code (the catalog never adds agents).
-import { isApiError, type RunnerModelRow } from "@pidash/api-client";
+import { isApiError, type RunnerModelRow } from "@open-dash/api-client";
 
 import { EFFORT_LABELS } from "../runners/index.js";
 

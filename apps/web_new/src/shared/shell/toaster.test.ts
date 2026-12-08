@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@pidash/kit", async (importOriginal) => ({
+vi.mock("@open-dash/kit", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   createKitToastManager: () => {
     const add: ReturnType<typeof vi.fn> = vi.fn(() => `toast-${add.mock.calls.length}`);

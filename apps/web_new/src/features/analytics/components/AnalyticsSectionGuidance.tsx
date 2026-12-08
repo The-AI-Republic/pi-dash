@@ -6,7 +6,7 @@
 // their read succeeds with nothing to plot. Later slices reuse
 // this panel with their own copy; the parity driver reads it
 // through analyticsSectionGuidance.
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface AnalyticsSectionGuidanceProps {

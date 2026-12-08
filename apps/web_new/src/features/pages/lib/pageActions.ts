@@ -11,7 +11,7 @@
 // cross-project move is cloud-only. Everything later slices add goes here
 // instead of forking a second menu, so the order stays pinned in one place.
 
-import type { MenuAction } from "@pidash/kit";
+import type { MenuAction } from "@open-dash/kit";
 
 import { PAGE_ACTION_ADD_SUB_PAGE, PAGE_ACTION_MOVE_TO } from "./pageNested.js";
 

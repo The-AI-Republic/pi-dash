@@ -15,8 +15,8 @@
 // form[data-testid="space-signout-form"] (method post, action
 // /auth/spaces/sign-out/) with input[name="csrfmiddlewaretoken"],
 // input[name="next_path"] and a "Sign out" submit.
-import type { Me } from "@pidash/api-client";
-import { Avatar, Menu, type MenuEntry } from "@pidash/kit";
+import type { Me } from "@open-dash/api-client";
+import { Avatar, Menu, type MenuEntry } from "@open-dash/kit";
 import * as React from "react";
 
 import { spaceRuntime } from "../api/client.js";

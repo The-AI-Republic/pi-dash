@@ -4,7 +4,7 @@
 // Runs presentation helpers (NEWFRONT-545). Page parsing, executor labels,
 // diagnostics fallbacks, transcript narration, result summary and time
 // formatting each keep one tested definition.
-import type { AgentRun, RunErrorDiagnostic, RunEvent, Runner } from "@pidash/api-client";
+import type { AgentRun, RunErrorDiagnostic, RunEvent, Runner } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

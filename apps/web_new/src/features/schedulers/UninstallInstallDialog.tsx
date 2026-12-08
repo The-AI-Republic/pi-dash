@@ -6,8 +6,8 @@
 // workspace definition stays in the catalog and can be installed again.
 // A failed removal keeps the dialog and its explanation in place.
 
-import type { SchedulerBinding } from "@pidash/api-client";
-import { Button, Dialog } from "@pidash/kit";
+import type { SchedulerBinding } from "@open-dash/api-client";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { useUninstallSchedulerBinding } from "./installData.js";

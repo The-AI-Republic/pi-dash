@@ -8,7 +8,7 @@
 // state helpers (defaults, dirtiness, silent required gating, payload
 // assembly, reset from the server echo). Notice and label wording is
 // pinned by the parity scenarios; the structure is fresh.
-import type { InstanceConfigurationList } from "@pidash/api-client";
+import type { InstanceConfigurationList } from "@open-dash/api-client";
 import type { ReactNode } from "react";
 
 import { GOD_MODE_MOUNT } from "./adminShell.js";

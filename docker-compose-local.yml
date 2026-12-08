@@ -8,7 +8,7 @@
 # Rust iteration: the api/worker services run the baked release image, so a
 # Rust change needs `docker compose -f docker-compose-local.yml build api
 # worker`. For a tight loop, run the binary on the host instead
-# (`cargo run -p pidash-api-bin -- serve`, `... worker`) against this
+# (`cargo run -p opendash-api-bin -- serve`, `... worker`) against this
 # file's db/redis, and stop the compose api/worker services.
 # web_new iteration is live: the dev container mounts the repo, so edits
 # hot-reload on http://localhost:3010. If web dependencies change, reset

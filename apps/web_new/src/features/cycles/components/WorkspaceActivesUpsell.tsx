@@ -11,7 +11,7 @@
 // upsell. A cloud view, when wanted, arrives behind a new inventory
 // row and oracle scenario first.
 
-import { UpgradePill } from "@pidash/kit";
+import { UpgradePill } from "@open-dash/kit";
 import * as React from "react";
 
 /** Snapshots heading pinned by the oracle. */

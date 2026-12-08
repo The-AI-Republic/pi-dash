@@ -31,8 +31,8 @@ import {
   type LoopJobPatchInput,
   type RunnerModelCreateInput,
   type RunnerModelPatchInput,
-} from "@pidash/api-client";
-import { showToast } from "@pidash/kit";
+} from "@open-dash/api-client";
+import { showToast } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../core/api/client.js";

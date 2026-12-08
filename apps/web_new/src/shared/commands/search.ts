@@ -8,7 +8,7 @@
 // render as empty — this module never throws past the query boundary.
 
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
-import { searchWorkspace, type ApiClient, type SearchEntity, type SearchResults } from "@pidash/api-client";
+import { searchWorkspace, type ApiClient, type SearchEntity, type SearchResults } from "@open-dash/api-client";
 import * as React from "react";
 
 import { workspaceScope } from "../../core/query/client.js";

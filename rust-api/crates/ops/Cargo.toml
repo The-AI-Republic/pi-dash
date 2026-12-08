@@ -1,15 +1,15 @@
 [package]
-name = "pidash-ops"
+name = "opendash-ops"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
 authors.workspace = true
 
 [dependencies]
-pidash-db = { path = "../db" }
-pidash-services = { path = "../services" }
-pidash-jobs = { path = "../jobs" }
-pidash-types = { path = "../types" }
+pidash-db = { path = "../db", package = "opendash-db" }
+pidash-services = { path = "../services", package = "opendash-services" }
+pidash-jobs = { path = "../jobs", package = "opendash-jobs" }
+pidash-types = { path = "../types", package = "opendash-types" }
 # Pins copied from pidash-api-bin (PIDASHCONV-919: no lock churn — every
 # pin below was already in the lockfile via the bin or the sibling crates).
 chrono = { version = "0.4", default-features = false, features = ["std", "serde", "clock"] }

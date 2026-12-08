@@ -15,7 +15,7 @@
 // the spinner covers the write plus the list refetch it triggers (ISS-005).
 
 import * as React from "react";
-import type { SavedView } from "@pidash/api-client";
+import type { SavedView } from "@open-dash/api-client";
 
 import type { DisplayPrefs } from "../../prefs/displayPrefs.js";
 import type { IssuesEntity } from "../../prefs/entities.js";

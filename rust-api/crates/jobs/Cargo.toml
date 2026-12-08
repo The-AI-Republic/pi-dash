@@ -1,26 +1,26 @@
 [package]
-name = "pidash-jobs"
+name = "opendash-jobs"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
 authors.workspace = true
 
 [dependencies]
-pidash-types = { path = "../types" }
+pidash-types = { path = "../types", package = "opendash-types" }
 # OVL-04 (PIDASHCONV-1542): canonical parity plumbing. Leaf crate, no cycle.
-pidash-compat = { path = "../compat" }
-pidash-db = { path = "../db" }
+pidash-compat = { path = "../compat", package = "opendash-compat" }
+pidash-db = { path = "../db", package = "opendash-db" }
 # NEWPIDASH-380: queue/schedule DDL moved to pidash-migration (re-exported
 # from queue.rs/schedule.rs, so no cycle: migration depends only on db).
 pidash-migration = { path = "../migration" }
 # Version-task flows call the D-09 decision layer (api-crate precedent).
-pidash-services = { path = "../services" }
+pidash-services = { path = "../services", package = "opendash-services" }
 # Expiry-task S3 deletes (PIDASHCONV-858): the one shared SigV4 signer
 # (offline builders; the handler executes with the reqwest pin below).
 # Same locked hmac/sha2/thiserror as the workspace (no lock churn).
 # Export uploads sign through the shared SigV4 crate (PIDASHCONV-1106),
 # never a local signer (same pin as pidash-api/db: no new downloads).
-pidash-storage = { path = "../storage" }
+pidash-storage = { path = "../storage", package = "opendash-storage" }
 # OVL-16 (PIDASHCONV-1660): `hooks::HookDeps::operation_deps` takes the
 # SeaORM connection the domain writes run on. Identical spec to
 # pidash-services (locked sea-orm 1.1.20 — no lock churn).
@@ -99,4 +99,4 @@ sqlparser = "0.63.0"
 # (same locked axum 0.8.x as the workspace, no new downloads).
 axum = "0.8"
 # NEWPIDASH-204: the KMS instance-role test needs the shared fake IMDS router
-pidash-storage = { path = "../storage", features = ["test-utils"] }
+pidash-storage = { path = "../storage", features = ["test-utils"], package = "opendash-storage" }

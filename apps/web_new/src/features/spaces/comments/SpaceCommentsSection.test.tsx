@@ -2,7 +2,7 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import type { SpaceComment, Transport } from "@pidash/api-client";
+import type { SpaceComment, Transport } from "@open-dash/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -15,7 +15,7 @@ const embed = vi.hoisted(() => ({ framed: false }));
 vi.mock("../api/client.js", () => ({ spaceRuntime: runtime }));
 vi.mock("../lib/spaceEmbed.js", () => ({ useSpaceEmbedded: () => embed.framed }));
 
-import { createClient } from "@pidash/api-client";
+import { createClient } from "@open-dash/api-client";
 
 import { SpaceCommentsSection, spaceCommentReturnPath, spaceCommentsSignInHref } from "./SpaceCommentsSection.js";
 

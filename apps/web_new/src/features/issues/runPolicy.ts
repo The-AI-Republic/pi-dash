@@ -8,7 +8,7 @@
 // Guests (5) never pass. The server is the authority; this only
 // shapes the affordances (disabled controls + reason), and the 403
 // `not_issue_runner` refusal stays the backstop.
-import { issueRunPolicyOrDefault } from "@pidash/api-client";
+import { issueRunPolicyOrDefault } from "@open-dash/api-client";
 
 import { ROLE_MEMBER } from "../../core/session/permissions.js";
 

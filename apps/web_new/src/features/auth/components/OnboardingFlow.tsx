@@ -10,8 +10,8 @@
 // Written from parity/specs/auth.md.
 
 import { useNavigate } from "@tanstack/react-router";
-import type { WorkspaceInvitationList, WorkspaceJoinRequestList } from "@pidash/api-client";
-import { Spinner } from "@pidash/kit";
+import type { WorkspaceInvitationList, WorkspaceJoinRequestList } from "@open-dash/api-client";
+import { Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { platform } from "../../../core/platform/index.js";

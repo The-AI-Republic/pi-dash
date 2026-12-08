@@ -19,7 +19,7 @@ import {
   type ProjectCreateInput,
   type ProjectDetails,
   type ProjectDetailsList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { applyOptimisticUpdate, invalidateWorkspace, type Rollback } from "../../../core/query/optimistic.js";

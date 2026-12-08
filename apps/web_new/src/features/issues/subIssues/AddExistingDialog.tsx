@@ -8,8 +8,8 @@
 // to the parent's sub-issues collection. Making a pick leaves the dialog
 // open so a parent can take more than one child in a visit.
 
-import { Badge, Button, Dialog } from "@pidash/kit";
-import type { IssueSearchHit } from "@pidash/api-client";
+import { Badge, Button, Dialog } from "@open-dash/kit";
+import type { IssueSearchHit } from "@open-dash/api-client";
 import { Check, Search } from "lucide-react";
 import * as React from "react";
 

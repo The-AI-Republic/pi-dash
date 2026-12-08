@@ -8,10 +8,10 @@
 // write; the reveal step ignores those dismissals and only closes through
 // its own button, which also forgets the key (§20).
 
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
-import type { CreatedWorkspaceWebhook } from "@pidash/api-client";
+import type { CreatedWorkspaceWebhook } from "@open-dash/api-client";
 
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";
 import { nextWorkspaceSettingsDialogOpen } from "../lib/dialog.js";

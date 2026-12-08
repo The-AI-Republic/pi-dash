@@ -8,7 +8,7 @@
 // server's admin-or-creator rule; the server enforces both rules, these
 // only gate the UI.
 
-import type { WorklogEntry } from "@pidash/api-client";
+import type { WorklogEntry } from "@open-dash/api-client";
 
 import { ROLE_ADMIN, ROLE_MEMBER } from "../../../../../core/session/permissions.js";
 

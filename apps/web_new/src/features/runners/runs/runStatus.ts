@@ -6,7 +6,7 @@
 // in the schedulers area. Retired or future backend statuses still render:
 // the label falls back to the raw token and the tone to neutral.
 
-import type { BadgeTone } from "@pidash/kit";
+import type { BadgeTone } from "@open-dash/kit";
 
 /** The product's readable state names, keyed by the API status token. */
 export const RUN_STATUS_LABELS: Readonly<Record<string, string>> = {

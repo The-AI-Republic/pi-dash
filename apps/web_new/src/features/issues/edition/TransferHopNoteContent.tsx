@@ -11,7 +11,7 @@
 // carries the history read.
 import * as React from "react";
 
-import type { IssueActivity } from "@pidash/api-client";
+import type { IssueActivity } from "@open-dash/api-client";
 import { timeAgo } from "../../../shared/lib/timeAgo.js";
 import { useIssueActivities } from "../activity/api.js";
 import type { DetailBadgeInput } from "./providers.js";

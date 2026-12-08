@@ -5,13 +5,13 @@
 // the matching contract with the tab's ownership selector and page size.
 import { describe, expect, it, vi } from "vitest";
 
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import {
   getUserProfileActivity,
   getUserProfileSegregation,
   getUserProfileStats,
   listUserProfileIssues,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { profileKeys } from "./keys.js";
 import {
@@ -24,8 +24,8 @@ import {
   profileStatsQueryOptions,
 } from "./queries.js";
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return {
     ...original,
     getUserProfileActivity: vi.fn(),

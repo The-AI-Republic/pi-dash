@@ -8,7 +8,7 @@
 // from, so the sort button is a plain icon button and the filter trigger
 // wraps the popover.
 
-import { IconButton, Popover, cn } from "@pidash/kit";
+import { IconButton, Popover, cn } from "@open-dash/kit";
 import { ArrowDownWideNarrow, Check, ListFilter } from "lucide-react";
 import * as React from "react";
 

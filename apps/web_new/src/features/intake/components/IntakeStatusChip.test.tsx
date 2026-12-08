@@ -6,7 +6,7 @@
 // snooze countdown, and the lapsed passed tone.
 
 import { render, screen } from "@testing-library/react";
-import { INTAKE_STATUS } from "@pidash/api-client";
+import { INTAKE_STATUS } from "@open-dash/api-client";
 import * as React from "react";
 import { describe, expect, it } from "vitest";
 

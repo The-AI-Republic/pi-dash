@@ -6,7 +6,7 @@
 // the server's own detail when it sent one, a reachability note when
 // nothing answered at all. A refused write reports the server detail
 // the same way.
-import { isApiError } from "@pidash/api-client";
+import { isApiError } from "@open-dash/api-client";
 
 /** One human line for a failed status or catalog read. */
 export function catalogFailureMessage(error: unknown): string {

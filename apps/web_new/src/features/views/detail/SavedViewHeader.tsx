@@ -8,8 +8,8 @@
 // the layout, Display, filter, Add and overflow controls belong to the
 // following slice (VIEW-025-027, 048).
 
-import type { SavedView } from "@pidash/api-client";
-import { Button, Tooltip } from "@pidash/kit";
+import type { SavedView } from "@open-dash/api-client";
+import { Button, Tooltip } from "@open-dash/kit";
 import { ChevronRight, Lock } from "lucide-react";
 import * as React from "react";
 

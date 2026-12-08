@@ -4,7 +4,7 @@
 // Sub-issue rules (parity/specs/issues.md §15 + §22, ISS-173–178/238):
 // the paged envelope, the full-set rollup, filter vocabulary and
 // matching, date bounds, ordering, grouping and the row reads.
-import type { SubIssueItem, SubIssuesResponse } from "@pidash/api-client";
+import type { SubIssueItem, SubIssuesResponse } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import type { StateOption } from "../../../shared/pickers/states.js";

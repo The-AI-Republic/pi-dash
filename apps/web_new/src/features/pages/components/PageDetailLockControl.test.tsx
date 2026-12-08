@@ -15,8 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const lockApi = vi.hoisted(() => ({ lock: vi.fn(), unlock: vi.fn() }));
 const notices = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   lockPage: lockApi.lock,
   unlockPage: lockApi.unlock,
 }));

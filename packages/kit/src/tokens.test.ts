@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // The suite runs with the package directory as cwd
-// (pnpm --filter @pidash/kit test), so the shipped file is read directly.
+// (pnpm --filter @open-dash/kit test), so the shipped file is read directly.
 const css = readFileSync(join(process.cwd(), "src", "tokens.css"), "utf8");
 
 function block(selector: string): Map<string, string> {

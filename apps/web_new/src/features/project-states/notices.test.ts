@@ -1,7 +1,7 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { isDuplicateStateError, isOccupiedStateError, stateFailureDetail, STATE_FAILURE_FALLBACK } from "./notices.js";

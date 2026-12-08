@@ -6,7 +6,7 @@
 // Points gate, and the breakdown-entry filter toggle.
 
 import { describe, expect, it } from "vitest";
-import type { CycleDistribution, CycleProgress } from "@pidash/api-client";
+import type { CycleDistribution, CycleProgress } from "@open-dash/api-client";
 
 import type { RichCondition } from "../../issues/filters/rich/expression.js";
 import {

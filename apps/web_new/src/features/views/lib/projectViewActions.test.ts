@@ -1,7 +1,7 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import type { Favorite } from "@pidash/api-client";
+import type { Favorite } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { makeView } from "../testing.js";

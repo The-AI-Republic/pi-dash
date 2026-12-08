@@ -18,7 +18,7 @@ import type {
   IssueListResponse,
   SubGroupedIssueBucket,
   SubGroupedIssueListResponse,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { GROUP_NONE_LABEL } from "../display/matrix.js";
 import type { CreateFormInitialValues } from "../create/createForm.js";

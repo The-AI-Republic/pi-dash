@@ -4,8 +4,8 @@
 // Setup checklist, step 4: run the sample on a runner in the setup
 // project and show what the runner verified. setupSample.ts holds the
 // rules and setupSampleApi.ts the reads and the start.
-import type { RunnerSampleStart } from "@pidash/api-client";
-import { Button, Spinner } from "@pidash/kit";
+import type { RunnerSampleStart } from "@open-dash/api-client";
+import { Button, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { deriveSampleView, sampleStartRefusalMessage, SAMPLE_START_FAILED_MESSAGE } from "../setupSample.js";

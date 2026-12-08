@@ -7,7 +7,7 @@
 // action in the dialog by design, so keyboard users reach the expiry rule
 // before the submit controls.
 
-import { Popover, Switch } from "@pidash/kit";
+import { Popover, Switch } from "@open-dash/kit";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import * as React from "react";
 

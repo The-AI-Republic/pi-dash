@@ -7,8 +7,8 @@
 // guests see the denial view. Groups collapse; drops preview an
 // insertion line or a nesting ring.
 
-import type { Label } from "@pidash/api-client";
-import { Button, EmptyState, IconButton, Menu, Skeleton, cn, type MenuEntry } from "@pidash/kit";
+import type { Label } from "@open-dash/api-client";
+import { Button, EmptyState, IconButton, Menu, Skeleton, cn, type MenuEntry } from "@open-dash/kit";
 import { ChevronDown, ChevronRight, Ellipsis, GripVertical, Tags, Trash2 } from "lucide-react";
 import * as React from "react";
 

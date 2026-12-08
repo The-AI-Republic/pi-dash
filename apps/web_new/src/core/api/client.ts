@@ -6,7 +6,7 @@
 // expire the session store, and the CSRF token rides the default endpoint.
 // Features and routes use getAppClient(); components use feature hooks.
 
-import { createClient, type ApiClient, type Transport } from "@pidash/api-client";
+import { createClient, type ApiClient, type Transport } from "@open-dash/api-client";
 
 import { edition } from "../edition/index.js";
 import { platform, toApiTransport } from "../platform/index.js";

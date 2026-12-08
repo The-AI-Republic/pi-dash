@@ -6,7 +6,7 @@
 // (keyboard operable, focus visible) whose pressed state is announced; a
 // tooltip names it on hover and on focus. A one-layout board still shows it.
 
-import { IconButton, Tooltip } from "@pidash/kit";
+import { IconButton, Tooltip } from "@open-dash/kit";
 import { List, SquareKanban } from "lucide-react";
 import * as React from "react";
 

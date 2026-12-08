@@ -9,7 +9,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { deleteProjectView, type SavedView, type SavedViewList } from "@pidash/api-client";
+import { deleteProjectView, type SavedView, type SavedViewList } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

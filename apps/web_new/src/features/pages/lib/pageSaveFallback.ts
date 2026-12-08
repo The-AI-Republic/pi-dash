@@ -18,7 +18,7 @@ import {
   isApiError,
   updatePageDescription,
   type ApiClient,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

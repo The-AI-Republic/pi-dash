@@ -7,10 +7,10 @@
 // a refused write leaves the stored role showing. The callers own the
 // notice; this control only asks for the change.
 
-import { Button, Combobox } from "@pidash/kit";
+import { Button, Combobox } from "@open-dash/kit";
 import * as React from "react";
 
-import type { WorkspaceInvitation } from "@pidash/api-client";
+import type { WorkspaceInvitation } from "@open-dash/api-client";
 
 import { assignableRoles, roleLabelFor, roleValueForLabel } from "./roles.js";
 

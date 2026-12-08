@@ -4,7 +4,7 @@
 // Inline list-read failure (parity/specs/views.md §1). Every list read
 // renders an error with a retry; the views list is no exception.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import { CloudOff } from "lucide-react";
 import * as React from "react";
 

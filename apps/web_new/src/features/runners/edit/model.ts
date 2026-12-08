@@ -8,7 +8,7 @@
 // serving another project is a new runner. Plain functions keep the seed,
 // the changed subset and the gating out of the component.
 
-import type { Runner, RunnerReconfigure } from "@pidash/api-client";
+import type { Runner, RunnerReconfigure } from "@open-dash/api-client";
 
 import { isPidashAgentRunner } from "../../../shared/lib/runnerIdentity.js";
 import { DEFAULT_MODEL_ID, RUNNER_AGENTS, type ModelChoice, type RunnerAgent } from "../addRunner/catalog.js";

@@ -20,7 +20,7 @@ import {
   type ApiClient,
   type Estimate,
   type EstimateList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 import { workspaceScope } from "../../core/query/index.js";

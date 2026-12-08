@@ -7,7 +7,7 @@
 // shortcut stays rendered but disabled without project admin standing,
 // because only an admin can flip the switch.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface ModulesFeatureGateProps {

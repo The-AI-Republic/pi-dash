@@ -1,16 +1,16 @@
 [package]
-name = "pidash-services"
+name = "opendash-services"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
 authors.workspace = true
 
 [dependencies]
-pidash-types = { path = "../types" }
+pidash-types = { path = "../types", package = "opendash-types" }
 # OVL-04 (PIDASHCONV-1542): canonical parity plumbing. Leaf crate, no cycle.
-pidash-compat = { path = "../compat" }
-pidash-db = { path = "../db" }
-pidash-auth = { path = "../auth" }
+pidash-compat = { path = "../compat", package = "opendash-compat" }
+pidash-db = { path = "../db", package = "opendash-db" }
+pidash-auth = { path = "../auth", package = "opendash-auth" }
 # D-05 GitHub adapter datetimes: same locked chrono 0.4.45 as pidash-db
 # (no lock churn). D-09 workspace seed uses NaiveDate through the same
 # feature set; the D-09 versions port additionally needs serde for the
@@ -83,7 +83,7 @@ jsonwebtoken = "9"
 # D-37 SigV4: reuse the shared hashing helper; the storage crate itself
 # stays read-only (its fixed-shape sign_* helpers cannot sign the
 # query-bearing list/policy requests, so ops signs those itself).
-pidash-storage = { path = "../storage" }
+pidash-storage = { path = "../storage", package = "opendash-storage" }
 # D-37 PutObject/PutBucketPolicy: botocore auto-sends Content-MD5 on these
 # (same locked md-5 0.10.x already in the tree, no lock churn).
 md-5 = "0.10"

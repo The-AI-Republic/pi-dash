@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
 
-import type { InstanceAdminList, InstanceBootstrap, InstanceDetails } from "@pidash/api-client";
+import type { InstanceAdminList, InstanceBootstrap, InstanceDetails } from "@open-dash/api-client";
 
 import {
   firstAdminEmail,

@@ -20,7 +20,7 @@ import {
   type ProjectDetails,
   type ProjectList,
   type ProjectUpdateInput,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { authKeys } from "../../auth/index.js";

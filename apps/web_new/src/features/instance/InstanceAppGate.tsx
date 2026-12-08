@@ -12,7 +12,7 @@
 // until the single read settles; the gate then hands control to the router
 // and does not remount on navigation.
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { unreachableDesktopServer } from "./MaintenanceScreen.js";

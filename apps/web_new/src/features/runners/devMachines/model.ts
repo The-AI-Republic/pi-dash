@@ -7,8 +7,8 @@
 // counts; a machine with an online runner is active; a machine that only
 // hosts offline runners is offline; the rest registered.
 
-import type { DevMachine, Runner } from "@pidash/api-client";
-import type { BadgeTone } from "@pidash/kit";
+import type { DevMachine, Runner } from "@open-dash/api-client";
+import type { BadgeTone } from "@open-dash/kit";
 
 import { PIDASH_AGENT_AUTO_PAUSE_TEXT, isPidashAgentRunner } from "../../../shared/lib/runnerIdentity.js";
 

@@ -105,8 +105,8 @@ jobs:
         # cargo command and report only the last one's exit code.
         shell: bash
         run: |
-          cargo +1.93 clippy -p pidash-ipc --all-targets --locked -- -D warnings
-          cargo +1.93 test -p pidash-ipc --all-targets --locked
+          cargo +1.93 clippy -p opendash-ipc --all-targets --locked -- -D warnings
+          cargo +1.93 test -p opendash-ipc --all-targets --locked
           # The runner's Windows IPC server arm uses the same helpers; it is
           # otherwise first compiled by the release build.
           cargo +1.93 check -p pidash --locked

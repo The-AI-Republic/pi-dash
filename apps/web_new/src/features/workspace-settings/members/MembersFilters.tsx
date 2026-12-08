@@ -6,7 +6,7 @@
 // the roster together with the search. A toggle stays open across picks,
 // and an applied filter paints a dot on the trigger.
 
-import { Button, Popover, cn } from "@pidash/kit";
+import { Button, Popover, cn } from "@open-dash/kit";
 import { Check, Filter } from "lucide-react";
 import * as React from "react";
 

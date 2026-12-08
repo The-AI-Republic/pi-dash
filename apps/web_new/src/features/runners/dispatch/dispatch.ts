@@ -17,7 +17,7 @@ import {
   type AgentRunQueued,
   type ApiClient,
   type ReTickResponse,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { platform, type AgentRuntimeApi } from "../../../core/platform/index.js";
 import { prepareAgentRun, type HeartbeatPoll } from "../runtime/service.js";

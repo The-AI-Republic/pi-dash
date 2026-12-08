@@ -7,7 +7,7 @@
 // Both actions carry the same member-or-better gate, and a guest sees the
 // action disabled rather than missing.
 
-import { Button, EmptyState } from "@pidash/kit";
+import { Button, EmptyState } from "@open-dash/kit";
 import { FilePen } from "lucide-react";
 import * as React from "react";
 

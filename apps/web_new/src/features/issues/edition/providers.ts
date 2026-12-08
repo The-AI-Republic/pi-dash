@@ -8,7 +8,7 @@
 // The cloud module registers them once at bootstrap, exactly as the
 // issue-type seam works; the community build never calls register.
 
-import type { State } from "@pidash/api-client";
+import type { State } from "@open-dash/api-client";
 import type { ComponentType } from "react";
 
 /** Where a transition is being attempted, so rules can differ by surface. */

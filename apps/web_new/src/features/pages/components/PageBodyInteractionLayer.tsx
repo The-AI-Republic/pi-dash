@@ -9,7 +9,7 @@
 
 import * as React from "react";
 
-import { searchMentionPeople } from "@pidash/api-client";
+import { searchMentionPeople } from "@open-dash/api-client";
 import { getAppClient } from "../../../core/api/client.js";
 import { edition } from "../../../core/edition/index.js";
 import type { PageEditorHandle, PageHoveredBlock, PageTextRange } from "../lib/pageEditorAdapter.js";

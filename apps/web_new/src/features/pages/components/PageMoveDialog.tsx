@@ -9,7 +9,7 @@
 // is a different feature from the nested reparent of PAGE-087 and never
 // shares a dialog with it.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { ProjectPicker } from "../../../shared/pickers/ProjectPicker.js";

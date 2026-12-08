@@ -8,7 +8,7 @@
 // project list, which carries the screen out of this view.
 
 import { useQuery } from "@tanstack/react-query";
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

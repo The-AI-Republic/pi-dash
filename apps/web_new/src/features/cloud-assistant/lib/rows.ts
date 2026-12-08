@@ -15,7 +15,7 @@ import {
   type AssistantConnectionList,
   type AssistantConnectionListItem,
   type FreeQuota,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import {
   FREE_BADGE,

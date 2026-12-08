@@ -25,8 +25,8 @@
 // `runners-pager` renders only past one page, with `runners-prev` /
 // `runners-next` buttons around the `runners-page-label` ("Page N");
 // each side disables at its bound.
-import { Button, FieldScaffold, Skeleton } from "@pidash/kit";
-import type { InstanceRunner, InstanceRunnerListResponse } from "@pidash/api-client";
+import { Button, FieldScaffold, Skeleton } from "@open-dash/kit";
+import type { InstanceRunner, InstanceRunnerListResponse } from "@open-dash/api-client";
 import * as React from "react";
 
 import { useInstanceRunners } from "../hooks.js";

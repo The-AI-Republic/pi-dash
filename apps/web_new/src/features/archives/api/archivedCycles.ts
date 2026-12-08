@@ -15,7 +15,7 @@ import {
   type ApiClient,
   type ArchivedCycleDetail,
   type CycleRow as CycleRowData,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

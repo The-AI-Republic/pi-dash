@@ -7,7 +7,7 @@
 // pager, the inline catalog states, and the install/connect/remove
 // card flows with the credential dialog. Mounted only behind a
 // connected status read (AppsView gates).
-import { Button, EmptyState, Input, Spinner } from "@pidash/kit";
+import { Button, EmptyState, Input, Spinner } from "@open-dash/kit";
 import { Blocks, SearchX } from "lucide-react";
 import * as React from "react";
 

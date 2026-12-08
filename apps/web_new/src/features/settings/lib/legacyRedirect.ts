@@ -12,7 +12,7 @@
 // to no workspace has nowhere to host account settings and continues to
 // workspace creation instead.
 
-import type { WorkspaceList } from "@pidash/api-client";
+import type { WorkspaceList } from "@open-dash/api-client";
 import { CREATE_WORKSPACE_PATH, selectWorkspace } from "../../../core/session/index.js";
 import { accountSettingsHref } from "./accountHref.js";
 import { legacySettingsTarget } from "./legacyForwards.js";

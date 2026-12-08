@@ -9,7 +9,7 @@
 // probe, the subtree error boundary, the boot locale stamp, the toast
 // host behind the space notices and the route progress slices report to.
 
-import { ToastHost } from "@pidash/kit";
+import { ToastHost } from "@open-dash/kit";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createFileRoute, notFound, Outlet } from "@tanstack/react-router";
 import * as React from "react";

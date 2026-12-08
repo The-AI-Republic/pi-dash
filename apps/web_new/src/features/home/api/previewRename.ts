@@ -10,7 +10,7 @@
 // recents reads once settled.
 
 import { mutationOptions, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { updateIssue, type ApiClient, type RecentVisitList } from "@pidash/api-client";
+import { updateIssue, type ApiClient, type RecentVisitList } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { applyOptimisticUpdate, type Rollback } from "../../../core/query/optimistic.js";

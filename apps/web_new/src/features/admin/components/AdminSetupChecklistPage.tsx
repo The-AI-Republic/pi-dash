@@ -10,7 +10,7 @@
 // previous submit already made. setupChecklist.ts and
 // setupChecklistApi.ts hold the rules; the sample step lives in
 // SetupSampleStep.tsx.
-import { Badge, Button, Input, Spinner } from "@pidash/kit";
+import { Badge, Button, Input, Spinner } from "@open-dash/kit";
 import { Check } from "lucide-react";
 import * as React from "react";
 

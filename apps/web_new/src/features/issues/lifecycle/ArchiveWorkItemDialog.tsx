@@ -6,7 +6,7 @@
 // restored later; confirming posts the archive stamp, toasts and closes.
 // Cancel and Escape close without a request.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";

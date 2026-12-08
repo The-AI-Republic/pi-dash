@@ -12,7 +12,7 @@
 
 import * as React from "react";
 
-import { pageAssetUrl } from "@pidash/api-client";
+import { pageAssetUrl } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import {

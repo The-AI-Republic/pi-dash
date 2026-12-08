@@ -13,8 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const contracts = vi.hoisted(() => ({ getPidashAgentProfile: vi.fn() }));
 const session = vi.hoisted(() => ({ useWorkspaces: vi.fn(), usePermissions: vi.fn() }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contracts };
 });
 vi.mock("../../../../core/session/index.js", async (importOriginal) => {

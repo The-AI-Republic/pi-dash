@@ -6,7 +6,7 @@
 // server's answer is the source of truth afterwards; a failed write
 // restores the previous payload and reports.
 
-import type { UpkeepSettings } from "@pidash/api-client";
+import type { UpkeepSettings } from "@open-dash/api-client";
 
 import { UPKEEP_FAILED_FALLBACK } from "./copy.js";
 

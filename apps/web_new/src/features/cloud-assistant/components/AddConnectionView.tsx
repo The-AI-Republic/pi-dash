@@ -8,7 +8,7 @@
 // fields instead of clearing them. Provider sign-in lives on the row that
 // needs it, not here.
 
-import { Button, FieldScaffold, Input } from "@pidash/kit";
+import { Button, FieldScaffold, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import {

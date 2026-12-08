@@ -16,7 +16,7 @@ import {
   type ApiClient,
   type WorkspaceInvitation,
   type WorkspaceInvitationList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 import { ROLE_ADMIN, ROLE_MEMBER } from "../../core/session/permissions.js";

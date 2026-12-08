@@ -4,7 +4,7 @@
 // See the LICENSE file for details.
 // Feed rules (ISS-194–196): merge order, category mapping, the
 // last-toggle guard, persisted choices and each field's sentence.
-import type { IssueActivity, IssueComment } from "@pidash/api-client";
+import type { IssueActivity, IssueComment } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

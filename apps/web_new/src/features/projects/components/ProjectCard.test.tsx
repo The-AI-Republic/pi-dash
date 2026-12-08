@@ -5,7 +5,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as React from "react";
-import type { ProjectDetails, WorkspaceMember } from "@pidash/api-client";
+import type { ProjectDetails, WorkspaceMember } from "@open-dash/api-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Stand-in for the router Link: navigation is TanStack's own tested

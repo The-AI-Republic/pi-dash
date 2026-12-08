@@ -7,7 +7,7 @@
 // arrival. Copying a link resolves the stored path against the running
 // site; guilt-free when the invitation carries none.
 
-import type { WorkspaceInvitation } from "@pidash/api-client";
+import type { WorkspaceInvitation } from "@open-dash/api-client";
 
 import { invitationMatchesSearch } from "./roster.js";
 

@@ -10,7 +10,7 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { GithubAppWorkspace } from "@pidash/api-client";
+import type { GithubAppWorkspace } from "@open-dash/api-client";
 
 import { CONFIG_MISSING_WARNING, SUSPENDED_BANNER, UNCONNECTED_COPY } from "../lib/copy.js";
 import { GithubAppPanel } from "./GithubAppPanel.js";

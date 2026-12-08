@@ -10,7 +10,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { getPidashAgentProfile } from "@pidash/api-client";
+import { getPidashAgentProfile } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { hasLocalChat } from "../../../core/platform/local-chat.js";

@@ -9,7 +9,7 @@
 // the list, the detail header, the dialogs and their tests share one
 // reading of parenthood, ancestry and move legality.
 
-import type { PageRow } from "@pidash/api-client";
+import type { PageRow } from "@open-dash/api-client";
 
 import { pageDisplayTitle } from "./pageList.js";
 

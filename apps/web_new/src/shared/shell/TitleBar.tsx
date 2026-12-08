@@ -8,7 +8,7 @@
 // the location in the native window title. The web build renders plain
 // chrome with no title sync.
 
-import { Avatar } from "@pidash/kit";
+import { Avatar } from "@open-dash/kit";
 import * as React from "react";
 
 import { platform } from "../../core/platform/index.js";

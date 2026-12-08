@@ -6,7 +6,7 @@
 // enabling exposes every installed app's tools — including ones that
 // create, change or delete data — to every agent run the viewer starts.
 // Persistence (optimistic with rollback) lives in api/mutations.ts.
-import { Switch } from "@pidash/kit";
+import { Switch } from "@open-dash/kit";
 import * as React from "react";
 
 /** Accessible name of the switch. */

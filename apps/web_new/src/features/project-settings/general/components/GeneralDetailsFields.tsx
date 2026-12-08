@@ -7,7 +7,7 @@
 // list (NEWPIDASH-413). Visibility and timezone are pickers, so they live
 // with their own controls in the form.
 
-import { Button, Combobox, Input, Textarea } from "@pidash/kit";
+import { Button, Combobox, Input, Textarea } from "@open-dash/kit";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

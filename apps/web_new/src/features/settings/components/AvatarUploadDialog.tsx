@@ -6,7 +6,7 @@
 // uploads and auto-saves, while the remove action clears the photo back to
 // the placeholder and persists the removal.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { AVATAR_ACCEPT, avatarFileError } from "../lib/avatar.js";

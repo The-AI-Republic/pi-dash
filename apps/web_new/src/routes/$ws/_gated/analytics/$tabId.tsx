@@ -10,7 +10,7 @@
 // on-mount read inside the screen (spec §16.6).
 
 import { createFileRoute } from "@tanstack/react-router";
-import { Button, Skeleton } from "@pidash/kit";
+import { Button, Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import { AnalyticsScreen } from "../../../../features/analytics/components/AnalyticsScreen.js";

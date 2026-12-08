@@ -7,8 +7,8 @@
 // mount beside it, never nested inside the link (NEWFRONT-722).
 
 import { Link } from "@tanstack/react-router";
-import { Avatar, Badge, Tooltip } from "@pidash/kit";
-import type { SavedView } from "@pidash/api-client";
+import { Avatar, Badge, Tooltip } from "@open-dash/kit";
+import type { SavedView } from "@open-dash/api-client";
 import { Globe, Layers, Lock } from "lucide-react";
 import * as React from "react";
 

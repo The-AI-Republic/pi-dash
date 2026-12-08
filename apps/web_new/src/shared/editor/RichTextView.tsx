@@ -7,7 +7,7 @@
 
 import * as React from "react";
 
-import { Markdown } from "@pidash/kit";
+import { Markdown } from "@open-dash/kit";
 
 import { extractMarkdownSource, renderableHtml } from "./sanitize.js";
 import { mentionDirectoryVersion, subscribeMentionDirectory } from "./mentionDirectory.js";

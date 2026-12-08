@@ -8,7 +8,7 @@
 // than cycling and duplicating colors. No palette is hard-coded
 // here; the kit tokens stay the single source.
 
-import { CHART_CATEGORICAL_DARK, CHART_CATEGORICAL_LIGHT, type ChartScheme } from "@pidash/kit";
+import { CHART_CATEGORICAL_DARK, CHART_CATEGORICAL_LIGHT, type ChartScheme } from "@open-dash/kit";
 
 import type { ResolvedScheme } from "../../core/theme/index.js";
 

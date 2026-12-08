@@ -10,7 +10,7 @@
 // page. An ungrouped tab is one "All work items" section. The local
 // renderer stays a seam until the issues area's layouts mount here.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 import { PROFILE_STATE_GROUPS, type ProfileStateGroup } from "./stats.js";
 

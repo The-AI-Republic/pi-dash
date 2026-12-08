@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 // Runner model catalog page helper tests (NEWPIDASH-169).
 import { describe, expect, it } from "vitest";
-import type { RunnerModelRow } from "@pidash/api-client";
+import type { RunnerModelRow } from "@open-dash/api-client";
 
 import {
   RUNNER_MODEL_AGENTS,

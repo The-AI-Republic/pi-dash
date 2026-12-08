@@ -15,7 +15,7 @@ import {
   updateWorkspaceDisplayPreferences,
   type ApiClient,
   type PrefsPatch,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 /** An issues-bearing entity: project, cycle, module, epics, or workspace. */
 export type IssuesEntity =

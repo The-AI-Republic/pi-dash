@@ -6,7 +6,7 @@
 // stale session must still show with its notice.
 import { describe, expect, it } from "vitest";
 
-import type { AssistantConnectionList, AssistantConnectionListItem } from "@pidash/api-client";
+import type { AssistantConnectionList, AssistantConnectionListItem } from "@open-dash/api-client";
 
 import {
   BUILTIN_CODEX_MODELS,

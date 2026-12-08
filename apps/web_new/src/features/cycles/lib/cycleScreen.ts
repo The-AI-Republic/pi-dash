@@ -6,7 +6,7 @@
 // renders, and the gone-away decider. Components build on this; nothing
 // here touches React, the router, or the network.
 
-import { isApiError } from "@pidash/api-client";
+import { isApiError } from "@open-dash/api-client";
 
 /** Crumb and fallback tab title for the cycles list. */
 export const CYCLES_CRUMB = "Cycles";

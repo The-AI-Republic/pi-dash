@@ -9,7 +9,7 @@
 // (NEWFRONT-871, size gate).
 
 import { queryOptions } from "@tanstack/react-query";
-import { getDescriptionVersion, listDescriptionVersions, type ApiClient } from "@pidash/api-client";
+import { getDescriptionVersion, listDescriptionVersions, type ApiClient } from "@open-dash/api-client";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";
 import { issueKeys } from "./keys.js";

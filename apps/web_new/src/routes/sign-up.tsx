@@ -8,7 +8,7 @@
 
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import * as React from "react";
 
 import {

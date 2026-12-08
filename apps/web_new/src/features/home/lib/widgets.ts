@@ -7,7 +7,7 @@
 // highest position first. Only the sections this area owns mount here —
 // unknown and retired keys resolve to "other" and render nothing.
 
-import type { HomePreferenceList } from "@pidash/api-client";
+import type { HomePreferenceList } from "@open-dash/api-client";
 
 /** Widget map in stack order: highest position first. Server order wins ties. */
 export function orderWidgetPrefs(prefs: HomePreferenceList): HomePreferenceList {

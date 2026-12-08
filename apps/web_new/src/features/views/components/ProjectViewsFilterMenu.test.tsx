@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { edition } from "../../../core/edition/index.js";
-import type { WorkspaceMember } from "@pidash/api-client";
+import type { WorkspaceMember } from "@open-dash/api-client";
 
 import { makeMember } from "../testing.js";
 import { EMPTY_VIEW_LIST_FILTERS, type ViewListFilters } from "../lib/viewListControls.js";

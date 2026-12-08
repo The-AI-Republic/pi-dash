@@ -8,7 +8,7 @@
 // project-creation dialog. The forward reads the cached project
 // collection only — no extra request fires.
 
-import type { Project } from "@pidash/api-client";
+import type { Project } from "@open-dash/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import * as React from "react";

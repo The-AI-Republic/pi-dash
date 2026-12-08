@@ -11,7 +11,7 @@
 // seam every other area's star uses, never a module-specific sidebar.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { favoriteModule, unfavoriteModule, type ModuleRow } from "@pidash/api-client";
+import { favoriteModule, unfavoriteModule, type ModuleRow } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { applyOptimisticUpdate } from "../../../core/query/optimistic.js";

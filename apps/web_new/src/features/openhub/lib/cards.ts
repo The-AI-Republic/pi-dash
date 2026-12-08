@@ -5,7 +5,7 @@
 // the installed and unfinished markers from the marketplace payload
 // alone, the state-driven actions, the letter-tile initial, and the
 // self-hosted-graphic to proxy to tile icon chain.
-import { appIconUrl, type OpenhubApp } from "@pidash/api-client";
+import { appIconUrl, type OpenhubApp } from "@open-dash/api-client";
 
 export type AppCardBadge = "installed" | "needs-connection" | null;
 

@@ -13,8 +13,8 @@
 import { GripVertical } from "lucide-react";
 import * as React from "react";
 
-import type { HomeWidgetKey } from "@pidash/api-client";
-import { Dialog, Skeleton } from "@pidash/kit";
+import type { HomeWidgetKey } from "@open-dash/api-client";
+import { Dialog, Skeleton } from "@open-dash/kit";
 
 import { useWidgetPrefs } from "../api/widgetPrefs.js";
 import { useReorderWidget, useToggleWidget } from "../api/widgetUpdates.js";

@@ -9,7 +9,7 @@
 // never reach the server. Submits go through the form, which makes the
 // send button's `type="submit"` and an unmodified Enter the same path.
 
-import { Button, cn } from "@pidash/kit";
+import { Button, cn } from "@open-dash/kit";
 import { Mic, Send, Square } from "lucide-react";
 import * as React from "react";
 

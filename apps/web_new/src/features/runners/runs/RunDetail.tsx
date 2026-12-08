@@ -7,10 +7,10 @@
 // transcript and the cancel control. Data arrives from the parent hook so
 // the pane itself stays pure and testable.
 
-import { Badge, Button, Dialog, Spinner } from "@pidash/kit";
+import { Badge, Button, Dialog, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
-import type { AgentRun } from "@pidash/api-client";
+import type { AgentRun } from "@open-dash/api-client";
 import { isTerminalRun } from "../api/runs.js";
 import {
   errorKindLabel,

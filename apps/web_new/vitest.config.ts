@@ -16,8 +16,11 @@ const { modulePath: editionModule } = resolveEditionModule(process.env, here);
 export default defineConfig({
   resolve: {
     alias: [
+      { find: "@open-dash/api-client", replacement: resolve(here, "../../packages/api-client/src/index.ts") },
       { find: "@pidash/api-client", replacement: resolve(here, "../../packages/api-client/src/index.ts") },
+      { find: /^@open-dash\/kit$/, replacement: resolve(here, "../../packages/kit/src/index.ts") },
       { find: /^@pidash\/kit$/, replacement: resolve(here, "../../packages/kit/src/index.ts") },
+      { find: "@open-dash/edition", replacement: editionModule },
       { find: "@pidash/edition", replacement: editionModule },
       // Same public-sources alias as vite.config.ts (see there).
       { find: /^@web_new\/(.+)$/, replacement: `${resolve(here, "src")}/$1` },

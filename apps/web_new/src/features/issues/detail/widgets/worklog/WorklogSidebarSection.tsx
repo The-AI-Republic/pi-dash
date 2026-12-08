@@ -8,8 +8,8 @@
 // anyone's; everyone else reads. A failed read offers a retry instead
 // of an empty section.
 
-import { Button, Dialog, IconButton, Skeleton } from "@pidash/kit";
-import type { WorklogEntry } from "@pidash/api-client";
+import { Button, Dialog, IconButton, Skeleton } from "@open-dash/kit";
+import type { WorklogEntry } from "@open-dash/api-client";
 import { Pencil, X } from "lucide-react";
 import * as React from "react";
 

@@ -9,8 +9,8 @@
 // Strings marked oracle-pinned are asserted verbatim by
 // e2e/parity/admin/loop.spec.ts.
 import { Link } from "@tanstack/react-router";
-import { Button, Skeleton, Switch } from "@pidash/kit";
-import type { LoopJobList } from "@pidash/api-client";
+import { Button, Skeleton, Switch } from "@open-dash/kit";
+import type { LoopJobList } from "@open-dash/api-client";
 import * as React from "react";
 
 import { useLoopJobs, useToggleLoopJob, type LoopJobToggle } from "../hooks.js";

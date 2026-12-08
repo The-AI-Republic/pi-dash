@@ -7,7 +7,7 @@
 // stays a popover so it can sit inside a comment card or the issue row
 // without shifting layout.
 
-import { IconButton, Popover } from "@pidash/kit";
+import { IconButton, Popover } from "@open-dash/kit";
 import { SmilePlus } from "lucide-react";
 import * as React from "react";
 

@@ -12,7 +12,7 @@
 // stages run an agent: Auto lets the agent decide per work item; Customize
 // toggles In Review and In Test (In Progress always runs).
 
-import { Button, Combobox, Input, Menu, Switch } from "@pidash/kit";
+import { Button, Combobox, Input, Menu, Switch } from "@open-dash/kit";
 import { Check, ChevronDown } from "lucide-react";
 import * as React from "react";
 

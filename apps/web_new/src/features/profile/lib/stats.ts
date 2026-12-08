@@ -7,7 +7,7 @@
 // The payload omits groups with no rows, so every reader starts from the
 // fixed group order and fills zeros — never from the payload's length.
 
-import type { ProfilePriorityBucket, ProfileStateBucket, UserProfileStats } from "@pidash/api-client";
+import type { ProfilePriorityBucket, ProfileStateBucket, UserProfileStats } from "@open-dash/api-client";
 
 /** The server's seven state groups in display order. */
 export const PROFILE_STATE_GROUPS = [

@@ -8,7 +8,7 @@
 // slices mount their steps here without reworking it. Written from
 // parity/specs/auth.md.
 
-import { Avatar, Button, IconButton, Menu } from "@pidash/kit";
+import { Avatar, Button, IconButton, Menu } from "@open-dash/kit";
 import { ChevronLeft } from "lucide-react";
 import * as React from "react";
 

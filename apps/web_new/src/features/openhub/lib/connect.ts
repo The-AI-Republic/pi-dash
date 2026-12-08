@@ -7,7 +7,7 @@
 // handling, hub-address building with its safety gate, and the
 // credential-dialog field rules (manifest fields, validation,
 // trimming, secret masking). Pure except the tab reservation itself.
-import type { OpenhubAuthStatus, OpenhubCredentialField } from "@pidash/api-client";
+import type { OpenhubAuthStatus, OpenhubCredentialField } from "@open-dash/api-client";
 
 /** How one app connects: provider tab, credential dialog, or nothing. */
 export type AppMechanism = "provider" | "key" | "none";

@@ -10,7 +10,7 @@
 // input placeholder is "Search for shortcuts"; family headings are plain
 // text; rows show the command title beside its binding chips.
 
-import { Dialog, Input, Kbd } from "@pidash/kit";
+import { Dialog, Input, Kbd } from "@open-dash/kit";
 import * as React from "react";
 
 import { listBoundCommands, type PidashCommand } from "../commands/index.js";

@@ -22,7 +22,7 @@ import {
   setPageAccess,
   unlockPage,
   type PageRow as PageRowData,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { applyOptimisticUpdate } from "../../../core/query/optimistic.js";

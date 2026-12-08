@@ -1,5 +1,5 @@
 [package]
-name = "pidash-storage"
+name = "opendash-storage"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
@@ -9,7 +9,7 @@ authors.workspace = true
 test-utils = ["dep:axum"]
 
 [dependencies]
-pidash-db = { path = "../db" }
+pidash-db = { path = "../db", package = "opendash-db" }
 hmac = "0.12.1"
 sha2 = "0.10.9"
 serde = { version = "1", features = ["derive"] }

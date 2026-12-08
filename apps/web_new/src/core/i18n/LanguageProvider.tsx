@@ -10,7 +10,7 @@
 // imports the shared toaster.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateProfile } from "@pidash/api-client";
+import { updateProfile } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../api/client.js";

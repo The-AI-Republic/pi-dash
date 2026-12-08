@@ -10,7 +10,7 @@
 
 import * as React from "react";
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 
 import { APPROVAL_KIND_TEXT, approvalTarget, type PendingApproval } from "./approvalCopy.js";
 

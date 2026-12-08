@@ -6,7 +6,7 @@
 // archived counts, the assignee/label rows from the loose
 // distribution records, and the burndown chart coercion.
 
-import type { ArchivedCycleDetail } from "@pidash/api-client";
+import type { ArchivedCycleDetail } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

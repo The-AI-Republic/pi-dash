@@ -7,7 +7,7 @@
 // directives while the static markers (icons, manifests, portal roots,
 // theme mark) stay put. No third-party recorder is loaded here (D14).
 
-import { applyTheme, resolveTheme } from "@pidash/kit";
+import { applyTheme, resolveTheme } from "@open-dash/kit";
 
 import { readStoredTheme } from "../../core/theme/theme.js";
 import * as React from "react";

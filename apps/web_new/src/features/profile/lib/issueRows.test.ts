@@ -4,7 +4,7 @@
 // Issue-tab row shaping (parity/specs/profile.md §2, PROF-006).
 import { describe, expect, it } from "vitest";
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 import {
   EMPTY_STATE_LOOKUP,

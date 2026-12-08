@@ -7,7 +7,7 @@
 // handoff — and leaves transcript streaming, stop and paging to the
 // thread-view slice, which fills the gate's transcript slot.
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import { createFileRoute, useNavigate, useRouterState } from "@tanstack/react-router";
 import * as React from "react";
 

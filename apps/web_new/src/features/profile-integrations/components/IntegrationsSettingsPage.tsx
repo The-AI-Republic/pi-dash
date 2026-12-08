@@ -10,7 +10,7 @@
 // (PROF-027); the panel reads the signed-in member's admin scope only
 // (PROF-028).
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import { useRouterState } from "@tanstack/react-router";
 import * as React from "react";
 

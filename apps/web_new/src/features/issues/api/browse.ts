@@ -10,7 +10,7 @@
 // one generic missing state, never a workspace-wide browser.
 
 import { queryOptions } from "@tanstack/react-query";
-import { getIssueByIdentifier, getIssueMeta, isApiError, type ApiClient, type IssueLite } from "@pidash/api-client";
+import { getIssueByIdentifier, getIssueMeta, isApiError, type ApiClient, type IssueLite } from "@open-dash/api-client";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";
 import { issueKeys } from "./keys.js";

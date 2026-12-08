@@ -8,7 +8,7 @@
 // itself on failure; the caller closes it only after a successful save,
 // so a duplicate keeps the prefilled fields in front of the operator.
 
-import { Button, Input, Popover, Textarea } from "@pidash/kit";
+import { Button, Input, Popover, Textarea } from "@open-dash/kit";
 import * as React from "react";
 
 import { capStateName, STATE_NAME_MAX_LENGTH, validateStateName } from "../validation.js";

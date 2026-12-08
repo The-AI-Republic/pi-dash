@@ -12,7 +12,7 @@ import type {
   SpaceEngagementActor,
   SpaceIssueReactionItem,
   SpaceIssueVoteItem,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 /** One named voter; the visitor's own row carries the mark. */
 export interface SpaceVoter {

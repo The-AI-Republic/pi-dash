@@ -7,7 +7,7 @@
 // matching the route reads active. Gating lives in the tab model.
 
 import { Link } from "@tanstack/react-router";
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import * as React from "react";
 
 import type { ArchivesTab, ArchivesTabKey } from "../tabs.js";

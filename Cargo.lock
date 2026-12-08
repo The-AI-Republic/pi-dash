@@ -2950,6 +2950,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 
 [[package]]
+name = "opendash-ipc"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "openidconnect"
 version = "4.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3177,7 +3190,7 @@ dependencies = [
  "local-ip-address",
  "minijinja",
  "nix 0.29.0",
- "pidash-ipc",
+ "opendash-ipc",
  "rand 0.8.6",
  "ratatui",
  "reqwest 0.12.28",
@@ -3198,19 +3211,6 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "zbus",
-]
-
-[[package]]
-name = "pidash-ipc"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "serde",
- "serde_json",
- "tokio",
- "uuid",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

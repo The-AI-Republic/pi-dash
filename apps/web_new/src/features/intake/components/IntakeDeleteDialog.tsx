@@ -6,7 +6,7 @@
 // an accepted request removes only the intake entry and the project
 // work item stays. The caller owns the write and closes on settle.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 /** Delete dialog heading while the work item goes with the request. */

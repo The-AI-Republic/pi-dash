@@ -10,7 +10,7 @@
 // cannot accept the card, a notice covers its body; under the cards a
 // slot carries the pagination sentinel or the explicit load-more entry.
 
-import { Skeleton, cn } from "@pidash/kit";
+import { Skeleton, cn } from "@open-dash/kit";
 import * as React from "react";
 
 import { KanbanColumnHeader } from "./KanbanColumnHeader.js";

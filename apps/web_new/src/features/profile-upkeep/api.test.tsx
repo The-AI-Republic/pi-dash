@@ -6,7 +6,7 @@
 // switches flip before the request, a refusal restores the exact payload
 // and reports, and the server's answer replaces the cache.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { Transport, TransportInit } from "@pidash/api-client";
+import type { Transport, TransportInit } from "@open-dash/api-client";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

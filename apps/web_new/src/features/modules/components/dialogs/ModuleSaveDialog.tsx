@@ -9,8 +9,8 @@
 // Escape and Cancel close without writing; while a write flies, an
 // outside press is swallowed so the form cannot be lost mid-submit.
 
-import type { ModuleRow } from "@pidash/api-client";
-import { Dialog } from "@pidash/kit";
+import type { ModuleRow } from "@open-dash/api-client";
+import { Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { moduleDialogHeading, saveDialogDismisses, type ModuleDialogMode } from "../../lib/moduleForm.js";

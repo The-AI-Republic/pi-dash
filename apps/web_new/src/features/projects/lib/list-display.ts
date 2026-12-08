@@ -6,7 +6,7 @@
 // fetched collection. Pure, so the view, the controls and the unit
 // suites share every rule. Written from parity/specs/shell.md §3.
 
-import type { ProjectDetails, WorkspaceMember } from "@pidash/api-client";
+import type { ProjectDetails, WorkspaceMember } from "@open-dash/api-client";
 
 // --- sort (SHELL-028) -----------------------------------------------------
 

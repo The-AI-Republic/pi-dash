@@ -7,7 +7,7 @@
 // NEWFRONT-433, whose trailing-slash match left the old label empty).
 
 import { useNavigate } from "@tanstack/react-router";
-import { Menu } from "@pidash/kit";
+import { Menu } from "@open-dash/kit";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

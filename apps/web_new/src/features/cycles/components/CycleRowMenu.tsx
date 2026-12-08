@@ -14,8 +14,8 @@
 // headings with the gate hint beneath so the parity driver reads them
 // the same way on both apps.
 
-import { IconButton, Menu, type MenuEntry as KitMenuEntry } from "@pidash/kit";
-import type { CycleRow as CycleRowData } from "@pidash/api-client";
+import { IconButton, Menu, type MenuEntry as KitMenuEntry } from "@open-dash/kit";
+import type { CycleRow as CycleRowData } from "@open-dash/api-client";
 import { Archive, ArchiveRestore, Ellipsis, ExternalLink, Link2, Pencil, Trash2 } from "lucide-react";
 import * as React from "react";
 

@@ -7,7 +7,7 @@
 // nothing when untouched — and the default switch is one-way.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { ApiError, type Pod } from "@pidash/api-client";
+import { ApiError, type Pod } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,8 +16,8 @@ const { contractMocks, notify } = vi.hoisted(() => ({
   notify: { notifyError: vi.fn(), notifySuccess: vi.fn(), notifyInfo: vi.fn() },
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contractMocks };
 });
 vi.mock("../../../shared/shell/index.js", async (importOriginal) => {

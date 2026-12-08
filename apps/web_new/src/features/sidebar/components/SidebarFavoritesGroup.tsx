@@ -12,8 +12,8 @@
 // closed section live through the SHELL-032 open flag. The route mounts
 // this for admins and members only.
 
-import type { Favorite } from "@pidash/api-client";
-import { IconButton, Menu } from "@pidash/kit";
+import type { Favorite } from "@open-dash/api-client";
+import { IconButton, Menu } from "@open-dash/kit";
 import {
   Check,
   ChevronRight,

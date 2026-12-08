@@ -172,7 +172,7 @@ describe("modules desktop scan (MOD-042)", () => {
 
 describe("modules edition scan (MOD-043)", () => {
   it("flags edition gates, flags and edition-owned addresses", () => {
-    expect(hits(scanBody('import { edition } from "@pidash/edition"'), EDITION_TOKENS)).not.toEqual([]);
+    expect(hits(scanBody('import { edition } from "@open-dash/edition"'), EDITION_TOKENS)).not.toEqual([]);
     expect(hits(scanBody("if (edition.flags['module-analytics']) show()"), EDITION_TOKENS)).not.toEqual([]);
     expect(hits(scanBody("isEditionRouteEnabled(edition, 'modules')"), EDITION_TOKENS)).not.toEqual([]);
     expect(hits(scanBody('client.get("/api/billing/subscriptions/")'), EDITION_TOKENS)).not.toEqual([]);

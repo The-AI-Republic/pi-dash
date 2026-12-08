@@ -13,7 +13,7 @@ vi.mock("../../../shared/shell/index.js", () => ({
   notifySuccess: vi.fn(),
 }));
 
-import type { TransportInit } from "@pidash/api-client";
+import type { TransportInit } from "@open-dash/api-client";
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { mentionQueryAt } from "../../../shared/editor/mention.js";
 import { notifyError } from "../../../shared/shell/index.js";

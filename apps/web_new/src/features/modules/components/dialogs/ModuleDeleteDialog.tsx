@@ -11,8 +11,8 @@
 // untouched; every other failure reports the server's sentence.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog } from "@pidash/kit";
-import { deleteModule, type ModuleRow } from "@pidash/api-client";
+import { Button, Dialog } from "@open-dash/kit";
+import { deleteModule, type ModuleRow } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../../core/api/client.js";

@@ -7,8 +7,8 @@
 // property pickers exclude each other's choice; the metric picker
 // holds the settled single count. Presentational: the section
 // owns the selection state and the re-query.
-import { Button, Combobox, type ComboboxOption } from "@pidash/kit";
-import type { AnalyticsXAxis, AnalyticsYAxis } from "@pidash/api-client";
+import { Button, Combobox, type ComboboxOption } from "@open-dash/kit";
+import type { AnalyticsXAxis, AnalyticsYAxis } from "@open-dash/api-client";
 import * as React from "react";
 
 import {

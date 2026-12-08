@@ -8,7 +8,7 @@
 // notices. The OSS edition never mounts this (no publish slot, and its
 // server never sets an anchor).
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export interface PublishViewDialogProps {

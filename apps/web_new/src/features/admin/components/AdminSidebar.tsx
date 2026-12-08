@@ -11,7 +11,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { Cpu, LayoutGrid, ListOrdered, Repeat, Send, Settings, ShieldCheck, Sparkles } from "lucide-react";
 import * as React from "react";
 
-import { Tooltip } from "@pidash/kit";
+import { Tooltip } from "@open-dash/kit";
 
 import {
   ADMIN_NARROW_VIEWPORT_PX,

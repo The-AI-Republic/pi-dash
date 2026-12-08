@@ -7,7 +7,7 @@
 // the cached bootstrap. The save labels, the success notice, the
 // failure console line, and the policy link are pinned by the parity
 // suite; the required-field message is fresh (NEWFRONT-475 intent).
-import type { InstanceAdminList, InstanceBootstrap, InstanceDetails } from "@pidash/api-client";
+import type { InstanceAdminList, InstanceBootstrap, InstanceDetails } from "@open-dash/api-client";
 
 /** Idle save label, pinned by the parity suite. */
 export const GENERAL_SAVE_IDLE_LABEL = "Save changes";

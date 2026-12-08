@@ -7,7 +7,7 @@
 // key alone. An unloaded config is never a verdict: a read in flight must
 // not flash a setup card over a working assistant.
 
-import { resolveCredentialLane, type CredentialLane, type LlmConfig } from "@pidash/api-client";
+import { resolveCredentialLane, type CredentialLane, type LlmConfig } from "@open-dash/api-client";
 
 export interface LaneState {
   /** Active lane; self-supplied when the backend predates the field. */

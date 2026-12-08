@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 // Epic dialog shaping (ISS-232): the blank create, the draft from a row,
 // the PATCH and create payloads, and the name rule.
-import type { Issue } from "@pidash/api-client";
+import type { Issue } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

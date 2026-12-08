@@ -8,7 +8,7 @@
 // profile area mounts this beside its appearance rows; the palette's
 // Custom theme option is owned by the palette entries slice.
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import type { CustomPalette } from "./theme.js";

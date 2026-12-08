@@ -2,7 +2,7 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import type { SpaceBoardIssueDetail, SpaceComment, Transport } from "@pidash/api-client";
+import type { SpaceBoardIssueDetail, SpaceComment, Transport } from "@open-dash/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -18,7 +18,7 @@ vi.mock("../lib/spaceNotices.js", () => ({
   notifySpaceCopyFailure: notices.copyFailure,
 }));
 
-import { ApiError, createClient, type ApiClient } from "@pidash/api-client";
+import { ApiError, createClient, type ApiClient } from "@open-dash/api-client";
 
 import { FULL_SCREEN_PORTAL_ID } from "../../../shared/shell/document.js";
 import { STATES, TODO_ID } from "../layouts/testFixtures.js";

@@ -9,7 +9,7 @@
 // the hook reports that instead of silently succeeding.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { addIssueToCycle, addIssuesToModule } from "@pidash/api-client";
+import { addIssueToCycle, addIssuesToModule } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

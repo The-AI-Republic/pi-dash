@@ -9,7 +9,7 @@
 // the menu trigger is always present — a viewer outside the triage gate
 // simply opens an empty menu on an open request.
 
-import { IconButton, Menu, type MenuEntry } from "@pidash/kit";
+import { IconButton, Menu, type MenuEntry } from "@open-dash/kit";
 import { ChevronDown, ChevronUp, MoreHorizontal, PanelLeft } from "lucide-react";
 import * as React from "react";
 

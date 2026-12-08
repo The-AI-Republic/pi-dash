@@ -5,7 +5,7 @@
 // ISS-163). Renders the short code plus sequence as one click-to-copy
 // control with a tooltip and a toast. The copyable id is all the community
 // build shows; a cloud build mounts its type badge beside it (ISS-235).
-import { Tooltip } from "@pidash/kit";
+import { Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";

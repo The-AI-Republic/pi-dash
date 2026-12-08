@@ -11,8 +11,8 @@
 // everyone else.
 
 import { useQueryClient } from "@tanstack/react-query";
-import type { Estimate } from "@pidash/api-client";
-import { Button, Dialog, EmptyState, IconButton, Skeleton, Switch } from "@pidash/kit";
+import type { Estimate } from "@open-dash/api-client";
+import { Button, Dialog, EmptyState, IconButton, Skeleton, Switch } from "@open-dash/kit";
 import { Pencil, Trash2 } from "lucide-react";
 import * as React from "react";
 

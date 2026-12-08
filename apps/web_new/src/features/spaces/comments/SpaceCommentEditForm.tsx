@@ -10,8 +10,8 @@
 // form (SPC-056): a refused save closes the form and shows the stored
 // text with an error notice, owned by the caller.
 
-import { Button, IconButton } from "@pidash/kit";
-import type { SpaceComment } from "@pidash/api-client";
+import { Button, IconButton } from "@open-dash/kit";
+import type { SpaceComment } from "@open-dash/api-client";
 import { Check, ImagePlus, X } from "lucide-react";
 import * as React from "react";
 

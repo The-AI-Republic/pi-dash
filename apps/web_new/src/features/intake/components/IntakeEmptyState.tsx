@@ -8,7 +8,7 @@
 // none. Every state renders a heading so the reason is readable without
 // the surrounding chrome.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import type { IntakeEmptyState as IntakeEmptyKind } from "../lib/emptyStates.js";

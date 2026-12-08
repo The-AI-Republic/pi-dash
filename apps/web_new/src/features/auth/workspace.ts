@@ -8,7 +8,7 @@
 // the invite-role labels, and the admin-request mail draft for the
 // creation-disabled screen. Written from parity/specs/auth.md.
 
-import type { WorkspaceJoinRequestList } from "@pidash/api-client";
+import type { WorkspaceJoinRequestList } from "@open-dash/api-client";
 
 import { ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER } from "../../core/session/index.js";
 

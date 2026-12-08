@@ -8,8 +8,8 @@
 // fetched requests as selectable rows with the paging tail below them.
 // Nearing the pane's end reads the next page (INT-007).
 
-import { Skeleton } from "@pidash/kit";
-import type { IntakeIssueRow, WorkspaceMemberList } from "@pidash/api-client";
+import { Skeleton } from "@open-dash/kit";
+import type { IntakeIssueRow, WorkspaceMemberList } from "@open-dash/api-client";
 import * as React from "react";
 
 import type { IntakeEmptyState as IntakeEmptyKind } from "../lib/emptyStates.js";

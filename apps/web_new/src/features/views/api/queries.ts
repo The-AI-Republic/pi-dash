@@ -8,7 +8,7 @@
 // acting user's own writes only.
 
 import { queryOptions } from "@tanstack/react-query";
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";
 import { viewKeys } from "./keys.js";
@@ -25,7 +25,7 @@ export function projectViewsQueryOptions(client: ApiClient, workspaceSlug: strin
     // this module eagerly, so a static contract import would put the whole
     // views schema set on the initial chain (NEWFRONT-871, size gate).
     queryFn: async () => {
-      const { listProjectViews } = await import("@pidash/api-client");
+      const { listProjectViews } = await import("@open-dash/api-client");
       return listProjectViews(client, workspaceSlug, projectId);
     },
     staleTime: LIST_STALE_TIME_MS,
@@ -41,7 +41,7 @@ export function workspaceViewsQueryOptions(client: ApiClient, workspaceSlug: str
   return queryOptions({
     queryKey: viewKeys.workspaceList(workspaceSlug),
     queryFn: async () => {
-      const { listWorkspaceViews } = await import("@pidash/api-client");
+      const { listWorkspaceViews } = await import("@open-dash/api-client");
       return listWorkspaceViews(client, workspaceSlug, { orderBy: "-created_at" });
     },
     staleTime: LIST_STALE_TIME_MS,

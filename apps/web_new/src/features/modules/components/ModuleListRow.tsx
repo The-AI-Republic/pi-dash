@@ -14,8 +14,8 @@
 // pressing one never navigates.
 
 import { Link } from "@tanstack/react-router";
-import { IconButton, ProgressRing } from "@pidash/kit";
-import type { ModuleRow } from "@pidash/api-client";
+import { IconButton, ProgressRing } from "@open-dash/kit";
+import type { ModuleRow } from "@open-dash/api-client";
 import { AlertCircle, Check, Info } from "lucide-react";
 import * as React from "react";
 

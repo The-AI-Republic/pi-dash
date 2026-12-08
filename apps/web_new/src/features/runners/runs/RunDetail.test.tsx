@@ -5,7 +5,7 @@
 // Run detail pane (NEWFRONT-545, RUN-017–021). Pane states, executor and
 // scheduler rendering, diagnostics with and without structure, results,
 // the cloud-only tool panel, the transcript and the cancel confirmation.
-import type { AgentRun, RunErrorDiagnostic, RunEvent } from "@pidash/api-client";
+import type { AgentRun, RunErrorDiagnostic, RunEvent } from "@open-dash/api-client";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";

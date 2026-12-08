@@ -6,7 +6,7 @@
 // With no visible project the card asks for one; with a project but no
 // rows it asks for a work item; either entry opens its dialog, and a guest
 // sees the same copy with the entries dead.
-import type { Project } from "@pidash/api-client";
+import type { Project } from "@open-dash/api-client";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";

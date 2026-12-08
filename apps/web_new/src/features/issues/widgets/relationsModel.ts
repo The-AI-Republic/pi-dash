@@ -7,7 +7,7 @@
 // carries its direction wording and tone, and the inverse map is the
 // client's record of what the server stores for the other side.
 
-import type { IssueRelationType, IssueRelations, RelatedIssue } from "@pidash/api-client";
+import type { IssueRelationType, IssueRelations, RelatedIssue } from "@open-dash/api-client";
 import type { LucideIcon } from "lucide-react";
 import { CircleDot, CircleSlash, GitCompareArrows, XCircle } from "lucide-react";
 

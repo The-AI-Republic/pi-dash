@@ -12,7 +12,7 @@ import { Link, Outlet } from "@tanstack/react-router";
 import { History } from "lucide-react";
 import * as React from "react";
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 
 import { hasLocalChat } from "../../../core/platform/local-chat.js";
 import { CHAT_HISTORY_TITLE, NEW_CONVERSATION_LABEL } from "../lib/copy.js";

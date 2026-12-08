@@ -5,7 +5,7 @@
 // work-item adapter and the missing-id classifier.
 
 import { QueryClient } from "@tanstack/react-query";
-import { ApiError, type IntakeIssueDetail, type IntakeIssueDetailItem } from "@pidash/api-client";
+import { ApiError, type IntakeIssueDetail, type IntakeIssueDetailItem } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { intakeDetailQueryOptions, intakeDetailWorkItem, isMissingIntakeDetail } from "./detail.js";

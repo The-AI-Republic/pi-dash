@@ -10,8 +10,8 @@
 // disabled, and the labels row omits its add control. A request
 // marked duplicate links its target below the state row.
 
-import { cn, type ButtonVariant } from "@pidash/kit";
-import type { Issue } from "@pidash/api-client";
+import { cn, type ButtonVariant } from "@open-dash/kit";
+import type { Issue } from "@open-dash/api-client";
 import { Link } from "@tanstack/react-router";
 import * as React from "react";
 

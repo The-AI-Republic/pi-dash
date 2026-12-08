@@ -5,7 +5,7 @@
 // scoped to the workspace and shaped by the settings fetch policy.
 import { describe, expect, it } from "vitest";
 
-import { createClient } from "@pidash/api-client";
+import { createClient } from "@open-dash/api-client";
 import { workspaceScope } from "../../../core/query/index.js";
 import { WORKSPACE_SETTINGS_QUERY_POLICY } from "../lib/settingsQuery.js";
 import { workspaceWebhookPresenceKey, workspaceWebhookPresenceOptions } from "./webhookPresenceQuery.js";

@@ -5,7 +5,7 @@
 // weekday header follows the profile's first day, then one row per
 // visible week. Columns are seven with weekends shown and five without.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import * as React from "react";
 
 import { CalendarDay } from "./CalendarDay.js";

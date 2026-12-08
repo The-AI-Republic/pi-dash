@@ -9,7 +9,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
-import type { AgentRunCreateResult, ReTickResponse } from "@pidash/api-client";
+import type { AgentRunCreateResult, ReTickResponse } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { platform } from "../../../core/platform/index.js";

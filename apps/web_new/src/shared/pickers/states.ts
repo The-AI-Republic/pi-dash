@@ -8,7 +8,7 @@
 import type { LucideIcon } from "lucide-react";
 import { Circle, CircleCheck, CircleDashed, CircleX, Contrast, Eye, FlaskConical, Inbox } from "lucide-react";
 
-import type { State, StateList } from "@pidash/api-client";
+import type { State, StateList } from "@open-dash/api-client";
 
 export type StateGroup = State["group"];
 

@@ -4,13 +4,13 @@
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { ApiError, type ModuleDetail, type ModuleLink } from "@pidash/api-client";
+import { ApiError, type ModuleDetail, type ModuleLink } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ createModuleLink: vi.fn(), updateModuleLink: vi.fn(), deleteModuleLink: vi.fn() }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
+vi.mock("@open-dash/api-client", async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();
   return {
     ...original,

@@ -6,7 +6,7 @@
 // target tracking under the pointer, release and cancel, and the paced
 // auto-scroll of the board plus the hovered column.
 import { act, fireEvent, renderHook } from "@testing-library/react";
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

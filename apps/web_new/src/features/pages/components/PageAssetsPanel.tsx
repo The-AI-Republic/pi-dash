@@ -7,7 +7,7 @@
 // links are never rows. With no attachments the tab explains the empty
 // state instead of showing a bare list.
 
-import { EmptyState, emptyStateImagePath } from "@pidash/kit";
+import { EmptyState, emptyStateImagePath } from "@open-dash/kit";
 import { Download } from "lucide-react";
 import * as React from "react";
 

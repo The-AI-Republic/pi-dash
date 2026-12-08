@@ -13,7 +13,7 @@
 // the browser is always an explicit click) and a blocked open surfaces an
 // alert instead of hanging.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

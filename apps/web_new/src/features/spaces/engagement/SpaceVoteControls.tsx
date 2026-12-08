@@ -7,7 +7,7 @@
 // visitor's own side. Inside a frame both sides keep their counts and
 // marks but stay inert (SPC-015).
 
-import { Tooltip } from "@pidash/kit";
+import { Tooltip } from "@open-dash/kit";
 import { ThumbsDown, ThumbsUp } from "lucide-react";
 import * as React from "react";
 

@@ -9,8 +9,8 @@
 // can decide whether to go to the page. A failed write keeps the dialog and
 // everything typed into it.
 
-import { PAGE_ACCESS_PRIVATE, PAGE_ACCESS_PUBLIC } from "@pidash/api-client";
-import { Button, Dialog, Input } from "@pidash/kit";
+import { PAGE_ACCESS_PRIVATE, PAGE_ACCESS_PUBLIC } from "@open-dash/api-client";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import { Globe2, Lock } from "lucide-react";
 import * as React from "react";
 

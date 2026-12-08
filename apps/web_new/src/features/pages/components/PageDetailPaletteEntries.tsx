@@ -11,7 +11,7 @@
 // only.
 
 import { useQueryClient } from "@tanstack/react-query";
-import type { PageRow as PageRowData } from "@pidash/api-client";
+import type { PageRow as PageRowData } from "@open-dash/api-client";
 import * as React from "react";
 
 import { usePagePaletteContext } from "../../../shared/shell/contextual/index.js";

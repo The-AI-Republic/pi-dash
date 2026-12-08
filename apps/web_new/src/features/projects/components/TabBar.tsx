@@ -7,7 +7,7 @@
 // and the active tab pins itself into view.
 
 import { Link } from "@tanstack/react-router";
-import { ContextMenu, IconButton, Popover } from "@pidash/kit";
+import { ContextMenu, IconButton, Popover } from "@open-dash/kit";
 import { Ellipsis, Eye, Star } from "lucide-react";
 import * as React from "react";
 

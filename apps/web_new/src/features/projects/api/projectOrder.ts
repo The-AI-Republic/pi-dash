@@ -7,7 +7,7 @@
 // error toast, and re-reads after settling.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateProjectUserProperties, type ProjectList } from "@pidash/api-client";
+import { updateProjectUserProperties, type ProjectList } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { applyOptimisticUpdate } from "../../../core/query/optimistic.js";

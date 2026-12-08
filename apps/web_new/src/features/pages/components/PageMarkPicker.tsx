@@ -8,7 +8,7 @@
 // through the settings area's shared emblem catalogue and the lazy symbol
 // wrapper rather than keeping a second copy of either.
 
-import { Button, Input, Popover } from "@pidash/kit";
+import { Button, Input, Popover } from "@open-dash/kit";
 import * as React from "react";
 
 import {

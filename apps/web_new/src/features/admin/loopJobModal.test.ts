@@ -4,7 +4,7 @@
 // Loop job modal pure helpers: create defaults, edit pre-fill, the
 // save gate, payload builders, the builtin slug lock, and the
 // save-failure message resolver.
-import type { LoopJob } from "@pidash/api-client";
+import type { LoopJob } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

@@ -7,7 +7,7 @@
 // refused decision toasts while the card stays.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ApprovalRequest } from "@pidash/api-client";
+import type { ApprovalRequest } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

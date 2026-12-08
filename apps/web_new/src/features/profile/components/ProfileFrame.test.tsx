@@ -9,7 +9,7 @@ import { render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { UserProfileSegregation } from "@pidash/api-client";
+import type { UserProfileSegregation } from "@open-dash/api-client";
 
 const state = vi.hoisted(() => ({ narrow: false }));
 vi.mock("@tanstack/react-router", async (importOriginal) => {

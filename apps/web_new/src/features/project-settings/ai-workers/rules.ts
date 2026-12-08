@@ -9,7 +9,7 @@ import {
   DEDICATED_RUNNER_LOST_FAIL_TO_BACKLOG,
   DEDICATED_RUNNER_LOST_FALL_BACK,
   type ProjectUpdateInput,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 /** The two lost-runner rules, in display order. */
 export type LostRunnerRule = "fail_to_backlog" | "fall_back";

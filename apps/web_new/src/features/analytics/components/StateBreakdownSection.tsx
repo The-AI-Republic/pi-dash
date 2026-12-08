@@ -6,7 +6,7 @@
 // The read covers five skeleton rows, and an empty or failed response
 // keeps the real headers and guidance with a zero count. Search and
 // export are client-side over the server-ordered rows.
-import type { Project } from "@pidash/api-client";
+import type { Project } from "@open-dash/api-client";
 import * as React from "react";
 
 import { analyticsCsvColumns, buildAnalyticsCsv, downloadCsvFile } from "../../../shared/export/csv.js";

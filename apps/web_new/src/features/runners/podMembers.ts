@@ -9,7 +9,7 @@
 // Only a runner's owner may do any of these, so non-owners see the
 // members without actions. Pure, so the panel stays thin.
 
-import { isApiError, type Pod, type Runner, type RunnerPatch, type RunnerPodDispatch } from "@pidash/api-client";
+import { isApiError, type Pod, type Runner, type RunnerPatch, type RunnerPodDispatch } from "@open-dash/api-client";
 
 import { isPidashAgentRunner } from "../../shared/lib/runnerIdentity.js";
 

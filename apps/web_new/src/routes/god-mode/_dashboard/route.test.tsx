@@ -6,7 +6,7 @@
 // the guard plus shell with their content in the outlet.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
-import type { AdminSession, Transport } from "@pidash/api-client";
+import type { AdminSession, Transport } from "@open-dash/api-client";
 import {
   createMemoryHistory,
   createRootRoute,

@@ -7,7 +7,7 @@
 // the close control, the version timeline, and the edition replacement.
 
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { PageVersion } from "@pidash/api-client";
+import type { PageVersion } from "@open-dash/api-client";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -20,7 +20,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 const edition = vi.hoisted(() => ({ slots: {} as Record<string, unknown> }));
-vi.mock("@pidash/edition", () => ({ edition }));
+vi.mock("@open-dash/edition", () => ({ edition }));
 
 import {
   PAGE_CURRENT_VERSION_LABEL,

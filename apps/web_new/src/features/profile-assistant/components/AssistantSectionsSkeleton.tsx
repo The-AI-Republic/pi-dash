@@ -6,7 +6,7 @@
 // server's answer, so a member can never accidentally save over a stored
 // key with empty fields.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 export function AssistantSectionsSkeleton(): React.ReactElement {

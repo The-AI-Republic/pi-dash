@@ -8,7 +8,7 @@
 // reads are prefetched before the screen commits, and that a missing view
 // is not turned into a route-level load error.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createClient, type IssueListResponse } from "@pidash/api-client";
+import { createClient, type IssueListResponse } from "@open-dash/api-client";
 import { render, screen } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";

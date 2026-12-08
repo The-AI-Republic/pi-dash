@@ -1,7 +1,7 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import type { State } from "@pidash/api-client";
+import type { State } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { neighborSequence, resolveStateMove, STATE_ORDER_STEP } from "./ordering.js";

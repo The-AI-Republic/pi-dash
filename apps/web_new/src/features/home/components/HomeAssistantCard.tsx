@@ -16,8 +16,8 @@
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 
-import { Button, cn } from "@pidash/kit";
-import type { AssistantThread } from "@pidash/api-client";
+import { Button, cn } from "@open-dash/kit";
+import type { AssistantThread } from "@open-dash/api-client";
 
 import { hasLocalChat } from "../../../core/platform/local-chat.js";
 import { usePermissions } from "../../../core/session/index.js";

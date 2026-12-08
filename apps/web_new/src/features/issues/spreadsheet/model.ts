@@ -9,7 +9,7 @@
 // writers.
 
 import { isPropertyShown, visiblePropertyKeys, type DisplayFeatureFlags } from "../display/matrix.js";
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import { isCompletedCycle } from "../../../shared/pickers/cycles.js";
 
 /** One spreadsheet property column, keyed by display-property name. */

@@ -6,7 +6,7 @@
 // newest-first with their saved-at text and author, and an unanswered
 // directory never invents an author.
 
-import type { PageVersion } from "@pidash/api-client";
+import type { PageVersion } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { PAGE_DEACTIVATED_USER, type PageActorMember } from "./pagePane.js";

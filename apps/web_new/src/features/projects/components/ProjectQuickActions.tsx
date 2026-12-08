@@ -5,7 +5,7 @@
 // three-dot menu beside the header: publish, copy-location, archives,
 // settings and leave, each gated by project standing.
 
-import { IconButton, Menu } from "@pidash/kit";
+import { IconButton, Menu } from "@open-dash/kit";
 import { Ellipsis } from "lucide-react";
 import * as React from "react";
 

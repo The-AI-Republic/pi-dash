@@ -9,7 +9,7 @@
 
 import * as React from "react";
 
-import type { Pod, Runner } from "@pidash/api-client";
+import type { Pod, Runner } from "@open-dash/api-client";
 
 /** Rows whose pod matches, or every row without a selection. */
 export function filterRunnersByPod(runners: readonly Runner[], podId: string | null): Runner[] {

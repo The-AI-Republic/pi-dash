@@ -9,8 +9,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { LoopJobList, Transport } from "@pidash/api-client";
-import { ToastHost } from "@pidash/kit";
+import type { LoopJobList, Transport } from "@open-dash/api-client";
+import { ToastHost } from "@open-dash/kit";
 import {
   createMemoryHistory,
   createRootRoute,

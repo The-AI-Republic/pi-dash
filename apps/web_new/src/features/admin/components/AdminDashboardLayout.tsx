@@ -9,7 +9,7 @@
 // saves, ADM-052 loop toggle failures), and the first-workspace popup
 // rides above the page content. Dashboard pages reach this through
 // the `_dashboard` pathless route, never around it.
-import { ToastHost } from "@pidash/kit";
+import { ToastHost } from "@open-dash/kit";
 import * as React from "react";
 
 import { getToastManager } from "../../../shared/shell/index.js";

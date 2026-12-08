@@ -9,11 +9,11 @@
 // ships its decision flow this host renders the request read-only —
 // the explicit stub seam §12 allows — behind the same props the real
 // content will take.
-import type { Issue } from "@pidash/api-client";
+import type { Issue } from "@open-dash/api-client";
 import { Check, X } from "lucide-react";
 import * as React from "react";
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { IssueDetailRoot } from "./IssueDetailRoot.js";
 
 export interface TriageDetailRootProps {

@@ -4,7 +4,7 @@
 // The agent status reads (ISS-164): every run and ticker headline, the
 // budget and next-tick tiles, and the token total that folds live usage
 // in without double-counting the active row.
-import type { AgentLiveState, AgentRunSummary, AgentStatus, AgentTicker } from "@pidash/api-client";
+import type { AgentLiveState, AgentRunSummary, AgentStatus, AgentTicker } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

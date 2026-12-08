@@ -5,7 +5,7 @@
 // as a readable label with a tone, and never throws on a value the product
 // no longer models: the raw token shows on a neutral badge instead.
 
-import { Badge } from "@pidash/kit";
+import { Badge } from "@open-dash/kit";
 import * as React from "react";
 
 import { runStatusLabel, runStatusTone } from "./runStatus.js";

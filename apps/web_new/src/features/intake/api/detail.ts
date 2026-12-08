@@ -9,7 +9,7 @@
 // adapter below restores them before the shared detail renders it.
 
 import { useQuery } from "@tanstack/react-query";
-import { getIntakeIssue, isApiError, type ApiClient, type IntakeIssueDetailItem, type Issue } from "@pidash/api-client";
+import { getIntakeIssue, isApiError, type ApiClient, type IntakeIssueDetailItem, type Issue } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { intakeKeys } from "./keys.js";

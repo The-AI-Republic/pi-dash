@@ -25,7 +25,7 @@ vi.mock("../../../shared/shell/index.js", async (importOriginal) => ({
   notifySuccess: vi.fn(),
 }));
 
-import { ToastHost } from "@pidash/kit";
+import { ToastHost } from "@open-dash/kit";
 
 import { getToastManager, notifyError, notifySuccess } from "../../../shared/shell/index.js";
 

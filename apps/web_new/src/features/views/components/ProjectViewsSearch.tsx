@@ -9,7 +9,7 @@
 // result on screen. The collapsed control exposes no value and nothing to
 // focus but its own trigger.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { Search, X } from "lucide-react";
 import * as React from "react";
 

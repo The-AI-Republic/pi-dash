@@ -12,7 +12,7 @@
 // adds the archive opener (MOD-026): the confirmation it opens archives,
 // shows the notice and lands on the modules list.
 
-import type { ModuleRow } from "@pidash/api-client";
+import type { ModuleRow } from "@open-dash/api-client";
 import * as React from "react";
 
 import type { ModuleDialogMode } from "../../lib/moduleForm.js";

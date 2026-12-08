@@ -6,7 +6,7 @@
 // exactly what is about to be removed.
 import { describe, expect, it } from "vitest";
 
-import type { ChatSession } from "@pidash/api-client";
+import type { ChatSession } from "@open-dash/api-client";
 
 import { makeSession } from "./harness.js";
 import {

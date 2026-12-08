@@ -15,7 +15,7 @@
 import * as React from "react";
 import { X } from "lucide-react";
 
-import { IconButton, Skeleton } from "@pidash/kit";
+import { IconButton, Skeleton } from "@open-dash/kit";
 import { FULL_SCREEN_PORTAL_ID, OverlayPortal } from "./document.js";
 
 /** Panel presentations (ISS-166): docked side (default), centered modal, full-screen. */

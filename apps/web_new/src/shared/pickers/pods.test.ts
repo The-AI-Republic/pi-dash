@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
-import type { PodList, RunnerList, WorkspaceMemberList } from "@pidash/api-client";
+import type { PodList, RunnerList, WorkspaceMemberList } from "@open-dash/api-client";
 import {
   EXECUTION_TARGET_LABEL,
   buildExecutionTargets,

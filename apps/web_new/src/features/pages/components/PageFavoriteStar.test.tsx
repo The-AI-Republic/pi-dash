@@ -18,8 +18,8 @@ const shell = vi.hoisted(() => ({
   setFavoritesSectionOpen: vi.fn(),
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   addPageFavorite: favorites.add,
   removePageFavorite: favorites.remove,
 }));

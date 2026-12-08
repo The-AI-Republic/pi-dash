@@ -6,7 +6,7 @@
 // so the desktop bundle hands out the hosted app's address and never its
 // own private origin.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { Link2 } from "lucide-react";
 import * as React from "react";
 

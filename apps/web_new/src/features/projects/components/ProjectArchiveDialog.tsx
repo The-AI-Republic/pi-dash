@@ -8,7 +8,7 @@
 // the list; a refused write toasts and keeps the dialog open. The
 // list cards and the future settings danger zone share this
 // component.
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { useArchiveProject, useRestoreProject } from "../api/mutations.js";

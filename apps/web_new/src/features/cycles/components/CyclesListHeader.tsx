@@ -6,7 +6,7 @@
 // once their slices land. The button renders for members and admins
 // only — guests and viewers get no creation affordance here.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { Plus } from "lucide-react";
 import * as React from "react";
 

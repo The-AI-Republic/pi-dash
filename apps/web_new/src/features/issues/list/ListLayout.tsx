@@ -9,8 +9,8 @@
 // quick-add. Rows own peek and expansion.
 
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import type { IssueListItem } from "@pidash/api-client";
-import { Skeleton, VirtualList, type VirtualListHandle } from "@pidash/kit";
+import type { IssueListItem } from "@open-dash/api-client";
+import { Skeleton, VirtualList, type VirtualListHandle } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

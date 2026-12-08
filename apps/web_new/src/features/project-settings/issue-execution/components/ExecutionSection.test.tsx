@@ -16,7 +16,7 @@ import {
   issueExecutionFormFrom,
   type IssueExecutionFormValues,
 } from "../rules.js";
-import type { ProjectSettingsDetail } from "@pidash/api-client";
+import type { ProjectSettingsDetail } from "@open-dash/api-client";
 import { cadenceChoices, ExecutionSection } from "./ExecutionSection.js";
 
 function stored(overrides: Partial<ProjectSettingsDetail> = {}): ProjectSettingsDetail {

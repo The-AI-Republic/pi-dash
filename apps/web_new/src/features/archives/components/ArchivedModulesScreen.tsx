@@ -18,7 +18,7 @@
 // hid everything), and a failed read offers a retry instead of pretending
 // the archive is empty.
 
-import type { ModuleRow } from "@pidash/api-client";
+import type { ModuleRow } from "@open-dash/api-client";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

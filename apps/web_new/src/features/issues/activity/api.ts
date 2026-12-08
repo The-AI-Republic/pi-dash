@@ -12,7 +12,7 @@
 // or a new comment joins the feed without a reload.
 
 import { queryOptions, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { listIssueActivities, type ApiClient, type IssueActivity } from "@pidash/api-client";
+import { listIssueActivities, type ApiClient, type IssueActivity } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { mergeDeltaRows, newestCreatedAt } from "../api/incremental.js";

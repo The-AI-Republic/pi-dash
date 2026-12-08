@@ -6,7 +6,7 @@
 // Seven columns, dash fallbacks, revoke only where credentials exist, a
 // Details route per row, and the two confirmations with their failure toast.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { Runner } from "@pidash/api-client";
+import type { Runner } from "@open-dash/api-client";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";

@@ -15,7 +15,7 @@
 
 import * as React from "react";
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import {
   DEFAULT_AFTER_COUNT,
   REPEAT_UNITS,

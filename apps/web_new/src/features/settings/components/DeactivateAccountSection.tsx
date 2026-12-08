@@ -6,7 +6,7 @@
 // account and the auth flow signs the member out to the signed-out entry.
 // Cancelling leaves the account untouched.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export const DEACTIVATE_DESCRIPTION =

@@ -12,8 +12,8 @@
 // landing's first message arrives as one-shot navigation state and is
 // delivered here, then the state is cleared so a refresh never resends it.
 
-import { Spinner } from "@pidash/kit";
-import type { AssistantMessage, LlmConfig } from "@pidash/api-client";
+import { Spinner } from "@open-dash/kit";
+import type { AssistantMessage, LlmConfig } from "@open-dash/api-client";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 

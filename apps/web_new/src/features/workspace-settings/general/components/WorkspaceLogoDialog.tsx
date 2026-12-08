@@ -9,7 +9,7 @@
 // Upload and removal both close the dialog on success; a failure keeps it
 // open and toasts through the mutation. Escape and the backdrop dismiss.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import { ImagePlus } from "lucide-react";
 import * as React from "react";
 

@@ -16,8 +16,8 @@ import { PageBodyInteractionLayer } from "./PageBodyInteractionLayer.js";
 import { PAGE_TOOLBAR_ID } from "./PageFormattingBar.js";
 
 const api = vi.hoisted(() => ({ searchMentionPeople: vi.fn(), searchEntityPreviews: vi.fn() }));
-vi.mock("@pidash/api-client", async (original) => {
-  const actual = await original<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (original) => {
+  const actual = await original<typeof import("@open-dash/api-client")>();
   return {
     ...actual,
     searchMentionPeople: api.searchMentionPeople,
@@ -33,7 +33,7 @@ const assistantTask = vi.hoisted(() => ({
 vi.mock("../api/assistantMutations.js", () => ({ usePageAssistantAnswer: () => assistantTask }));
 
 const edition = vi.hoisted(() => ({ slots: {} as Record<string, unknown> }));
-vi.mock("@pidash/edition", () => ({ edition }));
+vi.mock("@open-dash/edition", () => ({ edition }));
 
 function handle(overrides: Partial<PageEditorHandle> = {}): PageEditorHandle {
   return {

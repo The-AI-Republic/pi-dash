@@ -11,7 +11,7 @@
 // module detail (MOD-032, NEWFRONT-802) mounts it with a module scope. The
 // desktop trigger stays member+.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { ChartColumn } from "lucide-react";
 import * as React from "react";
 

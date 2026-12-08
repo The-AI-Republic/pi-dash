@@ -8,7 +8,7 @@
 // form serves the saved receipt preview and the editor's draft preview,
 // where the draft rides along so the server renders the unsaved edit.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import {

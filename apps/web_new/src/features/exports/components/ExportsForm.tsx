@@ -7,8 +7,8 @@
 // inside the frame. The box titles match the parity driver's titled boxes and
 // the pinned labels are oracle behavior, not old-app copy.
 
-import { Button, Combobox } from "@pidash/kit";
-import type { ExportProvider } from "@pidash/api-client";
+import { Button, Combobox } from "@open-dash/kit";
+import type { ExportProvider } from "@open-dash/api-client";
 import * as React from "react";
 
 import { ProjectPicker, usePickerProjects } from "../../../shared/pickers/index.js";

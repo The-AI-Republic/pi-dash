@@ -11,7 +11,7 @@
 // row menu owns new-tab, copy-link, lock and move — they never appear
 // here. The marker renders the shelved stamp as a dated header line.
 
-import type { MenuAction } from "@pidash/kit";
+import type { MenuAction } from "@open-dash/kit";
 
 import type { PageBodyOptionActions } from "./pageBodyActions.js";
 import { formatCustomDate } from "./pageList.js";

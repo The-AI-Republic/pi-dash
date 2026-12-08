@@ -10,8 +10,8 @@
 // the query changes. With no members or no match the popup closes — it
 // never offers people who are not project members.
 
-import { Avatar } from "@pidash/kit";
-import type { ApiClient } from "@pidash/api-client";
+import { Avatar } from "@open-dash/kit";
+import type { ApiClient } from "@open-dash/api-client";
 import * as React from "react";
 
 import type { RichTextEditorHandle } from "../../../shared/editor/index.js";

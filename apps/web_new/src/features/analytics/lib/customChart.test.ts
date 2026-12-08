@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Custom bar-chart shaping tests (parity/specs/analytics.md §10, ANL-011).
-import type { AnalyticsCustomChartRow, State } from "@pidash/api-client";
+import type { AnalyticsCustomChartRow, State } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

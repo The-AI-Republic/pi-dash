@@ -5,7 +5,7 @@
 // Area shell (NEWFRONT-540, RUN-001/RUN-004). Loading renders nothing; the
 // denial renders inside the supplied chrome without the rail; the admitted
 // shell composes rail plus a content main carrying the tab strip.
-import type { Runner } from "@pidash/api-client";
+import type { Runner } from "@open-dash/api-client";
 import { render, screen } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";

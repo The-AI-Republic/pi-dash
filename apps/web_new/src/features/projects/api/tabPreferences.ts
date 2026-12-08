@@ -15,7 +15,7 @@ import {
   updateProjectUserProperties,
   type ApiClient,
   type ProjectUserProperties,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { REFERENCE_STALE_TIME_MS } from "../../../core/query/client.js";

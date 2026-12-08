@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { UpkeepSettings } from "@pidash/api-client";
+import type { UpkeepSettings } from "@open-dash/api-client";
 
 const harness = vi.hoisted(() => ({
   settings: { data: undefined as UpkeepSettings | undefined },

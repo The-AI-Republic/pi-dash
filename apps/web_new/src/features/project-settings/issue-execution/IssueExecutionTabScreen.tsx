@@ -9,11 +9,11 @@
 // the run cadence and the stage setting. Written from the General tab it
 // replaces; the moved section behaves exactly as it did there.
 
-import { Button, Skeleton } from "@pidash/kit";
+import { Button, Skeleton } from "@open-dash/kit";
 import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
-import type { ProjectSettingsDetail } from "@pidash/api-client";
+import type { ProjectSettingsDetail } from "@open-dash/api-client";
 import { notifyError } from "../../../shared/shell/index.js";
 import { useProjectSettings } from "../components/ProjectSettingsLayout.js";
 import { ExecutionSection } from "./components/ExecutionSection.js";

@@ -7,7 +7,7 @@
 // member keeps the row and its address but shows a neutral label instead
 // of a name, so nothing breaks when the directory no longer lists them.
 
-import { Avatar } from "@pidash/kit";
+import { Avatar } from "@open-dash/kit";
 import { Link } from "@tanstack/react-router";
 import * as React from "react";
 

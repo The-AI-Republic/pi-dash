@@ -16,7 +16,7 @@ import * as React from "react";
 import type { RouteComponent } from "@tanstack/react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Transport } from "@pidash/api-client";
+import type { Transport } from "@open-dash/api-client";
 import {
   ExportsSettingsPage,
   getWorkspaceExportsGuide,

@@ -7,7 +7,7 @@
 // rule's plain-language sentence beneath the builder and kept live as the
 // rule changes.
 
-import { Input, Switch, Textarea } from "@pidash/kit";
+import { Input, Switch, Textarea } from "@open-dash/kit";
 import * as React from "react";
 
 import { RecurrenceBuilder } from "./RecurrenceBuilder.js";

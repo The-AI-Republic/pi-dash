@@ -6,7 +6,7 @@
 // server to mail a one-time code; step two locks the address, verifies the
 // code and, on success, lets the caller sign the member out.
 
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import {

@@ -8,7 +8,7 @@
 // the transport failure each in its own tier.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
-import type { AgentRun, AgentRunQueued, ReTickResponse } from "@pidash/api-client";
+import type { AgentRun, AgentRunQueued, ReTickResponse } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

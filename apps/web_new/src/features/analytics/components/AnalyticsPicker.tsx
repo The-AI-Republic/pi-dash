@@ -8,7 +8,7 @@
 // Options, search, and keyboard behavior are the shared picker's;
 // this module owns only the option set and the trigger wording.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { ProjectPicker } from "../../../shared/pickers/ProjectPicker.js";

@@ -13,7 +13,7 @@
 // they share.
 
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { listPages, PAGE_ACCESS_PRIVATE, type PageVersionDetail } from "@pidash/api-client";
+import { listPages, PAGE_ACCESS_PRIVATE, type PageVersionDetail } from "@open-dash/api-client";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 

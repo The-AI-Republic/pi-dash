@@ -8,7 +8,7 @@
 // nothing to offer and the control stays hidden.
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { getSttConfig, type ApiClient } from "@pidash/api-client";
+import { getSttConfig, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 

@@ -12,7 +12,7 @@
 // inline; the default pod carries a tag. Picks map onto the issue
 // execution-target patch. Reads resolve lazily on open; a caller that
 // has to name an existing target before the popup opens preloads them.
-import { Badge, Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@pidash/kit";
+import { Badge, Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@open-dash/kit";
 import { Container, Server } from "lucide-react";
 import * as React from "react";
 

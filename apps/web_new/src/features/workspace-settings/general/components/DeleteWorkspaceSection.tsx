@@ -8,7 +8,7 @@
 // Cancel or dismiss resets the inputs and writes nothing; Confirm deletes,
 // closes, refreshes the landing reads and navigates away.
 
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import { AlertTriangle } from "lucide-react";
 import * as React from "react";
 

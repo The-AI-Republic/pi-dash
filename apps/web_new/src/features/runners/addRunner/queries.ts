@@ -16,7 +16,7 @@ import {
   listProjects,
   type ApiClient,
   type CreateRunnerStatus,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { pickerKeys } from "../../../shared/pickers/reference.js";

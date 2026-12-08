@@ -7,7 +7,7 @@
 // parity/specs/auth.md AUTH-010 and AUTH-012-014; the token-banner phrases
 // match the oracle pins in e2e/parity/auth/sign-up-recovery.spec.ts.
 
-import { isApiError } from "@pidash/api-client";
+import { isApiError } from "@open-dash/api-client";
 
 import { describeAuthError } from "./authErrors.js";
 import { isStrongSecret } from "./passwordStrength.js";

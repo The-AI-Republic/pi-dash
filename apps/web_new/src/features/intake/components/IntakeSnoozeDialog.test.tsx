@@ -6,7 +6,7 @@
 // as the start, pick-and-confirm, and the locked pending controls.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { TransportResponse } from "@pidash/api-client";
+import type { TransportResponse } from "@open-dash/api-client";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";

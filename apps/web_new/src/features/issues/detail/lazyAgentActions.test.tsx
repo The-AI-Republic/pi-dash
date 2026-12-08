@@ -7,7 +7,7 @@
 // chain. Each entry holds its placeholder until the agent chunk
 // resolves, then renders its control.
 import { render, screen } from "@testing-library/react";
-import type { Issue } from "@pidash/api-client";
+import type { Issue } from "@open-dash/api-client";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 

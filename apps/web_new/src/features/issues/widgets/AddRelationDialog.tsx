@@ -8,7 +8,7 @@
 
 import * as React from "react";
 
-import { Button, Dialog, Input, Spinner, Switch } from "@pidash/kit";
+import { Button, Dialog, Input, Spinner, Switch } from "@open-dash/kit";
 import { useRelationCandidates } from "./api.js";
 import { RELATION_KIND_SPECS, type RelationKind } from "./relationsModel.js";
 

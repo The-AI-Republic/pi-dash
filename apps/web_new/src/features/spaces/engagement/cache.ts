@@ -8,7 +8,7 @@
 // before the reconcile refetch lands.
 
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
-import type { SpaceBoardIssue, SpaceBoardIssueDetail, SpaceBoardIssuePage } from "@pidash/api-client";
+import type { SpaceBoardIssue, SpaceBoardIssueDetail, SpaceBoardIssuePage } from "@open-dash/api-client";
 
 import { spaceKeys } from "../api/keys.js";
 

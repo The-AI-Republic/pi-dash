@@ -7,7 +7,7 @@
 // item (or a type the list no longer offers) shows nothing. Loaded as
 // its own chunk behind the provider, so the community bundle never
 // carries the type reads.
-import { Badge } from "@pidash/kit";
+import { Badge } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

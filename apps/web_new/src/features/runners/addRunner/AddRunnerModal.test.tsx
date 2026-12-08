@@ -8,7 +8,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
-import type { CreateRunnerStatus, DevMachine, Pod, Project } from "@pidash/api-client";
+import type { CreateRunnerStatus, DevMachine, Pod, Project } from "@open-dash/api-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const area = {

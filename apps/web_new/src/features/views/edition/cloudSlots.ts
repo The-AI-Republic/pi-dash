@@ -14,7 +14,7 @@ import {
   setProjectViewAccess,
   setWorkspaceViewAccess,
   unpublishProjectView,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import type {

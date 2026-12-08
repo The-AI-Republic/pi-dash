@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
-import type { AgentRunSummary, DispatchWait, Issue } from "@pidash/api-client";
+import type { AgentRunSummary, DispatchWait, Issue } from "@open-dash/api-client";
 import {
   selectWaitingBadge,
   selectWaitingRun,

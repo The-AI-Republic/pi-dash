@@ -11,7 +11,7 @@
 // the invisible retry budget. Local lock events forward over the socket
 // so peers freeze, and peers' lock events land on the caches.
 
-import { getPageDescriptionBinary } from "@pidash/api-client";
+import { getPageDescriptionBinary } from "@open-dash/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 

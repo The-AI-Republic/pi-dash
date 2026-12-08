@@ -8,7 +8,7 @@
 // apply. The chart shell and every gesture stay in features/issues/gantt
 // (NEWFRONT-624); nothing here touches React, the router or the network.
 
-import type { ModuleRow } from "@pidash/api-client";
+import type { ModuleRow } from "@open-dash/api-client";
 
 import { diffDays, RANK_STEP, type GanttRow } from "../../../issues/index.js";
 import { formatModuleDay, parseModuleDay } from "../../lib/moduleDates.js";

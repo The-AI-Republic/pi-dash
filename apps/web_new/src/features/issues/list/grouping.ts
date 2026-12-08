@@ -16,7 +16,7 @@ import type {
   IssueGroupBucket,
   IssueListItem,
   State,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { GROUP_NONE_LABEL } from "../display/matrix.js";
 import { formatDay } from "../dropdowns/calendar.js";

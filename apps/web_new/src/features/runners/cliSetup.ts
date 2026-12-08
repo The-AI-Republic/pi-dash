@@ -9,7 +9,7 @@
 // format — nothing here reads or stores a token. Registering a runner host
 // proper (project, working directory, agent) is a separate flow.
 
-import { approveDeviceCode, startDeviceGrant, type ApiClient } from "@pidash/api-client";
+import { approveDeviceCode, startDeviceGrant, type ApiClient } from "@open-dash/api-client";
 
 import type { CliInstallProgress, CliStatus } from "../../core/platform/index.js";
 

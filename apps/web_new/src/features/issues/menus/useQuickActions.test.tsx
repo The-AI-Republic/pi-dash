@@ -12,7 +12,7 @@ import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/re
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { createQueryClient } from "../../../core/query/client.js";

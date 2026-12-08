@@ -9,8 +9,8 @@
 // entry toggles that value as a rich filter on the module's work-item
 // list; the peek and archived mounts render the same data read-only.
 
-import { Combobox } from "@pidash/kit";
-import type { ApiClient } from "@pidash/api-client";
+import { Combobox } from "@open-dash/kit";
+import type { ApiClient } from "@open-dash/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";

@@ -7,7 +7,7 @@
 // chips and stays visible even before anyone has reacted. The same row
 // serves the issue and each comment card.
 
-import { Tooltip, cn } from "@pidash/kit";
+import { Tooltip, cn } from "@open-dash/kit";
 import * as React from "react";
 
 import { EmojiPicker } from "./EmojiPicker.js";

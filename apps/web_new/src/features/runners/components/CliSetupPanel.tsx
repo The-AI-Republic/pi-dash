@@ -8,7 +8,7 @@
 // grant this signed-in app starts and approves itself. Builds without the
 // native tool capability render nothing at all.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/index.js";

@@ -10,7 +10,7 @@
 
 import * as React from "react";
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import { PeekPanel } from "../../../shared/shell/PeekPanel.js";
 import type { PeekMode } from "./PeekModeToggle.js";
 

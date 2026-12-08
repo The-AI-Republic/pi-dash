@@ -10,8 +10,8 @@
 // the control. The download control lives in
 // ProfileActivityDownload and is gated by the caller.
 
-import { getUserProfileActivity, type IssueActivity, type UserActivityPage } from "@pidash/api-client";
-import { Button } from "@pidash/kit";
+import { getUserProfileActivity, type IssueActivity, type UserActivityPage } from "@open-dash/api-client";
+import { Button } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import * as React from "react";

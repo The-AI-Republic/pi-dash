@@ -12,7 +12,7 @@
 
 import { queryOptions } from "@tanstack/react-query";
 import * as z from "zod/mini";
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 
 import { fetchOnMountOptions } from "../../issues/index.js";
 import { moduleKeys } from "./keys.js";

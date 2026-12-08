@@ -5,7 +5,7 @@
 // marks the request declined and the screen advances; cancelling
 // changes nothing. The caller owns the write and closes on settle.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 /** Decline dialog heading. */

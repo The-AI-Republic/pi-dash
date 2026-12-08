@@ -8,7 +8,7 @@
 // never shares a commit with rows, cards, bars or an empty state, and a
 // background refetch never brings it back.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import type { ModulesLayout } from "../lib/moduleLayouts.js";

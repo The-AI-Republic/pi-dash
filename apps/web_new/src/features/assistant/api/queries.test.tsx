@@ -6,7 +6,7 @@
 // per-user model config, plus the start mutation's cache patch.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
-import type { AssistantThread } from "@pidash/api-client";
+import type { AssistantThread } from "@open-dash/api-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";

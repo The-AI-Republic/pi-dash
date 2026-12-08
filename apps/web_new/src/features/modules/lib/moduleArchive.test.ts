@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { ArchivedModuleListItem } from "@pidash/api-client";
+import type { ArchivedModuleListItem } from "@open-dash/api-client";
 
 import {
   ARCHIVED_MODULE_FILTER_DIMENSIONS,

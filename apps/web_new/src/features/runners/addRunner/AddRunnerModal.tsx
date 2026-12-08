@@ -7,8 +7,8 @@
 // starts clean, and a failed remote create can carry the same values into
 // the command panel.
 
-import { Button, Combobox, Dialog, Input, type ComboboxOption } from "@pidash/kit";
-import type { CreateRunnerOnMachineInput, CreateRunnerStatus, DevMachine } from "@pidash/api-client";
+import { Button, Combobox, Dialog, Input, type ComboboxOption } from "@open-dash/kit";
+import type { CreateRunnerOnMachineInput, CreateRunnerStatus, DevMachine } from "@open-dash/api-client";
 import * as React from "react";
 
 import { useRunnersArea } from "../area.js";

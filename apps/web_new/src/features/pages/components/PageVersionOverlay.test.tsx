@@ -9,7 +9,7 @@
 // exists only when the shell hands one down (PAGE-053).
 
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { PageVersionDetail } from "@pidash/api-client";
+import type { PageVersionDetail } from "@open-dash/api-client";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 

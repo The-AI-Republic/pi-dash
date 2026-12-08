@@ -8,7 +8,7 @@
 // "N× Name" density line instead of hundreds of blocks; each line opens
 // that scheduler's first firing of the day.
 
-import type { SchedulerOccurrence } from "@pidash/api-client";
+import type { SchedulerOccurrence } from "@open-dash/api-client";
 import * as React from "react";
 
 import { dayKey, formatBlockTime, isSameDay, monthCells, planMonthDay, rollupDay } from "./calendarModel.js";

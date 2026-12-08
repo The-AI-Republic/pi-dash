@@ -7,7 +7,7 @@
 // outsiders, archive for project admins on active cards, restore and
 // delete for project admins on archived cards, copy-link for everyone
 // on active cards. Labels are the parity contract the gate asserts.
-import type { MenuEntry } from "@pidash/kit";
+import type { MenuEntry } from "@open-dash/kit";
 import { Archive, ArchiveRestore, ExternalLink, Link2, Settings, Trash2, UserPlus } from "lucide-react";
 import * as React from "react";
 

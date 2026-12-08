@@ -10,7 +10,7 @@
 // breakdown, and lets the caller widen it on medium screens and up.
 // Nothing here gates a role: analytics is read-only for every member,
 // guests included, and each trigger's owner decides who sees an entry.
-import { Dialog, IconButton, Spinner } from "@pidash/kit";
+import { Dialog, IconButton, Spinner } from "@open-dash/kit";
 import { Maximize2, Minimize2 } from "lucide-react";
 import * as React from "react";
 

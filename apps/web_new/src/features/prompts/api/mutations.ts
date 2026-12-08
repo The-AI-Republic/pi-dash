@@ -17,7 +17,7 @@ import {
   type PromptPreview,
   type PromptPreviewInput,
   type PromptSectionOverride,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { notifySuccess } from "../../../shared/shell/index.js";

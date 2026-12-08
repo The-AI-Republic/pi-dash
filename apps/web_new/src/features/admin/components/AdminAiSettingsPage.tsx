@@ -7,7 +7,7 @@
 // header/grid/button skeleton while configurations load. Both fields
 // are optional and the save stays enabled; a failed configurations
 // read offers a retry instead of hanging on the skeleton.
-import { Button, IconButton, Input, Skeleton } from "@pidash/kit";
+import { Button, IconButton, Input, Skeleton } from "@open-dash/kit";
 import { Eye, EyeOff } from "lucide-react";
 import * as React from "react";
 

@@ -7,7 +7,7 @@
 // where the instance has mail configured, and the danger zone on
 // self-managed instances. Every write is own-record only.
 
-import { Avatar, Button, Input } from "@pidash/kit";
+import { Avatar, Button, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

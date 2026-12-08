@@ -8,8 +8,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return {
     ...original,
     mergeDevMachineInto: vi.fn(),
@@ -17,7 +17,7 @@ vi.mock("@pidash/api-client", async (importOriginal) => {
   };
 });
 
-import { getRunner, mergeDevMachineInto, type ApiClient } from "@pidash/api-client";
+import { getRunner, mergeDevMachineInto, type ApiClient } from "@open-dash/api-client";
 
 import type { AgentRuntimeApi, DaemonDiscovery, DaemonLocalRunner, LegacyTree } from "../../../core/platform/index.js";
 import { migrateLegacyTrees, type MigrationDeps } from "./desktop-migration.js";

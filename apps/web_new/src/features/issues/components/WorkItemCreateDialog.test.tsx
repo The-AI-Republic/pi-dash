@@ -14,8 +14,8 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ToastHost } from "@pidash/kit";
-import { generateAssistantTitle } from "@pidash/api-client";
+import { ToastHost } from "@open-dash/kit";
+import { generateAssistantTitle } from "@open-dash/api-client";
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { setSessionClient } from "../../../core/session/queries.js";
@@ -111,8 +111,8 @@ vi.mock("../../../shared/editor/index.js", async (importOriginal) => {
   return { ...original, RichTextEditor: StandInEditor, IssueDescriptionEditor: StandInEditor };
 });
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, generateAssistantTitle: vi.fn() };
 });
 

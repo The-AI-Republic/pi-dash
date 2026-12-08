@@ -9,7 +9,7 @@
 // parity/specs/auth.md.
 
 import { useNavigate } from "@tanstack/react-router";
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { useSwitchAccount } from "../api.js";

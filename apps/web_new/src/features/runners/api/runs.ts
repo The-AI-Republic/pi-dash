@@ -7,7 +7,7 @@
 // the same workspace id with an optional project narrow.
 
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { cancelRun, getRun, listRuns, type AgentRun, type ApiClient } from "@pidash/api-client";
+import { cancelRun, getRun, listRuns, type AgentRun, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { runnersKeys, type RunnersScope } from "./keys.js";

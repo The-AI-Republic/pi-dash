@@ -8,7 +8,7 @@
 // prefetch, layout — with the composition in the feature.
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 // Direct module imports: this route definition is eager, and the feature

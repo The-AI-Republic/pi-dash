@@ -7,7 +7,7 @@
 // the clear button resets and collapses. Written from
 // parity/specs/shell.md §3.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { Search, X } from "lucide-react";
 import * as React from "react";
 

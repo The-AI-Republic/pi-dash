@@ -9,12 +9,12 @@
 // assets. While it is shut, the heading preview sits at the canvas edge in
 // its place. An edition may swap the whole pane for its own panels.
 
-import { Button, IconButton } from "@pidash/kit";
+import { Button, IconButton } from "@open-dash/kit";
 import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import * as React from "react";
 
-import type { PageVersion } from "@pidash/api-client";
+import type { PageVersion } from "@open-dash/api-client";
 import { edition, type PageExtraPaneTab } from "../../../core/edition/index.js";
 import {
   closeVersionSearch,

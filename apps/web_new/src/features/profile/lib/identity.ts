@@ -6,7 +6,7 @@
 // label, the full and display names, the join date, the live clock in the
 // member's own timezone and the initial fallback for the avatar.
 
-import type { UserProfileIdentity } from "@pidash/api-client";
+import type { UserProfileIdentity } from "@open-dash/api-client";
 
 export const OWN_PROFILE_BREADCRUMB = "Your work";
 

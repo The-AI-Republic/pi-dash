@@ -12,7 +12,7 @@
 // visibility or delete, so those broadcasts stay ignored.
 
 import type { QueryClient } from "@tanstack/react-query";
-import type { PageRow as PageRowData } from "@pidash/api-client";
+import type { PageRow as PageRowData } from "@open-dash/api-client";
 
 import { PAGE_EVENT_LOCKED, PAGE_EVENT_UNLOCKED, patchPageRow } from "../api/rowMutations.js";
 

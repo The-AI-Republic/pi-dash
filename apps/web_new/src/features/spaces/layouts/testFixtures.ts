@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared shapes for the public-board layout tests (test-only module).
-import type { SpaceBoardIssue, SpaceBoardIssuePage, SpaceBoardLabel, SpaceBoardState } from "@pidash/api-client";
+import type { SpaceBoardIssue, SpaceBoardIssuePage, SpaceBoardLabel, SpaceBoardState } from "@open-dash/api-client";
 
 export const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 export const TODO_ID = "22222222-2222-4222-8222-222222222222";
