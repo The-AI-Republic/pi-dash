@@ -20,6 +20,7 @@ CARGO_MAP = {
 NPM_MAP = {
     "@pidash/kit": "@open-dash/kit",
     "@pidash/api-client": "@open-dash/api-client",
+    "@pidash/edition": "@open-dash/edition",
 }
 
 
@@ -84,6 +85,19 @@ class CargoTest(unittest.TestCase):
         (out2, changed2), _ = self.rewrite(out1)
         self.assertFalse(changed2)
         self.assertEqual(out1, out2)
+
+    def test_profile_package_spec_renamed(self):
+        text = ('[profile.dev.package.pidash-db]\n'
+                'opt-level = 2\n'
+                '[profile.dev.package.serde]\n'
+                'opt-level = 3\n')
+        (out, changed), _ = self.rewrite(text)
+        self.assertTrue(changed)
+        self.assertIn('[profile.dev.package.opendash-db]', out)
+        self.assertIn('[profile.dev.package.serde]', out)
+        (out2, changed2), _ = self.rewrite(out)
+        self.assertFalse(changed2)
+        self.assertEqual(out, out2)
 
 
 class PackageJsonTest(unittest.TestCase):
@@ -171,6 +185,41 @@ class SlotTest(unittest.TestCase):
         self.assertIn('require("@open-dash/api-client")', out)
         self.assertIn('// "@pidash/kit" comment', out)
 
+    def test_bare_and_css_imports(self):
+        text = ('import "@pidash/kit/kit.css";\n'
+                '@import "@pidash/kit/tokens.css";\n'
+                '@import "tailwindcss";\n')
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_imports(text, NPM_MAP, "a.css", edit)
+        self.assertTrue(changed)
+        self.assertIn('import "@open-dash/kit/kit.css";', out)
+        self.assertIn('@import "@open-dash/kit/tokens.css";', out)
+        self.assertIn('@import "tailwindcss";', out)
+        self.assertNotIn("@pidash/", out)
+        edit2 = rename.CodeEdit()
+        out2, changed2 = rename.rewrite_imports(out, NPM_MAP, "a.css",
+                                                edit2)
+        self.assertFalse(changed2)
+        self.assertEqual(out, out2)
+
+    def test_css_slot(self):
+        self.assertEqual(rename.code_slot_for("x/app.css"), "imports")
+
+    def test_vi_mock_specifiers_rewritten(self):
+        text = ('vi.mock("@pidash/api-client", async () => ({}));\n'
+                'vi.doMock("@pidash/kit", () => ({}));\n'
+                'vi.doUnmock("@pidash/kit");\n'
+                'const m = vi.mocked(await import("@pidash/kit"));\n')
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_imports(text, NPM_MAP, "a.test.ts",
+                                             edit)
+        self.assertTrue(changed)
+        self.assertIn('vi.mock("@open-dash/api-client"', out)
+        self.assertIn('vi.doMock("@open-dash/kit"', out)
+        self.assertIn('vi.doUnmock("@open-dash/kit")', out)
+        self.assertIn('await import("@open-dash/kit")', out)
+        self.assertNotIn("@pidash/", out)
+
     def test_flag_args(self):
         text = "run: cargo test -p pidash-db\nrun: pnpm --filter @pidash/kit lint\n"
         edit = rename.CodeEdit()
@@ -188,6 +237,33 @@ class SlotTest(unittest.TestCase):
             NPM_MAP, "w.yml", edit)
         self.assertTrue(changed)
         self.assertIn("-p opendash-db-extra", out)
+
+    def test_adjacent_p_flags_both_rewritten(self):
+        # A -p on an earlier line must not swallow the match: one run
+        # rewrites both, so a re-run is a no-op (idempotency).
+        text = ("cargo +1.93 clippy -p pidash-ipc --locked\n"
+                "cargo +1.93 test -p pidash-ipc --locked\n")
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_flag_args(
+            text, {**CARGO_MAP, "pidash-ipc": "opendash-ipc"},
+            NPM_MAP, "w.yml", edit)
+        self.assertTrue(changed)
+        self.assertNotIn("pidash-ipc", out)
+        self.assertEqual(out.count("-p opendash-ipc"), 2)
+        edit2 = rename.CodeEdit()
+        out2, changed2 = rename.rewrite_flag_args(
+            out, {**CARGO_MAP, "pidash-ipc": "opendash-ipc"},
+            NPM_MAP, "w.yml", edit2)
+        self.assertFalse(changed2)
+        self.assertEqual(out, out2)
+
+    def test_flag_backslash_continuation(self):
+        text = "run: cargo test \\\n  -p pidash-db\n"
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_flag_args(text, CARGO_MAP, NPM_MAP,
+                                                "w.yml", edit)
+        self.assertTrue(changed)
+        self.assertIn("-p opendash-db", out)
 
 
 class TextPhaseTest(unittest.TestCase):
@@ -287,6 +363,147 @@ class ShippedMapTest(unittest.TestCase):
         self.assertIn("pidash-api", cargo)
         self.assertIn("@pidash/kit", npm)
         self.assertFalse(compat)
+
+
+VITE_ALIAS = (
+    "export default {\n"
+    "  resolve: {\n"
+    "    alias: [\n"
+    "      { find: \"@pidash/api-client\", replacement: src(\"api\") },\n"
+    "      { find: /^@pidash\\/kit$/, replacement: src(\"kit\") },\n"
+    "      { find: \"@pidash/edition\", replacement: editionModule },\n"
+    "      {\n"
+    '        find: "@pidash/platform-target",\n'
+    "        replacement: web,\n"
+    "      },\n"
+    "    ],\n"
+    "  },\n"
+    "};\n"
+)
+TSCONFIG_PATHS = (
+    "{\n"
+    '  "compilerOptions": {\n'
+    '    "paths": {\n'
+    '      "@pidash/edition": ["./oss.ts"],\n'
+    '      "@pidash/kit": ["../../kit/src"]\n'
+    "    }\n"
+    "  }\n"
+    "}\n"
+)
+
+
+class CompatTwinsTest(unittest.TestCase):
+    def rewrite(self, text, region, compat):
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_spec_tokens(text, NPM_MAP, "w", edit,
+                                                  region, compat)
+        return out, changed, edit
+
+    def test_vite_bare_key_rewritten(self):
+        out, changed, _ = self.rewrite(VITE_ALIAS, "alias", False)
+        self.assertTrue(changed)
+        self.assertIn('{ find: "@open-dash/api-client"', out)
+        self.assertIn("{ find: /^@open-dash\\/kit$/,", out)
+        self.assertIn('{ find: "@open-dash/edition"', out)
+        self.assertNotIn("@pidash/api-client", out)
+        self.assertNotIn("@pidash\\/kit", out)
+        # Unmapped virtual specifiers and multi-line entries are untouched.
+        self.assertIn('find: "@pidash/platform-target",', out)
+
+    def test_vite_compat_twins(self):
+        out, changed, edit = self.rewrite(VITE_ALIAS, "alias", True)
+        self.assertTrue(changed)
+        self.assertFalse(edit.reports)
+        self.assertIn('{ find: "@open-dash/api-client", replacement: src("api") },\n'
+                      '      { find: "@pidash/api-client", replacement: src("api") },',
+                      out)
+        self.assertIn("{ find: /^@open-dash\\/kit$/, replacement: src(\"kit\") },\n"
+                      "      { find: /^@pidash\\/kit$/, replacement: src(\"kit\") },",
+                      out)
+        self.assertIn('{ find: "@open-dash/edition", replacement: editionModule },\n'
+                      '      { find: "@pidash/edition", replacement: editionModule },',
+                      out)
+
+    def test_vite_compat_rerun_noop(self):
+        out1, _, _ = self.rewrite(VITE_ALIAS, "alias", True)
+        edit = rename.CodeEdit()
+        out2, changed2 = rename.rewrite_spec_tokens(out1, NPM_MAP, "w", edit,
+                                                    "alias", True)
+        self.assertFalse(changed2)
+        self.assertEqual(out1, out2)
+        self.assertFalse(edit.reports)
+
+    def test_vite_p4b_removes_twins(self):
+        out1, _, _ = self.rewrite(VITE_ALIAS, "alias", True)
+        out2, changed2, edit = self.rewrite(out1, "alias", False)
+        self.assertTrue(changed2)
+        self.assertFalse(edit.reports)
+        self.assertNotIn("@pidash/api-client", out2)
+        self.assertNotIn("@pidash\\/kit", out2)
+        self.assertNotIn("@pidash/edition", out2)
+        self.assertIn('find: "@pidash/platform-target",', out2)
+        self.assertIn('{ find: "@open-dash/edition"', out2)
+        out3, changed3 = rename.rewrite_spec_tokens(out2, NPM_MAP, "w",
+                                                    rename.CodeEdit(),
+                                                    "alias", False)
+        self.assertFalse(changed3)
+        self.assertEqual(out2, out3)
+
+    def test_tsconfig_compat_twins(self):
+        out, changed, edit = self.rewrite(TSCONFIG_PATHS, "paths", True)
+        self.assertTrue(changed)
+        self.assertFalse(edit.reports)
+        self.assertIn('"@open-dash/edition": ["./oss.ts"],\n'
+                      '      "@pidash/edition": ["./oss.ts"],', out)
+        self.assertIn('"@open-dash/kit": ["../../kit/src"],\n'
+                      '      "@pidash/kit": ["../../kit/src"]', out)
+        out2, changed2 = rename.rewrite_spec_tokens(out, NPM_MAP, "w",
+                                                    rename.CodeEdit(),
+                                                    "paths", True)
+        self.assertFalse(changed2)
+        self.assertEqual(out, out2)
+        out3, changed3, edit3 = self.rewrite(out, "paths", False)
+        self.assertTrue(changed3)
+        self.assertFalse(edit3.reports)
+        self.assertNotIn("@pidash/", out3)
+        self.assertIn('"@open-dash/kit": ["../../kit/src"]', out3)
+
+    def test_hand_diverged_old_line_keeps_its_value(self):
+        # The old line is not the new line's twin (different replacement),
+        # so it is rewritten and twinned on its own; neither value is
+        # clobbered and a re-run is stable.
+        text = ("    alias: [\n"
+                '      { find: "@open-dash/kit", replacement: a },\n'
+                '      { find: "@pidash/kit", replacement: b },\n'
+                "    ],\n")
+        out, changed, edit = self.rewrite(text, "alias", True)
+        self.assertTrue(changed)
+        self.assertIn('{ find: "@open-dash/kit", replacement: a },', out)
+        self.assertIn('{ find: "@open-dash/kit", replacement: b },', out)
+        self.assertIn('{ find: "@pidash/kit", replacement: b },', out)
+        out2, changed2 = rename.rewrite_spec_tokens(out, NPM_MAP, "w",
+                                                    rename.CodeEdit(),
+                                                    "alias", True)
+        self.assertFalse(changed2)
+        self.assertEqual(out, out2)
+
+    def test_subpath_entry_twins(self):
+        text = ("    alias: [\n"
+                '      { find: "@pidash/kit/sub", replacement: s },\n'
+                "    ],\n")
+        out, _, _ = self.rewrite(text, "alias", True)
+        self.assertIn('{ find: "@open-dash/kit/sub", replacement: s },\n'
+                      '      { find: "@pidash/kit/sub", replacement: s },',
+                      out)
+        out2, changed2 = rename.rewrite_spec_tokens(out, NPM_MAP, "w",
+                                                    rename.CodeEdit(),
+                                                    "alias", True)
+        self.assertFalse(changed2)
+        self.assertEqual(out, out2)
+
+    def test_vitest_slot(self):
+        self.assertEqual(rename.code_slot_for("x/vitest.config.ts"), "vite")
+        self.assertEqual(rename.code_slot_for("x/vite.config.ts"), "vite")
 
 
 if __name__ == "__main__":

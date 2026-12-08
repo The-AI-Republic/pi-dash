@@ -328,7 +328,9 @@ def toml_section_kind(header):
 
 
 def rewrite_cargo(text, cargo_map, rel, edit):
-    """Rewrite `[package] name` and dependency `package =` keys."""
+    """Rewrite `[package] name`, dependency `package =` keys, and
+    `[profile.*.package.<name>]` override headers (they name a package, so
+    the rename must follow them or the override silently stops matching)."""
     lines = split_kept(text)
     out = []
     section = None
@@ -348,6 +350,19 @@ def rewrite_cargo(text, cargo_map, rel, edit):
                                             pending_has_package, pending_buf)
                 pending_table, pending_buf = None, []
                 pending_has_package = False
+            prof = re.match(
+                r"^(\s*\[\s*(?:workspace\.)?profile\.\S+\.package\.)"
+                r"([\"']?)([A-Za-z0-9_.-]+)\2(\s*\]\s*)$", stripped)
+            if prof and prof.group(3) in cargo_map:
+                old, new = prof.group(3), cargo_map[prof.group(3)]
+                edit.record(rel, old, new)
+                new_header = (f"{prof.group(1)}{prof.group(2)}{new}"
+                              f"{prof.group(2)}{prof.group(4)}")
+                out.append(new_header + ending)
+                section = new_header
+                changed = True
+                i += 1
+                continue
             section = stripped
             kind = toml_section_kind(stripped)
             parts = stripped.strip("[]").strip().split(".")
@@ -562,8 +577,14 @@ def next_nonblank(lines, start):
 def brace_region(text, key):
     """Return (start, end) offsets of the `{…}` object after `"key"`, with
     balanced braces, or None. Used to confine rewrites to tsconfig `paths`
-    and Vite `alias` objects."""
+    and Vite `alias` objects.
+
+    Quoted keys (`"paths":`) are tried first; Vite-style configs use a bare
+    key (`alias: [...]`), which is accepted as a fallback so a prose mention
+    can never shadow the real section."""
     m = re.search(r'"' + re.escape(key) + r'"\s*:', text)
+    if not m:
+        m = re.search(r'(?<![\w$"\'`-])' + re.escape(key) + r'\s*:', text)
     if not m:
         return None
     i = m.end()
@@ -626,10 +647,168 @@ def npm_spec_re(npm_map):
     return re.compile(r'"(' + "|".join(re.escape(a) for a in alts) + r')((?:/[^"]*)?)"')
 
 
-def rewrite_spec_tokens(text, npm_map, rel, edit, region_key):
-    """Rewrite quoted `@pidash/…` specifiers, confined to the `region_key`
-    object (`paths` in tsconfig, `alias` in Vite configs). Anything matching
-    outside that region is reported, not changed."""
+def _scope_pattern(npm_map, escaped):
+    """Alternation of mapped scopes, longest first. Escaped form matches the
+    `@pidash\/name` spelling inside regex literals (`find: /…/`)."""
+    alts = sorted(npm_map, key=len, reverse=True)
+    if escaped:
+        alts = [a.replace("/", "\\/") for a in alts]
+    return "(?:" + "|".join(re.escape(a) for a in alts) + ")"
+
+
+def to_new_names(span, npm_map):
+    """Swap every mapped old scope in `span` (quoted or regex-escaped) to
+    its new name."""
+    for old in sorted(npm_map, key=len, reverse=True):
+        new = npm_map[old]
+        span = span.replace(f'"{old}"', f'"{new}"')
+        span = span.replace(f'"{old}/', f'"{new}/')
+        if "/" in old:
+            span = re.sub(re.escape(old.replace("/", "\\/")) + r"(?![\w-])",
+                          new.replace("/", "\\/"), span)
+    return span
+
+
+def to_old_names(span, npm_map):
+    """Swap every mapped new scope in `span` (quoted or regex-escaped) back
+    to its old name."""
+    for old in sorted(npm_map, key=len, reverse=True):
+        new = npm_map[old]
+        span = span.replace(f'"{new}"', f'"{old}"')
+        span = span.replace(f'"{new}/', f'"{old}/')
+        if "/" in new:
+            span = re.sub(re.escape(new.replace("/", "\\/")) + r"(?![\w-])",
+                          old.replace("/", "\\/"), span)
+    return span
+
+
+def _line_has_old(line, npm_map):
+    return to_new_names(line, npm_map) != line
+
+
+def _line_has_new(line, npm_map):
+    return to_old_names(line, npm_map) != line
+
+
+def is_region_entry(line, region_key):
+    """True when `line` is a single-line entry of the region: a `"key": …`
+    line in tsconfig `paths`, a single-line `{ … }` object in a Vite `alias`
+    array. Comments and multi-line entries are not entries."""
+    body = line.strip()
+    if not body or body.startswith("//"):
+        return False
+    if region_key == "paths":
+        return bool(re.match(r'"[^"]*"\s*:', body))
+    return bool(re.match(r"\{.*\}\s*,?\s*(//.*)?$", body))
+
+
+def rewrite_spec_line(line, npm_map, rel, edit):
+    """Rewrite quoted and regex-escaped mapped scopes in one region line."""
+    pattern = npm_spec_re(npm_map)
+    escaped = re.compile(_scope_pattern(npm_map, escaped=True) + r"(?![\w-])")
+
+    def sub(m):
+        old, rest = m.group(1), m.group(2)
+        new = npm_map[old]
+        edit.record(rel, old + rest, new + rest)
+        return f'"{new}{rest}"'
+
+    def esub(m):
+        old = m.group(0).replace("\\/", "/")
+        new = npm_map[old]
+        edit.record(rel, old, new)
+        return new.replace("/", "\\/")
+
+    line, n1 = pattern.subn(sub, line)
+    line, n2 = escaped.subn(esub, line)
+    return line, (n1 + n2) > 0
+
+
+def rewrite_region_lines(lines, npm_map, rel, edit, base_lineno, region_key,
+                         compat_aliases):
+    """Twin-aware rewrite of one region's lines.
+
+    With compat_aliases (the P4a window) every rewritten entry keeps its old
+    name beside the new one, so both resolve; an already-twinned pair is
+    left in place, making a re-run a no-op. Without it (P4b) old twins are
+    removed. Returns (new_lines, changed).
+    """
+    paired = set()
+    protected = set()
+    doomed = set()
+    for i in range(len(lines) - 1):
+        a, b = lines[i], lines[i + 1]
+        if i in paired or (i + 1) in paired:
+            continue
+        if not (is_region_entry(a, region_key)
+                and is_region_entry(b, region_key)):
+            continue
+        # Twins are equal modulo the name swap and a trailing comma (the
+        # new twin of a last entry takes a comma the old twin lacks).
+        # to_old_names is the exact inverse on mapped names, so no further
+        # comparison can disagree. A hand-diverged old line is not a twin:
+        # it is rewritten and twinned on its own, preserving its value.
+        def norm(line):
+            line = to_new_names(line, npm_map).rstrip()
+            return line[:-1] if line.endswith(",") else line
+        if a == b or norm(a) != norm(b):
+            continue
+        a_old = _line_has_old(a, npm_map) and not _line_has_new(a, npm_map)
+        b_old = _line_has_old(b, npm_map) and not _line_has_new(b, npm_map)
+        a_new = _line_has_new(a, npm_map) and not _line_has_old(a, npm_map)
+        b_new = _line_has_new(b, npm_map) and not _line_has_old(b, npm_map)
+        if compat_aliases:
+            if (a_new and b_old) or (a_old and b_new):
+                paired.update((i, i + 1))
+                protected.add(i + 1 if (a_new and b_old) else i)
+        elif (a_new and b_old) or (a_old and b_new):
+            paired.update((i, i + 1))
+            doomed.add(i + 1 if (a_new and b_old) else i)
+    out = []
+    changed = False
+    for i, line in enumerate(lines):
+        if i in doomed:
+            edit.record(rel, line.strip()[:60], "(alias removed)")
+            changed = True
+            continue
+        if i in protected:
+            out.append(line)
+            continue
+        entry = is_region_entry(line, region_key)
+        pure_old = (_line_has_old(line, npm_map)
+                    and not _line_has_new(line, npm_map))
+        new_line, rewrote = rewrite_spec_line(line, npm_map, rel, edit)
+        if rewrote and compat_aliases and "find" in line and not entry:
+            edit.report(rel, base_lineno + i + 1,
+                        "mapped name in a multi-line entry; not twinned")
+        # Unpaired by construction here: a twin next door would have been
+        # detected above (both sides are entry lines then), and paired lines
+        # never reach this branch rewritten (old members are protected, new
+        # members are not pure-old).
+        if compat_aliases and rewrote and entry and pure_old:
+            if not new_line.rstrip().endswith(","):
+                new_line = new_line.rstrip() + ","
+            out.append(new_line)
+            # The twin is the original line verbatim: same indent, same
+            # value, same comma state (it keeps the position the rewritten
+            # line used to hold).
+            out.append(line)
+            edit.record(rel, to_new_names(line.strip(), npm_map)[:60],
+                        to_old_names(new_line.strip(), npm_map)[:60])
+            changed = True
+            continue
+        out.append(new_line)
+        changed |= rewrote
+    return out, changed
+
+
+def rewrite_spec_tokens(text, npm_map, rel, edit, region_key,
+                        compat_aliases=False):
+    """Rewrite quoted `@pidash/…` specifiers (and regex-escaped ones in Vite
+    `find: /…/` literals), confined to the `region_key` object (`paths` in
+    tsconfig, `alias` in Vite configs). Anything matching outside that
+    region is reported, not changed. See `rewrite_region_lines` for the
+    compat-alias window."""
     region = brace_region(text, region_key)
     if region is None:
         # No such section: report mapped specifiers rather than guessing.
@@ -641,20 +820,18 @@ def rewrite_spec_tokens(text, npm_map, rel, edit, region_key):
         return text, False
     start, end = region
     head, body, tail = text[:start], text[start:end], text[end:]
-    pattern = npm_spec_re(npm_map)
-
-    def sub(m):
-        old, rest = m.group(1), m.group(2)
-        new = npm_map[old]
-        edit.record(rel, old + rest, new + rest)
-        return f'"{new}{rest}"'
-
-    new_body, n = pattern.subn(sub, body)
-    return head + new_body + tail, n > 0
+    lines = body.split("\n")
+    base_lineno = text.count("\n", 0, start)
+    new_lines, changed = rewrite_region_lines(lines, npm_map, rel, edit,
+                                              base_lineno, region_key,
+                                              compat_aliases)
+    return head + "\n".join(new_lines) + tail, changed
 
 
+MOCK_RE_PREFIX = r"vi\.(?:doMock|doUnmock|mock)\s*\(\s*"
 IMPORT_RE = re.compile(
-    r"(from\s+|import\s*\(\s*|require\s*\(\s*)([\"'])"
+    r"(from\s+|import\s*\(\s*|require\s*\(\s*|import\s+|@import\s+|"
+    + MOCK_RE_PREFIX + r")([\"'])"
     r"(@pidash/[A-Za-z0-9-]+)((?:/[^\"']*)?)\2"
 )
 
@@ -674,13 +851,18 @@ def rewrite_imports(text, npm_map, rel, edit):
 
 
 def rewrite_flag_args(text, cargo_map, npm_map, rel, edit):
-    """Rewrite `cargo -p <name>` and `--filter <name>` argument tokens."""
+    """Rewrite `cargo -p <name>` and `--filter <name>` argument tokens.
+
+    The filler between `cargo` and `-p` never crosses another `-p`, so a
+    `-p` on an earlier line cannot swallow the match (a second run would
+    otherwise find rewrites the first run missed, breaking idempotency).
+    Backslash continuations still match: only a bare `-p` is excluded."""
     changed = False
     for old, new in sorted({**cargo_map, **npm_map}.items(),
                            key=lambda kv: len(kv[0]), reverse=True):
         token = re.escape(old)
         for pattern in (
-            re.compile(r"(cargo(?:\s+[^\s]+)*\s+-p\s+)" + token + r"(?![^\s\"'\]]*[\w.-])"),
+            re.compile(r"(cargo(?:\s+(?!-p\b)[^\s]+)*\s+-p\s+)" + token + r"(?![^\s\"'\]]*[\w.-])"),
             re.compile(r"(--filter[=\s]+)" + token + r"(?=[\s\"'.\]]|$)"),
         ):
             def sub(m, new=new, old=old):
@@ -700,9 +882,10 @@ def code_slot_for(rel):
         return "package.json"
     if base.startswith("tsconfig") and base.endswith(".json"):
         return "tsconfig"
-    if base.startswith("vite.config."):
+    if base.startswith("vite.config.") or base.startswith("vitest.config."):
         return "vite"
-    if base.endswith((".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs")):
+    if base.endswith((".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs",
+                      ".cjs", ".css")):
         return "imports"
     if base.endswith(FLAG_REWRITE_SUFFIXES):
         return "flags"
@@ -734,10 +917,10 @@ def run_code_phase(root, cargo_map, npm_map, compat_aliases, dry_run):
                                                  compat_aliases)
         elif slot == "tsconfig":
             text, changed = rewrite_spec_tokens(text, npm_map, rel, edit,
-                                                "paths")
+                                                "paths", compat_aliases)
         elif slot == "vite":
             text, changed = rewrite_spec_tokens(text, npm_map, rel, edit,
-                                                "alias")
+                                                "alias", compat_aliases)
         elif slot == "imports":
             text, changed = rewrite_imports(text, npm_map, rel, edit)
         elif slot == "flags":
