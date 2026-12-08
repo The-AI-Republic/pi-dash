@@ -57,7 +57,7 @@ const { WORKSPACE_ID, PROJECT_ID, ISSUE_ID, TODO_STATE, DONE_STATE, SHA, RESULT 
     TODO_STATE: "00000000-0000-4000-8000-0000000000d1",
     DONE_STATE: "00000000-0000-4000-8000-0000000000d2",
     SHA: sha,
-    RESULT: { file_name: "hello-pidash.txt", content: "Hello from Pi Dash!", sha256: sha, verified: true },
+    RESULT: { file_name: "hello-pidash.txt", content: "Hello from Open Dash!", sha256: sha, verified: true },
   };
 });
 
@@ -273,7 +273,7 @@ describe("AdminSetupChecklistPage sample step", () => {
     expect(vi.mocked(startRunnerSample)).toHaveBeenCalledTimes(1);
 
     const verified = await within(sampleStep()).findByTestId("setup-sample-verified");
-    expect(verified).toHaveTextContent("Hello from Pi Dash!");
+    expect(verified).toHaveTextContent("Hello from Open Dash!");
     expect(verified).toHaveTextContent(SHA);
     expect(verified).toHaveTextContent("DEMO-1 is done");
     await waitFor(() => expect(sampleStep().dataset.status).toBe("done"));

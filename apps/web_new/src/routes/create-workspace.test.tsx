@@ -345,7 +345,7 @@ describe("CreateWorkspaceScreen", () => {
     const user = userEvent.setup();
     renderScreen({ me: ME_SEED, config: false });
 
-    expect(screen.getByRole("link", { name: "Pi Dash" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Open Dash" })).toHaveAttribute("href", "/");
     expect(screen.getByText("ada@example.com")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Create your workspace" })).toBeInTheDocument();
 

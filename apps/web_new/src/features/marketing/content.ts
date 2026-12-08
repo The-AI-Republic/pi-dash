@@ -63,13 +63,13 @@ export const HERO_ACTIONS: readonly HeroAction[] = [
 ];
 
 /** Small pill above the hero headline. */
-export const HERO_BADGE = "Pi Dash · AI worker management";
+export const HERO_BADGE = "Open Dash · AI worker management";
 
 /** Hero headline, one entry per rendered line. */
 export const HERO_HEADLINES = ["Run your own AI", "like a team lead"] as const;
 
 export const HERO_INTRO =
-  "Pi Dash is an orchestration platform for asynchronous software work. You decide what should be done; Pi Dash hands it to an agent, follows the run, and keeps the issue moving until it is finished.";
+  "Open Dash is an orchestration platform for asynchronous software work. You decide what should be done; Open Dash hands it to an agent, follows the run, and keeps the issue moving until it is finished.";
 
 export const HERO_NOTE = "Start free · Works with Codex, Claude Code, or your own agent";
 
@@ -120,7 +120,7 @@ export const DELIVERY_STEPS: readonly { title: string; body: string }[] = [
   },
   {
     title: "Hand it to a runner",
-    body: "Pi Dash gives the issue to an agent on a development machine you have connected.",
+    body: "Open Dash gives the issue to an agent on a development machine you have connected.",
   },
   {
     title: "Build and verify",
@@ -158,7 +158,7 @@ export const HOME_SECTIONS = {
     eyebrow: "From brief to done",
     title: "Stop hovering over consoles. Start receiving finished work.",
     intro:
-      "Pi Dash gives each agent enough structure to move on its own, and your team a clear record of what happened.",
+      "Open Dash gives each agent enough structure to move on its own, and your team a clear record of what happened.",
   },
   capabilities: {
     eyebrow: "Designed for delegated delivery",
@@ -167,14 +167,14 @@ export const HOME_SECTIONS = {
   openSource: {
     eyebrow: "Open and self-hostable",
     title: "Developed in public. Run it yourself.",
-    body: "Pi Dash core ships under AGPL-3.0. Read the source, send improvements, or run the platform yourself with your own hardware and agents.",
-    action: "Explore the Pi Dash repository",
+    body: "Open Dash core ships under AGPL-3.0. Read the source, send improvements, or run the platform yourself with your own hardware and agents.",
+    action: "Explore the Open Dash repository",
   },
   closing: {
     eyebrow: "Start delegating now",
     title: "Every solid issue deserves a finish line.",
-    body: "Open a no-cost workspace, link a dev machine, and Pi Dash takes it from there.",
-    action: "Get started with Pi Dash",
+    body: "Open a no-cost workspace, link a dev machine, and Open Dash takes it from there.",
+    action: "Get started with Open Dash",
   },
 } as const;
 
@@ -189,20 +189,20 @@ export interface MarketingPageMeta {
 
 export const MARKETING_META: Readonly<Record<string, MarketingPageMeta>> = {
   "/home": {
-    title: "Pi Dash — agents that drive issues to done",
+    title: "Open Dash — agents that drive issues to done",
     description:
-      "Pi Dash orchestrates AI agents across planning, implementation, review and testing so issues reach done with minimal human interaction.",
+      "Open Dash orchestrates AI agents across planning, implementation, review and testing so issues reach done with minimal human interaction.",
   },
   "/docs": {
-    title: "Pi Dash docs",
-    description: "How Pi Dash connects projects, runners and agents, and how to install it on your own machines.",
+    title: "Open Dash docs",
+    description: "How Open Dash connects projects, runners and agents, and how to install it on your own machines.",
   },
   "/downloads": {
-    title: "Download Pi Dash",
+    title: "Download Open Dash",
     description: "Desktop installers for macOS, Windows and Linux, plus the command-line setup for runners.",
   },
   "/pricing": {
-    title: "Pi Dash pricing",
+    title: "Open Dash pricing",
     description:
       "A free tier for small work and a membership for teams that run agents continuously. Every plan includes free daily token allowance on the OpenHub free model.",
   },

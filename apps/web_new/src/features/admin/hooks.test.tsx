@@ -156,7 +156,7 @@ describe("useInstanceBootstrap", () => {
       created_by: null,
       updated_by: null,
       deleted_at: null,
-      instance_name: "Pi Dash",
+      instance_name: "Open Dash",
       whitelist_emails: null,
       instance_id: "instance-1",
       current_version: "1.0.0",
@@ -551,7 +551,7 @@ describe("useUpdateGeneralSettings", () => {
   function cachedBootstrap(): InstanceBootstrap {
     return {
       config: { enable_signup: true },
-      instance: { ...storedRow({ instance_name: "Pi Dash", is_telemetry_enabled: true }), workspaces_exist: true },
+      instance: { ...storedRow({ instance_name: "Open Dash", is_telemetry_enabled: true }), workspaces_exist: true },
     } as InstanceBootstrap;
   }
 

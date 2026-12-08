@@ -27,7 +27,7 @@ export const OPENHUB_HEADING = "OpenHub (assistant models)";
 
 /** Heading/description copy for the OpenHub section. */
 export const OPENHUB_DESCRIPTION =
-  "Assistant models the Pi Dash assistant offers through OpenHub. These are assistant models, not runner models.";
+  "Assistant models the Open Dash assistant offers through OpenHub. These are assistant models, not runner models.";
 export const OPENHUB_NOTE =
   "Deleting or disabling a model removes it from the assistant picker. Users who saved it fall back to the default model.";
 export const OPENHUB_SLUG_HINT = "The slug must match OpenHub exactly — a typo shows as a gateway error at runtime.";

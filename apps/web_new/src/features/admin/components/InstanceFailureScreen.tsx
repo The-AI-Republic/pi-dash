@@ -12,7 +12,7 @@ import * as React from "react";
 import { useDocumentHead } from "../../../shared/shell/index.js";
 
 export const INSTANCE_FAILURE_ART = "/illustrations/instance-failure.svg";
-export const INSTANCE_FAILURE_TITLE = "Instance unavailable — Pi Dash instance admin";
+export const INSTANCE_FAILURE_TITLE = "Instance unavailable — Open Dash instance admin";
 
 /** Manual retry: a full reload re-issues the single info fetch. */
 export function reloadEntryPage(): void {

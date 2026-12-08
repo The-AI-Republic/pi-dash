@@ -398,7 +398,7 @@ describe("IntakeScreen shell (INT-001/INT-003)", () => {
   it("falls back to the product name plus Intake while the project loads", () => {
     installServer(server);
     renderScreen({ currentTab: "open" });
-    expect(document.title).toBe("Pi Dash - Intake");
+    expect(document.title).toBe("Open Dash - Intake");
   });
 
   it("reports a project read failure instead of a shell", async () => {

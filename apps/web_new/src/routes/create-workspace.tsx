@@ -74,7 +74,7 @@ export function CreateWorkspaceScreen(): React.ReactElement {
     <main className="flex min-h-screen flex-col bg-(--bg)">
       <header className="flex w-full items-center justify-between gap-(--space-4) px-(--space-6) py-(--space-3)">
         <Link to="/" className="text-emphasis text-(--text)">
-          Pi Dash
+          Open Dash
         </Link>
         <span className="text-caption text-(--text-muted)">{account.email}</span>
       </header>

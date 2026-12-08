@@ -11,7 +11,7 @@
 /** What the user chose when confirming a desktop sign-out. */
 export interface RuntimeSignOutChoice {
   deleteChatHistory: boolean;
-  /** "Also sign out Pi Dash on this computer": `pidash auth logout`. */
+  /** "Also sign out Open Dash on this computer": `pidash auth logout`. */
   signOutComputer: boolean;
 }
 

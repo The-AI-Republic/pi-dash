@@ -88,7 +88,7 @@ const START_REFUSALS: Record<string, string> = {
   runner_offline: "That runner is not connected right now. Start it on its machine and try again.",
   runner_paused: "That runner is paused. Resume it from its page and try again.",
   runner_outdated:
-    "That runner's Pi Dash CLI is too old to run the sample safely. Update the CLI on its machine, restart the runner and try again.",
+    "That runner's Open Dash CLI is too old to run the sample safely. Update the CLI on its machine, restart the runner and try again.",
   runner_revoked: "That runner has been revoked. Pick another runner.",
   runner_has_no_pod: "That runner is not in a pod. Enroll it into this project and try again.",
   not_project_member: "Only members of this project can run the sample here.",

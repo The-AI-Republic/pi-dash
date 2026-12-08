@@ -62,7 +62,7 @@ export function AdminGeneralSettingsForm({
             Usage telemetry
           </p>
           <p className="text-meta text-(--text-muted)">
-            Share anonymous usage statistics to help improve Pi Dash. No personal data is collected.{" "}
+            Share anonymous usage statistics to help improve Open Dash. No personal data is collected.{" "}
             <a
               href={GENERAL_TELEMETRY_DOC_URL}
               target="_blank"

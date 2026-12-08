@@ -19,7 +19,7 @@ export const AGENT_TOOLS_LABEL = "Let agents use installed apps";
 export const AGENT_TOOLS_DISCLOSURE =
   "When this is on, every agent run you start can call tools from every app you install — " +
   "including tools that create, change, or delete data in those services. " +
-  "When it is off, agents can only use Pi Dash's own tools.";
+  "When it is off, agents can only use Open Dash's own tools.";
 
 export interface AppsToggleProps {
   /** Current flag value. */

@@ -12,7 +12,7 @@ import * as React from "react";
 
 import { useDocumentHead } from "../../../shared/shell/index.js";
 
-export const CLOUD_ENTRY_ERROR_TITLE = "Something went wrong — Pi Dash instance admin";
+export const CLOUD_ENTRY_ERROR_TITLE = "Something went wrong — Open Dash instance admin";
 
 export function CloudEntryErrorScreen({ onRetry }: { onRetry: () => void }): React.ReactElement {
   useDocumentHead({ title: CLOUD_ENTRY_ERROR_TITLE, robots: "noindex, nofollow" });

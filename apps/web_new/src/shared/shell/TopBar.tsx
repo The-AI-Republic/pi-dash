@@ -62,7 +62,7 @@ export function TopBar({
   accountMenu,
 }: TopBarProps): React.ReactElement {
   const desktop = platform.window;
-  const title = section ? `${section} — Pi Dash` : "Pi Dash";
+  const title = section ? `${section} — Open Dash` : "Open Dash";
   useWindowTitle(title);
 
   const showToggle = sidebarMounted && sidebarToggleEnabled;

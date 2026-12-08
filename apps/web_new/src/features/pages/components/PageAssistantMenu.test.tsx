@@ -86,7 +86,7 @@ describe("PageAssistantHandle", () => {
     render(<PageAssistantHandle onAsk={onAsk} />);
     const entry = screen.getByTestId("page-ai-handle");
     expect(entry).toHaveAccessibleName(PAGE_ASSISTANT_HANDLE_LABEL);
-    expect(PAGE_ASSISTANT_HANDLE_LABEL).toMatch(/^Ask Pi Dash\b/);
+    expect(PAGE_ASSISTANT_HANDLE_LABEL).toMatch(/^Ask Open Dash\b/);
     await user.click(entry);
     expect(onAsk).toHaveBeenCalledTimes(1);
   });

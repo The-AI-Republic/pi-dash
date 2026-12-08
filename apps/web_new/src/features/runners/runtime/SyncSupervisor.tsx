@@ -47,7 +47,7 @@ export const AUTH_SYNC_INTERVAL_MS = 60_000;
 
 /** The signed-out notice when the CLI signed the app out (§4). */
 export const CLI_SIGN_OUT_TITLE = "Signed out from this computer";
-export const CLI_SIGN_OUT_MESSAGE = "You were signed out because Pi Dash on this computer was signed out.";
+export const CLI_SIGN_OUT_MESSAGE = "You were signed out because Open Dash on this computer was signed out.";
 
 /** How long a fresh-sign-in marker stays fresh (sign-in, then restore). */
 const FRESH_SIGN_IN_WINDOW_MS = 10 * 60_000;
@@ -387,7 +387,7 @@ function hintFallback(hello: DaemonHello, hinted: React.RefObject<Set<string>>):
   if (hinted.current.has(key)) return;
   hinted.current.add(key);
   notifyInfo(
-    `Pi Dash on this computer is signed in as ${label}`,
-    "Automatic sign-in is unavailable right now. Sign in with that account and Pi Dash there follows you."
+    `Open Dash on this computer is signed in as ${label}`,
+    "Automatic sign-in is unavailable right now. Sign in with that account and Open Dash there follows you."
   );
 }

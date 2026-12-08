@@ -18,7 +18,7 @@ import { useDocumentHead } from "../../shared/shell/index.js";
 
 export const MAINTENANCE_ARM_LIGHT = "/illustrations/maintenance-mode-light.svg";
 export const MAINTENANCE_ARM_DARK = "/illustrations/maintenance-mode-dark.svg";
-export const MAINTENANCE_HEADING = "We can't reach your Pi Dash instance";
+export const MAINTENANCE_HEADING = "We can't reach your Open Dash instance";
 export const MAINTENANCE_SUPPORT_HREF = "mailto:support@airepublic.com";
 
 /**
@@ -50,7 +50,7 @@ export function MaintenanceScreen({
 }): React.ReactElement {
   const { scheme, customDark } = useResolvedScheme();
   const dark = scheme === "dark" || scheme === "dark-contrast" || (scheme === "custom" && customDark);
-  useDocumentHead({ title: "Pi Dash - Maintenance", robots: "noindex, nofollow" });
+  useDocumentHead({ title: "Open Dash - Maintenance", robots: "noindex, nofollow" });
   return (
     <main
       data-testid="instance-maintenance"
@@ -67,7 +67,7 @@ export function MaintenanceScreen({
       <div className="flex max-w-lg flex-col items-center gap-(--space-3)">
         {unreachableServer ? (
           <>
-            <h1 className="text-h2">Pi Dash could not reach {unreachableServer}</h1>
+            <h1 className="text-h2">Open Dash could not reach {unreachableServer}</h1>
             <p className="text-body text-(--text-muted)">
               The server did not respond. Check that you are connected to the network or VPN it is on, and that your
               system proxy settings allow connections to it, then try again.

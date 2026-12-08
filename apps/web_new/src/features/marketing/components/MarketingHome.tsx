@@ -238,7 +238,7 @@ function RunPreview(): React.ReactElement {
 
 function ValueStrip(): React.ReactElement {
   return (
-    <section aria-label="What Pi Dash tracks" className="border-y border-(--border) bg-(--surface)/70">
+    <section aria-label="What Open Dash tracks" className="border-y border-(--border) bg-(--surface)/70">
       {/* The band fills the viewport; the grid itself carries the shared
           column so each highlight lines up with the chrome above it. */}
       <MarketingColumn className="grid grid-cols-2 gap-px py-8 md:grid-cols-4">

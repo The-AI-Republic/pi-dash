@@ -51,7 +51,7 @@ export function RoleSetupStep({ onAdvance }: RoleSetupStepProps): React.ReactEle
         <h1 id="role-heading" className="text-h2 text-(--text)">
           What&apos;s your role?
         </h1>
-        <p className="text-body text-(--text-muted)">Pick the closest match so Pi Dash fits how you work.</p>
+        <p className="text-body text-(--text-muted)">Pick the closest match so Open Dash fits how you work.</p>
       </div>
 
       <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-(--space-4)">

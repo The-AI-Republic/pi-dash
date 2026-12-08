@@ -42,7 +42,7 @@ export function MarketingDownloads(): React.ReactElement {
 function DownloadsHero(): React.ReactElement {
   return (
     <section className="flex flex-col gap-(--space-4) py-(--space-8)">
-      <h1 className="text-h1 font-semibold text-balance text-(--text)">Download Pi Dash.</h1>
+      <h1 className="text-h1 font-semibold text-balance text-(--text)">Download Open Dash.</h1>
       <p className="text-body max-w-2xl text-(--text-muted)">{metaFor("/downloads").description}</p>
     </section>
   );

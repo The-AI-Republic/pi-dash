@@ -80,7 +80,7 @@ const instance = {
     created_by: null,
     updated_by: null,
     deleted_at: null,
-    instance_name: "Pi Dash",
+    instance_name: "Open Dash",
     whitelist_emails: null,
     instance_id: "instance-1",
     current_version: "1.0.0",
@@ -226,7 +226,7 @@ describe("spaces route tree", () => {
   it("claims noindex with the landing title at the public root", async () => {
     renderSpace("/spaces/");
     await screen.findByTestId("space-landing");
-    await waitFor(() => expect(document.title).toBe("Pi Dash — Public boards"));
+    await waitFor(() => expect(document.title).toBe("Open Dash — Public boards"));
     expect(document.head.querySelector('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
   });
 

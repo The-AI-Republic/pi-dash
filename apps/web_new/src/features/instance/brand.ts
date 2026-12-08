@@ -6,5 +6,5 @@
 // bundles render the same asset without a build-time import.
 
 export const PRODUCT_MARK_SRC = "/icon.svg";
-export const PRODUCT_NAME = "Pi Dash";
+export const PRODUCT_NAME = "Open Dash";
 export const ADMIN_ENTRY_HREF = "/god-mode/";

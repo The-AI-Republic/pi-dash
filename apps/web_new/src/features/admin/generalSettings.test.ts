@@ -53,7 +53,7 @@ function storedRow(overrides: Partial<InstanceDetails> = {}): InstanceDetails {
     created_by: null,
     updated_by: null,
     deleted_at: null,
-    instance_name: "Pi Dash",
+    instance_name: "Open Dash",
     whitelist_emails: null,
     instance_id: "instance-1",
     current_version: "1.0.0",
@@ -90,7 +90,7 @@ describe("general settings copy", () => {
 
 describe("isGeneralNameValid", () => {
   it("accepts a non-blank name", () => {
-    expect(isGeneralNameValid("Pi Dash")).toBe(true);
+    expect(isGeneralNameValid("Open Dash")).toBe(true);
   });
 
   it("rejects an empty name", () => {

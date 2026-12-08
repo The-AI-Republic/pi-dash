@@ -54,7 +54,7 @@ describe("TitleBar platform chrome", () => {
     const header = screen.getByRole("banner");
     expect(header).not.toHaveAttribute("data-tauri-drag-region");
     expect(header.className).not.toContain("pl-20");
-    expect(screen.getByText("Pi Dash")).toBeInTheDocument();
+    expect(screen.getByText("Open Dash")).toBeInTheDocument();
   });
 
   it("syncs the window title on desktop with no drag region", () => {
@@ -66,7 +66,7 @@ describe("TitleBar platform chrome", () => {
     expect(header).not.toHaveAttribute("data-tauri-drag-region");
     expect(header.className).not.toContain("select-none");
     expect(header.className).toContain("pl-20");
-    expect(setTitle).toHaveBeenCalledWith("Issues — Pi Dash");
+    expect(setTitle).toHaveBeenCalledWith("Issues — Open Dash");
   });
 
   it("leaves normal padding when the desktop platform reports no inset", () => {
@@ -77,7 +77,7 @@ describe("TitleBar platform chrome", () => {
     expect(header).not.toHaveAttribute("data-tauri-drag-region");
     expect(header.className).not.toContain("select-none");
     expect(header.className).not.toContain("pl-20");
-    expect(setTitle).toHaveBeenCalledWith("Pi Dash");
+    expect(setTitle).toHaveBeenCalledWith("Open Dash");
   });
 });
 
@@ -100,7 +100,7 @@ describe("desktop window capability", () => {
   });
 
   it("setTitle updates the document title without a shell", () => {
-    desktopPlatform.window?.setTitle("Issues — Pi Dash");
-    expect(globalThis.document.title).toBe("Issues — Pi Dash");
+    desktopPlatform.window?.setTitle("Issues — Open Dash");
+    expect(globalThis.document.title).toBe("Issues — Open Dash");
   });
 });

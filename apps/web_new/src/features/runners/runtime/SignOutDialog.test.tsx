@@ -44,7 +44,7 @@ describe("RuntimeSignOutDialog", () => {
     render(<RuntimeSignOutDialog />);
     const pending = confirmRuntimeSignOut();
     expect(await screen.findByText("Sign out?")).toBeVisible();
-    expect(screen.queryByRole("switch", { name: "Also sign out Pi Dash on this computer" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Also sign out Open Dash on this computer" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     await expect(pending).resolves.toEqual({ deleteChatHistory: false, signOutComputer: false });
   });

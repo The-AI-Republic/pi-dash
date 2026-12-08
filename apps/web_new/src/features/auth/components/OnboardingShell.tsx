@@ -67,7 +67,7 @@ export function OnboardingShell({
                 <ChevronLeft size={20} aria-hidden="true" />
               </IconButton>
             ) : null}
-            <span className="text-emphasis text-(--text)">Pi Dash</span>
+            <span className="text-emphasis text-(--text)">Open Dash</span>
           </div>
           <div className="flex items-center gap-(--space-4)">
             <span className="text-caption text-(--text-muted)" aria-hidden="true">
