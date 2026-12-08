@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
-//! Local, on-device storage for direct chats with the Pi Dash Agent engine.
+//! Local, on-device storage for direct chats with the Open Dash Agent engine.
 //!
-//! A direct local chat never travels through the Pi Dash chat relay, and its
+//! A direct local chat never travels through the Open Dash chat relay, and its
 //! transcript is never uploaded or synced. This module owns the on-disk record
 //! of those chats: a per-account SQLite database under the managed tree, plus
 //! the resolver for the working copy a local chat runs in.
@@ -25,7 +25,7 @@
 //! is a consumer of the session the webview holds, never a second copy of it.
 //!
 //! The engine keeps its own copy of each conversation in its per-account home.
-//! That home now belongs to the computer's Pi Dash daemon
+//! That home now belongs to the computer's Open Dash daemon
 //! (`<daemon data>/engine/<account>/codex-home`), which the app never deletes
 //! from. Clearing an account's history here removes the app's store and any
 //! engine home a build before the shared daemon left under the app's own data

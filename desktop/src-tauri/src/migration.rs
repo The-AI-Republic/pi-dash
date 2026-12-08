@@ -202,7 +202,7 @@ fn confine(paths: &AppPaths, tree_dir: &Path) -> Result<PathBuf, String> {
         Ok(dir)
     } else {
         Err(format!(
-            "{} is not a legacy Pi Dash tree",
+            "{} is not a legacy Open Dash tree",
             tree_dir.display()
         ))
     }

@@ -4,7 +4,7 @@
 
 //! The app's own files, under Tauri's app-data dir.
 //!
-//! Since the app became a client of the computer's Pi Dash daemon
+//! Since the app became a client of the computer's Open Dash daemon
 //! (`.ai_design/built_engine_as_runner/design.md` §4.1), it owns no daemon,
 //! runner or engine. What it keeps here is its own state: local chat history
 //! (`chat/`) and per-account settings (`accounts/<key>/settings.json`).

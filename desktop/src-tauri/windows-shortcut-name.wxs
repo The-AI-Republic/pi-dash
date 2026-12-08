@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Open Dash shortcut display names for the MSI installer.
+
+  productName stays "Pi Dash" (frozen D1: INSTALLDIR folder, ARP entry,
+  registry keys), UpgradeCode is pinned in tauri.conf.json (C9/P1), the
+  binary stays pi-dash-desktop (D3), pidash:// stays (D4). Only the two
+  shortcut (*.lnk) display names become "Open Dash".
+
+  Wired in via bundle.windows.wix.fragmentPaths in tauri.conf.json. WiX
+  merges this fragment's InstallExecuteSequence entries with the main
+  template's (same mechanism as the template's own conditional
+  bootstrapper blocks).
+
+  Why custom actions instead of renaming the Shortcut elements: the
+  template bakes Name="{{product_name}}" into the ApplicationShortcut and
+  ApplicationShortcutDesktop components, and a fragment cannot redefine
+  them. So the install renames the created links and the uninstall removes
+  the renamed ones, mirroring the template's own conditions:
+  - install CA runs whenever this product installs (fresh, upgrade,
+    repair): condition NOT REMOVE="ALL". Deferred + Impersonate="no"
+    (SYSTEM) because this MSI is per-machine: the All-Users start menu and
+    the Public desktop are not writable by the installing user.
+  - uninstall CA runs only on true uninstalls: REMOVE="ALL" AND NOT
+    UPGRADINGPRODUCTCODE, mirroring the template's own RemoveShortcuts
+    guard, so a major upgrade (previous release has no hook: its
+    uninstaller removes "Pi Dash.lnk"; this installer recreates and
+    renames) leaves exactly one shortcut.
+  Both commands guard with Test-Path and always exit 0: a missing link is
+  not an error (Return="check" would otherwise fail the install).
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <CustomAction Id="SetRenameShortcutsToOpenDashData"
+                  Property="RenameShortcutsToOpenDash"
+                  Value="[ApplicationProgramsFolder];[DesktopFolder]" />
+    <CustomAction Id="RenameShortcutsToOpenDash"
+                  Directory="TARGETDIR"
+                  Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="powershell.exe -NoProfile -windowstyle hidden -Command &quot;$d='[CustomActionData]'.Split(';'); foreach ($dir in $d) { $old=Join-Path $dir 'Pi Dash.lnk'; if (Test-Path -LiteralPath $old) { Rename-Item -LiteralPath $old -NewName 'Open Dash.lnk' -Force } }; exit 0&quot;" />
+    <CustomAction Id="SetRemoveRenamedShortcutsData"
+                  Property="RemoveRenamedShortcutsOpenDash"
+                  Value="[ApplicationProgramsFolder];[DesktopFolder]" />
+    <CustomAction Id="RemoveRenamedShortcutsOpenDash"
+                  Directory="TARGETDIR"
+                  Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="powershell.exe -NoProfile -windowstyle hidden -Command &quot;$d='[CustomActionData]'.Split(';'); foreach ($dir in $d) { $old=Join-Path $dir 'Open Dash.lnk'; if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force } }; exit 0&quot;" />
+    <InstallExecuteSequence>
+      <Custom Action="SetRenameShortcutsToOpenDashData" Before="RenameShortcutsToOpenDash"><![CDATA[NOT REMOVE="ALL"]]></Custom>
+      <Custom Action="RenameShortcutsToOpenDash" Before="InstallFinalize"><![CDATA[NOT REMOVE="ALL"]]></Custom>
+      <Custom Action="SetRemoveRenamedShortcutsData" Before="RemoveRenamedShortcutsOpenDash"><![CDATA[REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE]]></Custom>
+      <Custom Action="RemoveRenamedShortcutsOpenDash" Before="RemoveFiles"><![CDATA[REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE]]></Custom>
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>

@@ -1,4 +1,4 @@
-# Binaries bundled with Pi Dash Desktop
+# Binaries bundled with Open Dash Desktop
 
 `bin/` is populated at build time and is **not** committed — locally by
 `scripts/prepare-agent.sh`, in release pipelines by `scripts/bundle_agents.py`:
