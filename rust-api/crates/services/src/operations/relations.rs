@@ -139,12 +139,15 @@ fn parse_python_uuid(text: &str) -> Option<Uuid> {
 }
 
 /// One resolved reference: the visible-pool row plus its identifier facts.
+///
+/// `pub` so pre-resolved callers (the chat tools, which scope through
+/// their own store) can build the target list without re-resolving.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct ResolvedIssue {
-    id: Uuid,
-    workspace_id: Uuid,
-    project_identifier: String,
-    sequence_id: i32,
+pub struct ResolvedIssue {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub project_identifier: String,
+    pub sequence_id: i32,
 }
 
 impl ResolvedIssue {
@@ -721,6 +724,7 @@ fn soft_delete_sweep(model_name: &str, pk: &str) -> (Vec<Value>, Map<String, Val
 }
 
 /// One grouped item (`relations.py:269-277`).
+#[derive(Debug, Clone)]
 pub struct GroupedItem {
     pub id: Uuid,
     pub project_identifier: String,
@@ -728,6 +732,93 @@ pub struct GroupedItem {
     pub name: String,
     pub state_name: Option<String>,
     pub state_group: Option<String>,
+}
+
+/// One live pair row feeding the grouped core: the two endpoint ids and
+/// the stored type. Narrower than [`PairRow`] (no row id, which
+/// classification never needs) so fakes and other surfaces can build it
+/// without a database.
+#[derive(Debug, Clone)]
+pub struct GroupedPair {
+    pub issue_id: Uuid,
+    pub related_issue_id: Uuid,
+    pub relation_type: String,
+}
+
+/// One grouped lane: the viewpoint relation plus its visible items,
+/// sorted by `(project.identifier, sequence_id)` and capped at
+/// [`GROUP_LIMIT`]. Lanes come out in [`RELATION_TYPES`] order.
+#[derive(Debug, Clone)]
+pub struct GroupedBucket {
+    pub relation: &'static str,
+    pub items: Vec<GroupedItem>,
+}
+
+/// Bucket pair rows by viewpoint type, in [`RELATION_TYPES`] order.
+/// Unknown stored types are dropped (`relation_type not in grouped`).
+fn others_by_type(
+    source_id: &Uuid,
+    pairs: &[GroupedPair],
+) -> Vec<(&'static str, std::collections::HashSet<Uuid>)> {
+    let mut buckets: Vec<(&'static str, std::collections::HashSet<Uuid>)> = RELATION_TYPES
+        .iter()
+        .map(|relation| (*relation, std::collections::HashSet::new()))
+        .collect();
+    for pair in pairs {
+        let other = if pair.issue_id == *source_id {
+            pair.related_issue_id
+        } else {
+            pair.issue_id
+        };
+        // The viewpoint probe carries no row id (unneeded for
+        // classification).
+        let probe = PairRow {
+            id: Uuid::nil(),
+            issue_id: pair.issue_id,
+            related_issue_id: pair.related_issue_id,
+            relation_type: pair.relation_type.clone(),
+        };
+        let relation = type_from(&probe, source_id);
+        if let Some((_, bucket)) = buckets.iter_mut().find(|(name, _)| *name == relation) {
+            bucket.insert(other);
+        }
+    }
+    buckets
+}
+
+/// Assemble lanes from classified buckets and the visible pool: narrow
+/// to visible ends, sort, cap.
+fn assemble_grouped_buckets(
+    buckets: Vec<(&'static str, std::collections::HashSet<Uuid>)>,
+    pool: &[GroupedItem],
+) -> Vec<GroupedBucket> {
+    let by_id: HashMap<Uuid, &GroupedItem> = pool.iter().map(|item| (item.id, item)).collect();
+    buckets
+        .into_iter()
+        .map(|(relation, ids)| {
+            let mut items: Vec<GroupedItem> = ids
+                .iter()
+                .filter_map(|id| by_id.get(id).map(|item| (*item).clone()))
+                .collect();
+            items.sort_by(|a, b| {
+                (&a.project_identifier, a.sequence_id).cmp(&(&b.project_identifier, b.sequence_id))
+            });
+            items.truncate(GROUP_LIMIT);
+            GroupedBucket { relation, items }
+        })
+        .collect()
+}
+
+/// Pure half of [`grouped_relations`] (`relations.py:280-312`): bucket
+/// pair rows by viewpoint type, narrow to the visible pool, sort and
+/// cap. The v1 render and the chat `relations_view` share this; only the
+/// item rendering differs per surface.
+pub fn bucket_grouped_relations(
+    source_id: &Uuid,
+    pairs: &[GroupedPair],
+    pool: &[GroupedItem],
+) -> Vec<GroupedBucket> {
+    assemble_grouped_buckets(others_by_type(source_id, pairs), pool)
 }
 
 pub fn render_grouped_item(item: &GroupedItem) -> Value {
@@ -753,17 +844,17 @@ pub fn render_grouped_item(item: &GroupedItem) -> Value {
     Value::Object(out)
 }
 
-/// `grouped_relations` (`relations.py:280-312`): every live relation of
-/// the source, grouped by type from its side, narrowed to the visible
-/// pool, sorted by `(project.identifier, sequence_id)`, capped at
-/// [`GROUP_LIMIT`] per type. Every type key is always present, in
-/// [`RELATION_TYPES`] order.
-pub async fn grouped_relations(
+/// Typed half of [`grouped_relations`]: the pair fetch plus the visible
+/// pool fetch plus [`bucket_grouped_relations`]. The chat wrapper builds
+/// its own items on these lanes; the v1 render stays in
+/// [`grouped_relations`].
+pub async fn grouped_items(
     pool: &PgPool,
     slug: &str,
     user_id: &Uuid,
-    source: &SourceIssue,
-) -> Result<Map<String, Value>, Error> {
+    source_id: &Uuid,
+    workspace_id: &Uuid,
+) -> Result<Vec<GroupedBucket>, Error> {
     let db = pidash_db::pool::sea_orm_connection(pool);
     #[derive(Debug, Clone, FromQueryResult)]
     struct RawPair {
@@ -781,49 +872,33 @@ pub async fn grouped_relations(
         .filter(issue_relations::Column::DeletedAt.is_null())
         .filter(
             Condition::any()
-                .add(issue_relations::Column::IssueId.eq(source.id))
-                .add(issue_relations::Column::RelatedIssueId.eq(source.id)),
+                .add(issue_relations::Column::IssueId.eq(*source_id))
+                .add(issue_relations::Column::RelatedIssueId.eq(*source_id)),
         )
-        .filter(issue_relations::Column::WorkspaceId.eq(source.workspace_id))
+        .filter(issue_relations::Column::WorkspaceId.eq(*workspace_id))
         .filter(
             Condition::any()
-                .add(issue_relations::Column::IssueId.ne(source.id))
-                .add(issue_relations::Column::RelatedIssueId.ne(source.id)),
+                .add(issue_relations::Column::IssueId.ne(*source_id))
+                .add(issue_relations::Column::RelatedIssueId.ne(*source_id)),
         )
         .into_model::<RawPair>()
         .all(&db)
         .await
         .map_err(|error| db_error(error, "grouped-rows"))?;
-    let mut other_by_type: HashMap<&str, std::collections::HashSet<Uuid>> = HashMap::new();
-    for relation in RELATION_TYPES {
-        other_by_type.insert(*relation, std::collections::HashSet::new());
-    }
-    for row in &rows {
-        let issue_id = row.issue_id;
-        let related_id = row.related_issue_id;
-        let relation_type = row.relation_type.clone();
-        let other = if issue_id == source.id {
-            related_id
-        } else {
-            issue_id
-        };
-        // The viewpoint probe has no id (unneeded for classification).
-        let probe = PairRow {
-            id: Uuid::nil(),
-            issue_id,
-            related_issue_id: related_id,
-            relation_type,
-        };
-        let relation = type_from(&probe, &source.id);
-        if let Some(bucket) = other_by_type.get_mut(relation.as_str()) {
-            bucket.insert(other);
-        }
-    }
-    let wanted: Vec<Uuid> = other_by_type
-        .values()
-        .flat_map(|bucket| bucket.iter().copied())
+    let pairs: Vec<GroupedPair> = rows
+        .into_iter()
+        .map(|row| GroupedPair {
+            issue_id: row.issue_id,
+            related_issue_id: row.related_issue_id,
+            relation_type: row.relation_type,
+        })
         .collect();
-    let mut others: HashMap<Uuid, GroupedItem> = HashMap::new();
+    let buckets = others_by_type(source_id, &pairs);
+    let wanted: Vec<Uuid> = buckets
+        .iter()
+        .flat_map(|(_, bucket)| bucket.iter().copied())
+        .collect();
+    let mut pool_items: Vec<GroupedItem> = Vec::new();
     if !wanted.is_empty() {
         #[derive(Debug, Clone, FromQueryResult)]
         struct PoolRow {
@@ -844,35 +919,44 @@ pub async fn grouped_relations(
             .column_as(projects::Column::Identifier, "project_identifier")
             .column_as(states::Column::Name, "state_name")
             .column_as(states::Column::Group, "state_group")
-            .filter(issues::Column::Id.is_in(wanted.clone()))
-            .filter(issues::Column::WorkspaceId.eq(source.workspace_id))
+            .filter(issues::Column::Id.is_in(wanted))
+            .filter(issues::Column::WorkspaceId.eq(*workspace_id))
             .into_model::<PoolRow>()
             .all(&db)
             .await
             .map_err(|error| db_error(error, "grouped-pool"))?;
-        for row in pool_rows {
-            let item = GroupedItem {
+        pool_items = pool_rows
+            .into_iter()
+            .map(|row| GroupedItem {
                 id: row.id,
                 project_identifier: row.project_identifier,
                 sequence_id: row.sequence_id,
                 name: row.name,
                 state_name: row.state_name,
                 state_group: row.state_group,
-            };
-            others.insert(item.id, item);
-        }
+            })
+            .collect();
     }
+    Ok(assemble_grouped_buckets(buckets, &pool_items))
+}
+
+/// `grouped_relations` (`relations.py:280-312`): every live relation of
+/// the source, grouped by type from its side, narrowed to the visible
+/// pool, sorted by `(project.identifier, sequence_id)`, capped at
+/// [`GROUP_LIMIT`] per type. Every type key is always present, in
+/// [`RELATION_TYPES`] order.
+pub async fn grouped_relations(
+    pool: &PgPool,
+    slug: &str,
+    user_id: &Uuid,
+    source: &SourceIssue,
+) -> Result<Map<String, Value>, Error> {
+    let buckets = grouped_items(pool, slug, user_id, &source.id, &source.workspace_id).await?;
     let mut out = Map::with_capacity(RELATION_TYPES.len());
-    for relation in RELATION_TYPES {
-        let bucket = other_by_type.get(*relation).expect("seeded types");
-        let mut items: Vec<&GroupedItem> = bucket.iter().filter_map(|id| others.get(id)).collect();
-        items.sort_by(|a, b| {
-            (&a.project_identifier, a.sequence_id).cmp(&(&b.project_identifier, b.sequence_id))
-        });
-        items.truncate(GROUP_LIMIT);
+    for bucket in &buckets {
         out.insert(
-            (*relation).to_owned(),
-            Value::Array(items.iter().map(|item| render_grouped_item(item)).collect()),
+            bucket.relation.to_owned(),
+            Value::Array(bucket.items.iter().map(render_grouped_item).collect()),
         );
     }
     Ok(out)
@@ -1221,6 +1305,108 @@ async fn unrelate_op(
         ),
     );
     Ok(out)
+}
+
+/// Verdicts of a pre-resolved relate write, without the trailing grouped
+/// read: the caller renders its own surface on top.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelateVerdicts {
+    pub created: Vec<String>,
+    pub unchanged: Vec<String>,
+    pub conflicts: Vec<(String, String)>,
+}
+
+/// Verdicts of a pre-resolved unrelate write, without the trailing
+/// grouped read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnrelateVerdicts {
+    pub removed: Vec<String>,
+    pub not_related: Vec<String>,
+}
+
+fn string_list(map: &Map<String, Value>, key: &str) -> Vec<String> {
+    map.get(key)
+        .and_then(|value| value.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Pre-resolved [`relate`] for callers that already scoped and resolved
+/// source and targets (the chat tools): the v1 agent semantics
+/// (`pair_exact: false`, `raw_targets: false`) with the activity leg
+/// suppressed — the caller enqueues its own shaped activity. Sweeps
+/// (relate has none) and the unique-violation re-read stay inside.
+pub async fn relate_pre_resolved(
+    deps: &Deps,
+    source: &SourceIssue,
+    relation_type: &str,
+    targets: Vec<ResolvedIssue>,
+    actor_id: &Uuid,
+) -> Result<RelateVerdicts, Error> {
+    let out = relate_op(
+        deps,
+        source,
+        relation_type,
+        targets,
+        actor_id,
+        false,
+        false,
+        false,
+    )
+    .await?;
+    let conflicts = out
+        .get("conflicts")
+        .and_then(|value| value.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let identifier = item.get("identifier")?.as_str()?.to_owned();
+                    let existing = item.get("existing_relation")?.as_str()?.to_owned();
+                    Some((identifier, existing))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(RelateVerdicts {
+        created: string_list(&out, "created"),
+        unchanged: string_list(&out, "unchanged"),
+        conflicts,
+    })
+}
+
+/// Pre-resolved [`unrelate`]: the v1 agent semantics
+/// (`newest_only: false`, `raw_targets: false`) with the activity legs
+/// suppressed — the caller enqueues its own per-target activity. The
+/// related-objects sweep enqueues always run (they are work, not
+/// activity).
+pub async fn unrelate_pre_resolved(
+    deps: &Deps,
+    source: &SourceIssue,
+    relation_type: &str,
+    targets: Vec<ResolvedIssue>,
+    actor_id: &Uuid,
+) -> Result<UnrelateVerdicts, Error> {
+    let out = unrelate_op(
+        deps,
+        source,
+        relation_type,
+        targets,
+        actor_id,
+        false,
+        false,
+        false,
+    )
+    .await?;
+    Ok(UnrelateVerdicts {
+        removed: string_list(&out, "removed"),
+        not_related: string_list(&out, "not_related"),
+    })
 }
 
 /// `_write` (`views/issue.py:3163-3194`) over `relate` / `unrelate`:

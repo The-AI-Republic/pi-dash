@@ -1260,6 +1260,7 @@ pub async fn execute_create_issue<S: ToolStore>(
                 project_id: project.id,
                 project_identifier: project.identifier.clone(),
                 workspace_id: project.workspace_id,
+                workspace_slug: deps.workspace_slug.clone(),
                 name,
                 description_html: create_description_html(args.description_md.as_deref()),
                 priority,
@@ -1582,30 +1583,6 @@ async fn relation_write_prefix<S: ToolStore>(
     Ok((source, targets))
 }
 
-/// Current relations from the source's side over live pair rows
-/// (`relations.relate :212-218`), as a sorted set.
-fn current_relations(
-    pairs: &[super::tools_local_store::PairRow],
-    viewpoint_id: &Uuid,
-) -> std::collections::BTreeSet<String> {
-    use pidash_services::assistant::tools_issues::{type_from_viewpoint, RelationRow};
-    let viewpoint = viewpoint_id.to_string();
-    pairs
-        .iter()
-        .map(|pair| {
-            type_from_viewpoint(
-                &RelationRow {
-                    issue_id: &pair.issue_id.to_string(),
-                    related_issue_id: &pair.related_issue_id.to_string(),
-                    stored_type: &pair.relation_type,
-                },
-                &viewpoint,
-            )
-            .to_owned()
-        })
-        .collect()
-}
-
 /// `relate_issues` (`issues.py:449-465` over `relations.relate`).
 pub async fn execute_relate_issues<S: ToolStore>(
     store: &S,
@@ -1613,11 +1590,9 @@ pub async fn execute_relate_issues<S: ToolStore>(
     env: &ToolEnv,
     args: &tool_args::RelateIssuesArgs,
 ) -> Result<Value, ToolFailure> {
-    use super::tools_local_store::RelationActivity;
     use pidash_services::assistant::tools_issues::{
         check_relation_targets, relate_result, relation_identifier, relation_write_summary,
-        stored_edge, tool_identifier, validate_relation_type, RelationEndpoint,
-        RELATION_CREATED_ACTIVITY,
+        tool_identifier, validate_relation_type, RelationEndpoint,
     };
     let (source, targets) =
         relation_write_prefix(store, deps, &args.issue, &args.related_issues).await?;
@@ -1637,96 +1612,27 @@ pub async fn execute_relate_issues<S: ToolStore>(
         })
         .collect();
     let unique = check_relation_targets(&source_endpoint, &endpoints)?;
-    let unique_targets: Vec<&IssueRow> = unique
+    let unique_targets: Vec<IssueRow> = unique
         .iter()
         .map(|endpoint| {
             targets
                 .iter()
                 .find(|target| target.id.to_string() == endpoint.id)
                 .expect("endpoint came from targets")
+                .clone()
         })
         .collect();
-    let mut created: Vec<String> = Vec::new();
-    let mut created_ids: Vec<String> = Vec::new();
-    let mut unchanged: Vec<String> = Vec::new();
-    let mut conflicts: Vec<(String, String)> = Vec::new();
-    for target in unique_targets {
-        let display = relation_identifier(&target.project_identifier, target.sequence_id);
-        let (swap_ends, stored) = stored_edge(&relation_type);
-        let (issue_id, related_id) = if swap_ends {
-            (target.id, source.id)
-        } else {
-            (source.id, target.id)
-        };
-        let existing = store.pair_rows(&source.id, &target.id).await?;
-        let mut current = current_relations(&existing, &source.id);
-        if existing.is_empty() {
-            // `relations.relate :198-207`: the INSERT, with the
-            // unique-violation race re-reading into the verdict below.
-            let inserted = store
-                .insert_relation(
-                    &issue_id,
-                    &related_id,
-                    stored,
-                    &source.project_id,
-                    &source.workspace_id,
-                    &actor,
-                    &env.now,
-                )
-                .await?;
-            if inserted {
-                created.push(display);
-                created_ids.push(target.id.to_string());
-                continue;
-            }
-            current =
-                current_relations(&store.pair_rows(&source.id, &target.id).await?, &source.id);
-        }
-        if current.contains(&relation_type) && current.len() == 1 {
-            unchanged.push(display);
-        } else {
-            let existing_relation = current.iter().next().cloned().unwrap_or_default();
-            conflicts.push((display, existing_relation));
-        }
-    }
-    // One activity for the whole batch (`relations.relate :220-226`),
-    // carrying every created target id — never one per target.
-    if !created_ids.is_empty() {
-        let mut requested = serde_json::Map::with_capacity(2);
-        requested.insert(
-            "relation_type".to_owned(),
-            Value::String(relation_type.clone()),
-        );
-        requested.insert(
-            "issues".to_owned(),
-            Value::Array(
-                created_ids
-                    .iter()
-                    .map(|id| Value::String(id.clone()))
-                    .collect(),
-            ),
-        );
-        store
-            .enqueue_relation_activity(&RelationActivity {
-                activity_type: RELATION_CREATED_ACTIVITY.to_owned(),
-                requested_data: Some(
-                    pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(
-                        requested,
-                    )),
-                ),
-                actor_id: actor,
-                issue_id: source.id,
-                project_id: source.project_id,
-                current_instance: None,
-                epoch: env.now.timestamp(),
-            })
-            .await?;
-    }
+    // Row writes through the shared operations core
+    // (`operations::relations::relate_pre_resolved` via the store); the
+    // batch activity fans out in the store with this turn's stamp.
+    let outcome = store
+        .relate_batch(&source, &unique_targets, &relation_type, &actor, &env.now)
+        .await?;
     if let Some(summary) = relation_write_summary(
         "Related",
         &tool_identifier(&source.project_identifier, source.sequence_id),
         &relation_type,
-        &created,
+        &outcome.created,
     ) {
         store
             .record_write(deps, &summary, &[row_link(deps, &source)], &env.now)
@@ -1735,9 +1641,9 @@ pub async fn execute_relate_issues<S: ToolStore>(
     let mut result = relate_result(
         &source_endpoint.display,
         &relation_type,
-        &created,
-        &unchanged,
-        &conflicts,
+        &outcome.created,
+        &outcome.unchanged,
+        &outcome.conflicts,
     );
     result.as_object_mut().expect("result is an object").insert(
         "relations".to_owned(),
@@ -1753,11 +1659,9 @@ pub async fn execute_unrelate_issues<S: ToolStore>(
     env: &ToolEnv,
     args: &tool_args::RelateIssuesArgs,
 ) -> Result<Value, ToolFailure> {
-    use super::tools_local_store::RelationActivity;
     use pidash_services::assistant::tools_issues::{
         check_relation_targets, relation_identifier, relation_write_summary, tool_identifier,
-        type_from_viewpoint, unrelate_result, validate_relation_type, RelationEndpoint,
-        RelationRow, RELATION_DELETED_ACTIVITY,
+        unrelate_result, validate_relation_type, RelationEndpoint,
     };
     let (source, targets) =
         relation_write_prefix(store, deps, &args.issue, &args.related_issues).await?;
@@ -1777,85 +1681,27 @@ pub async fn execute_unrelate_issues<S: ToolStore>(
         })
         .collect();
     let unique = check_relation_targets(&source_endpoint, &endpoints)?;
-    let unique_targets: Vec<&IssueRow> = unique
+    let unique_targets: Vec<IssueRow> = unique
         .iter()
         .map(|endpoint| {
             targets
                 .iter()
                 .find(|target| target.id.to_string() == endpoint.id)
                 .expect("endpoint came from targets")
+                .clone()
         })
         .collect();
-    let viewpoint = source.id.to_string();
-    let mut removed: Vec<String> = Vec::new();
-    let mut not_related: Vec<String> = Vec::new();
-    for target in unique_targets {
-        let display = relation_identifier(&target.project_identifier, target.sequence_id);
-        // `relations.unrelate :248`: rows whose *viewpoint* type equals
-        // the requested type (reverse-stored twins match too).
-        let pairs = store.pair_rows(&source.id, &target.id).await?;
-        let matching: Vec<&super::tools_local_store::PairRow> = pairs
-            .iter()
-            .filter(|pair| {
-                type_from_viewpoint(
-                    &RelationRow {
-                        issue_id: &pair.issue_id.to_string(),
-                        related_issue_id: &pair.related_issue_id.to_string(),
-                        stored_type: &pair.relation_type,
-                    },
-                    &viewpoint,
-                ) == relation_type
-            })
-            .collect();
-        if matching.is_empty() {
-            not_related.push(display);
-            continue;
-        }
-        for pair in matching {
-            store.delete_relation(&pair.id, &actor, &env.now).await?;
-        }
-        removed.push(display.clone());
-        // `relations.unrelate :258-265`: per removed target, both the
-        // `requested` payload and the `current_instance` twin.
-        let mut requested = serde_json::Map::with_capacity(2);
-        requested.insert(
-            "relation_type".to_owned(),
-            Value::String(relation_type.clone()),
-        );
-        requested.insert(
-            "related_issue".to_owned(),
-            Value::String(target.id.to_string()),
-        );
-        let mut current = serde_json::Map::with_capacity(1);
-        current.insert(
-            "relation_type".to_owned(),
-            Value::String(relation_type.clone()),
-        );
-        store
-            .enqueue_relation_activity(&RelationActivity {
-                activity_type: RELATION_DELETED_ACTIVITY.to_owned(),
-                requested_data: Some(
-                    pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(
-                        requested,
-                    )),
-                ),
-                actor_id: actor,
-                issue_id: source.id,
-                project_id: source.project_id,
-                current_instance: Some(
-                    pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(
-                        current,
-                    )),
-                ),
-                epoch: env.now.timestamp(),
-            })
-            .await?;
-    }
+    // Row deletes through the shared operations core
+    // (`operations::relations::unrelate_pre_resolved` via the store);
+    // per-target activities fan out in the store with this turn's stamp.
+    let outcome = store
+        .unrelate_batch(&source, &unique_targets, &relation_type, &actor, &env.now)
+        .await?;
     if let Some(summary) = relation_write_summary(
         "Unrelated",
         &tool_identifier(&source.project_identifier, source.sequence_id),
         &relation_type,
-        &removed,
+        &outcome.removed,
     ) {
         store
             .record_write(deps, &summary, &[row_link(deps, &source)], &env.now)
@@ -1864,8 +1710,8 @@ pub async fn execute_unrelate_issues<S: ToolStore>(
     let mut result = unrelate_result(
         &source_endpoint.display,
         &relation_type,
-        &removed,
-        &not_related,
+        &outcome.removed,
+        &outcome.not_related,
     );
     result.as_object_mut().expect("result is an object").insert(
         "relations".to_owned(),
@@ -1884,59 +1730,18 @@ async fn relations_view<S: ToolStore>(
     deps: &AssistantDeps,
     source: &IssueRow,
 ) -> Result<Value, ToolFailure> {
-    use pidash_services::assistant::tools_issues::{
-        relation_identifier, relation_item, relation_sort_key, type_from_viewpoint, RelationRow,
-        GROUP_LIMIT, RELATION_TYPES,
-    };
-    use std::collections::{BTreeMap, BTreeSet};
-    let rows = store
-        .grouped_relation_rows(&source.id, &source.workspace_id)
+    use pidash_services::assistant::tools_issues::{relation_identifier, relation_item};
+    // Bucketing, visibility, sort and cap live in the shared operations
+    // core (`ToolStore::grouped_relation_items`); the wrapper only
+    // renders chat items (truncated + untrusted-wrapped names).
+    let buckets = store
+        .grouped_relation_items(deps, &source.id, &source.workspace_id)
         .await?;
-    let viewpoint = source.id.to_string();
-    let mut other_by_type: BTreeMap<&str, BTreeSet<Uuid>> = RELATION_TYPES
-        .iter()
-        .map(|name| (*name, BTreeSet::new()))
-        .collect();
-    for pair in &rows {
-        let other = if pair.issue_id == source.id {
-            pair.related_issue_id
-        } else {
-            pair.issue_id
-        };
-        let issue_id = pair.issue_id.to_string();
-        let related_issue_id = pair.related_issue_id.to_string();
-        let relation = type_from_viewpoint(
-            &RelationRow {
-                issue_id: &issue_id,
-                related_issue_id: &related_issue_id,
-                stored_type: &pair.relation_type,
-            },
-            &viewpoint,
-        )
-        .to_owned();
-        if let Some(ids) = other_by_type.get_mut(relation.as_str()) {
-            ids.insert(other);
-        }
-    }
-    let wanted: Vec<Uuid> = other_by_type
-        .values()
-        .flat_map(|ids| ids.iter().copied())
-        .collect();
-    let visible = store
-        .visible_grouped_issues(deps, &wanted, &source.workspace_id)
-        .await?;
-    let by_id: std::collections::HashMap<Uuid, &super::tools_local_store::GroupedIssueRow> =
-        visible.iter().map(|issue| (issue.id, issue)).collect();
-    let mut grouped = serde_json::Map::with_capacity(RELATION_TYPES.len());
-    for name in RELATION_TYPES {
-        let mut items: Vec<&super::tools_local_store::GroupedIssueRow> = other_by_type[name]
+    let mut grouped = serde_json::Map::with_capacity(buckets.len());
+    for bucket in &buckets {
+        let rows: Vec<Value> = bucket
+            .items
             .iter()
-            .filter_map(|id| by_id.get(id).copied())
-            .collect();
-        items.sort_by_key(|issue| relation_sort_key(&issue.project_identifier, issue.sequence_id));
-        let rows: Vec<Value> = items
-            .iter()
-            .take(GROUP_LIMIT)
             .map(|issue| {
                 relation_item(
                     &issue.id.to_string(),
@@ -1947,7 +1752,7 @@ async fn relations_view<S: ToolStore>(
                 )
             })
             .collect();
-        grouped.insert(name.to_owned(), Value::Array(rows));
+        grouped.insert(bucket.relation.clone(), Value::Array(rows));
     }
     Ok(Value::Object(grouped))
 }
@@ -2017,6 +1822,7 @@ pub async fn execute_create_comment<S: ToolStore>(
                 issue_id: issue.id,
                 project_id: issue.project_id,
                 workspace_id: issue.workspace_id,
+                workspace_slug: deps.workspace_slug.clone(),
                 actor_id: actor,
                 html: pidash_services::assistant::markdown::to_safe_html(Some(body)),
                 fold: args.fold,
@@ -2961,51 +2767,230 @@ mod tests {
             }))
         }
 
-        async fn pair_rows(&self, a_id: &Uuid, b_id: &Uuid) -> Result<Vec<PairRow>, StoreError> {
-            Ok(self
-                .pairs
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|pair| {
-                    (pair.issue_id == *a_id && pair.related_issue_id == *b_id)
-                        || (pair.issue_id == *b_id && pair.related_issue_id == *a_id)
+        async fn relate_batch(
+            &self,
+            source: &IssueRow,
+            targets: &[IssueRow],
+            relation_type: &str,
+            actor_id: &Uuid,
+            now: &DateTime<chrono::Utc>,
+        ) -> Result<RelateBatchOutcome, StoreError> {
+            use pidash_services::assistant::tools_issues::{
+                relation_identifier, stored_edge, type_from_viewpoint, RelationRow,
+                RELATION_CREATED_ACTIVITY,
+            };
+            // In-memory mirror of the shared operations verdict loop
+            // (v1 agent semantics: dedupe already done by the caller,
+            // cross-orientation classify, race re-read). The live seam
+            // runs this in `operations::relations`; the fake keeps the
+            // same verdicts over its pair list so the executor tests pin
+            // the result shape, not the seam.
+            let mut created: Vec<String> = Vec::new();
+            let mut created_ids: Vec<String> = Vec::new();
+            let mut unchanged: Vec<String> = Vec::new();
+            let mut conflicts: Vec<(String, String)> = Vec::new();
+            for target in targets {
+                let display = relation_identifier(&target.project_identifier, target.sequence_id);
+                let (swap_ends, stored) = stored_edge(relation_type);
+                let (issue_id, related_id) = if swap_ends {
+                    (target.id, source.id)
+                } else {
+                    (source.id, target.id)
+                };
+                let existing: Vec<PairRow> = self
+                    .pairs
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|pair| {
+                        (pair.issue_id == source.id && pair.related_issue_id == target.id)
+                            || (pair.issue_id == target.id && pair.related_issue_id == source.id)
+                    })
+                    .cloned()
+                    .collect();
+                let viewpoint = source.id.to_string();
+                let mut current: std::collections::BTreeSet<String> = existing
+                    .iter()
+                    .map(|pair| {
+                        type_from_viewpoint(
+                            &RelationRow {
+                                issue_id: &pair.issue_id.to_string(),
+                                related_issue_id: &pair.related_issue_id.to_string(),
+                                stored_type: &pair.relation_type,
+                            },
+                            &viewpoint,
+                        )
+                        .to_owned()
+                    })
+                    .collect();
+                if existing.is_empty() {
+                    // A set race flag mimics the `IntegrityError` path:
+                    // the row lands (written by the "concurrent" writer)
+                    // but the insert reports failure, forcing the re-read.
+                    let raced =
+                        std::mem::replace(&mut *self.insert_race_once.lock().unwrap(), false);
+                    self.pairs.lock().unwrap().push(PairRow {
+                        id: Uuid::new_v4(),
+                        issue_id,
+                        related_issue_id: related_id,
+                        relation_type: stored.to_owned(),
+                    });
+                    if !raced {
+                        created.push(display);
+                        created_ids.push(target.id.to_string());
+                        continue;
+                    }
+                    current = self
+                        .pairs
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .filter(|pair| {
+                            (pair.issue_id == source.id && pair.related_issue_id == target.id)
+                                || (pair.issue_id == target.id
+                                    && pair.related_issue_id == source.id)
+                        })
+                        .map(|pair| {
+                            type_from_viewpoint(
+                                &RelationRow {
+                                    issue_id: &pair.issue_id.to_string(),
+                                    related_issue_id: &pair.related_issue_id.to_string(),
+                                    stored_type: &pair.relation_type,
+                                },
+                                &viewpoint,
+                            )
+                            .to_owned()
+                        })
+                        .collect();
+                }
+                if current.contains(relation_type) && current.len() == 1 {
+                    unchanged.push(display);
+                } else {
+                    let first = current.iter().next().cloned().unwrap_or_default();
+                    conflicts.push((display, first));
+                }
+            }
+            if !created_ids.is_empty() {
+                let mut requested = serde_json::Map::with_capacity(2);
+                requested.insert(
+                    "relation_type".to_owned(),
+                    Value::String(relation_type.to_owned()),
+                );
+                requested.insert(
+                    "issues".to_owned(),
+                    Value::Array(
+                        created_ids
+                            .iter()
+                            .map(|id| Value::String(id.clone()))
+                            .collect(),
+                    ),
+                );
+                self.enqueue_relation_activity(&RelationActivity {
+                    activity_type: RELATION_CREATED_ACTIVITY.to_owned(),
+                    requested_data: Some(
+                        pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(
+                            &Value::Object(requested),
+                        ),
+                    ),
+                    actor_id: *actor_id,
+                    issue_id: source.id,
+                    project_id: source.project_id,
+                    current_instance: None,
+                    epoch: now.timestamp(),
                 })
-                .cloned()
-                .collect())
+                .await?;
+            }
+            Ok(RelateBatchOutcome {
+                created,
+                unchanged,
+                conflicts,
+            })
         }
 
-        async fn insert_relation(
+        async fn unrelate_batch(
             &self,
-            issue_id: &Uuid,
-            related_id: &Uuid,
-            stored_type: &str,
-            _project_id: &Uuid,
-            _workspace_id: &Uuid,
-            _actor_id: &Uuid,
-            _now: &DateTime<chrono::Utc>,
-        ) -> Result<bool, StoreError> {
-            // A set race flag mimics the `IntegrityError` path: the row
-            // lands (written by the "concurrent" writer) but the insert
-            // reports failure, forcing the re-read below.
-            let raced = std::mem::replace(&mut *self.insert_race_once.lock().unwrap(), false);
-            self.pairs.lock().unwrap().push(PairRow {
-                id: Uuid::new_v4(),
-                issue_id: *issue_id,
-                related_issue_id: *related_id,
-                relation_type: stored_type.to_owned(),
-            });
-            Ok(!raced)
-        }
-
-        async fn delete_relation(
-            &self,
-            row_id: &Uuid,
-            _actor_id: &Uuid,
-            _now: &DateTime<chrono::Utc>,
-        ) -> Result<(), StoreError> {
-            self.pairs.lock().unwrap().retain(|pair| pair.id != *row_id);
-            Ok(())
+            source: &IssueRow,
+            targets: &[IssueRow],
+            relation_type: &str,
+            actor_id: &Uuid,
+            now: &DateTime<chrono::Utc>,
+        ) -> Result<UnrelateBatchOutcome, StoreError> {
+            use pidash_services::assistant::tools_issues::{
+                relation_identifier, type_from_viewpoint, RelationRow, RELATION_DELETED_ACTIVITY,
+            };
+            let viewpoint = source.id.to_string();
+            let mut removed: Vec<String> = Vec::new();
+            let mut not_related: Vec<String> = Vec::new();
+            for target in targets {
+                let display = relation_identifier(&target.project_identifier, target.sequence_id);
+                let matching: Vec<PairRow> = self
+                    .pairs
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|pair| {
+                        (pair.issue_id == source.id && pair.related_issue_id == target.id)
+                            || (pair.issue_id == target.id && pair.related_issue_id == source.id)
+                    })
+                    .filter(|pair| {
+                        type_from_viewpoint(
+                            &RelationRow {
+                                issue_id: &pair.issue_id.to_string(),
+                                related_issue_id: &pair.related_issue_id.to_string(),
+                                stored_type: &pair.relation_type,
+                            },
+                            &viewpoint,
+                        ) == relation_type
+                    })
+                    .cloned()
+                    .collect();
+                if matching.is_empty() {
+                    not_related.push(display);
+                    continue;
+                }
+                let ids: Vec<Uuid> = matching.iter().map(|pair| pair.id).collect();
+                self.pairs
+                    .lock()
+                    .unwrap()
+                    .retain(|pair| !ids.contains(&pair.id));
+                removed.push(display);
+                let mut requested = serde_json::Map::with_capacity(2);
+                requested.insert(
+                    "relation_type".to_owned(),
+                    Value::String(relation_type.to_owned()),
+                );
+                requested.insert(
+                    "related_issue".to_owned(),
+                    Value::String(target.id.to_string()),
+                );
+                let mut current = serde_json::Map::with_capacity(1);
+                current.insert(
+                    "relation_type".to_owned(),
+                    Value::String(relation_type.to_owned()),
+                );
+                self.enqueue_relation_activity(&RelationActivity {
+                    activity_type: RELATION_DELETED_ACTIVITY.to_owned(),
+                    requested_data: Some(
+                        pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(
+                            &Value::Object(requested),
+                        ),
+                    ),
+                    actor_id: *actor_id,
+                    issue_id: source.id,
+                    project_id: source.project_id,
+                    current_instance: Some(
+                        pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(
+                            &Value::Object(current),
+                        ),
+                    ),
+                    epoch: now.timestamp(),
+                })
+                .await?;
+            }
+            Ok(UnrelateBatchOutcome {
+                removed,
+                not_related,
+            })
         }
 
         async fn enqueue_relation_activity(
@@ -3016,12 +3001,18 @@ mod tests {
             Ok(())
         }
 
-        async fn grouped_relation_rows(
+        async fn grouped_relation_items(
             &self,
+            _deps: &AssistantDeps,
             issue_id: &Uuid,
             _workspace_id: &Uuid,
-        ) -> Result<Vec<PairRow>, StoreError> {
-            Ok(self
+        ) -> Result<Vec<GroupedRelationBucket>, StoreError> {
+            use pidash_services::operations::relations as operations_relations;
+            // Same row/visibility shape as the live seam (touching rows,
+            // self-pairs excluded; member-scoped other ends), bucketed by
+            // the shared pure core so the fake exercises the real
+            // classification, sort and cap.
+            let pairs: Vec<operations_relations::GroupedPair> = self
                 .pairs
                 .lock()
                 .unwrap()
@@ -3030,29 +3021,45 @@ mod tests {
                     (pair.issue_id == *issue_id || pair.related_issue_id == *issue_id)
                         && pair.issue_id != pair.related_issue_id
                 })
-                .cloned()
-                .collect())
-        }
-
-        async fn visible_grouped_issues(
-            &self,
-            _deps: &AssistantDeps,
-            ids: &[Uuid],
-            _workspace_id: &Uuid,
-        ) -> Result<Vec<GroupedIssueRow>, StoreError> {
-            Ok(self
+                .map(|pair| operations_relations::GroupedPair {
+                    issue_id: pair.issue_id,
+                    related_issue_id: pair.related_issue_id,
+                    relation_type: pair.relation_type.clone(),
+                })
+                .collect();
+            let pool: Vec<operations_relations::GroupedItem> = self
                 .scoped()
                 .into_iter()
-                .filter(|issue| ids.contains(&issue.id))
-                .map(|issue| GroupedIssueRow {
+                .map(|issue| operations_relations::GroupedItem {
                     id: issue.id,
                     project_identifier: issue.project_identifier,
-                    sequence_id: issue.sequence_id,
+                    sequence_id: i32::try_from(issue.sequence_id)
+                        .expect("fixture sequence fits int4"),
                     name: issue.name,
                     state_name: issue.state_name,
                     state_group: issue.state_group,
                 })
-                .collect())
+                .collect();
+            Ok(
+                operations_relations::bucket_grouped_relations(issue_id, &pairs, &pool)
+                    .into_iter()
+                    .map(|bucket| GroupedRelationBucket {
+                        relation: bucket.relation.to_owned(),
+                        items: bucket
+                            .items
+                            .into_iter()
+                            .map(|item| GroupedIssueRow {
+                                id: item.id,
+                                project_identifier: item.project_identifier,
+                                sequence_id: i64::from(item.sequence_id),
+                                name: item.name,
+                                state_name: item.state_name,
+                                state_group: item.state_group,
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            )
         }
 
         async fn issue_parent_id(&self, issue_id: &Uuid) -> Result<Option<Uuid>, StoreError> {
