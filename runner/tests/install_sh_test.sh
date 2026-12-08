@@ -423,6 +423,25 @@ case_self_host_url_headless_hint() {
   pass "$name"
 }
 
+# The install lays an `opendash` symlink beside `pidash` (design §5 P2),
+# refreshed by `pidash update` on every update.
+case_opendash_alias() {
+  make_release
+  make_home
+  run_wrapper "$WORK/releases/$TAG/install.sh"
+  name="install.sh installs an opendash symlink beside pidash"
+  if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
+  if [ ! -L "$WORK/home/.local/bin/opendash" ]; then
+    fail "$name: $WORK/home/.local/bin/opendash is not a symlink"
+    return
+  fi
+  if [ "$(readlink "$WORK/home/.local/bin/opendash")" != "pidash" ]; then
+    fail "$name: opendash does not point at pidash"
+    return
+  fi
+  pass "$name"
+}
+
 # Neither wrapper chooses a server: no hosted address (read from the
 # binary's own default) and no `--force` outside comments.
 case_wrappers_never_select_a_server() {
@@ -447,6 +466,7 @@ else
   echo "skip - the real cargo-dist installer cases (CARGO_DIST_INSTALLER not set)"
 fi
 case_custom_install_dir
+case_opendash_alias
 case_mixed_archive
 case_tampered_installer
 case_unsigned_release

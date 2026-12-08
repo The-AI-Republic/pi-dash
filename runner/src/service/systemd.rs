@@ -16,7 +16,9 @@ pub async fn write_unit(paths: &Paths) -> Result<()> {
     if let Some(parent) = unit_path.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
-    let exe = std::env::current_exe()?;
+    // The alias resolves to its `pidash` sibling, so `opendash install`
+    // writes the pidash path (design §5 P2).
+    let exe = crate::util::self_exe::self_exe();
     let exe_str = super::validate_path_for_unit(&exe)?;
     let config_dir = super::validate_path_for_unit(&paths.config_dir)?;
     // Only bake PIDASH_DATA_DIR into the unit for a genuine override.

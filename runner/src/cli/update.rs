@@ -185,7 +185,9 @@ pub async fn check_or_swap(check: bool, paths: &Paths) -> Result<SwapOutcome> {
 async fn swap_to(new_version: &str) -> Result<()> {
     use crate::pidash_agent::install;
     let root = install::install_root_for_current_exe()?;
-    let exe = std::env::current_exe().context("locating the running pidash")?;
+    // The alias resolves to its `pidash` sibling, so `opendash update`
+    // swaps the real binary (design §5 P2).
+    let exe = crate::util::self_exe::self_exe();
     let base = std::env::var(install::RELEASE_DOWNLOAD_URL_ENV)
         .ok()
         .filter(|s| !s.is_empty())
@@ -247,6 +249,7 @@ pub(crate) fn apply_update(
     })?;
     replace_binary(&staged.binary, exe)
         .with_context(|| format!("replacing {} with pidash {}", exe.display(), staged.tag))?;
+    refresh_alias(&staged.binary, exe);
     Ok(outcome)
 }
 
@@ -288,6 +291,63 @@ fn replace_binary(new: &std::path::Path, exe: &std::path::Path) -> Result<()> {
             fs::rename(&tmp, exe)
                 .with_context(|| format!("moving the new pidash to {}", exe.display()))?;
         }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Refresh the `opendash` alias beside `exe` from the same verified bytes.
+/// Unix: an `opendash → pidash` symlink. Windows: a real `opendash.exe`
+/// copy (a running `opendash.exe` cannot be overwritten, so it is moved
+/// aside first like the main binary). Best-effort with a warning: the alias
+/// is a convenience, and the next update retries it.
+fn refresh_alias(new: &std::path::Path, exe: &std::path::Path) {
+    use crate::util::self_exe::alias_bin_name;
+    let sibling = exe.with_file_name(alias_bin_name());
+    if cfg!(windows) {
+        if let Err(e) = refresh_alias_copy(new, &sibling) {
+            eprintln!("pidash warning: could not refresh {}: {e:#}", sibling.display());
+        }
+        return;
+    }
+    let target = exe.file_name().unwrap_or_default();
+    // Drop a stale entry first; removing a non-symlink that somehow landed
+    // here is deliberate, like the runtime-bin pin.
+    let _ = fs::remove_file(&sibling);
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, &sibling);
+    #[cfg(not(unix))]
+    let made: std::io::Result<()> =
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "no symlink support"));
+    if let Err(e) = made {
+        eprintln!("pidash warning: could not refresh {}: {e}", sibling.display());
+    }
+}
+
+/// Windows half of [`refresh_alias`]: copy `new` over `sibling`, moving a
+/// running `opendash.exe` aside first. A leftover aside copy is removed when
+/// it is no longer locked.
+fn refresh_alias_copy(new: &std::path::Path, sibling: &std::path::Path) -> Result<()> {
+    let tmp = sibling.with_extension(format!("new-{}", uuid::Uuid::new_v4()));
+    fs::copy(new, &tmp)
+        .with_context(|| format!("copying the new opendash to {}", tmp.display()))?;
+    let result = (|| -> Result<()> {
+        let aside = sibling.with_extension("old");
+        let _ = fs::remove_file(&aside);
+        if sibling.exists() {
+            fs::rename(sibling, &aside).with_context(|| {
+                format!("moving the running {} aside", sibling.display())
+            })?;
+        }
+        if let Err(err) = fs::rename(&tmp, sibling) {
+            let _ = fs::rename(&aside, sibling);
+            return Err(err)
+                .with_context(|| format!("moving the new opendash to {}", sibling.display()));
+        }
+        let _ = fs::remove_file(&aside);
         Ok(())
     })();
     if result.is_err() {
@@ -510,5 +570,31 @@ mod tests {
         .await
         .expect_err("the update must fail");
         assert_untouched(&exe, &root);
+    }
+
+    #[test]
+    fn refresh_alias_installs_opendash_beside_pidash() {
+        use crate::util::self_exe::alias_bin_name;
+        let tmp = tempfile::tempdir().unwrap();
+        let exe = tmp.path().join("pidash");
+        std::fs::write(&exe, b"new").unwrap();
+        let new = tmp.path().join("new-pidash");
+        std::fs::write(&new, b"new").unwrap();
+        refresh_alias(&new, &exe);
+        let sibling = tmp.path().join(alias_bin_name());
+        #[cfg(unix)]
+        assert_eq!(
+            std::fs::read_link(&sibling).expect("alias link exists"),
+            Path::new("pidash"),
+            "unix alias must be an opendash -> pidash symlink"
+        );
+        assert_eq!(
+            std::fs::read(&sibling).expect("alias readable"),
+            b"new",
+            "alias must resolve to the new bytes"
+        );
+        // Re-running over its own output changes nothing.
+        refresh_alias(&new, &exe);
+        assert_eq!(std::fs::read(&sibling).unwrap(), b"new");
     }
 }

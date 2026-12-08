@@ -11,5 +11,6 @@ pub mod paths;
 pub mod procinfo;
 pub mod runner_id;
 pub mod runner_name;
+pub mod self_exe;
 pub mod shell;
 pub mod signal;

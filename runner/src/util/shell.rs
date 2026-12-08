@@ -317,43 +317,51 @@ pub fn current_exe_canonical() -> Option<PathBuf> {
         .map(|p| p.canonicalize().unwrap_or(p))
 }
 
-/// Create [`daemon_bin_dir`] holding only a `pidash` symlink to this
+/// Create [`daemon_bin_dir`] holding `pidash` and `opendash` links to this
 /// binary. Recreated on every call so it follows self-updates; a `read_link`
 /// fast-path keeps steady-state calls (one per run) to a single syscall.
 /// Never fails the caller: on any error a warning is logged and the
 /// directory is still returned, leaving resolution exactly as it was before
-/// the pin existed.
+/// the pin existed. The alias resolves through [`self_exe`], so agent runs
+/// always get an `opendash` that is this daemon (design §5 P2).
 pub fn ensure_daemon_pidash_link(data_dir: &Path) -> PathBuf {
+    use super::self_exe::{alias_bin_name, self_exe};
     let dir = daemon_bin_dir(data_dir);
     if let Err(e) = std::fs::create_dir_all(&dir) {
         tracing::warn!(dir = ?dir, error = %e, "could not create daemon bin dir");
         return dir;
     }
-    let Some(target) = current_exe_canonical() else {
-        tracing::warn!("could not resolve current exe for daemon pidash pin");
-        return dir;
-    };
-    let link = dir.join(daemon_bin_name());
-    if std::fs::read_link(&link).ok().as_deref() == Some(target.as_path()) {
-        return dir;
+    // The alias resolves to its `pidash` sibling, so the pin always names
+    // the real binary even when the daemon itself was launched as opendash.
+    let target = self_exe();
+    pin_link(&dir, daemon_bin_name(), &target, "daemon pidash");
+    pin_link(&dir, alias_bin_name(), &target, "daemon opendash");
+    dir
+}
+
+/// Point `dir/name` at `target`, skipping the write when the existing link
+/// already does. Best-effort with a warning; never fails the caller.
+fn pin_link(dir: &Path, name: &str, target: &Path, what: &str) {
+    let link = dir.join(name);
+    if std::fs::read_link(&link).ok().as_deref() == Some(target) {
+        return;
     }
     // Best effort: drop a stale link (e.g. from before a self-update) before
     // recreating it. Removing a non-symlink that somehow landed here is
     // deliberate — this directory holds only the pin.
     let _ = std::fs::remove_file(&link);
     #[cfg(unix)]
-    let made = std::os::unix::fs::symlink(&target, &link);
+    let made = std::os::unix::fs::symlink(target, &link);
     #[cfg(target_os = "windows")]
-    let made = std::os::windows::fs::symlink_file(&target, &link);
+    let made = std::os::windows::fs::symlink_file(target, &link);
     #[cfg(not(any(unix, target_os = "windows")))]
     let made: std::io::Result<()> = Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "no symlink support",
     ));
     if let Err(e) = made {
-        tracing::warn!(link = ?link, target = ?target, error = %e, "could not pin daemon pidash");
+        tracing::warn!(link = ?link, target = ?target, error = %e, "could not pin {what}");
     }
-    dir
 }
 
 /// Compare two binary paths by canonical form, falling back to the raw path
@@ -399,7 +407,9 @@ pub fn warn_if_runner_exe_mismatch() {
     if runner_exe.is_none() {
         return;
     }
-    let current = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("pidash"));
+    // The alias resolves to its `pidash` sibling, so invoking the daemon's
+    // binary as `opendash` does not warn (design §5 P2).
+    let current = super::self_exe::self_exe();
     if let Some(msg) = runner_exe_mismatch_message(&current, runner_exe.as_deref(), true) {
         eprintln!("{msg}");
     }
@@ -1344,6 +1354,7 @@ mod tests {
 
     #[test]
     fn ensure_daemon_pidash_link_creates_and_refreshes_symlink() {
+        use super::super::self_exe::alias_bin_name;
         let data_dir = tempfile::tempdir().expect("tempdir for data dir");
         let dir = ensure_daemon_pidash_link(data_dir.path());
         assert_eq!(dir, daemon_bin_dir(data_dir.path()));
@@ -1353,6 +1364,13 @@ mod tests {
             std::fs::read_link(&link).expect("pin symlink exists"),
             target,
             "pin does not point at the daemon binary"
+        );
+        // The opendash alias is pinned next to it (NEWPIDASH-451).
+        let alias = dir.join(alias_bin_name());
+        assert_eq!(
+            std::fs::read_link(&alias).expect("alias link exists"),
+            target,
+            "alias does not point at the daemon binary"
         );
         // Steady state is a single read_link: no error, same result.
         let again = ensure_daemon_pidash_link(data_dir.path());
