@@ -1,6 +1,6 @@
-# Releasing Pi Dash
+# Releasing Open Dash
 
-Pi Dash ships two independently-versioned components, each with its own
+Open Dash ships two independently-versioned components, each with its own
 release pipeline. Both go through the publication gate
 (`.github/publication-gate/README.md`): you start a workflow with a commit
 that is already on `main`, CI builds, finishes, scans and tests the candidate,

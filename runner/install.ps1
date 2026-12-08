@@ -1,9 +1,9 @@
-# Pi Dash runner installer (Windows / PowerShell).
+# Open Dash runner installer (Windows / PowerShell).
 #
 # PowerShell mirror of install.sh. Installs this release's pidash, verified,
 # then launches `pidash auth login` so the user lands in the device-code
 # flow on the same install one-liner. The runner is a "set up once, forget"
-# daemon driven by Pi Dash cloud, so the natural moment to authenticate is
+# daemon driven by Open Dash cloud, so the natural moment to authenticate is
 # right now while the user is at the terminal — not the first time they
 # happen to type `pidash` themselves (which may be never).
 #
@@ -22,7 +22,7 @@
 #    here.
 # 3. The new pidash.exe, unpacked from that archive into a temp directory,
 #    checks the manifest's Sigstore signature, the archive against its signed
-#    digest and the archive's Pi Dash Agent payload, and installs the agent
+#    digest and the archive's Open Dash Agent payload, and installs the agent
 #    (`pidash engine install --from`). That writes only the new agent
 #    version, beside any version already installed; the installed pidash
 #    and the agent it uses are left as they were.
@@ -33,7 +33,7 @@
 # There is no fallback: any failure stops the install and leaves an already
 # installed pidash as it was.
 #
-# Self-hosted Pi Dash: name your server, and sign-in goes there:
+# Self-hosted Open Dash: name your server, and sign-in goes there:
 #   $env:PIDASH_URL = 'https://pidash.example.com'
 #   irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v<version>/install.ps1 | iex
 #
@@ -169,12 +169,12 @@
         }
 
         # The new pidash checks the signed manifest, the archive against it
-        # and the Pi Dash Agent payload, then installs the agent for the
+        # and the Open Dash Agent payload, then installs the agent for the
         # pidash that will live in $installDir. The agent goes in beside any
         # version already there, so the pidash installed today keeps working
         # if anything after this fails.
         Write-Host ''
-        Write-Host '==> Verifying the signed release and installing the Pi Dash Agent...'
+        Write-Host '==> Verifying the signed release and installing the Open Dash Agent...'
         try {
             & $newPidash engine install --from $releaseDir --install-dir $installDir
         } catch {
@@ -182,7 +182,7 @@
             $global:LASTEXITCODE = 1
         }
         if ($LASTEXITCODE -ne 0) {
-            & $fail "pidash $releaseTag did not verify, or its Pi Dash Agent could not be installed (see above)."
+            & $fail "pidash $releaseTag did not verify, or its Open Dash Agent could not be installed (see above)."
             return
         }
 
@@ -211,7 +211,7 @@
     if ($installerExit -ne 0) {
         Write-Host ''
         Write-Host "The pidash installer failed (exit code $installerExit). See the error above."
-        Write-Host "The Pi Dash Agent for $releaseTag was added beside any version already installed;"
+        Write-Host "The Open Dash Agent for $releaseTag was added beside any version already installed;"
         Write-Host 'pidash itself was not replaced, and an existing pidash still uses the agent it had.'
         Write-Host 'Run this installer again to finish.'
         $global:LASTEXITCODE = $installerExit
@@ -311,7 +311,7 @@
         } else {
             Write-Host 'Run `pidash auth login --no-browser`, approve the printed URL from'
             Write-Host 'another browser, then run `pidash runner add --project <PROJECT>`.'
-            Write-Host '(Self-hosted Pi Dash? Add `--url <YOUR-URL>` to the login command.)'
+            Write-Host '(Self-hosted Open Dash? Add `--url <YOUR-URL>` to the login command.)'
         }
         $global:LASTEXITCODE = 0
         return

@@ -1,6 +1,6 @@
 # 12 — Deployment Topologies
 
-Pi Dash ships three deploy paths plus a planned Kubernetes one. Pick by how much you want to manage yourself.
+Open Dash ships three deploy paths plus a planned Kubernetes one. Pick by how much you want to manage yourself.
 
 Every path runs the active system: the Rust API (`rust-api/`, image `airepublic/pi-dash-api`, which also runs the background worker and the database migrator), the `web_new` frontend and the `live` realtime server, behind a Caddy proxy. It needs **Postgres**, **Redis / Valkey** and **S3-compatible** object storage. There is no RabbitMQ: background jobs queue in Postgres and the Rust worker runs them. The Compose files and the AIO compose bundle start their own Postgres, Valkey and MinIO; the bare AIO image and external-database setups point at yours.
 
@@ -17,7 +17,7 @@ The database schema is owned by the Rust migrator (`pidash-api migrate up`, NEWP
 
 Folder: `deployments/aio/community/`.
 
-A single container that bundles every Pi Dash service: the Rust api and worker, live and the Caddy proxy run under `supervisord`, and the proxy serves the `web_new` files. `start.sh` runs the Rust migrator (`pidash-api migrate up`) before supervisord starts anything and exits if it fails. Simplest path: the compose bundle in the same folder, which adds its own Postgres, Valkey and MinIO, or a single `docker run` against yours.
+A single container that bundles every Open Dash service: the Rust api and worker, live and the Caddy proxy run under `supervisord`, and the proxy serves the `web_new` files. `start.sh` runs the Rust migrator (`pidash-api migrate up`) before supervisord starts anything and exits if it fails. Simplest path: the compose bundle in the same folder, which adds its own Postgres, Valkey and MinIO, or a single `docker run` against yours.
 
 **Run alone, the image needs:**
 
@@ -73,7 +73,7 @@ Caddy handles TLS termination automatically (Let's Encrypt). It is **not** part 
 
 ## Cloud overlay (`private-pi-dash`)
 
-Pi Dash Cloud is the hosted SaaS. Its proprietary additions live in a separate repo (`private-pi-dash`) and are **not** part of this OSS repo. Cloud-only features are gated by the OIDC `plan` claim (see [11 — Authentication](./11-authentication.md)). Do not fork OSS files into the private repo — extend, don't duplicate.
+Open Dash Cloud is the hosted SaaS. Its proprietary additions live in a separate repo (`private-pi-dash`) and are **not** part of this OSS repo. Cloud-only features are gated by the OIDC `plan` claim (see [11 — Authentication](./11-authentication.md)). Do not fork OSS files into the private repo — extend, don't duplicate.
 
 ## Where to read next
 

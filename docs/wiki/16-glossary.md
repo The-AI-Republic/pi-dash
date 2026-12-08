@@ -86,7 +86,7 @@ Browser-based login that requires no token paste. Same UX as `gh auth login` / `
 One-shot token used by the hidden `pidash connect` compatibility path. New runner setup uses `pidash auth login` and `pidash runner add`.
 
 **Plan**
-The current subscription tier of an account on Pi Dash Cloud. Source-of-truth is the home-page OIDC; cached as a JWT `plan` claim on `Account`. No webhooks. Upgrade UI deep-links back to home-page.
+The current subscription tier of an account on Open Dash Cloud. Source-of-truth is the home-page OIDC; cached as a JWT `plan` claim on `Account`. No webhooks. Upgrade UI deep-links back to home-page.
 
 ## Tooling / repo
 
@@ -99,11 +99,11 @@ A pinned OxLint warning count per legacy app. `pnpm check:lint` fails if warning
 **God mode**
 Casual name for the instance admin UI (`apps/web_new`, mounted at `/god-mode/`).
 
-**Pi Dash CE**
-Community Edition — the OSS variant of this repo, as opposed to the Pi Dash Cloud overlay in `private-pi-dash`. (The old per-app `ce/` split is frozen with the legacy frontends.)
+**Open Dash CE**
+Community Edition — the OSS variant of this repo, as opposed to the Open Dash Cloud overlay in `private-pi-dash`. (The old per-app `ce/` split is frozen with the legacy frontends.)
 
 **`private-pi-dash`**
-The closed-source repo that overlays Pi Dash Cloud features on top of this OSS repo. Don't fork OSS files into it.
+The closed-source repo that overlays Open Dash Cloud features on top of this OSS repo. Don't fork OSS files into it.
 
 ## Where to read next
 

@@ -2,11 +2,11 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./pi-symbol-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="./pi-symbol-light.svg" />
-    <img alt="Pi Dash" src="./pi-symbol-light.svg" width="120" />
+    <img alt="Open Dash" src="./pi-symbol-light.svg" width="120" />
   </picture>
 </p>
 
-<p align="center"><b>Pi Dash -- Plataforma de Orquestación de Agentes de IA</b></p>
+<p align="center"><b>Open Dash -- Plataforma de Orquestación de Agentes de IA</b></p>
 
 <p align="center">
     <a href="https://pidash.airepublic.com"><b>En vivo</b></a> •
@@ -25,41 +25,43 @@
     <a href="./README.ko.md"><b>한국어</b></a>
 </p>
 
-Pi Dash es una plataforma de orquestación de agentes de IA de código abierto creada para **As Coding (asynchronous vibe coding)**: un flujo de trabajo en el que defines lo que hay que construir y los agentes de codificación se encargan de la implementación en segundo plano. En lugar de supervisar constantemente las ejecuciones de los agentes y observar cómo se desplazan las terminales, Pi Dash te permite centrarte en el trabajo que importa: definir el alcance de las tareas, revisar los resultados y entregar productos.
+Open Dash es una plataforma de orquestación de agentes de IA de código abierto creada para **As Coding (asynchronous vibe coding)**: un flujo de trabajo en el que defines lo que hay que construir y los agentes de codificación se encargan de la implementación en segundo plano. En lugar de supervisar constantemente las ejecuciones de los agentes y observar cómo se desplazan las terminales, Open Dash te permite centrarte en el trabajo que importa: definir el alcance de las tareas, revisar los resultados y entregar productos.
 
 Pruébalo ahora en **[pidash.airepublic.com](https://pidash.airepublic.com)**: no requiere instalación.
 
-> Pi Dash evoluciona cada día. Tus sugerencias, ideas y los errores que reportas nos ayudan enormemente. No dudes en abrir una [discusión en GitHub](https://github.com/The-AI-Republic/pi-dash/discussions) o [crear un issue](https://github.com/The-AI-Republic/pi-dash/issues). Leemos todo y respondemos a la mayoría.
+> Open Dash evoluciona cada día. Tus sugerencias, ideas y los errores que reportas nos ayudan enormemente.
+> No dudes en abrir una [discusión en GitHub](https://github.com/The-AI-Republic/pi-dash/discussions) o [crear un issue](https://github.com/The-AI-Republic/pi-dash/issues). Leemos todo y respondemos a la mayoría.
 
 ## 🌟 Arquitectura
 
-Pi Dash se compone de tres componentes principales:
+Open Dash se compone de tres componentes principales:
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./images/pidash_diagram_white.png" />
     <source media="(prefers-color-scheme: light)" srcset="./images/pidash_diagram_black.png" />
-    <img alt="Pi Dash architecture diagram" src="./images/pidash_diagram_black.png" width="358" />
+    <img alt="Open Dash architecture diagram" src="./images/pidash_diagram_black.png" width="358" />
   </picture>
 </p>
 
-### Plataforma Pi Dash
+### Plataforma Open Dash
 
 El centro de orquestación basado en web donde gestionas proyectos, defines tareas y supervisas el progreso de los agentes. Crea elementos de trabajo, organízalos en ciclos y módulos, revisa la salida de los agentes y haz seguimiento de las analíticas, todo desde un único panel. Aquí es donde inviertes tu tiempo en lugar de observar terminales.
 
-### Pi Dash CLI y Runner Daemon
+### Open Dash CLI y Runner Daemon
 
-Una herramienta de línea de comandos local y un daemon en segundo plano que se ejecutan en tu máquina de desarrollo. La CLI se conecta a la plataforma Pi Dash, toma las tareas asignadas, las despacha a tu agente de IA configurado y reporta los resultados. El runner daemon mantiene este ciclo en marcha de forma continua para que no tengas que activar cada tarea manualmente.
+Una herramienta de línea de comandos local y un daemon en segundo plano que se ejecutan en tu máquina de desarrollo. La CLI se conecta a la plataforma Open Dash, toma las tareas asignadas, las despacha a tu agente de IA configurado y reporta los resultados. El runner daemon mantiene este ciclo en marcha de forma continua para que no tengas que activar cada tarea manualmente.
 
 ### Agente de IA (proporcionado por el usuario)
 
-Pi Dash es agnóstico respecto al agente: trae tu propio agente de codificación. Hoy, el runner incluye soporte de primera clase para **Claude Code** y **Codex**; la capa de despacho está diseñada de modo que se puedan integrar agentes adicionales sin cambiar el modelo de orquestación. Tú configuras qué agente invoca el runner; Pi Dash se encarga del resto.
+Open Dash es agnóstico respecto al agente: trae tu propio agente de codificación. Hoy, el runner incluye soporte de primera clase para **Claude Code** y **Codex**; la capa de despacho está diseñada de modo que se puedan integrar agentes adicionales sin cambiar el modelo de orquestación. Tú configuras qué agente invoca el runner; Open Dash se encarga del resto.
 
 ## 🚀 Instalación
 
-> **Pi Dash Cloud** ya está disponible en **[pidash.airepublic.com](https://pidash.airepublic.com)**: regístrate para empezar sin necesidad de ejecutar tu propia infraestructura. ¿Prefieres alojarlo tú mismo? Sigue los pasos a continuación.
+> **Open Dash Cloud** ya está disponible en
+> **[pidash.airepublic.com](https://pidash.airepublic.com)**: regístrate para empezar sin necesidad de ejecutar tu propia infraestructura. ¿Prefieres alojarlo tú mismo? Sigue los pasos a continuación.
 
-### 1. Plataforma Pi Dash (autoalojada)
+### 1. Plataforma Open Dash (autoalojada)
 
 La plataforma es la API en Rust (`rust-api/`, que también ejecuta el worker en segundo plano y el migrador de la base de datos), la aplicación web en React (`apps/web_new/`, que también sirve la administración de la instancia y los espacios públicos) y el servidor en tiempo real (`apps/live/`), detrás de un proxy Caddy. Las tareas en segundo plano se encolan en Postgres, así que no hay broker de mensajes. El backend de Django y los frontends antiguos están congelados y no forman parte de ninguna instalación.
 
@@ -106,11 +108,11 @@ Para desarrollar con recarga en caliente (`docker-compose-local.yml`: la API en 
 
 Para despliegues autoalojados reales (no desarrollo local), elige la opción que se ajuste a cuánto quieras gestionar tú mismo:
 
-- **[Imagen Docker All-in-One](./deployments/aio/community/README.md)** — un único contenedor que agrupa todos los servicios de Pi Dash, gestionados internamente por `supervisord`. La opción más sencilla: el bundle de compose de la misma carpeta (con su propio Postgres, Valkey y MinIO) o un único `docker run` contra tu propio Postgres, Valkey y almacenamiento compatible con S3. Ideal para demos, homelabs, evaluación y equipos pequeños.
+- **[Imagen Docker All-in-One](./deployments/aio/community/README.md)** — un único contenedor que agrupa todos los servicios de Open Dash, gestionados internamente por `supervisord`. La opción más sencilla: el bundle de compose de la misma carpeta (con su propio Postgres, Valkey y MinIO) o un único `docker run` contra tu propio Postgres, Valkey y almacenamiento compatible con S3. Ideal para demos, homelabs, evaluación y equipos pequeños.
 - **[Autoalojamiento con Docker Compose / Swarm](./deployments/cli/community/README.md)** — el stack completo de microservicios (`web_new`, la API, el worker y el migrador en Rust, `live`, el proxy Caddy, además de base de datos, caché y almacenamiento). Más configuración, pero permite escalar y hacer actualizaciones progresivas de cada servicio por separado. Recomendado para cualquier uso más allá de la evaluación.
 - **Kubernetes / Helm** — la publicación del chart de Helm está planificada pero aún no disponible; consulta [`deployments/kubernetes/community/README.md`](./deployments/kubernetes/community/README.md).
 
-### 2. Pi Dash CLI y Runner Daemon
+### 2. Open Dash CLI y Runner Daemon
 
 Instala la CLI en cualquier máquina en la que quieras que los agentes tomen y ejecuten tareas. Plataformas actualmente compatibles:
 
@@ -163,16 +165,16 @@ Consulta `pidash --help` para ver todos los comandos disponibles.
 
 ### 3. Agente de IA (proporcionado por el usuario)
 
-Pi Dash no incluye un agente de IA: tú aportas el tuyo. Asegúrate de que la CLI del agente elegido esté instalada y accesible en la máquina que ejecuta la CLI de Pi Dash. El runner admite actualmente dos tipos de agente de forma nativa:
+Open Dash no incluye un agente de IA: tú aportas el tuyo. Asegúrate de que la CLI del agente elegido esté instalada y accesible en la máquina que ejecuta la CLI de Open Dash. El runner admite actualmente dos tipos de agente de forma nativa:
 
 - **Claude Code**: instala [`claude`](https://docs.anthropic.com/en/docs/claude-code) y asegúrate de que `claude --version` funcione.
 - **Codex**: instala [`codex`](https://github.com/openai/codex) y asegúrate de que `codex --version` funcione.
 
 `pidash doctor` verifica que el agente configurado esté en el `PATH` y que la nube sea accesible antes de ponerte en marcha.
 
-### 4. Skill de Pi Dash para el agente de codificación (opcional)
+### 4. Skill de Open Dash para el agente de codificación (opcional)
 
-[`skill/`](skill/) empaqueta una skill de agente portátil para que Claude Code o Codex puedan crear, listar, mover e inspeccionar issues de Pi Dash directamente desde una sesión de codificación a través de la CLI `pidash`.
+[`skill/`](skill/) empaqueta una skill de agente portátil para que Claude Code o Codex puedan crear, listar, mover e inspeccionar issues de Open Dash directamente desde una sesión de codificación a través de la CLI `pidash`.
 
 ```bash
 npx @airepublic/pidash-skill-installer           # se instala en Claude Code, Codex o ambos
@@ -190,7 +192,7 @@ Los usuarios de Codex también pueden instalarla mediante el `$skill-installer` 
 
 ## 📝 Documentación
 
-Explora la [documentación de Pi Dash](https://airepublic.com/docs) para conocer sus funciones, configuración y uso.
+Explora la [documentación de Open Dash](https://airepublic.com/docs) para conocer sus funciones, configuración y uso.
 
 ## ❤️ Comunidad
 
@@ -200,13 +202,13 @@ No dudes en hacer preguntas, reportar errores, participar en discusiones, compar
 
 ## 🛡️ Seguridad
 
-Si descubres una vulnerabilidad de seguridad en Pi Dash, repórtala de forma responsable en lugar de abrir un issue público. Consulta [SECURITY.md](./SECURITY.md) para más información.
+Si descubres una vulnerabilidad de seguridad en Open Dash, repórtala de forma responsable en lugar de abrir un issue público. Consulta [SECURITY.md](./SECURITY.md) para más información.
 
 Para divulgar cualquier problema de seguridad, escríbenos a [privacy_security@airepublic.com](mailto:privacy_security@airepublic.com).
 
 ## 🤝 Contribuir
 
-Hay muchas maneras de contribuir a Pi Dash:
+Hay muchas maneras de contribuir a Open Dash:
 
 - Reporta [errores](https://github.com/The-AI-Republic/pi-dash/issues/new) o envía solicitudes de funciones.
 - Revisa la documentación y envía pull requests para mejorarla, ya sea corrigiendo erratas o añadiendo nuevo contenido.
@@ -222,7 +224,7 @@ Por favor, lee [CONTRIBUTING.md](./CONTRIBUTING.md) para conocer los detalles de
 
 ## Agradecimientos
 
-Pi Dash está construido sobre [Plane](https://github.com/makeplane/plane), una herramienta de gestión de proyectos de código abierto. Agradecemos al equipo de Plane y a sus colaboradores por sentar las bases que hicieron posible Pi Dash.
+Open Dash está construido sobre [Plane](https://github.com/makeplane/plane), una herramienta de gestión de proyectos de código abierto. Agradecemos al equipo de Plane y a sus colaboradores por sentar las bases que hicieron posible Open Dash.
 
 ## Licencia
 

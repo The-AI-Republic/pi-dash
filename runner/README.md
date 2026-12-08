@@ -1,6 +1,6 @@
-# Pi Dash Runner
+# Open Dash Runner
 
-Local daemon + TUI (`pidash` binary) that connects a developer machine to the Pi Dash cloud and drives `codex app-server` for assigned tasks.
+Local daemon + TUI (`pidash` binary) that connects a developer machine to the Open Dash cloud and drives `codex app-server` for assigned tasks.
 
 ## Developer-owned agent packages
 
@@ -18,7 +18,7 @@ idle. Ordinary task folders do not require Git.
 
 ## Install
 
-Prebuilt binaries for macOS (arm64, x86_64), Linux (arm64, x86_64 — glibc and musl), and Windows (x86_64) are published to GitHub Releases. The one-liners below download one release at its tag, verify it (the archive against the digests stamped into that release's `install.sh` / `install.ps1`, then the release's Sigstore-signed manifest and its Pi Dash Agent payload), drop `pidash` into the standard install path, and immediately start the device-code login so the host is registered with your Pi Dash cloud before you leave the terminal.
+Prebuilt binaries for macOS (arm64, x86_64), Linux (arm64, x86_64 — glibc and musl), and Windows (x86_64) are published to GitHub Releases. The one-liners below download one release at its tag, verify it (the archive against the digests stamped into that release's `install.sh` / `install.ps1`, then the release's Sigstore-signed manifest and its Open Dash Agent payload), drop `pidash` into the standard install path, and immediately start the device-code login so the host is registered with your Open Dash cloud before you leave the terminal.
 
 The commands below install `pidash-v0.1.38`. To install a newer release, replace the tag with one from the [releases page](https://github.com/The-AI-Republic/pi-dash/releases?q=pidash-v) (runner tags start with `pidash-v`).
 
@@ -55,7 +55,7 @@ powershell -c "irm https://github.com/The-AI-Republic/pi-dash/releases/download/
 
 The installer walks you through device-code approval in the browser and offers to register this host as a runner — for the typical dev-laptop case, that's the entire setup. The browser opens the server's approval page without the code; type the code the terminal shows. A sign-in whose approval page is not on the server you are signing in to stops before anything opens.
 
-### Self-hosted Pi Dash
+### Self-hosted Open Dash
 
 Tell the wrapper your server with `PIDASH_URL`, and pin the release (see below) so the runner you install is the one you chose:
 
@@ -123,14 +123,14 @@ Or on Windows, download and run the MSI installer. The MSI doesn't check the rel
 
 <https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/pidash-x86_64-pc-windows-msvc.msi>
 
-The MSI is a standard double-click Windows Installer. Its final screen carries a **"Sign in to Pi Dash now"** checkbox: leave it ticked and clicking Finish opens a console window running `pidash auth login`, so an interactive install finishes setup in one sitting like every other install path.
+The MSI is a standard double-click Windows Installer. Its final screen carries a **"Sign in to Open Dash now"** checkbox: leave it ticked and clicking Finish opens a console window running `pidash auth login`, so an interactive install finishes setup in one sitting like every other install path.
 
 Two properties of that flow are deliberate:
 
 - **Silent installs spawn nothing.** `msiexec /qn` (Group Policy, Intune, SCCM) skips the installer UI entirely, so the checkbox never runs. Unattended IT deploys are unaffected.
 - **Sign-in runs as the installing user, not SYSTEM.** The package is per-machine and its execute sequence runs elevated, but the ExitDialog runs unelevated — which matters, because `auth login` writes the CLI token and workspace binding into the current user's profile.
 
-For silent installs, or if you clear the checkbox, sign in from a terminal: bare `pidash` with no config drops straight into `auth login`, as does `pidash auth login`. The MSI also installs a **Start Menu → Pi Dash → "Sign in to Pi Dash"** shortcut that runs the same flow — the discoverable path for silent/Group-Policy deploys where the ExitDialog never appears.
+For silent installs, or if you clear the checkbox, sign in from a terminal: bare `pidash` with no config drops straight into `auth login`, as does `pidash auth login`. The MSI also installs a **Start Menu → Open Dash → "Sign in to Open Dash"** shortcut that runs the same flow — the discoverable path for silent/Group-Policy deploys where the ExitDialog never appears.
 
 Windows release assets also include a `pidash-x86_64-pc-windows-msvc.zip` archive with `pidash.exe` for advanced/manual installs.
 
@@ -213,7 +213,7 @@ again; it is refused while the runner is mid-run. No other runner is touched.
 `--agent` selects which coding agent the runner drives (`codex` by default;
 also `claude-code`, `cursor-agent`, `open-claw`, `grok`, `muse-code`). If the
 selected agent's CLI isn't present on the machine, `pidash runner add` installs
-it for you by invoking **the vendor's own official install script** — Pi Dash
+it for you by invoking **the vendor's own official install script** — Open Dash
 never bundles, mirrors, or ships an agent binary, so you always get the vendor's
 latest supported build:
 
@@ -223,18 +223,18 @@ pidash runner add --project WEB --agent claude-code
 
 What happens when the agent is missing:
 
-1. Pi Dash prints which agent is missing and the exact official command it's
+1. Open Dash prints which agent is missing and the exact official command it's
    about to run, then runs it with output streamed to your terminal
    (`curl … | bash` on macOS/Linux/WSL, PowerShell on Windows).
-2. After the installer finishes, Pi Dash re-detects the binary, resolves its
+2. After the installer finishes, Open Dash re-detects the binary, resolves its
    **absolute path** (installers often drop it in `~/.local/bin`, which may not
    be on the current `PATH` yet), and records that path in the runner's config.
-3. Installers don't authenticate the agent, so Pi Dash prints the one login step
+3. Installers don't authenticate the agent, so Open Dash prints the one login step
    still needed (e.g. run `claude` and follow `/login`, or `codex login`) before
    the runner can pick up work.
 
 `runner add` never hard-fails on an install error: if the installer can't run
-(no network, no scriptable installer for that agent), Pi Dash prints the error,
+(no network, no scriptable installer for that agent), Open Dash prints the error,
 falls back to opening the vendor's install page in your browser, and leaves
 `pidash doctor` reporting the agent as missing. Agents that are already
 installed are left untouched.
@@ -339,7 +339,7 @@ The cargo-dist installers only install executables, so `install.sh` and
 `install.ps1` have the new `pidash` place the engine first, before they let
 cargo-dist's installer install `pidash` from the same verified archive:
 `pidash engine install --from <dir>` verifies the release's Sigstore-signed
-manifest, the archive's signed digest and its Pi Dash Agent payload, and only
+manifest, the archive's signed digest and its Open Dash Agent payload, and only
 then places the engine directory. `pidash engine install` on its own
 downloads the release at its tag and checks it the same way. `pidash update` does the same for the new release and installs its
 `pidash` from that verified archive; any failed check leaves the active
@@ -475,7 +475,7 @@ pidash update --check      # report whether an update is available
 
 ### Announcing a release from the cloud
 
-The Pi Dash backend reads two optional environment variables and folds them into every session-create welcome response:
+The Open Dash backend reads two optional environment variables and folds them into every session-create welcome response:
 
 | Env var                 | Effect                                                                                    |
 | ----------------------- | ----------------------------------------------------------------------------------------- |
@@ -486,7 +486,7 @@ Stable runner releases set `LATEST_RUNNER_VERSION` in Cloud SSM automatically (`
 
 ## Reconnecting and deleted runners
 
-When a runner can't reach Pi Dash (connection refused, DNS failure, timeout, any 5xx, a proxy error page, or 429), the daemon retries with exponential backoff: 30 s, 1 m, 2 m, 4 m, up to a 5-minute cap, with ±20% jitter on every wait so runners don't all reconnect at once. The cap is deliberately short so CLI-only machines (no desktop app to kick them) recover within minutes after the cloud returns instead of hours. A server outage never removes a runner. `pidash status` shows why a runner is offline and when it will try again:
+When a runner can't reach Open Dash (connection refused, DNS failure, timeout, any 5xx, a proxy error page, or 429), the daemon retries with exponential backoff: 30 s, 1 m, 2 m, 4 m, up to a 5-minute cap, with ±20% jitter on every wait so runners don't all reconnect at once. The cap is deliberately short so CLI-only machines (no desktop app to kick them) recover within minutes after the cloud returns instead of hours. A server outage never removes a runner. `pidash status` shows why a runner is offline and when it will try again:
 
 ```
   laptop — DISCONNECTED project=WEB (server unreachable; next retry in 4m 12s; last connected 3h ago; 9 failed attempts)
@@ -499,7 +499,7 @@ These retry immediately and start the backoff over:
 - `pidash reconnect [<runner>]` (all runners when no name is given)
 - `pidash restart`
 
-If a runner was deleted in Pi Dash while the daemon was offline, the server answers `runner_gone`. The daemon removes the runner locally once it gets 10 of those answers in a row over at least 5 minutes: it stops the runner, deletes the runner's data directory and removes its `[[runner]]` block from `config.toml`. The runner's working directory (your checkout) is never touched. While it is confirming, `pidash status` shows `laptop — DELETED in cloud (removing: 4/10)`. Any other answer, including any error, resets the count.
+If a runner was deleted in Open Dash while the daemon was offline, the server answers `runner_gone`. The daemon removes the runner locally once it gets 10 of those answers in a row over at least 5 minutes: it stops the runner, deletes the runner's data directory and removes its `[[runner]]` block from `config.toml`. The runner's working directory (your checkout) is never touched. While it is confirming, `pidash status` shows `laptop — DELETED in cloud (removing: 4/10)`. Any other answer, including any error, resets the count.
 
 `pidash runner remove` (with or without `--local-only`) stops all of that runner's network activity at once; no restart is needed.
 

@@ -84,7 +84,7 @@ function restoreData() {
     fi
 
     if [[ $dockerServiceStatus == "running" ]]; then
-        echo "Pi Dash Airgapped is running. Please STOP the Pi Dash Airgapped before restoring data."
+        echo "Open Dash Airgapped is running. Please STOP the Open Dash Airgapped before restoring data."
         exit 1
     fi
 

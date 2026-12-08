@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pi Dash quickstart: start a self-hosted Pi Dash with Docker Compose.
+# Open Dash quickstart: start a self-hosted Open Dash with Docker Compose.
 #
 # Safe to re-run at any time, including after Ctrl-C or a crash:
 #   - preflight checks run before anything is written or started;
@@ -361,19 +361,19 @@ HTTPS_PORT="${HTTPS_PORT:-8443}"
 valid_port "$HTTP_PORT" || die "invalid --port: $HTTP_PORT"
 valid_port "$HTTPS_PORT" || die "invalid --https-port: $HTTPS_PORT"
 
-say "Pi Dash quickstart: checking this machine..."
+say "Open Dash quickstart: checking this machine..."
 preflight
 prepare_install_dir
 take_lock
 write_env_file
 say "Settings and secrets: $ENV_FILE (owner-only)"
 
-say "Starting Pi Dash (compose project '$PROJECT'); this can take a few minutes on first run..."
+say "Starting Open Dash (compose project '$PROJECT'); this can take a few minutes on first run..."
 set +e
 compose up -d 2>&1 | redact
 status="${PIPESTATUS[0]}"
 set -e
 [ "$status" -eq 0 ] || die "docker compose failed (exit $status). Fix the problem above and re-run ./setup.sh quickstart; your data is kept."
 
-say "Containers started. Pi Dash will be served at http://localhost:$HTTP_PORT once its services are up."
+say "Containers started. Open Dash will be served at http://localhost:$HTTP_PORT once its services are up."
 say "Re-run ./setup.sh quickstart at any time; it resumes this installation and keeps its data."

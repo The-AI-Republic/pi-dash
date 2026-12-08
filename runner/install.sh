@@ -1,10 +1,10 @@
 #!/usr/bin/env sh
-# Pi Dash runner installer.
+# Open Dash runner installer.
 #
 # Installs this release's pidash, verified, and then launches
 # `pidash auth login` so the user lands in the device-code flow on the same
 # install one-liner. The runner is a "set up once, forget" daemon driven by
-# Pi Dash cloud, so the natural moment to authenticate is right now while
+# Open Dash cloud, so the natural moment to authenticate is right now while
 # the user is at the terminal — not the first time they happen to type
 # `pidash` themselves (which may be never).
 #
@@ -24,7 +24,7 @@
 #    the digests stamped here.
 # 3. The new pidash, unpacked from that archive into a temp directory, checks
 #    the manifest's Sigstore signature, the archive against its signed
-#    digest and the archive's Pi Dash Agent payload, and installs the agent
+#    digest and the archive's Open Dash Agent payload, and installs the agent
 #    (`pidash engine install --from`). That writes only the new agent
 #    version, beside any version already installed; the installed pidash
 #    and the agent it uses are left as they were.
@@ -35,7 +35,7 @@
 # There is no fallback: any failure stops the install and leaves an already
 # installed pidash as it was.
 #
-# Self-hosted Pi Dash: name your server, and sign-in goes there:
+# Self-hosted Open Dash: name your server, and sign-in goes there:
 #   curl --proto '=https' --tlsv1.2 -LsSf \
 #     https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v<version>/install.sh \
 #     | PIDASH_URL=https://pidash.example.com sh
@@ -70,12 +70,12 @@ fail() {
   exit 1
 }
 
-# After the Pi Dash Agent step: the new agent version is in, beside any
+# After the Open Dash Agent step: the new agent version is in, beside any
 # version already there, but pidash itself was not replaced.
 fail_after_agent() {
   echo "" >&2
   echo "Error: $*" >&2
-  echo "The Pi Dash Agent for $RELEASE_TAG was added beside any version already" >&2
+  echo "The Open Dash Agent for $RELEASE_TAG was added beside any version already" >&2
   echo "installed; pidash itself was not replaced, and an existing pidash still" >&2
   echo "uses the agent it had. Run this installer again to finish." >&2
   exit 1
@@ -259,13 +259,13 @@ esac
   fail "$ARCHIVE holds no pidash executable."
 
 # The new pidash checks the signed manifest, the archive against it and the
-# Pi Dash Agent payload, then installs the agent for the pidash that will
+# Open Dash Agent payload, then installs the agent for the pidash that will
 # live in $INSTALL_DIR. The agent goes in beside any version already there,
 # so the pidash installed today keeps working if anything after this fails.
 echo ""
-echo "==> Verifying the signed release and installing the Pi Dash Agent..."
+echo "==> Verifying the signed release and installing the Open Dash Agent..."
 "$NEW_PIDASH" engine install --from "$RELEASE_DIR" --install-dir "$INSTALL_DIR" ||
-  fail "pidash $RELEASE_TAG did not verify, or its Pi Dash Agent could not be installed (see above)."
+  fail "pidash $RELEASE_TAG did not verify, or its Open Dash Agent could not be installed (see above)."
 
 echo ""
 echo "==> Installing pidash..."
@@ -341,5 +341,5 @@ if [ -n "$SERVER_URL" ]; then
 else
   echo "Run \`pidash auth login --no-browser\`, approve the printed URL from"
   echo "another browser, then run \`pidash runner add --project <PROJECT>\`."
-  echo "(Self-hosted Pi Dash? Add \`--url <YOUR-URL>\` to the login command.)"
+  echo "(Self-hosted Open Dash? Add \`--url <YOUR-URL>\` to the login command.)"
 fi

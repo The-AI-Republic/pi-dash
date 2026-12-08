@@ -11,7 +11,7 @@
 # (no release tag) refuses to run; an archive or a cargo-dist installer that
 # does not match the digests stamped into the wrapper, or a release without
 # its signature, installs nothing; and when the new pidash rejects the
-# release (`pidash engine install --from` fails: bad signature or Pi Dash
+# release (`pidash engine install --from` fails: bad signature or Open Dash
 # Agent payload), nothing is replaced.
 #
 # Each case runs in a fresh child shell against a fake release on disk (via
@@ -374,7 +374,7 @@ function Test-OpendashAliasCopy([string] $shell, [string] $installerBody) {
 
         # cargo-dist's installer runs after the new agent version is in, so
         # its failure must not be reported as "nothing was installed".
-        Test-IexCase $shell 'installer fails' $installerFails 0 1 @('fake-installer: boom', 'The pidash installer failed', 'Pi Dash Agent for') `
+        Test-IexCase $shell 'installer fails' $installerFails 0 1 @('fake-installer: boom', 'The pidash installer failed', 'Open Dash Agent for') `
             -RejectText @('Nothing was installed')
         Test-IexCase $shell 'download fails' $installerOk 0 1 @('Could not download', 'Nothing was installed') -ReleaseBase $unreachable
         # TLS 1.2 is added for the downloads (3072 = Tls12, 192 = Tls,

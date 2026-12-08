@@ -4,8 +4,8 @@ In this guide, we will walk you through the process of setting up a self-hosted 
 
 We will cover two main options for setting up your self-hosted environment: using a cloud server or using your desktop. For the cloud server, we will use an AWS EC2 instance. For the desktop, we will use Docker to create a local environment.
 
-> **Just want to try Pi Dash quickly?**
-> If you're evaluating Pi Dash or running it on a homelab / small VPS, the
+> **Just want to try Open Dash quickly?**
+> If you're evaluating Open Dash or running it on a homelab / small VPS, the
 > [All-in-One Docker image](../aio/community/README.md) is a one-container
 > shortcut — single `docker run` command instead of docker-compose.
 > External Postgres / Redis / S3-compatible storage are still
@@ -53,7 +53,7 @@ After installation, you can verify the installation by opening a terminal (Comma
 
 ---
 
-## Installing Pi Dash
+## Installing Open Dash
 
 Installing pi dash is a very easy and minimal step process.
 
@@ -111,7 +111,7 @@ Continue only if this prints `OK setup.sh` (or `OK swarm.sh`):
 chmod +x setup.sh
 ```
 
-The script installs exactly release `$TAG`. Before it changes anything it downloads that release's signed manifest, checks the signature and the digest of every file it installs, and pins each Pi Dash image to its signed digest. If any check fails it stops and leaves your install as it was.
+The script installs exactly release `$TAG`. Before it changes anything it downloads that release's signed manifest, checks the signature and the digest of every file it installs, and pins each Open Dash image to its signed digest. If any check fails it stops and leaves your install as it was.
 
 ---
 
@@ -223,7 +223,7 @@ Be patient as it might take sometime based on download speed and system configur
 
 This is the confirmation that all images were downloaded and the services are up & running.
 
-You have successfully self hosted `Pi Dash` instance. Access the application by going to IP or domain you have configured it (e.g `https://pi-dash.example.com:8080` or `http://[IP-ADDRESS]:8080`)
+You have successfully self hosted `Open Dash` instance. Access the application by going to IP or domain you have configured it (e.g `https://pi-dash.example.com:8080` or `http://[IP-ADDRESS]:8080`)
 
 ---
 
@@ -318,9 +318,9 @@ If all goes well, you will see the confirmation from docker cli
 
 ---
 
-### Upgrading Pi Dash Version
+### Upgrading Open Dash Version
 
-It is always advised to keep Pi Dash up to date with the latest release.
+It is always advised to keep Open Dash up to date with the latest release.
 
 Each `setup.sh` (and `swarm.sh`) installs and upgrades to the one release it was published with. To upgrade, first download and verify the newer release's script as described in [Downloading a Release](#downloading-a-release), replacing your old `setup.sh` in the same folder.
 
@@ -540,7 +540,7 @@ Backup completed successfully. Backup files are stored in /....../pi-dash-app/ba
 
 When you want to restore the previously backed-up data, follow the instructions below.
 
-1. Make sure that Pi Dash-CE is installed, started, and then stopped. This ensures that the Docker volumes are created.
+1. Make sure that Open Dash-CE is installed, started, and then stopped. This ensures that the Docker volumes are created.
 
 1. Download the restore script using the command below. We suggest downloading it in the same folder as `setup.sh`.
 
@@ -589,13 +589,13 @@ When you want to restore the previously backed-up data, follow the instructions 
    Restore completed successfully.
    ```
 
-1. Start the Pi Dash instance using `./setup.sh start`.
+1. Start the Open Dash instance using `./setup.sh start`.
 
 ---
 
 ### Restore for Commercial Air-Gapped (Docker Compose)
 
-When you want to restore the previously backed-up data on Pi Dash Commercial Air-Gapped version, follow the instructions below.
+When you want to restore the previously backed-up data on Open Dash Commercial Air-Gapped version, follow the instructions below.
 
 1. Download the restore script using the command below
 
@@ -611,7 +611,7 @@ When you want to restore the previously backed-up data on Pi Dash Commercial Air
 
 1. Copy the backup folder and the `restore-airgapped.sh` to `Commercial Airgapped Edition` server
 
-1. Make sure that Pi Dash Commercial (Airgapped) is extracted and ready to get started. In case it is running, you would need to stop that.
+1. Make sure that Open Dash Commercial (Airgapped) is extracted and ready to get started. In case it is running, you would need to stop that.
 
 1. Execute the command below to restore your data.
 
@@ -619,7 +619,7 @@ When you want to restore the previously backed-up data on Pi Dash Commercial Air
    ./restore-airgapped.sh <path to backup folder containing *.tar.gz files>
    ```
 
-1. After restoration, you are ready to start Pi Dash Commercial (Airgapped) will all your previously saved data.
+1. After restoration, you are ready to start Open Dash Commercial (Airgapped) will all your previously saved data.
 
 ---
 

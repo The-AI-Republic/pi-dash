@@ -4,7 +4,7 @@
 # install.sh must install only bytes it has verified: the release tag and
 # the digests of the archives and of cargo-dist's installer are stamped into
 # it at release time (runner/scripts/pin_install_wrappers.py), the new
-# pidash checks the release's Sigstore-signed manifest and its Pi Dash Agent
+# pidash checks the release's Sigstore-signed manifest and its Open Dash Agent
 # payload (`pidash engine install --from`), and only then does cargo-dist's
 # installer install those same local bytes. Any failure must leave the
 # installed pidash as it was.
@@ -313,7 +313,7 @@ case_installer_fails_after_the_agent() {
   if [ "$status" -eq 0 ]; then fail "$name (exit 0)"; return; fi
   if [ "$(installed_version)" != "pidash OLD" ]; then fail "$name: the installed pidash was replaced"; return; fi
   if grep -q 'Nothing was installed' "$WORK/out"; then fail "$name: claims nothing was installed"; return; fi
-  grep -q 'Pi Dash Agent' "$WORK/out" || { fail "$name: does not mention the added agent"; return; }
+  grep -q 'Open Dash Agent' "$WORK/out" || { fail "$name: does not mention the added agent"; return; }
   pass "$name"
 }
 

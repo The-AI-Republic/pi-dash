@@ -1,4 +1,4 @@
-# Helm Chart: Pi Dash Community
+# Helm Chart: Open Dash Community
 
 Click on the below link to access the helm chart instructions.
 

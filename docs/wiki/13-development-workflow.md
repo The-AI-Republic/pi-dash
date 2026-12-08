@@ -21,7 +21,7 @@ pnpm --filter web_new dev
 pnpm --filter live dev
 ```
 
-> i18n: the OSS build is English-only — wrap UI copy in `t("Source English text")`; no key catalogue to sync. Adding a language is documented in `packages/i18n/README.md`. (Multi-language locales and their tooling are part of Pi Dash Cloud.)
+> i18n: the OSS build is English-only — wrap UI copy in `t("Source English text")`; no key catalogue to sync. Adding a language is documented in `packages/i18n/README.md`. (Multi-language locales and their tooling are part of Open Dash Cloud.)
 
 ## Rust API (`rust-api/`)
 
