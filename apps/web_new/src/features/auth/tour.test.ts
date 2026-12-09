@@ -22,10 +22,10 @@ describe("tour", () => {
   });
 
   it("greets named users personally and unnamed users plainly", () => {
-    expect(tourWelcomeGreeting("Ada")).toBe("Welcome to Pi Dash, Ada");
-    expect(tourWelcomeGreeting("  Ada  ")).toBe("Welcome to Pi Dash, Ada");
-    expect(tourWelcomeGreeting("")).toBe("Welcome to Pi Dash");
-    expect(tourWelcomeGreeting("   ")).toBe("Welcome to Pi Dash");
+    expect(tourWelcomeGreeting("Ada")).toBe("Welcome to Open Dash, Ada");
+    expect(tourWelcomeGreeting("  Ada  ")).toBe("Welcome to Open Dash, Ada");
+    expect(tourWelcomeGreeting("")).toBe("Welcome to Open Dash");
+    expect(tourWelcomeGreeting("   ")).toBe("Welcome to Open Dash");
   });
 
   it("walks welcome through the five stops in order", () => {

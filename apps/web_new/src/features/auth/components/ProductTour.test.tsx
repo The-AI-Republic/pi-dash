@@ -33,8 +33,8 @@ describe("ProductTour", () => {
   it("welcomes the user by name with the concept video and both exits", () => {
     renderTour();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Welcome to Pi Dash, Ada" })).toBeInTheDocument();
-    expect(screen.getByTitle("Pi Dash core concept video")).toHaveAttribute("src", TOUR_VIDEO_EMBED_URL);
+    expect(screen.getByRole("heading", { name: "Welcome to Open Dash, Ada" })).toBeInTheDocument();
+    expect(screen.getByTitle("Open Dash core concept video")).toHaveAttribute("src", TOUR_VIDEO_EMBED_URL);
     expect(screen.getByRole("button", { name: TOUR_TAKE_TOUR_LABEL })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: TOUR_SKIP_LABEL })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: TOUR_CLOSE_LABEL })).not.toBeInTheDocument();
@@ -42,7 +42,7 @@ describe("ProductTour", () => {
 
   it("greets unnamed users plainly", () => {
     renderTour({ firstName: "" });
-    expect(screen.getByRole("heading", { name: "Welcome to Pi Dash" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Welcome to Open Dash" })).toBeInTheDocument();
   });
 
   it("skips the tour through the explore action", async () => {

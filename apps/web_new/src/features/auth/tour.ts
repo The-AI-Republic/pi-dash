@@ -67,7 +67,7 @@ export function shouldShowProductTour(profile: Pick<Profile, "is_tour_completed"
 
 /** The personalized welcome greeting; unnamed users get the bare greeting. */
 export function tourWelcomeGreeting(firstName: string): string {
-  return firstName.trim() === "" ? "Welcome to Pi Dash" : `Welcome to Pi Dash, ${firstName.trim()}`;
+  return firstName.trim() === "" ? "Welcome to Open Dash" : `Welcome to Open Dash, ${firstName.trim()}`;
 }
 
 const TOUR_WALK_ORDER: readonly TourStepKey[] = ["welcome", "work-items", "runners", "chat", "workpads", "pages"];
