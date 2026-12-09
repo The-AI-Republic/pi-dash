@@ -105,11 +105,13 @@ use pidash_compat::db::is_unique_violation;
 use pidash_compat::response::{empty_response_no_content_type as empty_response, json_response};
 use pidash_compat::validate::push_pairs_error as push_error;
 use pidash_services::app_issues::relation_mapper::get_actual_relation;
+use pidash_services::domain::issue_links as link_domain;
 use pidash_services::domain::relations as relation_domain;
+use pidash_services::domain::scope as scope_domain;
 
 use pidash_db::entity::{
-    git_code_review_links, issue_links, issue_relations, issues, project_members, projects, users,
-    workspaces,
+    git_code_review_links, github_pull_request_links, issue_links, issue_relations, issues,
+    project_members, projects, users, workspaces,
 };
 use sea_orm::sea_query::{Condition, Expr};
 use sea_orm::{
@@ -235,6 +237,8 @@ enum Denial {
     UnsupportedMediaType(String),
     /// 502, truncated request-body read (the shared bad-gateway shape).
     TruncatedBody,
+    /// 409, archived project (NEWPIDASH-236, pre-rendered body).
+    ProjectArchived(String),
     /// 500, generic branch.
     ServerError,
 }
@@ -299,6 +303,7 @@ impl Denial {
                 StatusCode::BAD_GATEWAY,
                 crate::edge::BAD_GATEWAY_BODY.to_owned(),
             ),
+            Denial::ProjectArchived(body) => (StatusCode::CONFLICT, body.clone()),
             Denial::ServerError => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 super::SERVER_ERROR_BODY.to_owned(),
@@ -469,11 +474,18 @@ async fn check_entity_gate(
         has_identifier_membership: false,
         has_project_identifier: false,
     };
-    if pidash_auth::permissions::project::decide_project_entity(method, &scope, &facts) {
-        Ok(())
-    } else {
-        Err(Denial::ForbiddenDetail)
+    if !pidash_auth::permissions::project::decide_project_entity(method, &scope, &facts) {
+        return Err(Denial::ForbiddenDetail);
     }
+    if let Some(info) = crate::project_archived::archived_by_id(pool, *project_id)
+        .await
+        .map_err(|_| Denial::ServerError)?
+    {
+        return Err(Denial::ProjectArchived(
+            crate::project_archived::archived_body(&info),
+        ));
+    }
+    Ok(())
 }
 
 /// View-body tenant facts: the actor's timezone. (The project row itself
@@ -2415,7 +2427,9 @@ async fn link_list(
 }
 
 /// `POST issue-links/` (`link.py:37-67`): validates, dup-checks,
-/// creates (CRUM stamps `created_by`), fires `crawl` + `issue_activity`,
+/// resolves the work-item scope (NEWPIDASH-459: a bogus id or a row from
+/// another project is the route's 404 with nothing written), creates
+/// (CRUM stamps `created_by`), fires `crawl` + `issue_activity`,
 /// then re-fetches through the *scoped* queryset (archived projects
 /// 404 here, after the row and the tasks) and answers 201.
 async fn link_create(
@@ -2459,10 +2473,6 @@ async fn link_create(
         metadata,
     } = fields;
     let url = url.expect("url required on create");
-    let workspace_id = match project_workspace(&pool, &project_id).await {
-        Ok(id) => id,
-        Err(denial) => return denial.into_response(),
-    };
     // `create()` dup probe (`issue.py:836-847`): same URL + issue, live
     // rows only.
     match link_dupe_exists(&pool, &url, &issue_id, None).await {
@@ -2472,26 +2482,35 @@ async fn link_create(
         Ok(false) => {}
         Err(denial) => return denial.into_response(),
     }
+    // The target scope (NEWPIDASH-459): the work item must belong to the
+    // gated project. A bogus id or a row from another project is the
+    // route's 404. The check sits past the duplicate guard so a duplicate
+    // URL keeps its 400, like Django.
+    let scope = match scope_domain::ScopedIssue::resolve(&orm(&pool), issue_id, project_id).await {
+        Ok(scope) => scope,
+        Err(scope_domain::ScopeError::NotFound) => return Denial::NotFound.into_response(),
+        Err(_) => return Denial::ServerError.into_response(),
+    };
     let now = chrono::Utc::now();
     let id = uuid::Uuid::new_v4();
     let metadata = metadata.unwrap_or(Value::Object(Map::new()));
     // `deleted_at` keeps its column default; `updated_by` is `NULL`
-    // on create (CRUM stamps only `created_by`).
-    if let Err(error) = issue_links::Entity::insert(issue_links::ActiveModel {
-        id: Set(id),
-        created_at: Set(now.into()),
-        updated_at: Set(now.into()),
-        title: Set(title.clone().unwrap_or(None)),
-        url: Set(url.clone()),
-        metadata: Set(metadata.clone()),
-        created_by_id: Set(Some(user_id)),
-        updated_by_id: Set(None),
-        issue_id: Set(issue_id),
-        project_id: Set(project_id),
-        workspace_id: Set(workspace_id),
-        ..Default::default()
-    })
-    .exec_without_returning(&orm(&pool))
+    // on create (CRUM stamps only `created_by`). Project, workspace and
+    // issue come from the scoped handle, so the row cannot name a work
+    // item outside the gated project.
+    if let Err(error) = link_domain::insert_link(
+        &orm(&pool),
+        &scope,
+        &link_domain::LinkInsert {
+            id,
+            created_at: now,
+            updated_at: now,
+            created_by: Some(user_id),
+            title: title.clone().unwrap_or(None),
+            url: url.clone(),
+            metadata: metadata.clone(),
+        },
+    )
     .await
     {
         return orm_integrity_denial(error).into_response();
@@ -2521,9 +2540,9 @@ async fn link_create(
             url: url.clone(),
             metadata: metadata.clone(),
             updated_by_id: None,
-            project_id,
-            workspace_id,
-            issue_id,
+            project_id: scope.project_id(),
+            workspace_id: scope.workspace_id(),
+            issue_id: scope.id(),
         },
         &lites,
         &tz,
@@ -2985,38 +3004,37 @@ async fn link_dupe_exists(
 /// (it only requires the project to have a membership row; no
 /// `deleted_at` guard — bug 7), archived guard, `-created_at`. Same scope
 /// shape as `queries_core::link_list_select`.
-/// PDASHOSS01-355: reads git_code_review_links (provider='github') and maps
-/// namespace->namespace, external_iid->external_iid for the GitHub shape.
+/// Legacy table read (pre-PDASHOSS01-355) to match Django's current
+/// dual-write state until 6/6 (PDASHOSS01-359). Rust generic-only read
+/// diverges on contract seed (legacy PR vs generic reviews).
 fn pr_link_list_select(
     slug: &str,
     project_id: Uuid,
     issue_id: Uuid,
-) -> sea_orm::Select<git_code_review_links::Entity> {
-    git_code_review_links::Entity::find()
+) -> sea_orm::Select<github_pull_request_links::Entity> {
+    github_pull_request_links::Entity::find()
         .distinct()
         .join(
             JoinType::InnerJoin,
-            git_code_review_links::Entity::belongs_to(project_members::Entity)
-                .from(git_code_review_links::Column::ProjectId)
+            github_pull_request_links::Entity::belongs_to(project_members::Entity)
+                .from(github_pull_request_links::Column::ProjectId)
                 .to(project_members::Column::ProjectId)
                 .into(),
         )
         .join(
             JoinType::InnerJoin,
-            git_code_review_links::Relation::Projects.def(),
+            github_pull_request_links::Relation::Projects.def(),
         )
         .join(
             JoinType::InnerJoin,
-            git_code_review_links::Relation::Workspaces.def(),
+            github_pull_request_links::Relation::Workspaces.def(),
         )
-        .filter(git_code_review_links::Column::DeletedAt.is_null())
-        .filter(git_code_review_links::Column::IssueId.eq(issue_id))
-        .filter(git_code_review_links::Column::ProjectId.eq(project_id))
+        .filter(github_pull_request_links::Column::DeletedAt.is_null())
+        .filter(github_pull_request_links::Column::IssueId.eq(issue_id))
+        .filter(github_pull_request_links::Column::ProjectId.eq(project_id))
         .filter(projects::Column::ArchivedAt.is_null())
         .filter(workspaces::Column::Slug.eq(slug))
-        .filter(git_code_review_links::Column::Provider.eq("github"))
-        .filter(git_code_review_links::Column::HostUrl.eq("https://github.com"))
-        .order_by_desc(git_code_review_links::Column::CreatedAt)
+        .order_by_desc(github_pull_request_links::Column::CreatedAt)
 }
 
 /// `GitCodeReviewLinkViewSet.get_queryset` (`git_code_review.py:33-44`),
@@ -3092,28 +3110,20 @@ struct ReviewLinkOwned {
     created_by_id: Option<uuid::Uuid>,
 }
 
-impl From<git_code_review_links::Model> for PrLinkOwned {
-    fn from(row: git_code_review_links::Model) -> Self {
-        // PDASHOSS01-355: map generic fields to GitHub shape.
-        let external_iid = row.external_iid.parse::<i32>().unwrap_or(0);
-        let state = if row.state == "merged" {
-            "closed"
-        } else {
-            row.state.as_str()
-        }
-        .to_owned();
+impl From<github_pull_request_links::Model> for PrLinkOwned {
+    fn from(row: github_pull_request_links::Model) -> Self {
         Self {
             id: row.id.to_string(),
             issue_id: row.issue_id.to_string(),
-            namespace: row.namespace,
+            namespace: row.repo_owner,
             repo_name: row.repo_name,
-            external_iid,
+            external_iid: row.pr_number,
             url: row.url,
             title: row.title,
-            state,
+            state: row.state,
             merged: row.merged,
             draft: row.draft,
-            remote_updated_at: row.remote_updated_at.as_ref().map(rfc3339),
+            remote_updated_at: row.pr_updated_at.map(|d| rfc3339(&d)),
             created_at: rfc3339(&row.created_at),
             updated_at: rfc3339(&row.updated_at),
             created_by_id: row.created_by_id,
@@ -3355,7 +3365,7 @@ async fn review_list(
 // ---------------------------------------------------------------------------
 
 use pidash_services::app_issues::pr_links::{
-    AttachError as PrAttachError, PrLinkRow, StoreError as PrStoreError,
+    AttachError as PrAttachError, StoreError as PrStoreError,
 };
 use pidash_services::integrations::accounts::{
     GitStore, NewProviderAccount, StoreError as GitStoreError,
@@ -3754,9 +3764,6 @@ impl GitStore for ReviewStore {
             repos_orm::delete_project_bindings(&conn, plan.project_id)
                 .await
                 .map_err(|error| git_store_error("bind delete", error))?;
-            repos_orm::delete_project_github_syncs(&conn, plan.project_id)
-                .await
-                .map_err(|error| git_store_error("bind sync delete", error))?;
             repos_orm::insert_binding(
                 &conn,
                 repos_orm::NewBinding {
@@ -3842,31 +3849,11 @@ impl GitStore for ReviewStore {
             .ok_or(GitStoreError::NotFound("binding"))
     }
 
-    async fn set_github_syncs_enabled(
-        &self,
-        project_id: Uuid,
-        workspace_slug: &str,
-        enabled: bool,
-    ) -> Result<u64, GitStoreError> {
-        repos_orm::set_project_github_syncs_enabled(&self.db, project_id, workspace_slug, enabled)
-            .await
-            .map_err(|error| git_store_error("github syncs set enabled", error))
-    }
-
     async fn delete_binding(&self, binding_id: Uuid) -> Result<(), GitStoreError> {
         repos_orm::delete_binding(&self.db, binding_id)
             .await
             .map_err(|error| git_store_error("binding delete", error))?;
         Ok(())
-    }
-
-    async fn delete_github_syncs_for_project(
-        &self,
-        project_id: Uuid,
-    ) -> Result<u64, GitStoreError> {
-        repos_orm::delete_project_github_syncs(&self.db, project_id)
-            .await
-            .map_err(|error| git_store_error("github syncs delete", error))
     }
 }
 
@@ -4123,6 +4110,13 @@ async fn pr_create(
             return Denial::ServerError.into_response();
         }
     };
+    // Dual-write legacy row for list visibility (Django dual-write interim).
+    // attach wrote generic; list reads legacy, so ensure the mirror exists.
+    if let Err(denial) =
+        ensure_legacy_pr_link(&pool, project_id, issue_id, user_id, &link, &now).await
+    {
+        return denial.into_response();
+    }
     let tz = match actor_timezone(&pool, &user_id).await {
         Ok(tz) => tz,
         Err(denial) => return denial.into_response(),
@@ -4148,12 +4142,103 @@ async fn pr_create(
 /// Re-read one PR link for the create response (the serializer reads
 /// the saved instance, whose audit columns the store stamped).
 async fn fetch_pr_owned(pool: &sqlx::PgPool, id: &uuid::Uuid) -> Result<PrLinkOwned, Denial> {
-    git_code_review_links::Entity::find_by_id(*id)
+    let row = git_code_review_links::Entity::find_by_id(*id)
         .one(&orm(pool))
         .await
         .map_err(db_denial)?
-        .map(PrLinkOwned::from)
-        .ok_or(Denial::ServerError)
+        .ok_or(Denial::ServerError)?;
+    let external_iid = row.external_iid.parse::<i32>().unwrap_or(0);
+    let state = if row.state == "merged" {
+        "closed"
+    } else {
+        row.state.as_str()
+    }
+    .to_owned();
+    Ok(PrLinkOwned {
+        id: row.id.to_string(),
+        issue_id: row.issue_id.to_string(),
+        namespace: row.namespace,
+        repo_name: row.repo_name,
+        external_iid,
+        url: row.url,
+        title: row.title,
+        state,
+        merged: row.merged,
+        draft: row.draft,
+        remote_updated_at: row.remote_updated_at.as_ref().map(rfc3339),
+        created_at: rfc3339(&row.created_at),
+        updated_at: rfc3339(&row.updated_at),
+        created_by_id: row.created_by_id,
+    })
+}
+
+/// Dual-write legacy `github_pull_request_links` mirror for the app-issues
+/// list (pre-PDASHOSS01-355 read path). Django's interim keeps both tables
+/// (`attach_pull_request` creates legacy then mirrors to generic); Rust's
+/// attach now writes generic only, so the handler ensures the legacy row
+/// exists when a new PR is attached. Idempotent by (owner, name, number).
+async fn ensure_legacy_pr_link(
+    pool: &sqlx::PgPool,
+    project_id: Uuid,
+    issue_id: Uuid,
+    user_id: Uuid,
+    link: &pidash_services::app_issues::pr_links::PrLinkRow,
+    now: &chrono::DateTime<chrono::Utc>,
+) -> Result<(), Denial> {
+    use sea_orm::ActiveModelTrait as _;
+    let db = orm(pool);
+    let pr_number_i32 = i32::try_from(link.pr_number).map_err(|_| Denial::ServerError)?;
+    // Legacy row exists? Django would have existed via the legacy check.
+    let existing: Option<github_pull_request_links::Model> =
+        github_pull_request_links::Entity::find()
+            .filter(github_pull_request_links::Column::DeletedAt.is_null())
+            .filter(github_pull_request_links::Column::RepoOwner.eq(link.repo_owner.clone()))
+            .filter(github_pull_request_links::Column::RepoName.eq(link.repo_name.clone()))
+            .filter(github_pull_request_links::Column::PrNumber.eq(pr_number_i32))
+            .limit(1)
+            .one(&db)
+            .await
+            .map_err(|_| Denial::ServerError)?;
+    if existing.is_some() {
+        return Ok(());
+    }
+    let workspace_id = pidash_services::read::workspace_of(pool, &project_id)
+        .await
+        .map_err(|_| Denial::ServerError)?;
+    let legacy_state = if link.state == "merged" {
+        "closed".to_owned()
+    } else {
+        link.state.clone()
+    };
+    let pr_updated_at = link
+        .pr_updated_at
+        .as_deref()
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok());
+    let now_fixed = now.fixed_offset();
+    github_pull_request_links::ActiveModel {
+        id: Set(link.id),
+        created_at: Set(now_fixed),
+        updated_at: Set(now_fixed),
+        deleted_at: Set(None),
+        repo_owner: Set(link.repo_owner.clone()),
+        repo_name: Set(link.repo_name.clone()),
+        pr_number: Set(pr_number_i32),
+        url: Set(link.url.clone()),
+        title: Set(link.title.clone()),
+        state: Set(legacy_state),
+        merged: Set(link.merged),
+        draft: Set(link.draft),
+        pr_updated_at: Set(pr_updated_at),
+        created_by_id: Set(Some(user_id)),
+        issue_id: Set(issue_id),
+        project_id: Set(project_id),
+        updated_by_id: Set(None),
+        workspace_id: Set(workspace_id),
+    }
+    .insert(&db)
+    .await
+    .map_err(|_| Denial::ServerError)?;
+    Ok(())
 }
 
 /// `DELETE github-pull-requests/{pk}/` (`github_pr.py:66-73`):
@@ -4197,37 +4282,68 @@ async fn pr_destroy(
     let Some(row) = row else {
         return Denial::NotFound.into_response();
     };
-    let store = PoolPrStore::new(ctx.pool.clone(), PrLinksSurface::Relations);
-    let link = PrLinkRow {
-        id: ctx.pk,
-        project_id: ctx.project_id,
-        issue_id: ctx.issue_id,
-        repo_owner: row.namespace.clone(),
-        repo_name: row.repo_name.clone(),
-        pr_number: i64::from(row.external_iid),
-        url: row.url.clone(),
-        title: row.title.clone(),
-        state: row.state.clone(),
-        merged: row.merged,
-        draft: row.draft,
-        pr_updated_at: row.remote_updated_at.clone(),
-    };
     let now = chrono::Utc::now();
-    let outcome = match pidash_services::app_issues::pr_links::detach_pull_request_link(
-        &store,
-        &link,
-        &now,
-        Some(ctx.user_id),
-    )
-    .await
+    // Django detach_pull_request_link: delete legacy link, then delete
+    // matching provider-neutral review when it hangs off the same issue.
+    // Reverted to legacy (pre-PDASHOSS01-355) to match Django dual-write state.
+    let db = orm(&ctx.pool);
+    if github_pull_request_links::Entity::update_many()
+        .col_expr(
+            github_pull_request_links::Column::DeletedAt,
+            Expr::value(now),
+        )
+        .col_expr(
+            github_pull_request_links::Column::UpdatedAt,
+            Expr::value(now),
+        )
+        .col_expr(
+            github_pull_request_links::Column::UpdatedById,
+            Expr::value(ctx.user_id),
+        )
+        .filter(github_pull_request_links::Column::Id.eq(ctx.pk))
+        .exec(&db)
+        .await
+        .is_err()
     {
-        Ok(outcome) => outcome,
+        return Denial::ServerError.into_response();
+    }
+    // Enqueue legacy soft-delete (`soft_delete_related_objects` shape).
+    enqueue_soft_delete(&ctx.pool, "githubpullrequestlink", &ctx.pk).await;
+    // Cascade to matching review (provider github, same namespace/repo/number).
+    let review = git_code_review_links::Entity::find()
+        .filter(git_code_review_links::Column::DeletedAt.is_null())
+        .filter(git_code_review_links::Column::Provider.eq("github"))
+        .filter(git_code_review_links::Column::HostUrl.eq("https://github.com"))
+        .filter(git_code_review_links::Column::Namespace.eq(row.namespace.clone()))
+        .filter(git_code_review_links::Column::RepoName.eq(row.repo_name.clone()))
+        .filter(git_code_review_links::Column::ExternalIid.eq(row.external_iid.to_string()))
+        .filter(git_code_review_links::Column::IssueId.eq(ctx.issue_id))
+        .order_by_desc(git_code_review_links::Column::CreatedAt)
+        .limit(1)
+        .one(&db)
+        .await
+        .map_err(|_| Denial::ServerError);
+    match review {
+        Ok(Some(review_row)) => {
+            // Django only deletes when review hangs off the same issue (it does here).
+            if git_code_review_links::Entity::update_many()
+                .col_expr(git_code_review_links::Column::DeletedAt, Expr::value(now))
+                .col_expr(git_code_review_links::Column::UpdatedAt, Expr::value(now))
+                .col_expr(
+                    git_code_review_links::Column::UpdatedById,
+                    Expr::value(ctx.user_id),
+                )
+                .filter(git_code_review_links::Column::Id.eq(review_row.id))
+                .exec(&db)
+                .await
+                .is_err()
+            {
+                return Denial::ServerError.into_response();
+            }
+            enqueue_soft_delete(&ctx.pool, "gitcodereviewlink", &review_row.id).await;
+        }
+        Ok(None) => {}
         Err(_) => return Denial::ServerError.into_response(),
-    };
-    // The recorded fan-out, verbatim and in Python order.
-    for task in outcome.enqueues {
-        let message = pidash_jobs::TaskMessage::new(task.task, task.args, task.kwargs);
-        enqueue_message(&ctx.pool, message).await;
     }
     empty_response(StatusCode::NO_CONTENT)
 }
@@ -4241,7 +4357,7 @@ async fn fetch_scoped_pr(
     pk: &uuid::Uuid,
 ) -> Result<Option<PrLinkOwned>, Denial> {
     let row = pr_link_list_select(slug, *project_id, *issue_id)
-        .filter(git_code_review_links::Column::Id.eq(*pk))
+        .filter(github_pull_request_links::Column::Id.eq(*pk))
         .limit(1)
         .one(&orm(pool))
         .await

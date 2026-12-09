@@ -26,7 +26,8 @@ export const GITLAB_LOADING_STATUS = "Loading GitLab accounts…";
 export const GITLAB_READ_FAILED_STATUS = "We could not load the GitLab accounts.";
 export const GITLAB_RETRY_LABEL = "Try again";
 export const GITLAB_CONNECTED_STATUS_PREFIX = "Connected as ";
-export const GITLAB_CONNECTED_HINT = "Bind repositories from each project's settings; syncs follow this account.";
+export const GITLAB_CONNECTED_HINT =
+  "Connected. Binding repositories isn’t available yet; syncs will follow this account.";
 export const GITLAB_CONNECTED_BADGE = "Verified";
 export const GITLAB_CONNECTED_NOTICE = "Connected";
 export const GITLAB_CONNECTED_NOTICE_BODY = "We verified the token with GitLab and registered the account.";

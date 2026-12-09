@@ -48,6 +48,7 @@ describe("MarketingDownloads", () => {
     const cli = container.querySelector("#cli-heading")?.closest("section");
     expect(cli?.tagName).toBe("SECTION");
     expect(cli?.querySelector('a[href$=".msi"]')?.getAttribute("href")).toBe(CLI_MSI_URL);
+    expect(CLI_MSI_URL).toContain("releases/download/pidash-v");
     expect(cli?.textContent).toContain("pidash auth login");
     expect(cli?.querySelector('a[href="/docs"]')?.getAttribute("href")).toBe("/docs");
   });

@@ -23,7 +23,6 @@ from pi_dash.runner.views import (
     ApprovalDecideEndpoint,
     ApprovalListEndpoint,
     DevMachineDeleteEndpoint,
-    DevMachineEngineSignOutEndpoint,
     DevMachineListEndpoint,
     DevMachineRevokeEndpoint,
     DevMachineRotateEndpoint,
@@ -40,6 +39,7 @@ from pi_dash.runner.views import (
     RunnerResumeEndpoint,
     RunnerReviveEndpoint,
     RunnerRevokeEndpoint,
+    RunnerSampleEndpoint,
     chat_event_stream,
 )
 
@@ -66,11 +66,6 @@ urlpatterns = [
         "dev-machines/<uuid:machine_id>/create-runner/<uuid:request_id>/",
         MachineCreateRunnerStatusEndpoint.as_view(),
         name="dev-machine-create-runner-status",
-    ),
-    path(
-        "dev-machines/<uuid:machine_id>/engine-sign-out/",
-        DevMachineEngineSignOutEndpoint.as_view(),
-        name="dev-machine-engine-sign-out",
     ),
     # Hard-delete a dev-machine connection (destructive counterpart to
     # revoke). Bare ``<machine_id>/`` — the action routes above carry an
@@ -112,6 +107,11 @@ urlpatterns = [
         "<uuid:runner_id>/revoke/",
         RunnerRevokeEndpoint.as_view(),
         name="runner-revoke",
+    ),
+    path(
+        "<uuid:runner_id>/sample/",
+        RunnerSampleEndpoint.as_view(),
+        name="runner-sample",
     ),
     path(
         "<uuid:runner_id>/revive/",

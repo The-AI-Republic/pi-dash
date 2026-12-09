@@ -120,7 +120,14 @@ export interface AdminSignUpInput {
   companyName?: string;
   password: string;
   confirmPassword?: string;
+  /** Telemetry is opt-in: omitted means off. */
   telemetryEnabled?: boolean;
+  /**
+   * The one-time setup proof printed on the server by the rotate command.
+   * Missing, wrong, rotated or used proofs redirect back with 5195
+   * INVALID_SETUP_PROOF. Surrounding whitespace from a paste is trimmed.
+   */
+  setupProof?: string;
 }
 
 /**
@@ -142,7 +149,8 @@ export async function adminSignUp(client: ApiClient, input: AdminSignUpInput): P
       company_name: input.companyName ?? "",
       password: input.password,
       confirm_password: input.confirmPassword ?? input.password,
-      is_telemetry_enabled: (input.telemetryEnabled ?? true) ? "True" : "False",
+      is_telemetry_enabled: input.telemetryEnabled === true ? "True" : "False",
+      setup_proof: input.setupProof?.trim() ?? "",
     },
   });
   // Account creation logs the session in, rotating CSRF like signIn.

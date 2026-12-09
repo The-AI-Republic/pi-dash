@@ -1,0 +1,46 @@
+# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+# Rename map for `tools/rename/rename.py --phase code`.
+#
+# Data for design §4 (name map), reviewed with the design. The tool only
+# rewrites the slots listed in §6.1; this file decides old -> new spellings.
+#
+# - `[cargo]`: Cargo package names. The runner package `pidash` is frozen
+#   (C1) and deliberately absent. `[[bin]]` names are never touched: package
+#   renames do not change binaries.
+# - `[npm]`: npm package names, including the repo root (`pi-dash`).
+# - `[compat_aliases]`: the P4a -> P4b window. `enabled = false` is the
+#   steady state (pure rename). The P4a PR flips it to `true` (or passes
+#   `--compat-aliases`), so `package.json` keeps the old names as aliases
+#   pointing at the new ones; the guard re-runs the tool with this same file
+#   and the P4b PR flips it back. See README.md.
+
+[cargo]
+"pidash-api" = "opendash-api"
+"pidash-api-bin" = "opendash-api-bin"
+"pidash-auth" = "opendash-auth"
+"pidash-compat" = "opendash-compat"
+"pidash-db" = "opendash-db"
+"pidash-jobs" = "opendash-jobs"
+"pidash-ops" = "opendash-ops"
+"pidash-sdk" = "opendash-sdk"
+"pidash-services" = "opendash-services"
+"pidash-storage" = "opendash-storage"
+"pidash-types" = "opendash-types"
+"pidash-ipc" = "opendash-ipc"
+"pi-dash-desktop" = "open-dash-desktop"
+"pidash-cloud-api" = "opendash-cloud-api"
+"pidash-cloud-db" = "opendash-cloud-db"
+"pidash-cloud-migration" = "opendash-cloud-migration"
+"pidash-cloud-bin" = "opendash-cloud-bin"
+"pidash-migrate" = "opendash-migrate"
+
+[npm]
+"@pidash/kit" = "@open-dash/kit"
+"@pidash/api-client" = "@open-dash/api-client"
+"@pidash/edition" = "@open-dash/edition"
+"pi-dash" = "open-dash"
+
+[compat_aliases]
+enabled = false

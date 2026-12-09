@@ -2,11 +2,12 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// Detail widget root (parity/specs/issues.md §15, ISS-173): the five
+// Detail widget root (parity/specs/issues.md §15, ISS-173): the four
 // action entries always render in order, only the sub-work-item entry is
 // live in this slice and only for members, its menu opens the create and
 // add-existing dialogs through the section handle, the section receives
-// the kind's label, and later widgets keep their slot order.
+// the kind's label, and later widgets keep their slot order. The manual
+// agent start lives in the Properties section (NEWPIDASH-306).
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Issue } from "@pidash/api-client";
@@ -80,7 +81,6 @@ function renderWidget(
     canWrite?: boolean;
     extraSections?: React.ComponentProps<typeof SubIssuesWidget>["extraSections"];
     onAttach?: React.ComponentProps<typeof SubIssuesWidget>["onAttach"];
-    runAIAction?: React.ReactNode;
   } = {}
 ) {
   return render(
@@ -95,7 +95,6 @@ function renderWidget(
       createProjects={[]}
       extraSections={options.extraSections}
       onAttach={options.onAttach}
-      runAIAction={options.runAIAction}
     />
   );
 }
@@ -110,41 +109,13 @@ describe("SubIssuesWidget", () => {
     for (const label of WIDGET_ACTION_LABELS) {
       expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
     }
-    expect(WIDGET_ACTION_LABELS).toEqual([
-      "Add sub-work item",
-      "Add relation",
-      "Add link",
-      "Attach",
-      "Manually Run AI",
-    ]);
-  });
-
-  it("fills the Manually Run AI slot with the supplied mount", async () => {
-    const onRun = vi.fn();
-    renderWidget({
-      runAIAction: (
-        <button type="button" data-testid="issue-run-ai" onClick={onRun}>
-          Manually Run AI
-        </button>
-      ),
-    });
-    const mount = screen.getByTestId("issue-run-ai");
-    expect(mount).toBeEnabled();
-    expect(mount).toHaveTextContent("Manually Run AI");
-    await userEvent.setup().click(mount);
-    expect(onRun).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps the default disabled Run AI entry when no mount is supplied", () => {
-    renderWidget();
-    expect(screen.getByRole("button", { name: "Manually Run AI" })).toBeDisabled();
-    expect(screen.queryByTestId("issue-run-ai")).not.toBeInTheDocument();
+    expect(WIDGET_ACTION_LABELS).toEqual(["Add sub-work item", "Add relation", "Add link", "Attach"]);
   });
 
   it("leaves only the sub-work-item entry live for a member", () => {
     renderWidget();
     expect(screen.getByRole("button", { name: "Add sub-work item" })).toBeEnabled();
-    for (const label of ["Add relation", "Add link", "Attach", "Manually Run AI"] as const) {
+    for (const label of ["Add relation", "Add link", "Attach"] as const) {
       expect(screen.getByRole("button", { name: label })).toBeDisabled();
     }
   });

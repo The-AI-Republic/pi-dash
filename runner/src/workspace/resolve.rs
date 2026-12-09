@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
+use crate::cloud::protocol::AssignRepo;
 use crate::util::fs::create_dir_all_private;
 use crate::workspace::git;
 
@@ -26,13 +27,14 @@ pub enum Resolution {
 /// reasoning; PDASHOSS01-279 removes the last platform checkout, the clone
 /// bootstrap.
 ///
-/// `repo_url` is therefore intentionally ignored for directory setup: the
-/// platform never runs `git clone` on the user's behalf. An empty directory
+/// `repos` is therefore intentionally ignored for directory setup: the
+/// platform never runs `git clone` on the user's behalf, for one repo or
+/// several (NEWPIDASH-414's per-repo layout is the agent's to create). An empty directory
 /// stays empty and an existing repository is left untouched. The only failure
 /// left is a working dir that cannot be used as a directory at all.
 pub async fn resolve(
     working_dir: &Path,
-    _repo_url: Option<&str>,
+    _repos: &[AssignRepo],
 ) -> Result<Resolution, ResolveError> {
     // Owner-only when the daemon creates it (it holds agent work products);
     // an existing working dir's mode is never changed.
@@ -58,11 +60,21 @@ mod tests {
     use super::*;
     use tempfile::tempdir;
 
+    fn repos(urls: &[&str]) -> Vec<AssignRepo> {
+        urls.iter()
+            .map(|url| AssignRepo {
+                url: (*url).to_owned(),
+                provider: None,
+                base_branch: None,
+            })
+            .collect()
+    }
+
     #[tokio::test]
     async fn detects_existing_repo() {
         let tmp = tempdir().unwrap();
         std::fs::create_dir_all(tmp.path().join(".git")).unwrap();
-        let r = resolve(tmp.path(), None).await.unwrap();
+        let r = resolve(tmp.path(), &[]).await.unwrap();
         assert!(matches!(r, Resolution::ExistingRepo(_)));
     }
 
@@ -74,7 +86,7 @@ mod tests {
     async fn runs_as_task_folder_when_non_empty_and_not_a_repo() {
         let tmp = tempdir().unwrap();
         std::fs::write(tmp.path().join("junk"), b"keep").unwrap();
-        let resolution = resolve(tmp.path(), Some("https://example.com/repo.git"))
+        let resolution = resolve(tmp.path(), &repos(&["https://example.com/repo.git"]))
             .await
             .unwrap();
         assert!(matches!(resolution, Resolution::Directory(_)));
@@ -90,7 +102,7 @@ mod tests {
         for repo in ["pi-dash", "private-pi-dash"] {
             std::fs::create_dir_all(tmp.path().join(repo).join(".git")).unwrap();
         }
-        let resolution = resolve(tmp.path(), Some("https://example.com/repo.git"))
+        let resolution = resolve(tmp.path(), &repos(&["https://example.com/repo.git"]))
             .await
             .unwrap();
         assert!(matches!(resolution, Resolution::Directory(p) if p == tmp.path()));
@@ -102,7 +114,7 @@ mod tests {
     #[tokio::test]
     async fn accepts_empty_directory_without_repo_url() {
         let tmp = tempdir().unwrap();
-        let resolution = resolve(tmp.path(), None).await.unwrap();
+        let resolution = resolve(tmp.path(), &[]).await.unwrap();
         assert!(matches!(resolution, Resolution::Directory(_)));
         assert!(!tmp.path().join(".git").exists());
     }
@@ -120,7 +132,7 @@ mod tests {
             "ext::sh -c evil",
         ] {
             let tmp = tempdir().unwrap();
-            let resolution = resolve(tmp.path(), Some(url)).await.unwrap();
+            let resolution = resolve(tmp.path(), &repos(&[url])).await.unwrap();
             assert!(
                 matches!(resolution, Resolution::Directory(p) if p == tmp.path()),
                 "expected task folder for {url:?}"
@@ -134,13 +146,24 @@ mod tests {
         }
     }
 
+    /// Several repos (NEWPIDASH-414) are not cloned either: no per-repo
+    /// subdirectories appear.
+    #[tokio::test]
+    async fn empty_directory_with_several_repos_stays_empty() {
+        let tmp = tempdir().unwrap();
+        let list = repos(&["https://github.com/acme/web", "https://github.com/acme/api"]);
+        let resolution = resolve(tmp.path(), &list).await.unwrap();
+        assert!(matches!(resolution, Resolution::Directory(p) if p == tmp.path()));
+        assert_eq!(tmp.path().read_dir().unwrap().count(), 0);
+    }
+
     #[tokio::test]
     async fn preserves_existing_files_without_repo_url() {
         let tmp = tempdir().unwrap();
         std::fs::write(tmp.path().join("notes.txt"), "user notes").unwrap();
-        for url in [None, Some(""), Some("  ")] {
+        for list in [repos(&[]), repos(&[""]), repos(&["  "])] {
             assert!(matches!(
-                resolve(tmp.path(), url).await.unwrap(),
+                resolve(tmp.path(), &list).await.unwrap(),
                 Resolution::Directory(_)
             ));
             assert_eq!(
@@ -159,7 +182,7 @@ mod tests {
         std::fs::create_dir_all(tmp.path().join(".git/objects")).unwrap();
         std::fs::write(tmp.path().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
         std::fs::write(tmp.path().join("keep.txt"), "keep").unwrap();
-        let resolution = resolve(tmp.path(), Some("https://example.com/other.git"))
+        let resolution = resolve(tmp.path(), &repos(&["https://example.com/other.git"]))
             .await
             .unwrap();
         assert!(matches!(resolution, Resolution::ExistingRepo(_)));
@@ -175,7 +198,7 @@ mod tests {
         let tmp = tempdir().unwrap();
         let path = tmp.path().join("tasks/new");
         assert!(
-            matches!(resolve(&path, None).await.unwrap(), Resolution::Directory(p) if p == path)
+            matches!(resolve(&path, &[]).await.unwrap(), Resolution::Directory(p) if p == path)
         );
         assert!(path.is_dir());
     }
@@ -186,7 +209,7 @@ mod tests {
         let path = tmp.path().join("notes.txt");
         std::fs::write(&path, "keep").unwrap();
         assert!(matches!(
-            resolve(&path, None).await.unwrap_err(),
+            resolve(&path, &[]).await.unwrap_err(),
             ResolveError::Io(_)
         ));
         assert_eq!(std::fs::read_to_string(path).unwrap(), "keep");
@@ -203,7 +226,7 @@ mod tests {
         std::fs::create_dir(&path).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
 
-        let result = resolve(&path, Some("https://example.com/repo.git")).await;
+        let result = resolve(&path, &repos(&["https://example.com/repo.git"])).await;
 
         // Restore before asserting so the tempdir can always clean itself up.
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -222,7 +245,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempdir().unwrap();
         let path = tmp.path().join("tasks/new");
-        let _ = resolve(&path, None).await.unwrap();
+        let _ = resolve(&path, &[]).await.unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o700, "created working dir must be owner-only");
         let parent_mode = std::fs::metadata(tmp.path().join("tasks"))
@@ -246,7 +269,7 @@ mod tests {
         let path = tmp.path().join("shared");
         std::fs::create_dir(&path).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let _ = resolve(&path, None).await.unwrap();
+        let _ = resolve(&path, &[]).await.unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(
             mode, 0o755,

@@ -341,6 +341,14 @@ async fn resolve_allow_gate(
     let user_id = actor_user_id(extension).ok_or(Denial::Unauthorized)?;
     let project_id = rewrite_project_id(&pool, slug, project_raw).await?;
     allow_roles(&pool, slug, &project_id, &user_id, allowed).await?;
+    if let Some(info) = crate::project_archived::archived_by_id(&pool, project_id)
+        .await
+        .map_err(|_| Denial::ServerError)?
+    {
+        return Err(Denial::ProjectArchived(
+            crate::project_archived::archived_body(&info),
+        ));
+    }
     let timezone = actor_timezone(&pool, &user_id).await?;
     Ok((
         pool,
@@ -366,6 +374,14 @@ async fn resolve_entity_gate(
         .await
         .map_err(IntoResponse::into_response)?;
     entity_access(&pool, slug, &project_id, &user_id, write).await?;
+    if let Some(info) = crate::project_archived::archived_by_id(&pool, project_id)
+        .await
+        .map_err(|_| Denial::ServerError.into_response())?
+    {
+        return Err(
+            Denial::ProjectArchived(crate::project_archived::archived_body(&info)).into_response(),
+        );
+    }
     let timezone = actor_timezone(&pool, &user_id)
         .await
         .map_err(IntoResponse::into_response)?;
@@ -1409,6 +1425,17 @@ async fn identifier(
     {
         return Err(not_allowed_body());
     }
+    // DIFF-45: like every other project-scoped read, the identifier paths
+    // 409 on an archived project after the auth and role gate, ahead of
+    // the issue fetch (covers lite and full with one gate).
+    if let Some(info) = crate::project_archived::archived_by_id(&pool, project_id)
+        .await
+        .map_err(|_| Denial::ServerError.into_response())?
+    {
+        return Err(
+            Denial::ProjectArchived(crate::project_archived::archived_body(&info)).into_response(),
+        );
+    }
     // Out-of-`i32` integers are valid but unmatchable (`sequence_id` is an
     // `IntegerField`): 404 at the query position, after the member check.
     let sequence = match sequence {
@@ -1824,6 +1851,16 @@ async fn render_full(
             "p_agent_review_default_interval_seconds",
         ),
         agent_test_default_interval_seconds: get_i64(row, "p_agent_test_default_interval_seconds"),
+        ..Default::default()
+    };
+    // The stage switches (`settings.agent_stages`) gate `can_re_tick`;
+    // only read when there is a ticker to render. The detail already
+    // joins the project row, so the blob comes off it (`p_settings`,
+    // selected in `identifier_full_select`) — no second query
+    // (NEWPIDASH-338 item 8). A missing key reads as all defaults.
+    let policy = match (ticker_row.is_some(), row.get("p_settings")) {
+        (true, Some(settings)) => policy.with_stages(settings),
+        _ => policy,
     };
     let state_owned;
     let state = match get_str(row, "i_state_id") {
@@ -1866,6 +1903,7 @@ async fn render_full(
         assigned_pod_id: get_str(row, "i_assigned_pod_id"),
         assigned_runner_id: get_str(row, "i_assigned_runner_id"),
         agent_executor: get_str(row, "i_agent_executor"),
+        work_type: get_str(row, "i_work_type"),
         module_ids: Some(str_refs(&module_ids)),
         label_ids: Some(str_refs(&label_ids)),
         assignee_ids: Some(str_refs(&assignee_ids)),
@@ -2033,7 +2071,9 @@ async fn sub_issues_get_inner(
             render_sub_grouped_assignees_str(&rows, &shaped)
         }
         Some(param) => {
-            if !queries_core::SUB_ISSUES_KEYS.contains(&param.as_str()) {
+            // Django only raises KeyError when indexing a row; an empty
+            // page (cursor past the end) yields an empty grouped payload.
+            if !rows.is_empty() && !queries_core::SUB_ISSUES_KEYS.contains(&param.as_str()) {
                 return Err(
                     Denial::BadError("The required key does not exist.".to_owned()).into_response(),
                 );
@@ -2066,9 +2106,8 @@ async fn sub_issues_get_inner(
 
 /// `ORDER BY` for the sub-issue list: `order_issue_queryset` through the
 /// merged `order_sql`, resolved like pilot-2's flat path. An empty param
-/// skips the port explicitly and falls back to the model ordering
-/// (`-created_at` — the same statement); an unknown field is Django's
-/// `FieldError` → generic 500. The priority/state `CASE`s sort ascending
+/// reaches the paginator as `F("")` → Django's `FieldError` → generic 500;
+/// an unknown field is the same. The priority/state `CASE`s sort ascending
 /// then `issue.created_at DESC`; the list annotates `Coalesce(..., 0)`
 /// counts, so count keys order `0`-style; the cycle-name key joins a fresh
 /// cycle bridge (adding its fan-out joins to the statement).
@@ -2084,8 +2123,7 @@ pub(super) fn sub_issues_order(
         );
     };
     if order_by_param.is_empty() {
-        created_desc(stmt);
-        return Ok(());
+        return Err(Denial::ServerError);
     }
     let spec = order_sql(order_by_param, "state.\"group\"", |name| {
         format!("min_{}", name.replace("__", "_"))
@@ -2602,6 +2640,7 @@ async fn render_post_row(
         assigned_pod_id: get_str(row, "assigned_pod_id"),
         assigned_runner_id: get_str(row, "assigned_runner_id"),
         agent_executor: get_str(row, "agent_executor"),
+        work_type: get_str(row, "work_type"),
         module_ids: None,
         label_ids: None,
         assignee_ids: None,
@@ -2844,9 +2883,7 @@ mod tests {
                 .map(|()| stmt.to_string(sea_orm::sea_query::PostgresQueryBuilder))
         };
         let _ = DbBackend::Postgres;
-        assert!(built("")
-            .unwrap()
-            .ends_with(r#"ORDER BY "issue"."created_at" DESC"#));
+        assert!(built("").is_err());
         assert!(built("-created_at")
             .unwrap()
             .ends_with(r#"ORDER BY "issue"."created_at" DESC"#));

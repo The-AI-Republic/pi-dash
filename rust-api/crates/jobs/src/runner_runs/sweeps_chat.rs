@@ -68,7 +68,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use sea_orm::sea_query::Expr;
+use sea_orm::sea_query::{Alias, Expr, Query, SimpleExpr};
 use sea_orm::{
     ColumnTrait, Condition, EntityTrait, JoinType, QueryFilter, QueryOrder, QuerySelect,
     RelationTrait,
@@ -82,13 +82,15 @@ use pidash_db::orm_tx::TxConn;
 use pidash_db::pool::sea_orm_connection;
 use pidash_db::runner_runs::{AgentChatMessage, AgentChatSession};
 use pidash_services::domain::comments as comment_domain;
+use pidash_services::domain::scope::ScopedIssue;
 use pidash_services::integrations::serializers::isoformat;
 use pidash_services::runner_runs::chat::{self, ChatEffect, NewEventInputs};
+use pidash_services::runner_runs::failure_effects;
 use pidash_services::runner_runs::finalization::{self, TerminalEffectsInputs};
 use pidash_services::runner_runs::lifecycle::{self, LifecycleError};
 use pidash_services::runner_runs::scheduler_hook::{self, SchedulerHookPlan};
 use pidash_services::runner_runs::LifecycleEffect;
-use pidash_types::dispatch::AgentExecutorKind;
+use pidash_types::agent_runs::AgentExecutorKind;
 use pidash_types::runner_runs::{
     classify_run_error, run_message_dedupe_ttl_secs, AgentChatMessageRole, AgentChatMessageStatus,
     AgentChatSessionStatus, AgentRunStatus, DevMachineInfo, RunErrorKind, RunnerInfo,
@@ -142,6 +144,11 @@ pub async fn emit_terminal_effects(pool: &PgPool, run_id: Uuid) -> Result<(), sq
 pub const STALL_THRESHOLD_SECS_DEFAULT: i64 = 360;
 /// `RUNNER_AGENT_OBSERVABILITY_STALE_SECS` default (`tasks.py:439`).
 pub const OBSERVABILITY_STALE_SECS_DEFAULT: i64 = 90;
+/// NEWPIDASH-262: an `ASSIGNED` run with `started_at IS NULL` older
+/// than this many seconds is considered lost (runner never polled).
+/// 180s = 3 minutes, >2× heartbeat grace (90s). Mirrors
+/// `pidash_services::runner_sessions::session_service::ASSIGNED_NEVER_STARTED_SECS`.
+pub const ASSIGNED_NEVER_STARTED_SECS: i64 = 180;
 
 /// Resolve a seconds setting: the env var under Django's setting name,
 /// or `default` when unset or unparsable (the F-09 `env_secs`
@@ -258,12 +265,6 @@ pub trait RunnerRunsSeams: Send + Sync {
         &self,
         pod_id: Uuid,
     ) -> Pin<Box<dyn Future<Output = Result<(), SeamError>> + Send + '_>>;
-    /// `cloud_agent.dispatch.dispatch_waiting` (D-11). Unisolated: a
-    /// failure propagates and the capacity marker stays unset.
-    fn dispatch_waiting(
-        &self,
-        workspace_id: Uuid,
-    ) -> Pin<Box<dyn Future<Output = Result<(), SeamError>> + Send + '_>>;
     /// `orchestration.service.complete_project_move_handoff` (D-12):
     /// after the hooks transaction, isolated.
     fn complete_project_move_handoff(
@@ -271,11 +272,14 @@ pub trait RunnerRunsSeams: Send + Sync {
         run_id: Uuid,
     ) -> Pin<Box<dyn Future<Output = Result<(), SeamError>> + Send + '_>>;
     /// `orchestration.scheduling.maybe_disarm_on_terminal_signal`
-    /// (D-12), isolated.
+    /// (D-12), isolated. `Ok(true)` asks the caller to clear the run's
+    /// `thread_id` (the fresh-session lever) on its hooks transaction,
+    /// which holds the run row lock — the seam's own connection must not
+    /// write that row.
     fn disarm_on_terminal_signal(
         &self,
         run_id: Uuid,
-    ) -> Pin<Box<dyn Future<Output = Result<(), SeamError>> + Send + '_>>;
+    ) -> Pin<Box<dyn Future<Output = Result<bool, SeamError>> + Send + '_>>;
     /// `orchestration.scheduling.maybe_apply_deferred_pause` (D-12),
     /// isolated.
     fn apply_deferred_pause(
@@ -297,6 +301,13 @@ pub trait RunnerRunsSeams: Send + Sync {
         channel: String,
         payload: String,
     ) -> Pin<Box<dyn Future<Output = Result<(), SeamError>> + Send + '_>>;
+    /// The issue post-save hook (`Issue.save()`'s completion comment and
+    /// orchestration receivers) for an issue write in the hooks
+    /// transaction to fire after commit (the sample's move to Done).
+    /// `None` skips the fire (fakes that never reach a sample run).
+    fn issue_transition_hook(
+        &self,
+    ) -> Option<std::sync::Arc<dyn pidash_services::domain::transition::IssueTransitionHook>>;
 }
 
 // ---------------------------------------------------------------------------
@@ -402,6 +413,155 @@ pub fn stalled_candidate_select(
         .into_model::<StallCandidate>()
 }
 
+/// A candidate for the NEWPIDASH-262 assigned-never-started sweep:
+/// an `ASSIGNED` run that never started, assigned to a runner that
+/// never polled (so `started_at` is still NULL).
+#[derive(Debug, Clone, PartialEq, Eq, sea_orm::FromQueryResult)]
+pub struct AssignedNeverStartedCandidate {
+    pub run_id: Uuid,
+    pub runner_id: Option<Uuid>,
+    pub pod_id: Option<Uuid>,
+    pub assigned_at: Option<DateTime<Utc>>,
+    pub capacity_wait: Option<serde_json::Value>,
+    pub assignment_token: Option<Uuid>,
+}
+
+/// The assigned-never-started cutoff: `now - ASSIGNED_NEVER_STARTED_SECS`.
+/// Wall-clock only (part b of NEWPIDASH-262): a runner that never
+/// polled also never starts, and a runner that polls but reports idle
+/// for the whole window is equally lost. The 180s bound comfortably
+/// exceeds the 25s long-poll + processing, so healthy runners are
+/// never reaped.
+pub fn is_fresh_capacity_wait(
+    cw: &serde_json::Value,
+    token: Option<Uuid>,
+    now: DateTime<Utc>,
+) -> bool {
+    pidash_services::runner_runs::capacity::is_fresh_capacity_wait(cw, token, now)
+}
+
+pub fn assigned_never_started_cutoff(now: DateTime<Utc>) -> DateTime<Utc> {
+    now - chrono::Duration::seconds(ASSIGNED_NEVER_STARTED_SECS)
+}
+
+/// Candidate select for `ASSIGNED` / never-started runs: `status='assigned'`
+/// AND `started_at IS NULL` AND `assigned_at < cutoff`. Ordered oldest-first
+/// so the longest-waiting runs reap first. `assigned_at IS NOT NULL` is
+/// implied by the `<` (NULL never matches), but an assigned run without
+/// `assigned_at` is anomalous; it is excluded and left for the stall sweep.
+pub fn assigned_never_started_select(
+    cutoff: DateTime<Utc>,
+) -> sea_orm::Selector<sea_orm::SelectModel<AssignedNeverStartedCandidate>> {
+    use orm::agent_run::{Column, Entity};
+    Entity::find()
+        .select_only()
+        .column_as(Column::Id, "run_id")
+        .column_as(Column::RunnerId, "runner_id")
+        .column_as(Column::PodId, "pod_id")
+        .column_as(Column::AssignedAt, "assigned_at")
+        .column_as(Column::CapacityWait, "capacity_wait")
+        .column_as(Column::AssignmentToken, "assignment_token")
+        .filter(Column::Status.eq(AgentRunStatus::Assigned.value()))
+        .filter(Column::StartedAt.is_null())
+        .filter(Column::AssignedAt.lt(cutoff))
+        .filter(Column::RunnerId.is_not_null())
+        .order_by_asc(Column::AssignedAt)
+        .into_model::<AssignedNeverStartedCandidate>()
+}
+
+/// A candidate for the NEWPIDASH-251 pre-start unconfirmed sweep:
+/// a `WAITING_FOR_WORKTREE` run assigned for longer than
+/// `ASSIGNED_NEVER_STARTED_SECS`, or a `RUNNING` run with no runner
+/// report (no `runner_live_state.observed_run_id`) for longer than
+/// the stall threshold. Both shapes hold the active-run guard while
+/// nothing will ever terminalize them (a lost pre-start failure
+/// report, or a runner that never confirmed). `QUEUED` is excluded
+/// by design (it is not yet assigned), as are the human-wait
+/// statuses (`cancel_requested`, `awaiting_*`).
+#[derive(Debug, Clone, PartialEq, Eq, sea_orm::FromQueryResult)]
+pub struct PreStartUnconfirmedCandidate {
+    pub run_id: Uuid,
+    pub runner_id: Option<Uuid>,
+    pub pod_id: Option<Uuid>,
+    pub status: String,
+    pub assigned_at: Option<DateTime<Utc>>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub capacity_wait: Option<serde_json::Value>,
+    pub assignment_token: Option<Uuid>,
+}
+
+/// The worktree-wait cutoff: `now - ASSIGNED_NEVER_STARTED_SECS`.
+/// Mirrors the assigned-never-started bound — a healthy worktree
+/// checkout completes well within 180s.
+pub fn pre_start_worktree_cutoff(now: DateTime<Utc>) -> DateTime<Utc> {
+    now - chrono::Duration::seconds(ASSIGNED_NEVER_STARTED_SECS)
+}
+
+/// The running-never-observed cutoff: `now - threshold_secs`.
+/// Mirrors the stall threshold (env `RUNNER_AGENT_STALL_THRESHOLD_SECS`,
+/// default 360s) so a runner that never reported is held to the
+/// same silence bound as one that went quiet.
+pub fn pre_start_running_cutoff(now: DateTime<Utc>, threshold_secs: i64) -> DateTime<Utc> {
+    now - chrono::Duration::seconds(threshold_secs)
+}
+
+/// `NOT EXISTS` a runner observation of this run: no
+/// `runner_live_state.observed_run_id = agent_run.id` row.
+fn not_observed_exists() -> SimpleExpr {
+    let sub = Query::select()
+        .expr_as(
+            SimpleExpr::Value(sea_orm::sea_query::Value::Int(Some(1))),
+            Alias::new("a"),
+        )
+        .from(Alias::new("runner_live_state"))
+        .and_where(
+            Expr::col((Alias::new("runner_live_state"), "observed_run_id"))
+                .equals((Alias::new("agent_run"), "id")),
+        )
+        .limit(1u64)
+        .to_owned();
+    Expr::exists(sub)
+}
+
+/// Candidate select for pre-start unconfirmed runs: runner-bound,
+/// never observed, and past the per-status bound. Ordered
+/// oldest-first by creation. `assigned_at`/`started_at` NULLs never
+/// match (`<` excludes NULL); anomalous rows stay for the other
+/// sweep arms (or manual triage), exactly like the assigned arm.
+pub fn pre_start_unconfirmed_select(
+    worktree_cutoff: DateTime<Utc>,
+    running_cutoff: DateTime<Utc>,
+) -> sea_orm::Selector<sea_orm::SelectModel<PreStartUnconfirmedCandidate>> {
+    use orm::agent_run::{Column, Entity};
+    Entity::find()
+        .select_only()
+        .column_as(Column::Id, "run_id")
+        .column_as(Column::RunnerId, "runner_id")
+        .column_as(Column::PodId, "pod_id")
+        .column_as(Column::Status, "status")
+        .column_as(Column::AssignedAt, "assigned_at")
+        .column_as(Column::StartedAt, "started_at")
+        .column_as(Column::CapacityWait, "capacity_wait")
+        .column_as(Column::AssignmentToken, "assignment_token")
+        .filter(Column::RunnerId.is_not_null())
+        .filter(Condition::all().add(not_observed_exists()).not())
+        .filter(
+            Condition::any()
+                .add(
+                    Condition::all()
+                        .add(Column::Status.eq(AgentRunStatus::WaitingForWorktree.value()))
+                        .add(Column::AssignedAt.lt(worktree_cutoff)),
+                )
+                .add(
+                    Condition::all()
+                        .add(Column::Status.eq(AgentRunStatus::Running.value()))
+                        .add(Column::StartedAt.lt(running_cutoff)),
+                ),
+        )
+        .order_by_asc(Column::CreatedAt)
+        .into_model::<PreStartUnconfirmedCandidate>()
+}
+
 /// The terminal-effects batch select (`tasks.py:345-350`): terminal
 /// runs missing at least one marker, oldest `ended_at` first, capped
 /// at 100. Fixture: FX-RUN-07 `reconcile_terminal_effects.sql`.
@@ -428,14 +588,11 @@ pub fn reconcile_terminal_candidate_select() -> sea_orm::Selector<sea_orm::Selec
 
 /// The locked finalize row's decision columns (`agent_run` only).
 struct FinalizeLocked {
-    executor_kind: AgentExecutorKind,
     done_payload: Option<Value>,
 }
 
 fn map_finalize_locked(row: &orm::agent_run::Model) -> Result<FinalizeLocked, SweepError> {
     Ok(FinalizeLocked {
-        executor_kind: AgentExecutorKind::from_value(&row.executor_kind)
-            .ok_or(SweepError::BadRow("executor_kind"))?,
         done_payload: row.done_payload.clone(),
     })
 }
@@ -872,10 +1029,29 @@ pub fn stall_error_detail(threshold_secs: i64) -> String {
     format!("agent stalled: no events for >{threshold_secs}s")
 }
 
+/// The assigned-never-started detail (NEWPIDASH-262 part b).
+pub fn assigned_never_started_detail(threshold_secs: i64) -> String {
+    format!("assigned run never started: runner never polled within >{threshold_secs}s")
+}
+
+/// The pre-start unconfirmed detail (NEWPIDASH-251): the run held
+/// its status with no runner report until the bound released it.
+/// The status and bound ride in the text so the issue activity
+/// comment says why, per the issue's acceptance.
+pub fn pre_start_unconfirmed_detail(status: &str, threshold_secs: i64) -> String {
+    let minutes = ((threshold_secs + 59) / 60).max(1);
+    format!(
+        "runner never confirmed this run (status={status}, no runner report >{threshold_secs}s); released after {minutes} minutes"
+    )
+}
+
 /// `runner.reconcile_stalled_runs`: reap silent `ASSIGNED`/`RUNNING`
-/// runs as `FAILED` via L4. Per-row guard: a failed reap logs and the
-/// sweep continues (`tasks.py:311-323`); a late (already-closed) row
-/// still counts as reaped (`:318` runs unconditionally).
+/// runs as `FAILED` via L4 (observed-run stall watchdog) plus, since
+/// NEWPIDASH-262, `ASSIGNED` / never-started runs older than
+/// `ASSIGNED_NEVER_STARTED_SECS` (runner never polled). Per-row guard:
+/// a failed reap logs and the sweep continues (`tasks.py:311-323`);
+/// a late (already-closed) row still counts as reaped
+/// (`:318` runs unconditionally).
 pub async fn reconcile_stalled_runs(
     pool: &PgPool,
     seams: &dyn RunnerRunsSeams,
@@ -899,12 +1075,282 @@ pub async fn reconcile_stalled_runs(
             ),
         }
     }
+    // NEWPIDASH-262 part b: ASSIGNED, started_at NULL, older than
+    // ASSIGNED_NEVER_STARTED_SECS — the runner never polled, so the
+    // run was never observed and the stall watchdog above misses it.
+    let assigned_cutoff = assigned_never_started_cutoff(*now);
+    let assigned_rows = assigned_never_started_select(assigned_cutoff)
+        .all(&sea_orm_connection(pool))
+        .await?;
+    for candidate in &assigned_rows {
+        let run_id = candidate.run_id;
+        // Skip runs the stall watchdog already reaped in this pass
+        // (same run_id can appear in both selects when the runner did
+        // observe it but never started).
+        if rows.iter().any(|r| r.run_id == run_id) {
+            continue;
+        }
+        match reap_assigned_never_started_row(pool, seams, candidate).await {
+            Ok(true) => reaped += 1,
+            Ok(false) => {}
+            Err(error) => tracing::error!(
+                %error,
+                "reconcile_stalled_runs: failed to reap assigned never-started run {run_id}"
+            ),
+        }
+    }
+    // NEWPIDASH-251: pre-start unconfirmed runs the stall watchdog
+    // misses by construction (never observed): WAITING_FOR_WORKTREE
+    // past 180s and RUNNING with no report past the stall threshold.
+    let worktree_cutoff = pre_start_worktree_cutoff(*now);
+    let running_cutoff = pre_start_running_cutoff(*now, threshold_secs);
+    let unconfirmed_rows = pre_start_unconfirmed_select(worktree_cutoff, running_cutoff)
+        .all(&sea_orm_connection(pool))
+        .await?;
+    for candidate in &unconfirmed_rows {
+        let run_id = candidate.run_id;
+        // Skip runs an earlier arm already reaped in this pass.
+        if rows.iter().any(|r| r.run_id == run_id)
+            || assigned_rows.iter().any(|r| r.run_id == run_id)
+        {
+            continue;
+        }
+        match reap_pre_start_unconfirmed_row(pool, seams, candidate, threshold_secs).await {
+            Ok(true) => reaped += 1,
+            Ok(false) => {}
+            Err(error) => tracing::error!(
+                %error,
+                "reconcile_stalled_runs: failed to reap pre-start unconfirmed run {run_id}"
+            ),
+        }
+    }
     if reaped > 0 {
         tracing::info!(
-            "reconcile_stalled_runs reaped {reaped} stalled run(s) (threshold={threshold_secs}s)"
+            "reconcile_stalled_runs reaped {reaped} stalled run(s) (threshold={threshold_secs}s, assigned-never-started>180s, pre-start-unconfirmed>180s/360s)"
         );
     }
     Ok(reaped)
+}
+
+/// One assigned-never-started row: fail it (`FAILED`) so the
+/// scheduler stops counting it as in flight and the run reaches a
+/// terminal state without manual action. Mirrors `reap_stalled_row`
+/// but with the assigned-never-started detail and no live-state
+/// requirement (the runner never observed the run).
+async fn reap_assigned_never_started_row(
+    pool: &PgPool,
+    seams: &dyn RunnerRunsSeams,
+    candidate: &AssignedNeverStartedCandidate,
+) -> Result<bool, SweepError> {
+    let Some(runner_id) = candidate.runner_id else {
+        return Ok(false);
+    };
+    // NEWPIDASH-241 T2: fresh authenticated same-attempt capacity waits
+    // remain protected beyond 180s; stale/wrong-token reports retain bounded recovery.
+    if let Some(cw) = candidate.capacity_wait.as_ref() {
+        if pidash_services::runner_runs::capacity::is_fresh_capacity_wait(
+            cw,
+            candidate.assignment_token,
+            Utc::now(),
+        ) {
+            return Ok(false);
+        }
+    }
+    // Recheck under row locks before finalizing (not just in the candidate query).
+    // Fetch the locked row's current assignment_token/capacity_wait; if it became fresh, skip.
+    if let Some(fresh) = {
+        use orm::agent_run::{Column, Entity};
+        let row = Entity::find()
+            .select_only()
+            .columns([Column::AssignmentToken, Column::CapacityWait])
+            .filter(Column::Id.eq(candidate.run_id))
+            .lock_exclusive()
+            .one(&sea_orm_connection(pool))
+            .await
+            .map_err(|_| SweepError::BadRow("recheck"))?;
+        if let Some(model) = row {
+            model
+                .capacity_wait
+                .as_ref()
+                .map(|cw| is_fresh_capacity_wait(cw, model.assignment_token, Utc::now()))
+        } else {
+            None
+        }
+    } {
+        if fresh {
+            return Ok(false);
+        }
+    }
+    let detail = assigned_never_started_detail(ASSIGNED_NEVER_STARTED_SECS);
+    // Live state: the runner never observed this run, so this is
+    // almost always None; asking is harmless.
+    let live =
+        lifecycle::live_state_usage_facts(&sea_orm_connection(pool), runner_id, candidate.run_id)
+            .await?;
+    let error_detail = Value::String(detail);
+    let null = Value::Null;
+    let inputs = lifecycle::TerminalUpdateInputs {
+        status: AgentRunStatus::Failed,
+        done_payload: &null,
+        error_detail: &error_detail,
+        runner_failure_reason: &null,
+        refusal_category: &null,
+        tokens: &null,
+        model: &null,
+        live: live.as_ref(),
+        runner: None,
+    };
+    let mut values = lifecycle::plan_terminal_finalize(&inputs)?;
+    run_finalize_transaction(pool, &candidate.run_id, &runner_id, &mut values).await?;
+    for effect in finalization::plan_publish_effects(candidate.run_id) {
+        match effect {
+            LifecycleEffect::PublishTerminalEffects { run_id } => {
+                if let Err(error) = enqueue(pool, &terminal_effects_job(&run_id)).await {
+                    tracing::error!(%error, "failed to publish terminal effects for run {run_id}");
+                }
+            }
+            LifecycleEffect::ApplyTerminalEffectsInline { run_id } => {
+                if let Err(error) = apply_agent_run_terminal_effects(pool, seams, &run_id).await {
+                    tracing::error!(%error, "failed to apply terminal effects for run {run_id}");
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(true)
+}
+
+/// Reap a single assigned-never-started run by id (used by tests).
+/// Returns whether the row was finalized.
+pub async fn reap_assigned_never_started_by_id(
+    pool: &PgPool,
+    seams: &dyn RunnerRunsSeams,
+    run_id: Uuid,
+) -> Result<bool, SweepError> {
+    let row = orm::agent_run::Entity::find_by_id(run_id)
+        .one(&sea_orm_connection(pool))
+        .await?;
+    let Some(run) = row else {
+        return Ok(false);
+    };
+    if run.status != AgentRunStatus::Assigned.value() || run.started_at.is_some() {
+        return Ok(false);
+    }
+    let Some(runner_id) = run.runner_id else {
+        return Ok(false);
+    };
+    let candidate = AssignedNeverStartedCandidate {
+        run_id,
+        runner_id: Some(runner_id),
+        pod_id: Some(run.pod_id),
+        assigned_at: run.assigned_at.map(|at| at.with_timezone(&Utc)),
+        capacity_wait: run.capacity_wait.clone(),
+        assignment_token: run.assignment_token,
+    };
+    reap_assigned_never_started_row(pool, seams, &candidate).await
+}
+
+/// One pre-start unconfirmed row (NEWPIDASH-251): fail it (`FAILED`)
+/// so the active-run guard releases without manual action. Same
+/// shape as the assigned-never-started reap (no live-state
+/// requirement — the runner never observed the run) but the detail
+/// carries the status and the bound that released it. Fresh
+/// capacity waits are protected exactly like the assigned arm
+/// (NEWPIDASH-241 T2).
+async fn reap_pre_start_unconfirmed_row(
+    pool: &PgPool,
+    seams: &dyn RunnerRunsSeams,
+    candidate: &PreStartUnconfirmedCandidate,
+    threshold_secs: i64,
+) -> Result<bool, SweepError> {
+    let Some(runner_id) = candidate.runner_id else {
+        return Ok(false);
+    };
+    let bound_secs = if candidate.status == AgentRunStatus::Running.value() {
+        threshold_secs
+    } else {
+        ASSIGNED_NEVER_STARTED_SECS
+    };
+    // Same fresh-capacity protection as the assigned arm.
+    if let Some(cw) = candidate.capacity_wait.as_ref() {
+        if pidash_services::runner_runs::capacity::is_fresh_capacity_wait(
+            cw,
+            candidate.assignment_token,
+            Utc::now(),
+        ) {
+            return Ok(false);
+        }
+    }
+    let detail = pre_start_unconfirmed_detail(&candidate.status, bound_secs);
+    let live =
+        lifecycle::live_state_usage_facts(&sea_orm_connection(pool), runner_id, candidate.run_id)
+            .await?;
+    let error_detail = Value::String(detail);
+    let null = Value::Null;
+    let inputs = lifecycle::TerminalUpdateInputs {
+        status: AgentRunStatus::Failed,
+        done_payload: &null,
+        error_detail: &error_detail,
+        runner_failure_reason: &null,
+        refusal_category: &null,
+        tokens: &null,
+        model: &null,
+        live: live.as_ref(),
+        runner: None,
+    };
+    let mut values = lifecycle::plan_terminal_finalize(&inputs)?;
+    run_finalize_transaction(pool, &candidate.run_id, &runner_id, &mut values).await?;
+    for effect in finalization::plan_publish_effects(candidate.run_id) {
+        match effect {
+            LifecycleEffect::PublishTerminalEffects { run_id } => {
+                if let Err(error) = enqueue(pool, &terminal_effects_job(&run_id)).await {
+                    tracing::error!(%error, "failed to publish terminal effects for run {run_id}");
+                }
+            }
+            LifecycleEffect::ApplyTerminalEffectsInline { run_id } => {
+                if let Err(error) = apply_agent_run_terminal_effects(pool, seams, &run_id).await {
+                    tracing::error!(%error, "failed to apply terminal effects for run {run_id}");
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(true)
+}
+
+/// Reap a single pre-start unconfirmed run by id (used by tests).
+/// Returns whether the row was finalized.
+pub async fn reap_pre_start_unconfirmed_by_id(
+    pool: &PgPool,
+    seams: &dyn RunnerRunsSeams,
+    run_id: Uuid,
+    threshold_secs: i64,
+) -> Result<bool, SweepError> {
+    let row = orm::agent_run::Entity::find_by_id(run_id)
+        .one(&sea_orm_connection(pool))
+        .await?;
+    let Some(run) = row else {
+        return Ok(false);
+    };
+    let in_scope = run.status == AgentRunStatus::WaitingForWorktree.value()
+        || run.status == AgentRunStatus::Running.value();
+    if !in_scope {
+        return Ok(false);
+    }
+    let Some(runner_id) = run.runner_id else {
+        return Ok(false);
+    };
+    let candidate = PreStartUnconfirmedCandidate {
+        run_id,
+        runner_id: Some(runner_id),
+        pod_id: Some(run.pod_id),
+        status: run.status.clone(),
+        assigned_at: run.assigned_at.map(|at| at.with_timezone(&Utc)),
+        started_at: run.started_at.map(|at| at.with_timezone(&Utc)),
+        capacity_wait: run.capacity_wait.clone(),
+        assignment_token: run.assignment_token,
+    };
+    reap_pre_start_unconfirmed_row(pool, seams, &candidate, threshold_secs).await
 }
 
 /// One stall row: `finalize_run_terminal(runner, id, FAILED,
@@ -965,6 +1411,9 @@ async fn reap_stalled_row(
         status: AgentRunStatus::Failed,
         done_payload: &null,
         error_detail: &error_detail,
+        // The stall reaper carries no runner reason (`tasks.py`'s
+        // `finalize_run_terminal` call passes none).
+        runner_failure_reason: &null,
         refusal_category: &null,
         tokens: &null,
         model: &null,
@@ -1040,16 +1489,6 @@ async fn run_finalize_transaction(
         );
         let now = Utc::now();
         finalization::finalize_update(&conn, values, *run_id, now).await?;
-        if facts.executor_kind == AgentExecutorKind::CloudAgent {
-            finalization::append_terminal_event_once(
-                &conn,
-                *run_id,
-                AgentRunStatus::Failed,
-                &finalization::finalize_error_code(values),
-                now,
-            )
-            .await?;
-        }
     }
     tx.commit().await?;
     Ok(())
@@ -1096,6 +1535,17 @@ pub async fn apply_agent_run_terminal_effects(
             &NewJob::new(FIRE_TICK_TASK, json!([ticker_id.to_string()]), json!({})),
         )
         .await?;
+    }
+    if let Some(state_move) = hooks.sample_state_move {
+        // The sample's move to Done fires its `issue.save()` signals
+        // once the hooks transaction has committed.
+        match seams.issue_transition_hook() {
+            Some(hook) => {
+                pidash_services::runner_runs::sample::fire_state_move(hook.as_ref(), state_move)
+                    .await
+            }
+            None => tracing::warn!("sample: no transition hook; run {run_id} moved without it"),
+        }
     }
     if hooks.handoff_after_txn {
         if let Err(error) = seams.complete_project_move_handoff(*run_id).await {
@@ -1144,6 +1594,8 @@ struct HooksOutcome {
     work_item_id: Option<Uuid>,
     pending_fire: Option<Uuid>,
     handoff_after_txn: bool,
+    /// The sample's committed move to Done, fired after commit.
+    sample_state_move: Option<pidash_services::runner_runs::sample::SampleStateMove>,
 }
 
 /// The hooks transaction body (`:115-168`): issue lock, run lock, the
@@ -1195,6 +1647,7 @@ async fn hooks_transaction(
         finalization::TerminalEffectsOutcome::NotTerminal => return Ok(None),
     };
     let mut pending_fire = None;
+    let mut sample_state_move = None;
     if let Some(hooks) = &hooks_plan.hooks {
         run_hooks_phase(
             tx,
@@ -1206,6 +1659,9 @@ async fn hooks_transaction(
             &mut pending_fire,
         )
         .await?;
+        if pidash_services::runner_runs::sample::is_sample_run(&facts.run_config) {
+            sample_state_move = run_sample_hook_in_savepoint(tx, seams, run_id).await?;
+        }
         finalization::update_hooks_marker(&TxConn::new(&mut *tx), *run_id, Utc::now()).await?;
     }
     Ok(Some(HooksOutcome {
@@ -1213,6 +1669,7 @@ async fn hooks_transaction(
         work_item_id,
         pending_fire,
         handoff_after_txn: hooks_plan.handoff_after_txn,
+        sample_state_move,
     }))
 }
 
@@ -1232,8 +1689,18 @@ async fn run_hooks_phase(
         run_failure_comment_in_savepoint(tx, seams, run_id, hooks).await?;
     }
     if hooks.orchestration {
-        if let Err(error) = seams.disarm_on_terminal_signal(*run_id).await {
-            tracing::error!(%error, "orchestration.error: run-ended reconcile failed for run {run_id}");
+        match seams.disarm_on_terminal_signal(*run_id).await {
+            Ok(true) => {
+                let conn = TxConn::new(&mut *tx);
+                if let Err(error) = crate::orchestration::clear_run_thread_id(&conn, *run_id).await
+                {
+                    tracing::error!(%error, "orchestration.error: fresh-session thread clear failed for run {run_id}");
+                }
+            }
+            Ok(false) => {}
+            Err(error) => {
+                tracing::error!(%error, "orchestration.error: run-ended reconcile failed for run {run_id}");
+            }
         }
         if let Err(error) = seams.apply_deferred_pause(*run_id).await {
             tracing::error!(%error, "orchestration.error: deferred-pause failed for run {run_id}");
@@ -1253,6 +1720,41 @@ async fn run_hooks_phase(
         run_scheduler_hook_in_savepoint(tx, run_id, hooks).await?;
     }
     Ok(())
+}
+
+/// The first-run sample hook (`apply_sample_result`, PDASHOSS01-395)
+/// behind its own savepoint: a failure rolls back to the savepoint and
+/// logs, like the source's `try/except` around the call.
+async fn run_sample_hook_in_savepoint(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    seams: &dyn RunnerRunsSeams,
+    run_id: &Uuid,
+) -> Result<Option<pidash_services::runner_runs::sample::SampleStateMove>, SweepError> {
+    let mut savepoint = tx.begin().await?;
+    let applied = match seams.agent_system_user().await {
+        Ok(agent_user_id) => pidash_services::runner_runs::sample::apply_sample_result(
+            &mut savepoint,
+            *run_id,
+            pidash_services::runner_runs::sample::SampleActors {
+                agent_user_id,
+                created_by: None,
+            },
+        )
+        .await
+        .map_err(|error| error.to_string()),
+        Err(error) => Err(error.to_string()),
+    };
+    match applied {
+        Ok(state_move) => {
+            savepoint.commit().await?;
+            Ok(state_move)
+        }
+        Err(error) => {
+            tracing::error!(%error, "sample: failed to apply the result of run {run_id}");
+            savepoint.rollback().await?;
+            Ok(None)
+        }
+    }
 }
 
 /// The failure comment (`:136-147` + `_post_failure_comment:341-399`)
@@ -1281,16 +1783,18 @@ async fn run_failure_comment_in_savepoint(
 }
 
 /// Post the failure comment: re-read the run (a missing row or work
-/// item means silence), the speaker dedupe check (a hit means
-/// silence), then the comment + description inserts plus the
-/// link-back.
+/// item means silence), the per-reason gate (a free-retry failure below
+/// the backstop means silence, PDASHOSS01-183), the speaker dedupe check
+/// (a hit means silence), then the comment + description inserts plus
+/// the link-back, and — when the clock stopped — the clock-stopped
+/// notifications behind their own savepoint.
 async fn post_failure_comment(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     seams: &dyn RunnerRunsSeams,
     run_id: &Uuid,
     hooks: &finalization::HooksPlan,
 ) -> Result<(), SweepError> {
-    let Some(comment) = hooks.failure_comment.as_ref() else {
+    let Some(plan) = hooks.failure_comment.as_ref() else {
         return Ok(());
     };
     let conn = TxConn::new(&mut *tx);
@@ -1300,7 +1804,16 @@ async fn post_failure_comment(
     if reread.work_item_id.is_none() {
         return Ok(());
     }
+    let failure_reason = reread.failure_reason.clone();
+    let runner_identity = reread.runner_identity();
     let ids = map_failure_comment_ids(&reread)?;
+    // Route on the stored canonical reason (PDASHOSS01-183), predicting the
+    // `RUN_ENDED` failure policy that follows on this transaction.
+    let effect = failure_effects::failure_clock_effect(&conn, &reread).await?;
+    let clock_stopped = match lifecycle::failure_comment_gate(plan, &failure_reason, effect) {
+        lifecycle::FailureCommentGate::Suppress => return Ok(()),
+        lifecycle::FailureCommentGate::Post { clock_stopped } => clock_stopped,
+    };
     let duplicate = lifecycle::comment_dedupe_exists(
         &conn,
         ids.issue_id,
@@ -1311,6 +1824,8 @@ async fn post_failure_comment(
     if duplicate {
         return Ok(());
     }
+    let rendered = plan.render(&failure_reason, clock_stopped, runner_identity.as_ref());
+    let comment = &rendered.comment;
     let actor_id = seams.agent_system_user().await.map_err(SweepError::Seam)?;
     // Domain executor twins, in Django order. Ambient user nulls:
     // workers carry no `crum` user. Four `now()` reads keep their
@@ -1318,6 +1833,11 @@ async fn post_failure_comment(
     // stripped value binds verbatim (empty stays `""`, never NULL).
     let empty_json = json!({});
     let empty_list: Vec<String> = Vec::new();
+    // The sweep names the issue and project explicitly; the handle proves
+    // they belong together (NEWPIDASH-459) before the write.
+    let scope = ScopedIssue::resolve(&conn, ids.issue_id, ids.project_id)
+        .await
+        .map_err(|error| error.into_db_err())?;
     let rows = comment_domain::CommentRows {
         id: Uuid::new_v4(),
         description_id: Uuid::new_v4(),
@@ -1325,9 +1845,7 @@ async fn post_failure_comment(
         updated_at: Utc::now(),
         desc_created_at: Utc::now(),
         desc_updated_at: Utc::now(),
-        workspace_id: ids.workspace_id,
-        project_id: ids.project_id,
-        issue_id: ids.issue_id,
+        issue: scope,
         actor_id: Some(actor_id),
         created_by: None,
         updated_by: None,
@@ -1350,22 +1868,45 @@ async fn post_failure_comment(
     comment_domain::insert_comment_row(&conn, &rows).await?;
     comment_domain::insert_description_row(&conn, &rows).await?;
     comment_domain::link_comment_description(&conn, rows.id, rows.description_id).await?;
+    if rendered.clock_stopped {
+        // Isolated like the source's `try/except`: a notification failure
+        // is logged and never drops the comment.
+        let mut savepoint = tx.begin().await?;
+        let notified = failure_effects::notify_clock_stopped(
+            &TxConn::new(&mut savepoint),
+            *run_id,
+            ids.issue_id,
+            &failure_reason,
+            &rendered.label,
+            &rendered.action,
+        )
+        .await;
+        match notified {
+            Ok(_) => {
+                savepoint.commit().await?;
+            }
+            Err(error) => {
+                tracing::error!(%error, "run_lifecycle: clock-stop notification failed for run {run_id}");
+                savepoint.rollback().await?;
+            }
+        }
+    }
     Ok(())
 }
 
-/// The ids the comment inserts need off the failure re-read row: the
-/// joined issue's id / project / workspace (`select_related("work_item",
-/// "work_item__project")`).
+/// The ids the comment insert needs off the failure re-read row: the
+/// joined issue's id and project (`select_related("work_item",
+/// "work_item__project")`). The workspace comes from the scope handle;
+/// the re-read still requires all three present.
 struct FailureCommentIds {
     issue_id: Uuid,
     project_id: Uuid,
-    workspace_id: Uuid,
 }
 
 fn map_failure_comment_ids(
     row: &lifecycle::FailureRereadRow,
 ) -> Result<FailureCommentIds, SweepError> {
-    let (Some(issue_id), Some(project_id), Some(workspace_id)) =
+    let (Some(issue_id), Some(project_id), Some(_)) =
         (row.issue_id, row.issue_project_id, row.issue_workspace_id)
     else {
         return Err(SweepError::BadRow("comment issue row"));
@@ -1373,7 +1914,6 @@ fn map_failure_comment_ids(
     Ok(FailureCommentIds {
         issue_id,
         project_id,
-        workspace_id,
     })
 }
 
@@ -1461,10 +2001,6 @@ async fn run_capacity_plan(
     plan: &finalization::CapacityPlan,
 ) -> Result<(), SweepError> {
     match plan {
-        finalization::CapacityPlan::Cloud { workspace_id } => seams
-            .dispatch_waiting(*workspace_id)
-            .await
-            .map_err(SweepError::Seam),
         finalization::CapacityPlan::Local { runner_id, pod_id } => {
             if let Some(runner_id) = runner_id {
                 // `release_runner_if_idle` (PDASHOSS01-231): free a
@@ -1744,6 +2280,106 @@ mod tests {
             stall_error_detail(360),
             "agent stalled: no events for >360s"
         );
+        // NEWPIDASH-262: assigned-never-started cutoff and detail.
+        assert_eq!(
+            assigned_never_started_cutoff(now),
+            now - chrono::Duration::seconds(ASSIGNED_NEVER_STARTED_SECS)
+        );
+        assert_eq!(ASSIGNED_NEVER_STARTED_SECS, 180);
+        assert_eq!(
+            assigned_never_started_detail(180),
+            "assigned run never started: runner never polled within >180s"
+        );
+        // NEWPIDASH-251: pre-start unconfirmed cutoffs and detail.
+        assert_eq!(
+            pre_start_worktree_cutoff(now),
+            now - chrono::Duration::seconds(ASSIGNED_NEVER_STARTED_SECS)
+        );
+        assert_eq!(
+            pre_start_running_cutoff(now, 360),
+            now - chrono::Duration::seconds(360)
+        );
+        assert_eq!(
+            pre_start_unconfirmed_detail("waiting_for_worktree", 180),
+            "runner never confirmed this run (status=waiting_for_worktree, no runner report >180s); released after 3 minutes"
+        );
+        assert_eq!(
+            pre_start_unconfirmed_detail("running", 360),
+            "runner never confirmed this run (status=running, no runner report >360s); released after 6 minutes"
+        );
+    }
+
+    #[test]
+    fn assigned_never_started_select_shape() {
+        // NEWPIDASH-262: status assigned, started_at NULL, assigned_at < cutoff.
+        let cutoff = utc(2026, 11, 14, 12, 0, 0);
+        let sql = pg_selector(assigned_never_started_select(cutoff));
+        for part in [
+            "\"agent_run\".\"status\" = 'assigned'",
+            "\"agent_run\".\"started_at\" IS NULL",
+            "\"agent_run\".\"assigned_at\" < '2026-11-14 12:00:00.000000 +00:00'",
+            "\"agent_run\".\"runner_id\" IS NOT NULL",
+        ] {
+            assert!(sql.contains(part), "{part} missing: {sql}");
+        }
+        assert!(
+            sql.contains(" ORDER BY \"agent_run\".\"assigned_at\" ASC"),
+            "{sql}"
+        );
+    }
+
+    #[test]
+    fn assigned_never_started_reaps_timestamp_less_capacity_wait() {
+        // NEWPIDASH-399: both reap arms (assigned-never-started and
+        // pre-start-unconfirmed) gate on this wrapper. A waiting report
+        // with a matching token but no `reported_at` is not fresh, so a
+        // past-cutoff run carrying one is reclaimed like a run with a
+        // stale report; only a fresh timestamped report protects it.
+        let now = utc(2026, 11, 14, 12, 0, 0);
+        let tok = Uuid::parse_str("123e4567-e89b-12d3-a456-426614174000").unwrap();
+        let tok_str = tok.to_string();
+        let no_time = json!({
+            "phase": "waiting_for_capacity",
+            "assignment_token": tok_str,
+        });
+        assert!(!is_fresh_capacity_wait(&no_time, Some(tok), now));
+        let stale = json!({
+            "phase": "waiting_for_capacity",
+            "assignment_token": tok_str,
+            "reported_at": "2026-11-14T11:50:00+00:00",
+        });
+        assert!(!is_fresh_capacity_wait(&stale, Some(tok), now));
+        let fresh = json!({
+            "phase": "waiting_for_capacity",
+            "assignment_token": tok_str,
+            "reported_at": "2026-11-14T11:59:30+00:00",
+        });
+        assert!(is_fresh_capacity_wait(&fresh, Some(tok), now));
+    }
+
+    #[test]
+    fn pre_start_unconfirmed_select_shape() {
+        // NEWPIDASH-251: never-observed, runner-bound, per-status bound.
+        let worktree = utc(2026, 11, 14, 12, 0, 0);
+        let running = utc(2026, 11, 14, 11, 54, 0);
+        let sql = pg_selector(pre_start_unconfirmed_select(worktree, running));
+        for part in [
+            "\"agent_run\".\"runner_id\" IS NOT NULL",
+            "NOT EXISTS",
+            "\"runner_live_state\".\"observed_run_id\" = \"agent_run\".\"id\"",
+            "\"agent_run\".\"status\" = 'waiting_for_worktree'",
+            "\"agent_run\".\"assigned_at\" < '2026-11-14 12:00:00.000000 +00:00'",
+            "\"agent_run\".\"status\" = 'running'",
+            "\"agent_run\".\"started_at\" < '2026-11-14 11:54:00.000000 +00:00'",
+        ] {
+            assert!(sql.contains(part), "{part} missing: {sql}");
+        }
+        // Queued must never be reaped by this arm.
+        assert!(!sql.contains("'queued'"), "{sql}");
+        assert!(
+            sql.contains(" ORDER BY \"agent_run\".\"created_at\" ASC"),
+            "{sql}"
+        );
     }
 
     #[test]
@@ -1875,17 +2511,24 @@ mod tests {
             .map(|(list, _)| list)
             .expect("SELECT list");
         let entries: Vec<&str> = select_list.split(", ").collect();
-        let agent_entries: Vec<&str> = entries
+        let mut agent_entries: Vec<&str> = entries
             .iter()
             .filter(|e| e.starts_with("\"agent_run\""))
             .copied()
             .collect();
+        // NEWPIDASH-241 T1: three native-owned columns appended beyond the Django baseline.
+        agent_entries.extend([
+            "\"agent_run\".\"assignment_token\"",
+            "\"agent_run\".\"assignment_protocol\"",
+            "\"agent_run\".\"capacity_wait\"",
+        ]);
         let runner_entries: Vec<&str> = entries
             .iter()
             .filter(|e| e.starts_with("\"runner\""))
             .copied()
             .collect();
-        assert_eq!(agent_entries.len(), 40, "agent_run columns");
+        // NEWPIDASH-241 T1: 42 Django-baseline columns + 3 native-owned columns.
+        assert_eq!(agent_entries.len(), 45, "agent_run columns");
         assert_eq!(
             runner_entries.len(),
             32,
@@ -1963,6 +2606,13 @@ mod tests {
             issue_id: Some(Uuid::nil()),
             issue_project_id: Some(Uuid::nil()),
             issue_workspace_id: Some(Uuid::nil()),
+            failure_reason: String::new(),
+            phase_kind: String::new(),
+            issue_state_id: None,
+            runner_name: None,
+            runner_host_label: None,
+            machine_label: None,
+            machine_host_label: None,
         };
         assert!(map_failure_comment_ids(&full).is_ok());
         let dangling = lifecycle::FailureRereadRow {
@@ -2042,12 +2692,6 @@ mod tests {
         ) -> Pin<Box<dyn Future<Output = Result<(), SeamError>> + Send + '_>> {
             Box::pin(async move { Ok(()) })
         }
-        fn dispatch_waiting(
-            &self,
-            _workspace_id: Uuid,
-        ) -> Pin<Box<dyn Future<Output = Result<(), SeamError>> + Send + '_>> {
-            Box::pin(async move { Ok(()) })
-        }
         fn complete_project_move_handoff(
             &self,
             _run_id: Uuid,
@@ -2057,8 +2701,8 @@ mod tests {
         fn disarm_on_terminal_signal(
             &self,
             _run_id: Uuid,
-        ) -> Pin<Box<dyn Future<Output = Result<(), SeamError>> + Send + '_>> {
-            Box::pin(async move { Ok(()) })
+        ) -> Pin<Box<dyn Future<Output = Result<bool, SeamError>> + Send + '_>> {
+            Box::pin(async move { Ok(false) })
         }
         fn apply_deferred_pause(
             &self,
@@ -2077,6 +2721,12 @@ mod tests {
             _payload: String,
         ) -> Pin<Box<dyn Future<Output = Result<(), SeamError>> + Send + '_>> {
             Box::pin(async move { Ok(()) })
+        }
+        fn issue_transition_hook(
+            &self,
+        ) -> Option<std::sync::Arc<dyn pidash_services::domain::transition::IssueTransitionHook>>
+        {
+            None
         }
     }
 
@@ -2196,13 +2846,6 @@ mod tests {
             self.record(json!({"fn": "drain_pod", "args": [pod_id.to_string()]}));
             Box::pin(async move { Ok(()) })
         }
-        fn dispatch_waiting(
-            &self,
-            workspace_id: Uuid,
-        ) -> Pin<Box<dyn Future<Output = Result<(), SeamError>> + Send + '_>> {
-            self.record(json!({"fn": "dispatch_waiting", "args": [workspace_id.to_string()]}));
-            Box::pin(async move { Ok(()) })
-        }
         fn complete_project_move_handoff(
             &self,
             run_id: Uuid,
@@ -2213,9 +2856,9 @@ mod tests {
         fn disarm_on_terminal_signal(
             &self,
             run_id: Uuid,
-        ) -> Pin<Box<dyn Future<Output = Result<(), SeamError>> + Send + '_>> {
+        ) -> Pin<Box<dyn Future<Output = Result<bool, SeamError>> + Send + '_>> {
             self.record(json!({"fn": "disarm", "args": [run_id.to_string()]}));
-            Box::pin(async move { Ok(()) })
+            Box::pin(async move { Ok(false) })
         }
         fn apply_deferred_pause(
             &self,
@@ -2247,6 +2890,12 @@ mod tests {
             self.record(json!({"publish": channel, "payload": payload}));
             Box::pin(async move { Ok(()) })
         }
+        fn issue_transition_hook(
+            &self,
+        ) -> Option<std::sync::Arc<dyn pidash_services::domain::transition::IssueTransitionHook>>
+        {
+            None
+        }
     }
 
     /// Live cross-check runner, one scenario per invocation:
@@ -2273,7 +2922,7 @@ mod tests {
             .connect(&url)
             .await
             .expect("connect scratch database");
-        crate::queue::ensure_schema(&pool)
+        crate::queue::ensure_schema(&pidash_db::sea_orm_connection(&pool))
             .await
             .expect("ensure queue schema");
         let seams = Arc::new(RecordingSeams {

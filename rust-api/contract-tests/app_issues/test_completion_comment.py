@@ -76,6 +76,16 @@ def _world(seeder):
     seeder.create_project_member(
         workspace["id"], project["id"], owner["id"], role=20
     )
+    # The seeded issues have no creator or assignee, so Rust's default
+    # "Who can run issues" policy would refuse the owner's state move
+    # (DIFF-53, 403 not_issue_runner) before the completion hook this
+    # file is about. project_members admits any Member/Admin; Django
+    # never reads the setting.
+    seeder.db.execute(
+        "UPDATE projects SET settings = COALESCE(settings, '{}'::jsonb) || %s::jsonb"
+        " WHERE id = %s",
+        ('{"issue_run_policy": "project_members"}', project["id"]),
+    )
     return {"owner": owner, "workspace": workspace, "project": project}
 
 

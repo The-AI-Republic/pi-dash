@@ -63,7 +63,7 @@
 //!   (`pidash_db::runner_enroll`), `send_to_runner` + `PubsubStore` +
 //!   `OutboxError::RunnerOffline` (`runner_sessions::pubsub`,
 //!   `pidash_db::runner_sessions`), `AgentRunStatus`
-//!   (`pidash_db::dispatch`), `ISSUE_ACTIVITY_TASK`
+//!   (`pidash_db::agent_runs`), `ISSUE_ACTIVITY_TASK`
 //!   (`app_project::tasks`), `MODEL_ACTIVITY_TASK`
 //!   (`v1_projects::tasks`) — all reused, never re-ported.
 //! * `_create_project_move_handoff_run` runs behind
@@ -104,11 +104,11 @@
 
 use std::fmt::Write as _;
 
+use pidash_db::agent_runs::AgentRunStatus;
 /// Re-exported for the pool implementation + the 404 handler: the
 /// generic resolve-miss detail (`"Project not found"`).
 pub use pidash_db::app_project::models::project::NOT_FOUND_DETAIL;
 use pidash_db::app_project::models::project::{classify_lookup, ProjectLookup};
-use pidash_db::dispatch::AgentRunStatus;
 use pidash_db::runner_sessions::outbox::OutboxError;
 use pidash_types::orchestration::PROJECT_MOVE_HANDOFF_CONFIG_KEY;
 use serde_json::{Map, Value};
@@ -117,13 +117,14 @@ use uuid::Uuid;
 use super::pr_links::TaskEnqueue;
 use super::serializers_detail::serialize_drf_datetime;
 use crate::app_project::tasks::ISSUE_ACTIVITY_TASK;
-use crate::dispatch::tools::{advisory_lock_key, saved_sequence_id};
+use crate::domain::issue_create_sql::{advisory_lock_key, saved_sequence_id};
 use crate::domain::issues_move::{REPOINT_DESCRIPTION_SQL, REPOINT_ISSUE_COMMENT_SQL};
 use crate::orchestration::blockers::{summary_list, BlockerRow};
 use crate::runner_sessions::pubsub::{send_to_runner, PubsubStore};
 use crate::v1_projects::tasks::{model_activity_kwargs, MODEL_ACTIVITY_TASK};
 use crate::v1_work_items::shape_issue::{
-    issue_url, render_issue, BlockerSummary, IssueRow, RepresentationInput, SummaryItem,
+    issue_url, render_issue, BlockerSummary, IssueRow, RepresentationInput, StateDetail,
+    SummaryItem,
 };
 
 // ---------------------------------------------------------------------------
@@ -275,16 +276,16 @@ impl MoveOptions {
 
 /// `issues` columns in `_meta` order (the `SourceIssueRow` projection,
 /// shared by the three issue SELECTs).
-pub const ISSUE_COLUMNS: &str = "\"issues\".\"id\", \"issues\".\"created_at\", \"issues\".\"updated_at\", \"issues\".\"created_by_id\", \"issues\".\"updated_by_id\", \"issues\".\"deleted_at\", \"issues\".\"project_id\", \"issues\".\"workspace_id\", \"issues\".\"parent_id\", \"issues\".\"state_id\", \"issues\".\"point\", \"issues\".\"estimate_point_id\", \"issues\".\"name\", \"issues\".\"description_json\", \"issues\".\"description_html\", \"issues\".\"description_stripped\", \"issues\".\"description_binary\", \"issues\".\"priority\", \"issues\".\"complexity_score\", \"issues\".\"start_date\", \"issues\".\"target_date\", \"issues\".\"sequence_id\", \"issues\".\"sort_order\", \"issues\".\"completed_at\", \"issues\".\"archived_at\", \"issues\".\"is_draft\", \"issues\".\"external_source\", \"issues\".\"external_id\", \"issues\".\"type_id\", \"issues\".\"git_work_branch\", \"issues\".\"workpad\", \"issues\".\"created_via\", \"issues\".\"assigned_pod_id\", \"issues\".\"assigned_runner_id\", \"issues\".\"agent_executor\"";
+pub const ISSUE_COLUMNS: &str = "\"issues\".\"id\", \"issues\".\"created_at\", \"issues\".\"updated_at\", \"issues\".\"created_by_id\", \"issues\".\"updated_by_id\", \"issues\".\"deleted_at\", \"issues\".\"project_id\", \"issues\".\"workspace_id\", \"issues\".\"parent_id\", \"issues\".\"state_id\", \"issues\".\"point\", \"issues\".\"estimate_point_id\", \"issues\".\"name\", \"issues\".\"description_json\", \"issues\".\"description_html\", \"issues\".\"description_stripped\", \"issues\".\"description_binary\", \"issues\".\"priority\", \"issues\".\"complexity_score\", \"issues\".\"start_date\", \"issues\".\"target_date\", \"issues\".\"sequence_id\", \"issues\".\"sort_order\", \"issues\".\"completed_at\", \"issues\".\"archived_at\", \"issues\".\"is_draft\", \"issues\".\"external_source\", \"issues\".\"external_id\", \"issues\".\"type_id\", \"issues\".\"git_work_branch\", \"issues\".\"workpad\", \"issues\".\"created_via\", \"issues\".\"assigned_pod_id\", \"issues\".\"assigned_runner_id\", \"issues\".\"agent_executor\", \"issues\".\"work_type\"";
 
 /// `agent_run` columns in `_meta` order (the `HandoffRunRow` projection).
-pub const AGENT_RUN_COLUMNS: &str = "\"agent_run\".\"id\", \"agent_run\".\"workspace_id\", \"agent_run\".\"owner_id\", \"agent_run\".\"created_by_id\", \"agent_run\".\"pod_id\", \"agent_run\".\"runner_id\", \"agent_run\".\"pinned_runner_id\", \"agent_run\".\"work_item_id\", \"agent_run\".\"scheduler_binding_id\", \"agent_run\".\"parent_run_id\", \"agent_run\".\"status\", \"agent_run\".\"executor_kind\", \"agent_run\".\"dispatch_attempts\", \"agent_run\".\"cancel_requested_at\", \"agent_run\".\"cancel_reason\", \"agent_run\".\"tool_plan\", \"agent_run\".\"terminal_hooks_applied_at\", \"agent_run\".\"terminal_capacity_released_at\", \"agent_run\".\"prompt\", \"agent_run\".\"trigger\", \"agent_run\".\"prompt_manifest\", \"agent_run\".\"phase_kind\", \"agent_run\".\"run_config\", \"agent_run\".\"required_capabilities\", \"agent_run\".\"thread_id\", \"agent_run\".\"agent_metadata\", \"agent_run\".\"lease_expires_at\", \"agent_run\".\"done_payload\", \"agent_run\".\"error_details\", \"agent_run\".\"refusal_category\", \"agent_run\".\"llm_model\", \"agent_run\".\"usage\", \"agent_run\".\"input_tokens\", \"agent_run\".\"output_tokens\", \"agent_run\".\"total_tokens\", \"agent_run\".\"created_at\", \"agent_run\".\"assigned_at\", \"agent_run\".\"started_at\", \"agent_run\".\"ended_at\"";
+pub const AGENT_RUN_COLUMNS: &str = "\"agent_run\".\"id\", \"agent_run\".\"workspace_id\", \"agent_run\".\"owner_id\", \"agent_run\".\"created_by_id\", \"agent_run\".\"pod_id\", \"agent_run\".\"runner_id\", \"agent_run\".\"pinned_runner_id\", \"agent_run\".\"work_item_id\", \"agent_run\".\"scheduler_binding_id\", \"agent_run\".\"parent_run_id\", \"agent_run\".\"status\", \"agent_run\".\"executor_kind\", \"agent_run\".\"dispatch_attempts\", \"agent_run\".\"cancel_requested_at\", \"agent_run\".\"cancel_reason\", \"agent_run\".\"tool_plan\", \"agent_run\".\"terminal_hooks_applied_at\", \"agent_run\".\"terminal_capacity_released_at\", \"agent_run\".\"prompt\", \"agent_run\".\"trigger\", \"agent_run\".\"prompt_manifest\", \"agent_run\".\"phase_kind\", \"agent_run\".\"run_config\", \"agent_run\".\"required_capabilities\", \"agent_run\".\"thread_id\", \"agent_run\".\"agent_metadata\", \"agent_run\".\"lease_expires_at\", \"agent_run\".\"done_payload\", \"agent_run\".\"error_details\", \"agent_run\".\"refusal_category\", \"agent_run\".\"failure_reason\", \"agent_run\".\"llm_model\", \"agent_run\".\"usage\", \"agent_run\".\"input_tokens\", \"agent_run\".\"output_tokens\", \"agent_run\".\"total_tokens\", \"agent_run\".\"created_at\", \"agent_run\".\"assigned_at\", \"agent_run\".\"started_at\", \"agent_run\".\"ended_at\"";
 
 /// Locked re-fetch (`:182-184`): the source-issue fetch with
 /// `select_for_update(of=("self",))` — the lock scopes to the base row
 /// (a bare `FOR UPDATE` would ask Postgres to lock the nullable side of
 /// the `states` outer join and 500).
-pub const SOURCE_ISSUE_LOCK_SQL: &str = "SELECT \"issues\".\"id\", \"issues\".\"created_at\", \"issues\".\"updated_at\", \"issues\".\"created_by_id\", \"issues\".\"updated_by_id\", \"issues\".\"deleted_at\", \"issues\".\"project_id\", \"issues\".\"workspace_id\", \"issues\".\"parent_id\", \"issues\".\"state_id\", \"issues\".\"point\", \"issues\".\"estimate_point_id\", \"issues\".\"name\", \"issues\".\"description_json\", \"issues\".\"description_html\", \"issues\".\"description_stripped\", \"issues\".\"description_binary\", \"issues\".\"priority\", \"issues\".\"complexity_score\", \"issues\".\"start_date\", \"issues\".\"target_date\", \"issues\".\"sequence_id\", \"issues\".\"sort_order\", \"issues\".\"completed_at\", \"issues\".\"archived_at\", \"issues\".\"is_draft\", \"issues\".\"external_source\", \"issues\".\"external_id\", \"issues\".\"type_id\", \"issues\".\"git_work_branch\", \"issues\".\"workpad\", \"issues\".\"created_via\", \"issues\".\"assigned_pod_id\", \"issues\".\"assigned_runner_id\", \"issues\".\"agent_executor\" FROM \"issues\" INNER JOIN \"projects\" ON (\"issues\".\"project_id\" = \"projects\".\"id\") LEFT OUTER JOIN \"states\" ON (\"issues\".\"state_id\" = \"states\".\"id\") INNER JOIN \"workspaces\" ON (\"issues\".\"workspace_id\" = \"workspaces\".\"id\") WHERE (\"issues\".\"deleted_at\" IS NULL AND \"issues\".\"archived_at\" IS NULL AND NOT (\"issues\".\"is_draft\" = TRUE) AND NOT (\"states\".\"group\" = 'triage' AND \"states\".\"group\" IS NOT NULL) AND \"projects\".\"archived_at\" IS NULL AND \"workspaces\".\"slug\" = $1 AND \"issues\".\"project_id\" = $2 AND \"issues\".\"id\" = $3) LIMIT 1 FOR UPDATE OF \"issues\"";
+pub const SOURCE_ISSUE_LOCK_SQL: &str = "SELECT \"issues\".\"id\", \"issues\".\"created_at\", \"issues\".\"updated_at\", \"issues\".\"created_by_id\", \"issues\".\"updated_by_id\", \"issues\".\"deleted_at\", \"issues\".\"project_id\", \"issues\".\"workspace_id\", \"issues\".\"parent_id\", \"issues\".\"state_id\", \"issues\".\"point\", \"issues\".\"estimate_point_id\", \"issues\".\"name\", \"issues\".\"description_json\", \"issues\".\"description_html\", \"issues\".\"description_stripped\", \"issues\".\"description_binary\", \"issues\".\"priority\", \"issues\".\"complexity_score\", \"issues\".\"start_date\", \"issues\".\"target_date\", \"issues\".\"sequence_id\", \"issues\".\"sort_order\", \"issues\".\"completed_at\", \"issues\".\"archived_at\", \"issues\".\"is_draft\", \"issues\".\"external_source\", \"issues\".\"external_id\", \"issues\".\"type_id\", \"issues\".\"git_work_branch\", \"issues\".\"workpad\", \"issues\".\"created_via\", \"issues\".\"assigned_pod_id\", \"issues\".\"assigned_runner_id\", \"issues\".\"agent_executor\", \"issues\".\"work_type\" FROM \"issues\" INNER JOIN \"projects\" ON (\"issues\".\"project_id\" = \"projects\".\"id\") LEFT OUTER JOIN \"states\" ON (\"issues\".\"state_id\" = \"states\".\"id\") INNER JOIN \"workspaces\" ON (\"issues\".\"workspace_id\" = \"workspaces\".\"id\") WHERE (\"issues\".\"deleted_at\" IS NULL AND \"issues\".\"archived_at\" IS NULL AND NOT (\"issues\".\"is_draft\" = TRUE) AND NOT (\"states\".\"group\" = 'triage' AND \"states\".\"group\" IS NOT NULL) AND \"projects\".\"archived_at\" IS NULL AND \"workspaces\".\"slug\" = $1 AND \"issues\".\"project_id\" = $2 AND \"issues\".\"id\" = $3) LIMIT 1 FOR UPDATE OF \"issues\"";
 
 /// Target-membership probe (`:146-152`): active `role >= MEMBER`
 /// membership. `$1` slug, `$2` target project id, `$3` actor id.
@@ -352,7 +353,7 @@ pub mod orm {
 
     /// The `SourceIssueRow` columns (the full row minus the JSON,
     /// stripped-text and workpad columns nothing reads).
-    pub const SOURCE_ROW_COLUMNS: [issues::Column; 32] = [
+    pub const SOURCE_ROW_COLUMNS: [issues::Column; 33] = [
         issues::Column::Id,
         issues::Column::CreatedAt,
         issues::Column::UpdatedAt,
@@ -385,6 +386,7 @@ pub mod orm {
         issues::Column::AssignedPodId,
         issues::Column::AssignedRunnerId,
         issues::Column::AgentExecutor,
+        issues::Column::WorkType,
     ];
 
     /// `Issue.issue_objects` over the source-row columns: INNER
@@ -762,6 +764,7 @@ pub struct SourceIssueRow {
     pub git_work_branch: String,
     pub created_via: Option<String>,
     pub agent_executor: Option<String>,
+    pub work_type: Option<String>,
     pub created_by_id: Option<Uuid>,
     pub updated_by_id: Option<Uuid>,
 }
@@ -923,6 +926,13 @@ pub trait MoveStore {
         &self,
         runner_id: Option<Uuid>,
     ) -> Result<Option<serde_json::Value>, StoreError>;
+
+    /// `state_detail` parts `(name, group)` for the `current_instance`
+    /// render (PDASHOSS01-404): `None` when the issue has no state.
+    async fn representation_state_detail(
+        &self,
+        state_id: Option<Uuid>,
+    ) -> Result<Option<(String, String)>, StoreError>;
 
     /// Default non-triage state (`dispatch::tools::CREATE_SAVE_DEFAULT_STATE_SQL`).
     async fn target_default_state(
@@ -1593,6 +1603,7 @@ async fn render_current_instance<S: MoveStore>(
     let runner_detail = store
         .representation_assigned_runner_detail(issue.assigned_runner_id)
         .await?;
+    let state_detail = store.representation_state_detail(issue.state_id).await?;
     let created_by_s = issue.created_by_id.map(|id| id.to_string());
     let updated_by_s = issue.updated_by_id.map(|id| id.to_string());
     let created_at_s = serialize_drf_datetime(issue.created_at);
@@ -1661,6 +1672,7 @@ async fn render_current_instance<S: MoveStore>(
         git_work_branch: &issue.git_work_branch,
         created_via: issue.created_via.as_deref(),
         agent_executor: issue.agent_executor.as_deref(),
+        work_type: issue.work_type.as_deref(),
         created_by: created_by_s.as_deref(),
         updated_by: updated_by_s.as_deref(),
         project: &project_s,
@@ -1672,6 +1684,9 @@ async fn render_current_instance<S: MoveStore>(
         assigned_runner: runner_s.as_deref(),
         assigned_runner_detail: runner_detail.as_ref(),
         dispatch_wait: None,
+        state_detail: state_detail
+            .as_ref()
+            .map(|(name, group)| StateDetail { name, group }),
     };
     let input = RepresentationInput {
         row: &row,
@@ -1684,6 +1699,8 @@ async fn render_current_instance<S: MoveStore>(
         expanded_labels: &[],
         blockers: Some(&blockers),
         relations: None,
+        code_reviews: None,
+        active_run: None,
         expansions: &[],
     };
     let data = render_issue(&input)
@@ -2031,6 +2048,7 @@ mod tests {
             git_work_branch: String::new(),
             created_via: None,
             agent_executor: None,
+            work_type: None,
             created_by_id: Some(uuid(0x40)),
             updated_by_id: None,
         }
@@ -2237,6 +2255,14 @@ mod tests {
             _runner_id: Option<Uuid>,
         ) -> Result<Option<serde_json::Value>, StoreError> {
             self.log("representation_assigned_runner_detail");
+            Ok(None)
+        }
+
+        async fn representation_state_detail(
+            &self,
+            _state_id: Option<Uuid>,
+        ) -> Result<Option<(String, String)>, StoreError> {
+            self.log("representation_state_detail");
             Ok(None)
         }
 
@@ -2687,7 +2713,7 @@ mod tests {
             MoveResult::AlreadyThere(_) => panic!("expected a move"),
         };
         let calls = store.calls.borrow();
-        let head = &calls[..14];
+        let head = &calls[..15];
         assert_eq!(
             head,
             [
@@ -2702,13 +2728,14 @@ mod tests {
                 "representation_blocking",
                 "representation_has_open_blockers",
                 "representation_assigned_runner_detail",
+                "representation_state_detail",
                 "target_default_state",
                 "lock_source_issue",
                 "advisory_lock_project",
             ]
         );
         assert_eq!(
-            &calls[14..27],
+            &calls[15..28],
             [
                 "lock_handoff_runs",
                 "max_target_sequence",
@@ -2726,12 +2753,12 @@ mod tests {
             ]
         );
         assert_eq!(
-            &calls[27..29],
+            &calls[28..30],
             ["moved_comment_ids", "moved_description_ids"]
         );
-        assert_eq!(calls[29..41], ["repoint_related"; 12]);
-        assert_eq!(&calls[41..], ["moved_issue"]);
-        assert_eq!(calls.len(), 42);
+        assert_eq!(calls[30..42], ["repoint_related"; 12]);
+        assert_eq!(&calls[42..], ["moved_issue"]);
+        assert_eq!(calls.len(), 43);
 
         // Repoint order is Python's call order.
         assert_eq!(*store.repoints.borrow(), REPOINT_ORDER);

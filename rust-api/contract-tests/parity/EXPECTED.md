@@ -137,17 +137,17 @@ G6 :: /api/workspaces/{slug}/workspace-themes/{pk}/ :: POST:serves-but-django-40
 
 ### G7 — engine runner endpoints pending NEWPIDASH-50 (0 rows)
 
-All seven Django routes of the engine-credential / machine-identity
-surface are Rust-owned: the four NEWPIDASH-50 engine-credential routes
-(engine-sign-out, engine/profile, engine/model-token,
-engine/credential/revoke) and the three NEWPIDASH-52 daemon dev-machine
+All six Django routes of the engine-credential / machine-identity
+surface are Rust-owned: the three NEWPIDASH-50 engine-credential routes
+(engine/profile, engine/model-token, engine/credential/revoke; the web
+engine-sign-out was removed by desktop_unified_signin) and the three NEWPIDASH-52 daemon dev-machine
 routes (GET/PATCH, merge-into, replace-candidates). Nothing pending.
 
 ```expected-routes
 
 ```
 
-### Rust-only routes (9, all justified in-script)
+### Rust-only routes (11, all justified in-script)
 
 New Rust-only surface fails the check until a justification is added to
 `RUST_ONLY_JUSTIFICATIONS` in `route_inventory.py` (reviewed). Current:
@@ -163,6 +163,10 @@ New Rust-only surface fails the check until a justification is added to
   Django's compound `{project_identifier}-{issue_identifier}` (the
   `ALIASES` join; dashless segments proxy so Django answers its own
   404 — behaviorally exact, hence not rust-only).
+- `/api/runners/{runner_id}/reconfigure/` and
+  `/api/runners/{runner_id}/reconfigure/{request_id}/` — the runner edit
+  dialog's machine-settings path (#3399): new-system-only, the old system
+  has no runner edit, so Django has no counterpart.
 - The four v1 scheduler read routes (`.../schedulers/`,
   `.../projects/{project_id}/schedulers[/{scheduler_id}[/runs]]/`) —
   stage-8 drift (PIDASHCONV-1061): live on `origin/main` (04920ea3) but
@@ -220,17 +224,34 @@ stays reserved in `WIRE_GAPS`.
 
 ```
 
-### W-cloud-agent (0 rows; wired)
+### W-cloud-agent (3 rows; retired by the agent-naming P3)
 
-Fix: PIDASHCONV-832 (wired `register_execute_tasks` in `worker()`:
-scan/sweep/expire execute in Rust on bin-local live seams. The run
-handler is overridden with an explicit forward — the model runtime
-(pydantic-ai) has no Rust counterpart, so Python keeps executing
-runs; PIDASHCONV-866 tracks true run ownership. The `W-cloud-agent`
-gap id stays reserved in `WIRE_GAPS`).
+P3 (agent-naming spec §5.2) deleted the retired cloud plane: Rust no
+longer registers the three cloud tasks. Django still lists them, so
+they diff as MISSING under the reserved `W-cloud-agent` gap id.
+`managed_runner.expire_waiting_runs` is NOT in this list: it moved to
+`jobs/src/runner_runs/waiting_expiry.rs` and stays OWNED.
 
 ```expected-jobs
+W-cloud-agent :: cloud_agent.run_agent_run :: absent-from-rust-table
+W-cloud-agent :: cloud_agent.scan_queued_runs :: absent-from-rust-table
+W-cloud-agent :: cloud_agent.sweep_stale_runs :: absent-from-rust-table
+```
 
+### W-github-sync (3 rows; retired in Rust by PDASHOSS01-358)
+
+PDASHOSS01-358 (c111c75d3, #3041, github\_\* sunset) deleted the legacy
+`github_sync_task` poller from the Rust worker: no Rust registration,
+the 4h beat runs `git_sync.sync_all_bindings` instead, and the deploy
+step drops queued `pi_dash.bgtasks.github_sync_task.%` rows. Django
+still registers the three tasks (its oracles pin them until the Django
+side of the sunset lands), so they diff as MISSING under the reserved
+`W-github-sync` gap id. Delete this block when Django drops them.
+
+```expected-jobs
+W-github-sync :: pi_dash.bgtasks.github_sync_task.post_completion_comment :: absent-from-rust-table
+W-github-sync :: pi_dash.bgtasks.github_sync_task.sync_all_repos :: absent-from-rust-table
+W-github-sync :: pi_dash.bgtasks.github_sync_task.sync_one_repo :: absent-from-rust-table
 ```
 
 ### W-mail (0 rows; wired by PIDASHCONV-865)
@@ -304,4 +325,9 @@ since the PIDASHCONV-1055 main→rust-dev merge (2d029396);
 PIDASHCONV-1087 deleted their `RUST_AHEAD_BEAT_ENTRIES` rows.
 
 Any other beat drift fails the check structurally — there is no
-"expected beat miss" list.
+"expected beat miss" list. The one exception is `RETIRED_BEAT_ENTRIES`
+in `job_inventory.py`: the two cloud beat entries
+(`cloud-agent-scan-queued-runs`, `cloud-agent-sweep-stale-runs`) that the
+agent-naming P3 retired in Rust while Django still schedules them. They
+diff RETIRED under `W-cloud-agent`; the row must go once Django drops
+the entry.

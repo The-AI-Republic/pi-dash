@@ -102,7 +102,7 @@ use sea_orm::sea_query::{
 };
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, EntityTrait, FromQueryResult,
-    QueryFilter, QueryOrder, QuerySelect, Set,
+    QueryFilter, QueryOrder, QuerySelect,
 };
 use serde_json::{Map, Value};
 use sqlx::PgPool;
@@ -119,6 +119,8 @@ use std::sync::Arc;
 
 use pidash_services::domain::activity::TaskEnqueueHook;
 use pidash_services::domain::comments as comment_domain;
+use pidash_services::domain::issue_links as link_domain;
+use pidash_services::domain::scope::{ScopeError, ScopedIssue};
 use pidash_services::domain::transition::IssueTransitionHook;
 use pidash_services::domain::{WriteActor, WriteCtx, WriteScope};
 use pidash_services::operations;
@@ -193,6 +195,8 @@ pub enum Denial {
     NotFound(String),
     /// 409, view-inline body (external duplicate).
     Conflict(String),
+    /// 409, archived project (NEWPIDASH-236, pre-rendered body).
+    ProjectArchived(String),
     /// 500, generic branch.
     ServerError,
 }
@@ -231,6 +235,7 @@ impl Denial {
             ),
             Denial::NotFound(body) => (StatusCode::NOT_FOUND, body.clone()),
             Denial::Conflict(body) => (StatusCode::CONFLICT, body.clone()),
+            Denial::ProjectArchived(body) => (StatusCode::CONFLICT, body.clone()),
             Denial::ServerError => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 SERVER_ERROR_BODY.to_owned(),
@@ -263,10 +268,10 @@ fn json_created(body: String) -> Response {
 }
 
 /// Map an operation failure onto the `Denial` arms the moved handlers
-/// used (OVL-14, PIDASHCONV-1649). The comment operations never return
-/// the issues-missing/move-only variants (`NotFound`, `NotFoundBody`,
-/// `ProjectNotFound`, `Rejection`), so those arms 500 instead of
-/// rendering a body this module cannot spell.
+/// used (OVL-14, PIDASHCONV-1649). Only the comment create returns
+/// `NotFound` (its NEWPIDASH-459 scope miss), and its call site maps that
+/// arm to the route's 404 before this conversion runs — so the blanket
+/// arms below 500 instead of rendering a body this module cannot spell.
 impl From<operations::Error> for Denial {
     fn from(error: operations::Error) -> Self {
         match error {
@@ -277,6 +282,7 @@ impl From<operations::Error> for Denial {
             operations::Error::NotFound
             | operations::Error::NotFoundBody(_)
             | operations::Error::ProjectNotFound
+            | operations::Error::PreconditionFailed(_)
             | operations::Error::Rejection { .. } => Denial::ServerError,
         }
     }
@@ -718,11 +724,18 @@ async fn require_gate(
     let gate = gate_for(route, method);
     let facts = entity_facts(pool, workspace_id, workspace_slug, user_id, project_id).await?;
     let scope = TenantScope::new(pidash_types::WorkspaceId::from(workspace_slug.to_owned()));
-    if decide(gate, method, &scope, &facts) {
-        Ok(())
-    } else {
-        Err(Denial::Forbidden)
+    if !decide(gate, method, &scope, &facts) {
+        return Err(Denial::Forbidden);
     }
+    if let Some(info) = crate::project_archived::archived_by_id(pool, *project_id)
+        .await
+        .map_err(|_| Denial::ServerError)?
+    {
+        return Err(Denial::ProjectArchived(
+            crate::project_archived::archived_body(&info),
+        ));
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1508,11 +1521,12 @@ async fn expand_issue(
     // soft-deletion scope, so a soft-deleted issue still renders (with its
     // `deleted_at`) instead of collapsing to null (PIDASHCONV-789#4,
     // live-probed).
-    let row = issues::Entity::find_by_id(*issue_id)
-        .one(&orm(pool))
+    // The state's name and group come from the same statement (a LEFT JOIN),
+    // so an expanded page adds no `states` query per row.
+    let found = pidash_services::read::fetch_issue_with_state_detail(&orm(pool), *issue_id)
         .await
         .map_err(|error| db_error(error, "expand-issue"))?;
-    let Some(row) = row else {
+    let Some((row, state_detail)) = found else {
         return Ok(Value::Null);
     };
     let id = row.id.to_string();
@@ -1537,6 +1551,7 @@ async fn expand_issue(
     let git_work_branch: Option<String> = Some(row.git_work_branch);
     let created_via = row.created_via;
     let agent_executor = row.agent_executor;
+    let work_type = row.work_type;
     let created_by = row.created_by_id.map(|id| id.to_string());
     let updated_by = row.updated_by_id.map(|id| id.to_string());
     let project = Some(row.project_id.to_string());
@@ -1603,6 +1618,7 @@ async fn expand_issue(
         git_work_branch: git_work_branch.as_deref().unwrap_or(""),
         created_via: created_via.as_deref(),
         agent_executor: agent_executor.as_deref(),
+        work_type: work_type.as_deref(),
         created_by: created_by.as_deref(),
         updated_by: updated_by.as_deref(),
         project: project.as_deref().unwrap_or(""),
@@ -1614,6 +1630,9 @@ async fn expand_issue(
         assigned_runner: assigned_runner.as_deref(),
         assigned_runner_detail: assigned_runner_detail.as_ref(),
         dispatch_wait: None,
+        state_detail: state_detail
+            .as_ref()
+            .map(|(name, group)| shape::StateDetail { name, group }),
     };
     let assignee_ids = fetch_assignee_ids(pool, issue_id).await?;
     let assignee_refs: Vec<&str> = assignee_ids.iter().map(String::as_str).collect();
@@ -1654,6 +1673,8 @@ async fn expand_issue(
         expanded_labels: &[],
         blockers: Some(&blockers),
         relations: None,
+        code_reviews: None,
+        active_run: None,
         expansions: &[],
     })
     .map_err(|_| Denial::ServerError)?;
@@ -3345,47 +3366,46 @@ async fn link_post_inner(
         // (`serializers/issue.py:617-620`, verified live).
         return Err(Denial::FieldErrors(LINK_DUP_BODY.to_owned()));
     }
-    // `ProjectBaseModel.save` sets the workspace from the project.
+    // The target scope (NEWPIDASH-459): the work item must belong to the
+    // gated project. A bogus id or a row from another project is the
+    // route's 404, replacing the old FK-violation 400. The check sits past
+    // the duplicate guard so a duplicate URL keeps its 400, like Django.
+    // The workspace comes from the scoped row, like
+    // `ProjectBaseModel.save` set it from the project.
     let db = orm(&pre.pool);
-    let link_workspace: Option<Uuid> = projects::Entity::find_by_id(project_id)
-        .select_only()
-        .column(projects::Column::WorkspaceId)
-        .into_tuple()
-        .one(&db)
+    let scope = ScopedIssue::resolve(&db, *issue_id, project_id)
         .await
-        .map_err(|error| db_error(error, "link-post-workspace"))?;
-    let Some(link_workspace) = link_workspace else {
-        // Unreachable past the gate (membership implies the project), but
-        // Python would `IntegrityError` the create here.
-        return Err(Denial::FieldErrors(PAYLOAD_NOT_VALID_BODY.to_owned()));
-    };
+        .map_err(|error| match error {
+            ScopeError::NotFound => Denial::NotFound(RESOURCE_NOT_FOUND_BODY.to_owned()),
+            ScopeError::Db(error) => db_error(error, "link-post-scope"),
+        })?;
+    let link_workspace = scope.workspace_id();
     let link_id = Uuid::new_v4();
     // Two `now()` calls like the two `auto_now`/`auto_now_add` pre_saves.
     let created_at = now_utc();
     let updated_at = now_utc();
     let title = validated.title.unwrap_or(None);
-    // Bare entity insert (no `ActiveModelBehavior` hooks): the same
-    // columns the old statement listed, `updated_by_id` NULL.
-    issue_links::Entity::insert(issue_links::ActiveModel {
-        id: Set(link_id),
-        created_at: Set(created_at.into()),
-        updated_at: Set(updated_at.into()),
-        created_by_id: Set(Some(pre.actor.id)),
-        updated_by_id: Set(None),
-        project_id: Set(project_id),
-        workspace_id: Set(link_workspace),
-        issue_id: Set(*issue_id),
-        title: Set(title.clone()),
-        url: Set(validated.url.clone()),
-        metadata: Set(serde_json::json!({})),
-        deleted_at: Set(None),
-    })
-    .exec(&db)
+    // Bare row insert (no `ActiveModelBehavior` hooks): the same columns
+    // the old statement listed, `updated_by_id` NULL.
+    link_domain::insert_link(
+        &db,
+        &scope,
+        &link_domain::LinkInsert {
+            id: link_id,
+            created_at,
+            updated_at,
+            created_by: Some(pre.actor.id),
+            title: title.clone(),
+            url: validated.url.clone(),
+            metadata: serde_json::json!({}),
+        },
+    )
     .await
     .map_err(|error| {
-        // No issue lookup precedes the create: a bogus `issue_id`
-        // violates the FK, and `handle_exception` answers the
-        // `IntegrityError` 400 (`api/views/base.py:142-147`).
+        // The scoped load above already proved the issue row, so an FK
+        // violation here is a stale race, answered the way
+        // `handle_exception` answers the `IntegrityError` 400
+        // (`api/views/base.py:142-147`).
         let error = into_sqlx(error);
         if is_fk_violation(&error) {
             Denial::FieldErrors(PAYLOAD_NOT_VALID_BODY.to_owned())
@@ -4037,7 +4057,7 @@ pub async fn post_comment(
     }
 }
 
-async fn comment_post_inner(
+pub(super) async fn comment_post_inner(
     state: &AppState,
     headers: &HeaderMap,
     slug: &str,
@@ -4094,6 +4114,10 @@ async fn comment_post_inner(
             _ => operations::Error::ServerError,
         })
     };
+    // The operation's scope miss (NEWPIDASH-459: a bogus issue id or a row
+    // from another project) renders the route's existing 404 here; the
+    // blanket `From` mapping keeps its 500 arm for the variants this
+    // module's operations never return.
     let outcome = operations::comments::create(
         &deps,
         &ctx,
@@ -4104,7 +4128,11 @@ async fn comment_post_inner(
             emit_model_activity: true,
         },
     )
-    .await?;
+    .await
+    .map_err(|error| match error {
+        operations::Error::NotFound => Denial::NotFound(RESOURCE_NOT_FOUND_BODY.to_owned()),
+        error => error.into(),
+    })?;
     op_response(outcome)
 }
 
@@ -6070,7 +6098,7 @@ mod tests {
 mod orm_tests {
     use super::*;
     use sea_orm::sea_query::{Iden, PostgresQueryBuilder};
-    use sea_orm::QueryTrait;
+    use sea_orm::{QueryTrait, Set};
 
     fn nil() -> Uuid {
         Uuid::nil()

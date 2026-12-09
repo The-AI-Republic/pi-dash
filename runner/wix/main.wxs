@@ -148,6 +148,21 @@
                                 Source='$(var.CargoTargetBinDir)\pidash.exe'
                                 KeyPath='yes'/>
                         </Component>
+                        <!--
+                          The `opendash` alias (design §5 P2): a real
+                          opendash.exe copy of the same verified pidash.exe
+                          bytes. A second File from the same source needs no
+                          new payload, only its own component; `pidash
+                          update` refreshes it on every update.
+                        -->
+                        <Component Id='aliasExe' Guid='*'>
+                            <File
+                                Id='aliasExeFile'
+                                Name='opendash.exe'
+                                DiskId='1'
+                                Source='$(var.CargoTargetBinDir)\pidash.exe'
+                                KeyPath='yes'/>
+                        </Component>
 
                         <!--
                           Sign-in helper invoked by the ExitDialog checkbox.
@@ -284,6 +299,7 @@
             <!--<ComponentRef Id='License'/>-->
 
             <ComponentRef Id='binary0'/>
+            <ComponentRef Id='aliasExe'/>
             <ComponentRef Id='engineBinary'/>
             <ComponentRef Id='engineCommandRunner'/>
             <ComponentRef Id='engineSandboxSetup'/>

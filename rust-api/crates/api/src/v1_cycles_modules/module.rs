@@ -1480,6 +1480,7 @@ pub struct IssueDetail {
     pub git_work_branch: String,
     pub created_via: Option<String>,
     pub agent_executor: Option<String>,
+    pub work_type: Option<String>,
     pub created_by: Option<uuid::Uuid>,
     pub updated_by: Option<uuid::Uuid>,
     pub project_id: uuid::Uuid,
@@ -1524,6 +1525,7 @@ impl IssueDetail {
             git_work_branch: row_string(row, "git_work_branch", site)?,
             created_via: row_string_opt(row, "created_via", site)?,
             agent_executor: row_string_opt(row, "agent_executor", site)?,
+            work_type: row_string_opt(row, "work_type", site)?,
             created_by: row_uuid_opt(row, "created_by_id", site)?,
             updated_by: row_uuid_opt(row, "updated_by_id", site)?,
             project_id: row_uuid(row, "project_id", site)?,
@@ -1534,6 +1536,56 @@ impl IssueDetail {
             type_id: row_uuid_opt(row, "type_id", site)?,
             assigned_pod_id: row_uuid_opt(row, "assigned_pod_id", site)?,
         })
+    }
+}
+
+/// A state's `(name, group)`: the parts of the `IssueSerializer`
+/// `state_detail` object (PDASHOSS01-404).
+pub type StateDetail = (String, String);
+
+/// `state_detail` parts for a page of issue rows, in one `states` read
+/// (Django `select_related`s nothing here, but each row reads
+/// `obj.state` through the FK descriptor's base manager — no
+/// `deleted_at` scope).
+pub async fn fetch_state_details(
+    pool: &PgPool,
+    state_ids: impl IntoIterator<Item = uuid::Uuid>,
+) -> Result<std::collections::HashMap<uuid::Uuid, StateDetail>, DbErr> {
+    let ids: Vec<uuid::Uuid> = state_ids.into_iter().collect();
+    if ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let rows: Vec<(uuid::Uuid, String, String)> = states::Entity::find()
+        .select_only()
+        .columns([
+            states::Column::Id,
+            states::Column::Name,
+            states::Column::Group,
+        ])
+        .filter(states::Column::Id.is_in(ids))
+        .into_tuple()
+        .all(&orm(pool))
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, name, group)| (id, (name, group)))
+        .collect())
+}
+
+/// `state_detail` parts for one issue (single-item renders).
+pub async fn fetch_state_detail(
+    pool: &PgPool,
+    state_id: Option<uuid::Uuid>,
+) -> Result<Option<StateDetail>, DbErr> {
+    pidash_services::read::work_items::fetch_state_detail_parts(&orm(pool), state_id).await
+}
+
+/// `IssueSerializer.get_state_detail`: `{name, group}`, or null when the
+/// issue has no state.
+pub fn render_state_detail(state_detail: Option<&StateDetail>) -> Value {
+    match state_detail {
+        None => Value::Null,
+        Some((name, group)) => serde_json::json!({ "name": name, "group": group }),
     }
 }
 
@@ -1549,17 +1601,20 @@ pub async fn render_issue(
     detail: &IssueDetail,
     assignees: &[uuid::Uuid],
     labels: &[uuid::Uuid],
+    state_detail: Option<&StateDetail>,
     url: Option<String>,
     timezone: &Tz,
     fields: Option<&[String]>,
     expand: Option<&[String]>,
 ) -> Result<Value, Denial> {
-    let mut map = serde_json::Map::with_capacity(36);
+    let mut map = serde_json::Map::with_capacity(37);
     map.insert("id".to_owned(), render_uuid(&detail.id));
     map.insert("type_id".to_owned(), render_uuid_opt(&detail.type_id));
     if let Some(url) = url {
         map.insert("url".to_owned(), Value::String(url));
     }
+    // Declared method field after `url` (PDASHOSS01-404).
+    map.insert("state_detail".to_owned(), render_state_detail(state_detail));
     map.insert(
         "created_at".to_owned(),
         Value::String(crate::serializer::render_datetime_in(
@@ -1641,6 +1696,7 @@ pub async fn render_issue(
         "agent_executor".to_owned(),
         render_string_opt(&detail.agent_executor),
     );
+    map.insert("work_type".to_owned(), render_string_opt(&detail.work_type));
     map.insert("created_by".to_owned(), render_uuid_opt(&detail.created_by));
     map.insert("updated_by".to_owned(), render_uuid_opt(&detail.updated_by));
     map.insert("project".to_owned(), render_uuid(&detail.project_id));
@@ -4866,20 +4922,34 @@ pub async fn list_module_issues_inner(
     let window = page_window(query, rows.len())?;
     let fields = fields_param(query, "fields");
     let expand = fields_param(query, "expand");
+    let details = rows[window.start..window.stop]
+        .iter()
+        .map(|row| IssueDetail::decode(row, "module-issues-list"))
+        .collect::<Result<Vec<_>, _>>()?;
+    // One `states` read for the page's `state_detail` objects.
+    let state_details = fetch_state_details(
+        &pre.pool,
+        details.iter().filter_map(|detail| detail.state_id),
+    )
+    .await
+    .map_err(|error| db_error(error, "state-detail"))?;
     let mut results = Vec::new();
-    for row in &rows[window.start..window.stop] {
-        let detail = IssueDetail::decode(row, "module-issues-list")?;
+    for detail in &details {
         let assignees = fetch_assignees(&pre.pool, &detail.id).await?;
         let labels = fetch_issue_labels(&pre.pool, &detail.id).await?;
         let url = identifier
             .as_deref()
             .and_then(|identifier| issue_url(state, slug, identifier, detail.sequence_id));
+        let state_detail = detail
+            .state_id
+            .and_then(|state_id| state_details.get(&state_id));
         results.push(
             render_issue(
                 &pre.pool,
-                &detail,
+                detail,
                 &assignees,
                 &labels,
+                state_detail,
                 url,
                 &timezone,
                 fields.as_deref(),
@@ -5700,6 +5770,111 @@ mod tests {
     use axum::http::StatusCode;
     use std::collections::HashMap;
     use tower::ServiceExt;
+
+    /// PDASHOSS01-404: `state_detail` renders right after `url`, is `null`
+    /// without a state, and `?fields=state_detail` keeps only that object.
+    #[tokio::test]
+    async fn render_issue_carries_state_detail() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://unused@127.0.0.1:1/unused")
+            .expect("lazy pool");
+        let now = chrono::Utc::now();
+        let detail = IssueDetail {
+            id: uuid::Uuid::new_v4(),
+            created_at: now,
+            updated_at: now,
+            deleted_at: None,
+            point: None,
+            name: "n".to_owned(),
+            description_html: String::new(),
+            description_binary: None,
+            priority: None,
+            complexity_score: None,
+            start_date: None,
+            target_date: None,
+            sequence_id: 1,
+            sort_order: 1.0,
+            completed_at: None,
+            archived_at: None,
+            is_draft: false,
+            external_source: None,
+            external_id: None,
+            git_work_branch: String::new(),
+            created_via: None,
+            agent_executor: None,
+            work_type: None,
+            created_by: None,
+            updated_by: None,
+            project_id: uuid::Uuid::new_v4(),
+            workspace_id: uuid::Uuid::new_v4(),
+            parent_id: None,
+            state_id: Some(uuid::Uuid::new_v4()),
+            estimate_point_id: None,
+            type_id: None,
+            assigned_pod_id: None,
+        };
+        let done: StateDetail = ("Done".to_owned(), "completed".to_owned());
+        let tz = chrono_tz::Tz::UTC;
+        let full = render_issue(
+            &pool,
+            &detail,
+            &[],
+            &[],
+            Some(&done),
+            Some("https://x/1".to_owned()),
+            &tz,
+            None,
+            None,
+        )
+        .await
+        .expect("render");
+        let keys: Vec<&str> = full
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            &keys[..5],
+            ["id", "type_id", "url", "state_detail", "created_at"]
+        );
+        assert_eq!(
+            full["state_detail"],
+            serde_json::json!({"name": "Done", "group": "completed"})
+        );
+        let fields = vec!["state_detail".to_owned()];
+        let only = render_issue(
+            &pool,
+            &detail,
+            &[],
+            &[],
+            Some(&done),
+            None,
+            &tz,
+            Some(&fields),
+            None,
+        )
+        .await
+        .expect("render");
+        assert_eq!(
+            only,
+            serde_json::json!({"state_detail": {"name": "Done", "group": "completed"}})
+        );
+        let stateless = render_issue(
+            &pool,
+            &detail,
+            &[],
+            &[],
+            None,
+            None,
+            &tz,
+            Some(&fields),
+            None,
+        )
+        .await
+        .expect("render");
+        assert_eq!(stateless, serde_json::json!({"state_detail": null}));
+    }
 
     fn origin_state(app_base_url: Option<&str>, web_url: Option<&str>) -> AppState {
         let mut settings = pidash_db::config::Settings::test_defaults();

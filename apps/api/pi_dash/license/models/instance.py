@@ -36,6 +36,11 @@ class Instance(BaseModel):
     is_support_required = models.BooleanField(default=True)
     # is setup done
     is_setup_done = models.BooleanField(default=False)
+    # One-time setup proof for the first-admin claim. Only a SHA-256 hex
+    # digest is stored; the proof itself is printed once by
+    # `manage.py rotate_setup_proof` and cleared when the claim succeeds.
+    setup_proof_hash = models.CharField(max_length=64, null=True, blank=True)
+    setup_proof_issued_at = models.DateTimeField(null=True, blank=True)
     # signup screen
     is_signup_screen_visited = models.BooleanField(default=False)
     is_verified = models.BooleanField(default=False)

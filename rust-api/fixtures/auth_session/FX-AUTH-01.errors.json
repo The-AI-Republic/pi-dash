@@ -64,10 +64,11 @@
   "ADMIN_USER_ALREADY_EXIST": 5180,
   "ADMIN_USER_DOES_NOT_EXIST": 5185,
   "ADMIN_USER_DEACTIVATED": 5190,
+  "INVALID_SETUP_PROOF": 5195,
   "RATE_LIMIT_EXCEEDED": 5900,
   "AUTHENTICATION_FAILED": 5999
  },
- "n_codes": 56,
+ "n_codes": 57,
  "no_payload_vectors": {
   "INSTANCE_NOT_CONFIGURED": {
    "error_code": 5000,
@@ -284,6 +285,10 @@
   "ADMIN_USER_DEACTIVATED": {
    "error_code": 5190,
    "error_message": "ADMIN_USER_DEACTIVATED"
+  },
+  "INVALID_SETUP_PROOF": {
+   "error_code": 5195,
+   "error_message": "INVALID_SETUP_PROOF"
   },
   "RATE_LIMIT_EXCEEDED": {
    "error_code": 5900,

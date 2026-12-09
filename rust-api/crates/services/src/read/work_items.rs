@@ -14,8 +14,8 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use pidash_db::entity::{
-    estimate_points, file_assets, issue_assignees, issue_comments, issue_labels, issue_relations,
-    issues, project_members, projects, states, users, workspaces,
+    estimate_points, file_assets, git_code_review_links, issue_assignees, issue_comments,
+    issue_labels, issue_relations, issues, project_members, projects, states, users, workspaces,
 };
 use sea_orm::sea_query::{Alias, Expr, Func, SimpleExpr};
 use sea_orm::{
@@ -30,11 +30,12 @@ use crate::v1_work_items::{filter_fields, FieldSpec};
 /// The `issues.*` columns every read path selects (F18-05 column order).
 /// `description_json` / `description_stripped` / `workpad` are unrendered
 /// and unread here, so they stay out of the select list.
-pub const ISSUE_SELECT_COLS: &str = r#""issues"."id", "issues"."created_at", "issues"."updated_at", "issues"."deleted_at", "issues"."point", "issues"."name", "issues"."description_html", "issues"."description_binary", "issues"."priority", "issues"."complexity_score", "issues"."start_date", "issues"."target_date", "issues"."sequence_id", "issues"."sort_order", "issues"."completed_at", "issues"."archived_at", "issues"."is_draft", "issues"."external_source", "issues"."external_id", "issues"."git_work_branch", "issues"."created_via", "issues"."agent_executor", "issues"."created_by_id", "issues"."updated_by_id", "issues"."project_id", "issues"."workspace_id", "issues"."parent_id", "issues"."state_id", "issues"."estimate_point_id", "issues"."type_id", "issues"."assigned_pod_id", "issues"."assigned_runner_id""#;
+pub const ISSUE_SELECT_COLS: &str = r#""issues"."id", "issues"."created_at", "issues"."updated_at", "issues"."deleted_at", "issues"."point", "issues"."name", "issues"."description_html", "issues"."description_binary", "issues"."priority", "issues"."complexity_score", "issues"."start_date", "issues"."target_date", "issues"."sequence_id", "issues"."sort_order", "issues"."completed_at", "issues"."archived_at", "issues"."is_draft", "issues"."external_source", "issues"."external_id", "issues"."git_work_branch", "issues"."created_via", "issues"."agent_executor", "issues"."work_type", "issues"."created_by_id", "issues"."updated_by_id", "issues"."project_id", "issues"."workspace_id", "issues"."parent_id", "issues"."state_id", "issues"."estimate_point_id", "issues"."type_id", "issues"."assigned_pod_id", "issues"."assigned_runner_id""#;
 
-/// The joined extras every read path selects: the URL parts and the state
-/// group (the completed-arm check on writes).
-pub const ISSUE_EXTRA_COLS: &str = r#""projects"."identifier" AS "project_identifier", "workspaces"."slug" AS "workspace_slug", "states"."group" AS "state_group""#;
+/// The joined extras every read path selects: the URL parts, the state
+/// group (the completed-arm check on writes) and the state name (with the
+/// group, the `state_detail` object — PDASHOSS01-404).
+pub const ISSUE_EXTRA_COLS: &str = r#""projects"."identifier" AS "project_identifier", "workspaces"."slug" AS "workspace_slug", "states"."group" AS "state_group", "states"."name" AS "state_name""#;
 
 /// The `dispatch_wait` for one issue (design §14.3): the active QUEUED
 /// pinned run's wait object, `None` when there is none — exactly
@@ -93,6 +94,193 @@ async fn fetch_assigned_runner_detail(
         .map_err(|_| Error::Failed("render-decoded"))
 }
 
+/// Newest run in an active status (NEWPIDASH-251): the run occupying
+/// the one-active-run slot, with the runner's last heartbeat. `None`
+/// when the issue has no active run (key omitted from the detail).
+async fn fetch_active_run(
+    pool: &PgPool,
+    issue_id: Uuid,
+    issue_branch: &str,
+    run_viewer: Option<Uuid>,
+) -> Result<Option<shape::ActiveRunSummary>, Error> {
+    use pidash_db::entity::{agent_run, runner};
+    use sea_orm::EntityTrait;
+
+    #[derive(Debug, FromQueryResult)]
+    struct ActiveRunRow {
+        id: Uuid,
+        status: String,
+        runner_id: Option<Uuid>,
+        created_at: sea_orm::prelude::DateTimeWithTimeZone,
+        assigned_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
+        started_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
+        run_config: serde_json::Value,
+    }
+
+    use pidash_types::runner_runs::AgentRunStatus;
+
+    let statuses: Vec<String> = [
+        AgentRunStatus::Queued,
+        AgentRunStatus::Assigned,
+        AgentRunStatus::WaitingForWorktree,
+        AgentRunStatus::Running,
+        AgentRunStatus::CancelRequested,
+        AgentRunStatus::AwaitingApproval,
+        AgentRunStatus::AwaitingReauth,
+    ]
+    .iter()
+    .map(|status| status.value().to_owned())
+    .collect();
+    let orm = pidash_db::pool::sea_orm_connection(pool);
+    let Some(run) = agent_run::Entity::find()
+        .select_only()
+        .column_as(agent_run::Column::Id, "id")
+        .column_as(agent_run::Column::Status, "status")
+        .column_as(agent_run::Column::RunnerId, "runner_id")
+        .column_as(agent_run::Column::CreatedAt, "created_at")
+        .column_as(agent_run::Column::AssignedAt, "assigned_at")
+        .column_as(agent_run::Column::StartedAt, "started_at")
+        .column_as(agent_run::Column::RunConfig, "run_config")
+        .filter(agent_run::Column::WorkItemId.eq(issue_id))
+        .filter(agent_run::Column::Status.is_in(statuses))
+        .order_by_desc(agent_run::Column::CreatedAt)
+        .into_model::<ActiveRunRow>()
+        .one(&orm)
+        .await
+        .map_err(|_| Error::Failed("render-decoded"))?
+    else {
+        return Ok(None);
+    };
+    // Runner metadata only for a reader who may view the runner
+    // (`can_view_runner`: private and owned by the reader).
+    let runner_row = match run.runner_id.filter(|_| run_viewer.is_some()) {
+        Some(runner_id) => match runner::Entity::find_by_id(runner_id).one(&orm).await {
+            Ok(model) => model,
+            Err(_) => return Err(Error::Failed("render-decoded")),
+        },
+        None => None,
+    };
+    let visible = match (&runner_row, run_viewer) {
+        (Some(model), Some(viewer)) => pidash_auth::permissions::runner::can_view_runner(
+            &pidash_auth::permissions::runner::RunnerFacts {
+                workspace: pidash_types::WorkspaceId::from(model.workspace_id.to_string()),
+                authenticated: true,
+                visibility: i32::from(model.visibility),
+                owned_by_requester: model.owner_id == viewer,
+            },
+        ),
+        _ => false,
+    };
+    let heartbeat = runner_row
+        .filter(|_| visible)
+        .and_then(|model| model.last_heartbeat_at.map(|at| at.with_timezone(&Utc)));
+    let created = run.created_at.with_timezone(&Utc);
+    let branch = active_run_branch(&run.status, issue_branch, &run.run_config);
+    Ok(Some(shape::ActiveRunSummary {
+        id: run.id.to_string(),
+        status: run.status,
+        runner_id: run.runner_id.filter(|_| visible).map(|id| id.to_string()),
+        created_at: crate::integrations::serializers::isoformat(&created),
+        assigned_at: run
+            .assigned_at
+            .map(|at| crate::integrations::serializers::isoformat(&at.with_timezone(&Utc))),
+        started_at: run
+            .started_at
+            .map(|at| crate::integrations::serializers::isoformat(&at.with_timezone(&Utc))),
+        age_seconds: (Utc::now() - created).num_seconds().max(0),
+        runner_last_heartbeat_at: heartbeat
+            .as_ref()
+            .map(crate::integrations::serializers::isoformat),
+        branch,
+    }))
+}
+
+/// The active run's working branch (PDASHOSS01-407), `None` when unknown.
+/// Before the run starts (`queued`, `assigned`, `waiting_for_worktree`)
+/// the branch pinned in its `run_config` at dispatch wins: that is what
+/// the assignment sends the runner. Once it runs, the issue's current
+/// `git_work_branch` wins: a run records the branch it cuts there. Each
+/// falls back to the other; blank values fall through.
+fn active_run_branch(
+    status: &str,
+    issue_branch: &str,
+    run_config: &serde_json::Value,
+) -> Option<String> {
+    use pidash_types::runner_runs::AgentRunStatus;
+
+    let issue_branch = Some(issue_branch.trim())
+        .filter(|branch| !branch.is_empty())
+        .map(str::to_owned);
+    let pinned = run_config
+        .get("git_work_branch")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|branch| !branch.is_empty())
+        .map(str::to_owned);
+    let pre_start = [
+        AgentRunStatus::Queued,
+        AgentRunStatus::Assigned,
+        AgentRunStatus::WaitingForWorktree,
+    ]
+    .iter()
+    .any(|pre| pre.value() == status);
+    if pre_start {
+        pinned.or(issue_branch)
+    } else {
+        issue_branch.or(pinned)
+    }
+}
+
+/// Attached code reviews (NEWPIDASH-366): the issue's
+/// `git_code_review_links` rows, soft-deleted excluded, newest first.
+/// A read-time join — nothing is stored on the issue. The caller renders
+/// the (possibly empty) list whenever the fields gate passes.
+async fn fetch_code_review_items(
+    pool: &PgPool,
+    issue_id: Uuid,
+) -> Result<Vec<shape::CodeReviewItem>, Error> {
+    #[derive(Debug, FromQueryResult)]
+    struct CodeReviewRow {
+        url: String,
+        title: String,
+        state: String,
+        merged: bool,
+        draft: bool,
+        provider: String,
+        external_iid: String,
+    }
+
+    let orm = pidash_db::pool::sea_orm_connection(pool);
+    let rows = git_code_review_links::Entity::find()
+        .select_only()
+        .column_as(git_code_review_links::Column::Url, "url")
+        .column_as(git_code_review_links::Column::Title, "title")
+        .column_as(git_code_review_links::Column::State, "state")
+        .column_as(git_code_review_links::Column::Merged, "merged")
+        .column_as(git_code_review_links::Column::Draft, "draft")
+        .column_as(git_code_review_links::Column::Provider, "provider")
+        .column_as(git_code_review_links::Column::ExternalIid, "external_iid")
+        .filter(git_code_review_links::Column::IssueId.eq(issue_id))
+        .filter(git_code_review_links::Column::DeletedAt.is_null())
+        .order_by_desc(git_code_review_links::Column::CreatedAt)
+        .into_model::<CodeReviewRow>()
+        .all(&orm)
+        .await
+        .map_err(|_| Error::Failed("render-decoded"))?;
+    Ok(rows
+        .into_iter()
+        .map(|row| shape::CodeReviewItem {
+            url: row.url,
+            title: row.title,
+            state: row.state,
+            merged: row.merged,
+            draft: row.draft,
+            provider: row.provider,
+            external_iid: row.external_iid,
+        })
+        .collect())
+}
+
 /// A decoded `issues` row: every column the renderer or the write paths
 /// read, datetimes already rendered as DRF strings in the request timezone
 /// (the `app_issues` precedent — rendering here is a byte-exact
@@ -122,6 +310,7 @@ pub struct DecodedIssue {
     pub git_work_branch: String,
     pub created_via: Option<String>,
     pub agent_executor: Option<String>,
+    pub work_type: Option<String>,
     pub created_by: Option<String>,
     pub updated_by: Option<String>,
     pub project: String,
@@ -135,6 +324,57 @@ pub struct DecodedIssue {
     pub project_identifier: String,
     pub workspace_slug: String,
     pub state_group: Option<String>,
+    /// The joined `states.name` (`None` when the issue has no state).
+    pub state_name: Option<String>,
+}
+
+impl DecodedIssue {
+    /// The `state_detail` object's parts from the `states` join: `None`
+    /// when the issue has no state (LEFT JOIN miss).
+    pub fn state_detail(&self) -> Option<shape::StateDetail<'_>> {
+        match (self.state_name.as_deref(), self.state_group.as_deref()) {
+            (Some(name), Some(group)) => Some(shape::StateDetail { name, group }),
+            _ => None,
+        }
+    }
+}
+
+/// `state_detail` parts by state id (PDASHOSS01-404) for render paths
+/// that hold an issue model rather than a joined read row: `(name,
+/// group)`, `None` when the issue has no state or the row is gone. No
+/// `deleted_at` scope — Django reads `obj.state` through the FK
+/// descriptor's base manager.
+pub async fn fetch_state_detail_parts(
+    db: &impl ConnectionTrait,
+    state_id: Option<Uuid>,
+) -> Result<Option<(String, String)>, sea_orm::DbErr> {
+    let Some(state_id) = state_id else {
+        return Ok(None);
+    };
+    states::Entity::find_by_id(state_id)
+        .select_only()
+        .column(states::Column::Name)
+        .column(states::Column::Group)
+        .into_tuple::<(String, String)>()
+        .one(db)
+        .await
+}
+
+/// The issue row an `expand=issue` nests, with its `state_detail` parts
+/// (PDASHOSS01-404), in one statement: the state is a LEFT JOIN on the
+/// issue read, so a page of expanded rows pays no per-row `states` lookup.
+/// Unscoped on both sides, like `select_related("issue")` and the FK
+/// descriptor Django reads `obj.state` through. `None` when the issue row
+/// is gone; the parts are `None` when the issue has no state.
+pub async fn fetch_issue_with_state_detail(
+    db: &impl ConnectionTrait,
+    issue_id: Uuid,
+) -> Result<Option<(issues::Model, Option<(String, String)>)>, sea_orm::DbErr> {
+    let found = issues::Entity::find_by_id(issue_id)
+        .find_also_related(states::Entity)
+        .one(db)
+        .await?;
+    Ok(found.map(|(row, state)| (row, state.map(|state| (state.name, state.group)))))
 }
 
 /// Owned `relations_summary` rows: `(identifier, state, state_group)`
@@ -157,6 +397,46 @@ pub struct RenderRequest<'a> {
     pub is_list: bool,
     pub viewer: Option<Uuid>,
     pub web_base: Option<&'a str>,
+}
+
+/// How one single payload renders the `active_run` block
+/// (PDASHOSS01-407), passed to [`render_decoded_with_run`]. Kept out of
+/// [`RenderRequest`] so the SDK's existing struct literals still compile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActiveRunOptions {
+    /// Whether and how the block renders.
+    pub render: ActiveRunRender,
+    /// The reader whose runner access decides whether the block shows
+    /// `runner_id` / `runner_last_heartbeat_at`: the reader on the three
+    /// single-issue GETs, the acting user on write responses; `None`
+    /// redacts both.
+    pub viewer: Option<Uuid>,
+}
+
+impl ActiveRunOptions {
+    /// What [`render_decoded`] uses: the pre-407 key rule (block when a
+    /// run is active, key omitted when idle) with runner metadata
+    /// redacted.
+    pub const DEFAULT: Self = Self {
+        render: ActiveRunRender::OmitWhenIdle,
+        viewer: None,
+    };
+}
+
+/// How a single payload renders the `active_run` block (lists never carry
+/// it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActiveRunRender {
+    /// No block and no run query: the persisted `current_instance`
+    /// before-image, like Django's `IssueSerializer` image, so stored
+    /// activity never carries runtime run or runner data.
+    Omit,
+    /// The block when a run is active, the key omitted when idle: write
+    /// responses (DIFF-44).
+    OmitWhenIdle,
+    /// The block when a run is active, `null` when idle: the three
+    /// single-issue GETs, like Django.
+    NullWhenIdle,
 }
 
 /// One owned grouped-relation target: the `_item` fields plus the sort
@@ -389,7 +669,7 @@ async fn file_asset_url(pool: &PgPool, asset_id: &Uuid) -> Result<Option<String>
 }
 
 /// Decode one list/detail row selected with [`ISSUE_SELECT_COLS`] plus the
-/// `project_identifier` / `workspace_slug` / `state_group` extras.
+/// `project_identifier` / `workspace_slug` / `state_group` / `state_name` extras.
 pub fn decode_issue(row: &sqlx::postgres::PgRow, tz: &Tz) -> Result<DecodedIssue, Error> {
     let created_at_dt = row_datetime(row, "created_at")?;
     Ok(DecodedIssue {
@@ -416,6 +696,7 @@ pub fn decode_issue(row: &sqlx::postgres::PgRow, tz: &Tz) -> Result<DecodedIssue
         git_work_branch: row_string(row, "git_work_branch")?,
         created_via: row_string_opt(row, "created_via")?,
         agent_executor: row_string_opt(row, "agent_executor")?,
+        work_type: row_string_opt(row, "work_type")?,
         created_by: row_uuid_opt(row, "created_by_id")?.map(|id| id.to_string()),
         updated_by: row_uuid_opt(row, "updated_by_id")?.map(|id| id.to_string()),
         project: row_uuid(row, "project_id")?.to_string(),
@@ -429,6 +710,7 @@ pub fn decode_issue(row: &sqlx::postgres::PgRow, tz: &Tz) -> Result<DecodedIssue
         project_identifier: row_string(row, "project_identifier")?,
         workspace_slug: row_string(row, "workspace_slug")?,
         state_group: row_string_opt(row, "state_group")?,
+        state_name: row_string_opt(row, "state_name")?,
     })
 }
 
@@ -1232,6 +1514,17 @@ pub async fn render_decoded(
     tz: &Tz,
     req: &RenderRequest<'_>,
 ) -> Result<Value, Error> {
+    render_decoded_with_run(pool, decoded, tz, req, ActiveRunOptions::DEFAULT).await
+}
+
+/// [`render_decoded`] with an explicit `active_run` rule (PDASHOSS01-407).
+pub async fn render_decoded_with_run(
+    pool: &PgPool,
+    decoded: &DecodedIssue,
+    tz: &Tz,
+    req: &RenderRequest<'_>,
+    run: ActiveRunOptions,
+) -> Result<Value, Error> {
     let kept = |name: &str| req.kept.iter().any(|kept| kept == name);
     let expand = |name: &str| req.expand.contains(&name);
     let requested = requested_names(req.field_specs);
@@ -1295,6 +1588,7 @@ pub async fn render_decoded(
         git_work_branch: &decoded.git_work_branch,
         created_via: decoded.created_via.as_deref(),
         agent_executor: decoded.agent_executor.as_deref(),
+        work_type: decoded.work_type.as_deref(),
         created_by: decoded.created_by.as_deref(),
         updated_by: decoded.updated_by.as_deref(),
         project: &decoded.project,
@@ -1306,6 +1600,7 @@ pub async fn render_decoded(
         assigned_runner: decoded.assigned_runner.as_deref(),
         assigned_runner_detail: assigned_runner_detail.as_ref(),
         dispatch_wait: dispatch_wait.as_ref(),
+        state_detail: decoded.state_detail(),
     };
 
     // `assignees` / `labels` (`issue.py:442-468`): ids always when kept,
@@ -1468,6 +1763,38 @@ pub async fn render_decoded(
         expansions.push((name, value));
     }
 
+    // Newest active run (NEWPIDASH-251): single payloads,
+    // `?fields=`-gated. Fetched only when the gate passes.
+    let run_gate = !req.is_list
+        && run.render != ActiveRunRender::Omit
+        && (requested.is_empty() || requested.contains(&"active_run"));
+    let active_run = if run_gate {
+        match fetch_active_run(pool, issue_id, &decoded.git_work_branch, run.viewer).await? {
+            Some(run) => Some(Some(run)),
+            // Idle renders `null` on the three single-issue GETs, like
+            // Django; write responses keep omitting the key (DIFF-44).
+            None if run.render == ActiveRunRender::NullWhenIdle => Some(None),
+            None => None,
+        }
+    } else {
+        None
+    };
+
+    // Attached code reviews (NEWPIDASH-366): the two single GET reads
+    // (detail + by-identifier, the only callers passing a viewer),
+    // `?fields=`-gated like the relations block above. Fetched only
+    // when the gate passes; the key still renders (as `[]`) when the
+    // issue has no reviews. Write responses (no viewer) omit the key,
+    // so their payloads stay unchanged.
+    let reviews_gate = req.viewer.is_some()
+        && !req.is_list
+        && (requested.is_empty() || requested.contains(&"code_reviews"));
+    let code_reviews = if reviews_gate {
+        Some(fetch_code_review_items(pool, issue_id).await?)
+    } else {
+        None
+    };
+
     // Every `RenderError` arm is 500-class: `Fields` is unreachable
     // (query strings only build `Include` specs), the binary/NaN arms
     // reproduce Django 500s, and the `Missing*` arms are unreachable by
@@ -1483,6 +1810,8 @@ pub async fn render_decoded(
         expanded_labels: &expanded_labels,
         blockers: blockers.as_ref(),
         relations: relations.as_ref(),
+        code_reviews: code_reviews.as_deref(),
+        active_run: active_run.as_ref().map(Option::as_ref),
         expansions: &expansions,
     })
     .map_err(|_| Error::Failed("render-decoded"))?;
@@ -1524,6 +1853,7 @@ pub async fn fetch_issue_for_write(
         git_work_branch: String,
         created_via: Option<String>,
         agent_executor: Option<String>,
+        work_type: Option<String>,
         created_by_id: Option<Uuid>,
         updated_by_id: Option<Uuid>,
         project_id: Uuid,
@@ -1537,6 +1867,7 @@ pub async fn fetch_issue_for_write(
         project_identifier: String,
         workspace_slug: String,
         state_group: Option<String>,
+        state_name: Option<String>,
     }
     let db = pidash_db::pool::sea_orm_connection(pool);
     let row: Option<IssueWriteRow> = issues::Entity::find()
@@ -1571,6 +1902,7 @@ pub async fn fetch_issue_for_write(
             issues::Column::GitWorkBranch,
             issues::Column::CreatedVia,
             issues::Column::AgentExecutor,
+            issues::Column::WorkType,
             issues::Column::CreatedById,
             issues::Column::UpdatedById,
             issues::Column::ProjectId,
@@ -1585,6 +1917,7 @@ pub async fn fetch_issue_for_write(
         .column_as(projects::Column::Identifier, "project_identifier")
         .column_as(workspaces::Column::Slug, "workspace_slug")
         .column_as(states::Column::Group, "state_group")
+        .column_as(states::Column::Name, "state_name")
         .limit(1)
         .into_model::<IssueWriteRow>()
         .one(&db)
@@ -1621,6 +1954,7 @@ pub async fn fetch_issue_for_write(
         git_work_branch: row.git_work_branch,
         created_via: row.created_via,
         agent_executor: row.agent_executor,
+        work_type: row.work_type,
         project: row.project_id.to_string(),
         workspace: row.workspace_id.to_string(),
         parent: row.parent_id.map(|id| id.to_string()),
@@ -1632,6 +1966,7 @@ pub async fn fetch_issue_for_write(
         project_identifier: row.project_identifier,
         workspace_slug: row.workspace_slug,
         state_group: row.state_group,
+        state_name: row.state_name,
     })
 }
 
@@ -1672,17 +2007,43 @@ pub async fn fetch_project_for_write(
 
 /// Render a write response / `current_instance` image: the full
 /// representation (`serializer.data` with no `fields`/`expand`, no viewer
-/// — relations omitted, blocker keys present).
+/// — relations omitted, blocker keys present). The `active_run` block
+/// (when a run is active) has `runner_id` and the heartbeat redacted;
+/// [`render_write_response_as`] shows them to an acting user who may view
+/// the runner (PDASHOSS01-407).
 pub async fn render_write_response(
     pool: &PgPool,
     decoded: &DecodedIssue,
     tz: &Tz,
     web_base: Option<&str>,
 ) -> Result<Value, Error> {
+    render_write_response_with(pool, decoded, tz, web_base, None).await
+}
+
+/// [`render_write_response`] for an acting user: the `active_run` block
+/// shows them the runner exactly as the detail GET would
+/// (PDASHOSS01-407).
+pub async fn render_write_response_as(
+    pool: &PgPool,
+    decoded: &DecodedIssue,
+    tz: &Tz,
+    web_base: Option<&str>,
+    actor: Uuid,
+) -> Result<Value, Error> {
+    render_write_response_with(pool, decoded, tz, web_base, Some(actor)).await
+}
+
+async fn render_write_response_with(
+    pool: &PgPool,
+    decoded: &DecodedIssue,
+    tz: &Tz,
+    web_base: Option<&str>,
+    run_viewer: Option<Uuid>,
+) -> Result<Value, Error> {
     let kept = filter_fields(shape::FIELDS_IN_ORDER, None)
         .map_err(|_| Error::Failed("render-write-response"))?;
     let expand_refs: Vec<&str> = Vec::new();
-    render_decoded(
+    render_decoded_with_run(
         pool,
         decoded,
         tz,
@@ -1693,6 +2054,44 @@ pub async fn render_write_response(
             is_list: false,
             viewer: None,
             web_base,
+        },
+        ActiveRunOptions {
+            render: ActiveRunRender::OmitWhenIdle,
+            viewer: run_viewer,
+        },
+    )
+    .await
+}
+
+/// Render the `current_instance` before-image a write hands the activity
+/// job: the write-response representation without the `active_run`
+/// block. The job row is persisted and its image read back as activity
+/// history, so it must not keep a run's runner id or heartbeat; Django's
+/// image (`IssueSerializer`) has no such block either (PDASHOSS01-407).
+pub async fn render_current_instance(
+    pool: &PgPool,
+    decoded: &DecodedIssue,
+    tz: &Tz,
+    web_base: Option<&str>,
+) -> Result<Value, Error> {
+    let kept = filter_fields(shape::FIELDS_IN_ORDER, None)
+        .map_err(|_| Error::Failed("render-current-instance"))?;
+    let expand_refs: Vec<&str> = Vec::new();
+    render_decoded_with_run(
+        pool,
+        decoded,
+        tz,
+        &RenderRequest {
+            field_specs: None,
+            kept: &kept,
+            expand: &expand_refs,
+            is_list: false,
+            viewer: None,
+            web_base,
+        },
+        ActiveRunOptions {
+            render: ActiveRunRender::Omit,
+            viewer: None,
         },
     )
     .await
@@ -2125,6 +2524,57 @@ mod tests {
     use super::*;
 
     #[test]
+    fn active_run_branch_prefers_the_issue_branch_then_the_run_snapshot() {
+        // PDASHOSS01-407: once running, the issue's live branch wins over
+        // the dispatch snapshot; blank values fall through; nothing known
+        // is `None`.
+        let pinned = serde_json::json!({"git_work_branch": "feat/pinned"});
+        assert_eq!(
+            active_run_branch("running", "pi-dash/eng-7", &pinned).as_deref(),
+            Some("pi-dash/eng-7")
+        );
+        assert_eq!(
+            active_run_branch("running", "", &pinned).as_deref(),
+            Some("feat/pinned")
+        );
+        assert_eq!(
+            active_run_branch(
+                "running",
+                "  ",
+                &serde_json::json!({"git_work_branch": null})
+            ),
+            None
+        );
+        assert_eq!(
+            active_run_branch("running", "", &serde_json::json!({"git_work_branch": ""})),
+            None
+        );
+        assert_eq!(
+            active_run_branch("running", "", &serde_json::json!({})),
+            None
+        );
+    }
+
+    #[test]
+    fn active_run_branch_prefers_the_dispatch_pin_before_the_run_starts() {
+        // PDASHOSS01-407: the runner checks out the pinned branch, even if
+        // the issue's branch changed after dispatch.
+        let pinned = serde_json::json!({"git_work_branch": "feat/a"});
+        for status in ["queued", "assigned", "waiting_for_worktree"] {
+            assert_eq!(
+                active_run_branch(status, "pi-dash/edited", &pinned).as_deref(),
+                Some("feat/a"),
+                "{status}"
+            );
+            assert_eq!(
+                active_run_branch(status, "pi-dash/edited", &serde_json::json!({})).as_deref(),
+                Some("pi-dash/edited"),
+                "{status}"
+            );
+        }
+    }
+
+    #[test]
     fn relations_pool_qualifies_columns_and_filters_membership_in_where() {
         let viewer = Uuid::from_u128(7);
         let sql = relations_pool_select(&[Uuid::nil()], &Uuid::nil(), &viewer)
@@ -2418,6 +2868,49 @@ mod live {
             .expect("relations pool plans");
     }
 
+    /// `expand=issue` reads the issue and its state in one statement
+    /// (PDASHOSS01-404): no separate `states` query per expanded row.
+    #[tokio::test]
+    async fn issue_with_state_detail_is_one_statement() {
+        use std::sync::{Arc, Mutex};
+        let Some(db) = pool().await else { return };
+        let world = seed_world(&db).await;
+        let mut conn = pidash_db::pool::sea_orm_connection(&db);
+        let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+        let sink = Arc::clone(&seen);
+        conn.set_metric_callback(move |info| {
+            sink.lock()
+                .expect("metric sink")
+                .push(info.statement.sql.clone());
+        });
+        let (row, parts) = fetch_issue_with_state_detail(&conn, world.issue_id)
+            .await
+            .expect("fetches")
+            .expect("issue exists");
+        assert_eq!(row.id, world.issue_id);
+        assert_eq!(
+            parts,
+            Some(("Seed Backlog".to_owned(), "backlog".to_owned()))
+        );
+        let statements = seen.lock().expect("metric sink").clone();
+        assert_eq!(statements.len(), 1, "{statements:?}");
+
+        sqlx::query("UPDATE issues SET state_id = NULL WHERE id = $1")
+            .bind(world.issue_id)
+            .execute(&db)
+            .await
+            .expect("clear state");
+        let (_, parts) = fetch_issue_with_state_detail(&conn, world.issue_id)
+            .await
+            .expect("fetches")
+            .expect("issue exists");
+        assert_eq!(parts, None);
+        assert!(fetch_issue_with_state_detail(&conn, Uuid::new_v4())
+            .await
+            .expect("fetches")
+            .is_none());
+    }
+
     /// The relations pool is narrowed to the viewer's active project
     /// memberships: a member sees the related issue, a non-member does not,
     /// and a soft-deleted but active membership still counts (Django's join
@@ -2521,11 +3014,30 @@ mod live {
         assert_eq!(decoded.sequence_id, 101);
         assert_eq!(decoded.project_identifier, "SEED");
         assert!(decoded.created_at.ends_with('Z'));
-        let rendered = render_write_response(&db, &decoded, &tz, None)
+        let rendered = render_write_response_as(&db, &decoded, &tz, None, world.user_id)
             .await
             .expect("renders");
         assert_eq!(rendered["id"], Value::String(world.issue_id.to_string()));
         assert_eq!(rendered["name"], Value::String("Seed issue".to_owned()));
+        assert_eq!(
+            rendered["state_detail"],
+            serde_json::json!({"name": "Seed Backlog", "group": "backlog"})
+        );
+        assert_eq!(
+            fetch_state_detail_parts(
+                &pidash_db::pool::sea_orm_connection(&db),
+                Some(world.state_id)
+            )
+            .await
+            .expect("state lookup"),
+            Some(("Seed Backlog".to_owned(), "backlog".to_owned()))
+        );
+        assert_eq!(
+            fetch_state_detail_parts(&pidash_db::pool::sea_orm_connection(&db), None)
+                .await
+                .expect("no state"),
+            None
+        );
         let err = fetch_issue_for_write(
             &db,
             &world.workspace_slug,
@@ -2578,6 +3090,11 @@ mod live {
         assert_eq!(
             rendered["project"]["identifier"],
             Value::String("SEED".to_owned())
+        );
+        // PDASHOSS01-404: the `states` join feeds `state_detail`.
+        assert_eq!(
+            rendered["state_detail"],
+            serde_json::json!({"name": "Seed Backlog", "group": "backlog"})
         );
     }
 

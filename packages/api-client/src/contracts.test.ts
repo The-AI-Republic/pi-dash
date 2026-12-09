@@ -354,7 +354,17 @@ import {
   revokeDevMachine,
   rotateDevMachine,
 } from "./contracts/dev-machines.js";
-import { deleteRunner, getRunner, listRunners, revokeRunner } from "./contracts/runners.js";
+import {
+  deleteRunner,
+  getRunner,
+  getRunnerReconfigureStatus,
+  listRunners,
+  pauseRunner,
+  startRunnerSample,
+  reconfigureRunner,
+  resumeRunner,
+  revokeRunner,
+} from "./contracts/runners.js";
 import { cancelRun, commentAndRun, createRun, getRun, listRuns, reTickIssue, runAi } from "./contracts/runs.js";
 import { decideApproval, listApprovals } from "./contracts/approvals.js";
 import { bulkSubscribeIssues, bulkUpdateIssues } from "./contracts/issue-bulk.js";
@@ -3841,10 +3851,39 @@ describe("instance admin auth contracts", () => {
     expect(body.get("last_name")).toBe("");
     expect(body.get("company_name")).toBe("");
     expect(body.get("confirm_password")).toBe("StrongPass123!xyz");
-    expect(body.get("is_telemetry_enabled")).toBe("True");
+    // Telemetry is opt-in: an omitted choice posts off.
+    expect(body.get("is_telemetry_enabled")).toBe("False");
+    expect(body.get("setup_proof")).toBe("");
   });
 
-  it("posts an opted-out setup with explicit fields", async () => {
+  it("sends the one-time setup proof with the setup form", async () => {
+    const transport = csrfThen(() => ({ status: 200, body: "<html>", url: "https://web.test/god-mode/general/" }));
+    const client = createClient({ baseUrl: "https://api.test", transport });
+    await adminSignUp(client, {
+      firstName: "Ada",
+      email: "ada@example.com",
+      password: "StrongPass123!xyz",
+      setupProof: "proof-abc",
+    });
+    const postCall = transport.calls.find((call) => call.url.endsWith("/api/instances/admins/sign-up/"));
+    const body = new URLSearchParams(postCall?.init.body ?? "");
+    expect(body.get("setup_proof")).toBe("proof-abc");
+  });
+
+  it("reads a refused setup proof from its error code", async () => {
+    const location = "https://web.test/god-mode/?error_code=5195&error_message=INVALID_SETUP_PROOF";
+    const transport = csrfThen(() => ({ status: 200, body: "<html>", url: location }));
+    const client = createClient({ baseUrl: "https://api.test", transport });
+    const result = await adminSignUp(client, {
+      firstName: "Ada",
+      email: "ada@example.com",
+      password: "StrongPass123!xyz",
+      setupProof: "stale",
+    });
+    expect(result).toEqual({ ok: false, location, code: "5195", message: "INVALID_SETUP_PROOF" });
+  });
+
+  it("posts an opted-in setup with explicit fields", async () => {
     const transport = csrfThen(() => ({ status: 200, body: "<html>", url: "https://web.test/god-mode/general/" }));
     const client = createClient({ baseUrl: "https://api.test", transport });
     await adminSignUp(client, {
@@ -3854,13 +3893,13 @@ describe("instance admin auth contracts", () => {
       companyName: "Acme",
       password: "StrongPass123!xyz",
       confirmPassword: "StrongPass123!xyz",
-      telemetryEnabled: false,
+      telemetryEnabled: true,
     });
     const postCall = transport.calls.find((call) => call.url.endsWith("/api/instances/admins/sign-up/"));
     const body = new URLSearchParams(postCall?.init.body ?? "");
     expect(body.get("last_name")).toBe("Admin");
     expect(body.get("company_name")).toBe("Acme");
-    expect(body.get("is_telemetry_enabled")).toBe("False");
+    expect(body.get("is_telemetry_enabled")).toBe("True");
   });
 
   it("reads a rejected setup from its error code", async () => {
@@ -4451,6 +4490,52 @@ describe("runners contracts", () => {
     expect(revokeCall?.init.body).toBeUndefined();
   });
 
+  it("pauses without a body and parses the in-flight runs", async () => {
+    const RUN = "22222222-2222-4222-8222-222222222222";
+    const transport = mutating({
+      ...runner,
+      paused_at: "2026-10-17T04:00:00.000Z",
+      in_flight_runs: [{ id: RUN, status: "running" }],
+    });
+    const client = createClient({ baseUrl: "https://api.test", transport });
+    const paused = await pauseRunner(client, UUID);
+    expect(paused.paused_at).toBe("2026-10-17T04:00:00.000Z");
+    expect(paused.in_flight_runs).toEqual([{ id: RUN, status: "running" }]);
+    const call = transport.calls.find((c) => c.url.endsWith(`/api/runners/${UUID}/pause/`));
+    expect(call?.init.method).toBe("POST");
+    expect(call?.init.body).toBeUndefined();
+  });
+
+  it("resumes without a body and parses the cleared row", async () => {
+    const transport = mutating({ ...runner, paused_at: null });
+    const client = createClient({ baseUrl: "https://api.test", transport });
+    const resumed = await resumeRunner(client, UUID);
+    expect(resumed.paused_at).toBeNull();
+    const call = transport.calls.find((c) => c.url.endsWith(`/api/runners/${UUID}/resume/`));
+    expect(call?.init.method).toBe("POST");
+  });
+
+  it("sends only the changed settings to reconfigure", async () => {
+    const REQ = "33333333-3333-4333-8333-333333333333";
+    const transport = mutating({ request_id: REQ }, 202);
+    const client = createClient({ baseUrl: "https://api.test", transport });
+    const accepted = await reconfigureRunner(client, UUID, { model: "gpt-5.5", reasoning_effort: "high" });
+    expect(accepted.request_id).toBe(REQ);
+    const call = transport.calls.find((c) => c.url.endsWith(`/api/runners/${UUID}/reconfigure/`));
+    expect(call?.init.method).toBe("POST");
+    expect(JSON.parse(String(call?.init.body))).toEqual({ model: "gpt-5.5", reasoning_effort: "high" });
+  });
+
+  it("reads the reconfigure status", async () => {
+    const REQ = "33333333-3333-4333-8333-333333333333";
+    const transport = mutating({ request_id: REQ, status: "error", error: "runner is busy" });
+    const client = createClient({ baseUrl: "https://api.test", transport });
+    const status = await getRunnerReconfigureStatus(client, UUID, REQ);
+    expect(status.status).toBe("error");
+    expect(status.error).toBe("runner is busy");
+    expect(transport.calls.some((c) => c.url.endsWith(`/api/runners/${UUID}/reconfigure/${REQ}/`))).toBe(true);
+  });
+
   it("deletes with the purge default", async () => {
     const transport = mutating(null, 204);
     const client = createClient({ baseUrl: "https://api.test", transport });
@@ -4527,6 +4612,28 @@ describe("runs contracts", () => {
       },
     ],
   };
+
+  it("starts the runner sample with an empty body and parses issue and run", async () => {
+    const ISSUE = "44444444-4444-4444-8444-444444444444";
+    const transport = mutating(
+      { created: true, issue: { id: ISSUE, project_id: UUID2, sequence_id: 7, name: "Sample ticket" }, run },
+      201
+    );
+    const client = createClient({ baseUrl: "https://api.test", transport });
+    const started = await startRunnerSample(client, UUID2);
+    expect(started.created).toBe(true);
+    expect(started.issue.sequence_id).toBe(7);
+    expect(started.run.id).toBe(UUID);
+    const call = transport.calls.find((c) => c.url.endsWith(`/api/runners/${UUID2}/sample/`));
+    expect(call?.init.method).toBe("POST");
+  });
+
+  it("rejects a sample start answer without its run", async () => {
+    const transport = mutating({ created: false, issue: { id: UUID, project_id: UUID2, sequence_id: 1, name: "x" } });
+    const client = createClient({ baseUrl: "https://api.test", transport });
+    const error = await startRunnerSample(client, UUID2).catch((e: unknown) => e);
+    expect((error as ApiError).code).toBe("contract");
+  });
 
   it("parses a run without queue_position (dropped by PDASHOSS01-156)", async () => {
     const { queue_position: _dropped, ...current } = run;
@@ -7218,6 +7325,7 @@ describe("scheduler contracts", () => {
     prompt: "Contract base prompt.",
     color: "#3b82f6",
     source: "builtin",
+    is_builtin: false,
     is_enabled: true,
     active_binding_count: 1,
     created_at: "2026-10-01T00:00:00Z",

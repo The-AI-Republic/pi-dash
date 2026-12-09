@@ -15,14 +15,17 @@ import string
 from pathlib import Path
 
 from . import effects
+from .compare import _pin_equal
 from . import snapshot as snapshot_mod
 from .corpus import ALL_SESSIONS
 from .corpus import reasons
 from .corpus import world as world_seed
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-QUEUE_RS = REPO_ROOT / "crates" / "jobs" / "src" / "queue.rs"
-SCHEDULE_RS = REPO_ROOT / "crates" / "jobs" / "src" / "schedule.rs"
+# The queue and schedule DDL moved into the native migrator with
+# NEWPIDASH-380 (rust-api/crates/migration/src/ensure.rs).
+QUEUE_RS = REPO_ROOT / "crates" / "migration" / "src" / "ensure.rs"
+SCHEDULE_RS = QUEUE_RS
 SHADOW_RS = REPO_ROOT / "crates" / "api" / "src" / "edge_shadow.rs"
 
 FAKE_WORLD = {
@@ -102,6 +105,33 @@ def _placeholders(node) -> set[str]:
     return found
 
 
+def _check_known_status(label: str, req) -> None:
+    """A status pin's shape, plus the pins that keep its response checked.
+
+    The bodies of a status split differ in kind, so the pin is only
+    coherent with skip_body (+ presence pins).
+    """
+    if req.known_status is None:
+        return
+    entry = req.known_status
+    assert (
+        isinstance(entry, (list, tuple))
+        and len(entry) == 3
+        and re.fullmatch(r"(PIDASHCONV|NEWPIDASH|PDASHOSS01)-\d+", entry[0])
+        and isinstance(entry[1], int)
+        and isinstance(entry[2], int)
+        and entry[1] != entry[2]
+        and req.expect_status in (None, entry[1])
+    ), f"{label}: bad known status {entry!r}"
+    assert req.skip_body, f"{label}: known_status needs skip_body"
+    # skip_body skips both the body and the content-type compare; these
+    # pins are all that still check the response under a status split.
+    assert req.body_contains, f"{label}: known_status needs body_contains"
+    assert any(
+        str(h[0]).lower() == "content-type" for h in req.known_headers or []
+    ), f"{label}: known_status needs a known_headers content-type pin"
+
+
 def test_corpus_manifests_valid():
     names = [s.name for s in ALL_SESSIONS]
     assert len(names) == len(set(names)), "duplicate session names"
@@ -124,7 +154,7 @@ def test_corpus_manifests_valid():
             )
         for task, issue in (sess.known_absent_jobs or {}).items():
             assert "." in task, f"{sess.name}: bad pinned task {task!r}"
-            assert re.fullmatch(r"PIDASHCONV-\d+", issue), (
+            assert re.fullmatch(r"(PIDASHCONV|NEWPIDASH|PDASHOSS01)-\d+", issue), (
                 f"{sess.name}: pinned {task} must name its fix issue"
             )
         for entry in sess.db_cell_refs or []:
@@ -142,7 +172,7 @@ def test_corpus_manifests_valid():
                     isinstance(entry, (list, tuple))
                     and len(entry) == 3
                     and re.fullmatch(r"[a-z_]+", entry[0])
-                    and re.fullmatch(r"PIDASHCONV-\d+", entry[1])
+                    and re.fullmatch(r"(PIDASHCONV|NEWPIDASH|PDASHOSS01)-\d+", entry[1])
                     and isinstance(entry[2], dict)
                     and entry[2]
                 ), f"{sess.name}: bad {field_name} {entry!r}"
@@ -153,12 +183,12 @@ def test_corpus_manifests_valid():
                 isinstance(entry, (list, tuple))
                 and len(entry) == 6
                 and re.fullmatch(r"[a-z_]+", entry[0])
-                and re.fullmatch(r"PIDASHCONV-\d+", entry[1])
+                and re.fullmatch(r"(PIDASHCONV|NEWPIDASH|PDASHOSS01)-\d+", entry[1])
                 and isinstance(entry[2], dict)
                 and entry[2]
                 and re.fullmatch(r"[a-z_]+", entry[3])
                 and entry[3] not in entry[2]
-                and entry[4] != entry[5]
+                and not _pin_equal(entry[4], entry[5])
             ), f"{sess.name}: bad known cell diff {entry!r}"
         for task, refs in (sess.payload_row_refs or {}).items():
             assert isinstance(refs, (list, tuple)), f"{sess.name}: bad row refs for {task}"
@@ -183,7 +213,7 @@ def test_corpus_manifests_valid():
                         isinstance(ref, (list, tuple))
                         and len(ref) == 4
                         and (ref[0].startswith("args/") or ref[0].startswith("kwargs/"))
-                        and re.fullmatch(r"PIDASHCONV-\d+", ref[1])
+                        and re.fullmatch(r"(PIDASHCONV|NEWPIDASH|PDASHOSS01)-\d+", ref[1])
                         and ref[2] != ref[3]
                     ), f"{sess.name}: bad value diff {ref!r} for {task} ({owner})"
         # Pin values render as templates: every placeholder must be a
@@ -287,7 +317,7 @@ def test_corpus_manifests_valid():
                     isinstance(entry, (list, tuple))
                     and len(entry) == 4
                     and "." in entry[0]
-                    and re.fullmatch(r"PIDASHCONV-\d+", entry[1])
+                    and re.fullmatch(r"(PIDASHCONV|NEWPIDASH|PDASHOSS01)-\d+", entry[1])
                     and isinstance(entry[2], dict)
                     and entry[2]
                     and isinstance(entry[3], dict)
@@ -296,15 +326,25 @@ def test_corpus_manifests_valid():
                 ), f"{label}: bad known job shape {entry!r}"
             for task, issue in (req.known_absent_jobs or {}).items():
                 assert "." in task, f"{label}: bad pinned task {task!r}"
-                assert re.fullmatch(r"PIDASHCONV-\d+", issue), (
+                assert re.fullmatch(r"(PIDASHCONV|NEWPIDASH|PDASHOSS01)-\d+", issue), (
                     f"{label}: pinned {task} must name its fix issue"
                 )
+            for entry in req.known_django_extra_jobs or []:
+                assert (
+                    isinstance(entry, (list, tuple))
+                    and len(entry) == 3
+                    and "." in entry[0]
+                    and re.fullmatch(r"(PIDASHCONV|NEWPIDASH|PDASHOSS01)-\d+", entry[1])
+                    and isinstance(entry[2], dict)
+                    and entry[2]
+                    and entry[2].get("task") == entry[0]
+                ), f"{label}: bad known django extra job {entry!r}"
             for entry in req.known_headers or []:
                 assert (
                     isinstance(entry, (list, tuple))
                     and len(entry) == 4
                     and re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", entry[0])
-                    and re.fullmatch(r"PIDASHCONV-\d+", entry[1])
+                    and re.fullmatch(r"(PIDASHCONV|NEWPIDASH|PDASHOSS01)-\d+", entry[1])
                     and (entry[2] is None or isinstance(entry[2], str))
                     and (entry[3] is None or isinstance(entry[3], str))
                     and entry[2] != entry[3]
@@ -315,8 +355,8 @@ def test_corpus_manifests_valid():
                     and len(entry) == 4
                     and isinstance(entry[0], str)
                     and re.fullmatch(r"[^/ ]+(/([^/ ]+))*", entry[0])
-                    and re.fullmatch(r"PIDASHCONV-\d+", entry[1])
-                    and entry[2] != entry[3]
+                    and re.fullmatch(r"(PIDASHCONV|NEWPIDASH|PDASHOSS01)-\d+", entry[1])
+                    and not _pin_equal(entry[2], entry[3])
                 ), f"{label}: bad known body diff {entry!r}"
             for entry in req.known_body_aliases or []:
                 assert (
@@ -327,8 +367,9 @@ def test_corpus_manifests_valid():
                     and isinstance(entry[1], str)
                     and re.fullmatch(r"[^/ ]+(/([^/ ]+))*", entry[1])
                     and entry[0] != entry[1]
-                    and re.fullmatch(r"PIDASHCONV-\d+", entry[2])
+                    and re.fullmatch(r"(PIDASHCONV|NEWPIDASH|PDASHOSS01)-\d+", entry[2])
                 ), f"{label}: bad known body alias {entry!r}"
+            _check_known_status(label, req)
             for entry in req.body_contains or []:
                 assert (
                     isinstance(entry, (list, tuple))
@@ -338,14 +379,31 @@ def test_corpus_manifests_valid():
                     and isinstance(entry[1], str)
                     and entry[1]
                 ), f"{label}: bad body contains {entry!r}"
+            # httpx replaces a query string embedded in the path with the
+            # (possibly empty) params dict, so an inline "?a=b" silently
+            # never reaches either server.
+            assert "?" not in req.path, f"{label}: put the query in params, not the path"
+            for entry in req.known_body_blanks or []:
+                assert (
+                    isinstance(entry, (list, tuple))
+                    and len(entry) == 2
+                    and isinstance(entry[0], str)
+                    and re.fullmatch(r"[^/ ]+(/([^/ ]+))*", entry[0])
+                    and re.fullmatch(r"DIFF-\d+", entry[1])
+                    and f"| {entry[1]} |" in _ledger_text()
+                ), f"{label}: bad known body blank {entry!r} (ledger row must exist)"
+            for entry in req.body_lacks or []:
+                assert isinstance(entry, str) and entry, (
+                    f"{label}: bad body lacks {entry!r}"
+                )
             if req.body_contains:
-                assert req.skip_body, (
-                    f"{label}: body_contains without skip_body never runs"
+                assert req.skip_body or req.known_body_blanks, (
+                    f"{label}: body_contains needs skip_body or known_body_blanks"
                 )
             if req.skip_body:
                 assert not (
                     req.known_body_diffs or req.body_blank_paths or req.body_regex_blanks
-                    or req.known_body_aliases
+                    or req.known_body_aliases or req.known_body_blanks
                 ), f"{label}: skip_body with JSON-subtree pins is contradictory"
             bodies = sum(
                 [req.json is not None, req.raw_body is not None, bool(req.form),
@@ -649,6 +707,97 @@ def test_blank_process_logs_echo_mirrors_body_blanks():
     assert freed["mongo_log"]["response_body"] == effects.VOLATILE_PLACEHOLDER
 
 
+def _process_logs_pair(tok_id, apikey_val, body, resp, host_port):
+    """One process_logs payload in the Django str(dict) headers shape."""
+    hdrs = (
+        "{'Content-Length': '41', 'Content-Type': 'application/json', "
+        f"'Host': '127.0.0.1:{host_port}', 'X-Api-Key': '{apikey_val}', "
+        "'X-Foo': 'visible', 'User-Agent': 'httpx/0.28'}"
+    )
+    section = {
+        "token_identifier": tok_id,
+        "path": "/api/x/",
+        "method": "POST",
+        "query_params": "",
+        "headers": hdrs,
+        "body": body,
+        "response_body": resp,
+        "response_code": 201,
+        "ip_address": "127.0.0.1",
+        "user_agent": "httpx/0.28",
+    }
+    return {"log_data": dict(section), "mongo_log": dict(section)}
+
+
+def _process_logs_normalise(kwargs, side):
+    """Full process_logs normalisation chain, as the normalisers run it."""
+    from . import compare
+
+    ctx = compare.CompareContext()
+    kwargs = compare._blank_topology_hosts(kwargs)
+    kwargs = compare._sub_process_logs_scalars(kwargs, {})
+    kwargs = compare._blank_process_logs_echo(kwargs, ctx)
+    return compare._canonical_process_logs_diff20(kwargs, side)
+
+
+def test_canonical_process_logs_diff20_equalises_fixed_vs_old():
+    """DIFF-20: Django-raw and Rust hashed/redacted/None compare equal."""
+    import hashlib
+
+    from . import compare
+    from . import effects
+
+    tok = "mt_" + "a" * 43
+    hashed = hashlib.sha256(tok.encode()).hexdigest()[:32]
+    assert compare._is_hashed_token_id(hashed)
+    assert not compare._is_hashed_token_id(tok)
+    dj = _process_logs_normalise(
+        _process_logs_pair(tok, tok, '{"t": 1}', '{"id": "x"}', 18223), "django"
+    )
+    rs = _process_logs_normalise(
+        _process_logs_pair(hashed, "[REDACTED]", None, None, 18225), "rust"
+    )
+    assert dj == rs
+    # Non-sensitive headers still compare strictly.
+    assert "'X-Foo': 'visible'" in dj["log_data"]["headers"]
+    assert "'Content-Type': 'application/json'" in dj["log_data"]["headers"]
+    # Sensitive values are redacted on both sides; token ids blanked.
+    assert "'X-Api-Key': '[REDACTED]'" in dj["log_data"]["headers"]
+    assert tok not in dj["log_data"]["headers"]
+    assert dj["log_data"]["token_identifier"] == effects.VOLATILE_PLACEHOLDER
+    assert rs["log_data"]["token_identifier"] == effects.VOLATILE_PLACEHOLDER
+    assert dj["log_data"]["body"] == effects.VOLATILE_PLACEHOLDER
+    assert dj["log_data"]["response_body"] == effects.VOLATILE_PLACEHOLDER
+    assert dj == rs
+
+
+def test_canonical_process_logs_diff20_fails_loudly_on_leak():
+    """A Rust raw key (or fixed Django) must not normalise to a match."""
+    import hashlib
+
+    from . import compare
+
+    tok = "mt_" + "b" * 43
+    hashed = hashlib.sha256(tok.encode()).hexdigest()[:32]
+    dj = _process_logs_normalise(
+        _process_logs_pair(tok, tok, '{"t": 1}', '{"id": "x"}', 18223), "django"
+    )
+    # Rust storing the raw key again: left in place, still diverges.
+    rs_raw = _process_logs_normalise(
+        _process_logs_pair(tok, tok, '{"t": 1}', '{"id": "x"}', 18225), "rust"
+    )
+    assert rs_raw != dj
+    assert rs_raw["log_data"]["token_identifier"] == tok
+    # Django already hashed (PDASHOSS01-371 landed): left in place.
+    dj_hashed = _process_logs_normalise(
+        _process_logs_pair(hashed, "[REDACTED]", None, None, 18223), "django"
+    )
+    assert dj_hashed["log_data"]["token_identifier"] == hashed
+    assert compare._canonical_process_logs_diff20(
+        {"log_data": {"token_identifier": None}, "mongo_log": {}}, "rust"
+    ) == {"log_data": {"token_identifier": None}, "mongo_log": {}}
+
+
 def test_sub_header_tokens_only_long_values():
     """Token captures substitute inside headers reprs; short ones do not."""
     from . import compare
@@ -923,6 +1072,105 @@ def test_set_cookie_parses_each_line_and_blanks_expires():
     assert _parse_set_cookie(httpx.Headers([])) == []
 
 
+def _ledger_text() -> str:
+    """The differences ledger every DIFF-n citation must name a row of."""
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[3] / ".ai_design/validation/differences.md"
+    return path.read_text()
+
+
+def test_presence_pins_run_on_a_compared_body():
+    """A redesign blank keeps the rest of the body and its presence pins live."""
+    import json
+
+    from . import compare
+
+    ctx = compare.CompareContext()
+    dj = _fake_response(
+        200,
+        json.dumps({"kind": "coding-task", "sections": [{"key": "a", "body": "X"}]}).encode(),
+        {"content-type": "application/json"},
+    )
+    rs = _fake_response(
+        200,
+        json.dumps({"kind": "coding-task", "sections": [{"key": "b", "body": "X"}]}).encode(),
+        {"content-type": "application/json"},
+    )
+    assert compare.compare_response(dj, rs, ctx) is not None
+    pins = [('"body": "X"', '"body": "X"')]
+    assert (
+        compare.compare_response(dj, rs, ctx, blank_paths=["sections"], body_contains=pins)
+        is None
+    )
+    # The override vanishing from one side fails loudly.
+    lost = _fake_response(
+        200,
+        json.dumps({"kind": "coding-task", "sections": [{"key": "b", "body": "Y"}]}).encode(),
+        {"content-type": "application/json"},
+    )
+    error = compare.compare_response(
+        dj, lost, ctx, blank_paths=["sections"], body_contains=pins
+    )
+    assert error is not None and "Rust body lacks" in error
+    # Fields outside the blanked subtree still compare.
+    other = _fake_response(
+        200,
+        json.dumps({"kind": "review", "sections": [{"key": "b", "body": "X"}]}).encode(),
+        {"content-type": "application/json"},
+    )
+    error = compare.compare_response(
+        dj, other, ctx, blank_paths=["sections"], body_contains=pins
+    )
+    assert error is not None and "kind" in error
+
+
+def test_absence_pins_fail_when_either_side_leaks():
+    """A body_lacks pin fails on whichever side shows the text, blanked or not."""
+    import json
+
+    from . import compare
+
+    ctx = compare.CompareContext()
+
+    def resp(body):
+        return _fake_response(
+            200,
+            json.dumps({"sections": [{"key": "implementation", "body": body}]}).encode(),
+            {"content-type": "application/json"},
+        )
+
+    mine, leak = resp("Mine"), resp("Mine ADMIN-ONLY-MARKER")
+    lacks = ["ADMIN-ONLY-MARKER"]
+    assert compare.compare_response(mine, mine, ctx, body_lacks=lacks) is None
+    error = compare.compare_response(
+        mine, leak, ctx, blank_paths=["sections"], body_lacks=lacks
+    )
+    assert error is not None and "Rust body contains" in error
+    error = compare.compare_response(leak, mine, ctx, skip_body=True, body_lacks=lacks)
+    assert error is not None and "Django body contains" in error
+
+
+def test_known_blanks_require_matching_json_kinds():
+    """A redesign blank hides a subtree's bytes, never its JSON type."""
+    import json
+
+    from . import compare
+
+    def resp(body):
+        return _fake_response(200, json.dumps(body).encode(), {"content-type": "application/json"})
+
+    text = resp({"prompt": "Do the task.", "sections": [{"key": "a"}]})
+    other_text = resp({"prompt": "Different task text.", "sections": []})
+    assert compare.known_blank_kind_mismatch(text, other_text, ["prompt", "sections"]) is None
+    wrapped = resp({"prompt": {"text": "Do the task."}, "sections": [{"key": "a"}]})
+    error = compare.known_blank_kind_mismatch(text, wrapped, ["prompt", "sections"])
+    assert error is not None and "prompt" in error and "Rust" in error
+    keyed = resp({"prompt": "Do the task.", "sections": {"a": {}}})
+    error = compare.known_blank_kind_mismatch(text, keyed, ["prompt", "sections"])
+    assert error is not None and "sections" in error
+
+
 def _fake_response(status: int, body: bytes, headers=None):
     import httpx
 
@@ -968,6 +1216,171 @@ def test_known_body_pin_passes_exact_and_fails_on_change():
     assert error is not None and "Django body changed" in error
 
 
+def test_known_body_pin_absent_side_is_exact():
+    """ABSENT pins a key one side lacks: both halves stay exact."""
+    import json
+
+    from . import compare
+    from .session import ABSENT
+
+    def resp(body):
+        return _fake_response(
+            200, json.dumps(body).encode(), {"content-type": "application/json"}
+        )
+
+    ctx = compare.CompareContext()
+    dj = resp([{"id": "p1", "name": "Page"}])
+    rs = resp([{"id": "p1", "name": "Page", "project_status": "active"}])
+    pin = [("0/project_status", "NEWPIDASH-240", ABSENT, "active")]
+    assert compare.compare_response(dj, rs, ctx, known_body=pin) is None
+    # Unpinned, the extra Rust key fails.
+    assert compare.compare_response(dj, rs, ctx) is not None
+    # Django starts sending the key: loud.
+    error = compare.compare_response(rs, rs, ctx, known_body=pin)
+    assert error is not None and "Django body changed" in error
+    # Rust drops the key, or sends another value: loud.
+    error = compare.compare_response(dj, dj, ctx, known_body=pin)
+    assert error is not None and "NEWPIDASH-240" in error
+    other = resp([{"id": "p1", "name": "Page", "project_status": "archived"}])
+    error = compare.compare_response(dj, other, ctx, known_body=pin)
+    assert error is not None and "NEWPIDASH-240" in error
+    # The rest of the element still compares.
+    renamed = resp([{"id": "p1", "name": "Other", "project_status": "active"}])
+    assert compare.compare_response(dj, renamed, ctx, known_body=pin) is not None
+
+
+def test_known_body_absent_pins_on_array_indices_are_order_free():
+    """Several ABSENT pins on one array check the original indices."""
+    import json
+
+    from . import compare
+    from .session import ABSENT
+
+    def resp(body):
+        return _fake_response(
+            200, json.dumps(body).encode(), {"content-type": "application/json"}
+        )
+
+    ctx = compare.CompareContext()
+    dj = resp([0])
+    rs = resp([0, "a", "b"])
+    pins = [
+        ("1", "NEWPIDASH-241", ABSENT, "a"),
+        ("2", "NEWPIDASH-241", ABSENT, "b"),
+    ]
+    assert compare.compare_response(dj, rs, ctx, known_body=pins) is None
+    assert compare.compare_response(dj, rs, ctx, known_body=pins[::-1]) is None
+    # Every pin still checks its own original entry.
+    wrong = resp([0, "a", "c"])
+    error = compare.compare_response(dj, wrong, ctx, known_body=pins)
+    assert error is not None and "Rust body changed" in error
+
+
+def test_known_body_absent_deletes_resolve_on_the_original_body():
+    """ABSENT deletes resolve against the received body, not the pointer text.
+
+    Negative indices and non-ASCII digit keys name the same entries the
+    pin check read; deleting them must not leave one behind or raise.
+    """
+    import json
+
+    from . import compare
+    from .session import ABSENT
+
+    def resp(body):
+        return _fake_response(
+            200, json.dumps(body).encode(), {"content-type": "application/json"}
+        )
+
+    ctx = compare.CompareContext()
+    pins = [
+        ("-3", "NEWPIDASH-241", ABSENT, "a"),
+        ("1", "NEWPIDASH-241", ABSENT, "b"),
+        ("-1", "NEWPIDASH-241", ABSENT, "c"),
+    ]
+    assert compare.compare_response(resp([]), resp(["a", "b", "c"]), ctx, known_body=pins) is None
+    assert (
+        compare.compare_response(resp([]), resp(["a", "b", "c"]), ctx, known_body=pins[::-1])
+        is None
+    )
+    # An object key spelt with a superscript digit is a key, not an index.
+    key_pin = [("\u00b2", "NEWPIDASH-241", ABSENT, 1)]
+    assert compare.compare_response(resp({}), resp({"\u00b2": 1}), ctx, known_body=key_pin) is None
+
+
+def test_body_directives_resolve_on_the_original_body():
+    """Aliases and blank paths resolve before any ABSENT entry is deleted.
+
+    Deleting Rust's extra entry first would shift ``1/new`` to index 0
+    and report a false regression on a matching pair.
+    """
+    import json
+
+    from . import compare
+    from .session import ABSENT
+
+    def resp(body):
+        return _fake_response(
+            200, json.dumps(body).encode(), {"content-type": "application/json"}
+        )
+
+    ctx = compare.CompareContext()
+    dj = resp([{"old": 1, "at": "x"}])
+    rs = resp(["extra", {"new": 1, "at": "x"}])
+    pins = [("-2", "NEWPIDASH-241", ABSENT, "extra")]
+    aliases = [("0/old", "1/new", "NEWPIDASH-241", 1)]
+    assert (
+        compare.compare_response(dj, rs, ctx, known_body=pins, known_body_aliases=aliases)
+        is None
+    )
+    # An alias still checks its own original entry on each side.
+    wrong = resp(["extra", {"new": 2, "at": "x"}])
+    error = compare.compare_response(dj, wrong, ctx, known_body=pins, known_body_aliases=aliases)
+    assert error is not None and "Rust changed" in error
+    # A blank path resolves on the received bodies too: Rust's index 0
+    # is the string "extra", so ``0/at`` must not reach the entry the
+    # ABSENT delete would shift into its place.
+    error = compare.compare_response(
+        dj, rs, ctx, known_body=pins, known_body_aliases=aliases, blank_paths=["0/at"]
+    )
+    assert error is not None and "missing on rust" in error
+
+
+def test_manifest_pin_sides_differ_by_type():
+    """The manifest check uses the comparator's type-strict equality.
+
+    Django ``false`` against Rust ``0`` is a real divergence the
+    comparator can tell apart, so a pin for it is not "both sides equal".
+    """
+    assert not _pin_equal(False, 0)
+    assert not _pin_equal(0, 0.0)
+    assert _pin_equal("x", "x")
+
+
+def test_known_body_absent_is_not_a_json_string():
+    """A pin of the sentinel's spelling is an ordinary string pin."""
+    import json
+
+    from . import compare
+    from .session import ABSENT
+
+    def resp(body):
+        return _fake_response(
+            200, json.dumps(body).encode(), {"content-type": "application/json"}
+        )
+
+    ctx = compare.CompareContext()
+    text = "<replay-absent>"
+    dj = resp({"k": text})
+    rs = resp({"k": "other"})
+    pin = [("k", "NEWPIDASH-241", text, "other")]
+    assert compare.compare_response(dj, rs, ctx, known_body=pin) is None
+    # A missing key does not satisfy a string pin.
+    error = compare.compare_response(resp({}), rs, ctx, known_body=pin)
+    assert error is not None and "Django body changed" in error
+    assert not isinstance(ABSENT, str)
+
+
 def test_known_job_shapes_share_task_and_consume_one_each():
     """Two same-task shape pins each excuse exactly one job per side."""
     from . import compare
@@ -1000,6 +1413,42 @@ def test_known_job_shapes_share_task_and_consume_one_each():
     # An extra unpinned job on one side still fails (leftovers compare).
     extra = rs + [job("page", "p1", True)]
     assert compare.compare_jobs(dj, extra, known_shapes=pins) is not None
+
+
+def test_known_django_extra_jobs_consume_one_each():
+    """A one-sided Django pin excuses exactly the Django surplus, nothing else."""
+    from . import compare
+
+    task = "pi_dash.bgtasks.deletion_task.soft_delete_related_objects"
+
+    def job(model):
+        return {
+            "task": task,
+            "args": ["db", model, "{row:x}"],
+            "kwargs": {"using": None},
+            "eta": None,
+            "retries": 0,
+            "queue": "celery",
+        }
+
+    generic = job("gitcodereviewlink")
+    legacy = job("githubpullrequestlink")
+    dj = [generic, legacy]
+    rs = [generic]
+    pin = [(task, "NEWPIDASH-229", dict(legacy))]
+    # The Django surplus is excused; the shared generic job still compares.
+    assert compare.compare_jobs(dj, rs, django_extra=pin) is None
+    # Unpinned, the same pair fails.
+    assert compare.compare_jobs(dj, rs) is not None
+    # Rust emitting the legacy job too leaves a rust-only leftover: loud.
+    assert compare.compare_jobs(dj, rs + [legacy], django_extra=pin) is not None
+    # Django stopping emitting it breaks the pin loudly.
+    error = compare.compare_jobs([generic], rs, django_extra=pin)
+    assert error is not None and "NEWPIDASH-229" in error
+    # Bytes changed on Django breaks the pin loudly.
+    changed = [generic, {**legacy, "args": ["db", "githubpullrequestlink", "other"]}]
+    error = compare.compare_jobs(changed, rs, django_extra=pin)
+    assert error is not None and "NEWPIDASH-229" in error
 
 
 def test_known_cell_diff_blanks_exact_and_fails_on_change():
@@ -1040,6 +1489,86 @@ def test_known_cell_diff_blanks_exact_and_fails_on_change():
     assert other_norm["issues"][0]["description_stripped"] is None
     assert effects.VOLATILE_PLACEHOLDER in dj_norm["issues"][0].values()
 
+
+def test_known_cell_diff_fails_when_the_null_side_gets_a_timestamp():
+    """A pinned NULL timestamp must stay NULL, not normalise into the blank."""
+    from . import compare
+
+    pin = [("runner", "NEWPIDASH-241", {"name": "rp-roff"}, "last_heartbeat_at",
+            "<replay-volatile>", None)]
+    stamp = "2026-11-29T00:00:00+00:00"
+    dj = {"runner": [{"name": "rp-roff", "last_heartbeat_at": stamp}]}
+    rs_ok = {"runner": [{"name": "rp-roff", "last_heartbeat_at": None}]}
+    rs_bad = {"runner": [{"name": "rp-roff", "last_heartbeat_at": stamp}]}
+
+    def norm(snap, side):
+        ctx = compare.CompareContext(
+            cell_diffs=pin, timestamp_columns={"runner": ("last_heartbeat_at",)}
+        )
+        return compare.normalise_snapshot(snap, side, ctx)
+
+    assert compare.compare_db(norm(dj, "django"), norm(rs_ok, "rust")) == []
+    assert compare.compare_db(norm(dj, "django"), norm(rs_bad, "rust")) != []
+    # Django dropping its stamp is loud too.
+    assert compare.compare_db(norm(rs_ok, "django"), norm(rs_ok, "rust")) != []
+
+
+def test_pins_keep_booleans_apart_from_numbers():
+    """A pinned 0 refuses false (and 1 refuses true), in body and cell pins."""
+    import json
+
+    from . import compare
+
+    ctx = compare.CompareContext()
+
+    def resp(value):
+        return _fake_response(
+            201, json.dumps({"assignment_protocol": value}).encode(),
+            {"content-type": "application/json"},
+        )
+
+    pin = [("assignment_protocol", "NEWPIDASH-241", 0, 0)]
+    assert compare.compare_response(resp(0), resp(0), ctx, known_body=pin) is None
+    error = compare.compare_response(resp(0), resp(False), ctx, known_body=pin)
+    assert error is not None and "Rust body changed" in error
+    pin1 = [("assignment_protocol", "NEWPIDASH-241", 1, 1)]
+    assert compare.compare_response(resp(True), resp(1), ctx, known_body=pin1) is not None
+    cell = [("runner", "NEWPIDASH-241", {"name": "r"}, "flag", 0, 0)]
+    dj = compare.normalise_snapshot({"runner": [{"name": "r", "flag": 0}]}, "django",
+                                    compare.CompareContext(cell_diffs=cell))
+    rs = compare.normalise_snapshot({"runner": [{"name": "r", "flag": False}]}, "rust",
+                                    compare.CompareContext(cell_diffs=cell))
+    assert compare.compare_db(dj, rs) != []
+
+
+
+def test_pins_keep_integers_apart_from_floats():
+    """A pinned 0 refuses 0.0 (the daemon decodes it as an integer)."""
+    import json
+
+    from . import compare
+
+    ctx = compare.CompareContext()
+
+    def resp(raw: bytes):
+        return _fake_response(201, raw, {"content-type": "application/json"})
+
+    pin = [("assignment_protocol", "NEWPIDASH-241", 0, 0)]
+    int_body = json.dumps({"assignment_protocol": 0}).encode()
+    float_body = b'{"assignment_protocol": 0.0}'
+    assert compare.compare_response(resp(int_body), resp(int_body), ctx, known_body=pin) is None
+    error = compare.compare_response(resp(int_body), resp(float_body), ctx, known_body=pin)
+    assert error is not None and "Rust body changed" in error
+    # A float pin still matches a float.
+    fpin = [("ratio", "NEWPIDASH-241", 0.5, 0.5)]
+    half = b'{"ratio": 0.5}'
+    assert compare.compare_response(resp(half), resp(half), ctx, known_body=fpin) is None
+    cell = [("runner", "NEWPIDASH-241", {"name": "r"}, "flag", 0, 0)]
+    dj = compare.normalise_snapshot({"runner": [{"name": "r", "flag": 0}]}, "django",
+                                    compare.CompareContext(cell_diffs=cell))
+    rs = compare.normalise_snapshot({"runner": [{"name": "r", "flag": 0.0}]}, "rust",
+                                    compare.CompareContext(cell_diffs=cell))
+    assert compare.compare_db(dj, rs) != []
 
 def test_body_blank_paths_blank_presence_and_fail_on_missing():
     """Blank paths excuse volatile subtrees but never dropped fields."""
@@ -1108,6 +1637,79 @@ def test_skip_body_skips_scaffolding_but_enforces_contains():
     ok = _fake_response(200, b"{}", {"content-type": "application/json"})
     error = compare.compare_response(ok, rs, ctx, skip_body=True, body_contains=pins)
     assert error is not None and "status differs" in error
+
+
+def test_known_status_manifest_requires_body_and_media_type_pins():
+    """A status pin without its body or content-type pin is refused.
+
+    compare_response skips the body compare under skip_body and replaces
+    the status compare with the pin, so the body_contains pins and the
+    known_headers Content-Type pin are all that still check the response.
+    """
+    import pytest
+
+    from .session import Request
+
+    full = dict(
+        known_status=("NEWPIDASH-259", 500, 200),
+        known_headers=[("content-type", "NEWPIDASH-259", "text/html", "application/json")],
+        skip_body=True,
+        body_contains=[("<title>RunnerOfflineError", '"status":"closed"')],
+    )
+    _check_known_status("ok", Request("POST", "/x/", **full))
+    broken = {
+        "skip_body": dict(full, skip_body=False),
+        "body_contains": dict(full, body_contains=[]),
+        "known_headers": dict(full, known_headers=[]),
+        "other header only": dict(
+            full, known_headers=[("location", "NEWPIDASH-259", None, "/y/")]
+        ),
+    }
+    for name, kwargs in broken.items():
+        with pytest.raises(AssertionError):
+            _check_known_status(name, Request("POST", "/x/", **kwargs))
+
+
+def test_known_status_pin_passes_exact_and_fails_on_change():
+    """A status pin excuses one documented divergence, never another."""
+    from . import compare
+
+    ctx = compare.CompareContext()
+    dj = _fake_response(
+        500,
+        b"<html><title>RunnerOfflineError at /x</title></html>",
+        {"content-type": "text/html; charset=utf-8"},
+    )
+    rs = _fake_response(
+        200, b'{"status":"closed"}', {"content-type": "application/json"}
+    )
+    pins = [("<title>RunnerOfflineError", '"status":"closed"')]
+    # Unpinned, the status gap fails.
+    error = compare.compare_response(dj, rs, ctx, skip_body=True, body_contains=pins)
+    assert error is not None and "status differs" in error
+    status = ("NEWPIDASH-259", 500, 200)
+    assert (
+        compare.compare_response(
+            dj, rs, ctx, skip_body=True, body_contains=pins, known_status=status
+        )
+        is None
+    )
+    # Django fixed (answers 200 too): the pin fails loudly.
+    fixed = _fake_response(
+        200, b'{"status":"closed"}', {"content-type": "application/json"}
+    )
+    error = compare.compare_response(
+        fixed, rs, ctx, skip_body=True, body_contains=pins, known_status=status
+    )
+    assert error is not None and "Django answered 200" in error
+    # Rust regressed to a 500: the pin fails loudly.
+    broken = _fake_response(
+        500, b'{"error":"Something went wrong"}', {"content-type": "application/json"}
+    )
+    error = compare.compare_response(
+        dj, broken, ctx, skip_body=True, body_contains=pins, known_status=status
+    )
+    assert error is not None and "Rust answered 500" in error
 
 
 def test_db_jsonb_nested_timestamps_blank_but_null_still_compares():

@@ -38,6 +38,9 @@ BIN_DIR = RUST_API / "bin"
 GOLDEN_PATH = RUST_API / "fixtures" / "ops" / "image" / "entrypoints.golden.json"
 DOCKERFILE = RUST_API / "Dockerfile.api"
 README = RUST_API / "README.md"
+IMAGE_WORKFLOW = (
+    REPO_ROOT / ".github" / "workflows" / "rust-api-contract-tests-ops-image.yml"
+)
 PY_BIN = REPO_ROOT / "apps" / "api" / "bin"
 
 SCRIPTS = [
@@ -51,7 +54,7 @@ SCRIPTS = [
 ]
 
 WAIT = "pidash-api ops wait_for_db"
-WAIT_MIG = "pidash-api ops wait_for_migrations"
+CHECK = "pidash-api migrate check"
 REGISTER = 'pidash-api ops instance register-instance "$MACHINE_SIGNATURE"'
 CONFIGURE = "pidash-api ops instance configure-instance"
 BUCKET = "pidash-api ops create_bucket"
@@ -61,7 +64,7 @@ CACHE = "pidash-api ops clear_cache"
 EXPECTED_COMMANDS = {
     "api": [
         WAIT,
-        WAIT_MIG,
+        CHECK,
         REGISTER,
         CONFIGURE,
         BUCKET,
@@ -70,7 +73,7 @@ EXPECTED_COMMANDS = {
     ],
     "api-local": [
         WAIT,
-        WAIT_MIG,
+        CHECK,
         REGISTER,
         CONFIGURE,
         BUCKET,
@@ -79,13 +82,13 @@ EXPECTED_COMMANDS = {
     ],
     "worker": [
         WAIT,
-        WAIT_MIG,
-        'exec pidash-api worker --concurrency "$concurrency"',
+        CHECK,
+        'exec pidash-api worker "${worker_args[@]}"',
     ],
-    "worker-local": [WAIT, WAIT_MIG, "exec pidash-api worker"],
-    "beat": [WAIT, WAIT_MIG, "pidash-api worker"],
-    "beat-local": [WAIT, WAIT_MIG, "exec pidash-api worker"],
-    "migrator": [WAIT, "python manage.py migrate $1"],
+    "worker-local": [WAIT, CHECK, "exec pidash-api worker"],
+    "beat": [WAIT, CHECK, "pidash-api worker"],
+    "beat-local": [WAIT, CHECK, "exec pidash-api worker"],
+    "migrator": [WAIT, "pidash-api migrate up"],
 }
 
 # Subcommand prefixes the scripts may invoke (binary name stripped).
@@ -93,7 +96,8 @@ EXPECTED_COMMANDS = {
 # and each must answer --help with exit 0.
 HELP_PREFIXES = [
     ("ops", "wait_for_db"),
-    ("ops", "wait_for_migrations"),
+    ("migrate", "check"),
+    ("migrate", "up"),
     ("ops", "instance", "register-instance"),
     ("ops", "instance", "configure-instance"),
     ("ops", "create_bucket"),
@@ -104,8 +108,9 @@ HELP_PREFIXES = [
 
 # Script-local variables (assigned by the scripts themselves, not read
 # from the environment): the signature collectors (api :11-21),
-# MACHINE_SIGNATURE (api export :21, read back at :24), and the worker
-# concurrency math (:19-28). Everything else $-referenced is an env dep.
+# MACHINE_SIGNATURE (api export :21, read back at :24), the worker
+# concurrency math (:19-28), and the Phase 2 worker queue/args locals
+# (queue, worker_args). Everything else $-referenced is an env dep.
 LOCAL_VARS = {
     "HOSTNAME",
     "MAC_ADDRESS",
@@ -115,6 +120,8 @@ LOCAL_VARS = {
     "SIGNATURE",
     "MACHINE_SIGNATURE",
     "concurrency",
+    "queue",
+    "worker_args",
 }
 
 # Runbook-table variables consumed by the Rust binary rather than the
@@ -307,7 +314,7 @@ def test_replay_api():
         "api",
         [
             ("wait_for_db (:3)", [("cmd", WAIT)]),
-            ("wait_for_migrations (:5)", [("cmd", WAIT_MIG)]),
+            ("wait_for_migrations (:5)", [("cmd", CHECK)]),
             ("machine signature", [("verbatim_py", _signature_span())]),
             ('register_instance "$MACHINE_SIGNATURE"', [("cmd", REGISTER)]),
             ("configure_instance (:27)", [("cmd", CONFIGURE)]),
@@ -327,7 +334,7 @@ def test_replay_api_local():
                 "same wait/signature/register/configure/bucket/cache steps",
                 [
                     ("cmd", WAIT),
-                    ("cmd", WAIT_MIG),
+                    ("cmd", CHECK),
                     ("verbatim_py", _signature_span()),
                     ("cmd", REGISTER),
                     ("cmd", CONFIGURE),
@@ -361,11 +368,17 @@ def test_replay_worker():
         "worker",
         [
             ("wait_for_db (:4)", [("cmd", WAIT)]),
-            ("wait_for_migrations (:6)", [("cmd", WAIT_MIG)]),
+            ("wait_for_migrations (:6)", [("cmd", CHECK)]),
             ("concurrency resolution", [("verbatim_py", _worker_math())]),
             ("exec celery", [("cmd", EXPECTED_COMMANDS["worker"][-1])]),
         ],
     )
+    # Phase 2: worker_args carries --concurrency/--queue and optional --no-scheduler
+    text = read_script("worker")
+    assert 'worker_args=(--concurrency "$concurrency" --queue "$queue")' in text
+    assert "worker_args+=(--no-scheduler)" in text
+    assert "WORKER_QUEUE" in text
+    assert "WORKER_NO_SCHEDULER" in text
 
 
 def test_replay_worker_local():
@@ -373,7 +386,7 @@ def test_replay_worker_local():
         "worker-local",
         [
             ("wait_for_db (:4)", [("cmd", WAIT)]),
-            ("wait_for_migrations (:5)", [("cmd", WAIT_MIG)]),
+            ("wait_for_migrations (:5)", [("cmd", CHECK)]),
             (
                 "exec watchmedo auto-restart",
                 [
@@ -390,7 +403,7 @@ def test_replay_beat():
         "beat",
         [
             ("wait_for_db (:4)", [("cmd", WAIT)]),
-            ("wait_for_migrations (:6)", [("cmd", WAIT_MIG)]),
+            ("wait_for_migrations (:6)", [("cmd", CHECK)]),
             ("celery -A pi_dash beat -l info (:8", [("cmd", "pidash-api worker")]),
         ],
     )
@@ -401,7 +414,7 @@ def test_replay_beat_local():
         "beat-local",
         [
             ("wait_for_db (:4)", [("cmd", WAIT)]),
-            ("wait_for_migrations (:5)", [("cmd", WAIT_MIG)]),
+            ("wait_for_migrations (:5)", [("cmd", CHECK)]),
             (
                 "exec watchmedo auto-restart",
                 [
@@ -418,10 +431,10 @@ def test_replay_migrator():
         "migrator",
         [
             ("wait_for_db $1 (:4)", [("cmd", WAIT), ("absent", "wait_for_db $1")]),
-            ("migrate $1 (:6)", [("cmd", "python manage.py migrate $1")]),
+            ("migrate $1 (:6)", [("cmd", "pidash-api migrate up")]),
         ],
     )
-    assert "migrate stays Django" in read_script("migrator")
+    assert "native Rust migrator" in read_script("migrator")
 
 
 @pytest.mark.parametrize("name", ["api", "api-local"])
@@ -454,13 +467,12 @@ def test_beat_has_no_exec():
 
 
 @pytest.mark.parametrize("name", SCRIPTS)
-def test_no_django_commands_outside_migrator(name):
+def test_no_django_commands(name):
+    # NEWPIDASH-380: no entrypoint shells to Python anymore, migrator
+    # included — the schema is owned by the native Rust migrator.
     code = "\n".join(code_lines(read_script(name)))
-    if name == "migrator":
-        assert code.count("python manage.py") == 1  # migrate only
-    else:
-        assert "python manage.py" not in code
-        assert "manage.py" not in code
+    assert "python manage.py" not in code
+    assert "manage.py" not in code
 
 
 @pytest.mark.parametrize("name", SCRIPTS)
@@ -545,14 +557,43 @@ def test_dockerfile_env_keys_preserved():
 def test_dockerfile_copies():
     text = dockerfile_text()
     assert "COPY --from=builder /tmp/pidash-api /usr/local/bin/pidash-api" in text
-    assert "COPY apps/api/package.json ./package.json" in text
-    assert "COPY apps/api/pi_dash/seeds/data/ ./seeds/" in text
+    # NEWPIDASH-377: the runtime image ships no apps/api files — the
+    # instance version is embedded from rust-api/package.json and the
+    # worker seeds from its embedded catalog when SEED_DIR is unset.
+    assert "COPY apps/api/package.json ./package.json" not in text
+    assert "COPY apps/api/pi_dash/seeds/data/ ./seeds/" not in text
     assert "COPY rust-api/bin/docker-entrypoint-*.sh ./bin/" in text
     for line in text.splitlines():
         if line.startswith("COPY"):
             assert "pidash-api/" not in line.split("COPY", 1)[1].replace(
                 "/tmp/pidash-api", ""
             ), f"Rust sources leak into the image: {line}"
+
+
+def test_image_smoke_matches_dockerfile():
+    # PDASHOSS01-438: the CI smoke step runs `ls` on paths inside the built
+    # image. After NEWPIDASH-377 the image no longer ships /code/seeds or
+    # /code/package.json, so the smoke must not list them (it failed main),
+    # and must instead prove they are absent.
+    text = IMAGE_WORKFLOW.read_text()
+    listed = [line for line in text.splitlines() if "pidash-api:test ls " in line]
+    assert listed, "image smoke step no longer lists shipped files"
+    for line in listed:
+        assert "/code/seeds" not in line, line
+        assert "/code/package.json" not in line, line
+    assert "test ! -e /code/seeds" in text
+    assert "test ! -e /code/package.json" in text
+
+
+def test_dockerfile_builder_needs_no_apps_api():
+    # NEWPIDASH-376: templates are vendored under rust-api/templates, so the
+    # builder stage compiles with only the Rust tree in context. (The
+    # runtime stage copied seeds + package.json fallbacks from apps/api
+    # until NEWPIDASH-377 landed — those are asserted above, and this case
+    # pins exactly the builder COPY that went away.)
+    text = dockerfile_text()
+    assert "COPY rust-api ./rust-api" in text
+    assert "COPY apps/api ./apps/api" not in text
 
 
 def test_dockerfile_perms_and_logs():

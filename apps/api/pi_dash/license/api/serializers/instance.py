@@ -13,5 +13,7 @@ class InstanceSerializer(BaseSerializer):
 
     class Meta:
         model = Instance
-        fields = "__all__"
+        # The setup proof digest never leaves the server and is never
+        # writable through the instance API.
+        exclude = ["setup_proof_hash", "setup_proof_issued_at"]
         read_only_fields = ["id", "email", "last_checked_at", "is_setup_done"]

@@ -12,8 +12,14 @@ name: rust-api-contract-tests-dispatch-expire-rust
 # recent waits, other executors and terminal rows untouched).
 
 on:
+  # rust-dev is retired (PDASHOSS01-423): the push trigger now targets main,
+  # plus the same nightly + manual runs as the other rust-api workflows, so
+  # a red main is visible even when no push touches these paths.
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
   push:
-    branches: [rust-dev]
+    branches: [main]
     paths:
       - "rust-api/**"
       - ".github/workflows/rust-api-contract-tests-dispatch-expire-rust.yml"
@@ -86,7 +92,7 @@ jobs:
       APP_BASE_URL: http://localhost
       BASE_URL: http://localhost:8000
       DATABASE_URL: postgresql://pi_dash:pi_dash@localhost:5432/pi_dash
-      CELERY_BROKER_URL: amqp://pi_dash:pi_dash@localhost:5672/pi_dash
+      CELERY_BROKER_URL: redis://localhost:6379/0
       CONTRACT_TASK_TIMEOUT: "60"
       # The Rust worker boots the assistant seam; the same committed
       # test-only Fernet key the assistant suite uses (ephemeral CI
@@ -134,6 +140,18 @@ jobs:
         working-directory: rust-api
         run: cargo build --bin pidash-api
 
+      - name: Apply Rust migrations (release migrator)
+        working-directory: rust-api
+        run: |
+          # NEWPIDASH-380: Rust services gate startup on the read-only
+          # `migrate check` and never run DDL, so the release migrator
+          # runs first: `up` imports the Django baseline without
+          # rerunning it, then applies the Rust-only migrations on the
+          # same database the service below uses (the owner URL may
+          # carry different credentials but must target the same DB).
+          export MIGRATOR_DATABASE_URL="$DATABASE_URL"
+          ./target/debug/pidash-api migrate up
+
       - name: Start Rust worker (Django worker stays stopped)
         working-directory: rust-api
         run: |
@@ -149,9 +167,12 @@ jobs:
         working-directory: rust-api/contract-tests
         # Same plugin dodge as the Django oracle job: the API install puts
         # pytest-django in this interpreter; the replay never touches Django.
+        # P3 step B: the retired dispatch-rust workflow was deleted; its
+        # surviving suites (beat pin, wire pin, turns' credential
+        # isolation) run here against the same Rust worker.
         env:
           PIDASH_CONTRACT_BACKEND: rust
-        run: env -u DJANGO_SETTINGS_MODULE pytest -p no:django dispatch/test_expire_waiting_runs.py -v
+        run: env -u DJANGO_SETTINGS_MODULE pytest -p no:django dispatch/test_expire_waiting_runs.py dispatch/test_beat_schedule.py dispatch/test_celery_wire.py assistant/test_turn_isolation.py -v
 
       - name: Upload worker log on failure
         if: failure()

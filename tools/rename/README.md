@@ -1,0 +1,89 @@
+# tools/rename
+
+Bulk rename tooling for the Pi Dash -> Open Dash rename
+(design `.ai_design/rename_open_dash/design.md`, §5 P1, §6.1, §6.3).
+
+## Files
+
+- `rename.py` — the tool. Python 3.9+ stdlib only; always run with
+  `python3 -I` (isolated: no env vars, no cwd dependence, no user site).
+  Idempotent: re-running over its own output changes nothing.
+- `code-map.toml` — the §4 name map (data, reviewed with the design).
+- `guard.py` — the `rename-guard` CI check (4 checks, see below).
+- `tests/` — run from the repo root:
+  `python3 -I -m unittest discover -s tools/rename/tests -t .`
+- `text-rewrites.toml` — does NOT live here. Each text phase (P3, P5) gets
+  its own reviewed list, kept with the PR or phase docs and passed as
+  `--list`. Nothing is renamed from prose without a reviewed list.
+
+## rename.py
+
+```sh
+# What WOULD change (per-folder table + every distinct rewrite):
+python3 -I tools/rename/rename.py --phase code --dry-run
+python3 -I tools/rename/rename.py --phase text --list <phase>/text-rewrites.toml --dry-run
+
+# Actually change:
+python3 -I tools/rename/rename.py --phase code
+python3 -I tools/rename/rename.py --phase text --list <phase>/text-rewrites.toml
+```
+
+`--phase code` rewrites only the §6.1 slots: `Cargo.toml` `[package] name`
+and dependency `package =` keys (dependency keys stay, so
+`use pidash_db::…` lines are untouched; `[[bin]]` names are never touched),
+`package.json` names/deps, `tsconfig*.json` `paths`, `vite.config.*`
+aliases, `import … from "@pidash/…"` specifiers (incl. dynamic `import()`
+and `require()`), and `cargo -p` / `--filter` arguments in CI, Dockerfiles
+and scripts. Anything else it finds is reported, not changed. Lock files
+are never edited (regenerated per design §6.4).
+
+`--phase code --compat-aliases` (or `enabled = true` under
+`[compat_aliases]` in `code-map.toml`) keeps the old npm names as aliases
+pointing at the new ones — the P4a -> P4b window. Steady state is off; the
+P4a PR turns it on and the P4b PR turns it back off. The guard re-runs the
+tool with the repo's own `code-map.toml`, so both sides of the window check
+out exactly.
+
+`--phase text` applies a reviewed list:
+
+```toml
+[[rewrite]]
+files = ["apps/web_new/src/**", "docs/**"]
+old = "Pi Dash"
+new = "Open Dash"
+```
+
+A line is never touched when it contains a frozen string (parsed from
+`docs/rename/frozen-identifiers.md`: every `frozen` block is one exact
+string, every `frozen-re` block one regex per line), matches a frozen
+pattern, is a copyright header (`Copyright (c)`), or lies in an excluded
+path (design §3: contract-tests, the frozen frontend and packages,
+`release/`, history). Skipped matches are reported with file and line. A
+list entry whose `new` contains `old` is refused outright (it could not be
+idempotent).
+
+## guard.py (rename-guard)
+
+Runs on PRs labelled `rename` (`.github/workflows/rename-guard.yml`) and
+fails when, between base and head:
+
+1. a migration file is added or edited;
+2. the occurrence count of a string frozen in BOTH the base and head docs
+   changes. Entries added or removed in the PR are reported as notices for
+   reviewer attention (this is how a deliberate re-freeze, e.g. P5 stored
+   text, lands: doc change and code change in one reviewed PR);
+3. the PR body contains `rename-phase: code` and the PR's diff differs from
+   `tools/rename --phase code` output (plus lock files). Extra tool flags
+   come from a `rename-flags:` body line (only `--compat-aliases`).
+   Preparatory edits that are not tool output (e.g. switching a Dockerfile
+   to path filters) must land in a separate PR *without* the `rename`
+   label;
+4. a file under `.github/workflows/` other than `rename-guard.yml` itself
+   is added, deleted or renamed, or its job-ID set changes (G2: workflow
+   names and check names are frozen; contents may still change).
+
+`tools/rename/`, `docs/rename/` and `.github/` are excluded from check 3
+(they are covered by checks 2 and 4). The P1 PR that introduces all of this
+must NOT carry the `rename` label: there is no baseline to count against
+yet. The guard workflow runs the tool's own unit tests first, so a broken
+tool fails loudly.

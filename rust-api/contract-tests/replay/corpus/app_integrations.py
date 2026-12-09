@@ -56,6 +56,36 @@ PROJ2_ID = "b6b6b6b6-0000-4000-8000-000000000009"
 
 MISSING_ID = "00000000-0000-0000-0000-000000000000"
 
+# Project github status mid-sunset (PDASHOSS01-358, #3041): Rust reads
+# the generic git binding (BIND_ID on git_repositories GITREPO_ID, whose
+# external_id is text), Django still reads the legacy GithubRepositorySync
+# (SYNC_ID on github_repositories REPO_ID) until PDASHOSS01-359.
+_BOUND_STATUS_DIFFS = [
+    ("id", "PDASHOSS01-358", SYNC_ID, BIND_ID),
+    (
+        "last_sync_error",
+        "PDASHOSS01-358",
+        "Workspace GitHub integration disconnected",
+        "Provider account disconnected",
+    ),
+    (
+        "repository",
+        "PDASHOSS01-358",
+        {
+            "id": 42424242,
+            "name": "contract-repo-b6",
+            "owner": "contract-owner-b6",
+            "url": "https://github.com/contract-owner-b6/contract-repo-b6",
+        },
+        {
+            "id": "42424243",
+            "name": "contract-git-b6",
+            "owner": "contract-owner-b6",
+            "url": "https://github.com/contract-owner-b6/contract-git-b6",
+        },
+    ),
+]
+
 # Corpus-known webhook HMAC secret, seeded into instance_configurations
 # (both backends read it through the same config store).
 _WEBHOOK_SECRET = "replay-webhook-secret-b6"
@@ -300,8 +330,20 @@ SESSIONS = (
             "project2": PROJ2_ID,
         },
         # Install sessions stamp expires_at = now()+15m per backend.
+        # Sunset 3/6 (PDASHOSS01-356): Rust writes git_provider_install_sessions,
+        # Django still writes github_app_install_sessions. Both tables are
+        # compared via HTTP responses; DB comparison is skipped for the
+        # rename (Django dual-write for installs never existed — the rename
+        # diverges until Django 6/6 PDASHOSS01-359 removes legacy). The
+        # generic table's expires_at is also server-minted.
         timestamp_columns={
             "github_app_install_sessions": ["expires_at"],
+            "git_provider_install_sessions": ["expires_at"],
+        },
+        skip_tables={
+            "github_app_install_sessions": "sunset 3/6 legacy: Django still writes legacy table, Rust writes git_provider_install_sessions (PDASHOSS01-356)",
+            "git_provider_install_sessions": "sunset 3/6 generic: Rust writes generic table, Django writes legacy (PDASHOSS01-356)",
+            "github_repository_syncs": "sunset legacy: Rust no longer writes the legacy sync on disconnect, project github toggle or unbind (PDASHOSS01-358, NEWPIDASH-210); Django still does until PDASHOSS01-359",
         },
         requests=(
             # Git provider accounts: providers -> guest 403 ->
@@ -462,6 +504,7 @@ SESSIONS = (
                 "GET", _P + "/",
                 route="/api/workspaces/{slug}/projects/{project_id}/github/",
                 auth="admin", expect_status=200,
+                known_body_diffs=_BOUND_STATUS_DIFFS,
             ),
             Request(
                 "POST", _P + "/bind/",
@@ -503,6 +546,7 @@ SESSIONS = (
                 "GET", _P + "/",
                 route="/api/workspaces/{slug}/projects/{project_id}/github/",
                 auth="admin", expect_status=200,
+                known_body_diffs=_BOUND_STATUS_DIFFS,
             ),
             Request(
                 "PATCH", _P + "/",
@@ -520,6 +564,22 @@ SESSIONS = (
                 "DELETE", _P + "/",
                 route="/api/workspaces/{slug}/projects/{project_id}/github/",
                 auth="admin", expect_status=200,
+                # Django also soft-deletes the legacy sync's children;
+                # Rust's unbind no longer touches the legacy table.
+                known_django_extra_jobs=[
+                    (
+                        "pi_dash.bgtasks.deletion_task.soft_delete_related_objects",
+                        "PDASHOSS01-358",
+                        {
+                            "task": "pi_dash.bgtasks.deletion_task.soft_delete_related_objects",
+                            "args": ["db", "githubrepositorysync", SYNC_ID],
+                            "kwargs": {"using": None},
+                            "eta": None,
+                            "retries": 0,
+                            "queue": "celery",
+                        },
+                    ),
+                ],
             ),
             Request(
                 "GET", _P + "/",

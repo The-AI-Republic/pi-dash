@@ -166,9 +166,11 @@ pub use work_items::{
     expand_state, expand_user, expand_workspace, fetch_assignee_ids, fetch_assignee_rows,
     fetch_blocker_rows, fetch_comment_direct, fetch_comment_list_ascending,
     fetch_comment_list_rows, fetch_expanded_labels, fetch_grouped_rows, fetch_issue_for_write,
-    fetch_label_ids, fetch_project_for_write, render_decoded, render_write_response,
-    requested_names, row_datetime, row_datetime_opt, row_string, row_string_opt, row_uuid,
-    row_uuid_opt, BlockerRows, CommentDbRow, DecodedComment, DecodedIssue, OwnedAssigneeRow,
+    fetch_issue_with_state_detail, fetch_label_ids, fetch_project_for_write,
+    fetch_state_detail_parts, render_current_instance, render_decoded, render_decoded_with_run,
+    render_write_response, render_write_response_as, requested_names, row_datetime,
+    row_datetime_opt, row_string, row_string_opt, row_uuid, row_uuid_opt, ActiveRunOptions,
+    ActiveRunRender, BlockerRows, CommentDbRow, DecodedComment, DecodedIssue, OwnedAssigneeRow,
     OwnedRelationItem, RenderRequest, WriteProject, COMMENT_COLUMNS, ISSUE_EXTRA_COLS,
     ISSUE_SELECT_COLS,
 };
@@ -180,7 +182,7 @@ mod surface {
     // fails to compile if its home ever goes private again.
     use crate::app_issues::issue_move::MoveStore;
     use crate::app_issues::pr_links::PrLinksStore;
-    use crate::assistant::seams::{agent_model_profile_for_user, has_usable_llm_config};
+    use crate::assistant::seams::{has_usable_llm_config, pidash_agent_profile_for_user};
     use crate::integrations::adapters_github::GithubClient;
 
     #[test]
@@ -193,6 +195,6 @@ mod surface {
         // The assistant seams are callable pure decisions.
         assert!(has_usable_llm_config(true));
         assert!(!has_usable_llm_config(false));
-        let _ = agent_model_profile_for_user(true);
+        let _ = pidash_agent_profile_for_user(true);
     }
 }
