@@ -1,5 +1,10 @@
 # Contract tests: Django behavior oracle for the Rust port
 
+> **Django runs are paused.** The Django backend is officially deprecated.
+> Run these suites against the Rust server only. Do not run new or changed
+> cases against Django, and do not require it in acceptance criteria. The
+> Django (oracle) setup below is kept for reference.
+
 Each `<domain>/` suite pins the live Django backend's behavior —
 same URL paths, same bytes — so the Rust server can be checked against
 the same suite through the proxy. Never import Django or use its test
