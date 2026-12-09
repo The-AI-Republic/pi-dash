@@ -1,99 +1,36 @@
-// @vitest-environment jsdom
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// Intake leaf (PSET-001/PSET-004/PSET-045): the route mounts the settings
-// shell around the one-switch body, gates it for the role and keeps its
-// own address.
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
-import * as React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+// Retired intake leaf: the address forwards to the merged Features page
+// with an anchor on the intake row, so bookmarks and deep links land on
+// the switch they named instead of a 404.
+import { isRedirect } from "@tanstack/react-router";
+import { describe, expect, it } from "vitest";
 
-const harness = vi.hoisted(() => ({
-  params: { ws: "acme", projectId: "223e4567-e89b-12d3-a456-426614174001" },
-  role: 20,
-  workspaceRole: 20,
-}));
-
-vi.mock("../../../../../../../shared/shell/index.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useNarrowViewport: () => false,
-}));
-
-vi.mock("../../../../../../../features/auth/index.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useProjectRow: () => ({
-    status: "success",
-    data: {
-      id: harness.params.projectId,
-      name: "Website relaunch",
-      identifier: "WEB",
-      logo_props: {},
-      inbox_view: true,
-    },
-    isPending: false,
-    isSuccess: true,
-  }),
-  useProjectRoles: () => ({
-    status: "success",
-    data: { [harness.params.projectId]: harness.role },
-    isPending: false,
-    isSuccess: true,
-  }),
-  useWorkspaceMembership: () => ({ status: "success", data: { role: harness.workspaceRole }, isPending: false }),
-  useJoinProject: () => ({ isPending: false, mutate: vi.fn() }),
-}));
-
-import { renderInRouter } from "../../../../../../../features/project-settings/testing.js";
+import { projectFeatureAnchor } from "../../../../../../../features/project-features/lib/registry.js";
 import { Route } from "./intake.js";
 
-function renderRoute(): void {
-  vi.spyOn(Route, "useParams").mockReturnValue(harness.params);
-  const Component = Route.options.component;
-  if (!Component) throw new Error("intake route has no component");
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      {renderInRouter(`/acme/settings/projects/${harness.params.projectId}/features/intake/`, <Component />)}
-    </QueryClientProvider>
-  );
+const PROJECT_ID = "223e4567-e89b-12d3-a456-426614174001";
+
+function hrefOf(thrown: unknown): string | undefined {
+  return (thrown as { options?: { href?: string } }).options?.href;
 }
 
-afterEach(() => {
-  harness.role = 20;
-  harness.workspaceRole = 20;
-  vi.restoreAllMocks();
-});
-
-describe("intake settings route", () => {
-  it("carries no loader prefetch", () => {
-    expect(Route.options.beforeLoad).toBeUndefined();
+describe("intake settings redirect", () => {
+  it("forwards to the Features page anchored on the intake row", () => {
+    const beforeLoad = Route.options.beforeLoad;
+    if (!beforeLoad) throw new Error("intake redirect has no beforeLoad");
+    try {
+      beforeLoad({ params: { ws: "acme", projectId: PROJECT_ID } } as never);
+    } catch (error) {
+      expect(isRedirect(error)).toBe(true);
+      expect(hrefOf(error)).toBe(`/acme/settings/projects/${PROJECT_ID}/features#${projectFeatureAnchor("intake")}`);
+      return;
+    }
+    throw new Error("redirect did not fire");
   });
 
-  it("mounts the switch inside the shell for an admin", async () => {
-    renderRoute();
-    await waitFor(() => expect(screen.getByTestId("project-settings-shell")).toBeInTheDocument());
-    expect(screen.getByRole("heading", { level: 1, name: "Intake" })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "Enable intake" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByTestId("project-feature-settings")).toHaveAttribute("data-feature", "intake");
-    expect(screen.getByTestId("project-settings-tab-intake")).toHaveAttribute("data-active", "true");
-  });
-
-  it("refuses a role the page does not admit, keeping the rail", async () => {
-    harness.role = 5;
-    harness.workspaceRole = 5;
-    renderRoute();
-    await waitFor(() => expect(screen.getByTestId("project-settings-denied")).toBeInTheDocument());
-    expect(screen.getByTestId("project-settings-sidebar")).toBeInTheDocument();
-    expect(screen.queryByRole("switch")).toBeNull();
-  });
-
-  it("admits a workspace admin whose project role reads member", async () => {
-    harness.role = 15;
-    harness.workspaceRole = 20;
-    renderRoute();
-    await waitFor(() => expect(screen.getByTestId("project-settings-shell")).toBeInTheDocument());
-    expect(screen.getByRole("switch")).toBeInTheDocument();
-    expect(screen.queryByTestId("project-settings-denied")).toBeNull();
+  it("renders nothing of its own", () => {
+    expect(Route.options.component).toBeUndefined();
   });
 });

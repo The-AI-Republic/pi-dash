@@ -4,6 +4,7 @@
 // See the LICENSE file for details.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { RUNNER_RELEASE_BASE } from "../../shared/lib/runnerRelease.js";
 import {
   advanceOnboardingStep,
   avatarFileError,
@@ -76,6 +77,11 @@ describe("CLI install content", () => {
     expect(CLI_INSTALL_TABS.windows.label).toBe("Windows");
     expect(CLI_INSTALL_TABS.windows.commands).toHaveLength(2);
     expect(CLI_INSTALL_TABS.windows.commands[1]?.hint).toBeDefined();
+    const commands = [...CLI_INSTALL_TABS.unix.commands, ...CLI_INSTALL_TABS.windows.commands];
+    for (const entry of commands) {
+      expect(entry.command).toContain(`${RUNNER_RELEASE_BASE}/install.`);
+      expect(entry.command).not.toContain("releases/latest");
+    }
   });
 
   it("preselects the tab matching the browser OS", () => {

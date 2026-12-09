@@ -18,25 +18,27 @@ idle. Ordinary task folders do not require Git.
 
 ## Install
 
-Prebuilt binaries for macOS (arm64, x86_64), Linux (arm64, x86_64 — glibc and musl), and Windows (x86_64) are published to GitHub Releases. The one-liners below download the installer, verify checksums, drop `pidash` into the standard install path, and immediately start the device-code login so the host is registered with your Pi Dash cloud before you leave the terminal.
+Prebuilt binaries for macOS (arm64, x86_64), Linux (arm64, x86_64 — glibc and musl), and Windows (x86_64) are published to GitHub Releases. The one-liners below download one release at its tag, verify it (the archive against the digests stamped into that release's `install.sh` / `install.ps1`, then the release's Sigstore-signed manifest and its Pi Dash Agent payload), drop `pidash` into the standard install path, and immediately start the device-code login so the host is registered with your Pi Dash cloud before you leave the terminal.
+
+The commands below install `pidash-v0.1.38`. To install a newer release, replace the tag with one from the [releases page](https://github.com/The-AI-Republic/pi-dash/releases?q=pidash-v) (runner tags start with `pidash-v`).
 
 **macOS and Linux:**
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/The-AI-Republic/pi-dash/releases/latest/download/install.sh | sh
+  https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/install.sh | sh
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-irm https://github.com/The-AI-Republic/pi-dash/releases/latest/download/install.ps1 | iex
+irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/install.ps1 | iex
 ```
 
 **Windows (Command Prompt):**
 
 ```bat
-powershell -c "irm https://github.com/The-AI-Republic/pi-dash/releases/latest/download/install.ps1 | iex"
+powershell -c "irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/install.ps1 | iex"
 ```
 
 ### Platform notes
@@ -48,34 +50,44 @@ powershell -c "irm https://github.com/The-AI-Republic/pi-dash/releases/latest/do
 | Alpine / musl             | Served by the same musl builds.                                                                                                                                                                                |
 | Windows x86_64            | Native build.                                                                                                                                                                                                  |
 | Windows arm64             | No native build; the installer serves the x86_64 build, which runs under Windows-on-ARM emulation.                                                                                                             |
-| Git Bash / MSYS2 / Cygwin | Supported — the cargo-dist installer maps `MINGW*`/`MSYS*`/`CYGWIN*` to the Windows target and unpacks the Windows build; `install.sh` accepts the resulting `pidash.exe`.                                     |
+| Git Bash / MSYS2 / Cygwin | Supported — `install.sh` maps `MINGW*`/`MSYS*`/`CYGWIN*` to the Windows build (it needs `unzip`) and accepts the resulting `pidash.exe`.                                                                       |
 | WSL                       | Installs the **Linux** build, which can only drive agents inside the WSL distro. `install.sh` warns about this. If your coding agents are installed on the Windows side, use the PowerShell one-liner instead. |
 
-The installer will prompt for your Pi Dash cloud URL, walk you through device-code approval in the browser, and offer to register this host as a runner — for the typical dev-laptop case, that's the entire setup.
+The installer walks you through device-code approval in the browser and offers to register this host as a runner — for the typical dev-laptop case, that's the entire setup. The browser opens the server's approval page without the code; type the code the terminal shows. A sign-in whose approval page is not on the server you are signing in to stops before anything opens.
+
+### Self-hosted Pi Dash
+
+Tell the wrapper your server with `PIDASH_URL`, and pin the release (see below) so the runner you install is the one you chose:
+
+```bash
+curl --proto '=https' --tlsv1.2 -LsSf \
+  https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.0/install.sh \
+  | PIDASH_URL=https://pidash.example.com sh
+```
+
+```powershell
+$env:PIDASH_URL = 'https://pidash.example.com'
+irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.0/install.ps1 | iex
+```
+
+The wrappers never choose a server themselves. With `PIDASH_URL` they run `pidash auth login --url <PIDASH_URL>`; without it, `pidash auth login` keeps the server this computer is already bound to, or names the server it is about to use so you can cancel. A computer already bound to a different server is refused unless you run `pidash auth login --url <URL> --force` yourself.
 
 ### Installing a specific version (pinning / prereleases)
 
-Both the wrapper (`install.sh` / `install.ps1`) and the underlying cargo-dist installer (`pidash-installer.sh` / `pidash-installer.ps1`) select a release purely by URL path — swap `latest` for the tag you want:
+Each release's `install.sh` / `install.ps1` is pinned to that release: the release workflow stamps its tag and the SHA-256 of every archive into it, so the URL path picks the release and the wrapper installs nothing else. Use the tag you want:
 
 ```bash
 # macOS / Linux — wrapper (with auto-auth)
 curl --proto '=https' --tlsv1.2 -LsSf \
   https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.0/install.sh | sh
-
-# macOS / Linux — bare installer (no auto-auth)
-curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.0/pidash-installer.sh | sh
 ```
 
 ```powershell
 # Windows — wrapper
 irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.0/install.ps1 | iex
-
-# Windows — bare installer
-irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.0/pidash-installer.ps1 | iex
 ```
 
-**Prereleases** (tags with a SemVer suffix like `-rc.1`, `-alpha.1`, `-beta.1`) are deliberately excluded from `/releases/latest/`, so the public one-liners above keep serving the last stable release. To install a prerelease for testing, use the tag-pinned URL above with the rc tag, e.g.:
+**Prereleases** (tags with a SemVer suffix like `-rc.1`, `-alpha.1`, `-beta.1`) are never what the one-liners above point at. To install a prerelease for testing, use the tag-pinned URL above with the rc tag, e.g.:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf \
@@ -86,22 +98,30 @@ curl --proto '=https' --tlsv1.2 -LsSf \
 
 ### Alternative install paths
 
-If you'd rather install the binary without the auto-auth (e.g. for a base image, MSI-based deploy, or any CI context where auth happens later), use the underlying cargo-dist installers directly:
+#### Verify the wrapper before you run it
+
+The wrapper checks everything it downloads, but piping it straight into a shell trusts the wrapper itself. To check it first, download it with the release's signed manifest and run the release verifier (this needs only Docker; [release/verify/README.md](../release/verify/README.md) shows how without a container):
 
 ```bash
-# macOS / Linux
-curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-installer.sh | sh
+TAG=pidash-v0.1.38
+SCRIPT=install.sh   # or install.ps1
+for f in "$SCRIPT" release-manifest.json release-manifest.json.sigstore.json; do
+  curl --proto '=https' --tlsv1.2 -fsSLO "https://github.com/The-AI-Republic/pi-dash/releases/download/$TAG/$f"
+done
+docker build -t pidash-release-verify "https://github.com/The-AI-Republic/pi-dash.git#$TAG:release/verify"
+docker run --rm -v "$PWD:/release:ro" pidash-release-verify \
+  --family runner --tag "$TAG" --asset "$SCRIPT" /release
 ```
 
-```powershell
-# Windows PowerShell
-irm https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-installer.ps1 | iex
-```
+Continue only if it prints `OK install.sh` (or `OK install.ps1`), then run the file you checked: `sh install.sh`, or `.\install.ps1` in PowerShell.
 
-Or on Windows, download and run the MSI installer:
+If you'd rather install the binary without the auto-auth (e.g. for a base image or any CI context where auth happens later), run the same one-liner without a terminal: `install.sh` and `install.ps1` skip the login when there is no one to answer it, and print the headless enrollment steps instead.
 
-<https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-x86_64-pc-windows-msvc.msi>
+The bare cargo-dist installers (`pidash-installer.sh`, `pidash-installer.ps1`) are still published, because the wrappers run them on the verified local copy, but on their own they download the archive without checking it. Use the wrappers.
+
+Or on Windows, download and run the MSI installer. The MSI doesn't check the release itself, so verify it first as above, with `SCRIPT=pidash-x86_64-pc-windows-msvc.msi`:
+
+<https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/pidash-x86_64-pc-windows-msvc.msi>
 
 The MSI is a standard double-click Windows Installer. Its final screen carries a **"Sign in to Pi Dash now"** checkbox: leave it ticked and clicking Finish opens a console window running `pidash auth login`, so an interactive install finishes setup in one sitting like every other install path.
 
@@ -258,6 +278,48 @@ and the agent drives Git itself. Files are always preserved, and the runner
 never initializes Git for you. Branch checkout is the agent's job, not the
 platform's (PDASHOSS01-136).
 
+## Process containment
+
+Every run starts in its own unit of containment, so whatever the agent
+starts — backgrounded or detached via `setsid`/`nohup` — is found and
+stopped when the run ends. At run end the runner sends SIGTERM to
+everything in the unit, waits 10 seconds, then SIGKILLs what is left,
+and logs one line per run with the count and the names of the processes
+stopped. If the daemon crashes, the start-up sweep empties the units the
+previous daemon left behind. The systemd unit pins `KillMode=control-group`
+so stopping the daemon reaps every run's processes as well.
+
+Backends (picked once per daemon, override with `PIDASH_CONTAINMENT`):
+
+| Value            | Behaviour                                                                                                               |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `auto` (default) | cgroup on Linux; process group elsewhere on Unix                                                                        |
+| `cgroup`         | Child cgroup `pidash-run-<run_id>` under the daemon's cgroup (cgroup v2). Membership survives `setsid` and reparenting. |
+| `process-group`  | Own process group per run, signalled via the group.                                                                     |
+| `off`            | No containment (diagnosis escape hatch only; leaks apply).                                                              |
+
+Limits, documented by design:
+
+- The **process-group** backend cannot see a child that `setsid`s away,
+  and cannot sweep after a crash (a dead PGID can be reused by the OS,
+  so PGIDs are never persisted). On the **cgroup** backend
+  `setsid`-detached children are still contained, and the sweep
+  recovers them.
+- **Windows** gets `kill_on_drop` only (direct child killed at run
+  end); nothing there catches detached grandchildren.
+- **Docker containers** the run started are not child processes; their
+  teardown stays with the stack that started them (the parity stack
+  handles its own). Memory/CPU limits per run are out of scope.
+- A run that needs something to **outlive it** must opt in explicitly
+  by writing a shell script to `<workspace>/.pidash/run-end-hook`. The
+  runner executes it — outside the run's unit, in the daemon's own
+  context — after the unit is emptied, then deletes it. A hook left
+  behind by a crashed daemon is run by the start-up sweep; a stale
+  hook from a previous run is discarded when a fresh run starts. The
+  parity stack's teardown uses this (`parity-reaper.sh arm` writes the
+  hook; the standalone `setsid` watcher is no longer the in-run
+  teardown path).
+
 ## Built-in engine
 
 Each release ships the built-in agent engine — the open-source
@@ -274,13 +336,25 @@ on `PATH`**:
 | extracted archive                      | `engine/<version>/` beside `pidash`             |
 
 The cargo-dist installers only install executables, so `install.sh` and
-`install.ps1` run `pidash engine install` right after them; it downloads the
-same release's archive, checks its `.sha256`, and places the engine directory.
-After a bare `pidash-installer.sh` / `.ps1` install, run it yourself. The MSI
+`install.ps1` have the new `pidash` place the engine first, before they let
+cargo-dist's installer install `pidash` from the same verified archive:
+`pidash engine install --from <dir>` verifies the release's Sigstore-signed
+manifest, the archive's signed digest and its Pi Dash Agent payload, and only
+then places the engine directory. `pidash engine install` on its own
+downloads the release at its tag and checks it the same way. `pidash update` does the same for the new release and installs its
+`pidash` from that verified archive; any failed check leaves the active
+install as it was (see `release/verify/README.md`).
+After a bare `pidash-installer.sh` / `.ps1` install, run `pidash engine install` yourself. The MSI
 installs the engine itself. `pidash engine path` prints the engine the daemon
 would use.
 
-The daemon resolves the engine once at start and keeps that path.
+The daemon looks for the engine at start. If it is missing, it checks again
+every second and on status/chat requests, so an engine installed later by the
+desktop or another installer becomes usable without a daemon restart. This
+discovery does not require a cargo-dist install receipt. Once found, the
+daemon keeps that path for its lifetime. Availability checks still validate
+the file: removing it reports `engine_not_installed`, and restoring it clears
+that reason without a restart or a switch to a different engine version.
 `pidash update` installs the new release's engine version directory beside the
 old one before replacing `pidash`, so runs in flight keep their binary. It
 skips the download when the new release pins an engine version already
@@ -306,7 +380,6 @@ pidash engine status                   # available / signed out / expiring / una
 pidash engine pause                    # this computer's engine takes no new work …
 pidash engine resume                   # … until resumed
 pidash login --engine                  # renew the engine's 14-day credential alone
-pidash auth logout --engine            # sign the engine out; the daemon stays signed in
 pidash auth status                     # both credentials, expiry, engine sign-in state
 pidash config set engine-task-root ~/pidash-tasks   # or `default`
 ```
@@ -318,6 +391,16 @@ pidash config set engine-task-root ~/pidash-tasks   # or `default`
   those **in memory only**, refreshes them when under 60 s remain, and hands
   them to the engine through its auth helper `pidash __engine model-token`
   (over the local socket). Nothing short-lived is written to disk.
+- **One sign-in.** There is no engine-only sign-out: `pidash auth logout`
+  signs the daemon and the engine out together, and the next sign-in on
+  either side signs both in again. The engine credential is renewed silently
+  by a signed-in desktop app (from `never` and `signed_out` too), and on a
+  computer with no app `pidash login --engine` renews it alone.
+  Signing in as another account parks the previous account's machine
+  identity (machine id + runner blocks, under
+  `<config dir>/parked/<cloud>/<account>.toml`) and restores the new
+  account's own, restarting the daemon — nothing is deleted
+  (`.ai_design/desktop_unified_signin/design.md` §6.4).
 - **An engine runner** is `[runner.agent] kind = "engine"` with no paths: the
   daemon supplies the engine binary, a private `CODEX_HOME` at
   `<data dir>/engine/<account>/codex-home` (never `~/.codex`) and the Codex
@@ -403,10 +486,10 @@ Stable runner releases set `LATEST_RUNNER_VERSION` in Cloud SSM automatically (`
 
 ## Reconnecting and deleted runners
 
-When a runner can't reach Pi Dash (connection refused, DNS failure, timeout, any 5xx, a proxy error page, or 429), the daemon retries with exponential backoff: 30 s, 1 m, 2 m, … up to a 6-hour cap, with ±20% jitter on every wait so runners don't all reconnect at once. A server outage never removes a runner. `pidash status` shows why a runner is offline and when it will try again:
+When a runner can't reach Pi Dash (connection refused, DNS failure, timeout, any 5xx, a proxy error page, or 429), the daemon retries with exponential backoff: 30 s, 1 m, 2 m, 4 m, up to a 5-minute cap, with ±20% jitter on every wait so runners don't all reconnect at once. The cap is deliberately short so CLI-only machines (no desktop app to kick them) recover within minutes after the cloud returns instead of hours. A server outage never removes a runner. `pidash status` shows why a runner is offline and when it will try again:
 
 ```
-  laptop — DISCONNECTED project=WEB (server unreachable; next retry in 1h 52m; last connected 3h ago; 9 failed attempts)
+  laptop — DISCONNECTED project=WEB (server unreachable; next retry in 4m 12s; last connected 3h ago; 9 failed attempts)
 ```
 
 These retry immediately and start the backoff over:
@@ -419,6 +502,39 @@ These retry immediately and start the backoff over:
 If a runner was deleted in Pi Dash while the daemon was offline, the server answers `runner_gone`. The daemon removes the runner locally once it gets 10 of those answers in a row over at least 5 minutes: it stops the runner, deletes the runner's data directory and removes its `[[runner]]` block from `config.toml`. The runner's working directory (your checkout) is never touched. While it is confirming, `pidash status` shows `laptop — DELETED in cloud (removing: 4/10)`. Any other answer, including any error, resets the count.
 
 `pidash runner remove` (with or without `--local-only`) stops all of that runner's network activity at once; no restart is needed.
+
+## Readiness
+
+A runner counts as ready only after the daemon itself has checked it: the
+agent binary starts and the provider is signed in, as seen by the installed
+service. The service often has a shorter `PATH` and a different environment
+than your terminal, so a check from your shell (`pidash doctor`) can pass
+while the service still can't find the agent. `pidash status` shows each
+runner's readiness:
+
+```
+  laptop — Idle project=WEB
+    idle
+    readiness: NOT READY
+      ✗ claude: claude --version exited exit status: 127: …
+```
+
+A passing check expires when the runner goes offline, when its block in
+`config.toml` changes, or after 15 minutes; the daemon then checks again by
+itself once the runner is online. If a run fails because the provider
+sign-in is missing or rejected, the runner stays not ready until you fix
+the sign-in and recheck.
+
+After fixing `PATH` (for example in your shell profile, which the service
+reads when it starts an agent) or signing the provider in again, run:
+
+```
+pidash recheck [<runner>]
+```
+
+It runs the checks in the service right away and keeps the runner's
+enrollment: no new sign-in, no new registration. It exits 2 while any
+runner is not ready; `--json` prints the result for scripts.
 
 ## Design docs
 

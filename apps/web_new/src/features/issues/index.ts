@@ -223,8 +223,8 @@ export type { DescriptionHistoryProps, VersionAuthor } from "./detail/Descriptio
 export { IssueDescriptionField } from "./detail/IssueDescriptionField.js";
 export type { IssueDescriptionFieldProps, RestoredDescription } from "./detail/IssueDescriptionField.js";
 export { IssueDetailRoot } from "./detail/IssueDetailRoot.js";
-export { IssueAgentActionsEntry } from "./detail/lazyAgentActions.js";
-export type { IssueAgentActionsEntryProps } from "./detail/lazyAgentActions.js";
+export { IssueReTickActionEntry, IssueRunRowEntry } from "./detail/lazyAgentActions.js";
+export type { IssueReTickActionEntryProps, IssueRunRowEntryProps } from "./detail/lazyAgentActions.js";
 export {
   PARENT_BANNER_LABEL,
   ParentBanner,
@@ -549,3 +549,5 @@ export { GLOBAL_ISSUES_PAGE_SIZE, globalIssuesQueryOptions } from "./global/quer
 export type { IssueFiltersProps } from "./filters/rich/IssueFilters.js";
 export { EntityListScreen } from "./list/EntityListScreen.js";
 export type { EmptyStateActions, EntityListScreenProps } from "./list/EntityListScreen.js";
+export { canRunIssue, RUN_POLICY_BLOCKED_REASON, runBlockedReason } from "./runPolicy.js";
+export type { RunPolicyInput } from "./runPolicy.js";

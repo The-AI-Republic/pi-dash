@@ -1,8 +1,13 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 from django.urls import path
+
+from pi_dash.authentication.views.cli.handoff import DesktopHandoffRedeemEndpoint
 
 from .views import (
     CSRFTokenEndpoint,
@@ -149,5 +154,13 @@ urlpatterns = [
         "spaces/gitea/callback/",
         GiteaCallbackSpaceEndpoint.as_view(),
         name="space-gitea-callback",
+    ),
+    # Desktop session handoff redeem (desktop_unified_signin §5): the app
+    # redeems its single-use code here over the native transport (the cloud
+    # serves this under /api/auth/). Issue stays on /api/v1/auth/.
+    path(
+        "desktop-handoff/redeem/",
+        DesktopHandoffRedeemEndpoint.as_view(),
+        name="auth-desktop-handoff-redeem",
     ),
 ]

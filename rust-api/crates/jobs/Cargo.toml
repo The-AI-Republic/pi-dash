@@ -2,12 +2,17 @@
 name = "pidash-jobs"
 version = "0.1.0"
 edition = "2021"
+license.workspace = true
+authors.workspace = true
 
 [dependencies]
 pidash-types = { path = "../types" }
 # OVL-04 (PIDASHCONV-1542): canonical parity plumbing. Leaf crate, no cycle.
 pidash-compat = { path = "../compat" }
 pidash-db = { path = "../db" }
+# NEWPIDASH-380: queue/schedule DDL moved to pidash-migration (re-exported
+# from queue.rs/schedule.rs, so no cycle: migration depends only on db).
+pidash-migration = { path = "../migration" }
 # Version-task flows call the D-09 decision layer (api-crate precedent).
 pidash-services = { path = "../services" }
 # Expiry-task S3 deletes (PIDASHCONV-858): the one shared SigV4 signer
@@ -93,3 +98,5 @@ sqlparser = "0.63.0"
 # The moved model-runtime tests assert HTTP types via axum's re-export
 # (same locked axum 0.8.x as the workspace, no new downloads).
 axum = "0.8"
+# NEWPIDASH-204: the KMS instance-role test needs the shared fake IMDS router
+pidash-storage = { path = "../storage", features = ["test-utils"] }

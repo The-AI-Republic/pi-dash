@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 from django.urls import path
 
@@ -29,6 +32,7 @@ from pi_dash.api.views import (
     IssueAdvancedSearchEndpoint,
     IssueRelationListCreateAPIEndpoint,
     IssueRelationGroupedAPIEndpoint,
+    IssueTreeAPIEndpoint,
     IssueRelationRelateAPIEndpoint,
     IssueRelationUnrelateAPIEndpoint,
     IssueWorkpadAPIEndpoint,
@@ -209,6 +213,11 @@ new_url_patterns = [
         "workspaces/<str:slug>/projects/<str:project_id>/work-items/<uuid:issue_id>/relations/unrelate/",
         IssueRelationUnrelateAPIEndpoint.as_view(http_method_names=["post"]),
         name="work-item-relation-unrelate",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<str:project_id>/work-items/<uuid:issue_id>/tree/",
+        IssueTreeAPIEndpoint.as_view(http_method_names=["get"]),
+        name="work-item-tree",
     ),
     path(
         "workspaces/<str:slug>/projects/<str:project_id>/work-items/<uuid:issue_id>/workpad/",

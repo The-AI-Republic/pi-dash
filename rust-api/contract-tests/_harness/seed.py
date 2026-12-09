@@ -175,12 +175,62 @@ class Seed:
                     "DELETE FROM modules WHERE workspace_id = ANY(%s)",
                     (workspaces,),
                 )
+                # Cycles the suite POSTs through the API (e.g. the DST
+                # create cases) are untracked and hold the project FK.
+                cur.execute(
+                    "DELETE FROM cycle_user_properties"
+                    " WHERE workspace_id = ANY(%s)",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM cycle_issues WHERE workspace_id = ANY(%s)",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM draft_issue_cycles WHERE workspace_id = ANY(%s)",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM cycles WHERE workspace_id = ANY(%s)",
+                    (workspaces,),
+                )
                 cur.execute(
                     "DELETE FROM user_favorites WHERE workspace_id = ANY(%s)",
                     (workspaces,),
                 )
                 cur.execute(
                     "DELETE FROM user_recent_visits WHERE workspace_id = ANY(%s)",
+                    (workspaces,),
+                )
+                # A worker next to the backend (Celery on Django, pidash-api
+                # worker on Rust) lands activity/subscriber/notification rows
+                # for the suite's own writes after the suite ran. Their
+                # issue FKs are non-cascading (IssueActivity is DO_NOTHING),
+                # so they must go before DELETE FROM issues or teardown
+                # fails with an issue_activities FK violation. Leaf tables
+                # first: activities reference issue_comments too.
+                cur.execute(
+                    "DELETE FROM issue_activities WHERE issue_id IN "
+                    "(SELECT id FROM issues WHERE workspace_id = ANY(%s))",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM issue_mentions WHERE issue_id IN "
+                    "(SELECT id FROM issues WHERE workspace_id = ANY(%s))",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM issue_subscribers WHERE issue_id IN "
+                    "(SELECT id FROM issues WHERE workspace_id = ANY(%s))",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM intake_issues WHERE issue_id IN "
+                    "(SELECT id FROM issues WHERE workspace_id = ANY(%s))",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM notifications WHERE workspace_id = ANY(%s)",
                     (workspaces,),
                 )
                 cur.execute(
@@ -449,6 +499,7 @@ class Seed:
             default_agent_executor="",
             dedicated_runner_lost_action="fail_to_backlog",
             agent_test_default_interval_seconds=0,
+            default_work_type="software",
             created_at=_now(),
             updated_at=_now(),
         )
@@ -950,6 +1001,8 @@ def create_project(
 ) -> dict:
     pid = new_id()
     now = now_iso()
+    # default_work_type: Project.save() writes "general" for a project
+    # with no repo_url (and "software" with one); this seed has none.
     conn.execute(
         """INSERT INTO projects (id, name, description, network, identifier,
             workspace_id, cycle_view, module_view, issue_views_view, page_view,
@@ -961,11 +1014,11 @@ def create_project(
             agent_review_default_interval_seconds, default_agent_executor,
             dedicated_runner_lost_action,
             agent_test_default_interval_seconds, created_at, updated_at,
-            created_by_id)
+            created_by_id, default_work_type)
         VALUES (%s,%s,'Seeded for contract tests',1,%s,%s,
             true,true,true,true,true,30,30,'{}',
             true,true,false,'UTC',true,'','main',60,10,true,false,
-            60,'local_runner','fail_to_backlog',60,%s,%s,%s)""",
+            60,'local_runner','fail_to_backlog',60,%s,%s,%s,'general')""",
         (pid, name, identifier, workspace_id, now, now, created_by_id),
     )
     return {"id": pid, "identifier": identifier}
@@ -1209,7 +1262,7 @@ class Seeder:
                 agent_default_interval_seconds, agent_default_max_ticks,
                 agent_review_default_interval_seconds, agent_test_default_interval_seconds,
                 agent_ticking_enabled, default_agent_executor,
-                dedicated_runner_lost_action,
+                dedicated_runner_lost_action, default_work_type,
                 created_at, updated_at)
                VALUES (%s,%s,'',2,%s,%s,
                        false,false,false,true,false,
@@ -1217,7 +1270,7 @@ class Seeder:
                        false,true,
                        0,0,'{}','UTC','','main',
                        10800,10,10800,10800,
-                       true,'local_runner','fail_to_backlog',
+                       true,'local_runner','fail_to_backlog','software',
                        now(),now())""",
             (
                 project_id,
@@ -2186,11 +2239,11 @@ class Seeder:
         self.db.execute(
             """INSERT INTO agent_run
                (id, status, prompt, run_config, required_capabilities, thread_id,
-                error_details, workspace_id, work_item_id, pod_id, created_by_id, llm_model,
+                error_details, failure_reason, workspace_id, work_item_id, pod_id, created_by_id, llm_model,
                 trigger, executor_kind, dispatch_attempts,
                 cancel_reason, tool_plan, phase_kind, agent_metadata,
                 usage, pin_kind, scheduler_binding_id, created_at)
-               VALUES (%s,%s,'contract prompt','{}','{}','contract-thread','{}',
+               VALUES (%s,%s,'contract prompt','{}','{}','contract-thread','{}','',
                        %s,%s,%s,%s,'contract-model', %s, 'local_runner', 0,
                        '', '{}', 'work', '{}', '{"input": 0, "output": 0, "total": 0}', 'locality',
                        %s, now())""",
@@ -2357,14 +2410,15 @@ class Seeder:
                (id, workspace_id, owner_id, created_by_id, pod_id, runner_id,
                 status, prompt, trigger, executor_kind, run_config,
                 required_capabilities, thread_id, agent_metadata, tool_plan,
-                usage, dispatch_attempts, error_details, llm_model,
-                cancel_reason, phase_kind, pin_kind,
+                usage, dispatch_attempts, error_details, failure_reason,
+                llm_model,
+                cancel_reason, phase_kind, pin_kind, work_type,
                 created_at)
                VALUES (%s,%s,%s,%s,%s,%s,
                        %s,'','direct','local_runner','{}',
                        '[]','{}','{}','{}',
-                       '{}',0,'{}','',
-                       '','','locality',
+                       '{}',0,'{}','','',
+                       '','','locality','',
                        now())""",
             (run_id, workspace_id, owner_id, owner_id, pod_id, runner_id, status),
         )
@@ -2803,6 +2857,7 @@ def project(conn, workspace_id, name: str = "Contract Project", **over) -> dict:
         "default_agent_executor": "",
         "dedicated_runner_lost_action": "fail_to_backlog",
         "agent_test_default_interval_seconds": 0,
+        "default_work_type": "software",
     }
     values.update(over)
     return insert_row(conn, "projects", values)

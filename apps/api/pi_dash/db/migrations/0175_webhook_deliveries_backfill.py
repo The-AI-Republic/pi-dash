@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 # PDASHOSS01-357 (github_* sunset 4/6): backfill post-0152 webhook deliveries.
 # Migration 0152 copied github_webhook_deliveries into git_webhook_deliveries once,

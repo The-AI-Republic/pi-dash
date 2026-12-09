@@ -104,6 +104,7 @@ def _teardown_world(db_conn, world):
     """Delete everything the test built, FK order reversed, best effort."""
     issue = world["issue"]
     with db_conn.cursor() as cur:
+        cur.execute("DELETE FROM issue_links WHERE issue_id = %s", (issue,))
         cur.execute(
             "DELETE FROM issue_subscribers WHERE issue_id = %s", (issue,))
         cur.execute(
@@ -242,6 +243,60 @@ def test_writes_via_foreign_project_path(clients, seed, db_conn):
         else:
             assert member.delete(
                 f"{_issue(ws, pid_a, xb1)}/comments/{resp.json()['id']}/"
+            ).status_code == 204
+
+        # Control: member links on own issue I2 → 201 both.
+        control_url = f"https://example.com/own-{uuid.uuid4().hex[:8]}"
+        control = member.post(
+            f"{_issue(ws, pid_a, i2)}/issue-links/",
+            json={"title": "own", "url": control_url},
+        )
+        assert control.status_code == 201
+        assert member.delete(
+            f"{_issue(ws, pid_a, i2)}/issue-links/{control.json()['id']}/"
+        ).status_code == 204
+
+        # Link onto XB1 via A → 201 django / 404 rust (NEWPIDASH-459,
+        # DIFF-80: the app issue-links create wrote the URL's issue id
+        # unchecked).
+        link_url = f"https://example.com/xb1-{uuid.uuid4().hex[:8]}"
+        resp = member.post(
+            f"{_issue(ws, pid_a, xb1)}/issue-links/",
+            json={"title": "xb1", "url": link_url},
+        )
+        assert resp.status_code == expect("DIFF-80", django=201, rust=404)
+        if is_rust():
+            assert resp.json() == NOT_FOUND
+            with db_conn.cursor() as cur:
+                cur.execute(
+                    "SELECT count(*) FROM issue_links"
+                    " WHERE issue_id = %s AND url = %s"
+                    " AND deleted_at IS NULL",
+                    (xb1, link_url),
+                )
+                assert cur.fetchone()[0] == 0
+        else:
+            assert member.delete(
+                f"{_issue(ws, pid_a, xb1)}/issue-links/{resp.json()['id']}/"
+            ).status_code == 204
+
+        # Duplicate URL keeps its 400 on both (dup guard runs first).
+        dup_url = f"https://example.com/xb1-dup-{uuid.uuid4().hex[:8]}"
+        seeded = admin.post(
+            f"{_issue(ws, pid_b, xb1)}/issue-links/",
+            json={"title": "xb1 seed", "url": dup_url},
+        )
+        assert seeded.status_code == 201
+        try:
+            resp = member.post(
+                f"{_issue(ws, pid_a, xb1)}/issue-links/",
+                json={"title": "xb1 dup", "url": dup_url},
+            )
+            assert resp.status_code == 400
+        finally:
+            assert admin.delete(
+                f"{_issue(ws, pid_b, xb1)}/issue-links/"
+                f"{seeded.json()['id']}/"
             ).status_code == 204
         if is_rust():
             # Done when: no subscription row for the caller on Rust.

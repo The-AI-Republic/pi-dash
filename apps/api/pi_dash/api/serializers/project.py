@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 # Third party imports
 import random
@@ -32,6 +35,19 @@ def _validate_default_agent_executor(data) -> None:
 
         data["default_agent_executor"] = normalize_executor_write(data["default_agent_executor"])
 
+
+
+def _validate_default_work_type(data) -> None:
+    """``default_work_type`` must name a registered work type (or be blank —
+    ``Project.save`` resolves the default at creation)."""
+    work_type = data.get("default_work_type")
+    if work_type:
+        from pi_dash.prompting.work_types import WORK_TYPES
+
+        if work_type not in WORK_TYPES:
+            raise serializers.ValidationError(
+                {"default_work_type": f"unknown work type; expected one of {sorted(WORK_TYPES)}"}
+            )
 
 
 class ProjectCreateSerializer(BaseSerializer):
@@ -113,6 +129,7 @@ class ProjectCreateSerializer(BaseSerializer):
             "base_branch",
             "default_agent_executor",
             "dedicated_runner_lost_action",
+            "default_work_type",
         ]
 
         read_only_fields = [
@@ -127,6 +144,7 @@ class ProjectCreateSerializer(BaseSerializer):
 
     def validate(self, data):
         _validate_default_agent_executor(data)
+        _validate_default_work_type(data)
         project_name = data.get("name", None)
         project_identifier = data.get("identifier", None)
 
@@ -271,6 +289,7 @@ class ProjectSerializer(BaseSerializer):
 
     def validate(self, data):
         _validate_default_agent_executor(data)
+        _validate_default_work_type(data)
         project_name = data.get("name", None)
         project_identifier = data.get("identifier", None)
 

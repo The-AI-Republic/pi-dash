@@ -44,8 +44,10 @@ describe("MarketingDocs", () => {
     const { container } = render(<MarketingDocs />);
     const blocks = [...container.querySelectorAll("pre")];
     expect(blocks).toHaveLength(5);
-    expect(blocks[0]?.textContent).toContain("releases/latest/download/install.sh");
-    expect(blocks[1]?.textContent).toContain("releases/latest/download/install.ps1");
+    expect(blocks[0]?.textContent).toContain("releases/download/pidash-v");
+    expect(blocks[0]?.textContent).toContain("/install.sh");
+    expect(blocks[1]?.textContent).toContain("releases/download/pidash-v");
+    expect(blocks[1]?.textContent).toContain("/install.ps1");
     expect(blocks[2]?.textContent).toContain("pidash auth login");
     expect(blocks[3]?.textContent).toContain("pidash runner add");
     expect(blocks[4]?.textContent).toContain("npx @airepublic/pidash-skill-installer");

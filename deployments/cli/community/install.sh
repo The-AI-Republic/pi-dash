@@ -8,8 +8,6 @@ export APP_RELEASE=stable
 export DOCKERHUB_USER=airepublic
 export PULL_POLICY=${PULL_POLICY:-if_not_present}
 export GH_REPO=The-AI-Republic/pi-dash
-export RELEASE_DOWNLOAD_URL="https://github.com/$GH_REPO/releases/download"
-export FALLBACK_DOWNLOAD_URL="https://raw.githubusercontent.com/$GH_REPO/$BRANCH/deployments/cli/community"
 
 CPU_ARCH=$(uname -m)
 OS_NAME=$(uname)
@@ -55,15 +53,83 @@ function spinner() {
     printf "    \b\b\b\b" >&2
 }
 
-function checkLatestRelease(){
-    echo "Checking for the latest release..." >&2
-    local latest_release=$(curl -sSL https://api.github.com/repos/$GH_REPO/releases/latest |  grep -o '"tag_name": "[^"]*"' | sed 's/"tag_name": "//;s/"//g')
-    if [ -z "$latest_release" ]; then
-        echo "Failed to check for the latest release. Exiting..." >&2
-        exit 1
-    fi
+# >>> verified release download >>>
+# Kept identical in setup.sh and swarm.sh (deployments/checks/release-download.test.mjs
+# compares them). It only pins and loads the shared download logic, which
+# lives in release/verify/release-download.sh. The release workflow stamps
+# the values below (deployments/cli/community/pin_release.py), so a published
+# script installs exactly its own platform release and runs only the
+# download library and release verifier it was published with.
+PI_DASH_RELEASE_TAG="@PI_DASH_RELEASE_TAG@"
+PI_DASH_RELEASE_LIB_SHA256="@PI_DASH_SHA256:release/verify/release-download.sh@"
+PI_DASH_VERIFIER_SHA256="@PI_DASH_SHA256:release/verify/release_manifest.py@"
+PI_DASH_VERIFIER_DOCKERFILE_SHA256="@PI_DASH_SHA256:release/verify/Dockerfile@"
+PI_DASH_IMAGES_FILE=docker-compose.images.yaml
 
-    echo $latest_release    
+# Print the stamped release tag, or explain how to get a stamped script.
+function releaseTag() {
+    if [[ ! $PI_DASH_RELEASE_TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+)?$ ]] ||
+       [[ ! $PI_DASH_RELEASE_LIB_SHA256 =~ ^[0-9a-f]{64}$ ]] ||
+       [[ ! $PI_DASH_VERIFIER_SHA256 =~ ^[0-9a-f]{64}$ ]] ||
+       [[ ! $PI_DASH_VERIFIER_DOCKERFILE_SHA256 =~ ^[0-9a-f]{64}$ ]]; then
+        local self
+        self=$(basename "$0")
+        case "$self" in setup.sh|swarm.sh) ;; *) self=setup.sh ;; esac
+        echo "This copy of $self is not from a Pi Dash release, so it does not know which release to install ❌" >&2
+        echo "Download it from the release you want (a vX.Y.Z tag, not pidash-v...):" >&2
+        echo "   https://github.com/$GH_REPO/releases/download/vX.Y.Z/$self" >&2
+        echo "Releases: https://github.com/$GH_REPO/releases" >&2
+        return 1
+    fi
+    echo "$PI_DASH_RELEASE_TAG"
+}
+
+function releaseSha256() {
+    if command -v sha256sum > /dev/null 2>&1; then
+        sha256sum "$1" | cut -d' ' -f1
+    else
+        shasum -a 256 "$1" | cut -d' ' -f1
+    fi
+}
+
+function releaseFetch() {
+    curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$2" "$1"
+}
+
+# loadReleaseLib: fetch release/verify/release-download.sh from the stamped
+# tag and source it (stageVerifiedRelease, writeImagesOverride) only if it
+# matches the stamped digest. Call it in the shell that uses them.
+function loadReleaseLib() {
+    local tag lib
+    [ -n "${PI_DASH_RELEASE_LIB_LOADED:-}" ] && return 0
+    tag=$(releaseTag) || return 1
+    mkdir -p "$PI_DASH_INSTALL_DIR" || return 1
+    lib=$(mktemp "$PI_DASH_INSTALL_DIR/.release-download.XXXXXX") || return 1
+    if ! releaseFetch "https://raw.githubusercontent.com/$GH_REPO/$tag/release/verify/release-download.sh" "$lib"; then
+        rm -f "$lib"
+        echo "Could not download the release download library for $tag, so nothing was installed or changed ❌" >&2
+        return 1
+    fi
+    if [ "$(releaseSha256 "$lib")" != "$PI_DASH_RELEASE_LIB_SHA256" ]; then
+        rm -f "$lib"
+        echo "The release download library for $tag is not the one this script was published with, so nothing was installed or changed ❌" >&2
+        return 1
+    fi
+    # shellcheck source=/dev/null
+    source "$lib" || { rm -f "$lib"; return 1; }
+    rm -f "$lib"
+    PI_DASH_RELEASE_LIB_LOADED=1
+}
+# <<< verified release download <<<
+
+# The compose files of the install: the release's file, plus the signed image
+# digests when the install has them.
+function composeFiles() {
+    local files="-f $DOCKER_FILE_PATH"
+    if [ -f "$PI_DASH_INSTALL_DIR/$PI_DASH_IMAGES_FILE" ]; then
+        files+=" -f $PI_DASH_INSTALL_DIR/$PI_DASH_IMAGES_FILE"
+    fi
+    echo "$files"
 }
 
 function initialize(){
@@ -113,7 +179,8 @@ function getEnvValue() {
         grep -q "^$key=" "$file"
         if [ $? -eq 0 ]; then
             local value
-            value=$(grep "^$key=" "$file" | cut -d'=' -f2)
+            # Everything after the first "=": URLs and secrets may contain "=".
+            value=$(grep "^$key=" "$file" | cut -d'=' -f2-)
             echo "$value"
         else
             echo ""
@@ -136,13 +203,38 @@ function updateEnvFile() {
         if [ $? -ne 0 ]; then
             echo "$key=$value" >> "$file"
             return
-        else 
-            if [ "$OS_NAME" == "Darwin" ]; then
-                value=$(echo "$value" | sed 's/|/\\|/g')
-                sed -i '' "s|^$key=.*|$key=$value|g" "$file"
-            else
-                value=$(echo "$value" | sed 's/\//\\\//g')
-                sed -i "s/^$key=.*/$key=$value/g" "$file"
+        else
+            # Rewrite the line in bash, not with a sed replacement, where
+            # "&", "\\" and the delimiter are special: the value is kept
+            # byte for byte. The original is only replaced, by a rename,
+            # once a complete copy is written beside it with the same mode.
+            local tmp line
+            if ! tmp=$(mktemp "$(dirname "$file")/.pi_dash.env.XXXXXX") || [ -z "$tmp" ]; then
+                echo "Could not update $key in $file: no temporary file" >&2
+                return 1
+            fi
+            if ! cp -p "$file" "$tmp" 2>/dev/null; then
+                rm -f "$tmp"
+                echo "Could not update $key in $file: copying its mode failed" >&2
+                return 1
+            fi
+            # Stop at the first failed write (exit leaves only the subshell):
+            # the loop's own status is only its last command's.
+            if ! (while IFS= read -r line || [ -n "$line" ]; do
+                if [[ $line == "$key="* ]]; then
+                    printf '%s=%s\n' "$key" "$value" || exit 1
+                else
+                    printf '%s\n' "$line" || exit 1
+                fi
+            done < "$file") > "$tmp" 2>/dev/null; then
+                rm -f "$tmp"
+                echo "Could not update $key in $file: writing a temporary copy failed" >&2
+                return 1
+            fi
+            if ! mv -f "$tmp" "$file"; then
+                rm -f "$tmp"
+                echo "Could not update $key in $file" >&2
+                return 1
             fi
         fi
     else
@@ -186,21 +278,64 @@ function ensureGeneratedSecret() {
     fi
 }
 
+# Fernet keys are urlsafe-base64 32-byte secrets (the `cryptography` format
+# the Rust api reads), NOT hex: reuse setup.sh's generation (prefer python3
+# cryptography, else openssl base64 translated to the urlsafe alphabet).
+function generateFernetKey() {
+    if python3 -c "import cryptography.fernet" 2>/dev/null; then
+        python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    else
+        # openssl emits standard base64; Fernet needs the urlsafe alphabet.
+        openssl rand -base64 32 2>/dev/null | tr '+/' '-_'
+    fi
+}
+
+function ensureFernetSecret() {
+    local key=$1
+    local file=$2
+
+    if [ -z "$key" ] || [ -z "$file" ]; then
+        echo "ensureFernetSecret: invalid arguments" >&2
+        exit 1
+    fi
+
+    local current
+    current=$(getEnvValue "$key" "$file")
+
+    if [ -z "$current" ]; then
+        local generated
+        generated=$(generateFernetKey)
+        if [ -z "$generated" ]; then
+            echo "Failed to auto-generate a Fernet value for $key (install python3-cryptography or openssl)." >&2
+            echo "Set $key manually in $file and re-run." >&2
+            exit 1
+        fi
+        updateEnvFile "$key" "$generated" "$file"
+        echo "Generated a unique $key and stored it in $file" >&2
+    fi
+}
+
 function updateCustomVariables(){
+    local file=${1:-$DOCKER_ENV_PATH}
     echo "Updating custom variables..." >&2
-    updateEnvFile "DOCKERHUB_USER" "$DOCKERHUB_USER" "$DOCKER_ENV_PATH"
-    updateEnvFile "APP_RELEASE" "$APP_RELEASE" "$DOCKER_ENV_PATH"
-    updateEnvFile "PULL_POLICY" "$PULL_POLICY" "$DOCKER_ENV_PATH"
-    updateEnvFile "CUSTOM_BUILD" "$CUSTOM_BUILD" "$DOCKER_ENV_PATH"
+    updateEnvFile "DOCKERHUB_USER" "$DOCKERHUB_USER" "$file" &&
+    updateEnvFile "APP_RELEASE" "$APP_RELEASE" "$file" &&
+    updateEnvFile "PULL_POLICY" "$PULL_POLICY" "$file" &&
+    updateEnvFile "CUSTOM_BUILD" "$CUSTOM_BUILD" "$file" || return 1
     echo "Custom variables updated successfully" >&2
 }
 
 function syncEnvFile(){
+    # Merge into $1 (default: the active pi_dash.env).
+    local target=${1:-$DOCKER_ENV_PATH}
     echo "Syncing environment variables..." >&2
     if [ -f "$PI_DASH_INSTALL_DIR/pi_dash.env.bak" ]; then
-        updateCustomVariables
-        
-        # READ keys of pi_dash.env and update the values from pi_dash.env.bak
+        updateCustomVariables "$target" || return 1
+
+        # READ keys of the target and update the values from pi_dash.env.bak.
+        # Read a snapshot: updateEnvFile rewrites the target in place.
+        local current failed=""
+        current=$(cat "$target") || return 1
         while IFS= read -r line
         do
             # ignore is the line is empty or starts with #
@@ -210,11 +345,47 @@ function syncEnvFile(){
             key=$(echo "$line" | cut -d'=' -f1)
             value=$(getEnvValue "$key" "$PI_DASH_INSTALL_DIR/pi_dash.env.bak")
             if [ -n "$value" ]; then
-                updateEnvFile "$key" "$value" "$DOCKER_ENV_PATH"
+                updateEnvFile "$key" "$value" "$target" || failed+=" $key"
             fi
-        done < "$DOCKER_ENV_PATH"
+        done <<< "$current"
+        if [ -n "$failed" ]; then
+            echo "Could not carry over:$failed from $PI_DASH_INSTALL_DIR/pi_dash.env.bak into $target ❌" >&2
+            return 1
+        fi
     fi
     echo "Environment variables synced successfully" >&2
+}
+
+# Upgrade: back up the active pi_dash.env, merge its values into the staged
+# template $1, and only then make the merged template the active file. A
+# failed merge leaves pi_dash.env (and so the next run's backup) unchanged.
+function installUpgradeEnvFile(){
+    local staged=$1
+    if [ -f "$DOCKER_ENV_PATH" ]; then
+        cp "$DOCKER_ENV_PATH" "$PI_DASH_INSTALL_DIR/archive/$TS.env" &&
+        cp "$DOCKER_ENV_PATH" "$PI_DASH_INSTALL_DIR/pi_dash.env.bak" || {
+            echo "Could not back up $DOCKER_ENV_PATH; it was left unchanged ❌" >&2
+            return 1
+        }
+        # The template was downloaded under the caller's umask. Give it the
+        # active file's mode before any credentials are merged into it
+        # (cp -p is portable; chmod --reference is GNU-only).
+        cp -p "$DOCKER_ENV_PATH" "$staged.tmp" &&
+        cat "$staged" > "$staged.tmp" &&
+        mv -f "$staged.tmp" "$staged" || {
+            rm -f "$staged.tmp"
+            echo "Could not restrict $staged; $DOCKER_ENV_PATH was left unchanged ❌" >&2
+            return 1
+        }
+    fi
+    if ! syncEnvFile "$staged"; then
+        echo "$DOCKER_ENV_PATH was left unchanged; the partly merged template is $staged ❌" >&2
+        return 1
+    fi
+    if ! mv -f "$staged" "$DOCKER_ENV_PATH"; then
+        echo "Could not replace $DOCKER_ENV_PATH; it was left unchanged ❌" >&2
+        return 1
+    fi
 }
 
 function buildYourOwnImage(){
@@ -247,13 +418,22 @@ function buildYourOwnImage(){
     echo ""
 }
 
+# install [STAGE]: install the release this script was published for, from
+# STAGE when the caller already verified it (upgrade does).
 function install() {
     echo "Begin Installing Pi Dash"
     echo ""
 
-    if [ "$APP_RELEASE" == "stable" ]; then
-        export APP_RELEASE=$(checkLatestRelease)
+    local tag stage=${1:-}
+    tag=$(releaseTag) || exit 1
+    export APP_RELEASE=$tag
+    loadReleaseLib || exit 1
+
+    if [ -z "$stage" ]; then
+        stage=$(stageVerifiedRelease) || exit 1
     fi
+    RELEASE_STAGE=$stage
+    trap 'rm -rf "$RELEASE_STAGE"' EXIT
 
     local build_image=$(initialize)
 
@@ -268,80 +448,56 @@ function install() {
     fi
 
     if [ "$build_image" == "build" ]; then
-        download "true"
+        download "true" "$stage"
     else
-        download "false"
+        download "false" "$stage"
     fi
 }
 
+# download LOCAL_BUILD STAGE: install the release verified into STAGE (see
+# stageVerifiedRelease). The compose file and variables.env are the exact
+# signed bytes; the image digests go into a compose override.
 function download() {
-    local LOCAL_BUILD=$1
+    local LOCAL_BUILD=$1 stage=$2
+    local rel=$stage/release
     cd $SCRIPT_DIR
     TS=$(date +%s)
-    if [ -f "$PI_DASH_INSTALL_DIR/docker-compose.yaml" ]
-    then
-        mv $PI_DASH_INSTALL_DIR/docker-compose.yaml $PI_DASH_INSTALL_DIR/archive/$TS.docker-compose.yaml
+    if [ -z "$stage" ] || [ ! -f "$rel/docker-compose.yml" ] || [ ! -f "$stage/images.txt" ]; then
+        echo "No verified release to install ❌" >&2
+        exit 1
     fi
+    export APP_RELEASE
+    APP_RELEASE=$(releaseTag) || exit 1
+    loadReleaseLib || exit 1
 
-    RESPONSE=$(curl -sSL -H 'Cache-Control: no-cache, no-store' -w "HTTPSTATUS:%{http_code}" "$RELEASE_DOWNLOAD_URL/$APP_RELEASE/docker-compose.yml?$(date +%s)")
-    BODY=$(echo "$RESPONSE" | sed -e 's/HTTPSTATUS\:.*//g')
-    STATUS=$(echo "$RESPONSE" | tr -d '\n' | sed -e 's/.*HTTPSTATUS://')
-
-    if [ "$STATUS" -eq 200 ]; then
-        echo "$BODY" > $PI_DASH_INSTALL_DIR/docker-compose.yaml
-    else
-        # Fallback to download from the raw github url
-        RESPONSE=$(curl -sSL -H 'Cache-Control: no-cache, no-store' -w "HTTPSTATUS:%{http_code}" "$FALLBACK_DOWNLOAD_URL/docker-compose.yml?$(date +%s)")
-        BODY=$(echo "$RESPONSE" | sed -e 's/HTTPSTATUS\:.*//g')
-        STATUS=$(echo "$RESPONSE" | tr -d '\n' | sed -e 's/.*HTTPSTATUS://')
-
-        if [ "$STATUS" -eq 200 ]; then
-            echo "$BODY" > $PI_DASH_INSTALL_DIR/docker-compose.yaml
-        else
-            echo "Failed to download docker-compose.yml. HTTP Status: $STATUS"
-            echo "URL: $RELEASE_DOWNLOAD_URL/$APP_RELEASE/docker-compose.yml"
-            mv $PI_DASH_INSTALL_DIR/archive/$TS.docker-compose.yaml $PI_DASH_INSTALL_DIR/docker-compose.yaml
+    if [ "$LOCAL_BUILD" != "true" ]; then
+        if ! writeImagesOverride "$rel/docker-compose.yml" "$stage/images.txt" "$stage/$PI_DASH_IMAGES_FILE"; then
+            rm -rf "$stage"
+            echo "Pi Dash $APP_RELEASE does not verify, so nothing was installed or changed ❌" >&2
             exit 1
         fi
     fi
 
-    RESPONSE=$(curl -sSL -H 'Cache-Control: no-cache, no-store' -w "HTTPSTATUS:%{http_code}" "$RELEASE_DOWNLOAD_URL/$APP_RELEASE/variables.env?$(date +%s)")
-    BODY=$(echo "$RESPONSE" | sed -e 's/HTTPSTATUS\:.*//g')
-    STATUS=$(echo "$RESPONSE" | tr -d '\n' | sed -e 's/.*HTTPSTATUS://')
+    cp "$rel/variables.env" "$PI_DASH_INSTALL_DIR/variables-upgrade.env" || exit 1
+    installUpgradeEnvFile "$PI_DASH_INSTALL_DIR/variables-upgrade.env" || exit 1
 
-    if [ "$STATUS" -eq 200 ]; then
-        echo "$BODY" > $PI_DASH_INSTALL_DIR/variables-upgrade.env
+    if [ -f "$DOCKER_FILE_PATH" ]; then
+        mv "$DOCKER_FILE_PATH" "$PI_DASH_INSTALL_DIR/archive/$TS.docker-compose.yaml" || exit 1
+    fi
+    cp "$rel/docker-compose.yml" "$DOCKER_FILE_PATH" || exit 1
+    if [ "$LOCAL_BUILD" == "true" ]; then
+        rm -f "$PI_DASH_INSTALL_DIR/$PI_DASH_IMAGES_FILE"
     else
-        # Fallback to download from the raw github url
-        RESPONSE=$(curl -sSL -H 'Cache-Control: no-cache, no-store' -w "HTTPSTATUS:%{http_code}" "$FALLBACK_DOWNLOAD_URL/variables.env?$(date +%s)")
-        BODY=$(echo "$RESPONSE" | sed -e 's/HTTPSTATUS\:.*//g')
-        STATUS=$(echo "$RESPONSE" | tr -d '\n' | sed -e 's/.*HTTPSTATUS://')
-
-        if [ "$STATUS" -eq 200 ]; then
-            echo "$BODY" > $PI_DASH_INSTALL_DIR/variables-upgrade.env
-        else
-            echo "Failed to download variables.env. HTTP Status: $STATUS"
-            echo "URL: $RELEASE_DOWNLOAD_URL/$APP_RELEASE/variables.env"
-            mv $PI_DASH_INSTALL_DIR/archive/$TS.docker-compose.yaml $PI_DASH_INSTALL_DIR/docker-compose.yaml
-            exit 1
-        fi
+        mv -f "$stage/$PI_DASH_IMAGES_FILE" "$PI_DASH_INSTALL_DIR/$PI_DASH_IMAGES_FILE" || exit 1
     fi
-
-    if [ -f "$DOCKER_ENV_PATH" ];
-    then
-        cp "$DOCKER_ENV_PATH" "$PI_DASH_INSTALL_DIR/archive/$TS.env"
-        cp "$DOCKER_ENV_PATH" "$PI_DASH_INSTALL_DIR/pi_dash.env.bak"
-    fi
-
-    mv $PI_DASH_INSTALL_DIR/variables-upgrade.env $DOCKER_ENV_PATH
-
-    syncEnvFile
+    rm -rf "$stage"
 
     # Generate fresh per-install values for any blank secrets. On upgrades
     # syncEnvFile will already have pulled forward the user's existing values,
     # so this only fires on the initial install.
     ensureGeneratedSecret "SECRET_KEY" "$DOCKER_ENV_PATH"
     ensureGeneratedSecret "LIVE_SERVER_SECRET_KEY" "$DOCKER_ENV_PATH"
+    ensureFernetSecret "ASSISTANT_ENCRYPTION_KEY" "$DOCKER_ENV_PATH"
 
     if [ "$LOCAL_BUILD" == "true" ]; then
         export DOCKERHUB_USER="mypidash"
@@ -360,7 +516,7 @@ function download() {
     else
         CUSTOM_BUILD="false"
         updateCustomVariables
-        /bin/bash -c "$COMPOSE_CMD -f $DOCKER_FILE_PATH --env-file=$DOCKER_ENV_PATH pull --policy always"
+        /bin/bash -c "$COMPOSE_CMD $(composeFiles) --env-file=$DOCKER_ENV_PATH pull --policy always"
 
         if [ $? -ne 0 ]; then
             echo ""
@@ -370,40 +526,233 @@ function download() {
     fi
     
     echo ""
-    echo "Most recent version of Pi Dash is now available for you to use"
+    echo "Pi Dash $APP_RELEASE is now available for you to use"
     echo ""
     echo "In case of 'Upgrade', please check the 'pi_dash.env 'file for any new variables and update them accordingly"
     echo ""
 }
+# How long `start` waits for the instance to become ready before failing.
+READINESS_TIMEOUT=${READINESS_TIMEOUT:-300}
+READINESS_INTERVAL=${READINESS_INTERVAL:-5}
+
+# Ask the API container whether the instance is ready: database reachable,
+# all migrations applied and the API answering HTTP. Prints the reason on
+# failure. The Rust image has no Python, curl or wget (NEWPIDASH-383), so
+# this uses its own read-only `pidash-api migrate check` (the gate the api
+# entrypoint runs, NEWPIDASH-380) and bash's /dev/tcp against /healthz, the
+# same probe as the compose healthcheck.
+function checkReadiness() {
+    local api_container_id=$1
+    local output
+    output=$(docker exec "$api_container_id" pidash-api migrate check 2>&1) || {
+        echo "not ready: $(tail -n 1 <<< "$output")"
+        return 1
+    }
+    docker exec "$api_container_id" bash -c 'exec 3<>/dev/tcp/127.0.0.1/8000 && printf "GET /healthz HTTP/1.0\r\n\r\n" >&3 && head -c 64 <&3 | grep -q " 200 "' > /dev/null 2>&1 || {
+        echo "not ready: API is not answering HTTP"
+        return 1
+    }
+    return 0
+}
+
+function migrationFailed() {
+    printf "\r\033[K"
+    echo ""
+    echo "   Data migration failed ❌"
+    echo "   Pi Dash Server is not ready."
+    echo
+    echo "   Check the 'migrator' service logs: ./setup.sh logs"
+    echo "   After fixing the cause, run ./setup.sh start again."
+    exit 1
+}
+
+# Credential probe, run in a one-off `api` container by
+# checkBundledCredentials (bash, fed on stdin).
+IFS= read -r -d '' CREDENTIAL_PROBE <<'PROBE' || true
+# Runs inside a one-off `api` container: the app's image, environment and
+# network, so the login is the app's own (`pidash-api migrate status`, a
+# read-only probe that connects with DATABASE_URL) over the app's network
+# path. Prints one "credential-check<TAB>STATUS<TAB>SERVICE<TAB>DETAIL"
+# line; STATUS is OK, SKIP, MISMATCH or NOTREADY. (The active system has no
+# message broker, so PostgreSQL is the only bundled service checked.)
+say() { printf 'credential-check\t%s\t%s\t%s\n' "$1" "$2" "$3"; }
+case " ${CREDENTIAL_CHECK_SERVICES:-} " in *" db "*) ;; *) exit 0 ;; esac
+seconds=${CREDENTIAL_CHECK_SECONDS:-120}
+# scheme://[user[:password]@]host[:port]/db: the host is after the last "@".
+authority=${DATABASE_URL:-}
+authority=${authority#*://}
+authority=${authority%%/*}
+authority=${authority##*@}
+host=${authority%%:*}
+if [ -z "$host" ]; then
+    say SKIP PostgreSQL "no host set"
+    exit 0
+fi
+if [ "$host" != "pi-dash-db" ]; then
+    say SKIP PostgreSQL "external host $host"
+    exit 0
+fi
+# The server's own login rejections. Client-side failures (a refused
+# connection, a name that does not resolve yet) are not about the volume's
+# credentials and must not match: they are retried.
+refusals='password authentication failed for user "[^"]*"|role "[^"]*" does not exist|database "[^"]*" does not exist|role "[^"]*" is not permitted to log in|no pg_hba\.conf entry for [^,]*|permission denied for database "[^"]*"'
+not_yet='[Cc]onnection refused|could not translate host|failed to lookup address|[Nn]ame or service not known|[Tt]emporary failure in name resolution|timed out|starting up|shutting down|[Cc]onnection reset|No route to host'
+deadline=$((SECONDS + seconds))
+while :; do
+    if out=$(pidash-api migrate status 2>&1); then
+        say OK PostgreSQL ""
+        exit 0
+    fi
+    # The CLI prints its error in Debug form, quotes escaped (\"): unescape.
+    out=${out//\\\"/\"}
+    refusal=$(grep -oE -- "$refusals" <<< "$out" | head -n 1)
+    if [ -n "$refusal" ]; then
+        say MISMATCH PostgreSQL "$refusal"
+        exit 0
+    fi
+    if ! grep -qE -- "$not_yet" <<< "$out"; then
+        # Logged in, but the status itself failed (for example a database
+        # migrated by a newer release): not a credential problem.
+        say OK PostgreSQL ""
+        exit 0
+    fi
+    if [ "$SECONDS" -ge "$deadline" ]; then
+        say NOTREADY PostgreSQL "no answer within ${seconds}s"
+        exit 0
+    fi
+    sleep 2
+done
+PROBE
+
+function credentialMismatch() {
+    local service=$1 detail=$2 variable=$3
+    echo "" >&2
+    echo "   $service: $detail ❌" >&2
+    echo "" >&2
+    echo "   $service only reads its user, password and database when its volume" >&2
+    echo "   is first created, so this volume was created with other values." >&2
+    echo "   Installs created from older templates used 'pi dash' for all of them." >&2
+    echo "   Set $variable in $DOCKER_ENV_PATH to the credentials the volume was" >&2
+    echo "   created with, then start again. See \"Database credentials\"" >&2
+    echo "   in the self-hosting README." >&2
+    echo "   Stop the data services with: ./setup.sh stop" >&2
+}
+
+# Not a credential problem: warn and let the app retry its own connection.
+function credentialCheckSkipped() {
+    local what=$1 detail=$2
+    echo "" >&2
+    echo "   $what; skipping its credential check ⚠️" >&2
+    [ -n "$detail" ] && echo "   ($detail)" >&2
+    echo "" >&2
+}
+
+# Postgres only takes its credentials from the environment when its volume
+# is first created. Before the app starts, check that the bundled database
+# accepts the credentials the app will connect with, so an old volume fails
+# here with a clear message instead of an auth error in the API logs. The
+# probe runs in a one-off `api` container: the app's image, resolved
+# environment and network (see CREDENTIAL_PROBE). An external database
+# (another host in the URL) is skipped. Only a refused login stops the
+# start; a slow database or a probe that cannot run only warns.
+function checkBundledCredentials() {
+    local seconds=${CREDENTIAL_CHECK_SECONDS:-120}
+    local compose="$COMPOSE_CMD $(composeFiles) --env-file=$DOCKER_ENV_PATH"
+    local services check=""
+    services=$($compose config --services 2>/dev/null)
+    grep -qx "pi-dash-db" <<< "$services" && check+=" db"
+    if [ -z "$check" ] || ! grep -qx "api" <<< "$services"; then
+        return 0
+    fi
+
+    local out run_status
+    out=$(printf '%s\n' "$CREDENTIAL_PROBE" | $compose run --rm --no-deps -T \
+        -e CREDENTIAL_CHECK_SERVICES="${check# }" -e CREDENTIAL_CHECK_SECONDS="$seconds" \
+        api bash -s 2>&1)
+    run_status=$?
+
+    # Act on every result the probe reported, even if the container failed
+    # afterwards: a reported refusal still stops the start.
+    local tag status service detail failed=0 reported=0
+    while IFS=$'\t' read -r tag status service detail; do
+        [ "$tag" == "credential-check" ] || continue
+        reported=1
+        case $status in
+            MISMATCH)
+                if [[ $service == "PostgreSQL" && $detail == *"permission denied for database"* ]]; then
+                    # The login works; the role lacks CONNECT on the database.
+                    echo "" >&2
+                    echo "   $service: $detail ❌" >&2
+                    echo "   Run GRANT CONNECT ON DATABASE <name> TO <role> as the database owner," >&2
+                    echo "   or set DATABASE_URL in $DOCKER_ENV_PATH to a role that may connect." >&2
+                else
+                    credentialMismatch "$service" "$detail" "DATABASE_URL"
+                fi
+                failed=1
+                ;;
+            NOTREADY)
+                credentialCheckSkipped "$service is not ready yet" "$detail"
+                ;;
+            ERROR)
+                credentialCheckSkipped "$service could not be checked" "$detail"
+                ;;
+            OK)
+                echo "   $service accepts the app's credentials ✅"
+                ;;
+        esac
+    done <<< "$out"
+    if [ $run_status -ne 0 ]; then
+        if [ $reported -eq 0 ]; then
+            credentialCheckSkipped "The credential check could not run" "$(tail -n 1 <<< "$out")"
+        else
+            credentialCheckSkipped "The credential check did not finish" "$(tail -n 1 <<< "$out")"
+        fi
+    fi
+    return $failed
+}
+
 function startServices() {
-    /bin/bash -c "$COMPOSE_CMD -f $DOCKER_FILE_PATH --env-file=$DOCKER_ENV_PATH up -d --pull if_not_present --quiet-pull"
+    # Data services first: their volumes must accept the app's credentials.
+    # Only the bundled ones this compose file still defines.
+    local data_services
+    data_services=$($COMPOSE_CMD $(composeFiles) --env-file=$DOCKER_ENV_PATH config --services 2>/dev/null | grep -xE "pi-dash-db" | tr '\n' ' ')
+    if [ -n "$data_services" ]; then
+        if ! /bin/bash -c "$COMPOSE_CMD $(composeFiles) --env-file=$DOCKER_ENV_PATH up -d --pull if_not_present --quiet-pull $data_services"; then
+            echo "" >&2
+            echo "   Failed to start the data services ($data_services) ❌" >&2
+            exit 1
+        fi
+        checkBundledCredentials || exit 1
+    fi
+
+    /bin/bash -c "$COMPOSE_CMD $(composeFiles) --env-file=$DOCKER_ENV_PATH up -d --pull if_not_present --quiet-pull"
 
     local migrator_container_id=$(docker container ls -aq -f "name=$SERVICE_FOLDER-migrator")
     if [ -n "$migrator_container_id" ]; then
         local idx=0
-        while docker inspect --format='{{.State.Status}}' $migrator_container_id | grep -q "running"; do
+        local status
+        while true; do
+            status=$(docker inspect --format='{{.State.Status}}' $migrator_container_id)
+            # A migrator that is being restarted has already failed once.
+            if [ "$status" = "restarting" ]; then
+                migrationFailed
+            fi
+            if [ "$status" != "running" ] && [ "$status" != "created" ]; then
+                break
+            fi
             local message=">> Waiting for Data Migration to finish"
             local dots=$(printf '%*s' $idx | tr ' ' '.')
             echo -ne "\r$message$dots"
             ((idx++))
             sleep 1
         done
-    fi
-    printf "\r\033[K"
-    echo ""
-    echo "   Data Migration completed successfully ✅"
-
-    # if migrator exit status is not 0, show error message and exit
-    if [ -n "$migrator_container_id" ]; then
         local migrator_exit_code=$(docker inspect --format='{{.State.ExitCode}}' $migrator_container_id)
-        if [ $migrator_exit_code -ne 0 ]; then
-            echo "Pi Dash Server failed to start ❌"
-            # stopServices
-            echo
-            echo "Please check the logs for the 'migrator' service and resolve the issue(s)."
-            echo "Stop the services by running the command: ./setup.sh stop"
-            exit 1
+        if [ "$migrator_exit_code" != "0" ]; then
+            migrationFailed
         fi
+        printf "\r\033[K"
+        echo ""
+        echo "   Data Migration completed successfully ✅"
     fi
 
     local api_container_id=$(docker container ls -q -f "name=$SERVICE_FOLDER-api")
@@ -414,42 +763,29 @@ function startServices() {
         exit 1
     fi
 
-    local idx2=0
-    local api_ready=true        # assume success, flip on timeout
-    local max_wait_time=300  # 5 minutes timeout
+    # Ready only when migrations are applied and the services answer. A
+    # timeout is a failure: the URL is printed only for a ready instance.
     local start_time=$(date +%s)
-
-    echo "   Waiting for API Service to be ready..."
-    while ! docker exec "$api_container_id" python3 -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/', timeout=3)" > /dev/null 2>&1; do
-        local current_time=$(date +%s)
-        local elapsed_time=$((current_time - start_time))
-
-        if [ $elapsed_time -gt $max_wait_time ]; then
+    local elapsed_time=0
+    local reason
+    echo "   Waiting for Pi Dash to be ready..."
+    until reason=$(checkReadiness "$api_container_id"); do
+        elapsed_time=$(( $(date +%s) - start_time ))
+        if [ $elapsed_time -ge $READINESS_TIMEOUT ]; then
+            printf "\r\033[K"
             echo ""
-            echo "   API Service health check timed out after 5 minutes"
-            echo "   Checking if API container is still running..."
-            if docker ps | grep -q "$SERVICE_FOLDER-api"; then
-                echo "   API container is running but did not pass the health-check. Continuing without marking it ready."
-                api_ready=false
-                break
-            else
-                echo "   API container is not running. Please check logs."
-                exit 1
-            fi
+            echo "   Pi Dash Server is not ready after ${READINESS_TIMEOUT}s ❌"
+            echo "   Reason: ${reason:-no answer from the API container}"
+            echo
+            echo "   Check the service logs: ./setup.sh logs"
+            echo "   After fixing the cause, run ./setup.sh start again."
+            exit 1
         fi
-
-        local message=">> Waiting for API Service to Start (${elapsed_time}s)"
-        local dots=$(printf '%*s' $idx2 | tr ' ' '.')
-        echo -ne "\r$message$dots"
-        ((idx2++))
-        sleep 1
+        echo -ne "\r>> Waiting for Pi Dash to be ready (${elapsed_time}s)"
+        sleep "$READINESS_INTERVAL"
     done
     printf "\r\033[K"
-    if [ "$api_ready" = true ]; then
-        echo "   API Service started successfully ✅"
-    else
-        echo "   ⚠️  API Service did not respond to health-check – please verify manually."
-    fi
+    echo "   API Service started successfully ✅"
     source "${DOCKER_ENV_PATH}"
     echo "   Pi Dash Server started successfully ✅"
     echo ""
@@ -458,29 +794,34 @@ function startServices() {
 
 }
 function stopServices() {
-    /bin/bash -c "$COMPOSE_CMD -f $DOCKER_FILE_PATH --env-file=$DOCKER_ENV_PATH down"
+    /bin/bash -c "$COMPOSE_CMD $(composeFiles) --env-file=$DOCKER_ENV_PATH down"
 }
 function restartServices() {
     stopServices
     startServices
 }
+# upgrade: move the install to the release this script was published for.
+# To upgrade to a newer release, download that release's setup.sh. The new
+# release is verified before anything is stopped.
 function upgrade() {
-    local latest_release=$(checkLatestRelease)
+    local tag stage
+    tag=$(releaseTag) || exit 1
 
     echo ""
     echo "Current release: $APP_RELEASE"
 
-    if [ "$latest_release" == "$APP_RELEASE" ]; then
+    if [ "$tag" == "$APP_RELEASE" ]; then
         echo ""
-        echo "You are already using the latest release"
+        echo "This setup.sh installs $tag, which you already run."
+        echo "To upgrade, download setup.sh from a newer release: https://github.com/$GH_REPO/releases"
         exit 0
     fi
 
-    echo "Latest release: $latest_release"
+    echo "This setup.sh installs: $tag"
     echo ""
 
     # Check for confirmation to upgrade
-    echo "Do you want to upgrade to the latest release ($latest_release)?"
+    echo "Do you want to upgrade to $tag?"
     read -p "Continue? [y/N]: " confirm
 
     if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
@@ -488,30 +829,32 @@ function upgrade() {
         exit 0
     fi
 
-    export APP_RELEASE=$latest_release
+    loadReleaseLib || exit 1
+    stage=$(stageVerifiedRelease) || exit 1
+    export APP_RELEASE=$tag
 
-    echo "Upgrading Pi Dash to the latest release..."
+    echo "Upgrading Pi Dash to $tag..."
     echo ""
 
     echo "***** STOPPING SERVICES ****"
     stopServices
 
     echo
-    echo "***** DOWNLOADING STABLE VERSION ****"
-    install
+    echo "***** INSTALLING $tag ****"
+    install "$stage"
 
     echo "***** PLEASE VALIDATE AND START SERVICES ****"
 }
 function viewSpecificLogs(){
     local SERVICE_NAME=$1
 
-    if /bin/bash -c "$COMPOSE_CMD -f $DOCKER_FILE_PATH ps | grep -q '$SERVICE_NAME'"; then
+    if /bin/bash -c "$COMPOSE_CMD $(composeFiles) ps | grep -q '$SERVICE_NAME'"; then
         echo "Service '$SERVICE_NAME' is running."
     else
         echo "Service '$SERVICE_NAME' is not running."
     fi
 
-    /bin/bash -c "$COMPOSE_CMD -f $DOCKER_FILE_PATH logs -f $SERVICE_NAME"
+    /bin/bash -c "$COMPOSE_CMD $(composeFiles) logs -f $SERVICE_NAME"
 }
 function viewLogs(){
     
@@ -521,23 +864,21 @@ function viewLogs(){
     then
         echo
         echo "Select a Service you want to view the logs for:"
-        echo "   1) Web"
-        echo "   2) Space"
-        echo "   3) API"
-        echo "   4) Worker"
-        echo "   5) Beat-Worker"
-        echo "   6) Migrator"
-        echo "   7) Proxy"
-        echo "   8) Redis"
-        echo "   9) Postgres"
-        echo "   10) Minio"
-        echo "   11) RabbitMQ"
+        echo "   1) Web-New"
+        echo "   2) API"
+        echo "   3) Worker"
+        echo "   4) Migrator"
+        echo "   5) Live"
+        echo "   6) Proxy"
+        echo "   7) Redis"
+        echo "   8) Postgres"
+        echo "   9) Minio"
         echo "   0) Back to Main Menu"
-        echo 
+        echo
         read -p "Service: " DOCKER_SERVICE_NAME
 
-        until (( DOCKER_SERVICE_NAME >= 0 && DOCKER_SERVICE_NAME <= 11 )); do
-            echo "Invalid selection. Please enter a number between 0 and 11."
+        until (( DOCKER_SERVICE_NAME >= 0 && DOCKER_SERVICE_NAME <= 9 )); do
+            echo "Invalid selection. Please enter a number between 0 and 9."
             read -p "Service: " DOCKER_SERVICE_NAME
         done
 
@@ -546,17 +887,15 @@ function viewLogs(){
             echo "INVALID SERVICE NAME SUPPLIED"
         else
             case $DOCKER_SERVICE_NAME in
-                1) viewSpecificLogs "web";;
-                2) viewSpecificLogs "space";;
-                3) viewSpecificLogs "api";;
-                4) viewSpecificLogs "worker";;
-                5) viewSpecificLogs "beat-worker";;
-                6) viewSpecificLogs "migrator";;
-                7) viewSpecificLogs "proxy";;
-                8) viewSpecificLogs "pi-dash-redis";;
-                9) viewSpecificLogs "pi-dash-db";;
-                10) viewSpecificLogs "pi-dash-minio";;
-                11) viewSpecificLogs "pi-dash-mq";;
+                1) viewSpecificLogs "web_new";;
+                2) viewSpecificLogs "api";;
+                3) viewSpecificLogs "worker";;
+                4) viewSpecificLogs "migrator";;
+                5) viewSpecificLogs "live";;
+                6) viewSpecificLogs "proxy";;
+                7) viewSpecificLogs "pi-dash-redis";;
+                8) viewSpecificLogs "pi-dash-db";;
+                9) viewSpecificLogs "pi-dash-minio";;
                 0) askForAction;;
                 *) echo "INVALID SERVICE NAME SUPPLIED";;
             esac
@@ -565,17 +904,15 @@ function viewLogs(){
     then
         ARG_SERVICE_NAME=$(echo "$ARG_SERVICE_NAME" | tr '[:upper:]' '[:lower:]')
         case $ARG_SERVICE_NAME in
-            web) viewSpecificLogs "web";;
-            space) viewSpecificLogs "space";;
+            web-new|web_new) viewSpecificLogs "web_new";;
             api) viewSpecificLogs "api";;
             worker) viewSpecificLogs "worker";;
-            beat-worker) viewSpecificLogs "beat-worker";;
             migrator) viewSpecificLogs "migrator";;
+            live) viewSpecificLogs "live";;
             proxy) viewSpecificLogs "proxy";;
             redis) viewSpecificLogs "pi-dash-redis";;
             postgres) viewSpecificLogs "pi-dash-db";;
             minio) viewSpecificLogs "pi-dash-minio";;
-            rabbitmq) viewSpecificLogs "pi-dash-mq";;
             *) echo "INVALID SERVICE NAME SUPPLIED";;
         esac
     else
@@ -589,7 +926,7 @@ function backup_container_dir() {
     local SERVICE_FOLDER=$4
 
     echo "Backing up $CONTAINER_NAME data..."
-    local CONTAINER_ID=$(/bin/bash -c "$COMPOSE_CMD -f $DOCKER_FILE_PATH ps -q $CONTAINER_NAME")
+    local CONTAINER_ID=$(/bin/bash -c "$COMPOSE_CMD $(composeFiles) ps -q $CONTAINER_NAME")
     if [ -z "$CONTAINER_ID" ]; then
         echo "Error: $CONTAINER_NAME container not found. Make sure the services are running."
         return 1
@@ -639,7 +976,8 @@ function backupData() {
 
     backup_container_dir "$BACKUP_FOLDER" "pi-dash-db" "/var/lib/postgresql/data" "pgdata" || exit 1
     backup_container_dir "$BACKUP_FOLDER" "pi-dash-minio" "/export" "uploads" || exit 1
-    backup_container_dir "$BACKUP_FOLDER" "pi-dash-mq" "/var/lib/rabbitmq" "rabbitmq_data" || exit 1
+    # (No RabbitMQ: the Rust worker queues in Postgres, so there is no
+    # rabbitmq_data volume to back up.)
     backup_container_dir "$BACKUP_FOLDER" "pi-dash-redis" "/data" "redisdata" || exit 1
 
     echo ""
@@ -751,5 +1089,8 @@ if [ -f "$DOCKER_ENV_PATH" ]; then
     fi
 fi
 
-print_header
-askForAction "$@"
+# Tests source this file for its functions without running the menu.
+if [ "${SETUP_SH_SOURCE_ONLY:-}" != "1" ]; then
+    print_header
+    askForAction "$@"
+fi

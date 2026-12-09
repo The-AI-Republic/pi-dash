@@ -32,6 +32,7 @@ backend the Rust handlers decrypt with (``assistant/crypto.py``
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
@@ -1504,7 +1505,27 @@ def test_create_issue_dispatches_entry_run(db_conn):
     assert run["error_details"] == {}
     assert run["refusal_category"] == ""
     assert run["dispatch_attempts"] == 0
-    assert run["run_config"] == {"repo_ref": None, "repo_url": None, "git_work_branch": None}
+    # DIFF-60 (NEWPIDASH-320): Rust stamps the run context into run_config
+    # at creation (stamp_run_context): the issue and project identifiers,
+    # and for a coding-task run the workpad snapshot and its SHA-256. The
+    # Django twin (assistant/test_create_issue_transition.py) keeps the
+    # three repo keys. DIFF-76 (NEWPIDASH-414): run_config_for_issue also
+    # writes the merged project repo list as `repos` (empty here, as the
+    # project has no repo); Django has no such key.
+    with db_conn.cursor() as cur:
+        cur.execute("SELECT identifier FROM projects WHERE id = %s", (project_id,))
+        (project_identifier,) = cur.fetchone()
+    workpad = issue["workpad"]
+    assert run["run_config"] == {
+        "repo_ref": None,
+        "repo_url": None,
+        "git_work_branch": None,
+        "repos": [],
+        "issue_identifier": f"{project_identifier}-{issue['sequence_id']}",
+        "project_identifier": project_identifier,
+        "workpad_body": workpad,
+        "workpad_sha256": hashlib.sha256(workpad.encode()).hexdigest(),
+    }
     assert run["required_capabilities"] == []
     assert run["tool_plan"] == {}
     assert run["agent_metadata"] == {}
@@ -1867,6 +1888,8 @@ def test_create_issue_prompt_failure_completes_turn(db_conn):
     )
     assert len(comments) == 1, "the failed run posts exactly one comment"
     stripped = comments[0]["comment_stripped"]
-    assert stripped.startswith("Run failed.")
+    # A prompt-build failure is stored as agent_error.unknown, so the
+    # header carries its label (PDASHOSS01-183, both backends).
+    assert stripped.startswith("Run failed — Unclassified agent error.")
     assert "prompt build failed" in stripped
     assert "default-posture" in stripped

@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 # Python imports
 import json
@@ -247,6 +250,7 @@ class ProjectListCreateAPIEndpoint(BaseAPIView):
                             workspace=serializer.instance.workspace,
                             group=state["group"],
                             default=state.get("default", False),
+                            is_hidden=state.get("is_hidden", False),
                             created_by=request.user,
                         )
                         for state in DEFAULT_STATES
@@ -418,6 +422,21 @@ class ProjectDetailAPIEndpoint(BaseAPIView):
                     {"error": "Archived project cannot be updated"},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+
+            # Changing the project's default work type is a human decision:
+            # issues inheriting it (work_type NULL) would switch guidance
+            # mid-flight, and an agent could otherwise sidestep the per-issue
+            # work-type lock (PDASHOSS01-234) by patching the project instead.
+            # A request carrying the agent run-id header may not change it.
+            from pi_dash.api.views.issue import RUN_ID_HEADER
+
+            if (request.headers.get(RUN_ID_HEADER) or "").strip() and "default_work_type" in request.data:
+                new_default = request.data.get("default_work_type") or ""
+                if new_default != project.default_work_type:
+                    return Response(
+                        {"error": "default_work_type is locked for agent runs; only a human can change it"},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
 
             serializer = ProjectUpdateSerializer(
                 project,

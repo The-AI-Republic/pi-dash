@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useState } from "react";
 import { observer } from "mobx-react";
@@ -17,17 +20,17 @@ import type { TBadgeVariant } from "@pi-dash/ui";
 import { AlertModalCore, Badge } from "@pi-dash/ui";
 import { PageHead } from "@/components/core/page-title";
 import { AddRunnerModal } from "@/components/runners/add-runner-modal";
+import { RUNNER_RELEASE_BASE } from "@/constants/runner-release";
 import { useWorkspace } from "@/hooks/store/use-workspace";
 
-// Installers point at the GitHub Releases ``latest`` channel. The wrapper
-// installers (install.sh / install.ps1) download the cargo-dist installer,
-// drop ``pidash`` on PATH, and immediately start device-code login. See
-// runner/README.md for the full matrix (tag-pinned, bare installers, etc.).
+// Installers point at one pinned runner release (RUNNER_RELEASE_TAG). Its
+// wrapper installers (install.sh / install.ps1) verify that release's
+// archive and signed manifest, drop ``pidash`` on PATH, and immediately
+// start device-code login. See runner/README.md for the full matrix.
 const INSTALL_CMD_UNIX = `curl --proto '=https' --tlsv1.2 -LsSf \\
-  https://github.com/The-AI-Republic/pi-dash/releases/latest/download/install.sh | sh`;
-const INSTALL_CMD_WINDOWS = `irm https://github.com/The-AI-Republic/pi-dash/releases/latest/download/install.ps1 | iex`;
-const WINDOWS_MSI_URL =
-  "https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-x86_64-pc-windows-msvc.msi";
+  ${RUNNER_RELEASE_BASE}/install.sh | sh`;
+const INSTALL_CMD_WINDOWS = `irm ${RUNNER_RELEASE_BASE}/install.ps1 | iex`;
+const WINDOWS_MSI_URL = `${RUNNER_RELEASE_BASE}/pidash-x86_64-pc-windows-msvc.msi`;
 const INSTALL_CMD_WINDOWS_MSI = `$ProgressPreference = "SilentlyContinue"
 $msi = Join-Path $env:TEMP "pidash-x86_64-pc-windows-msvc.msi"
 Invoke-WebRequest -Uri "${WINDOWS_MSI_URL}" -OutFile $msi
@@ -317,7 +320,7 @@ const AiDevMachinesPage = observer(function AiDevMachinesPage() {
         <h2 className="text-14 font-semibold text-primary">{t("Install the pidash CLI")}</h2>
         <p className="text-13 text-secondary">
           {t(
-            "Run an installer on the machine that will host your AI agent. The wrapper commands download the latest signed binary, drop `pidash` on your PATH, and walk you through the device-code login."
+            "Run an installer on the machine that will host your AI agent. The wrapper commands download one signed release, verify it, drop `pidash` on your PATH, and walk you through the device-code login."
           )}
         </p>
 

@@ -56,9 +56,9 @@ pub fn created_line(created: usize) -> String {
 pub const TEST_SUBJECT: &str = "Test email from Pi Dash";
 
 /// `render_to_string("emails/test_email.html")` with no context: the
-/// template carries no tags, so it renders byte-verbatim. Mirrors
-/// `apps/api/templates/emails/test_email.html` (pinned by
-/// `template_matches_django_file`).
+/// template carries no tags, so it renders byte-verbatim. Mirrors the
+/// vendored `rust-api/templates/emails/test_email.html` (pinned by
+/// `template_matches_vendored_copy`).
 pub const TEST_TEMPLATE_HTML: &str = concat!(
     "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Strict//EN\" \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd\"> \n",
     "<html>\n",
@@ -340,17 +340,80 @@ pub fn iso_utc(moment: &chrono::DateTime<chrono::Utc>) -> String {
     }
 }
 
+// ---------------------------------------------------------------------------
+// rotate_setup_proof (PDASHOSS01-390)
+// ---------------------------------------------------------------------------
+
+/// `PROOF_BYTES` (`license/utils/setup_proof.py`).
+pub const SETUP_PROOF_BYTES: usize = 32;
+
+/// The non-tty refusal, checked before anything is generated.
+pub const SETUP_PROOF_NOT_A_TTY: &str =
+    "Refusing to print a setup proof to a non-interactive output. \
+Run this command from an interactive terminal.";
+/// No instance row yet.
+pub const SETUP_PROOF_NO_INSTANCE: &str = "The instance is not registered yet.";
+/// `is_setup_done` or an admin already exists.
+pub const SETUP_PROOF_SETUP_DONE: &str = "Setup is already complete; there is nothing to claim.";
+/// The line before the proof.
+pub const SETUP_PROOF_HEADER: &str = "Setup proof (shown once; any earlier proof no longer works):";
+/// The line after the proof.
+pub const SETUP_PROOF_FOOTER: &str =
+    "Enter it in the setup form to create the first admin account.";
+
+/// `digest_setup_proof`: SHA-256 lowercase hex, the only form the
+/// instance row stores.
+pub fn digest_setup_proof(proof: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(proof.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// `new_setup_proof`: `secrets.token_urlsafe(32)` (43 urlsafe-base64
+/// chars, padding stripped) and its digest.
+pub fn new_setup_proof() -> (String, String) {
+    use base64::Engine as _;
+    use rand::RngCore as _;
+    let mut buf = [0u8; SETUP_PROOF_BYTES];
+    rand::rng().fill_bytes(&mut buf);
+    let proof = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buf);
+    let digest = digest_setup_proof(&proof);
+    (proof, digest)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn template_matches_django_file() {
+    fn setup_proof_is_token_urlsafe_32_with_its_digest() {
+        let (proof, digest) = new_setup_proof();
+        assert_eq!(proof.len(), 43);
+        assert!(proof
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
+        assert_eq!(digest, digest_setup_proof(&proof));
+        assert_ne!(new_setup_proof().0, proof);
+    }
+
+    #[test]
+    fn setup_proof_digest_is_sha256_hex() {
+        // hashlib.sha256(b"proof-one").hexdigest()
+        assert_eq!(
+            digest_setup_proof("proof-one"),
+            "d015044725828aa304907fb9ad48fc01961687900d94e1cc42f31b8a9323bb13"
+        );
+    }
+
+    #[test]
+    fn template_matches_vendored_copy() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../../apps/api/templates/emails/test_email.html"
+            "/../../../rust-api/templates/emails/test_email.html"
         );
-        let file = std::fs::read_to_string(path).expect("django template readable");
+        let file = std::fs::read_to_string(path).expect("vendored template readable");
         assert_eq!(TEST_TEMPLATE_HTML, file);
     }
 

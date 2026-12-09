@@ -281,12 +281,25 @@ import type {
   WsSettingsApiTokenBackup,
   WsSettingsApiTokenRow,
   SettingsGeneralField,
+  SettingsGeneralRepoRow,
   CommentActivityTraffic,
 } from "./parity-driver";
 
 // Placeholder of the command-palette input at root (each sub-page swaps in
 // its own); the open chord settles on it to ride out the 200ms close-reset.
 const PALETTE_ROOT_PLACEHOLDER = "Type a command or search";
+
+/**
+ * The drafts row-menu catalog ids as the labels both apps render
+ * (drafts spec §3.1, DRAFT-009; the old app translates them since
+ * main#532). Scenarios name entries by the stable ids.
+ */
+const WEB_DRAFT_MENU_LABELS: Readonly<Record<string, string>> = {
+  edit: "Edit",
+  make_a_copy: "Make a copy",
+  move_to_project: "Move to project",
+  delete: "Delete",
+};
 
 /** Escape a literal for embedding in a `new RegExp` (NEWFRONT-450 pill match). */
 function escapeRegExp(literal: string): string {
@@ -21318,6 +21331,11 @@ export class WebDriver implements ParityDriver {
     await this.page.locator("div.fixed.right-0 h4", { hasText: name }).waitFor({ timeout: WebDriver.OPEN_MS });
   }
 
+  async archivesCyclesClickRow(name: string): Promise<void> {
+    await this.archivesCyclesRowLink(name).click();
+    await this.page.locator("div.fixed.right-0 h4", { hasText: name }).waitFor({ timeout: WebDriver.OPEN_MS });
+  }
+
   async archivesCyclesOpenPeekLink(workspaceSlug: string, projectId: string, cycleId: string): Promise<void> {
     await this.page.goto(`/${workspaceSlug}/projects/${projectId}/archives/cycles?peekCycle=${cycleId}`);
     await this.page.waitForLoadState("domcontentloaded");
@@ -24002,6 +24020,58 @@ export class WebDriver implements ParityDriver {
     return text.includes(name);
   }
 
+  private viewsDetailMenuTrigger(): Locator {
+    // The detail header's overflow buttons: the ViewQuickActions
+    // MoreHorizontal trigger (last header control) and the headless
+    // Display dropdown's trigger. Lucide 0.469 aliases MoreHorizontal
+    // to the ellipsis icon, so match both class names; the caller
+    // resolves to the last match (see viewsDetailMenuOpen).
+    return this.viewsDetailHeader().locator("button:has(svg.lucide-ellipsis), button:has(svg.lucide-more-horizontal)");
+  }
+
+  async viewsDetailMenuOpen(): Promise<void> {
+    // Two header buttons carry an ellipsis glyph (the headless Display
+    // dropdown's trigger and the quick-actions trigger); the quick-actions
+    // trigger is the last header control, so resolve to the last match.
+    const trigger = this.viewsDetailMenuTrigger().last();
+    await trigger.waitFor({ state: "visible", timeout: 30_000 });
+    await trigger.click({ timeout: 30_000 });
+    await this.viewsOpenMenu().getByRole("menuitem").first().waitFor({ timeout: 15_000 });
+  }
+
+  async viewsDetailMenuItems(): Promise<string[]> {
+    const menu = this.viewsOpenMenu();
+    await menu.getByRole("menuitem").first().waitFor({ timeout: 15_000 });
+    const texts = await menu.getByRole("menuitem").allInnerTexts();
+    return texts.map((t) => t.replace(/\s+/g, " ").trim()).filter((t) => t.length > 0);
+  }
+
+  async viewsDetailMenuPick(item: string): Promise<void> {
+    const menu = this.viewsOpenMenu();
+    await menu.getByRole("menuitem", { name: item }).first().click({ timeout: 30_000 });
+    await menu.waitFor({ state: "hidden", timeout: 15_000 }).catch(() => undefined);
+  }
+
+  async viewsDetailCopyLink(): Promise<string> {
+    await this.page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await this.viewsDetailMenuOpen();
+    await this.viewsDetailMenuPick("Copy link");
+    await expect.poll(() => this.page.evaluate(() => navigator.clipboard.readText()), { timeout: 15_000 }).not.toBe("");
+    return this.page.evaluate(() => navigator.clipboard.readText());
+  }
+
+  async viewsDetailMenuOpenNewTabHref(): Promise<string> {
+    await this.viewsDetailMenuOpen();
+    const menu = this.viewsOpenMenu();
+    const [popup] = await Promise.all([
+      this.page.waitForEvent("popup", { timeout: 30_000 }),
+      menu.getByRole("menuitem", { name: "Open in new tab" }).first().click({ timeout: 30_000 }),
+    ]);
+    const href = popup.url();
+    await popup.close().catch(() => undefined);
+    return href;
+  }
+
   private viewsDetailLayoutButtons(): Locator {
     // Five icon-only buttons (list, board, calendar, table, timeline);
     // the active one carries the primary marker class. Visible-only: the
@@ -24729,6 +24799,67 @@ export class WebDriver implements ParityDriver {
       await panel.locator("button").first().click({ timeout: WebDriver.WAIT_MS });
     }
     await expect.poll(() => this.archivesPeekParam(), { timeout: WebDriver.WAIT_MS }).toBeNull();
+  }
+
+  /** The peek header `…` trigger on the archived issues tab. */
+  private archivesIssuePeekMenuTrigger() {
+    const portalTrigger = this.page
+      .locator("#full-screen-portal")
+      .locator('button:has(svg.lucide-ellipsis), button[aria-haspopup="menu"]')
+      .first();
+    const dockedTrigger = this.archivesIssuePeekDockedPanel()
+      .locator('button:has(svg.lucide-ellipsis), button[aria-haspopup="menu"]')
+      .first();
+    return { portalTrigger, dockedTrigger };
+  }
+
+  async archivesPeekQuickActionNames(): Promise<string[]> {
+    const { portalTrigger, dockedTrigger } = this.archivesIssuePeekMenuTrigger();
+    const trigger = (await portalTrigger.count()) > 0 ? portalTrigger : dockedTrigger;
+    await trigger.click({ timeout: WebDriver.WAIT_MS });
+    await this.page.getByRole("menuitem").first().waitFor({ state: "visible", timeout: WebDriver.WAIT_MS });
+    const entries = await this.archivesRowMenuEntries();
+    await this.page.keyboard.press("Escape").catch(() => undefined);
+    return entries;
+  }
+
+  async archivesPeekChoose(entry: string): Promise<void> {
+    const { portalTrigger, dockedTrigger } = this.archivesIssuePeekMenuTrigger();
+    const trigger = (await portalTrigger.count()) > 0 ? portalTrigger : dockedTrigger;
+    await trigger.click({ timeout: WebDriver.WAIT_MS });
+    const item = this.page.getByRole("menuitem").filter({ hasText: entry }).first();
+    await item.waitFor({ timeout: WebDriver.WAIT_MS });
+    await item.click({ timeout: WebDriver.WAIT_MS });
+  }
+
+  async archivesPeekCopyLink(): Promise<void> {
+    // The archived peek header copy control is the same unnamed icon
+    // button as the live peek (header.tsx serves both; the archived
+    // header only hides subscribe and retargets the link to the archived
+    // address). Scope to whichever container holds the peek header — the
+    // portal, else the docked panel — the same split the peek menu
+    // trigger uses. The layout toggle nests an inner plain button holding
+    // the mode icon, which matches the same shape, so skip any candidate
+    // inside the listbox toggle.
+    await this.page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    const { portalTrigger } = this.archivesIssuePeekMenuTrigger();
+    const header =
+      (await portalTrigger.count()) > 0
+        ? this.page.locator("#full-screen-portal")
+        : this.archivesIssuePeekDockedPanel();
+    const candidates = header.locator("button:not([aria-haspopup]):has(svg:not([class*='lucide']))");
+    const count = await candidates.count();
+    for (let i = 0; i < count; i++) {
+      const candidate = candidates.nth(i);
+      const nested = await candidate
+        .evaluate((node) => node.closest('[aria-haspopup="listbox"]') !== null)
+        .catch(() => true);
+      if (!nested) {
+        await candidate.click({ timeout: WebDriver.WAIT_MS });
+        return;
+      }
+    }
+    throw new Error("[parity] no archived peek copy-link control.");
   }
 
   async archivesDetailBannerText(): Promise<string | null> {
@@ -25642,7 +25773,14 @@ export class WebDriver implements ParityDriver {
   async draftRowMenuClick(name: string, entry: string): Promise<void> {
     await this.draftOpenQuickMenu(name);
     const menu = this.draftOpenQuickMenuScope(name);
-    await menu.getByRole("button", { name: entry, exact: true }).first().click({ timeout: WebDriver.WAIT_MS });
+    // Scenarios name entries by their catalog ids (edit, make_a_copy, ...);
+    // the old app renders the translated labels since main#532 (an English
+    // catalog, so its keys and labels agree). Translate here, and let an
+    // already-labelled call pass through.
+    await menu
+      .getByRole("button", { name: WEB_DRAFT_MENU_LABELS[entry] ?? entry, exact: true })
+      .first()
+      .click({ timeout: WebDriver.WAIT_MS });
   }
 
   async draftRowQuickActionVisible(name: string): Promise<boolean> {
@@ -35351,6 +35489,14 @@ export class WebDriver implements ParityDriver {
     await this.page.waitForURL(/\/cycles\/[^/]+\/?$/, { timeout: WebDriver.OPEN_MS });
   }
 
+  async cyclesHeroTapBreakdownEntryByText(entryText: string): Promise<void> {
+    // No navigation wait: the no-assignee row renders without the
+    // pointer cursor and carries no click action, so the scenario
+    // asserts the address stays on the list.
+    const row = this.cyclesHeroActiveBreakdownPanel().locator("div").filter({ hasText: entryText }).first();
+    await row.click({ timeout: WebDriver.OPEN_MS });
+  }
+
   async cyclesHeroOpenWorkspaceActives(workspaceSlug: string): Promise<void> {
     await this.page.goto(`/${workspaceSlug}/active-cycles`);
     await this.page.waitForLoadState("domcontentloaded");
@@ -39013,6 +39159,21 @@ export class WebDriver implements ParityDriver {
       }
     }
     return false;
+  }
+
+  async modulesListCardQuickMenuOpacityOnHover(name: string): Promise<string> {
+    // The old card always shows its trigger; hovering first keeps the read
+    // symmetric with the hover-revealed new card.
+    await this.modulesListBoardCardLink(name).first().hover({ timeout: WebDriver.WAIT_MS });
+    const overlay = this.modulesListCardOverlay(name);
+    const buttons = overlay.locator("button");
+    const total = await buttons.count();
+    for (let i = 0; i < total; i++) {
+      if ((await buttons.nth(i).locator("svg.lucide-star").count()) === 0) {
+        return ((await buttons.nth(i).evaluate((node) => getComputedStyle(node as Element).opacity)) ?? "").trim();
+      }
+    }
+    throw new Error(`[parity] card quick menu trigger never rendered for ${JSON.stringify(name)}.`);
   }
 
   async modulesListCardClickBody(name: string): Promise<void> {
@@ -52113,6 +52274,7 @@ export class WebDriver implements ParityDriver {
   async adminSetupFill(fields: AdminSetupFields): Promise<void> {
     const form = this.adminSetupForm();
     const entries: [keyof AdminSetupFields, string][] = [
+      ["setupProof", "setup_proof"],
       ["firstName", "first_name"],
       ["lastName", "last_name"],
       ["email", "email"],
@@ -56162,6 +56324,42 @@ export class WebDriver implements ParityDriver {
     return "bind";
   }
 
+  /**
+   * The old app renders a single repository URL field, never a list
+   * (NEWPIDASH-413): the repos-list scenarios run web_new-only, so these
+   * stay inert here and only satisfy the shared driver contract.
+   */
+  async settingsGeneralReposRows(): Promise<SettingsGeneralRepoRow[]> {
+    return [];
+  }
+  async settingsGeneralReposEmptyVisible(): Promise<boolean> {
+    return false;
+  }
+  async settingsGeneralReposAddDisabled(): Promise<boolean> {
+    return true;
+  }
+  async settingsGeneralReposAdd(_url: string, _branch: string): Promise<void> {
+    throw new Error("[parity] the old app has no repository list");
+  }
+  async settingsGeneralReposEdit(_index: number, _url: string, _branch: string): Promise<void> {
+    throw new Error("[parity] the old app has no repository list");
+  }
+  async settingsGeneralReposRemove(_index: number): Promise<void> {
+    throw new Error("[parity] the old app has no repository list");
+  }
+  async settingsGeneralReposRowError(): Promise<string> {
+    return "";
+  }
+  async settingsGeneralReposFormError(): Promise<string> {
+    return "";
+  }
+  async settingsGeneralReposCancelForm(): Promise<void> {
+    return undefined;
+  }
+  async settingsGeneralReposEchoWrites(): Promise<void> {
+    return undefined;
+  }
+
   async settingsGeneralBind(): Promise<void> {
     // The click either fires no request (empty input toasts client-side) or
     // exactly one bind POST. The response and the toast race: toasts
@@ -57769,7 +57967,7 @@ export class WebDriver implements ParityDriver {
     let installRefsReleaseDownload = false;
     for (let index = 0; index < codeBlocks; index++) {
       const text = (await blocks.nth(index).innerText()) ?? "";
-      if (text.includes("releases/latest/download")) installRefsReleaseDownload = true;
+      if (text.includes("releases/download/pidash-v")) installRefsReleaseDownload = true;
     }
     const msi = main.locator('a[href$=".msi"]').first();
     const msiHref = (await msi.count()) > 0 ? ((await msi.getAttribute("href")) ?? null) : null;
@@ -60471,6 +60669,19 @@ export class WebDriver implements ParityDriver {
   }
   async aiWorkersSkeletonVisible(): Promise<boolean> {
     this.aiWorkersMissing();
+  }
+
+  // --- Project settings Issue Execution (PSET-009). The old app keeps the
+  // --- run policy on its own settings page: no such tab exists there, so
+  // --- every method throws.
+  private issueExecutionMissing(): never {
+    throw new Error("[parity] the old app has no Issue Execution tab (moved from General on web_new).");
+  }
+  async issueExecutionOpen(_workspaceSlug: string, _projectId: string): Promise<void> {
+    this.issueExecutionMissing();
+  }
+  async issueExecutionSave(): Promise<void> {
+    this.issueExecutionMissing();
   }
 
   // --- Nested pages (D17, PAGE-084-090). The old app cannot show nested

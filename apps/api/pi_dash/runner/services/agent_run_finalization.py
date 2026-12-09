@@ -1,3 +1,6 @@
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 """Executor-neutral, race-safe AgentRun terminalization and durable effects."""
 
 from __future__ import annotations
@@ -58,6 +61,18 @@ def finalize_agent_run(run_id, new_status, *, updates=None, expected_runner_id=N
         "terminal_capacity_released_at": None,
         **(updates or {}),
     }
+    # Safety net for the canonical failure taxonomy (PDASHOSS01-183): every
+    # FAILED row must carry a non-empty ``failure_reason``. Callers with a
+    # structured runner reason classify earlier (``finalize_run_terminal``);
+    # the cloud-side writers (Cloud Agent tasks, reapers, managed-runner
+    # expiry) land here with only ``error`` / ``error_code``.
+    if new_status == AgentRunStatus.FAILED and not values.get("failure_reason"):
+        from pi_dash.runner.failure import classify
+
+        values["failure_reason"] = classify(
+            str(values.get("error") or ""),
+            error_code=str(values.get("error_code") or ""),
+        ).value
     with transaction.atomic():
         qs = AgentRun.objects.select_for_update().filter(pk=run_id).exclude(status__in=TERMINAL_STATUSES)
         if expected_runner_id is not None:
@@ -164,6 +179,14 @@ def apply_terminal_effects(run_id) -> bool:
                 pending_handoff = True
             else:
                 _apply_post_run_orchestration(run)
+            if (run.run_config or {}).get("sample"):
+                try:
+                    with transaction.atomic():
+                        from pi_dash.runner.services.sample import apply_sample_result
+
+                        apply_sample_result(run)
+                except Exception:
+                    logger.exception("sample: failed to apply the result of run %s", run.id)
             if run.scheduler_binding_id:
                 try:
                     with transaction.atomic():

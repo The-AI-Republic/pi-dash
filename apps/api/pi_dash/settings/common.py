@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 """Global Settings"""
 
@@ -560,6 +563,16 @@ RUNNER_AGENT_OBSERVABILITY_STALE_SECS = int(get_config("RUNNER_AGENT_OBSERVABILI
 # See PDASHOSS01-233 (the 2026-09-26 incident's manual release-pin escape
 # hatch, made automatic and bounded).
 RUNNER_PIN_AUTO_RELEASE_SECS = int(get_config("RUNNER_PIN_AUTO_RELEASE_SECS", 600))
+
+# Desktop session handoff: a CLI sign-in signs in the desktop app through a
+# single-use code (desktop_unified_signin §5). The kill switch is default
+# ON; when off, the handoff endpoints refuse and the app falls back to a
+# browser sign-in (which then signs the CLI in, §4).
+DESKTOP_SESSION_HANDOFF_ENABLED = get_config("DESKTOP_SESSION_HANDOFF_ENABLED", "true").lower() not in (
+    "0",
+    "false",
+    "no",
+)
 
 # Desktop-bundled managed runner. The kill switch gates creation, availability
 # and dispatch; turning it off must never mutate project settings, so issues

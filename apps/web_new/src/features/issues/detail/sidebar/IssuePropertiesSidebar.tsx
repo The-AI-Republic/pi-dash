@@ -37,19 +37,25 @@ export type SidebarProject = Pick<
 
 export interface IssuePropertiesSidebarProps {
   workspaceSlug: string;
+  /** Null until the workspace read resolves; the run row stays inert without it. */
+  workspaceId?: string | null | undefined;
   projectId: string;
   issue: Issue;
   /** Project member/admin on a live project. */
   editable: boolean;
+  /** May move the issue's state under the project's run policy. */
+  canRun: boolean;
   /** Test seam; the app client by default. */
   client?: ApiClient;
 }
 
 export function IssuePropertiesSidebar({
   workspaceSlug,
+  workspaceId = null,
   projectId,
   issue,
   editable,
+  canRun,
   client = getAppClient(),
 }: IssuePropertiesSidebarProps): React.ReactElement {
   const project = useQuery(pickerProjectQueryOptions(client, workspaceSlug, projectId));
@@ -69,10 +75,12 @@ export function IssuePropertiesSidebar({
   return (
     <SidebarProperties
       workspaceSlug={workspaceSlug}
+      workspaceId={workspaceId}
       projectId={projectId}
       issue={issue}
       project={project.data}
       editable={editable}
+      canRun={canRun}
     />
   );
 }

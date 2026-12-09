@@ -8,7 +8,9 @@ must reproduce them byte for byte.
 
 import pytest
 
-from .conftest import ENVELOPE_KEYS, issue_url
+from _harness.diffs import expect, is_rust
+
+from .conftest import ENVELOPE_KEYS, django_lacks_active_run, issue_url
 
 pytestmark = pytest.mark.contract
 
@@ -37,6 +39,7 @@ ISSUE_ROW_KEYS = {
     "git_work_branch",
     "created_via",
     "agent_executor",
+    "work_type",
     "created_by",
     "updated_by",
     "project",
@@ -49,13 +52,27 @@ ISSUE_ROW_KEYS = {
     "assigned_runner",
     "assigned_runner_detail",
     "dispatch_wait",
+    "state_detail",
     "assignees",
     "labels",
 }
 
 ISSUE_WRITE_KEYS = ISSUE_ROW_KEYS | {"relations_summary", "has_open_blockers"}
 
-ISSUE_DETAIL_KEYS = ISSUE_WRITE_KEYS | {"relations"}
+ISSUE_DETAIL_KEYS = (
+    ISSUE_WRITE_KEYS
+    # `active_run` is `null` on idle single-issue reads (PDASHOSS01-407).
+    | {"relations", "active_run"}
+    | expect("DIFF-68", django=set(), rust={"code_reviews"})
+)
+
+
+def detail_keys():
+    """ISSUE_DETAIL_KEYS, minus ``active_run`` while the Django half of
+    PDASHOSS01-407 is not in the checkout (see ``django_lacks_active_run``)."""
+    if django_lacks_active_run():
+        return ISSUE_DETAIL_KEYS - {"active_run"}
+    return ISSUE_DETAIL_KEYS
 
 
 def test_issue_list_shape(api, world):
@@ -68,6 +85,34 @@ def test_issue_list_shape(api, world):
     assert set(row) == ISSUE_ROW_KEYS, f"row keys changed: {sorted(set(row) ^ ISSUE_ROW_KEYS)}"
     assert row["name"] == "Contract issue"
     assert row["sequence_id"] == 1
+
+
+def test_issue_list_state_detail(api, world, seeder):
+    """PDASHOSS01-404: rows carry ``state_detail: {name, group}`` next to the
+    bare ``state`` UUID (``null`` without a state), and ``fields=state_detail``
+    returns only that object."""
+    url = issue_url(world)
+    bare = api.get(url, params={"fields": "state,state_detail"}).json()["results"]
+    assert bare == [{"state": None, "state_detail": None}]
+
+    state = seeder.create_state(
+        world["workspace"]["id"], world["project"]["id"], name="Done", group="completed"
+    )
+    patched = api.patch(issue_url(world, world["issue"]["id"]), json={"state": state["id"]})
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["state_detail"] == {"name": "Done", "group": "completed"}
+
+    only = api.get(url, params={"fields": "state_detail"})
+    assert only.status_code == 200
+    assert only.json()["results"] == [{"state_detail": {"name": "Done", "group": "completed"}}]
+
+    picked = api.get(url, params={"fields": "id,sequence_id,name,state,state_detail,parent"}).json()
+    (row,) = picked["results"]
+    assert list(row) == ["id", "state_detail", "name", "sequence_id", "parent", "state"]
+    assert row["state"] == state["id"]
+
+    detail = api.get(issue_url(world, world["issue"]["id"])).json()
+    assert detail["state_detail"] == {"name": "Done", "group": "completed"}
 
 
 def test_issue_create_shape(api, world):
@@ -89,7 +134,8 @@ def test_issue_detail_shape(api, world):
     response = api.get(issue_url(world, world["issue"]["id"]))
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == ISSUE_DETAIL_KEYS, f"keys changed: {sorted(set(body) ^ ISSUE_DETAIL_KEYS)}"
+    expected = detail_keys()
+    assert set(body) == expected, f"keys changed: {sorted(set(body) ^ expected)}"
     assert body["id"] == world["issue"]["id"]
     assert body["has_open_blockers"] is False
 
@@ -186,7 +232,7 @@ def test_deprecated_issues_prefix_parity(api, world):
     assert set(listed["results"][0]) == ISSUE_ROW_KEYS
     detail = api.get(f"/api/v1/workspaces/{slug}/projects/{project_id}/issues/{issue_id}/")
     assert detail.status_code == 200
-    assert set(detail.json()) == ISSUE_DETAIL_KEYS
+    assert set(detail.json()) == detail_keys()
 
 
 def test_issue_by_identifier(api, world):
@@ -194,7 +240,7 @@ def test_issue_by_identifier(api, world):
     identifier = f"{project_identifier(world)}-{world['issue']['sequence_id']}"
     response = api.get(f"/api/v1/workspaces/{world['workspace']['slug']}/work-items/{identifier}/")
     assert response.status_code == 200
-    assert set(response.json()) == ISSUE_DETAIL_KEYS
+    assert set(response.json()) == detail_keys()
     assert response.json()["id"] == world["issue"]["id"]
 
 
@@ -326,3 +372,29 @@ def test_advanced_search_datetimes_utc_for_non_utc_user(api, db, world):
     assert "2026-10-02T23:17:12.025108Z" in [
         row["completed_at"] for row in completed
     ]
+
+
+def test_hidden_state_name_filter_diverges(api, world, seeder, db):
+    """NEWPIDASH-417 (DIFF-69): filtering work items by a hidden state's
+    NAME resolves on the new system but Django 400s.
+
+    The name resolver (`states_lookup_sql`) intentionally skips the new
+    `StateManager` hidden exclusion so issues already in Todo stay
+    filterable by name; triage names still 400 on both backends.
+    """
+    ws, project, issue = world["workspace"], world["project"], world["issue"]
+    seeder.create_state(ws["id"], project["id"], name="Loud Backlog")
+    hidden = seeder.create_state(
+        ws["id"], project["id"], name="Sneaky Todo", group="unstarted")
+    db.execute("UPDATE states SET is_hidden = true WHERE id = %s",
+               (hidden["id"],))
+    db.execute("UPDATE issues SET state_id = %s WHERE id = %s",
+               (hidden["id"], issue["id"]))
+    resp = api.get(issue_url(world), params={"state": "Sneaky Todo"})
+    assert resp.status_code == expect("DIFF-69", django=400, rust=200)
+    if is_rust():
+        assert {row["id"] for row in resp.json()["results"]} == {issue["id"]}
+    else:
+        assert resp.json() == {
+            "error": "Unknown state name(s): Sneaky Todo. Valid states: Loud Backlog."
+        }

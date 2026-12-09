@@ -811,6 +811,7 @@ struct IssueRow {
     git_work_branch: String,
     created_via: Option<String>,
     agent_executor: Option<String>,
+    work_type: Option<String>,
     created_by_id: Option<Uuid>,
     updated_by_id: Option<Uuid>,
     project_id: Uuid,
@@ -868,6 +869,7 @@ impl IssueRow {
             assigned_pod_id: self.assigned_pod_id,
             assigned_runner_id: self.assigned_runner_id,
             agent_executor: self.agent_executor.clone(),
+            work_type: self.work_type.clone(),
         }
     }
 
@@ -900,6 +902,7 @@ impl IssueRow {
             git_work_branch: fields.git_work_branch,
             created_via: fields.created_via,
             agent_executor: fields.agent_executor,
+            work_type: fields.work_type,
             created_by_id: fields.created_by_id,
             updated_by_id: fields.updated_by_id,
             project_id: fields.project_id,
@@ -939,6 +942,7 @@ impl IssueRow {
             git_work_branch: self.git_work_branch.clone(),
             created_via: self.created_via.clone(),
             agent_executor: self.agent_executor.clone(),
+            work_type: self.work_type.clone(),
             created_by: self.created_by_id,
             updated_by: self.updated_by_id,
             project_id: self.project_id,
@@ -1173,6 +1177,7 @@ async fn render_issue_expand(
         "agent_executor".to_owned(),
         opt_string(&issue.agent_executor),
     );
+    map.insert("work_type".to_owned(), opt_string(&issue.work_type));
     map.insert("created_by".to_owned(), opt_uuid(&issue.created_by_id));
     map.insert("updated_by".to_owned(), opt_uuid(&issue.updated_by_id));
     map.insert(
@@ -1232,8 +1237,19 @@ async fn render_issue_full(
     // non-null column.)
     let identifier = identifier.ok_or(Denial::ServerError)?;
     let url = cycle_mod::issue_url(state, slug, &identifier, issue.sequence_id);
+    let state_detail = crate::v1_cycles_modules::module::fetch_state_detail(pool, issue.state_id)
+        .await
+        .map_err(|_| Denial::ServerError)?;
     let mut rendered = cycle_mod::render_issue(
-        pool, &detail, &assignees, &labels, url, timezone, None, None,
+        pool,
+        &detail,
+        &assignees,
+        &labels,
+        state_detail.as_ref(),
+        url,
+        timezone,
+        None,
+        None,
     )
     .await
     .map_err(cycle_denial)?;
@@ -2494,13 +2510,27 @@ enum DescriptionFail {
     SanitizeInvalid,
 }
 
+/// Both legs back to back (the validator runs them with the work-type
+/// check in between, so only the unit tests use the composition).
+#[cfg(test)]
 fn check_description_html(html: &str, from_markdown: bool) -> Result<String, DescriptionFail> {
-    let round_tripped = if from_markdown {
-        html.to_owned()
+    let round_tripped = roundtrip_description_html(html, from_markdown)?;
+    sanitize_description_html(&round_tripped)
+}
+
+/// The lxml round-trip leg of [`check_description_html`] (skipped for
+/// markdown-converted input).
+fn roundtrip_description_html(html: &str, from_markdown: bool) -> Result<String, DescriptionFail> {
+    if from_markdown {
+        Ok(html.to_owned())
     } else {
-        lxml_roundtrip(html).ok_or(DescriptionFail::InvalidHtml)?
-    };
-    match sanitize_html(&round_tripped) {
+        lxml_roundtrip(html).ok_or(DescriptionFail::InvalidHtml)
+    }
+}
+
+/// The sanitizer leg of [`check_description_html`].
+fn sanitize_description_html(round_tripped: &str) -> Result<String, DescriptionFail> {
+    match sanitize_html(round_tripped) {
         Sanitize::Clean(cleaned) => Ok(cleaned),
         Sanitize::Invalid => Err(DescriptionFail::SanitizeInvalid),
     }
@@ -2580,12 +2610,13 @@ async fn live_exists(pool: &sqlx::PgPool, table: &str, id: &Uuid) -> Result<bool
     Ok(exists)
 }
 
-/// `StateManager`: live rows outside the triage group.
+/// `StateManager`: live rows outside the triage group that are not hidden.
 async fn state_choice_exists(pool: &sqlx::PgPool, id: &Uuid) -> Result<bool, Denial> {
     let db = pidash_db::pool::sea_orm_connection(pool);
     let hit = states::Entity::find_by_id(*id)
         .filter(states::Column::DeletedAt.is_null())
         .filter(states::Column::Group.ne("triage"))
+        .filter(states::Column::IsHidden.eq(false))
         .one(&db)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -2823,6 +2854,7 @@ struct IssuePatch {
     git_work_branch: Option<String>,
     created_via: Option<Option<String>>,
     agent_executor: Option<Option<String>>,
+    work_type: Option<Option<String>>,
     created_by: Option<Option<Uuid>>,
     parent: Option<Option<Uuid>>,
     state: Option<Option<Uuid>>,
@@ -3125,6 +3157,21 @@ async fn validate_issue_input(
             }
         }
     }
+    if let Some(value) = data.get("work_type") {
+        if value.is_null() {
+            patch.work_type = Some(None);
+        } else {
+            match check_char(value, true, Some(32), true) {
+                Ok(text) => match check_no_null_chars(&text) {
+                    Ok(()) => patch.work_type = Some(Some(text)),
+                    Err(FieldFail::Msg(message)) => errors.field("work_type", message),
+                    Err(FieldFail::Server) => return Err(Denial::ServerError),
+                },
+                Err(FieldFail::Msg(message)) => errors.field("work_type", message),
+                Err(FieldFail::Server) => return Err(Denial::ServerError),
+            }
+        }
+    }
     if let Some(value) = data.get("created_by") {
         if value.is_null() {
             patch.created_by = Some(None);
@@ -3248,7 +3295,28 @@ async fn validate_issue_input(
         }
     }
     if let Some(html) = patch.description_html.clone() {
-        match check_description_html(&html, from_markdown) {
+        match roundtrip_description_html(&html, from_markdown) {
+            Ok(round_tripped) => patch.description_html = Some(round_tripped),
+            Err(_) => {
+                return Err(Denial::FieldErrors(single_non_field("Invalid HTML passed")));
+            }
+        }
+    }
+    match pidash_services::v1_work_items::shape_issue::normalize_work_type(patch.work_type.take()) {
+        Ok(work_type) => patch.work_type = work_type,
+        Err(_) => {
+            let mut map = Map::with_capacity(1);
+            map.insert(
+                "work_type".to_owned(),
+                Value::Array(vec![Value::String(
+                    pidash_services::prompting::work_types::unknown_work_type_message(),
+                )]),
+            );
+            return Err(Denial::FieldErrors(Value::Object(map)));
+        }
+    }
+    if let Some(html) = patch.description_html.clone() {
+        match sanitize_description_html(&html) {
             Ok(cleaned) => patch.description_html = Some(cleaned),
             Err(DescriptionFail::InvalidHtml) => {
                 return Err(Denial::FieldErrors(single_non_field("Invalid HTML passed")));
@@ -3450,6 +3518,7 @@ async fn validate_intake_input(
             .filter(states::Column::Default.eq(true))
             .filter(states::Column::DeletedAt.is_null())
             .filter(states::Column::Group.ne("triage"))
+            .filter(states::Column::IsHidden.eq(false))
             .one(&db)
             .await
             .map_err(|_| Denial::ServerError)?;
@@ -3760,6 +3829,7 @@ async fn fetch_default_state(
         .filter(states::Column::Default.eq(true))
         .filter(states::Column::DeletedAt.is_null())
         .filter(states::Column::Group.ne("triage"))
+        .filter(states::Column::IsHidden.eq(false))
         .order_by_asc(states::Column::Sequence)
         .one(&db)
         .await
@@ -3867,6 +3937,10 @@ async fn save_issue_patch(
         .agent_executor
         .clone()
         .unwrap_or_else(|| issue.agent_executor.clone());
+    fields.work_type = patch
+        .work_type
+        .clone()
+        .unwrap_or_else(|| issue.work_type.clone());
     fields.created_by_id = patch.created_by.unwrap_or(issue.created_by_id);
     fields.parent_id = patch.parent.unwrap_or(issue.parent_id);
     fields.state_id = patch.state.unwrap_or(issue.state_id);
@@ -4137,8 +4211,8 @@ fn json_has_nonfinite(value: &Value) -> bool {
 /// `(project, slug)` first; the insert on a miss (a lost race hits the
 /// unique `name`+`project` row → the `IntegrityError` 400). The insert
 /// carries the `State.save` resequence (`max + 15000` over the live
-/// non-triage project states, `65000` when there are none) and the
-/// crum `created_by` (the request user).
+/// non-triage, non-hidden project states, `65000` when there are none)
+/// and the crum `created_by` (the request user).
 async fn ensure_triage(
     pool: &sqlx::PgPool,
     slug: &str,
@@ -4168,6 +4242,7 @@ async fn ensure_triage(
         let row = states::Entity::find()
             .filter(states::Column::ProjectId.eq(project.id))
             .filter(states::Column::Group.ne("triage"))
+            .filter(states::Column::IsHidden.eq(false))
             .filter(states::Column::DeletedAt.is_null())
             .select_only()
             .column(states::Column::Sequence)
@@ -4268,6 +4343,7 @@ async fn insert_issue(
         assigned_pod_id: None,
         assigned_runner_id: None,
         agent_executor: None,
+        work_type: None,
     };
     let fire = fire_spec(&ctx.user_id, cycle_mod::micros_now());
     let orm = state.orm().ok_or(Denial::ServerError)?;
@@ -16078,10 +16154,12 @@ mod tests {
             triage_sql.contains("ORDER BY \"states\".\"sequence\" ASC"),
             "triage order: {triage_sql}"
         );
-        // Max-sequence: ORDER BY sequence DESC LIMIT 1 over live non-triage.
+        // Max-sequence: ORDER BY sequence DESC LIMIT 1 over live
+        // non-triage, non-hidden rows.
         let max_sql = states::Entity::find()
             .filter(states::Column::ProjectId.eq(project_id))
             .filter(states::Column::Group.ne("triage"))
+            .filter(states::Column::IsHidden.eq(false))
             .filter(states::Column::DeletedAt.is_null())
             .select_only()
             .column(states::Column::Sequence)
@@ -16152,13 +16230,15 @@ mod tests {
             intake_sql.contains("ORDER BY \"intakes\".\"name\" ASC"),
             "intake order: {intake_sql}"
         );
-        // fetch_default_state: sequence ASC over live non-triage defaults.
+        // fetch_default_state: sequence ASC over live non-triage,
+        // non-hidden defaults.
         let default_sql = states::Entity::find()
             .filter(states::Column::WorkspaceId.eq(id))
             .filter(states::Column::ProjectId.eq(project_id))
             .filter(states::Column::Default.eq(true))
             .filter(states::Column::DeletedAt.is_null())
             .filter(states::Column::Group.ne("triage"))
+            .filter(states::Column::IsHidden.eq(false))
             .order_by_asc(states::Column::Sequence)
             .build(DbBackend::Postgres)
             .to_string();
@@ -16239,6 +16319,7 @@ mod tests {
         let s_hit = st_e::Entity::find_by_id(state_id)
             .filter(st_e::Column::DeletedAt.is_null())
             .filter(st_e::Column::Group.ne("triage"))
+            .filter(st_e::Column::IsHidden.eq(false))
             .one(&db)
             .await
             .expect("state")
@@ -16247,6 +16328,7 @@ mod tests {
         let t_hit = st_e::Entity::find_by_id(triage_id)
             .filter(st_e::Column::DeletedAt.is_null())
             .filter(st_e::Column::Group.ne("triage"))
+            .filter(st_e::Column::IsHidden.eq(false))
             .one(&db)
             .await
             .expect("triage")
