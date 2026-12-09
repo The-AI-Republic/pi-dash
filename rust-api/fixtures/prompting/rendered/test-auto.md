@@ -217,7 +217,7 @@ The repository's checks are discovered, never assumed: run what the README, CI c
 
 Act as the consumer: a program's caller makes real calls; a person at a screen drives the changed flow (if you cannot boot or drive it here, finish `blocked`); an operator runs the procedure, dry-run first; a reader of a design document reads it cold and checks it can be acted on without its author. Run software where it can be used: locally, in an ephemeral environment, or on a preview deploy.
 
-Push only a trivial fix to the branch, after re-running the checks; anything else goes back as a defect. Waiting on CI or on a merge is `waiting_on_external`.
+Push only a trivial fix to the branch, after re-running the checks; anything else goes back as a defect. Waiting on CI is `waiting_on_external`.
 
 ## Blocking the run
 
