@@ -588,14 +588,6 @@ pidash page archive 550e8400-e29b-41d4-a716-446655440000 --project ENG
 pidash page unarchive 550e8400-e29b-41d4-a716-446655440000 --project ENG
 ```
 
-### `pidash page move <PAGE_UUID> --project <P> --to <TARGET>`
-
-Move a page and its sub-pages to another project in the same workspace. `--project` and `--to` each take a project identifier or UUID. The page keeps its id, owner, body, labels and version history. A sub-page moved on its own becomes a top-level page in the target. The command prints the moved page as it appears in the target project. Afterwards the page is listed under `--to` and returns 404 under `--project`. You must be a member (or admin) of both projects; a guest, or a member of only one of them, gets 403 (exit `3`). Moving a locked page fails with 400 (exit `2`), and moving into an archived project fails with 409 (exit `2`). Moving into the project the page is already in changes nothing.
-
-```
-pidash page move 550e8400-e29b-41d4-a716-446655440000 --project ENG --to DOCS
-```
-
 **Errors.** Page ids and `--parent` must be UUIDs; anything else exits `2` without a request, as does `--body` together with `--body-file` (a usage error from the argument parser). Server-side:
 
 | Status | Exit | When                                                                     |
