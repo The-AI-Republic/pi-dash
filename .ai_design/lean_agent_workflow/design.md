@@ -784,7 +784,7 @@ The work product is usually a {{ repo.code_review_term }}; the hand-off links it
 
 Judge the branch synced with its base: `git fetch origin`, check out the branch, `git merge origin/<base>` (never rebase, never force-push), run the repository's own checks, and push the merge if it is not a no-op. If the base rewrote the code under review and you cannot resolve it with confidence, abort the merge and send the issue back to In Progress saying what changed. If the base has moved since an earlier verdict, review again.
 
-Waiting on checks or on a merge is `waiting_on_external`.
+Waiting on checks is `waiting_on_external`.
 ```
 
 ### A.5 Hand-off instruction (in `implementation.md`, Step 7)
