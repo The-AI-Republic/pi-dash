@@ -54,6 +54,15 @@ def test_other_human_move_queues_free_entry(api_client):
     other = world.make_user(world.slug("other-human") + "@example.com")
     world.add_workspace_member(w.workspace_id, other, world.ROLE_ADMIN)
     world.add_project_member(w.project_id, w.workspace_id, other, world.ROLE_ADMIN)
+    # The other admin is neither creator nor assignee, so Rust's default
+    # "Who can run issues" policy would refuse the move (DIFF-53) before
+    # the re-entrancy guard this case is about. project_members admits
+    # any Member/Admin; Django never reads the setting.
+    world._exec(
+        "UPDATE projects SET settings = COALESCE(settings, '{}'::jsonb) || %s::jsonb"
+        " WHERE id = %s",
+        ('{"issue_run_policy": "project_members"}', w.project_id),
+    )
     other_client = api.Api(world.make_token(other, w.workspace_id))
 
     r = other_client.patch_issue(w.workspace_slug, w.project_id, issue,

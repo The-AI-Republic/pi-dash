@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 """Issue query + write tools."""
 
@@ -349,7 +352,8 @@ def create_issue(
     assigned_runner (UUID or name) to dedicate the issue to one runner and
     assigned_pod (UUID or name) to set its pod; eligibility follows the
     shared E-code rules and any E-code is returned to the model. (Assignees/labels:
-    set them afterwards in the UI — not yet supported by this tool.)"""
+    set them afterwards in the UI — not yet supported by this tool.)
+    Write name as a plain-language TL;DR a human understands at a glance."""
     deps = ctx.deps
     project = _scoping.get_project(deps, project_id)
     _scoping.require_project_write(deps, project_id)

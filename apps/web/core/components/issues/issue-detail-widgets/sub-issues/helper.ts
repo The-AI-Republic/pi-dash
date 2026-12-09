@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useMemo } from "react";
 // pi dash imports
@@ -22,6 +25,7 @@ export const useSubIssueOperations = (issueServiceType: TIssueServiceType): TSub
     subIssues: { setSubIssueHelpers },
     createSubIssues,
     fetchSubIssues,
+    fetchNextSubIssues,
     updateSubIssue,
     deleteSubIssue,
     removeSubIssue,
@@ -45,6 +49,22 @@ export const useSubIssueOperations = (issueServiceType: TIssueServiceType): TSub
       fetchSubIssues: async (workspaceSlug, projectId, parentIssueId) => {
         try {
           await fetchSubIssues(workspaceSlug, projectId, parentIssueId);
+        } catch {
+          setToast({
+            type: TOAST_TYPE.ERROR,
+            title: t("Error!"),
+            message: t("Error fetching {entity}", {
+              entity:
+                issueServiceType === EIssueServiceType.ISSUES
+                  ? t("Sub-work items", { count: 2 })
+                  : t("{count, plural, one {Work item} other {Work items}}", { count: 2 }),
+            }),
+          });
+        }
+      },
+      fetchNextSubIssues: async (workspaceSlug, projectId, parentIssueId) => {
+        try {
+          await fetchNextSubIssues(workspaceSlug, projectId, parentIssueId);
         } catch {
           setToast({
             type: TOAST_TYPE.ERROR,
@@ -161,6 +181,7 @@ export const useSubIssueOperations = (issueServiceType: TIssueServiceType): TSub
       createSubIssues,
       deleteSubIssue,
       fetchSubIssues,
+      fetchNextSubIssues,
       issueServiceType,
       removeSubIssue,
       setSubIssueHelpers,

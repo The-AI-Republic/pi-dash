@@ -111,8 +111,13 @@ pub fn vote_none_sql() -> String {
 // C1 comment list
 // ---------------------------------------------------------------------------
 
-/// C1 comment list (`views/issue.py:231-252`): workspace + issue + `EXTERNAL`
-/// filter with the `is_member` Exists annotation, ordered ascending.
+/// C1 comment list (`views/issue.py:231-252`): workspace, project, and issue
+/// scoping with the `EXTERNAL` filter and the `is_member` Exists annotation,
+/// ordered ascending. The project conjunct is NEWPIDASH-459: Django filtered
+/// only by workspace and issue, so any published board's anchor exposed
+/// `EXTERNAL` comments on any issue in the workspace — including other
+/// projects'. A `NULL` board project (`$2` bound `NULL`) matches nothing,
+/// like the member annotation below it.
 ///
 /// `$1` = workspace id (board row), `$2` = project id (board row), `$3` =
 /// requesting user id — `NULL` for anonymous `AllowAny` reads, which makes
@@ -121,7 +126,7 @@ pub fn vote_none_sql() -> String {
 /// (`filterset_fields = ["issue__id", "workspace__id"]`, `:218`); `None`
 /// renders the unfiltered shape.
 pub fn comment_list_sql(extra_predicate: Option<&str>) -> String {
-    let where_core = "\"issue_comments\".\"deleted_at\" IS NULL AND \"issue_comments\".\"workspace_id\" = $1 AND \"issue_comments\".\"issue_id\" = $4 AND \"issue_comments\".\"access\" = 'EXTERNAL'";
+    let where_core = "\"issue_comments\".\"deleted_at\" IS NULL AND \"issue_comments\".\"workspace_id\" = $1 AND \"issue_comments\".\"project_id\" = $2 AND \"issue_comments\".\"issue_id\" = $4 AND \"issue_comments\".\"access\" = 'EXTERNAL'";
     let where_clause = match extra_predicate {
         Some(predicate) => format!("({where_core} AND ({predicate}))"),
         None => format!("({where_core})"),
@@ -266,11 +271,12 @@ mod tests {
             &["workspace_id", "project_id", "user_id_or_None", "issue_id"],
             "EXISTS(SELECT 1 FROM \"project_members\" U0 WHERE (U0.\"deleted_at\" IS NULL AND U0.\"workspace_id\" = %(workspace_id)s AND U0.\"project_id\" = %(project_id)s AND U0.\"member_id\" = %(user_id_or_None)s AND U0.\"is_active\" = true)) AS \"is_member\"",
         );
-        // ... top-level EXTERNAL scoping ...
+        // ... top-level EXTERNAL scoping, project included (NEWPIDASH-459:
+        // the board's project scopes the rows, not just the annotation) ...
         assert_builder_contains(
             &sql,
             &["workspace_id", "project_id", "user_id_or_None", "issue_id"],
-            "AND \"issue_comments\".\"workspace_id\" = %(workspace_id)s AND \"issue_comments\".\"issue_id\" = %(issue_id)s AND \"issue_comments\".\"access\" = 'EXTERNAL') ORDER BY \"issue_comments\".\"created_at\" ASC",
+            "AND \"issue_comments\".\"workspace_id\" = %(workspace_id)s AND \"issue_comments\".\"project_id\" = %(project_id)s AND \"issue_comments\".\"issue_id\" = %(issue_id)s AND \"issue_comments\".\"access\" = 'EXTERNAL') ORDER BY \"issue_comments\".\"created_at\" ASC",
         );
         // No DISTINCT: only the Exists subquery joins, nothing multi-valued.
         assert!(!squashed(&sql).contains("DISTINCT"));

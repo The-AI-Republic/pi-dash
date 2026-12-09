@@ -237,7 +237,7 @@ fn component_schemas() -> Value {
 }
 
 /// Per-operation essentials: `{path: {method: {operationId, tags, summary,
-/// parameters, responses}}}` for all 210 golden operations, pretty JSON
+/// parameters, responses}}}` for all 212 golden operations, pretty JSON
 /// extracted from the `operations` key of
 /// `rust-api/fixtures/v1_openapi/FX-OPENAPI-04.doc_essentials.json`.
 ///
@@ -351,6 +351,36 @@ const OPERATIONS_JSON: &str = r##"
         },
         "404": {
           "description": "The requested resource was not found."
+        }
+      }
+    }
+  },
+  "/api/v1/auth/desktop-handoff/": {
+    "post": {
+      "operationId": "auth_desktop_handoff_create",
+      "tags": [
+        "auth"
+      ],
+      "summary": null,
+      "parameters": null,
+      "responses": {
+        "200": {
+          "description": "No response body"
+        }
+      }
+    }
+  },
+  "/api/v1/auth/desktop-handoff/redeem/": {
+    "post": {
+      "operationId": "auth_desktop_handoff_redeem_create",
+      "tags": [
+        "auth"
+      ],
+      "summary": null,
+      "parameters": null,
+      "responses": {
+        "200": {
+          "description": "No response body"
         }
       }
     }
@@ -2320,13 +2350,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -2828,13 +2859,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -3090,13 +3122,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -3394,13 +3427,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -3686,13 +3720,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -4495,13 +4530,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -5127,13 +5163,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -5485,13 +5522,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -5698,13 +5736,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -5928,13 +5967,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -7094,13 +7134,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -7470,13 +7511,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -8165,13 +8207,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -9060,13 +9103,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -9364,13 +9408,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -10120,13 +10165,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -10734,93 +10780,6 @@ const OPERATIONS_JSON: &str = r##"
         },
         "409": {
           "description": "The page is locked (`PAGE_LOCKED`)"
-        }
-      }
-    }
-  },
-  "/api/v1/workspaces/{slug}/projects/{project_id}/pages/{page_id}/move/": {
-    "post": {
-      "operationId": "move_page",
-      "tags": [
-        "Pages"
-      ],
-      "summary": "Move page",
-      "parameters": [
-        {
-          "in": "path",
-          "name": "page_id",
-          "schema": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "description": "Page ID",
-          "required": true,
-          "examples": {
-            "ExamplePageID": {
-              "value": "550e8400-e29b-41d4-a716-446655440000",
-              "summary": "Example page ID",
-              "description": "A typical page UUID"
-            }
-          }
-        },
-        {
-          "in": "path",
-          "name": "project_id",
-          "schema": {
-            "type": "string"
-          },
-          "description": "Either the project's UUID or its workspace-scoped identifier (e.g. ``ENG``). Identifier matching is case-insensitive.",
-          "required": true,
-          "examples": {
-            "uuid": {
-              "value": "00000000-0000-0000-0000-000000000000",
-              "summary": "UUID form"
-            },
-            "slug": {
-              "value": "ENG",
-              "summary": "Workspace-scoped identifier"
-            }
-          }
-        },
-        {
-          "in": "path",
-          "name": "slug",
-          "schema": {
-            "type": "string"
-          },
-          "description": "Workspace slug",
-          "required": true,
-          "examples": {
-            "ExampleWorkspace": {
-              "value": "my-workspace",
-              "summary": "Example workspace",
-              "description": "A typical workspace slug"
-            }
-          }
-        }
-      ],
-      "responses": {
-        "401": {
-          "description": "Authentication credentials were not provided or are invalid."
-        },
-        "403": {
-          "description": "Not an admin of the source project or no write access to the target"
-        },
-        "404": {
-          "description": "The requested resource was not found."
-        },
-        "200": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PageDetail"
-              }
-            }
-          },
-          "description": "Page moved; the page as seen in the target project"
-        },
-        "400": {
-          "description": "Invalid target, same project, target in another workspace or archived, or page locked"
         }
       }
     }
@@ -11622,13 +11581,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -12296,13 +12256,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -12654,13 +12615,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -12867,13 +12829,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -13745,13 +13708,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -14617,13 +14581,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -14993,13 +14958,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -15338,13 +15304,14 @@ const OPERATIONS_JSON: &str = r##"
           "schema": {
             "type": "integer"
           },
-          "description": "Number of results per page (default: 20, max: 100)",
+          "description": "Number of results per page (default: 1000, max: 1000). The default is also the maximum, so callers must follow next_cursor to read past the first page.",
           "examples": {
             "Default": {
-              "value": 20
+              "value": 1000
             },
-            "Maximum": {
-              "value": 100
+            "SmallerPage": {
+              "value": 100,
+              "summary": "Smaller page"
             }
           }
         },
@@ -15774,6 +15741,86 @@ const OPERATIONS_JSON: &str = r##"
         },
         "200": {
           "description": "removed / not_related plus grouped relations"
+        },
+        "400": {
+          "description": "Invalid request data provided"
+        }
+      }
+    }
+  },
+  "/api/v1/workspaces/{slug}/projects/{project_id}/work-items/{issue_id}/tree/": {
+    "get": {
+      "operationId": "get_work_item_tree",
+      "tags": [
+        "Work Items"
+      ],
+      "summary": "Get a work item's children with a progress rollup",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "issue_id",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Issue ID",
+          "required": true,
+          "examples": {
+            "ExampleIssueID": {
+              "value": "550e8400-e29b-41d4-a716-446655440000",
+              "summary": "Example issue ID",
+              "description": "A typical issue UUID"
+            }
+          }
+        },
+        {
+          "in": "path",
+          "name": "project_id",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Either the project's UUID or its workspace-scoped identifier (e.g. ``ENG``). Identifier matching is case-insensitive.",
+          "required": true,
+          "examples": {
+            "uuid": {
+              "value": "00000000-0000-0000-0000-000000000000",
+              "summary": "UUID form"
+            },
+            "slug": {
+              "value": "ENG",
+              "summary": "Workspace-scoped identifier"
+            }
+          }
+        },
+        {
+          "in": "path",
+          "name": "slug",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Workspace slug",
+          "required": true,
+          "examples": {
+            "ExampleWorkspace": {
+              "value": "my-workspace",
+              "summary": "Example workspace",
+              "description": "A typical workspace slug"
+            }
+          }
+        }
+      ],
+      "responses": {
+        "401": {
+          "description": "Authentication credentials were not provided or are invalid."
+        },
+        "403": {
+          "description": "Permission denied. User lacks required permissions."
+        },
+        "404": {
+          "description": "Issue not found"
+        },
+        "200": {
+          "description": "Work item tree with rollup"
         },
         "400": {
           "description": "Invalid request data provided"
@@ -17349,7 +17396,7 @@ mod tests {
                 ops += 1;
             }
         }
-        assert_eq!(ops, 210);
+        assert_eq!(ops, 212);
     }
 
     #[test]
@@ -17580,8 +17627,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(omitted_parameters, 19);
-        assert_eq!(omitted_summaries, 115);
+        assert_eq!(omitted_parameters, 21);
+        assert_eq!(omitted_summaries, 117);
     }
 
     #[test]

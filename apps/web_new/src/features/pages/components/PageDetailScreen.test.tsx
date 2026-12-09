@@ -144,6 +144,7 @@ interface Harness {
   convertBodies: unknown[];
   pages: PageRow[];
   childrenByParent: Record<string, PageRow[]>;
+  childrenStatus: number;
   pagesStatus: number;
   pagesCalls: number;
   pagesHold: Promise<void> | null;
@@ -199,6 +200,7 @@ beforeEach(() => {
     convertBodies: [],
     pages: [],
     childrenByParent: {},
+    childrenStatus: 200,
     pagesStatus: 200,
     pagesCalls: 0,
     pagesHold: null,
@@ -422,7 +424,7 @@ beforeEach(() => {
       harness.pagesCalls += 1;
       if (harness.pagesHold !== null) await harness.pagesHold;
       const parent = new URL(requested).searchParams.get("parent");
-      if (parent !== null) return jsonResponse(url, harness.pagesStatus, harness.childrenByParent[parent] ?? []);
+      if (parent !== null) return jsonResponse(url, harness.childrenStatus, harness.childrenByParent[parent] ?? []);
       return jsonResponse(url, harness.pagesStatus, harness.pages);
     }
     if (url.endsWith("/api/workspaces/acme/members/")) {
@@ -1340,6 +1342,27 @@ describe("PageDetailScreen deep links", () => {
     renderScreen({ paneTab: "info" });
     expect((await screen.findAllByRole("status", { name: "Loading versions" })).length).toBe(3);
   });
+
+  it("replaces the timeline skeleton when the history read fails", async () => {
+    harness.versionsStatus = 500;
+    renderScreen({ paneTab: "info" });
+    expect(await screen.findByText("Current version")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Loading versions" })).not.toBeInTheDocument());
+    expect(screen.getByTestId("page-versions-error")).toHaveTextContent("Version history could not be loaded.");
+  });
+
+  it("refetches the history from the timeline error retry", async () => {
+    harness.versionsStatus = 500;
+    renderScreen({ paneTab: "info" });
+    await screen.findByText("Version history could not be loaded.");
+    const before = harness.versionsCalls;
+    harness.versionsStatus = 200;
+    harness.versions = [SNAPSHOT_ROW];
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(harness.versionsCalls).toBeGreaterThan(before));
+    expect(await screen.findByRole("link", { name: /Oct 20, 2026/ })).toBeInTheDocument();
+    expect(screen.queryByTestId("page-versions-error")).not.toBeInTheDocument();
+  });
 });
 
 describe("PageDetailScreen display preferences (PAGE-072)", () => {
@@ -1518,6 +1541,24 @@ describe("PageDetailScreen header actions (PAGE-055-060)", () => {
     expect(notifySuccess).toHaveBeenCalledWith("Page restored successfully.");
   });
 
+  it("restores under a shelved parent with the top-level notice (NEWPIDASH-347)", async () => {
+    const parentId = "623e4567-e89b-12d3-a456-426614174011";
+    harness.page = record({ archived_at: "2026-10-20", parent: parentId, parent_id: parentId });
+    const parentRow = makePageRow({ id: parentId, name: "Shelved parent", archived_at: "2026-10-20" });
+    harness.pages = [parentRow];
+    harness.childrenByParent = {
+      [parentId]: [
+        makePageRow({ id: harness.pageId, name: "Launch notes", archived_at: "2026-10-20", parent: parentId }),
+      ],
+    };
+    renderScreen();
+    expect(await screen.findByTestId("page-archived-marker")).toBeInTheDocument();
+    await openOptions();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Restore" }));
+    await waitFor(() => expect(harness.pageWrites.some((write) => write.method === "RESTORE")).toBe(true));
+    await waitFor(() => expect(notifySuccess).toHaveBeenCalledWith("Page restored to the top level."));
+  });
+
   it("switches visibility both ways from the menu", async () => {
     renderScreen();
     await screen.findByRole("textbox", { name: "Page title" });
@@ -1556,6 +1597,21 @@ describe("PageDetailScreen header actions (PAGE-055-060)", () => {
       expect(router.navigate).toHaveBeenCalledWith({
         href: `/acme/projects/${PROJECT}/pages?type=archived`,
       })
+    );
+  });
+
+  it("keeps the delete dialog confirmable when the child count read fails", async () => {
+    harness.page = record({ archived_at: "2026-10-20" });
+    harness.childrenStatus = 500;
+    renderScreen();
+    expect(await screen.findByTestId("page-archived-marker")).toBeInTheDocument();
+    await openOptions();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete page" });
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Delete" })).toBeEnabled());
+    expect(within(dialog).queryByTestId("page-delete-rehomed-loading")).not.toBeInTheDocument();
+    expect(within(dialog).getByTestId("page-delete-rehomed-error")).toHaveTextContent(
+      "The sub-page count could not be loaded."
     );
   });
 
@@ -2128,8 +2184,15 @@ describe("PageDetailScreen cross-project move (PAGE-017)", () => {
     expect(screen.getByRole("heading", { name: "Move page" })).toBeInTheDocument();
   });
 
-  it("offers no move to a member who owns the page", async () => {
+  it("offers the move to a project member too (PDASHOSS01-347)", async () => {
     harness.role = 15;
+    renderScreen();
+    await openOptions();
+    expect(await screen.findByRole("menuitem", { name: "Move to project…" })).toBeInTheDocument();
+  });
+
+  it("offers no move to a guest", async () => {
+    harness.role = 5;
     renderScreen();
     await openOptions();
     await screen.findByRole("menuitem", { name: "Version history" });

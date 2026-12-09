@@ -7,7 +7,7 @@
 // the display toggles, the hosted markup copy (PAGE-044, editors only),
 // the history shortcut, the sub-page entry, duplication for members and
 // above, shelve/restore, visibility and delete for the owner or an admin,
-// the cross-project move for a project admin on an unlocked page (PAGE-017)
+// the cross-project move for a project member or admin on an unlocked page (PAGE-017)
 // and the hosted export entry (PAGE-074) once someone wires it. The list
 // row menu owns new-tab, copy-link and lock — they never appear here. The
 // marker renders the shelved stamp as a dated header line.
@@ -56,7 +56,7 @@ export interface PageDetailMenuHandlers {
   onExport?: (() => void) | undefined;
   /** Creates a child page; absent for guests and on shelved pages (PAGE-084). */
   onAddSubPage?: (() => void) | undefined;
-  /** Opens the cross-project move; absent unless an admin views an unlocked page (PAGE-017). */
+  /** Opens the cross-project move; absent unless a member or admin views an unlocked page (PAGE-017). */
   onMoveToProject?: (() => void) | undefined;
 }
 

@@ -18,11 +18,11 @@ function project(id: string, memberRole: number | null, archivedAt: string | nul
 }
 
 describe("canMovePageToProject", () => {
-  it("lets only an admin move an unlocked page", () => {
-    expect(canMovePageToProject({ admin: true, locked: false })).toBe(true);
-    expect(canMovePageToProject({ admin: true, locked: true })).toBe(false);
-    expect(canMovePageToProject({ admin: false, locked: false })).toBe(false);
-    expect(canMovePageToProject({ admin: false, locked: true })).toBe(false);
+  it("lets a member or admin move an unlocked page", () => {
+    expect(canMovePageToProject({ member: true, locked: false })).toBe(true);
+    expect(canMovePageToProject({ member: true, locked: true })).toBe(false);
+    expect(canMovePageToProject({ member: false, locked: false })).toBe(false);
+    expect(canMovePageToProject({ member: false, locked: true })).toBe(false);
   });
 });
 

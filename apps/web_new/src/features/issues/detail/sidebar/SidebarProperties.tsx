@@ -31,6 +31,8 @@ import {
 } from "../../../../shared/pickers/index.js";
 import { useUpdateExecutionTarget } from "../../api/executionTarget.js";
 import { useUpdateIssue } from "../../api/mutations.js";
+import { IssueRunRowEntry } from "../lazyAgentActions.js";
+import { selectInProgressStateId, selectIssueRunAction } from "../runAction.js";
 import { stateOptionGate } from "../../edition/workflow.js";
 import { selectWaitingBadge } from "../waiting/waiting.js";
 import { CreatedByRow } from "./CreatedByRow.js";
@@ -38,6 +40,7 @@ import { DetailTypeProperties } from "../../edition/DetailTypeSlots.js";
 import { selectCreator } from "./creator.js";
 import { isWorklogEnabled } from "../widgets/worklog/worklog.js";
 import { WorklogSidebarSection } from "../widgets/worklog/WorklogSidebarSection.js";
+import { RUN_POLICY_BLOCKED_REASON } from "../../runPolicy.js";
 import type { SidebarProject } from "./IssuePropertiesSidebar.js";
 import { SIDEBAR_ROW_CLASS, SIDEBAR_ROW_LABEL_CLASS, SidebarRow } from "./SidebarRow.js";
 import { SidebarPropertiesB } from "./SidebarPropertiesB.js";
@@ -50,7 +53,7 @@ const ROW_VARIANT: ButtonVariant = "ghost";
 
 /**
  * The issue's current execution target. Runner is the only executor
- * (built-in engine design §6), so a legacy executor value on the issue
+ * (Pi Dash Agent design §6), so a legacy executor value on the issue
  * or the project never renders as an agent: the row shows the pinned
  * runner, else the pinned pod, and no pin means the project's default
  * pod.
@@ -66,20 +69,26 @@ export function selectExecutionSelection(
 
 export interface SidebarPropertiesProps {
   workspaceSlug: string;
+  /** Null until the workspace read resolves; the run row stays inert without it. */
+  workspaceId?: string | null | undefined;
   projectId: string;
   issue: Issue;
   /** Project row carrying the agent options and the feature switches. */
   project: SidebarProject;
   /** Project member/admin on a live project. Archived items always read. */
   editable: boolean;
+  /** May move the issue's state under the project's run policy. */
+  canRun: boolean;
 }
 
 export function SidebarProperties({
   workspaceSlug,
+  workspaceId = null,
   projectId,
   issue,
   project,
   editable,
+  canRun,
 }: SidebarPropertiesProps): React.ReactElement {
   const disabled = !editable || issue.archived_at !== null;
   const update = useUpdateIssue({
@@ -100,24 +109,46 @@ export function SidebarProperties({
   const selection = selectExecutionSelection(issue);
 
   // The overdue highlight reads the state's group, so the project states
-  // load with the panel rather than waiting for the state picker.
+  // load with the panel rather than waiting for the state picker. The
+  // run row reads the same list for its label/action mapping.
   const states = usePickerStates(workspaceSlug, projectId, true);
   const stateGroup = states.data?.find((state) => state.id === issue.state_id)?.group ?? null;
+  const runMode = states.data === undefined ? undefined : selectIssueRunAction(stateGroup);
+  const inProgressStateId = states.data === undefined ? undefined : selectInProgressStateId(states.data);
 
   return (
     <div className="flex flex-col gap-(--space-1)">
+      <SidebarRow label="Agent run">
+        {runMode === undefined || inProgressStateId === undefined ? (
+          <Skeleton height="var(--control-height)" />
+        ) : (
+          <span {...(canRun ? {} : { title: RUN_POLICY_BLOCKED_REASON })}>
+            <IssueRunRowEntry
+              workspaceSlug={workspaceSlug}
+              workspaceId={workspaceId}
+              projectId={projectId}
+              issueId={issue.id}
+              mode={runMode}
+              inProgressStateId={inProgressStateId}
+              disabled={disabled || !canRun}
+            />
+          </span>
+        )}
+      </SidebarRow>
       <SidebarRow label="State">
-        <StatePicker
-          workspaceSlug={workspaceSlug}
-          projectId={projectId}
-          value={issue.state_id}
-          disabled={disabled}
-          variant={ROW_VARIANT}
-          placeholder="Set state"
-          preload={issue.state_id !== null}
-          optionGate={stateOptionGate(projectId, issue.state_id)}
-          onChange={(stateId) => update.mutate({ state_id: stateId })}
-        />
+        <span {...(canRun ? {} : { title: RUN_POLICY_BLOCKED_REASON })}>
+          <StatePicker
+            workspaceSlug={workspaceSlug}
+            projectId={projectId}
+            value={issue.state_id}
+            disabled={disabled || !canRun}
+            variant={ROW_VARIANT}
+            placeholder="Set state"
+            preload={issue.state_id !== null}
+            optionGate={stateOptionGate(projectId, issue.state_id)}
+            onChange={(stateId) => update.mutate({ state_id: stateId })}
+          />
+        </span>
       </SidebarRow>
       <SidebarRow label="Assignees">
         <MemberPicker

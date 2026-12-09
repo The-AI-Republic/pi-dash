@@ -1,17 +1,17 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// Oracle scenarios (NEWFRONT-393): the five dedicated project feature
-// tabs (saved views, timeboxing, triage inbox, sub-project grouping,
-// free-form documents). Each tab carries one switch PATCHing its own
-// project flag under promise toasts; flipping a flag hides or restores
-// the area's sidebar link product-wide; non-admins get the
-// not-authorized view with no switch at all. The tabs read the
-// already-loaded project, so they settle on the switch directly with no
+// Oracle scenarios (NEWFRONT-393): the merged Features page carries the
+// five project switches (saved views, timeboxing, triage inbox,
+// sub-project grouping, free-form documents) as one row each. Each row's
+// switch PATCHes its own project flag under promise toasts; flipping a
+// flag hides or restores the area's sidebar link product-wide; non-admins
+// get the not-authorized view with no switch at all. The page reads the
+// already-loaded project, so it settles on the switches directly with no
 // loaders of their own (PSET-061 slice). The post-create feature step
-// plus combined five-switch list (PSET-048) were intentionally hidden
-// upstream (bd4f157e), so that row proves the absence: creation closes
-// with a toast and no feature step ever shows.
+// (PSET-048) was intentionally hidden upstream (bd4f157e), so that row
+// proves the absence: creation closes with a toast and no feature step
+// ever shows.
 // Rows: PSET-043–048, PSET-061.
 import { test, expect } from "../fixtures";
 import {
@@ -41,35 +41,35 @@ const FEATURES = [
     tab: "views",
     area: "views",
     flag: "issueViewsView",
-    title: "saved-views tab flips its flag and hides or restores shared views",
+    title: "saved-views switch flips its flag and hides or restores shared views",
   },
   {
     row: "PSET-044",
     tab: "cycles",
     area: "cycles",
     flag: "cycleView",
-    title: "timeboxing tab flips its flag and hides or restores planning periods",
+    title: "timeboxing switch flips its flag and hides or restores planning periods",
   },
   {
     row: "PSET-045",
     tab: "intake",
     area: "intake",
     flag: "inboxView",
-    title: "triage-inbox tab flips its flag and hides or restores the intake area",
+    title: "triage-inbox switch flips its flag and hides or restores the intake area",
   },
   {
     row: "PSET-046",
     tab: "modules",
     area: "modules",
     flag: "moduleView",
-    title: "sub-project-grouping tab flips its flag and hides or restores modules",
+    title: "sub-project-grouping switch flips its flag and hides or restores modules",
   },
   {
     row: "PSET-047",
     tab: "pages",
     area: "pages",
     flag: "pageView",
-    title: "free-form-documents tab flips its flag and hides or restores pages",
+    title: "free-form-documents switch flips its flag and hides or restores pages",
   },
 ] as const;
 
@@ -134,7 +134,7 @@ for (const feature of FEATURES) {
 test(
   specTitle(
     ["PSET-043", "PSET-044", "PSET-045", "PSET-046", "PSET-047"],
-    "non-admin members get the denial view with no switch on any feature tab"
+    "non-admin members get the denial view with no switch on the Features page"
   ),
   { tag: specTags(["PSET-043", "PSET-044", "PSET-045", "PSET-046", "PSET-047"]) },
   async ({ driver, seed }) => {

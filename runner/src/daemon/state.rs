@@ -10,7 +10,9 @@ use crate::approval::ApprovalRouter;
 use crate::cloud::protocol::RunnerStatus;
 use crate::config::schema::{AgentWatchdogConfig, Config};
 use crate::daemon::observability::TokenUsage;
+use crate::daemon::readiness::ReadinessTracker;
 use crate::ipc::protocol::{CurrentRunSummary, RunnerStatusSnapshot};
+use pidash_ipc::dto::{Check, ReadinessReport};
 
 static AUTO_SWAP_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
@@ -30,6 +32,41 @@ impl Drop for AutoSwapGuard {
 // site is unchanged.
 pub use pidash_ipc::dto::{ExecCommandSnapshot, ObservabilitySnapshot};
 
+/// Why the daemon is shutting down (NEWPIDASH-253): the trigger the
+/// shutdown drain sends with every `DaemonRestart` failure so the issue
+/// comment states the real reason. `Unknown` covers legacy callers that
+/// only have `shutdown()`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DaemonShutdownTrigger {
+    SigTerm,
+    SigInt,
+    ControlSocket,
+    Invariant,
+    #[default]
+    Unknown,
+}
+
+impl DaemonShutdownTrigger {
+    /// The token rendered inside the drain detail's parentheses.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SigTerm => "SIGTERM",
+            Self::SigInt => "SIGINT",
+            Self::ControlSocket => "control socket disconnect",
+            Self::Invariant => "local invariant failure",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// Map a signal trigger to this daemon trigger.
+    pub fn from_signal(signal: crate::util::signal::SignalTrigger) -> Self {
+        match signal {
+            crate::util::signal::SignalTrigger::Term => Self::SigTerm,
+            crate::util::signal::SignalTrigger::Int => Self::SigInt,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct StateHandle {
     inner: Arc<Inner>,
@@ -43,6 +80,7 @@ pub struct StateHandle {
     pub rx_heartbeat_secs: watch::Receiver<u64>,
     reconnect: Arc<tokio::sync::Notify>,
     shutdown: Arc<tokio::sync::Notify>,
+    shutdown_reason: Arc<std::sync::Mutex<Option<DaemonShutdownTrigger>>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -133,6 +171,8 @@ struct Inner {
     /// regardless of `agent_observability_v1` (it is lifecycle, not optional
     /// telemetry). Wiped with `run_snapshot` on run-id change.
     agent_health: Mutex<AgentHealthReport>,
+    /// Service-context readiness of this runner (`daemon::readiness`).
+    readiness: std::sync::Mutex<ReadinessTracker>,
 }
 
 /// Activity-watchdog health of the in-flight run, as the supervisor last
@@ -195,6 +235,7 @@ impl StateHandle {
                 on_disk_version: Mutex::new(None),
                 run_snapshot: Mutex::new(ObservabilitySnapshot::default()),
                 agent_health: Mutex::new(AgentHealthReport::default()),
+                readiness: std::sync::Mutex::new(ReadinessTracker::default()),
             }),
             tx_tick,
             rx_tick,
@@ -206,6 +247,7 @@ impl StateHandle {
             rx_heartbeat_secs,
             reconnect: Arc::new(tokio::sync::Notify::new()),
             shutdown: Arc::new(tokio::sync::Notify::new()),
+            shutdown_reason: Arc::new(std::sync::Mutex::new(None)),
         }
     }
 
@@ -246,7 +288,31 @@ impl StateHandle {
     }
 
     pub fn shutdown(&self) {
+        self.shutdown_with_reason(DaemonShutdownTrigger::Unknown);
+    }
+
+    /// Shutdown with the recorded trigger (NEWPIDASH-253). The first
+    /// reason wins: later calls still notify (e.g. a test teardown), but
+    /// the drain reports the first cause.
+    pub fn shutdown_with_reason(&self, trigger: DaemonShutdownTrigger) {
+        {
+            let mut guard = self
+                .shutdown_reason
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if guard.is_none() {
+                *guard = Some(trigger);
+            }
+        }
         self.shutdown.notify_waiters();
+    }
+
+    /// The recorded shutdown trigger, `None` before any shutdown call.
+    pub fn shutdown_reason(&self) -> Option<DaemonShutdownTrigger> {
+        *self
+            .shutdown_reason
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn shutdown_notified(&self) -> Arc<tokio::sync::Notify> {
@@ -260,7 +326,45 @@ impl StateHandle {
 
     pub async fn set_connected(&self, v: bool) {
         *self.inner.connected.lock().await = v;
+        if !v {
+            // Readiness is only good for the session it was checked in.
+            self.readiness()
+                .expire("the runner went offline since the last check");
+        }
         self.tick();
+    }
+
+    fn readiness(&self) -> std::sync::MutexGuard<'_, ReadinessTracker> {
+        self.inner
+            .readiness
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Store a readiness check result (`explicit` for `pidash recheck`).
+    pub fn record_readiness(&self, fingerprint: u64, checks: Vec<Check>, explicit: bool) {
+        self.readiness()
+            .record(Utc::now(), fingerprint, checks, explicit);
+        self.tick();
+    }
+
+    /// A run failed on the provider sign-in: unready until a recheck.
+    pub fn mark_readiness_auth_failed(&self, detail: &str) {
+        self.readiness().mark_auth_failed(detail);
+        self.tick();
+    }
+
+    /// This runner's readiness now, given its config fingerprint on disk.
+    pub async fn readiness_report(&self, fingerprint: Option<u64>) -> ReadinessReport {
+        let connected = *self.inner.connected.lock().await;
+        self.readiness().report(Utc::now(), fingerprint, connected)
+    }
+
+    /// Whether the daemon should re-run the readiness checks on its own.
+    pub async fn readiness_wants_auto_recheck(&self, fingerprint: Option<u64>) -> bool {
+        let connected = *self.inner.connected.lock().await;
+        self.readiness()
+            .wants_auto_recheck(Utc::now(), fingerprint, connected)
     }
 
     pub async fn set_heartbeat(&self, ts: DateTime<Utc>) {
@@ -301,6 +405,10 @@ impl StateHandle {
     /// it DISCONNECTED with when the next poll is due.
     pub async fn note_poll_failure(&self, next_retry_at: DateTime<Utc>, reason: String) {
         *self.inner.connected.lock().await = false;
+        // Offline, like `set_connected(false)`: readiness must be checked
+        // again once a poll gets through.
+        self.readiness()
+            .expire("the runner went offline since the last check");
         *self.inner.retry.lock().await = RetryStatus {
             next_retry_at: Some(next_retry_at),
             reason: Some(reason),
@@ -575,6 +683,7 @@ impl StateHandle {
             disconnect_reason: if connected { None } else { retry.reason },
             cloud_deleted_confirmations: retry.cloud_deleted_confirmations,
             workspace_signed_out: false,
+            readiness: None,
             observability,
         }
     }
@@ -608,6 +717,7 @@ impl StateHandle {
             connected,
             uptime_secs: uptime,
             update,
+            run_queue: None,
         }
     }
 
@@ -662,6 +772,7 @@ mod tests {
         StateHandle::new(Config {
             engine: Default::default(),
             auth: Default::default(),
+            auth_event: None,
             version: 2,
             daemon: Default::default(),
             runners: vec![],
@@ -837,6 +948,7 @@ mod tests {
         let state = StateHandle::new(Config {
             engine: Default::default(),
             auth: Default::default(),
+            auth_event: None,
             version: 2,
             daemon,
             runners: vec![],

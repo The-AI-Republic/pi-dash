@@ -29,6 +29,8 @@ export const CONTRACT_BOARD_ANCHOR = process.env["PIDASH_CONTRACT_BOARD_ANCHOR"]
 export const CONTRACT_SECONDARY_EMAIL = process.env["PIDASH_CONTRACT_SECONDARY_EMAIL"] ?? "contract.probe@example.com";
 export const CONTRACT_AUTOSET_EMAIL = process.env["PIDASH_CONTRACT_AUTOSET_EMAIL"] ?? "contract.autoset@example.com";
 export const CONTRACT_ADMIN_EMAIL = process.env["PIDASH_CONTRACT_ADMIN_EMAIL"] ?? "contract.admin@example.com";
+/** The fixed one-time setup proof whose digest the seed stores (consumed by the sign-up dance). */
+export const CONTRACT_SETUP_PROOF = process.env["PIDASH_CONTRACT_SETUP_PROOF"] ?? "contract-setup-proof-0001";
 export const CONTRACT_DESKTOP_SESSION_KEY =
   process.env["PIDASH_CONTRACT_DESKTOP_SESSION_KEY"] ?? "contractdesktopsession000001";
 

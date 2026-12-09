@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 """Shared execution-target rules for issues.
 
@@ -71,12 +74,18 @@ def is_busy(runner) -> bool:
 
 
 def runner_is_offline(runner, *, now=None) -> bool:
-    """Offline per design §11.1 (status or heartbeat freshness)."""
+    """Offline per design §11.1 (status or heartbeat freshness).
+
+    A ``busy`` runner with a fresh heartbeat is online and working, not
+    offline: "Busy is not unavailable" (§11.1). Treating it as offline made
+    ``dispatch_wait`` say ``runner_offline`` for a working runner and
+    refused a person's run on a busy dedicated runner (PDASHOSS01-419).
+    """
     from pi_dash.runner.models import RunnerStatus
     from pi_dash.runner.services.matcher import HEARTBEAT_GRACE
 
     now = now or timezone.now()
-    if runner.status != RunnerStatus.ONLINE:
+    if runner.status not in (RunnerStatus.ONLINE, RunnerStatus.BUSY):
         return True
     if runner.last_heartbeat_at is None:
         return True
@@ -358,12 +367,14 @@ def AgentRunCountAhead(run) -> int:
                 .exclude(pk=run.pk)
                 .count()
             )
-            # One shared run is served before the next dedicated (§10.2).
-            if AgentRun.objects.filter(
-                pod=run.pod,
-                status=AgentRunStatus.QUEUED,
-                pinned_runner__isnull=True,
-            ).exists():
+            # One shared run is served before the next dedicated (§10.2):
+            # unpinned pod work, or another busy runner's locality pin that
+            # this runner would borrow (PDASHOSS01-419), counted only when
+            # the matcher would hand it to this runner (pod dispatch and
+            # usage rule, PDASHOSS01-425).
+            from pi_dash.runner.services.matcher import owes_shared_run
+
+            if owes_shared_run(runner):
                 ahead += 1
     return ahead
 

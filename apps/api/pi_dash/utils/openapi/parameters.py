@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 """
 Common OpenAPI parameters for drf-spectacular.
@@ -275,11 +278,14 @@ PER_PAGE_PARAMETER = OpenApiParameter(
     name="per_page",
     type=OpenApiTypes.INT,
     location=OpenApiParameter.QUERY,
-    description="Number of results per page (default: 20, max: 100)",
+    description=(
+        "Number of results per page (default: 1000, max: 1000). The default is also the maximum, "
+        "so callers must follow next_cursor to read past the first page."
+    ),
     required=False,
     examples=[
-        OpenApiExample(name="Default", value=20),
-        OpenApiExample(name="Maximum", value=100),
+        OpenApiExample(name="Default", value=1000),
+        OpenApiExample(name="Smaller page", value=100),
     ],
 )
 

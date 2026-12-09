@@ -7,13 +7,14 @@
 // legacy-shadow guard (NEWFRONT-953), and the insert/replace/check cycle on
 // throwaway Caddyfile copies, and the CLI entry point.
 import { strict as assert } from "node:assert";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  buildAioAssetLines,
   buildAioLines,
   buildCeLines,
   entryRegex,
@@ -23,12 +24,13 @@ import {
   main,
   matcherCoversEntry,
   parseEntry,
+  publicPathsOf,
   reservedTopLevelOf,
   syncFile,
   validateList,
 } from "./coexistence-routes.mjs";
 
-const CE_ANCHOR = "\treverse_proxy /* web:3000";
+const CE_ANCHOR = "\treverse_proxy /* web_new:3000";
 const AIO_ANCHOR = "    handle_path /* {";
 
 const ceFixture = ["\treverse_proxy /api/* api:8000", "", CE_ANCHOR, ""].join("\n");
@@ -101,7 +103,9 @@ describe("reservedTopLevelOf", () => {
 
 describe("buildCeLines", () => {
   it("emits an empty note for an empty list", () => {
-    assert.deepEqual(buildCeLines([]), ["\t# (none — the list is empty, so every path routes to the old app)"]);
+    assert.deepEqual(buildCeLines([]), [
+      "\t# (none — the list is empty, so every path routes to web_new via the catch-all)",
+    ]);
   });
 
   it("routes a literal entry to web_new with an exact-path redir, unchanged", () => {
@@ -111,7 +115,7 @@ describe("buildCeLines", () => {
     ]);
   });
 
-  it("shadows the old catch-all when everything has migrated", () => {
+  it("routes the catch-all to web_new when everything has migrated", () => {
     assert.deepEqual(buildCeLines(["/"]), ["\treverse_proxy /* web_new:3000"]);
   });
 
@@ -126,6 +130,12 @@ describe("buildCeLines", () => {
       "\treverse_proxy @web_new_1 web_new:3000",
     ]);
   });
+
+  it("never adds a CE asset route: the web_new catch-all serves bundles and public files", () => {
+    for (const entries of [[], ["/"], ["/sign-in"], ["/{ws}"]]) {
+      assert.ok(!buildCeLines(entries).some((line) => line.includes("/assets/")), JSON.stringify(entries));
+    }
+  });
 });
 
 describe("buildAioLines", () => {
@@ -136,6 +146,7 @@ describe("buildAioLines", () => {
       "        try_files {path} {path}/ /index.html",
       "        file_server",
       "    }",
+      ...buildAioAssetLines(),
     ]);
   });
 
@@ -150,7 +161,50 @@ describe("buildAioLines", () => {
       "        try_files {path} {path}/ /index.html",
       "        file_server",
       "    }",
+      ...buildAioAssetLines(),
     ]);
+  });
+
+  it("serves /assets/* from web_new only when the file exists there", () => {
+    // A bundle web_new does not have falls through to the old app's
+    // static root below, instead of a 404 or web_new's index.html.
+    assert.deepEqual(buildAioAssetLines(), [
+      "    # web_new's bundles (/assets/) and public files (apps/web_new/public/): served as files, web manifests typed.",
+      "    @web_new_static {",
+      "        path /assets/*",
+      "        file {",
+      "            root /app/web_new",
+      "        }",
+      "    }",
+      "    handle @web_new_static {",
+      "        root * /app/web_new",
+      "        @web_new_webmanifest path *.webmanifest",
+      "        header @web_new_webmanifest Content-Type application/manifest+json",
+      "        file_server",
+      "    }",
+    ]);
+  });
+
+  it("serves web_new's public files the same way", () => {
+    const lines = buildAioLines(["/{ws}"], [], ["/icon.svg", "/logos/*"]);
+    assert.ok(lines.includes("        path /assets/* /icon.svg /logos/*"), lines.join("\n"));
+    assert.deepEqual(lines.slice(-13), buildAioAssetLines(["/icon.svg", "/logos/*"]));
+  });
+
+  it("labels web manifests application/manifest+json", () => {
+    // Caddy's file_server has no .webmanifest type and the AIO image ships
+    // no mime table, so without this the manifest goes out untyped.
+    const lines = buildAioAssetLines(["/manifest.webmanifest"]);
+    const matcher = lines.indexOf("        @web_new_webmanifest path *.webmanifest");
+    const header = lines.indexOf("        header @web_new_webmanifest Content-Type application/manifest+json");
+    assert.ok(matcher !== -1 && header > matcher, lines.join("\n"));
+    assert.ok(header < lines.indexOf("        file_server"), "header must be set before file_server");
+  });
+
+  it("adds no AIO asset route when nothing or everything has migrated", () => {
+    for (const entries of [[], ["/"]]) {
+      assert.ok(!buildAioLines(entries).some((line) => line.includes("/assets/")), JSON.stringify(entries));
+    }
   });
 
   it("serves everything from web_new for the catch-all", () => {
@@ -444,5 +498,82 @@ describe("main", () => {
     lines.splice(at, 0, "\treverse_proxy /* old:3000");
     writeFileSync(ce, lines.join("\n"));
     assert.throws(() => runMain([...argv, "--check"]), /shadows migrated routes \/sign-in, \/god-mode/);
+  });
+});
+
+describe("publicPathsOf", () => {
+  it("maps top-level public files to exact paths and directories to subtrees", () => {
+    const dir = mkdtempSync(join(tmpdir(), "coexistence-public-"));
+    writeFileSync(join(dir, "icon.svg"), "");
+    writeFileSync(join(dir, "manifest.webmanifest"), "");
+    writeFileSync(join(dir, ".DS_Store"), "");
+    mkdirSync(join(dir, "illustrations"));
+    writeFileSync(join(dir, "illustrations", "not-found.svg"), "");
+    mkdirSync(join(dir, "assets"));
+    assert.deepEqual(publicPathsOf(dir), ["/icon.svg", "/illustrations/*", "/manifest.webmanifest"]);
+  });
+
+  it("refuses a public entry name Caddy cannot match literally", () => {
+    const dir = mkdtempSync(join(tmpdir(), "coexistence-public-"));
+    writeFileSync(join(dir, "my icon.svg"), "");
+    assert.throws(() => publicPathsOf(dir), /unroutable public entry name: my icon\.svg/);
+  });
+});
+
+describe("the repo's generated Caddyfiles", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const proxyDir = join(here, "..", "..", "proxy");
+  const publicDir = join(here, "..", "public");
+
+  // The static block exists only while some, but not all, routes are
+  // migrated: with none the old app owns /assets/, with the `/` catch-all
+  // web_new already serves every path.
+  const { entries } = loadEntries();
+  const partial = entries.length > 0 && !entries.includes("/");
+
+  it("CE has no static block: its catch-all is web_new (NEWPIDASH-382)", () => {
+    const text = readFileSync(join(proxyDir, "Caddyfile.ce"), "utf8");
+    assert.ok(!text.includes("@web_new_static"), "Caddyfile.ce routes /assets/* although web_new is the catch-all");
+    assert.ok(text.includes(`\n${CE_ANCHOR}\n`), "Caddyfile.ce catch-all is not web_new");
+  });
+
+  it("route web_new's /assets/* bundles before the old app's catch-all only during a partial migration", () => {
+    for (const [name, assetLines, anchor] of [
+      ["Caddyfile.aio.ce", buildAioAssetLines(publicPathsOf(publicDir)), AIO_ANCHOR],
+    ]) {
+      const text = readFileSync(join(proxyDir, name), "utf8");
+      if (!partial) {
+        assert.ok(
+          !text.includes("@web_new_static"),
+          `${name} routes /assets/* although no partial migration is in progress`
+        );
+        continue;
+      }
+      const block = assetLines.join("\n");
+      assert.ok(text.includes(block), `${name} is missing the generated /assets/* route`);
+      assert.ok(
+        text.indexOf(block) < text.indexOf(anchor),
+        `${name}: /assets/* must sit above the old app's catch-all`
+      );
+    }
+  });
+
+  it("route every entry of apps/web_new/public/ to web_new during a partial migration", { skip: !partial }, () => {
+    // Listed independently of the generator: icon.svg, the manifests and
+    // illustrations/ must not reach the old app's SPA fallback.
+    const wanted = readdirSync(publicDir, { withFileTypes: true })
+      .filter((entry) => !entry.name.startsWith("."))
+      .map((entry) => (entry.isDirectory() ? `/${entry.name}/*` : `/${entry.name}`));
+    assert.ok(wanted.includes("/icon.svg") && wanted.includes("/illustrations/*"), wanted.join(" "));
+    for (const [name, matcher] of [["Caddyfile.aio.ce", /@web_new_static \{\n\s+path (.+)$/m]]) {
+      const found = matcher.exec(readFileSync(join(proxyDir, name), "utf8"));
+      assert.ok(found !== null, `${name} has no @web_new_static matcher`);
+      const routed = found[1].split(" ");
+      assert.deepEqual(
+        wanted.filter((path) => !routed.includes(path)),
+        [],
+        `${name} sends these web_new public files to the old app`
+      );
+    }
   });
 });

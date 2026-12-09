@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 import os
 from unittest.mock import Mock, patch
@@ -272,3 +275,29 @@ class TestS3StorageEndpointSelection:
 
         endpoint = mock_boto3.client.call_args[1]["endpoint_url"]
         assert endpoint == "http://pi-dash-minio:9000"
+
+    @patch.dict(os.environ, _MINIO_ENV, clear=True)
+    def test_browser_client_signs_path_style_against_request_origin(self):
+        """MinIO mode signs browser URLs path-style on the origin the browser used.
+
+        The proxy forwards ``/<bucket>`` and ``/<bucket>/*`` on that origin to
+        MinIO, so the bucket must be in the path, never a subdomain. Pinned
+        explicitly so a botocore default change cannot move it.
+        """
+        storage = S3Storage(request=self._make_request(host="localhost:8080", scheme="http"))
+
+        assert storage.s3_client.meta.config.s3["addressing_style"] == "path"
+        post = storage.generate_presigned_post("ws/file.png", "image/png", 1024)
+        assert post["url"] == "http://localhost:8080/test-bucket"
+        url = storage.generate_presigned_url("ws/file.png")
+        assert url.startswith("http://localhost:8080/test-bucket/ws/file.png?")
+
+    @patch.dict(os.environ, _MINIO_ENV, clear=True)
+    def test_server_client_uses_path_style_internal_endpoint(self):
+        """Server-side calls go to the internal endpoint, path-style."""
+        storage = S3Storage(request=self._make_request(), is_server=True)
+
+        assert storage.s3_client.meta.config.s3["addressing_style"] == "path"
+        assert storage.s3_client.meta.endpoint_url == "http://pi-dash-minio:9000"
+        url = storage.generate_presigned_url("ws/file.png")
+        assert url.startswith("http://pi-dash-minio:9000/test-bucket/ws/file.png?")

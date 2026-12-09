@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { makeObservable, observable } from "mobx";
 import { computedFn } from "mobx-utils";
@@ -207,6 +210,7 @@ export class IssueStore implements IIssueStore {
       assigned_pod_id: issue?.assigned_pod_id,
       assigned_runner_id: issue?.assigned_runner_id,
       agent_executor: issue?.agent_executor,
+      work_type: issue?.work_type,
       estimate_point: issue?.estimate_point,
       sub_issues_count: issue?.sub_issues_count,
       attachment_count: issue?.attachment_count,

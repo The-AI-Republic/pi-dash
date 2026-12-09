@@ -1,20 +1,25 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// Agent controls on the issue surface (RUN-046, RUN-048). The runners
-// area owns dispatch and the grant/refuse contract; this row only exposes
-// those actions where the issue detail can use them. Re-tick follows the
-// server's flag, so a refusal case never shows an affordance. Both
-// controls wait for the workspace id before they can act.
+// Agent controls on the issue surface (RUN-046, RUN-048, NEWPIDASH-306).
+// The runners area owns dispatch and the grant/refuse contract; this
+// chunk exposes the state-aware run row and the re-tick control. The run
+// row waits for the workspace id before it can act, and Start/Rework
+// wait for the project's In Progress state; both stay inert without
+// them. Re-tick follows the server's flag, so a refusal case never shows
+// an affordance.
 
 import { Button } from "@pidash/kit";
 import type { Issue } from "@pidash/api-client";
 import { useQueryClient } from "@tanstack/react-query";
-import { Play, RotateCw } from "lucide-react";
+import { Play, RotateCcw, RotateCw } from "lucide-react";
 import * as React from "react";
 
 import { useReTick, useTriggerAgentRun } from "../../runners/index.js";
+import { useUpdateIssue } from "../api/mutations.js";
 import { issueKeys } from "../api/keys.js";
+import { ISSUE_RUN_ACTION_LABELS, type IssueRunAction } from "./runAction.js";
+import { PROPERTY_SAVE_FAILED_TITLE } from "./sidebar/SidebarProperties.js";
 
 interface AgentActionContext {
   workspaceSlug: string;
@@ -25,16 +30,21 @@ interface AgentActionContext {
   disabled: boolean;
 }
 
-export interface IssueRunAIActionProps extends AgentActionContext {
-  /** The action-row entry keeps the issue surface's own label. */
-  label?: string | undefined;
-  /** Match the surrounding action strip. */
-  size?: "small" | "medium" | undefined;
+export interface IssueRunRowProps {
+  workspaceSlug: string;
+  /** Null until the workspace read resolves; the row stays inert without it. */
+  workspaceId: string | null;
+  projectId: string;
+  issueId: string;
+  /** The label/action mapping from the issue's state group. */
+  mode: IssueRunAction;
+  /** The Start/Rework target; null when the project offers no In Progress state. */
+  inProgressStateId: string | null;
+  /** Archived and non-writable surfaces hand the row a disabled state. */
+  disabled: boolean;
 }
 
 export interface IssueReTickActionProps extends AgentActionContext {}
-
-export interface IssueAgentActionsProps extends AgentActionContext {}
 
 function useIssueRefresh(workspaceSlug: string, issueId: string): () => Promise<unknown> {
   const queryClient = useQueryClient();
@@ -44,46 +54,65 @@ function useIssueRefresh(workspaceSlug: string, issueId: string): () => Promise<
   );
 }
 
-/** Start an agent run for this issue through the runners dispatch hook. */
-export function IssueRunAIAction({
+/**
+ * The state-aware run row (NEWPIDASH-306). Start and Rework move the
+ * issue to its In Progress state (which dispatches the agent through
+ * the state-transition trigger); an extra run dispatches directly
+ * without touching the state.
+ */
+export function IssueRunRow({
   workspaceSlug,
   workspaceId,
   projectId,
-  issue,
+  issueId,
+  mode,
+  inProgressStateId,
   disabled,
-  label = "Start agent",
-  size = "small",
-}: IssueRunAIActionProps): React.ReactElement {
-  const refresh = useIssueRefresh(workspaceSlug, issue.id);
-  const { triggerRun, isSubmitting } = useTriggerAgentRun({ onSettledRefresh: refresh });
-  // Readiness gates here at render: the handler only exists once the
-  // workspace id has resolved on a writable surface, and the button is
-  // disabled exactly while it does not. There is no in-handler guard.
-  const startRun =
-    workspaceId === null || disabled
-      ? undefined
-      : (): void => {
-          void triggerRun({
-            workspaceId,
-            workspaceSlug,
-            projectId,
-            issueId: issue.id,
-            mode: "run_ai",
-          });
-        };
+}: IssueRunRowProps): React.ReactElement {
+  const refresh = useIssueRefresh(workspaceSlug, issueId);
+  const { triggerRun, isSubmitting: isRunSubmitting } = useTriggerAgentRun({ onSettledRefresh: refresh });
+  const move = useUpdateIssue({
+    workspaceSlug,
+    projectId,
+    issueId,
+    failureTitle: PROPERTY_SAVE_FAILED_TITLE,
+  });
+  // Extra runs need no state target; Start and Rework wait for one.
+  const ready = workspaceId !== null && !disabled && (mode === "extra" || inProgressStateId !== null);
+  const act =
+    ready && workspaceId !== null
+      ? (): void => {
+          if (mode === "extra") {
+            void triggerRun({
+              workspaceId,
+              workspaceSlug,
+              projectId,
+              issueId,
+              mode: "run_ai",
+            });
+          } else if (inProgressStateId !== null) {
+            move.mutate({ state_id: inProgressStateId });
+          }
+        }
+      : undefined;
+  const submitting = isRunSubmitting || move.isPending;
 
   return (
     <Button
-      variant="secondary"
-      size={size}
-      disabled={startRun === undefined}
-      loading={isSubmitting}
+      variant="primary"
+      size="medium"
+      disabled={act === undefined}
+      loading={submitting}
       data-testid="issue-run-ai"
-      onClick={startRun}
+      onClick={act}
     >
       <span className="flex items-center gap-(--space-1)">
-        <Play size={14} strokeWidth={1.5} aria-hidden="true" />
-        <span>{label}</span>
+        {mode === "rework" ? (
+          <RotateCcw size={14} strokeWidth={1.5} aria-hidden="true" />
+        ) : (
+          <Play size={14} strokeWidth={1.5} aria-hidden="true" />
+        )}
+        <span>{ISSUE_RUN_ACTION_LABELS[mode]}</span>
       </span>
     </Button>
   );
@@ -99,7 +128,7 @@ export function IssueReTickAction({
   const refresh = useIssueRefresh(workspaceSlug, issue.id);
   const { reTick, isSubmitting } = useReTick({ onSettledRefresh: refresh });
   if (!reTickOffered(issue)) return null;
-  // Same readiness rule as the Run AI mount: no handler until the
+  // Same readiness rule as the run row: no handler until the
   // workspace id resolves on a writable surface.
   const refillBudget =
     workspaceId === null || disabled
@@ -122,16 +151,6 @@ export function IssueReTickAction({
         <span>Refill budget</span>
       </span>
     </Button>
-  );
-}
-
-/** The paragraph carrying both server actions on surfaces without a widget row. */
-export function IssueAgentActions(props: IssueAgentActionsProps): React.ReactElement {
-  return (
-    <div className="flex flex-wrap items-center gap-(--space-2)" aria-label="Agent actions">
-      <IssueRunAIAction {...props} />
-      <IssueReTickAction {...props} />
-    </div>
   );
 }
 

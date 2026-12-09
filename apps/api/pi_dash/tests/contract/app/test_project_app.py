@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 import pytest
 from rest_framework import status
@@ -95,9 +98,17 @@ class TestProjectAPIPost(TestProjectBase):
         # "In Review" state (PR B) and later the "In Test" state (see
         # ``pi_dash/db/models/state.py``); the default manager filters
         # triage out, so a freshly-created project ends up with seven.
+        # NEWPIDASH-305 added "AI Completed" (completed group, between
+        # "In Test" and "Done"), so now eight.
+        # NEWPIDASH-417 added "Paused" (unstarted group, between "Todo"
+        # and "In Progress") and hid "Todo" from the default manager, so
+        # the visible count stays eight with "Paused" in place of "Todo".
         states = State.objects.filter(project=project)
-        assert states.count() == 7
-        expected_states = ["Backlog", "Todo", "In Progress", "In Review", "In Test", "Done", "Cancelled"]
+        assert states.count() == 8
+        expected_states = [
+            "Backlog", "Paused", "In Progress", "In Review", "In Test",
+            "AI Completed", "Done", "Cancelled",
+        ]
         state_names = list(states.values_list("name", flat=True))
         assert set(state_names) == set(expected_states)
 

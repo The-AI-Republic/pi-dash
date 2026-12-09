@@ -308,10 +308,17 @@ export function PageDetailScreen({
   // The options menu drives the same shared writes as the list row menu
   // (PAGE-057/059/060): duplication, visibility, shelve/restore and delete.
   // The lock control and the star own their hooks inside the header.
-  const headerTarget = { workspaceSlug, projectId, page: { id: pageId, name: page?.name ?? "" } };
+  // The header carries the open page's parenthood so a restore under a
+  // still-shelved parent reports the detach to the top level (PAGE-088);
+  // the trail pool already holds every row the notice must consult.
+  const headerTarget = {
+    workspaceSlug,
+    projectId,
+    page: { id: pageId, name: page?.name ?? "", parent: page?.parent ?? null, parent_id: page?.parent_id },
+  };
   const duplicate = useDuplicatePage(workspaceSlug, projectId);
   const visibility = usePageVisibilityWrite(headerTarget);
-  const archive = usePageArchiveWrite(headerTarget);
+  const archive = usePageArchiveWrite(headerTarget, { rows: trailPool });
   const deletion = usePageDeleteWrite(headerTarget);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const projectMove = usePageMoveWrite(headerTarget);
@@ -329,6 +336,9 @@ export function PageDetailScreen({
     })
   );
   const deleteCount = knownDeleteCount ?? deleteChildren.data?.length;
+  // A rejected children read is not a pending one: the dialog stays
+  // confirmable and names the failure instead of counting forever.
+  const deleteCountFailed = knownDeleteCount === undefined && deleteChildren.isError;
 
   // The skeleton is a cold-load surface: one committed paint of the
   // placeholder, then the stored body, and never again for this page in
@@ -390,6 +400,15 @@ export function PageDetailScreen({
     });
   };
 
+  // A failed history read keeps the pane: asking again drops the rejected
+  // answer so the read flies afresh and the skeleton returns. The pane
+  // reports the failure instead of loading forever.
+  const retryVersions = React.useCallback((): void => {
+    void queryClient.invalidateQueries({
+      queryKey: pageKeys.versions(workspaceSlug, projectId, pageId),
+    });
+  }, [queryClient, workspaceSlug, projectId, pageId]);
+
   // Restore is the live document taking the snapshot's body: the editor
   // reports the write through its own update, so the draft seam and the
   // pane see it as a typed edit and the reader never leaves the page
@@ -445,7 +464,7 @@ export function PageDetailScreen({
   }
 
   const canManage = capabilities.canManage || isProjectAdmin(role);
-  const canMoveProject = canMovePageToProject({ admin: isProjectAdmin(role), locked: page.is_locked });
+  const canMoveProject = canMovePageToProject({ member: isProjectAuthorized(role), locked: page.is_locked });
   const projectName = project.data?.name ?? projectId;
   const pageTitle = page.name.trim() === "" ? PAGE_UNTITLED : page.name;
   const actors = pageActorRows({
@@ -688,6 +707,9 @@ export function PageDetailScreen({
           document={paneDocument}
           actors={actors}
           versions={search.paneTab === "info" ? versions.data : undefined}
+          {...(search.paneTab === "info" && versions.isError
+            ? { versionsFailed: true, onRetryVersions: retryVersions }
+            : {})}
           versionMembers={versionMembers}
           onSelectTab={openPaneTab}
           onClose={closePane}
@@ -701,6 +723,7 @@ export function PageDetailScreen({
         onOpenChange={setDeleteOpen}
         pageName={page.name}
         {...(deleteCount === undefined ? {} : { rehomedCount: deleteCount })}
+        {...(deleteCountFailed ? { countFailed: true, onRetryCount: () => void deleteChildren.refetch() } : {})}
         pending={deletion.pending}
         onConfirm={() => {
           deletion.remove({

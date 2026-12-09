@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 # Third party imports
 from rest_framework import serializers
@@ -57,6 +60,18 @@ class ProjectSerializer(BaseSerializer):
         model = Project
         fields = "__all__"
         read_only_fields = ["workspace", "deleted_at"]
+
+    def validate_default_work_type(self, default_work_type):
+        # Same rule as the external serializers: a registered key or blank
+        # (``Project.save`` resolves the default at creation). Without this,
+        # the web settings form could store any string and every inheriting
+        # issue would silently compose with the fallback work type.
+        if default_work_type:
+            from pi_dash.prompting.work_types import WORK_TYPES
+
+            if default_work_type not in WORK_TYPES:
+                raise serializers.ValidationError(f"unknown work type; expected one of {sorted(WORK_TYPES)}")
+        return default_work_type
 
     def validate_name(self, name):
         project_id = self.instance.id if self.instance else None

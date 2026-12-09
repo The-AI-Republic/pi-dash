@@ -200,9 +200,10 @@ export function PagesListScreen({ workspaceSlug, projectId, tab }: PagesListScre
   const role = roles.data?.[projectId] ?? null;
   const viewerIsAdmin = isProjectAdmin(role);
   const canCreate = isProjectAuthorized(role);
-  // Only a project admin moves pages to another project; the row builder
-  // still hides the entry on a locked page (PAGE-017).
-  const canMovePages = viewerIsAdmin;
+  // A member or admin of this project may move pages to another project
+  // where they are also a member (PDASHOSS01-347); the row builder still
+  // hides the entry on a locked page (PAGE-017).
+  const canMovePages = canCreate;
   const canStar = isProjectAuthorized(role);
   const canManageFeatures = isProjectAdmin(role);
   const refreshing = pages.isFetching && !pages.isPending && rows.length > 0;

@@ -13,15 +13,19 @@ import { ROLE_MEMBER } from "../../../core/session/permissions.js";
 import { pageParentId } from "./pageNested.js";
 
 export interface PageProjectMoveGate {
-  /** The viewer is an active admin of the page's current project. */
-  admin: boolean;
+  /** The viewer is an active member or admin of the page's current project. */
+  member: boolean;
   /** A locked page cannot move until someone unlocks it. */
   locked: boolean;
 }
 
-/** Whether the move entry is offered at all: admins only, never on a locked page. */
+/**
+ * Whether the move entry is offered at all: members and admins of the
+ * current project, never on a locked page. The target picker then lists
+ * only projects where the viewer is also a member (PDASHOSS01-347).
+ */
 export function canMovePageToProject(gate: PageProjectMoveGate): boolean {
-  return gate.admin && !gate.locked;
+  return gate.member && !gate.locked;
 }
 
 /**

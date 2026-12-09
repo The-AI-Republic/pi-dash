@@ -56,7 +56,7 @@ After the final gate and a human acceptance pass: remove `apps/web`, `apps/admin
 - **Generation and matching.** `pnpm --filter web_new coexistence:generate` writes the marked blocks in `apps/proxy/Caddyfile.ce` and `Caddyfile.aio.ce` from that list: literal entries become an exact-path redirect plus subtree proxy, workspace entries become a named matcher (`path_regexp` with the reserved exclusion). The AIO build serves them with `handle`, never `handle_path`, so the workspace segment reaches the SPA intact. `isMigratedPath` in `apps/web_new/src/shared/coexistence/migrated-routes.ts` applies the same rules for link routing, and a shared path matrix in its tests runs both implementations so they cannot drift. `coexistence:generate --check` gates staleness.
 - **Links to unmigrated screens** from `apps/web_new` are plain `<a href>` generated from the same route list, so they flip automatically when a screen moves.
 - **Desktop:** switches at the end of Phase 2; screens not yet moved open in the system browser via `platform.openExternal`.
-- **Backend:** unchanged. If a feature needs a backend change, file it in PDASHOSS01 (OSS) or PRIVATEPI1 (cloud) and relate it as a blocker.
+- **Backend:** unchanged. If a feature needs a backend change, file it in PDASHOSS01 (OSS) or the cloud edition's project and relate it as a blocker.
 
 ## Freeze policy
 

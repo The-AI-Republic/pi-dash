@@ -72,11 +72,25 @@ const ADMIN_ITEMS = [
 
 /**
  * The new app additionally ships the new-app-first AI Workers tab last
- * (PSET-064, NEWFRONT-387); members see it too (visibleTo member), so
- * their sidebar gains both the entry and its Execution group.
+ * (PSET-064, NEWFRONT-387) and the Issue Execution tab first in the
+ * Execution group (PSET-009); members and guests see the latter too
+ * (visibleTo everyone), so their sidebars gain the entry as well. It also
+ * merges the five feature switches onto one Features page, so the five
+ * per-feature entries collapse into one.
  */
-const ADMIN_ITEMS_NEW = [...ADMIN_ITEMS, "AI Workers"];
-const MEMBER_ITEMS_NEW = ["General", "Members", "States", "Labels", "AI Workers"];
+const ADMIN_ITEMS_NEW = [
+  "General",
+  "Members",
+  "Features",
+  "States",
+  "Labels",
+  "Estimates",
+  "Issue Execution",
+  "Automations",
+  "Schedulers",
+  "AI Workers",
+];
+const MEMBER_ITEMS_NEW = ["General", "Members", "States", "Labels", "Issue Execution", "AI Workers"];
 const MEMBER_GROUPS_NEW = ["General", "Work structure", "Execution"];
 
 /** Seeded guest identity (project guest, role 5); throws when the seed lacks it. */
@@ -301,10 +315,12 @@ test(
     const member = await provisionMember(seed, session, "nf388-member");
     await serverAddProjectMembers(seed.workspaceSlug, seed.projectId, [{ memberId: member.userId, role: 15 }], session);
     try {
-      await test.step("guests see general plus members, and are refused beyond general", async () => {
+      await test.step("guests see general, members and issue execution, and are refused beyond them", async () => {
         await driver.rulesEnsureSignedIn(guest.email, guest.password, seed.workspaceSlug);
         await driver.settingsShellOpen(seed.workspaceSlug, seed.projectId, "");
-        expect(await driver.settingsShellItems()).toEqual(["General", "Members"]);
+        expect(await driver.settingsShellItems()).toEqual(
+          driver.target === "web_new" ? ["General", "Members", "Issue Execution"] : ["General", "Members"]
+        );
         expect(await driver.settingsShellGeneralFormVisible()).toBe(true);
         await driver.settingsShellOpen(seed.workspaceSlug, seed.projectId, "/members");
         expect(await driver.settingsShellDeniedVisible()).toBe(true);
@@ -321,7 +337,11 @@ test(
         expect(await driver.settingsShellItems()).toEqual(
           driver.target === "web_new" ? MEMBER_ITEMS_NEW : ["General", "Members", "States", "Labels"]
         );
-        for (const href of ["/estimates", "/automations", "/schedulers", "/features/cycles"]) {
+        const adminHrefs =
+          driver.target === "web_new"
+            ? ["/estimates", "/automations", "/schedulers", "/features"]
+            : ["/estimates", "/automations", "/schedulers", "/features/cycles"];
+        for (const href of adminHrefs) {
           await driver.settingsShellOpen(seed.workspaceSlug, seed.projectId, href);
           expect(await driver.settingsShellDeniedVisible()).toBe(true);
         }
@@ -418,6 +438,12 @@ test(
     await test.step("every tab renders with no edition gate", async () => {
       await driver.settingsShellOpen(seed.workspaceSlug, seed.projectId, "");
       expect(await driver.settingsShellItems()).toEqual(driver.target === "web_new" ? ADMIN_ITEMS_NEW : ADMIN_ITEMS);
+      // The new app merges the five feature switches onto one Features
+      // page; the old app keeps one page per feature.
+      const featureHrefs =
+        driver.target === "web_new"
+          ? ["/features"]
+          : ["/features/cycles", "/features/modules", "/features/views", "/features/pages", "/features/intake"];
       const hrefs = [
         "",
         "/members",
@@ -427,14 +453,11 @@ test(
         "/automations",
         "/github",
         "/schedulers",
-        "/features/cycles",
-        "/features/modules",
-        "/features/views",
-        "/features/pages",
-        "/features/intake",
+        ...featureHrefs,
       ];
-      // The new-app-first AI Workers tab joins the matrix on web_new only.
-      if (driver.target === "web_new") hrefs.push("/ai-workers");
+      // The new-app-first AI Workers tab joins the matrix on web_new only,
+      // as does the Issue Execution tab moved from General.
+      if (driver.target === "web_new") hrefs.push("/issue-execution", "/ai-workers");
       for (const href of hrefs) {
         await driver.settingsShellOpen(seed.workspaceSlug, seed.projectId, href);
         expect(await driver.settingsShellDeniedVisible()).toBe(false);

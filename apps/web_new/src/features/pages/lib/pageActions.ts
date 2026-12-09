@@ -110,9 +110,11 @@ export function pageRowActions(capabilities: PageRowCapabilities, handlers: Page
     if (capabilities.archived) {
       entries.push({ label: PAGE_ACTION_DELETE, onSelect: handlers.requestDelete });
     }
-    if (capabilities.move && !capabilities.locked) {
-      entries.push({ label: PAGE_ACTION_MOVE, onSelect: handlers.requestMove });
-    }
+  }
+  // The cross-project move is a membership right, not an ownership one: any
+  // member or admin of the project may move a page (PDASHOSS01-347).
+  if (capabilities.move && !capabilities.locked) {
+    entries.push({ label: PAGE_ACTION_MOVE, onSelect: handlers.requestMove });
   }
   // Nested pages (D17) append after the pinned prefix so the oracle-backed
   // order above never shifts. A member creates children; only an owner or

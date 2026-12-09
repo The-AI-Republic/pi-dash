@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useState } from "react";
 import { observer } from "mobx-react";
@@ -13,6 +16,8 @@ import type { IGroupByColumn, TIssue, TIssueServiceType, TSubIssueOperations } f
 import { EIssuesStoreType } from "@pi-dash/types";
 import { Collapsible } from "@pi-dash/ui";
 import { cn } from "@pi-dash/utils";
+import RenderIfVisible from "@/components/core/render-if-visible-HOC";
+import { ListLoaderItemRow } from "@/components/ui/loader/layouts/list-layout-loader";
 import { SubIssuesListItem } from "./list-item";
 
 interface TSubIssuesListGroupProps {
@@ -82,20 +87,28 @@ export const SubIssuesListGroup = observer(function SubIssuesListGroup(props: TS
         buttonClassName={cn("hidden", !isAllIssues && "block")}
       >
         {workItemIds?.map((workItemId) => (
-          <SubIssuesListItem
+          <RenderIfVisible
             key={workItemId}
-            workspaceSlug={workspaceSlug}
-            projectId={projectId}
-            parentIssueId={parentIssueId}
-            rootIssueId={rootIssueId}
-            issueId={workItemId}
-            canEdit={canEdit}
-            handleIssueCrudState={handleIssueCrudState}
-            subIssueOperations={subIssueOperations}
-            issueServiceType={serviceType}
-            spacingLeft={spacingLeft}
-            storeType={storeType}
-          />
+            defaultHeight="44px"
+            verticalOffset={100}
+            placeholderChildren={
+              <ListLoaderItemRow shouldAnimate={false} renderForPlaceHolder defaultPropertyCount={4} />
+            }
+          >
+            <SubIssuesListItem
+              workspaceSlug={workspaceSlug}
+              projectId={projectId}
+              parentIssueId={parentIssueId}
+              rootIssueId={rootIssueId}
+              issueId={workItemId}
+              canEdit={canEdit}
+              handleIssueCrudState={handleIssueCrudState}
+              subIssueOperations={subIssueOperations}
+              issueServiceType={serviceType}
+              spacingLeft={spacingLeft}
+              storeType={storeType}
+            />
+          </RenderIfVisible>
         ))}
       </Collapsible>
     </>

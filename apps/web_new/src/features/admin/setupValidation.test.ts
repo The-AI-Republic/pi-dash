@@ -90,6 +90,7 @@ describe("isSetupSubmittable", () => {
     email: "a@example.com",
     password: STRONG,
     confirmPassword: STRONG,
+    setupProof: "proof-from-the-terminal",
     csrfReady: true,
   };
 
@@ -103,6 +104,8 @@ describe("isSetupSubmittable", () => {
     expect(isSetupSubmittable({ ...open, password: "" })).toBe(false);
     expect(isSetupSubmittable({ ...open, confirmPassword: "" })).toBe(false);
     expect(isSetupSubmittable({ ...open, csrfReady: false })).toBe(false);
+    expect(isSetupSubmittable({ ...open, setupProof: "" })).toBe(false);
+    expect(isSetupSubmittable({ ...open, setupProof: "   " })).toBe(false);
   });
 
   it("stays shut on a weak secret or a mismatch", () => {

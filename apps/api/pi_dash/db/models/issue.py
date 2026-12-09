@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 # Python import
 from uuid import uuid4
@@ -237,6 +240,17 @@ class Issue(ProjectBaseModel):
         null=True,
         blank=True,
     )
+    # Per-issue work-type override — which per-work-type prompt guidance fills
+    # the stage recipes' slots (prompting/work_types.py). NULL means "inherit
+    # the project's ``default_work_type``" — the state every issue starts in,
+    # so the project-level default keeps working untouched and this field is
+    # purely additive for existing rows. Resolved by
+    # ``prompting.work_types.effective_work_type``; validated against the
+    # work-type registry at the serializer boundary (no model choices, so a
+    # new work type needs no migration). Once the issue enters a ticking
+    # stage, only a human may change it (enforced in the PATCH views), so
+    # review/test always match what was built.
+    work_type = models.CharField(max_length=32, null=True, blank=True)
 
     issue_objects = IssueManager()
 

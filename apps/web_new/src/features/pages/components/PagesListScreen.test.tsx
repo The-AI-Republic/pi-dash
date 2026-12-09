@@ -298,7 +298,7 @@ describe("PagesListScreen", () => {
     expect(screen.queryByTestId("pages-list-tabs")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Manage features" }));
     expect(routerHarness.navigate).toHaveBeenCalledWith({
-      to: `/acme/settings/projects/${PAGES_PROJECT_ID}/features/pages`,
+      to: `/acme/settings/projects/${PAGES_PROJECT_ID}/features`,
     });
     expect(harness.pagesCalls).toBe(0);
   });
@@ -928,7 +928,7 @@ describe("PagesListScreen creation and row writes (PAGE-007–012)", () => {
     const view = renderScreen();
     await screen.findByTestId("pages-list");
     fireEvent.click(screen.getByRole("button", { name: "Page actions for Mine" }));
-    await waitFor(() => expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toHaveLength(8));
+    await waitFor(() => expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toHaveLength(9));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Open in new tab",
       "Copy link",
@@ -936,6 +936,7 @@ describe("PagesListScreen creation and row writes (PAGE-007–012)", () => {
       "Lock",
       "Make private",
       "Archive",
+      "Move to project…",
       "Add sub-page",
       "Move to…",
     ]);
@@ -949,6 +950,7 @@ describe("PagesListScreen creation and row writes (PAGE-007–012)", () => {
       "Open in new tab",
       "Copy link",
       "Make a copy",
+      "Move to project…",
       "Add sub-page",
     ]);
   });
@@ -1021,13 +1023,21 @@ describe("PagesListScreen creation and row writes (PAGE-007–012)", () => {
     expect(screen.getByRole("menuitem", { name: "Move to project…" })).toBeInTheDocument();
   });
 
-  it("keeps the move from a member, even on a page they own", async () => {
+  it("offers a project member the move too (PDASHOSS01-347)", async () => {
     harness.roles = { [PAGES_PROJECT_ID]: 15 };
-    harness.pages = [makePageRow({ name: "No move", owned_by: PAGES_USER_ID })];
+    harness.pages = [makePageRow({ name: "Member move" })];
+    renderScreen();
+    await screen.findByTestId("pages-list");
+    fireEvent.click(screen.getByRole("button", { name: "Page actions for Member move" }));
+    expect(screen.getByRole("menuitem", { name: "Move to project…" })).toBeInTheDocument();
+  });
+
+  it("keeps the move from a guest", async () => {
+    harness.roles = { [PAGES_PROJECT_ID]: 5 };
+    harness.pages = [makePageRow({ name: "No move" })];
     renderScreen();
     await screen.findByTestId("pages-list");
     fireEvent.click(screen.getByRole("button", { name: "Page actions for No move" }));
-    expect(screen.getByRole("menuitem", { name: "Lock" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Move to project…" })).not.toBeInTheDocument();
   });
 });

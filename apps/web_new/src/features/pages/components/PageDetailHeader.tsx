@@ -87,7 +87,7 @@ export interface PageDetailHeaderProps {
   paneOpen: boolean;
   /** Creates a child page and opens it; absent for guests (PAGE-084). */
   onAddSubPage?: (() => void) | undefined;
-  /** Opens the cross-project move; absent unless an admin views an unlocked page (PAGE-017). */
+  /** Opens the cross-project move; absent unless a member or admin views an unlocked page (PAGE-017). */
   onMoveToProject?: (() => void) | undefined;
   /** The local display preferences the options menu toggles read. */
   preferences: PagePreferences;

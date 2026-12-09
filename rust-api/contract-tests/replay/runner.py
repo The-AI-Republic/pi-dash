@@ -528,7 +528,9 @@ class Runner:
         # This request's response blank rules ride along for the
         # process_logs echo; pin values render against the same
         # world/static/capture context as the gap pins.
-        ctx.body_blank_paths = list(req.body_blank_paths or ())
+        ctx.body_blank_paths = list(req.body_blank_paths or ()) + [
+            pointer for pointer, _row in req.known_body_blanks or ()
+        ]
         ctx.body_regex_blanks = list(req.body_regex_blanks or ())
         ctx.echo_free_pass = bool(req.skip_body)
         ctx.pin_ctx = self._gap_ctx(sess, captures)
@@ -608,6 +610,11 @@ class Runner:
 
         label = f"session {sess.name} request {index} {req.method} {req.route_template()}"
         ctx.capture_pointers = dict(req.capture or {})
+        kind_error = compare.known_blank_kind_mismatch(
+            dj_resp, rs_resp, [pointer for pointer, _row in req.known_body_blanks or ()]
+        )
+        if kind_error is not None:
+            raise Divergence(f"{label}: {kind_error}")
         error = compare.compare_response(
             dj_resp,
             rs_resp,
@@ -615,11 +622,13 @@ class Runner:
             req.known_headers,
             self._gap_ctx(sess, captures),
             req.known_body_diffs,
-            req.body_blank_paths,
+            ctx.body_blank_paths,
             req.body_regex_blanks,
             req.skip_body,
             req.body_contains,
             req.known_body_aliases,
+            req.body_lacks,
+            req.known_status,
         )
         if error is not None:
             raise Divergence(f"{label}: {error}")
@@ -647,16 +656,15 @@ class Runner:
             rendered_pins = []
             for pin in self._cell_pins:
                 table, issue, match, column, dj_value, rs_value = pin
-                try:
-                    rendered_pins.append((
-                        table, issue,
-                        session_model.render_template(dict(match), gap_ctx),
-                        column,
-                        session_model.render_template(dj_value, gap_ctx),
-                        session_model.render_template(rs_value, gap_ctx),
-                    ))
-                except KeyError:
-                    continue
+                # Literal-preserving render: pin values carry normalised
+                # {row:<table>} stubs strict formatting would choke on.
+                rendered_pins.append((
+                    table, issue,
+                    session_model.render_pin_node(dict(match), gap_ctx),
+                    column,
+                    session_model.render_pin_node(dj_value, gap_ctx),
+                    session_model.render_pin_node(rs_value, gap_ctx),
+                ))
             ctx.cell_diffs = rendered_pins
         dj_ctx = _side_ctx(0)
 
@@ -692,6 +700,7 @@ class Runner:
             absent,
             req.known_job_shapes,
             self._gap_ctx(sess, captures),
+            req.known_django_extra_jobs,
         )
         if error is not None:
             raise Divergence(f"{label}: {error}")

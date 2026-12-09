@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 from unittest import mock
 
@@ -103,6 +106,9 @@ def test_todo_to_in_progress_creates_run(
     assert outcome.created_run.status == AgentRunStatus.QUEUED
     assert outcome.created_run.parent_run_id is None
     assert "Pi Dash issue" in outcome.created_run.prompt
+    # The effective work type is stamped at creation like phase_kind
+    # (PDASHOSS01-234) — audit metadata for "which guidance did this run get".
+    assert outcome.created_run.work_type == service._work_type_for_issue(issue)
 
 
 @pytest.mark.unit

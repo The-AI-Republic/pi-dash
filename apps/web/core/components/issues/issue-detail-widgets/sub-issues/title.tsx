@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { observer } from "mobx-react";
 // pi dash imports
@@ -29,7 +32,7 @@ export const SubIssuesCollapsibleTitle = observer(function SubIssuesCollapsibleT
   const { t } = useTranslation();
   // store hooks
   const {
-    subIssues: { subIssuesByIssueId, stateDistributionByIssueId },
+    subIssues: { subIssuesByIssueId, stateDistributionByIssueId, subIssuePaginationByIssueId },
   } = useIssueDetail(issueServiceType);
   // derived values
   const subIssuesDistribution = stateDistributionByIssueId(parentIssueId);
@@ -39,7 +42,8 @@ export const SubIssuesCollapsibleTitle = observer(function SubIssuesCollapsibleT
 
   // calculate percentage of completed sub-issues
   const completedCount = subIssuesDistribution?.completed?.length ?? 0;
-  const totalCount = subIssues.length;
+  // the loaded list may be a page; the paginated total is the real child count
+  const totalCount = subIssuePaginationByIssueId(parentIssueId)?.totalCount ?? subIssues.length;
   const percentage = completedCount && totalCount ? (completedCount / totalCount) * 100 : 0;
 
   return (

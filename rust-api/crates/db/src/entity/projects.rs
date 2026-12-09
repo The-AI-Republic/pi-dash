@@ -65,6 +65,16 @@ pub struct Model {
     // (default) or `fall_back`. Reads the Django-owned column (db 0173);
     // Django model order puts it last.
     pub dedicated_runner_lost_action: String,
+    // `Project.default_work_type` (PDASHOSS01-234): NOT NULL, no DB
+    // default; `Project.save()` fills a blank one from the repo binding.
+    pub default_work_type: String,
+    // `Project.settings` (NEWPIDASH-278, db 0182): namespaced
+    // per-project settings bag, owned by the Rust system. NOT NULL
+    // with a DB-level default `'{}'` so writers that do not name the
+    // column (legacy Django `Project.save()`) keep working; Django
+    // never reads or writes it beyond storing it.
+    #[sea_orm(column_type = "JsonBinary")]
+    pub settings: Json,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
@@ -83,8 +93,6 @@ pub enum Relation {
     Issues,
     #[sea_orm(has_many = "super::project_members::Entity")]
     ProjectMembers,
-    #[sea_orm(has_many = "super::project_pages::Entity")]
-    ProjectPages,
     #[sea_orm(
         belongs_to = "super::states::Entity",
         from = "Column::DefaultStateId",
@@ -93,8 +101,6 @@ pub enum Relation {
         on_delete = "NoAction"
     )]
     States,
-    #[sea_orm(has_many = "super::user_favorites::Entity")]
-    UserFavorites,
     #[sea_orm(has_many = "super::user_notification_preferences::Entity")]
     UserNotificationPreferences,
     #[sea_orm(
@@ -181,21 +187,9 @@ impl Related<super::project_members::Entity> for Entity {
     }
 }
 
-impl Related<super::project_pages::Entity> for Entity {
-    fn to() -> RelationDef {
-        Relation::ProjectPages.def()
-    }
-}
-
 impl Related<super::states::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::States.def()
-    }
-}
-
-impl Related<super::user_favorites::Entity> for Entity {
-    fn to() -> RelationDef {
-        Relation::UserFavorites.def()
     }
 }
 

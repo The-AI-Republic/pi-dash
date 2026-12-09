@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useCallback, useMemo } from "react";
 import { observer } from "mobx-react";
@@ -15,6 +18,7 @@ import { EIssueServiceType, EIssuesStoreType } from "@pi-dash/types";
 // hooks
 import { SectionEmptyState } from "@/components/empty-state/section-empty-state-root";
 import { getGroupByColumns, isWorkspaceLevel } from "@/components/issues/issue-layouts/utils";
+import { ListLoaderItemRow } from "@/components/ui/loader/layouts/list-layout-loader";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 
 import { SubIssuesListGroup } from "./list-group";
@@ -53,6 +57,8 @@ export const SubIssuesListRoot = observer(function SubIssuesListRoot(props: Prop
   const {
     subIssues: {
       subIssuesByIssueId,
+      subIssuePaginationByIssueId,
+      loader,
       filters: { getSubIssueFilters, getGroupedSubWorkItems, getFilteredSubWorkItems, resetFilters },
     },
   } = useIssueDetail(issueServiceType);
@@ -84,6 +90,9 @@ export const SubIssuesListRoot = observer(function SubIssuesListRoot(props: Prop
   );
 
   const isSubWorkItems = issueServiceType === EIssueServiceType.ISSUES;
+
+  const subIssuePagination = subIssuePaginationByIssueId(parentIssueId);
+  const isPaginating = loader === "pagination";
 
   return (
     <div className="relative">
@@ -126,6 +135,18 @@ export const SubIssuesListRoot = observer(function SubIssuesListRoot(props: Prop
           />
         ))
       )}
+      {subIssuePagination?.nextPageResults &&
+        (isPaginating ? (
+          <ListLoaderItemRow />
+        ) : (
+          <button
+            type="button"
+            className="relative flex h-11 w-full cursor-pointer items-center gap-3 p-3 pl-8 text-13 font-medium text-accent-primary hover:text-accent-secondary hover:underline"
+            onClick={() => subIssueOperations.fetchNextSubIssues(workspaceSlug, projectId, parentIssueId)}
+          >
+            {t("Load more")} &darr;
+          </button>
+        ))}
     </div>
   );
 });

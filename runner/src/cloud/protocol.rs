@@ -263,6 +263,38 @@ pub enum ClientMsg {
     },
 }
 
+/// One repository entry of an assign's merged repository list
+/// (NEWPIDASH-414). `base_branch` is `None` when the repo uses its own
+/// default branch. Both optionals default so a hand-written payload
+/// with only a URL still parses.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssignRepo {
+    pub url: String,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub base_branch: Option<String>,
+}
+
+/// The clone list for an assign: `repos` when the server sent a
+/// non-empty list, else `repo_url` as a one-entry list, else empty.
+/// Old servers (no `repos` key) and old run configs (empty list) both
+/// land on the legacy single-repo behaviour.
+pub fn effective_repos(repos: &[AssignRepo], repo_url: Option<&str>) -> Vec<AssignRepo> {
+    if repos.is_empty() {
+        return repo_url
+            .filter(|url| !url.trim().is_empty())
+            .map(|url| AssignRepo {
+                url: url.to_owned(),
+                provider: None,
+                base_branch: None,
+            })
+            .into_iter()
+            .collect();
+    }
+    repos.to_vec()
+}
+
 /// Messages the cloud sends to the runner.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -288,9 +320,28 @@ pub enum ServerMsg {
     Assign {
         run_id: Uuid,
         work_item_id: Option<Uuid>,
+        /// Run context (NEWPIDASH-320 §6.3, §6.1): the issue and project
+        /// identifiers plus, for issue runs, the workpad snapshot.
+        /// Additive optional fields — old servers never send them and old
+        /// daemons ignore them, both via `#[serde(default)]`.
+        #[serde(default)]
+        issue_identifier: Option<String>,
+        #[serde(default)]
+        project_identifier: Option<String>,
+        #[serde(default)]
+        workpad_body: Option<String>,
+        #[serde(default)]
+        workpad_sha256: Option<String>,
         prompt: String,
         repo_url: Option<String>,
         repo_ref: Option<String>,
+        /// The project's merged repository list (NEWPIDASH-414): every
+        /// repo with its URL, provider and base branch. Old servers send
+        /// no `repos` key — it defaults to empty and the runner falls
+        /// back to `repo_url` as a one-entry list; old daemons ignore the
+        /// key and keep using `repo_url` alone.
+        #[serde(default)]
+        repos: Vec<AssignRepo>,
         /// Existing branch for this issue, forwarded to the agent via the
         /// prompt context. The agent checks it out itself; when `None`, the
         /// agent creates a fresh feature branch off the base branch. The
@@ -301,6 +352,20 @@ pub enum ServerMsg {
         expected_codex_model: Option<String>,
         approval_policy_overrides: Option<BTreeMap<String, serde_json::Value>>,
         deadline: Option<DateTime<Utc>>,
+        /// Attempt identity minted by the Rust matcher (NEWPIDASH-241):
+        /// the daemon echoes it on capacity/lifecycle/poll calls.
+        /// `None` from old servers; old daemons ignore the additive fields.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        assignment_token: Option<Uuid>,
+        /// `0` legacy, `1` machine queue.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        assignment_protocol: Option<u16>,
+        /// Present only for the first-run sample ticket: the file the run
+        /// must produce in the working directory. The daemon launches the
+        /// agent under the sample policy and checks the output itself
+        /// (`crate::sample`). Additive: old servers never send it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sample: Option<Box<crate::sample::SampleSpec>>,
     },
     Cancel {
         run_id: Uuid,
@@ -418,6 +483,31 @@ pub enum MachineMsg {
     CreateRunner(CreateRunnerCmd),
     /// Reserved for config distribution; ack + ignore for now.
     ConfigPush {},
+    /// Cloud-driven edit of one runner's local settings (the web runner
+    /// edit form). Answered on the command-result endpoint like
+    /// [`MachineMsg::CreateRunner`].
+    ReconfigureRunner(ReconfigureRunnerCmd),
+}
+
+/// Payload of [`MachineMsg::ReconfigureRunner`]. `name` is the cloud's
+/// current name (so a rename made in the web follows to the local block);
+/// every other field is present only when it changes. `model` /
+/// `reasoning_effort` `""` mean the agent's own default.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ReconfigureRunnerCmd {
+    #[serde(default)]
+    pub request_id: String,
+    pub runner_id: Uuid,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub working_dir: Option<String>,
+    #[serde(default)]
+    pub agent: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
 }
 
 /// Payload of [`MachineMsg::CreateRunner`]. Mirrors the fields the web
@@ -453,16 +543,16 @@ pub struct CreateRunnerCmd {
 pub struct MachinePollBody {
     /// Stream ids of the messages handled since the last poll.
     pub ack: Vec<String>,
-    /// The machine's built-in engine state (PIDESKAPP-121, design §8): the
+    /// The machine's Pi Dash Agent state (PIDESKAPP-121, design §8): the
     /// server sets `DevMachine.engine_auto_pause_reason` from it. Absent
     /// from daemons before the engine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub engine_state: Option<EngineStateReport>,
+    pub engine_state: Option<PidashAgentStateReport>,
 }
 
 /// `engine_state` in [`MachinePollBody`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EngineStateReport {
+pub struct PidashAgentStateReport {
     /// `available` / `signed_out` / `expiring` / `unavailable`.
     pub state: pidash_ipc::protocol::EngineState,
     /// Why it is not available (`engine_sign_in_required`,
@@ -476,7 +566,7 @@ pub struct EngineStateReport {
     pub credential_expires_at: Option<DateTime<Utc>>,
 }
 
-impl From<&pidash_ipc::protocol::EngineStatusInfo> for EngineStateReport {
+impl From<&pidash_ipc::protocol::EngineStatusInfo> for PidashAgentStateReport {
     fn from(s: &pidash_ipc::protocol::EngineStatusInfo) -> Self {
         Self {
             state: s.state,
@@ -526,6 +616,13 @@ pub enum FailureReason {
     /// the run to FAILED via a deliberate signal instead of inferring it
     /// from the heartbeat reaper after the next reconnect.
     DaemonRestart,
+    /// The model declined the task (e.g. an ACP `stopReason: "refusal"`).
+    /// The wire string `"refusal"` is a cross-language contract: current
+    /// clouds route it to a terminal REFUSED status with a queryable
+    /// `refusal_category` instead of a generic FAILED; older clouds fall
+    /// back to FAILED, which is the same place these landed before this
+    /// variant existed (as `AgentCrash`). See PDASHOSS01-183.
+    Refusal,
     /// The runner rejected an `Assign` because it already has a run in
     /// flight (or an active chat turn). The cloud considers a runner free
     /// the moment its previous run goes terminal in the database — which
@@ -536,6 +633,29 @@ pub enum FailureReason {
     /// re-queue the run for a fresh dispatch; older clouds fail it — either
     /// way it is not silently stuck.
     AssignRejectedBusy,
+    /// The runner rejected an `Assign` before sending `Accept` because the
+    /// agent's credentials are missing (for example Muse's `META_API_KEY` or
+    /// `~/.config/muse/auth.json`, Claude's `ANTHROPIC_API_KEY`, etc.)
+    /// and starting the agent would fail at `run.lifecycle.started` and burn
+    /// a tick. The cloud re-queues the run for another runner without
+    /// charging the issue's tick budget, matching `AssignRejectedBusy`'s
+    /// requeue semantics but with a distinct wire name (`agent_auth_missing`)
+    /// so the case is distinguishable in telemetry.
+    AgentAuthMissing,
+    /// A sample run could not be started safely: the agent is not one the
+    /// sample supports, its installed version cannot enforce the sample's
+    /// permission policy, or the sample spec is invalid. Nothing ran.
+    SampleRejected,
+    /// A sample run finished, but the runner's own check of the output
+    /// failed: the file is missing, not a regular file inside the working
+    /// directory, or holds the wrong content.
+    SampleVerificationFailed,
+    /// The engine never came up: the startup handshake (e.g. Muse's
+    /// `run.lifecycle.started`, Claude's `system/init`) did not arrive
+    /// within `ENGINE_STARTUP_TIMEOUT`. The run produced nothing, so the
+    /// cloud stores it under a free-retry policy instead of spending a tick
+    /// (see `RunFailureReason::AgentStartTimeout` on the API side).
+    AgentStartTimeout,
 }
 
 #[cfg(test)]
@@ -552,6 +672,42 @@ mod tests {
         let back: FailureReason =
             serde_json::from_value(serde_json::json!("assign_rejected_busy")).unwrap();
         assert_eq!(back, FailureReason::AssignRejectedBusy);
+    }
+
+    /// The `agent_auth_missing` NACK reuses the same requeue path as
+    /// `assign_rejected_busy` on both clouds; its wire name must stay stable
+    /// so the cloud can branch on it without failing the run.
+    #[test]
+    fn agent_auth_missing_wire_name_is_stable() {
+        let json = serde_json::to_value(FailureReason::AgentAuthMissing).unwrap();
+        assert_eq!(json, serde_json::json!("agent_auth_missing"));
+        let back: FailureReason =
+            serde_json::from_value(serde_json::json!("agent_auth_missing")).unwrap();
+        assert_eq!(back, FailureReason::AgentAuthMissing);
+    }
+
+    /// The cloud's `classify` branches on the literal string
+    /// `"agent_start_timeout"` to store the free-retry reason instead of
+    /// the generic crash bucket — the wire name is a cross-language
+    /// contract, not an implementation detail.
+    #[test]
+    fn agent_start_timeout_wire_name_is_stable() {
+        let json = serde_json::to_value(FailureReason::AgentStartTimeout).unwrap();
+        assert_eq!(json, serde_json::json!("agent_start_timeout"));
+        let back: FailureReason =
+            serde_json::from_value(serde_json::json!("agent_start_timeout")).unwrap();
+        assert_eq!(back, FailureReason::AgentStartTimeout);
+    }
+
+    /// The cloud's RunFailed endpoint branches on the literal string
+    /// `"refusal"` to record a REFUSED run instead of a FAILED one — the
+    /// wire name is a cross-language contract, not an implementation detail.
+    #[test]
+    fn refusal_wire_name_is_stable() {
+        let json = serde_json::to_value(FailureReason::Refusal).unwrap();
+        assert_eq!(json, serde_json::json!("refusal"));
+        let back: FailureReason = serde_json::from_value(serde_json::json!("refusal")).unwrap();
+        assert_eq!(back, FailureReason::Refusal);
     }
 
     #[test]
@@ -653,18 +809,165 @@ mod tests {
         let msg = ServerMsg::Assign {
             run_id: Uuid::new_v4(),
             work_item_id: Some(Uuid::new_v4()),
+            issue_identifier: Some("FX-7".into()),
+            project_identifier: Some("FX".into()),
+            workpad_body: Some("# plan".into()),
+            workpad_sha256: Some("abc123".into()),
             prompt: "do the thing".into(),
             repo_url: Some("https://example.invalid/x.git".into()),
             repo_ref: Some("main".into()),
+            repos: vec![AssignRepo {
+                url: "https://example.invalid/x.git".into(),
+                provider: Some("other".into()),
+                base_branch: Some("main".into()),
+            }],
             git_work_branch: Some("feat/existing-branch".into()),
             expected_codex_model: None,
             approval_policy_overrides: None,
             deadline: None,
+            assignment_token: None,
+            assignment_protocol: None,
+            sample: None,
         };
         let env = Envelope::new(msg);
         let s = serde_json::to_string(&env).unwrap();
         let back: Envelope<ServerMsg> = serde_json::from_str(&s).unwrap();
         assert_eq!(back.version, WIRE_VERSION);
+    }
+
+    /// The sample field is additive: an assign without it parses to `None`,
+    /// and one with it carries the spec through.
+    #[test]
+    fn assign_sample_field_is_additive() {
+        let mut body = serde_json::json!({
+            "type": "assign",
+            "run_id": "11111111-1111-1111-1111-111111111111",
+            "work_item_id": null,
+            "prompt": "do the thing",
+            "repo_url": null,
+            "repo_ref": null,
+        });
+        let ServerMsg::Assign { sample, .. } = serde_json::from_value(body.clone()).unwrap() else {
+            panic!("expected assign")
+        };
+        assert!(sample.is_none());
+        body["sample"] =
+            serde_json::json!({"file_name": "hello-pidash.txt", "expected_content": "hi"});
+        let ServerMsg::Assign { sample, .. } = serde_json::from_value(body).unwrap() else {
+            panic!("expected assign")
+        };
+        assert_eq!(sample.unwrap().file_name, "hello-pidash.txt");
+    }
+
+    #[test]
+    fn sample_failure_reasons_have_stable_wire_names() {
+        assert_eq!(
+            serde_json::to_value(FailureReason::SampleRejected).unwrap(),
+            "sample_rejected"
+        );
+        assert_eq!(
+            serde_json::to_value(FailureReason::SampleVerificationFailed).unwrap(),
+            "sample_verification_failed"
+        );
+    }
+
+    /// NEWPIDASH-320 §6.1, §6.3: run-context fields are additive — an old
+    /// server's `assign` (without them) still parses, with everything `None`.
+    #[test]
+    fn assign_without_run_context_parses_to_none() {
+        let body = serde_json::json!({
+            "type": "assign",
+            "run_id": "11111111-1111-1111-1111-111111111111",
+            "work_item_id": null,
+            "prompt": "do the thing",
+            "repo_url": null,
+            "repo_ref": null,
+        });
+        let msg: ServerMsg = serde_json::from_value(body).expect("old assign shape parses");
+        match msg {
+            ServerMsg::Assign {
+                issue_identifier,
+                project_identifier,
+                workpad_body,
+                workpad_sha256,
+                repos,
+                ..
+            } => {
+                assert!(issue_identifier.is_none());
+                assert!(project_identifier.is_none());
+                assert!(workpad_body.is_none());
+                assert!(workpad_sha256.is_none());
+                // No `repos` key: an old server — the list is empty and
+                // the runner falls back to `repo_url`.
+                assert!(repos.is_empty());
+            }
+            other => panic!("expected assign, got {other:?}"),
+        }
+    }
+
+    /// NEWPIDASH-414: the merged list rides along, and a new runner
+    /// works against an old server (no `repos` key → `repo_url`
+    /// fallback), while an old runner works against a new server
+    /// (unknown `repos` key ignored).
+    #[test]
+    fn effective_repos_prefers_list_over_legacy_url() {
+        // New server: the list wins, even when `repo_url` is also set.
+        let list = vec![
+            AssignRepo {
+                url: "https://github.com/acme/web".into(),
+                provider: Some("github".into()),
+                base_branch: Some("main".into()),
+            },
+            AssignRepo {
+                url: "https://gitlab.com/acme/api".into(),
+                provider: Some("gitlab".into()),
+                base_branch: None,
+            },
+        ];
+        let effective = effective_repos(&list, Some("https://example.invalid/legacy.git"));
+        assert_eq!(effective.len(), 2);
+        assert_eq!(effective[0].url, "https://github.com/acme/web");
+        assert_eq!(effective[1].base_branch, None);
+        // Old server: no list — the legacy URL becomes a one-entry list.
+        let fallback = effective_repos(&[], Some("https://example.invalid/x.git"));
+        assert_eq!(fallback.len(), 1);
+        assert_eq!(fallback[0].url, "https://example.invalid/x.git");
+        // Neither: no clones.
+        assert!(effective_repos(&[], None).is_empty());
+        assert!(effective_repos(&[], Some("  ")).is_empty());
+    }
+
+    #[test]
+    fn new_server_assign_parses_on_old_shape() {
+        // An old runner's `ServerMsg` has no `repos` field: unknown keys
+        // are ignored, so a new server's assign still parses there.
+        #[derive(serde::Deserialize)]
+        struct OldAssign {
+            repo_url: Option<String>,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum OldServerMsg {
+            Assign(OldAssign),
+        }
+        let body = serde_json::json!({
+            "type": "assign",
+            "run_id": "11111111-1111-1111-1111-111111111111",
+            "prompt": "do the thing",
+            "repo_url": "https://example.invalid/x.git",
+            "repo_ref": "main",
+            "repos": [{"url": "https://example.invalid/x.git", "provider": "other", "base_branch": "main"}],
+        });
+        let msg: OldServerMsg =
+            serde_json::from_value(body).expect("new assign parses on old shape");
+        match msg {
+            OldServerMsg::Assign(assign) => {
+                assert_eq!(
+                    assign.repo_url.as_deref(),
+                    Some("https://example.invalid/x.git")
+                );
+            }
+        }
     }
 
     #[test]
@@ -728,7 +1031,7 @@ mod tests {
     fn machine_poll_body_carries_the_engine_state() {
         let body = MachinePollBody {
             ack: vec!["1-0".into()],
-            engine_state: Some(EngineStateReport {
+            engine_state: Some(PidashAgentStateReport {
                 state: pidash_ipc::protocol::EngineState::SignedOut,
                 reason_code: Some("engine_sign_in_required".into()),
                 sign_in_state: pidash_ipc::protocol::EngineSignInState::Expired,

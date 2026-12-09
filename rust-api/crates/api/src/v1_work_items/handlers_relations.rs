@@ -75,10 +75,11 @@
 //!   every full `save()` re-stamps actors from the request user, so
 //!   `relate()` rows land with `updated_by=NULL` (the adding branch
 //!   nulls it, discarding the explicit actor), workpad PATCH stamps
-//!   `updated_by` and recomputes `description_stripped` / `completed_at`
-//!   (untouched when the issue had no state — the recompute is the `else`
-//!   arm), and a workpad PATCH on a stateless issue ASSIGNS a default
-//!   state.
+//!   `updated_by` and recomputes `description_stripped` (and, fixed by
+//!   NEWPIDASH-351, DIFF-62, preserves `completed_at` unless the state
+//!   group changed — untouched when the issue had no state and on every
+//!   stateless save, since the recompute was the `else` arm), and a
+//!   workpad PATCH on a stateless issue ASSIGNS a default state.
 //!
 //! Deliberate edges (all unpinned — no fixture or contract case sends
 //! them):
@@ -190,6 +191,14 @@ pub enum Denial {
     UnsupportedMediaType(String),
     /// 404, view-inline body (unresolvable refs carry `unresolved` too).
     NotFound(String),
+    /// 409, archived project (NEWPIDASH-236, pre-rendered body).
+    ProjectArchived(String),
+    /// 412, workpad stale-write guard (NEWPIDASH-320 §6.1, pre-rendered
+    /// body carrying the current hash).
+    PreconditionFailed(String),
+    /// 429, `ApiKeyRateThrottle` / `ServiceTokenRateThrottle` denial as
+    /// `auth_exception_handler` renders it, with the ceiled `Retry-After`.
+    Throttled(Option<i64>),
     /// 500, generic branch.
     ServerError,
 }
@@ -227,6 +236,12 @@ impl Denial {
                 format!("{{\"detail\":{}}}", json_string(message)),
             ),
             Denial::NotFound(body) => (StatusCode::NOT_FOUND, body.clone()),
+            Denial::ProjectArchived(body) => (StatusCode::CONFLICT, body.clone()),
+            Denial::PreconditionFailed(body) => (StatusCode::PRECONDITION_FAILED, body.clone()),
+            Denial::Throttled(_) => (
+                StatusCode::TOO_MANY_REQUESTS,
+                crate::assistant::throttles::RATE_LIMIT_BODY.to_owned(),
+            ),
             Denial::ServerError => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 SERVER_ERROR_BODY.to_owned(),
@@ -238,7 +253,13 @@ impl Denial {
 impl IntoResponse for Denial {
     fn into_response(self) -> Response {
         let (status, body) = self.status_and_body();
-        json_response(status, body)
+        let mut response = json_response(status, body);
+        if let Denial::Throttled(Some(secs)) = self {
+            response
+                .headers_mut()
+                .insert(axum::http::header::RETRY_AFTER, secs.into());
+        }
+        response
     }
 }
 
@@ -265,6 +286,8 @@ impl From<crate::v1_projects::handlers_project::Denial> for Denial {
                 Denial::NotFound(format!("{{\"error\":{}}}", json_string(&message)))
             }
             // Unreachable from the reused calls (no 409 arm there).
+            // Unreachable from the reused calls (patch-only lock).
+            D::ForbiddenError(_) => Denial::ServerError,
             D::Conflict(_) => Denial::ServerError,
             D::ServerError => Denial::ServerError,
         }
@@ -300,6 +323,7 @@ impl From<operations::Error> for Denial {
             operations::Error::NotFound => Denial::NotFound(RESOURCE_NOT_FOUND_BODY.to_owned()),
             operations::Error::NotFoundBody(body) => Denial::NotFound(body),
             operations::Error::ServerError => Denial::ServerError,
+            operations::Error::PreconditionFailed(body) => Denial::PreconditionFailed(body),
             operations::Error::Conflict(_)
             | operations::Error::ProjectNotFound
             | operations::Error::Rejection { .. } => Denial::ServerError,
@@ -412,6 +436,13 @@ pub fn owned_relation_grouped(
     owned(router, &["GET"])
 }
 
+/// The tree path owns GET (`urls/work_item.py`, PDASHOSS01-405).
+pub fn owned_issue_tree(
+    router: axum::routing::MethodRouter<AppState>,
+) -> axum::routing::MethodRouter<AppState> {
+    owned(router, &["GET"])
+}
+
 /// The relate path owns POST (`urls/work_item.py:204-205`).
 pub fn owned_relation_relate(
     router: axum::routing::MethodRouter<AppState>,
@@ -468,11 +499,18 @@ async fn require_entity_gate(
     let facts = project_base_facts(pool, workspace_id, workspace_slug, user_id, project_id).await?;
     let scope = TenantScope::new(pidash_types::WorkspaceId::from(workspace_slug.to_owned()));
     let gate = gate_for(route, method);
-    if decide(gate, method, &scope, &facts) {
-        Ok(())
-    } else {
-        Err(Denial::Forbidden)
+    if !decide(gate, method, &scope, &facts) {
+        return Err(Denial::Forbidden);
     }
+    if let Some(info) = crate::project_archived::archived_by_id(pool, *project_id)
+        .await
+        .map_err(|_| Denial::ServerError)?
+    {
+        return Err(Denial::ProjectArchived(
+            crate::project_archived::archived_body(&info),
+        ));
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1345,6 +1383,100 @@ async fn relation_grouped_inner(
     Ok(json_response(StatusCode::OK, body))
 }
 
+/// `GET .../work-items/<id>/tree/` (`IssueTreeAPIEndpoint.get`,
+/// PDASHOSS01-405): the gate, then the `recursive` check (400 before the
+/// source lookup, as the view orders them), then
+/// `orchestration.issue_tree.issue_tree` over the caller's visible pool.
+pub async fn get_issue_tree(
+    State(state): State<AppState>,
+    OriginalUri(original): OriginalUri,
+    Path((slug, project_id, issue_id)): Path<(String, String, String)>,
+    axum::extract::Query(query): axum::extract::Query<pidash_compat::http::QueryMap>,
+    headers: HeaderMap,
+) -> Response {
+    if !crate::runner_runs::is_uuid_path_segment(&issue_id) {
+        return proxy_request(&state, "GET", original.to_string()).await;
+    }
+    let issue_id = issue_id.parse::<Uuid>().expect("checked segment");
+    let recursive = pidash_compat::http::query_last(&query, "recursive");
+    match issue_tree_inner(
+        &state,
+        &headers,
+        &slug,
+        &project_id,
+        &issue_id,
+        recursive.as_deref(),
+    )
+    .await
+    {
+        Ok(response) => response,
+        Err(denial) => denial.into_response(),
+    }
+}
+
+async fn issue_tree_inner(
+    state: &AppState,
+    headers: &HeaderMap,
+    slug: &str,
+    project_id_raw: &str,
+    issue_id: &Uuid,
+    recursive_raw: Option<&str>,
+) -> Result<Response, Denial> {
+    let pre = preamble(state, headers, slug).await?;
+    let project_id = rewrite_project_id(&pre.pool, slug, project_id_raw).await?;
+    let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
+    require_entity_gate(
+        &pre.pool,
+        &workspace_id,
+        slug,
+        &pre.actor.id,
+        &project_id,
+        V1WorkItemsRoute::Tree,
+        "GET",
+    )
+    .await?;
+    // `check_throttles` (after the gate, before the timezone and the body);
+    // an allowed request's headers go on every response the body returns.
+    let rate = super::throttle::check(state, &pre.pool, headers)
+        .await
+        .map_err(|denied| Denial::Throttled(denied.retry_after))?;
+    let mut response = match issue_tree_body(&pre, slug, &project_id, issue_id, recursive_raw).await
+    {
+        Ok(response) => response,
+        Err(denial) => denial.into_response(),
+    };
+    if let Some(rate) = rate {
+        rate.apply(&mut response);
+    }
+    Ok(response)
+}
+
+async fn issue_tree_body(
+    pre: &Preamble,
+    slug: &str,
+    project_id: &Uuid,
+    issue_id: &Uuid,
+    recursive_raw: Option<&str>,
+) -> Result<Response, Denial> {
+    let _tz = activate_timezone(pre.actor.timezone.as_deref())?;
+    let Some(recursive) = operations::issue_tree::parse_recursive(recursive_raw) else {
+        return Err(Denial::BadError(
+            "recursive must be true or false".to_owned(),
+        ));
+    };
+    let out = operations::issue_tree::issue_tree(
+        &pre.pool,
+        slug,
+        &pre.actor.id,
+        project_id,
+        issue_id,
+        recursive,
+    )
+    .await?;
+    let body = serde_json::to_string(&out).map_err(|_| Denial::ServerError)?;
+    Ok(json_response(StatusCode::OK, body))
+}
+
 /// `POST .../relations/relate/` (`views/issue.py:3232-3235`).
 pub async fn post_relate(
     State(state): State<AppState>,
@@ -1536,10 +1668,19 @@ async fn workpad_get_inner(
     };
     let workpad = row.workpad;
     let updated_at = crate::serializer::render_datetime_in(&row.updated_at, &tz);
-    let body = render_workpad(&WorkpadRow {
+    let mut body = render_workpad(&WorkpadRow {
         body: &workpad,
         updated_at: &updated_at,
     });
+    // Stale-write guard read (NEWPIDASH-320 §6.1): additive Rust-only
+    // field — the Django serializer this port mirrors emits `{body,
+    // updated_at}` only, so the hash joins here, not in `render_workpad`.
+    body.insert(
+        "body_sha256".to_owned(),
+        Value::String(pidash_services::orchestration::creation::workpad_sha256(
+            &workpad,
+        )),
+    );
     let body = serde_json::to_string(&body).map_err(|_| Denial::ServerError)?;
     Ok(json_response(StatusCode::OK, body))
 }
@@ -1602,11 +1743,23 @@ async fn workpad_patch_inner(
         transition,
         enqueue,
     };
+    // Stale-write guard (NEWPIDASH-320 §6.1): an optional hex hash of the
+    // body the caller read. Missing or null means unconditional, as
+    // today. A present non-string can never equal a hex digest, so it
+    // 412s exactly like a changed body instead of silently disarming
+    // the guard.
+    let if_body_sha256 = match parsed_body.value.get("if_body_sha256") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(hash)) => Some(hash.clone()),
+        Some(_) => Some(String::new()),
+    };
     let write = operations::workpad::WorkpadWrite {
         slug,
         project_id,
         issue_id: *issue_id,
         body: &parsed_body.value,
+        if_body_sha256,
+        from_run: headers.contains_key(crate::v1_work_items::perms::RUN_ID_HEADER),
     };
     let outcome = operations::workpad::update(&deps, &ctx, &write).await?;
     op_response(outcome)

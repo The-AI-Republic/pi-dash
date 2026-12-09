@@ -156,10 +156,11 @@ describe("pageRowActions", () => {
     expect(entries.map((entry) => entry.label)).toContain(PAGE_ACTION_MOVE_TO);
   });
 
-  it("offers the cross-project move only to a project admin", () => {
+  it("offers the cross-project move whenever the caller may move (member or admin)", () => {
     expect(labels(OWNER)).not.toContain(PAGE_ACTION_MOVE);
+    expect(labels(MEMBER)).not.toContain(PAGE_ACTION_MOVE);
     expect(labels({ ...OWNER, move: true })).toContain(PAGE_ACTION_MOVE);
-    expect(labels({ ...MEMBER, move: true })).not.toContain(PAGE_ACTION_MOVE);
+    expect(labels({ ...MEMBER, move: true })).toContain(PAGE_ACTION_MOVE);
     expect(PAGE_ACTION_MOVE).toBe("Move to project…");
   });
 

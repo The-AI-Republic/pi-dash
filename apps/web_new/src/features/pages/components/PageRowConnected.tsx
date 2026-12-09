@@ -37,7 +37,7 @@ export interface PageRowConnectedProps {
   canDuplicate: boolean;
   /** The caller owns the page or is a project admin. */
   canManage: boolean;
-  /** The viewer is a project admin: the cross-project move (PAGE-017). */
+  /** The viewer is a project member or admin: the cross-project move (PAGE-017). */
   canMove: boolean;
   /** Creates a child page from this row (PAGE-084); absent for guests. */
   onAddSubPage?: (() => void) | undefined;
@@ -104,6 +104,9 @@ export function PageRowConnected({
     })
   );
   const deleteCount = rehomedCount ?? directChildren.data?.length;
+  // A rejected children read is not a pending one: the dialog stays
+  // confirmable and names the failure instead of counting forever.
+  const deleteCountFailed = rehomedCount === undefined && directChildren.isError;
 
   return (
     <>
@@ -139,6 +142,7 @@ export function PageRowConnected({
         onOpenChange={setDeleteOpen}
         pageName={page.name}
         {...(deleteCount === undefined ? {} : { rehomedCount: deleteCount })}
+        {...(deleteCountFailed ? { countFailed: true, onRetryCount: () => void directChildren.refetch() } : {})}
         pending={deletion.pending}
         onConfirm={() => {
           deletion.remove({

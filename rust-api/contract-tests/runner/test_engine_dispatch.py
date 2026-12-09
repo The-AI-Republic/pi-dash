@@ -157,12 +157,12 @@ def _queued_run(seeder, workspace_id, owner_id, pod_id, issue_id, *,
             executor_kind, run_config, required_capabilities, thread_id,
             llm_model, usage, dispatch_attempts, cancel_reason,
             error_details, tool_plan, phase_kind, agent_metadata, pin_kind,
-            created_at)
+            created_at, failure_reason)
            VALUES (%s,%s,%s,%s,%s,%s,
                    NULL,%s,'queued','',%s,
                    %s,'{}','[]','','','{}',0,'',
                    '{}','{}','','{}','locality',
-                   now())""",
+                   now(),'')""",
         (
             run_id, workspace_id, owner_id, created_by, pod_id, issue_id,
             pinned_runner_id, trigger, executor_kind,
@@ -688,6 +688,12 @@ def test_preflight_counts_offline_pod_member_engine(seeder, daemon_world):
     )
     seeder.db.execute("UPDATE projects SET default_state_id = %s WHERE id = %s", (backlog["id"], project["id"]))
     issue_id = seeder.create_issue(ws["id"], project["id"], backlog["id"])["id"]
+    # The owner moves its own issue, so Rust's default "Who can run
+    # issues" policy (DIFF-53) admits the move, as in the cases above.
+    seeder.db.execute(
+        "UPDATE issues SET created_by_id = %s, updated_by_id = %s WHERE id = %s",
+        (daemon_world["owner"]["id"], daemon_world["owner"]["id"], issue_id),
+    )
     client = _v1_client(seeder, daemon_world)
     response = client.patch(
         _project_detail_url(ws, project["id"], issue_id),

@@ -350,10 +350,10 @@ export interface PageMoveInput {
 
 /**
  * POST .../pages/<id>/move/ — move a page (and its sub-pages) into another
- * project of the same workspace. Answers 204 with no body. Refusals carry
- * `{"error": "<reason>"}` (400/403/404): a locked page, a caller who is not
- * an admin of the source project or cannot write to the target, an
- * archived or foreign target, or the source project itself as the target.
+ * project of the same workspace. Answers 200 with the page detail under the
+ * target (ignored here). The caller must be a member or admin of both
+ * projects (403 otherwise); a locked page or a missing target answers 400
+ * `{"error": "<reason>"}`, an archived target 409 `project_archived`.
  */
 export async function movePageToProject(
   client: ApiClient,

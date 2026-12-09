@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cross-project page move (parity/specs/pages.md §3.8 and §11.1, PAGE-017,
-// PDASHOSS01-347). A project admin picks a target from the shared project
+// PDASHOSS01-347). A project member or admin picks a target from the shared project
 // picker, narrowed to the other live projects the viewer can write to, and
 // confirms; the page and its sub-pages then leave this project's collection
 // and appear in the target's. The move is a different feature from the

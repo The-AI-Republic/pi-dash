@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 """Per-issue agent ticker — one clock per issue.
 
@@ -67,6 +70,17 @@ class TickerDisarmReason(models.TextChoices):
     #: same human levers that cleared ``TERMINAL_SIGNAL``.
     STOP_SIGNAL = "stop_signal", "Stop Signal"
     USER_DISABLED = "user_disabled", "User Disabled"
+    #: The last run failed for a reason a retry cannot fix (expired agent
+    #: login, exhausted quota, missing binary, bad model — see
+    #: ``pi_dash.runner.failure.FailurePolicy.NEEDS_HUMAN``). The clock
+    #: stops without spending further ticks; never auto-pauses, so the
+    #: issue stays in the bucket where Re-tick / Run AI can re-arm it once
+    #: the human has fixed the cause.
+    FAILURE_NEEDS_HUMAN = "failure_needs_human", "Failure Needs Human"
+    #: Backstop: ``REPEATED_FAILURE_LIMIT`` runs in a row failed with the
+    #: same ``failure_reason`` regardless of its policy. Same recovery as
+    #: ``FAILURE_NEEDS_HUMAN``.
+    REPEATED_FAILURE = "repeated_failure", "Repeated Failure"
 
 
 def jitter_seconds(interval_seconds: int) -> float:
