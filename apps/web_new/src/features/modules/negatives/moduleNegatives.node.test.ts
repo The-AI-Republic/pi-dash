@@ -55,7 +55,7 @@ const DESKTOP_TOKENS = [
  * build; the spec says none does.
  */
 const EDITION_TOKENS = [
-  /@pidash\/edition/,
+  /@(?:pidash|open-dash)\/edition/,
   /core\/edition/,
   /\bedition\.(flags|routes|sidebar|settingsSections|api|slots|auth)\b/,
   /\bisEditionRouteEnabled\b/,

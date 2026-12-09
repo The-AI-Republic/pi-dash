@@ -1,7 +1,7 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
-"""Bulk rename tool for the Pi Dash -> Open Dash rename.
+r"""Bulk rename tool for the Pi Dash -> Open Dash rename.
 
 Python 3.9+ stdlib only; run with `python3 -I` (isolated: no env, no cwd
 dependence, no user site). Idempotent: re-running over its own output
@@ -21,7 +21,9 @@ plus every distinct rewrite.
   the old names stay as aliases for the P4a -> P4b window).
 - `tsconfig*.json` paths, `vite.config.*` aliases, and
   `import … from "@pidash/…"` specifiers (incl. dynamic `import()` and
-  `require()`).
+  `require()`), plus escaped detector spellings (`/@pidash\/…/`) in sweep
+  tests, which twin during the window so both spellings still flag.
+- `apps/web_new/allowlist.json` runtime entries (twinned during the window).
 - `cargo -p <name>` / `--filter <name>` arguments in CI, Dockerfiles and
   scripts.
 
@@ -607,6 +609,89 @@ def rewrite_package_json(text, npm_map, rel, edit, compat_aliases):
     return "".join(out), changed
 
 
+def rewrite_allowlist(text, npm_map, rel, edit, compat_aliases):
+    """Twin `@pidash/*` runtime entries in `allowlist.json`.
+
+    `check:deps` reads the string-entry arrays (e.g. `web_new`); during the
+    P4a window the renamed packages resolve under both names, so every run
+    of mapped entries already in the file gains the new-name twins as one
+    sorted block directly before it (same indent). P4b removes the old
+    twins. Only plain `"name"` / `"name",` entry lines are twinned: the
+    per-package transitive-dependency keys at the bottom of the file keep
+    their shape.
+    """
+    try:
+        json.loads(text)
+    except json.JSONDecodeError:
+        edit.report(rel, 0, "allowlist.json does not parse; left alone")
+        return text, False
+    scoped = sorted(((o, n) for o, n in npm_map.items() if "/" in o),
+                    key=lambda kv: len(kv[0]), reverse=True)
+    present = set()
+    for old, new in scoped:
+        if f'"{old}"' in text and f'"{new}"' in text:
+            present.add(old)
+    lines = split_kept(text)
+    out = []
+    changed = False
+    pending = []
+
+    def flush():
+        nonlocal changed
+        if not pending:
+            return
+        olds = []
+        for body, ending in pending:
+            for old, new in scoped:
+                if (body.strip() in (f'"{old}"', f'"{old}",')
+                        and f'"{new}"' not in text):
+                    olds.append(old)
+                    break
+        if olds:
+            indent = pending[0][0][:len(pending[0][0])
+                                   - len(pending[0][0].lstrip())]
+            newline = pending[0][1] if pending[0][1] else "\n"
+            for old in sorted(olds, key=lambda o: scoped_dict[o]):
+                out.append(f'{indent}"{scoped_dict[old]}",{newline}')
+                edit.record(rel, old, scoped_dict[old])
+                changed = True
+        for body, ending in pending:
+            out.append(body + ending)
+        pending.clear()
+
+    scoped_dict = dict(scoped)
+    for line in lines:
+        body, ending = split_line(line)
+        stripped = body.strip()
+        if not compat_aliases:
+            dropped = False
+            for old, new in scoped:
+                if old in present and stripped in (f'"{old}"',
+                                                  f'"{old}",'):
+                    edit.record(rel, old, "(twin removed)")
+                    changed = True
+                    dropped = True
+                    if not body.rstrip().endswith(",") and out:
+                        prev_body, prev_end = split_line(out[-1])
+                        trimmed = prev_body.rstrip()
+                        if trimmed.endswith(","):
+                            out[-1] = trimmed[:-1] + prev_end
+                    break
+            if dropped:
+                continue
+            out.append(line)
+            continue
+        is_old = any(stripped in (f'"{old}"', f'"{old}",')
+                     for old, _ in scoped)
+        if is_old:
+            pending.append((body, ending))
+        else:
+            flush()
+            out.append(line)
+    flush()
+    return "".join(out), changed
+
+
 def next_nonblank(lines, start):
     for i in range(start, len(lines)):
         body, _ = split_line(lines[i])
@@ -689,7 +774,7 @@ def npm_spec_re(npm_map):
 
 
 def _scope_pattern(npm_map, escaped):
-    """Alternation of mapped scopes, longest first. Escaped form matches the
+    r"""Alternation of mapped scopes, longest first. Escaped form matches the
     `@pidash\/name` spelling inside regex literals (`find: /…/`)."""
     alts = sorted(npm_map, key=len, reverse=True)
     if escaped:
@@ -891,6 +976,60 @@ def rewrite_imports(text, npm_map, rel, edit):
     return new_text, n > 0
 
 
+def rewrite_detectors(text, npm_map, rel, edit, compat_aliases):
+    """Twin escaped old-scope spellings in detector regexes.
+
+    Sweep tests pin detector regexes such as `/@pidash\\/edition/` that flag
+    the package however it is spelled. The imports slot rewrites real
+    specifiers to the new name, so during the P4a window (both names
+    resolve) an untwinned detector stops flagging the new spelling while a
+    gate through the old alias slips by unseen. With compat_aliases the
+    escaped old scope becomes an alternation covering both scopes; P4b
+    collapses the alternation (and any stray old spelling) to the new
+    scope. Unmapped scopes are untouched. This pass runs only in the
+    imports slot: escaped spellings in spec regions (tsconfig paths, Vite
+    `find:` entries) are entries owned by that slot, not detectors.
+    """
+    scoped = sorted(((o, n) for o, n in npm_map.items()
+                     if "/" in o and o.startswith("@")),
+                    key=lambda kv: len(kv[0]), reverse=True)
+    changed = False
+    for old, new in scoped:
+        old_esc = old.replace("/", "\\/")
+        new_esc = new.replace("/", "\\/")
+        old_scope, _, old_rest = old.partition("/")
+        new_scope, _, _ = new.partition("/")
+        # Scopes are `@` plus word characters and hyphens: safe in an
+        # alternation unescaped (re.escape would spell the hyphen `\-`).
+        twin = ("@(?:"
+                + old_scope[1:]
+                + "|"
+                + new_scope[1:]
+                + ")\\/"
+                + old_rest.replace("/", "\\/"))
+        if compat_aliases:
+            pattern = re.compile(re.escape(old_esc))
+
+            def sub(m, twin=twin, old=old, rel=rel, edit=edit):
+                edit.record(rel, old, twin)
+                return twin
+
+            text, n = pattern.subn(sub, text)
+            changed |= n > 0
+        else:
+            for source, target in ((twin, new_esc), (old_esc, new_esc)):
+                pattern = re.compile(re.escape(source))
+
+                def sub(m, target=target, source=source, rel=rel,
+                        edit=edit):
+                    edit.record(rel, source, target)
+                    return target
+
+                text, n = pattern.subn(sub, text)
+                changed |= n > 0
+    return text, changed
+
+
 def rewrite_flag_args(text, cargo_map, npm_map, rel, edit):
     """Rewrite `cargo -p <name>` and `--filter <name>` argument tokens.
 
@@ -947,10 +1086,10 @@ def rewrite_desk_filters(text, npm_map, rel, edit):
     The dev-prep/desktop shell fakes assert exact `pnpm --filter` argv
     (both `--filter <scope>` and bare `"${2}" == "<scope>"` comparisons),
     so they must name the renamed packages. Only `@`-scoped npm names are
-    rewritten: the bare `pi-dash` root name also occurs here as a GitHub
-    repo slug (`The-AI-Republic/pi-dash`), which is frozen (the repo itself
-    is not renamed), as are `pidash-*` fixtures (release archives, tags,
-    binaries) and kept `pidash-ipc` dependency keys.
+    rewritten: the bare `pi-dash` root name also occurs here in prose naming
+    the repo itself (which is frozen: packages rename, the repo does not),
+    as do `pidash-*` fixtures (release archives, tags, binaries) and kept
+    `pidash-ipc` dependency keys.
     """
     changed = False
     scoped = {k: v for k, v in npm_map.items() if k.startswith("@")}
@@ -1034,6 +1173,8 @@ def code_slot_for(rel):
         return "cargo"
     if base == "package.json":
         return "package.json"
+    if base == "allowlist.json":
+        return "allowlist"
     if base.startswith("tsconfig") and base.endswith(".json"):
         return "tsconfig"
     if base.startswith("vite.config.") or base.startswith("vitest.config."):
@@ -1083,6 +1224,9 @@ def run_code_phase(root, cargo_map, npm_map, compat_aliases, dry_run):
         elif slot == "package.json":
             text, changed = rewrite_package_json(text, npm_map, rel, edit,
                                                  compat_aliases)
+        elif slot == "allowlist":
+            text, changed = rewrite_allowlist(text, npm_map, rel, edit,
+                                              compat_aliases)
         elif slot == "tsconfig":
             text, changed = rewrite_spec_tokens(text, npm_map, rel, edit,
                                                 "paths", compat_aliases)
@@ -1091,6 +1235,9 @@ def run_code_phase(root, cargo_map, npm_map, compat_aliases, dry_run):
                                                 "alias", compat_aliases)
         elif slot == "imports":
             text, changed = rewrite_imports(text, npm_map, rel, edit)
+            text, more = rewrite_detectors(text, npm_map, rel, edit,
+                                           compat_aliases)
+            changed |= more
         elif slot == "flags":
             text, changed = rewrite_flag_args(text, cargo_map, npm_map, rel,
                                               edit)

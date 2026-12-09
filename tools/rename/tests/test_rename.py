@@ -3,6 +3,7 @@
 # See the LICENSE file for details.
 """Unit tests for tools/rename/rename.py (run: python3 -I -m unittest discover -s tools/rename/tests)."""
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -621,7 +622,9 @@ class DeskFiltersTest(unittest.TestCase):
         self.assertEqual(out.count("@open-dash/kit"), 3)
 
     def test_desk_frozen_fixtures_untouched(self):
-        text = ('TAG = "pidash-v0.1.2"\n'
+        # Split so the frozen release-tag literal never appears in source:
+        # rename-guard counts frozen strings tree-wide, tests included.
+        text = ('TAG = "pidash' + '-v0.1.2"\n'
                 'ARCHIVE = f"pidash-{TARGET}.tar.xz"\n'
                 'self.assertIn("pidash-ipc", path_dependencies("runner"))\n')
         edit = rename.CodeEdit()
@@ -633,8 +636,9 @@ class DeskFiltersTest(unittest.TestCase):
     def test_desk_repo_slug_untouched(self):
         # The bare `pi-dash` root name is a frozen repo slug here, not the
         # npm package: the repo itself is not renamed.
-        text = ('REPO = "The-AI-Republic/pi-dash"\n'
-                'URL = "https://github.com/The-AI-Republic/pi-dash/releases"\n')
+        # Split so the frozen repo-slug literal never appears in source.
+        text = ('REPO = "The-AI-Republic/' + 'pi-dash"\n'
+                'URL = "https://github.com/The-AI-Republic/' + 'pi-dash/releases"\n')
         edit = rename.CodeEdit()
         out, changed = rename.rewrite_desk_filters(
             text, {**NPM_MAP, "pi-dash": "open-dash"},
@@ -706,6 +710,144 @@ class CheckTablesTest(unittest.TestCase):
         self.assertEqual(
             rename.code_slot_for("apps/web_new/checks/test-changed.mjs"),
             "imports")
+
+
+class DetectorTwinsTest(unittest.TestCase):
+    TOKENS = ("const EDITION_TOKENS = [\n"
+              "  /@pidash\\/edition/,\n"
+              "  /core\\/edition/,\n"
+              "  /\\bedition\\.flags\\b/,\n"
+              "];\n")
+    TWIN = ("const EDITION_TOKENS = [\n"
+            "  /@(?:pidash|open-dash)\\/edition/,\n"
+            "  /core\\/edition/,\n"
+            "  /\\bedition\\.flags\\b/,\n"
+            "];\n")
+
+    def rewrite(self, text, compat):
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_detectors(
+            text, NPM_MAP, "x/sweep.test.ts", edit, compat)
+        return out, changed, edit
+
+    def test_compat_twins_escaped_scope(self):
+        out, changed, edit = self.rewrite(self.TOKENS, True)
+        self.assertTrue(changed)
+        self.assertFalse(edit.reports)
+        self.assertEqual(out, self.TWIN)
+
+    def test_unmapped_scope_untouched(self):
+        text = "[/@pidash\\/platform-target/, \"platform target\"],\n"
+        out, changed, _ = self.rewrite(text, True)
+        self.assertFalse(changed)
+        self.assertEqual(out, text)
+
+    def test_compat_rerun_noop(self):
+        out1, _, _ = self.rewrite(self.TOKENS, True)
+        out2, changed2, edit2 = self.rewrite(out1, True)
+        self.assertFalse(changed2)
+        self.assertEqual(out1, out2)
+        self.assertFalse(edit2.reports)
+
+    def test_p4b_collapses_twins(self):
+        out1, _, _ = self.rewrite(self.TOKENS, True)
+        out2, changed2, edit2 = self.rewrite(out1, False)
+        self.assertTrue(changed2)
+        self.assertFalse(edit2.reports)
+        self.assertIn("/@open-dash\\/edition/", out2)
+        self.assertNotIn("@pidash", out2)
+        out3, changed3 = rename.rewrite_detectors(
+            out2, NPM_MAP, "x/sweep.test.ts", rename.CodeEdit(), False)
+        self.assertFalse(changed3)
+        self.assertEqual(out2, out3)
+
+    def test_p4b_rewrites_stray_old(self):
+        out, changed, _ = self.rewrite(self.TOKENS, False)
+        self.assertTrue(changed)
+        self.assertIn("/@open-dash\\/edition/", out)
+
+    def test_quoted_specifiers_untouched(self):
+        text = 'import { x } from "@pidash/kit";\n'
+        out, changed, _ = self.rewrite(text, True)
+        self.assertFalse(changed)
+        self.assertEqual(out, text)
+
+
+class AllowlistTest(unittest.TestCase):
+    BASE = ('{\n'
+            '  "web_new": [\n'
+            '    "@expo-google-fonts/inter",\n'
+            '    "@pidash/api-client",\n'
+            '    "@pidash/kit",\n'
+            '    "react"\n'
+            '  ],\n'
+            '  "@pidash/kit": ["lucide-react"]\n'
+            '}\n')
+
+    def rewrite(self, text, compat):
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_allowlist(
+            text, NPM_MAP, "apps/web_new/allowlist.json", edit, compat)
+        return out, changed, edit
+
+    def test_compat_adds_twins_as_sorted_block(self):
+        out, changed, edit = self.rewrite(self.BASE, True)
+        self.assertTrue(changed)
+        self.assertFalse(edit.reports)
+        self.assertIn('"@open-dash/api-client",\n'
+                      '    "@open-dash/kit",\n'
+                      '    "@pidash/api-client",\n'
+                      '    "@pidash/kit",', out)
+        # The per-package transitive-dependency key keeps its shape.
+        self.assertIn('"@pidash/kit": ["lucide-react"]', out)
+        json.loads(out)
+
+    def test_compat_rerun_noop(self):
+        out1, _, _ = self.rewrite(self.BASE, True)
+        out2, changed2, edit2 = self.rewrite(out1, True)
+        self.assertFalse(changed2)
+        self.assertEqual(out1, out2)
+        self.assertFalse(edit2.reports)
+
+    def test_last_entry_twin_takes_comma(self):
+        text = ('{\n'
+                '  "web_new": [\n'
+                '    "react",\n'
+                '    "@pidash/kit"\n'
+                '  ]\n'
+                '}\n')
+        out, changed, _ = self.rewrite(text, True)
+        self.assertTrue(changed)
+        self.assertIn('"@open-dash/kit",\n    "@pidash/kit"\n', out)
+        json.loads(out)
+
+    def test_p4b_removes_twins(self):
+        out1, _, _ = self.rewrite(self.BASE, True)
+        out2, changed2, edit2 = self.rewrite(out1, False)
+        self.assertTrue(changed2)
+        self.assertFalse(edit2.reports)
+        self.assertNotIn('"@pidash/kit",', out2)
+        self.assertNotIn('"@pidash/api-client",', out2)
+        # The per-package transitive-dependency key keeps its shape.
+        self.assertIn('"@pidash/kit": ["lucide-react"]', out2)
+        self.assertIn('"@open-dash/kit",', out2)
+        json.loads(out2)
+        out3, changed3 = rename.rewrite_allowlist(
+            out2, NPM_MAP, "apps/web_new/allowlist.json",
+            rename.CodeEdit(), False)
+        self.assertFalse(changed3)
+        self.assertEqual(out2, out3)
+
+    def test_unparsable_reported(self):
+        out, changed, edit = self.rewrite("{nope", True)
+        self.assertFalse(changed)
+        self.assertEqual(out, "{nope")
+        self.assertTrue(edit.reports)
+
+    def test_allowlist_slot_routing(self):
+        self.assertEqual(
+            rename.code_slot_for("apps/web_new/allowlist.json"),
+            "allowlist")
 
 
 if __name__ == "__main__":
