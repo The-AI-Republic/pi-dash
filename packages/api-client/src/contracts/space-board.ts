@@ -15,8 +15,6 @@ export const SpaceBoardProject = z.object({
   id: uuid(),
   identifier: z.string(),
   name: z.string(),
-  cover_image: z.nullable(z.string()),
-  cover_image_url: z.nullable(z.string()),
   logo_props: z.record(z.string(), z.unknown()),
   description: z.string(),
   is_default: z.boolean(),
@@ -67,14 +65,13 @@ export type SpaceBoardSettings = z.infer<typeof SpaceBoardSettings>;
 
 /**
  * Board display metadata. Every field the public page might not have is
- * optional; `cover_image` is surfaced but deliberately never rendered.
+ * optional.
  */
 export const SpaceBoardMeta = z.object({
   id: z.optional(uuid()),
   identifier: z.optional(z.string()),
   name: z.optional(z.string()),
   description: z.optional(z.string()),
-  cover_image: z.optional(z.nullable(z.string())),
   icon_prop: z.optional(z.unknown()),
   emoji: z.optional(z.nullable(z.string())),
 });

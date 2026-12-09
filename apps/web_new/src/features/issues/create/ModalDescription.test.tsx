@@ -93,8 +93,6 @@ function editorAnswer(responseHtml: string) {
       id: PROJECT,
       identifier: "ATL",
       name: "Atlas",
-      cover_image: null,
-      cover_image_url: null,
       logo_props: {},
       description: "",
       is_default: true,

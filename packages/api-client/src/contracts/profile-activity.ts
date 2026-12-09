@@ -34,7 +34,6 @@ export const UserProfileIdentity = z.object({
   last_name: z.string(),
   display_name: z.string(),
   avatar_url: z.nullable(z.string()),
-  cover_image_url: z.nullable(z.string()),
   date_joined: dateTime(),
   user_timezone: z.string(),
 });

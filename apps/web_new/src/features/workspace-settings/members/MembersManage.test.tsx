@@ -126,8 +126,6 @@ function transportFor(state: ServerState) {
         display_name: "Parity oracle",
         avatar: "",
         avatar_url: null,
-        cover_image: null,
-        cover_image_url: null,
         date_joined: "2025-01-01T00:00:00Z",
         user_timezone: "UTC",
         is_active: true,

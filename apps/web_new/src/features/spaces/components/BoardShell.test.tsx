@@ -16,8 +16,6 @@ function settingsWith(logo: Record<string, unknown>, name = "Public board"): Spa
       id: "11111111-1111-4111-8111-111111111111",
       identifier: "SPC",
       name,
-      cover_image: null,
-      cover_image_url: null,
       logo_props: logo,
       description: "",
       is_default: false,

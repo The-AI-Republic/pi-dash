@@ -33,7 +33,6 @@ export const AdminMe = z.object({
   id: uuid(),
   avatar: z.string(),
   avatar_url: z.nullable(z.string()),
-  cover_image: z.nullable(z.string()),
   date_joined: dateTime(),
   display_name: z.string(),
   email: z.email(),

@@ -44,7 +44,6 @@ const segregation: UserProfileSegregation = {
     last_name: "Whelan",
     display_name: "Opal W.",
     avatar_url: null,
-    cover_image_url: null,
     date_joined: "2026-03-09T12:00:00Z",
     user_timezone: "UTC",
   },

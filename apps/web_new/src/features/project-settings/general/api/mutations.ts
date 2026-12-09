@@ -137,7 +137,7 @@ export interface EmblemUploadInput {
 export function useUploadEmblem(slug: string, projectId: string) {
   return useMutation<string, Error, EmblemUploadInput>({
     mutationFn: ({ file, uploadBytes }) =>
-      uploadProjectAsset(getAppClient(), slug, projectId, "PROJECT_COVER", file, uploadBytes),
+      uploadProjectAsset(getAppClient(), slug, projectId, "PROJECT_LOGO", file, uploadBytes),
     onError: () => {
       notifyError(EMBLEM_UPLOAD_FAILED_TITLE, EMBLEM_UPLOAD_FAILED_MESSAGE);
     },

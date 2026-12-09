@@ -62,8 +62,6 @@ describe("Me with a non-UTC timezone", () => {
     display_name: "Parity Oracle",
     avatar: "",
     avatar_url: null,
-    cover_image: null,
-    cover_image_url: null,
     date_joined: TOKYO,
     user_timezone: "Asia/Tokyo",
     is_active: true,

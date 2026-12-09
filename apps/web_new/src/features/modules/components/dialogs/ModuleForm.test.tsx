@@ -119,8 +119,6 @@ const ME = {
   display_name: "Rich Owner",
   avatar: "",
   avatar_url: null,
-  cover_image: null,
-  cover_image_url: null,
   date_joined: "2026-01-02T03:04:05Z",
   user_timezone: "UTC",
   is_active: true,

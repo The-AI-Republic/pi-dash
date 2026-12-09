@@ -45,7 +45,6 @@ function segregation(overrides: Partial<UserProfileSegregation["user_data"]> = {
       last_name: "Whelan",
       display_name: "Opal W.",
       avatar_url: null,
-      cover_image_url: "https://files.example.test/cover.png",
       date_joined: "2026-03-09T12:00:00Z",
       user_timezone: "Pacific/Kiritimati",
       ...overrides,

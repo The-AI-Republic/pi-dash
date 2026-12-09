@@ -57,8 +57,6 @@ function meFixture(overrides: Record<string, unknown> = {}) {
     display_name: "",
     avatar: "",
     avatar_url: null,
-    cover_image: null,
-    cover_image_url: null,
     date_joined: "2024-01-02T03:04:05Z",
     user_timezone: "UTC",
     is_active: true,

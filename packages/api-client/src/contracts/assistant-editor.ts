@@ -40,8 +40,6 @@ export const EditorTaskProjectDetail = z.object({
   id: uuid(),
   identifier: z.string(),
   name: z.string(),
-  cover_image: z.nullable(z.string()),
-  cover_image_url: z.nullable(z.string()),
   logo_props: z.record(z.string(), z.unknown()),
   description: z.string(),
   is_default: z.boolean(),

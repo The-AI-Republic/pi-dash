@@ -55,8 +55,6 @@ const ME = {
   display_name: "Ada Byron",
   avatar: "",
   avatar_url: "https://cdn.test/ada.png",
-  cover_image: null,
-  cover_image_url: null,
   date_joined: "2024-01-02T03:04:05Z",
   user_timezone: "UTC",
   is_active: true,

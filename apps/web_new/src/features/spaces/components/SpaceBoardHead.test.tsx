@@ -48,7 +48,7 @@ describe("SpaceBoardHead", () => {
     const seen: string[] = [];
     renderHead("anchor-1", async (url) => {
       seen.push(url);
-      return reply(200, { name: "Public board", description: "Team roadmap", cover_image: "https://cdn.test/c.png" });
+      return reply(200, { name: "Public board", description: "Team roadmap" });
     });
     await waitFor(() => expect(document.title).toBe("Public board"));
     expect(metaContent('meta[name="description"]')).toBe("Team roadmap");

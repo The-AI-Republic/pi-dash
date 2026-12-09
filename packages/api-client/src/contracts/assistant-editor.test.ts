@@ -51,8 +51,6 @@ describe("editor tasks", () => {
               id: PROJECT,
               identifier: "CT",
               name: "Contract",
-              cover_image: null,
-              cover_image_url: null,
               logo_props: {},
               description: "",
               is_default: false,

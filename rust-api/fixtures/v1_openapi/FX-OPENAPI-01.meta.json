@@ -19,12 +19,8 @@
     "SERVE_INCLUDE_SCHEMA": false,
     "SCHEMA_PATH_PREFIX": "/api/v1/",
     "SCHEMA_CACHE_TIMEOUT": 0,
-    "PREPROCESSING_HOOKS": [
-      "pi_dash.utils.openapi.hooks.preprocess_filter_api_v1_paths"
-    ],
-    "POSTPROCESSING_HOOKS": [
-      "pi_dash.utils.openapi.hooks.postprocess_project_id_dual_form"
-    ],
+    "PREPROCESSING_HOOKS": ["pi_dash.utils.openapi.hooks.preprocess_filter_api_v1_paths"],
+    "POSTPROCESSING_HOOKS": ["pi_dash.utils.openapi.hooks.postprocess_project_id_dual_form"],
     "SERVERS": [
       {
         "url": "http://localhost:8000",
@@ -38,7 +34,7 @@
     "TAGS": [
       {
         "name": "Assets",
-        "description": "**File Upload & Presigned URLs**\n\nGenerate presigned URLs for direct file uploads to cloud storage. Handle user avatars, cover images, and generic project assets with secure upload workflows.\n\n*Key Features:*\n- Generate presigned URLs for S3 uploads\n- Support for user avatars and cover images\n- Generic asset upload for projects\n- File validation and size limits\n\n*Use Cases:* User profile images, project file uploads, secure direct-to-cloud uploads."
+        "description": "**File Upload & Presigned URLs**\n\nGenerate presigned URLs for direct file uploads to cloud storage. Handle user avatars and generic project assets with secure upload workflows.\n\n*Key Features:*\n- Generate presigned URLs for S3 uploads\n- Support for user avatars\n- Generic asset upload for projects\n- File validation and size limits\n\n*Use Cases:* User profile images, project file uploads, secure direct-to-cloud uploads."
       },
       {
         "name": "Cycles",
@@ -93,9 +89,7 @@
         "description": "**Work Items & Tasks**\n\nCreate and manage work items like tasks, bugs, features, and user stories. The core entities for tracking work in your projects.\n\n*Key Features:*\n- Create, update, and manage work items\n- Assign to team members and set priorities\n- Track progress through workflow states\n- Set due dates, estimates, and relationships\n\n*Use Cases:* Bug tracking, task management, feature development, sprint planning."
       }
     ],
-    "AUTHENTICATION_WHITELIST": [
-      "pi_dash.api.middleware.api_authentication.APIKeyAuthentication"
-    ],
+    "AUTHENTICATION_WHITELIST": ["pi_dash.api.middleware.api_authentication.APIKeyAuthentication"],
     "COMPONENT_NO_READ_ONLY_REQUIRED": true,
     "COMPONENT_SPLIT_REQUEST": true,
     "ENUM_NAME_OVERRIDES": {
@@ -129,7 +123,7 @@
     "TAGS": [
       {
         "name": "Assets",
-        "description": "**File Upload & Presigned URLs**\n\nGenerate presigned URLs for direct file uploads to cloud storage. Handle user avatars, cover images, and generic project assets with secure upload workflows.\n\n*Key Features:*\n- Generate presigned URLs for S3 uploads\n- Support for user avatars and cover images\n- Generic asset upload for projects\n- File validation and size limits\n\n*Use Cases:* User profile images, project file uploads, secure direct-to-cloud uploads."
+        "description": "**File Upload & Presigned URLs**\n\nGenerate presigned URLs for direct file uploads to cloud storage. Handle user avatars and generic project assets with secure upload workflows.\n\n*Key Features:*\n- Generate presigned URLs for S3 uploads\n- Support for user avatars\n- Generic asset upload for projects\n- File validation and size limits\n\n*Use Cases:* User profile images, project file uploads, secure direct-to-cloud uploads."
       },
       {
         "name": "Cycles",
@@ -200,9 +194,7 @@
       "Work Item Links",
       "Work Items"
     ],
-    "AUTHENTICATION_WHITELIST": [
-      "pi_dash.api.middleware.api_authentication.APIKeyAuthentication"
-    ],
+    "AUTHENTICATION_WHITELIST": ["pi_dash.api.middleware.api_authentication.APIKeyAuthentication"],
     "COMPONENT_NO_READ_ONLY_REQUIRED": true,
     "COMPONENT_SPLIT_REQUEST": true,
     "ENUM_NAME_OVERRIDES": {
@@ -212,11 +204,7 @@
     "SCHEMA_PATH_PREFIX": "/api/v1/",
     "SERVE_INCLUDE_SCHEMA": false,
     "SCHEMA_CACHE_TIMEOUT": 0,
-    "PREPROCESSING_HOOKS": [
-      "pi_dash.utils.openapi.hooks.preprocess_filter_api_v1_paths"
-    ],
-    "POSTPROCESSING_HOOKS": [
-      "pi_dash.utils.openapi.hooks.postprocess_project_id_dual_form"
-    ]
+    "PREPROCESSING_HOOKS": ["pi_dash.utils.openapi.hooks.preprocess_filter_api_v1_paths"],
+    "POSTPROCESSING_HOOKS": ["pi_dash.utils.openapi.hooks.postprocess_project_id_dual_form"]
   }
 }

@@ -14,8 +14,6 @@ function detailsWith(logoProps: Record<string, unknown>): SpaceBoardProject {
     id: "11111111-1111-4111-8111-111111111111",
     identifier: "SPC",
     name: "Public board",
-    cover_image: null,
-    cover_image_url: null,
     logo_props: logoProps,
     description: "",
     is_default: false,

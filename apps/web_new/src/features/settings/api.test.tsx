@@ -304,8 +304,6 @@ describe("email writes", () => {
         ...ME_ROW,
         email: "grace@example.com",
         username: "ada",
-        cover_image: null,
-        cover_image_url: null,
         date_joined: "2024-01-01T00:00:00Z",
         user_timezone: "UTC",
         is_active: true,

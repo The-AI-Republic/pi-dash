@@ -153,10 +153,8 @@ pub const ENTITY_TYPES: &[&str] = &[
     "ISSUE_DESCRIPTION",
     "COMMENT_DESCRIPTION",
     "PAGE_DESCRIPTION",
-    "USER_COVER",
     "USER_AVATAR",
     "WORKSPACE_LOGO",
-    "PROJECT_COVER",
     "DRAFT_ISSUE_ATTACHMENT",
     "DRAFT_ISSUE_DESCRIPTION",
 ];
@@ -195,11 +193,12 @@ pub fn validate_file_size(size: u64, limit: u64) -> Result<(), &'static str> {
 }
 
 /// Entity types served from the static endpoint (`asset_url` first branch,
-/// `asset.py:81-87`).
+/// `asset.py:81-87`), plus the new-system-only `PROJECT_LOGO` emblem
+/// (PDASHOSS01-237; Django rejects it).
 pub fn is_static_asset_type(entity_type: &str) -> bool {
     matches!(
         entity_type,
-        "WORKSPACE_LOGO" | "USER_AVATAR" | "USER_COVER" | "PROJECT_COVER"
+        "WORKSPACE_LOGO" | "USER_AVATAR" | "PROJECT_LOGO"
     )
 }
 
@@ -335,7 +334,7 @@ mod tests {
         let mut const_values = owned(ENTITY_TYPES);
         const_values.sort();
         assert_eq!(const_values, fixture_values);
-        assert_eq!(ENTITY_TYPES.len(), 10, "EntityTypeContext holds 10 values");
+        assert_eq!(ENTITY_TYPES.len(), 8, "EntityTypeContext holds 8 values");
     }
 
     #[test]
@@ -382,6 +381,11 @@ mod tests {
         );
         assert_eq!(examples[2]["asset_url"], serde_json::Value::Null);
         assert_eq!(asset_url(None, id, "acme", project_id, issue_id), None);
+        // The new-system-only emblem serves from the static endpoint.
+        assert_eq!(
+            asset_url(Some("PROJECT_LOGO"), id, "acme", project_id, issue_id).as_deref(),
+            Some("/api/assets/v2/static/3f9a2c1e-9b1a-4d2e-8f3a-1a2b3c4d5e6f/")
+        );
     }
 
     #[test]

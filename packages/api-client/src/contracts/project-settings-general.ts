@@ -78,8 +78,9 @@ async function defaultByteUpload(url: string, body: FormData): Promise<ByteUploa
  * The grant and confirm legs ride the workspace asset route
  * (`POST /api/assets/v2/workspaces/<slug>/`) with the project id as
  * `entity_identifier`, which is the shape the server's workspace handler
- * accepts: it assigns `project_id` once from that identifier and its
- * confirm leg wires the asset onto the project's cover slot. The
+ * accepts: it assigns `project_id` once from that identifier while the
+ * confirm leg stays a no-op (the emblem URL is stored on the project's
+ * `logo_props` by the later settings PATCH, never on the asset row). The
  * project-scoped route is deliberately not used: its handler passes
  * `project_id` both explicitly and through the entity-id lookup, which
  * raises before the grant is answered. Nothing here rewires the signed-in
@@ -89,7 +90,7 @@ export async function uploadProjectAsset(
   client: ApiClient,
   slug: string,
   projectId: string,
-  entityType: "PROJECT_COVER",
+  entityType: "PROJECT_LOGO",
   file: File,
   uploadBytes: ByteUpload = defaultByteUpload
 ): Promise<string> {

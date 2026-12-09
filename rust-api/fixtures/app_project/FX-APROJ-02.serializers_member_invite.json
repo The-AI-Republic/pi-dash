@@ -32,8 +32,6 @@
         "id": "8ddb0885-215e-4ae3-a772-bfa2b42d4295",
         "identifier": "P4E33A3A",
         "name": "P4e33a3a3",
-        "cover_image": null,
-        "cover_image_url": null,
         "logo_props": {},
         "description": "",
         "is_default": true
@@ -142,8 +140,6 @@
         "id": "8ddb0885-215e-4ae3-a772-bfa2b42d4295",
         "identifier": "P4E33A3A",
         "name": "P4e33a3a3",
-        "cover_image": null,
-        "cover_image_url": null,
         "logo_props": {},
         "description": "",
         "is_default": true
@@ -224,14 +220,7 @@
     }
   },
   "member_role": {
-    "keys": [
-      "id",
-      "role",
-      "member",
-      "project",
-      "original_role",
-      "created_at"
-    ],
+    "keys": ["id", "role", "member", "project", "original_role", "created_at"],
     "data": {
       "id": "cfe32791-6566-4044-978f-3ecf21414596",
       "role": 20,
@@ -242,14 +231,7 @@
     }
   },
   "member_role_fields_kwarg_ignored": {
-    "keys": [
-      "id",
-      "role",
-      "member",
-      "project",
-      "original_role",
-      "created_at"
-    ],
+    "keys": ["id", "role", "member", "project", "original_role", "created_at"],
     "data": {
       "id": "cfe32791-6566-4044-978f-3ecf21414596",
       "role": 20,
@@ -260,12 +242,7 @@
     }
   },
   "preference": {
-    "keys": [
-      "preferences",
-      "project_id",
-      "member_id",
-      "workspace_id"
-    ],
+    "keys": ["preferences", "project_id", "member_id", "workspace_id"],
     "data": {
       "preferences": {
         "pages": {
@@ -346,8 +323,6 @@
         "id": "8ddb0885-215e-4ae3-a772-bfa2b42d4295",
         "identifier": "P4E33A3A",
         "name": "P4e33a3a3",
-        "cover_image": null,
-        "cover_image_url": null,
         "logo_props": {},
         "description": "",
         "is_default": true
@@ -372,15 +347,7 @@
     }
   },
   "nested_user_lite": {
-    "keys": [
-      "id",
-      "first_name",
-      "last_name",
-      "avatar",
-      "avatar_url",
-      "is_bot",
-      "display_name"
-    ],
+    "keys": ["id", "first_name", "last_name", "avatar", "avatar_url", "is_bot", "display_name"],
     "data": {
       "id": "86ce5cd4-f3fe-4d07-909f-2be168a0fab6",
       "first_name": "Fix",
@@ -416,12 +383,7 @@
     }
   },
   "nested_workspace_lite": {
-    "keys": [
-      "name",
-      "slug",
-      "id",
-      "logo_url"
-    ],
+    "keys": ["name", "slug", "id", "logo_url"],
     "data": {
       "name": "fx02 4e33a3a3",
       "slug": "fx02w-4e33a3a3",

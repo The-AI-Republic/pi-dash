@@ -98,9 +98,6 @@ function projectRow(overrides: Record<string, unknown> = {}) {
     is_default: false,
     guest_view_all_features: false,
     members_can_edit_states: false,
-    cover_image: null,
-    cover_image_asset: null,
-    cover_image_url: null,
     estimate: null,
     archive_in: 0,
     close_in: 0,
@@ -694,7 +691,7 @@ describe("PSET-007 emblem", () => {
     // The grant and confirm use the workspace asset route: the project-scoped
     // route refuses the shape the server's handler builds.
     expect(calls.find((call) => call.url === `https://api.test${WORKSPACE_ASSET_PATH}`)?.body).toMatchObject({
-      entity_type: "PROJECT_COVER",
+      entity_type: "PROJECT_LOGO",
       entity_identifier: UUID,
     });
     expect(calls.some((call) => call.url === `https://api.test${WORKSPACE_ASSET_PATH}` && call.method === "POST")).toBe(

@@ -21,8 +21,6 @@ const settings = {
     id: UUID2,
     identifier: "CT",
     name: "Contract",
-    cover_image: null,
-    cover_image_url: null,
     logo_props: {},
     description: "Board",
     is_default: true,
@@ -101,7 +99,6 @@ describe("space board contracts", () => {
       identifier: "CT",
       name: "Contract",
       description: "Board",
-      cover_image: null,
       icon_prop: null,
       emoji: null,
     });
