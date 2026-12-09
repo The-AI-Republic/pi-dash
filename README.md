@@ -58,8 +58,7 @@ Open Dash is agent-agnostic — bring your own coding agent. Today the runner sh
 
 ## 🚀 Installation
 
-> **Open Dash Cloud** is now live at
-> **[pidash.airepublic.com](https://pidash.airepublic.com)** — sign up to get started without running your own infrastructure. Prefer to self-host? Follow the steps below.
+> **Open Dash Cloud** is now live at the hosted address above — sign up to get started without running your own infrastructure. Prefer to self-host? Follow the steps below.
 
 Open Dash is built to run on your own machine. You need the platform (step 1), a runner on the machine where your coding agent works (step 2) and the agent itself (step 3).
 
