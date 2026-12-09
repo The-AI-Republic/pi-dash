@@ -9,6 +9,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { PRODUCT_NAME } from "../../instance/index.js";
 import { AUTH_PROVIDER_BY_SLUG } from "../providerAuth.js";
 import { resetAdminStores } from "../stores.js";
 import { useAdminThemeStore } from "../theme.js";
@@ -40,7 +41,7 @@ describe("provider shell", () => {
     renderShell("github", { ready: true });
     expect(screen.getByTestId("admin-auth-provider-name")).toHaveTextContent("GitHub");
     expect(screen.getByTestId("admin-auth-provider-description")).toHaveTextContent(
-      "Allow members to login or sign up to pi dash with their GitHub accounts."
+      `Allow members to login or sign up to ${PRODUCT_NAME} with their GitHub accounts.`
     );
     expect(document.title).toBe("GitHub Authentication - God Mode");
     expect(screen.getByTestId("provider-form")).toBeInTheDocument();

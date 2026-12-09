@@ -116,8 +116,8 @@ describe("WorkspacePaletteEntries", () => {
         "shell.change-theme",
         "shell.change-timezone",
         "shell.forum",
-        "shell.open-shortcuts",
         "shell.docs",
+        "shell.open-shortcuts",
         "shell.report-bug",
       ])
     );
@@ -149,8 +149,8 @@ describe("WorkspacePaletteEntries", () => {
         "shell.change-theme",
         "shell.change-timezone",
         "shell.forum",
-        "shell.open-shortcuts",
         "shell.docs",
+        "shell.open-shortcuts",
         "shell.report-bug",
       ])
     );

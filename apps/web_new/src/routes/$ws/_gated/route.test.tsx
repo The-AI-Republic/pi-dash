@@ -810,8 +810,8 @@ describe("gated layout shell wiring", () => {
         "shell.change-theme",
         "shell.change-timezone",
         "shell.forum",
-        "shell.open-shortcuts",
         "shell.docs",
+        "shell.open-shortcuts",
         "shell.report-bug",
       ])
     );
@@ -846,8 +846,8 @@ describe("gated layout shell wiring", () => {
         "shell.change-theme",
         "shell.change-timezone",
         "shell.forum",
-        "shell.open-shortcuts",
         "shell.docs",
+        "shell.open-shortcuts",
         "shell.report-bug",
       ])
     );
@@ -884,8 +884,8 @@ describe("gated layout shell wiring", () => {
         "shell.change-theme",
         "shell.change-timezone",
         "shell.forum",
-        "shell.open-shortcuts",
         "shell.docs",
+        "shell.open-shortcuts",
         "shell.report-bug",
       ])
     );
@@ -911,8 +911,8 @@ describe("gated layout shell wiring", () => {
         "shell.change-theme",
         "shell.change-timezone",
         "shell.forum",
-        "shell.open-shortcuts",
         "shell.docs",
+        "shell.open-shortcuts",
         "shell.report-bug",
       ])
     );
@@ -948,8 +948,8 @@ describe("gated layout shell wiring", () => {
         "shell.change-theme",
         "shell.change-timezone",
         "shell.forum",
-        "shell.open-shortcuts",
         "shell.docs",
+        "shell.open-shortcuts",
         "shell.report-bug",
       ])
     );
