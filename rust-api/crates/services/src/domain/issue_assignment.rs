@@ -21,8 +21,8 @@ use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, IntoActiveModel,
-    JoinType, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, TransactionTrait,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, JoinType,
+    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, TransactionTrait,
 };
 use sea_query::LockType;
 use serde_json::{json, Value};
@@ -1476,25 +1476,50 @@ pub async fn runs_ahead(
             .await?;
         // One shared run is served before the next dedicated (§10.2):
         // unpinned pod work, or another busy runner's locality pin that
-        // this runner would borrow (PDASHOSS01-419).
-        let shared = agent_run::Entity::find()
-            .filter(agent_run::Column::PodId.eq(run.pod_id))
-            .filter(agent_run::Column::Status.eq(AgentRunStatus::Queued.value()))
-            .filter(
-                Condition::any()
-                    .add(agent_run::Column::PinnedRunnerId.is_null())
-                    .add(crate::runner_sessions::drain::borrowed_locality_condition(
-                        pinned_id,
-                        alive_threshold(Utc::now()),
-                    )),
-            )
-            .one(db)
-            .await?;
-        if shared.is_some() {
+        // this runner would borrow (PDASHOSS01-419), counted only when
+        // the matcher would hand it to this runner (pod dispatch and
+        // usage rule, PDASHOSS01-425).
+        if owes_shared_run(db, pinned_id).await? {
             ahead += 1;
         }
     }
     Ok(ahead)
+}
+
+/// `matcher.owes_shared_run`: whether the runner has queued pod work
+/// the matcher would hand it — the pod work gated by `pod_dispatch` (and
+/// the engine pause) and the usage rule, as `next_for_runner` gates it
+/// ([`crate::runner_sessions::drain::pod_work_exists_stmt`]). A missing
+/// runner owes nothing.
+async fn owes_shared_run(
+    db: &impl ConnectionTrait,
+    runner_id: Uuid,
+) -> Result<bool, sea_orm::DbErr> {
+    let Some(runner) = runner::Entity::find_by_id(runner_id).one(db).await? else {
+        return Ok(false);
+    };
+    let facts = crate::runner_sessions::live_drains::dispatch_facts_of(
+        db,
+        runner.id,
+        &runner.provisioning,
+        &runner.pod_dispatch,
+        runner.dev_machine_id,
+    )
+    .await?;
+    let Some(stmt) = crate::runner_sessions::drain::pod_work_exists_stmt(
+        i32::from(runner.visibility),
+        runner.pod_id,
+        runner.id,
+        runner.owner_id,
+        alive_threshold(Utc::now()),
+        &facts,
+    ) else {
+        return Ok(false);
+    };
+    Ok(db
+        .query_one(sea_orm::DbBackend::Postgres.build(&stmt))
+        .await?
+        .is_some())
 }
 
 /// True when the runner's most recent assigned run was dedicated (design

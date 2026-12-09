@@ -232,3 +232,57 @@ def test_dedicated_wait_counts_borrowable_pin_ahead(admin_client, seeder, world,
     body = admin_client.get(f"/api/runners/runs/{waiting}/").json()
     assert body["dispatch_wait"]["runs_ahead"] == 1, body.get("dispatch_wait")
     assert body["dispatch_wait"]["reason"] == "runner_busy"
+
+
+def _dedicated_after_dedicated_run(seeder, w, mine):
+    """``mine`` last served a dedicated run; its next one is queued."""
+    served = seeder.create_daemon_run(*w, mine, status="completed")["id"]
+    seeder.db.execute(
+        "UPDATE agent_run SET pinned_runner_id=%s, pin_kind='dedicated', assigned_at=now() - interval '1 minute' "
+        "WHERE id=%s",
+        (mine, served),
+    )
+    waiting = seeder.create_daemon_run(*w, mine, status="queued")["id"]
+    seeder.db.execute(
+        "UPDATE agent_run SET runner_id=NULL, pinned_runner_id=%s, pin_kind='dedicated' WHERE id=%s",
+        (mine, waiting),
+    )
+    return waiting
+
+
+def _borrowable_pin(seeder, w, busy, creator_id):
+    seeder.db.execute("UPDATE runner SET status='busy', last_heartbeat_at=now() WHERE id=%s", (busy,))
+    seeder.create_daemon_run(*w, busy, status="running")
+    borrowable = seeder.create_daemon_run(creator_id, w[1], w[2], busy, status="queued")["id"]
+    seeder.db.execute(
+        "UPDATE agent_run SET runner_id=NULL, pinned_runner_id=%s, pin_kind='locality' WHERE id=%s",
+        (busy, borrowable),
+    )
+    return borrowable
+
+
+def test_pinned_only_dedicated_wait_skips_borrowable_pin(admin_client, seeder, world, online_runner):
+    # PDASHOSS01-425: a pinned_only runner never borrows, so another busy
+    # runner's locality pin is not the shared run it serves first.
+    w = (world["admin"]["id"], world["ws"]["id"], world["pod"]["id"])
+    mine = online_runner["id"]
+    seeder.db.execute("UPDATE runner SET pod_dispatch='pinned_only' WHERE id=%s", (mine,))
+    busy = seeder.enroll_runner(*w, "dr-busy-token")["id"]
+    waiting = _dedicated_after_dedicated_run(seeder, w, mine)
+    _borrowable_pin(seeder, w, busy, world["admin"]["id"])
+    body = admin_client.get(f"/api/runners/runs/{waiting}/").json()
+    assert body["dispatch_wait"]["runs_ahead"] == 0, body.get("dispatch_wait")
+    assert body["dispatch_wait"]["reason"] == "dispatching"
+
+
+def test_dedicated_wait_skips_pin_the_runner_may_not_use(admin_client, seeder, world, online_runner):
+    # PDASHOSS01-425: a borrowable pin that fails the dedicated runner's
+    # usage rule (another user's run on a private runner) is not ahead.
+    w = (world["admin"]["id"], world["ws"]["id"], world["pod"]["id"])
+    mine = online_runner["id"]
+    busy = seeder.enroll_runner(world["foreign"]["id"], w[1], w[2], "dr-busy-token")["id"]
+    waiting = _dedicated_after_dedicated_run(seeder, w, mine)
+    _borrowable_pin(seeder, w, busy, world["foreign"]["id"])
+    body = admin_client.get(f"/api/runners/runs/{waiting}/").json()
+    assert body["dispatch_wait"]["runs_ahead"] == 0, body.get("dispatch_wait")
+    assert body["dispatch_wait"]["reason"] == "dispatching"
