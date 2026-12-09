@@ -109,8 +109,10 @@ use pidash_compat::py::{py_num_str, python_dumps};
 use pidash_compat::response::json_response;
 use pidash_compat::validate::push_error;
 use pidash_db::app_pages::strip::ml_strip_tags;
-use pidash_db::entity::{comment_reactions, issue_reactions, issue_votes, projects};
+use pidash_db::entity::{comment_reactions, issue_reactions, issue_votes};
 use pidash_services::domain::comments as comment_domain;
+use pidash_services::domain::scope as scope_domain;
+use pidash_services::domain::social as social_domain;
 use pidash_services::read::{self, ActorDetailView, CommentReactionView, CommentRow, CommentView};
 use pidash_services::space::{guards, queries};
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Set};
@@ -542,24 +544,7 @@ async fn fetch_board(pool: &sqlx::PgPool, anchor: &str) -> Result<Option<BoardRo
     row.map(|value| BoardRow::from_value(&value)).transpose()
 }
 
-/// `ProjectBaseModel.save` forces `workspace` from `project.workspace`
-/// (`db/models/project.py:309-311`): written rows resolve the workspace
-/// through the project row. Forward FK reads use `_base_manager`, which
-/// carries no `deleted_at` filter (no model sets `base_manager_name`),
-/// so a soft-deleted project still resolves (PIDASHCONV-1260).
-async fn project_workspace_id(
-    pool: &sqlx::PgPool,
-    project_id: &uuid::Uuid,
-) -> Result<uuid::Uuid, HandlerError> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let project = projects::Entity::find_by_id(*project_id)
-        .one(&db)
-        .await
-        .map_err(|_| HandlerError::ServerError)?;
-    project
-        .map(|model| model.workspace_id)
-        .ok_or(HandlerError::ServerError)
-}
+// `ProjectBaseModel.save` forces `workspace` from `project.workspace`
 
 // ---------------------------------------------------------------------------
 // `json.dumps` with CPython defaults (Celery `requested_data` payloads)
@@ -1498,7 +1483,6 @@ async fn comment_create_inner(
             ))
         })?;
     let input = validate_comment(pool, body.as_object().ok_or(HandlerError::ServerError)?).await?;
-    let workspace_id = project_workspace_id(pool, &project_id).await?;
     let now = chrono::Utc::now();
     let comment_id = uuid::Uuid::new_v4();
     // `IssueComment.save`: `comment_stripped` is recomputed from
@@ -1527,6 +1511,22 @@ async fn comment_create_inner(
     // insert and the link update inside one `transaction.atomic()` block
     // (`db/models/issue.py:598-627`): a mid-save failure leaves no rows.
     let issue = uuid::Uuid::parse_str(issue_id).map_err(|_| HandlerError::ServerError)?;
+    // The target scope (NEWPIDASH-459): the work item must belong to the
+    // board's project. A bogus id or a row from another project (or
+    // workspace) is the route's 404, replacing the old FK-violation 400.
+    // The workspace comes from the scoped row, like the project lookup
+    // resolved it before.
+    let scope = scope_domain::ScopedIssue::resolve(
+        &pidash_db::pool::sea_orm_connection(pool),
+        issue,
+        project_id,
+    )
+    .await
+    .map_err(|error| match error {
+        scope_domain::ScopeError::NotFound => HandlerError::NotFound,
+        scope_domain::ScopeError::Db(_) => HandlerError::ServerError,
+    })?;
+    let workspace_id = scope.workspace_id();
     let edited_at: Option<chrono::DateTime<chrono::Utc>> = input
         .edited_at
         .clone()
@@ -1548,9 +1548,7 @@ async fn comment_create_inner(
         updated_at: now,
         desc_created_at: now,
         desc_updated_at: now,
-        workspace_id,
-        project_id,
-        issue_id: issue,
+        issue: scope,
         actor_id: Some(actor.id),
         created_by: Some(actor.id),
         updated_by: None,
@@ -1584,9 +1582,9 @@ async fn comment_create_inner(
     )
     .await
     .map_err(integrity_error)?;
-    // The `issue_id` FK is `DEFERRABLE INITIALLY DEFERRED`, so a comment
-    // on a missing issue only fails here at commit — map it the same way
-    // as the inserts (`handle_exception`, `views/base.py:74-78`).
+    // The scoped load above already proved the issue row, so a failure
+    // here is a stale race — map it the same way as the inserts
+    // (`handle_exception`, `views/base.py:74-78`).
     tx.commit().await.map_err(integrity_error)?;
     let row = fetch_comment_by_id(pool, &comment_id)
         .await?
@@ -2210,29 +2208,38 @@ async fn issue_reaction_create_inner(
     );
     field_errors(errors)?;
     let reaction = reaction.ok_or(HandlerError::ServerError)?;
-    let workspace_id = project_workspace_id(pool, &project_id).await?;
     let issue = uuid::Uuid::parse_str(issue_id).map_err(|_| HandlerError::ServerError)?;
+    // The target scope (NEWPIDASH-459): the work item must belong to the
+    // board's project. A bogus id or a row from another project (or
+    // workspace) is the route's 404, replacing the old FK-violation 400.
+    let scope = scope_domain::ScopedIssue::resolve(
+        &pidash_db::pool::sea_orm_connection(pool),
+        issue,
+        project_id,
+    )
+    .await
+    .map_err(|error| match error {
+        scope_domain::ScopeError::NotFound => HandlerError::NotFound,
+        scope_domain::ScopeError::Db(_) => HandlerError::ServerError,
+    })?;
+    let workspace_id = scope.workspace_id();
     let now = chrono::Utc::now();
     let reaction_id = uuid::Uuid::new_v4();
     let db_ins = pidash_db::pool::sea_orm_connection(pool);
-    let now_fixed = now.fixed_offset();
-    let new_reaction = issue_reactions::ActiveModel {
-        id: Set(reaction_id),
-        created_at: Set(now_fixed),
-        updated_at: Set(now_fixed),
-        created_by_id: Set(Some(actor.id)),
-        updated_by_id: Set(None),
-        deleted_at: Set(None),
-        workspace_id: Set(workspace_id),
-        project_id: Set(project_id),
-        actor_id: Set(actor.id),
-        issue_id: Set(issue),
-        reaction: Set(reaction.clone()),
-    };
-    new_reaction
-        .insert(&db_ins)
-        .await
-        .map_err(db_integrity_error)?;
+    social_domain::insert_issue_reaction(
+        &db_ins,
+        &scope,
+        &social_domain::IssueReactionInsert {
+            id: reaction_id,
+            created_at: now,
+            updated_at: now,
+            created_by: Some(actor.id),
+            actor_id: actor.id,
+            reaction: reaction.clone(),
+        },
+    )
+    .await
+    .map_err(db_integrity_error)?;
     // Python order: member tracking (`:382-390`), then the delay
     // (`:391-399`).
     ensure_public_member(pool, &project_id, &workspace_id, &actor.id).await?;
@@ -2470,30 +2477,39 @@ async fn comment_reaction_create_inner(
     );
     field_errors(errors)?;
     let reaction = reaction.ok_or(HandlerError::ServerError)?;
-    let workspace_id = project_workspace_id(pool, &project_id).await?;
     let comment = uuid::Uuid::parse_str(comment_id).map_err(|_| HandlerError::ServerError)?;
+    // The target scope (NEWPIDASH-459): the comment must belong to the
+    // board's project. A bogus id or a row from another project (or
+    // workspace) is the route's 404, replacing the old FK-violation 400.
+    let scope = scope_domain::ScopedComment::resolve(
+        &pidash_db::pool::sea_orm_connection(pool),
+        comment,
+        project_id,
+    )
+    .await
+    .map_err(|error| match error {
+        scope_domain::ScopeError::NotFound => HandlerError::NotFound,
+        scope_domain::ScopeError::Db(_) => HandlerError::ServerError,
+    })?;
     let now = chrono::Utc::now();
     let reaction_id = uuid::Uuid::new_v4();
     let db_ins2 = pidash_db::pool::sea_orm_connection(pool);
-    let now_fixed2 = now.fixed_offset();
-    let new_comment_reaction = comment_reactions::ActiveModel {
-        id: Set(reaction_id),
-        created_at: Set(now_fixed2),
-        updated_at: Set(now_fixed2),
-        created_by_id: Set(Some(actor.id)),
-        updated_by_id: Set(None),
-        deleted_at: Set(None),
-        workspace_id: Set(workspace_id),
-        project_id: Set(project_id),
-        actor_id: Set(actor.id),
-        comment_id: Set(comment),
-        reaction: Set(reaction.clone()),
-    };
-    new_comment_reaction
-        .insert(&db_ins2)
-        .await
-        .map_err(db_integrity_error)?;
-    ensure_public_member(pool, &project_id, &workspace_id, &actor.id).await?;
+    social_domain::insert_comment_reaction(
+        &db_ins2,
+        &scope,
+        &social_domain::CommentReactionInsert {
+            id: reaction_id,
+            created_at: now,
+            updated_at: now,
+            created_by: Some(actor.id),
+            actor_id: actor.id,
+            reaction: reaction.clone(),
+        },
+    )
+    .await
+    .map_err(db_integrity_error)?;
+    let scope_workspace = scope.issue().workspace_id();
+    ensure_public_member(pool, &project_id, &scope_workspace, &actor.id).await?;
     let row = fetch_optional_object(
         pool,
         "SELECT \"comment_reactions\".* FROM \"comment_reactions\" WHERE (\"comment_reactions\".\"deleted_at\" IS NULL AND \"comment_reactions\".\"id\" = $1)",
@@ -2813,71 +2829,31 @@ async fn vote_create_inner(
         })?;
     let vote = parse_vote(body.as_object().ok_or(HandlerError::ServerError)?)?;
     let issue = uuid::Uuid::parse_str(issue_id).map_err(|_| HandlerError::ServerError)?;
+    // The target scope (NEWPIDASH-459): the work item must belong to the
+    // board's project. A bogus id or a row from another project (or
+    // workspace) is the route's 404, replacing the old FK-violation 400.
+    let scope = scope_domain::ScopedIssue::resolve(
+        &pidash_db::pool::sea_orm_connection(pool),
+        issue,
+        project_id,
+    )
+    .await
+    .map_err(|error| match error {
+        scope_domain::ScopeError::NotFound => HandlerError::NotFound,
+        scope_domain::ScopeError::Db(_) => HandlerError::ServerError,
+    })?;
+    let workspace_id = scope.workspace_id();
     let now = chrono::Utc::now();
     let db_vote = pidash_db::pool::sea_orm_connection(pool);
-    let existing = issue_votes::Entity::find()
-        .filter(issue_votes::Column::IssueId.eq(issue))
-        .filter(issue_votes::Column::ActorId.eq(actor.id))
-        .filter(issue_votes::Column::ProjectId.eq(Some(project_id)))
-        .filter(issue_votes::Column::DeletedAt.is_null())
-        .select_only()
-        .column(issue_votes::Column::Id)
-        .limit(1)
-        .into_tuple::<uuid::Uuid>()
-        .one(&db_vote)
+    // Python order on the write itself: the actor's live vote on this
+    // issue in this project is updated in place, otherwise a row is
+    // inserted (`:551-560`).
+    social_domain::record_vote(&db_vote, &scope, actor.id, vote, now)
         .await
-        .map_err(|_| HandlerError::ServerError)?;
-    match existing {
-        Some(id) => {
-            let now_fixed = now.fixed_offset();
-            issue_votes::Entity::update_many()
-                .col_expr(
-                    issue_votes::Column::Vote,
-                    sea_orm::sea_query::Expr::value(vote),
-                )
-                .col_expr(
-                    issue_votes::Column::UpdatedAt,
-                    sea_orm::sea_query::Expr::value(now_fixed),
-                )
-                .col_expr(
-                    issue_votes::Column::UpdatedById,
-                    sea_orm::sea_query::Expr::value(Some(actor.id)),
-                )
-                .filter(issue_votes::Column::Id.eq(id))
-                .filter(issue_votes::Column::DeletedAt.is_null())
-                .exec(&db_vote)
-                .await
-                .map_err(db_integrity_error)?;
-            id
-        }
-        None => {
-            let workspace_id = project_workspace_id(pool, &project_id).await?;
-            let id = uuid::Uuid::new_v4();
-            let now_fixed = now.fixed_offset();
-            let new_vote = issue_votes::ActiveModel {
-                id: Set(id),
-                created_at: Set(now_fixed),
-                updated_at: Set(now_fixed),
-                created_by_id: Set(Some(actor.id)),
-                updated_by_id: Set(Some(actor.id)),
-                deleted_at: Set(None),
-                workspace_id: Set(workspace_id),
-                project_id: Set(project_id),
-                issue_id: Set(issue),
-                actor_id: Set(actor.id),
-                vote: Set(vote),
-            };
-            new_vote
-                .insert(&db_vote)
-                .await
-                .map_err(db_integrity_error)?;
-            id
-        }
-    };
-    // Python order: member tracking (`:551-555`), then assignment+save
-    // (`:559-560`), then the delay (`:561-569`). The assignment is folded
-    // into the writes above; the observable order is member-then-delay.
-    let workspace_id = project_workspace_id(pool, &project_id).await?;
+        .map_err(db_integrity_error)?;
+    // Python order: member tracking (`:551-555`), then the delay
+    // (`:561-569`). The assignment is folded into the write above; the
+    // observable order is member-then-delay.
     ensure_public_member(pool, &project_id, &workspace_id, &actor.id).await?;
     let rendered = render_issue_vote(
         pool,

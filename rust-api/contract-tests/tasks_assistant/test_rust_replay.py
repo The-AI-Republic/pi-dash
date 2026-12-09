@@ -1509,7 +1509,9 @@ def test_create_issue_dispatches_entry_run(db_conn):
     # at creation (stamp_run_context): the issue and project identifiers,
     # and for a coding-task run the workpad snapshot and its SHA-256. The
     # Django twin (assistant/test_create_issue_transition.py) keeps the
-    # three repo keys.
+    # three repo keys. DIFF-76 (NEWPIDASH-414): run_config_for_issue also
+    # writes the merged project repo list as `repos` (empty here, as the
+    # project has no repo); Django has no such key.
     with db_conn.cursor() as cur:
         cur.execute("SELECT identifier FROM projects WHERE id = %s", (project_id,))
         (project_identifier,) = cur.fetchone()
@@ -1518,6 +1520,7 @@ def test_create_issue_dispatches_entry_run(db_conn):
         "repo_ref": None,
         "repo_url": None,
         "git_work_branch": None,
+        "repos": [],
         "issue_identifier": f"{project_identifier}-{issue['sequence_id']}",
         "project_identifier": project_identifier,
         "workpad_body": workpad,

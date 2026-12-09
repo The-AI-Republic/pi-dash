@@ -2088,7 +2088,11 @@ pub async fn system_comment_row(
     use crate::domain::comments::{
         insert_comment_row, insert_description_row, link_comment_description, CommentRows,
     };
+    use crate::domain::scope::ScopedIssue;
     let empty_json = serde_json::json!({});
+    let scope = ScopedIssue::resolve(db, comment.issue_id, comment.project_id)
+        .await
+        .map_err(|error| error.into_db_err())?;
     let rows = CommentRows {
         id: comment.id,
         description_id: comment.description_id,
@@ -2096,9 +2100,7 @@ pub async fn system_comment_row(
         updated_at: comment.now,
         desc_created_at: comment.now,
         desc_updated_at: comment.now,
-        workspace_id: comment.workspace_id,
-        project_id: comment.project_id,
-        issue_id: comment.issue_id,
+        issue: scope,
         actor_id: Some(comment.actor_id),
         created_by: None,
         updated_by: None,
