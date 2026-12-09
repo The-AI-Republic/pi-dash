@@ -14,12 +14,11 @@ from _harness import diffs
 from . import conftest
 from .conftest import django_lacks_active_run
 
-WORKFLOW = (
-    Path(__file__).resolve().parents[3]
-    / ".github"
-    / "workflows"
-    / "rust-api-contract-tests-v1-work-items.yml"
-)
+WORKFLOWS = Path(__file__).resolve().parents[3] / ".github" / "workflows"
+# The job that runs this suite in CI. The Django oracle workflow the guard
+# used to read (rust-api-contract-tests-v1-work-items.yml) was retired in
+# #3685, so the guard now covers every workflow instead of one file name.
+SUITE_WORKFLOW = WORKFLOWS / "rust-api-contract-rust.yml"
 
 
 def test_django_requires_the_block_by_default(monkeypatch):
@@ -58,7 +57,14 @@ def test_rust_never_takes_the_legacy_path(monkeypatch):
 
 
 def test_ci_job_requires_the_block_on_django():
-    # The Django half (#3493) is on main, so the contract job must not opt
-    # out: a Django read that drops active_run has to fail CI.
-    text = WORKFLOW.read_text(encoding="utf-8")
-    assert conftest.DJANGO_ACTIVE_RUN_ENV not in text
+    # The Django half (#3493) is on main, so no CI job may opt out: a Django
+    # read that drops active_run has to fail CI. Scan every workflow so a
+    # rename or a new job cannot slip the opt-out past this guard.
+    assert SUITE_WORKFLOW.is_file(), f"missing {SUITE_WORKFLOW}"
+    workflows = sorted(WORKFLOWS.glob("*.y*ml"))
+    opted_out = [
+        p.name
+        for p in workflows
+        if conftest.DJANGO_ACTIVE_RUN_ENV in p.read_text(encoding="utf-8")
+    ]
+    assert opted_out == []
