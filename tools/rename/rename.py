@@ -874,6 +874,7 @@ def rewrite_region_lines(lines, npm_map, rel, edit, base_lineno, region_key,
     paired = set()
     protected = set()
     doomed = set()
+    uncomma = set()
     for i in range(len(lines) - 1):
         a, b = lines[i], lines[i + 1]
         if i in paired or (i + 1) in paired:
@@ -901,7 +902,13 @@ def rewrite_region_lines(lines, npm_map, rel, edit, base_lineno, region_key,
                 protected.add(i + 1 if (a_new and b_old) else i)
         elif (a_new and b_old) or (a_old and b_new):
             paired.update((i, i + 1))
-            doomed.add(i + 1 if (a_new and b_old) else i)
+            gone, kept = (i + 1, i) if (a_new and b_old) else (i, i + 1)
+            doomed.add(gone)
+            # The P4a twin of a last entry gave the new line a comma the old
+            # line lacked; removing the old twin restores the comma state.
+            if (not lines[gone].rstrip().endswith(",")
+                    and lines[kept].rstrip().endswith(",")):
+                uncomma.add(kept)
     out = []
     changed = False
     for i, line in enumerate(lines):
@@ -909,6 +916,10 @@ def rewrite_region_lines(lines, npm_map, rel, edit, base_lineno, region_key,
             edit.record(rel, line.strip()[:60], "(alias removed)")
             changed = True
             continue
+        if i in uncomma:
+            stripped = line.rstrip()
+            line = stripped[:-1] + line[len(stripped):]
+            changed = True
         if i in protected:
             out.append(line)
             continue

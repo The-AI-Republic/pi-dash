@@ -491,6 +491,10 @@ class CompatTwinsTest(unittest.TestCase):
         self.assertFalse(edit3.reports)
         self.assertNotIn("@pidash/", out3)
         self.assertIn('"@open-dash/kit": ["../../kit/src"]', out3)
+        # P4b lands exactly where a plain rename would: the last entry gets
+        # its comma state back, so the result stays valid JSON.
+        pure, _, _ = self.rewrite(TSCONFIG_PATHS, "paths", False)
+        self.assertEqual(out3, pure)
 
     def test_hand_diverged_old_line_keeps_its_value(self):
         # The old line is not the new line's twin (different replacement),
