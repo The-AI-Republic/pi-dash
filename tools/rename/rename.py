@@ -427,6 +427,12 @@ def rewrite_cargo(text, cargo_map, rel, edit, has_lib=False):
             if m and m.group(2) in cargo_map:
                 old, new = m.group(2), cargo_map[m.group(2)]
                 rest = m.group(4)
+                if re.search(r"\bworkspace\s*=\s*true\b", rest):
+                    # Inherited from [workspace.dependencies], which carries
+                    # the `package =` key; Cargo rejects it on the member.
+                    out.append(lines[i])
+                    i += 1
+                    continue
                 if rest.startswith("{") and rest.rstrip().endswith("}"):
                     pm = re.search(r'package\s*=\s*"([^"]*)"', rest)
                     if pm:
@@ -778,7 +784,13 @@ def _scope_pattern(npm_map, escaped):
     `@pidash\/name` spelling inside regex literals (`find: /…/`)."""
     alts = sorted(npm_map, key=len, reverse=True)
     if escaped:
-        alts = [a.replace("/", "\\/") for a in alts]
+        # Only scoped names have an escaped spelling. An unscoped name such
+        # as the root package `pi-dash` would otherwise match inside paths
+        # and other scopes (`@pi-dash/types`, `vendor/pi-dash/`).
+        alts = [a.replace("/", "\\/") for a in alts if "/" in a]
+        if not alts:
+            return r"(?!)"
+        return r"(?<![\w-])(?:" + "|".join(re.escape(a) for a in alts) + ")"
     return "(?:" + "|".join(re.escape(a) for a in alts) + ")"
 
 

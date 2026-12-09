@@ -53,6 +53,16 @@ class CargoTest(unittest.TestCase):
         self.assertTrue(changed)
         self.assertIn('pidash-db = { path = "../db", package = "opendash-db" }', out)
 
+    def test_workspace_inherited_dep_untouched(self):
+        # [workspace.dependencies] carries `package =`; Cargo rejects it on
+        # a `workspace = true` member entry.
+        text = ('[dependencies]\npidash-db = { workspace = true }\n'
+                'pidash-api = { workspace = true, features = ["x"] }\n')
+        (out, changed), edit = self.rewrite(text)
+        self.assertFalse(changed)
+        self.assertEqual(out, text)
+        self.assertFalse(edit.reports)
+
     def test_dep_key_kept(self):
         (out, _), _ = self.rewrite('[dependencies]\nxxx = { path = "../db" }\n'
                                    .replace("xxx", "pidash-db"))
@@ -174,6 +184,19 @@ class SlotTest(unittest.TestCase):
         self.assertTrue(changed)
         self.assertIn('"@open-dash/kit": ["../../kit/src"]', out)
         self.assertIn('// "@pidash/kit" in a comment stays', out)
+
+    def test_tsconfig_unscoped_root_name_not_substring(self):
+        # The root package name (unscoped) must not match inside another
+        # scope or a path: `@pi-dash/types` -> `src/vendor/pi-dash/types`.
+        npm = dict(NPM_MAP, **{"pi-dash": "open-dash"})
+        text = ('{\n  "compilerOptions": {\n    "paths": {\n'
+                '      "@pi-dash/types": ["src/vendor/pi-dash/types"]\n'
+                '    }\n  }\n}\n')
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_spec_tokens(text, npm, "t.json",
+                                                  edit, "paths")
+        self.assertFalse(changed)
+        self.assertEqual(out, text)
 
     def test_imports(self):
         text = ('import { x } from "@pidash/kit";\n'
