@@ -68,7 +68,11 @@ jobs:
           # proxy must serve (NEWPIDASH-376 serves /static/logos/* from web_new).
           # packages/kit/ is part of the new frontend (AGENTS.md), like apps/web_new/ and
           # packages/api-client/: a new-system PR may touch it next to rust-api/.
-          BAD=$(echo "$CHANGED" | grep -v -e '^rust-api/' -e '^runner/' -e '^pidash-ipc/' -e '^skill/' -e '^apps/web_new/' -e '^apps/proxy/' -e '^packages/api-client/' -e '^packages/kit/' -e '^\.github/workflows/rust-api.*\.yml$' -e '^Cargo\.toml$' -e '^Cargo\.lock$' -e '^\.ai_design/validation/' -e '^\.ai_design/dev_machine_run_queue/' -e '^\.ai_design/new_frontend_implementation/parity/' -e '^$' || true)
+          # .ai_design/lean_agent_workflow/ is the spec for the run prompts in
+          # rust-api/crates/services/src/prompting/ (registry.rs, recipes.rs,
+          # seed.rs cite it); its Appendix A copies those templates, so a
+          # prompt PR edits both together (PDASHOSS01-489, after #3693).
+          BAD=$(echo "$CHANGED" | grep -v -e '^rust-api/' -e '^runner/' -e '^pidash-ipc/' -e '^skill/' -e '^apps/web_new/' -e '^apps/proxy/' -e '^packages/api-client/' -e '^packages/kit/' -e '^\.github/workflows/rust-api.*\.yml$' -e '^Cargo\.toml$' -e '^Cargo\.lock$' -e '^\.ai_design/validation/' -e '^\.ai_design/dev_machine_run_queue/' -e '^\.ai_design/new_frontend_implementation/parity/' -e '^\.ai_design/lean_agent_workflow/' -e '^$' || true)
           if [ -n "$BAD" ]; then
             echo "::error::Files outside rust-api/ and the allowlist:"
             echo "$BAD"
