@@ -327,15 +327,27 @@ def toml_section_kind(header):
     return None
 
 
-def rewrite_cargo(text, cargo_map, rel, edit):
+def rewrite_cargo(text, cargo_map, rel, edit, has_lib=False):
     """Rewrite `[package] name`, dependency `package =` keys, and
     `[profile.*.package.<name>]` override headers (they name a package, so
-    the rename must follow them or the override silently stops matching)."""
+    the rename must follow them or the override silently stops matching).
+
+    When a `[package] name` is renamed and the crate has a library target
+    (`has_lib`), pin `[lib] name` to the old crate name: the dependency keys
+    stay old by design, so `use pidash_*::` paths keep resolving both for
+    other crates (via the key) and for the crate itself, its bins, tests
+    and doctests (via the lib name). Without the pin the lib name would
+    follow the package and every own-crate path would break. Bin-only
+    manifests (no `src/lib.rs`) never get a `[lib]` section.
+    """
     lines = split_kept(text)
     out = []
     section = None
     i = 0
     changed = False
+    renamed_old = None
+    package_header_idx = None
+    seen_lib_header = False
     # Multiline `[dependencies.foo]` tables: collect, then insert package key.
     pending_table = None  # (old_name, header_index)
     pending_has_package = False
@@ -364,6 +376,10 @@ def rewrite_cargo(text, cargo_map, rel, edit):
                 i += 1
                 continue
             section = stripped
+            if re.match(r"^\[\s*lib(\s|\.|])", stripped):
+                seen_lib_header = True
+            if stripped == "[package]" and package_header_idx is None:
+                package_header_idx = len(out)
             kind = toml_section_kind(stripped)
             parts = stripped.strip("[]").strip().split(".")
             if kind == "deps-table" or (
@@ -400,6 +416,8 @@ def rewrite_cargo(text, cargo_map, rel, edit):
                 edit.record(rel, m.group(2), new)
                 out.append(f"{m.group(1)}{new}{m.group(3)}{ending}")
                 changed = True
+                if renamed_old is None:
+                    renamed_old = m.group(2)
                 i += 1
                 continue
         if kind in ("deps", "workspace"):
@@ -469,6 +487,29 @@ def rewrite_cargo(text, cargo_map, rel, edit):
         changed |= flush_deps_table(out, edit, rel, cargo_map,
                                     pending_table,
                                     pending_has_package, pending_buf)
+    if (renamed_old is not None and has_lib and not seen_lib_header
+            and package_header_idx is not None):
+        lib_name = renamed_old.replace("-", "_")
+        block = ["[lib]\n", f"name = \"{lib_name}\"\n"]
+        insert_at = None
+        for idx in range(package_header_idx + 1, len(out)):
+            body, _ = split_line(out[idx])
+            if body.strip().startswith("[") and body.strip().rstrip().endswith("]"):
+                insert_at = idx
+                break
+        if insert_at is None:
+            if out and split_line(out[-1])[0].strip() != "":
+                out.append("\n")
+            out.extend(block)
+        else:
+            prev_blank = (insert_at > 0
+                          and split_line(out[insert_at - 1])[0].strip() == "")
+            new_lines = [] if prev_blank else ["\n"]
+            new_lines.extend(block)
+            new_lines.append("\n")
+            out[insert_at:insert_at] = new_lines
+        edit.record(rel, renamed_old, lib_name)
+        changed = True
     return ("".join(out), changed)
 
 
@@ -856,14 +897,17 @@ def rewrite_flag_args(text, cargo_map, npm_map, rel, edit):
     The filler between `cargo` and `-p` never crosses another `-p`, so a
     `-p` on an earlier line cannot swallow the match (a second run would
     otherwise find rewrites the first run missed, breaking idempotency).
-    Backslash continuations still match: only a bare `-p` is excluded."""
+    Backslash continuations still match: only a bare `-p` is excluded.
+    Filters also match negated (`!`) and quoted forms: an exclusion filter
+    such as `--filter='!@pidash/kit'` names the same package and must follow
+    the rename, or the exclusion silently stops matching."""
     changed = False
     for old, new in sorted({**cargo_map, **npm_map}.items(),
                            key=lambda kv: len(kv[0]), reverse=True):
         token = re.escape(old)
         for pattern in (
             re.compile(r"(cargo(?:\s+(?!-p\b)[^\s]+)*\s+-p\s+)" + token + r"(?![^\s\"'\]]*[\w.-])"),
-            re.compile(r"(--filter[=\s]+)" + token + r"(?=[\s\"'.\]]|$)"),
+            re.compile(r"(--filter[=\s]+['\"]?[!]?)" + token + r"(?=[\s\"'.\]]|$)"),
         ):
             def sub(m, new=new, old=old):
                 edit.record(rel, old, new)
@@ -874,8 +918,118 @@ def rewrite_flag_args(text, cargo_map, npm_map, rel, edit):
     return text, changed
 
 
+def rewrite_contrib(text, cargo_map, rel, edit):
+    """Rewrite package names in CONTRIBUTING.md's example commands.
+
+    `docs/checks/docs.test.mjs` requires every command in CONTRIBUTING.md
+    to name real scripts, flags, paths and crates, so `cargo -p` examples
+    must follow the rename. The prose "Replace `<old>` with the crate you
+    changed" names the same example crate and follows it; nothing else in
+    the file is touched.
+    """
+    text, changed = rewrite_flag_args(text, cargo_map, {}, rel, edit)
+    for old, new in sorted(cargo_map.items(),
+                           key=lambda kv: len(kv[0]), reverse=True):
+        pattern = re.compile(r"(Replace\s+`)" + re.escape(old) + r"`")
+
+        def sub(m, new=new, old=old):
+            edit.record(rel, old, new)
+            return m.group(1) + new + "`"
+
+        text, n = pattern.subn(sub, text)
+        changed |= n > 0
+    return text, changed
+
+
+def rewrite_desk_filters(text, npm_map, rel, edit):
+    """Rewrite npm scope tokens in `desktop/tests/*.py` fakes.
+
+    The dev-prep/desktop shell fakes assert exact `pnpm --filter` argv
+    (both `--filter <scope>` and bare `"${2}" == "<scope>"` comparisons),
+    so they must name the renamed packages. Only `@`-scoped npm names are
+    rewritten: the bare `pi-dash` root name also occurs here as a GitHub
+    repo slug (`The-AI-Republic/pi-dash`), which is frozen (the repo itself
+    is not renamed), as are `pidash-*` fixtures (release archives, tags,
+    binaries) and kept `pidash-ipc` dependency keys.
+    """
+    changed = False
+    scoped = {k: v for k, v in npm_map.items() if k.startswith("@")}
+    for old, new in sorted(scoped.items(),
+                           key=lambda kv: len(kv[0]), reverse=True):
+        pattern = re.compile(r"(?<![\w@.-])" + re.escape(old)
+                             + r"(?![\w.-])")
+
+        def sub(m, new=new, old=old):
+            edit.record(rel, old, new)
+            return new
+
+        text, n = pattern.subn(sub, text)
+        changed |= n > 0
+    return text, changed
+
+
+def rewrite_check_tables(text, npm_map, rel, edit):
+    """Follow the rename in the web_new check tables (`test-impact`).
+
+    The impact graph resolves `@pidash/*` imports through a hard-coded
+    alias map, and its tests assert parsed imports of renamed sources — so
+    both must follow the rename or selection silently degrades (unresolved
+    imports are not edges). During the P4a -> P4b window both names
+    resolve, so the map keeps the old keys and gains twins (never the
+    reverse: `@pidash/platform-target` has no new alias and its sources
+    keep the old import, so it is not twinned). Parse expectations
+    (`from: "@…"`) assert what renamed sources contain and follow the
+    rename; resolver behavior cases (`resolveSpecifier("x", "@pidash/…")`)
+    prove the old names still resolve and are left alone.
+    Only `@`-scoped npm names are touched: repo slugs, release fixtures
+    and dependency keys never match these patterns.
+    """
+    scoped = {k: v for k, v in npm_map.items() if k.startswith("@")}
+    changed = False
+    if rel.endswith("checks/test-impact.mjs"):
+        lines = split_kept(text)
+        out = []
+        i = 0
+        while i < len(lines):
+            out.append(lines[i])
+            body, _ = split_line(lines[i])
+            m = re.match(r'^([ \t]*)\["(' + "|".join(
+                re.escape(k) for k in sorted(scoped, key=len, reverse=True)
+            ) + r')", ([^\n]*)$', body)
+            if m:
+                indent, old, rest = m.group(1), m.group(2), m.group(3)
+                twin = f'{indent}["{scoped[old]}", {rest}\n'
+                nxt = split_line(lines[i + 1])[0] if i + 1 < len(lines) else ""
+                if nxt != twin.rstrip("\n"):
+                    out.append(twin if lines[i].endswith("\n") else twin.rstrip("\n"))
+                    edit.record(rel, old, scoped[old])
+                    changed = True
+            i += 1
+        text = "".join(out)
+    if rel.endswith("checks/test-impact.test.mjs"):
+        for old, new in sorted(scoped.items(),
+                               key=lambda kv: len(kv[0]), reverse=True):
+            pattern = re.compile(r'(from:\s*")' + re.escape(old) + r'"')
+
+            def sub(m, new=new, old=old):
+                edit.record(rel, old, new)
+                return m.group(1) + new + '"'
+
+            text, n = pattern.subn(sub, text)
+            changed |= n > 0
+    return text, changed
+
+
 def code_slot_for(rel):
     base = rel.rsplit("/", 1)[-1]
+    if rel == "CONTRIBUTING.md":
+        return "contrib"
+    if rel.startswith("desktop/tests/") and rel.endswith(".py"):
+        return "deskfilters"
+    if rel.endswith("checks/test-impact.mjs"):
+        return "checktables"
+    if rel.endswith("checks/test-impact.test.mjs"):
+        return "checktables"
     if base == "Cargo.toml":
         return "cargo"
     if base == "package.json":
@@ -911,7 +1065,21 @@ def run_code_phase(root, cargo_map, npm_map, compat_aliases, dry_run):
             continue
         changed = False
         if slot == "cargo":
-            text, changed = rewrite_cargo(text, cargo_map, rel, edit)
+            manifest_dir = root / rel.rsplit("/", 1)[0]
+            has_lib = (manifest_dir / "src" / "lib.rs").is_file()
+            text, changed = rewrite_cargo(text, cargo_map, rel, edit,
+                                         has_lib=has_lib)
+        elif slot == "contrib":
+            text, changed = rewrite_contrib(text, cargo_map, rel, edit)
+        elif slot == "deskfilters":
+            text, changed = rewrite_desk_filters(text, npm_map, rel, edit)
+        elif slot == "checktables":
+            text, changed = rewrite_imports(text, npm_map, rel, edit)
+            text, more = rewrite_flag_args(text, cargo_map, npm_map, rel,
+                                           edit)
+            changed |= more
+            text, more = rewrite_check_tables(text, npm_map, rel, edit)
+            changed |= more
         elif slot == "package.json":
             text, changed = rewrite_package_json(text, npm_map, rel, edit,
                                                  compat_aliases)

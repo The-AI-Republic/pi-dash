@@ -9,6 +9,9 @@ license = "AGPL-3.0-only"
 authors = ["AI Republic, Inc. and contributors"]
 publish = false
 
+[lib]
+name = "pidash_ipc"
+
 [dependencies]
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }

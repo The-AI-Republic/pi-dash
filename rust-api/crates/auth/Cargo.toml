@@ -5,6 +5,9 @@ edition = "2021"
 license.workspace = true
 authors.workspace = true
 
+[lib]
+name = "pidash_auth"
+
 [dependencies]
 pidash-types = { path = "../types", package = "opendash-types" }
 thiserror = "2"

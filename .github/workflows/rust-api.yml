@@ -40,6 +40,15 @@ jobs:
             exit 0
           fi
           if [ "${{ github.event_name }}" = "pull_request" ]; then
+            # Rename PRs (labelled `rename`, design §5 P4) touch the whole
+            # tree by design (package renames span rust-api, the workspace
+            # root, CI, docs and the new frontend); scoping them to rust-api/
+            # is meaningless, and rename-guard already polices them (frozen
+            # strings, tool-output drift, workflow names/job IDs). Skip.
+            if [ "${{ contains(github.event.pull_request.labels.*.name, 'rename') }}" = "true" ]; then
+              echo "PR carries the rename label; quarantine skips (rename-guard applies)."
+              exit 0
+            fi
             # github.sha is the test merge of the PR head into main's current
             # tip, and that tip is its first parent. The payload's base.sha is
             # not refreshed when main moves, so diffing from it would blame the

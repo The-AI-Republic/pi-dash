@@ -37,7 +37,7 @@ echo "pnpm $*" >> "$FAKE_LOG"
 if [[ "${1:-}" == "install" ]]; then
     exit 0
 fi
-if [[ "${1:-}" == "--filter" && ( "${2:-}" == "@pidash/kit" || "${2:-}" == "@pidash/api-client" ) ]]; then
+if [[ "${1:-}" == "--filter" && ( "${2:-}" == "@open-dash/kit" || "${2:-}" == "@open-dash/api-client" ) ]]; then
     exit 0
 fi
 if [[ "$*" == *"--filter web_new build:desktop"* ]]; then
@@ -163,11 +163,11 @@ class DesktopFrontendTests(unittest.TestCase):
         self.assertTrue(self.prepare_marker.exists())
         # One frontend, built for the desktop target, workspace deps first.
         log = self.fake_log.read_text()
-        # Workspace deps build first: @pidash/kit's dist/kit.css (imported by
-        # apps/web_new/src/styles/app.css) and @pidash/api-client must be built
+        # Workspace deps build first: @open-dash/kit's dist/kit.css (imported by
+        # apps/web_new/src/styles/app.css) and @open-dash/api-client must be built
         # before web_new, or Vite fails on a clean checkout (PIDESKAPP-185).
-        kit_index = log.find("pnpm --filter @pidash/kit build")
-        api_client_index = log.find("pnpm --filter @pidash/api-client build")
+        kit_index = log.find("pnpm --filter @open-dash/kit build")
+        api_client_index = log.find("pnpm --filter @open-dash/api-client build")
         desktop_index = log.find("pnpm --filter web_new build:desktop")
         self.assertGreaterEqual(kit_index, 0, log)
         self.assertGreaterEqual(api_client_index, 0, log)

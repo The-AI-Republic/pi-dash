@@ -72,7 +72,7 @@ const select = (changedFiles, readBase = read, over = {}) => {
 describe("parseModule", () => {
   it("reads value imports, skipping type-only ones, comments and re-export statements", () => {
     expect(parseModule(tree[`${W}features/grid/Grid.tsx`], "Grid.tsx").imports).toEqual([
-      { from: "@pidash/kit", names: new Set(["DataTable"]) },
+      { from: "@open-dash/kit", names: new Set(["DataTable"]) },
       { from: "./grid.css", names: null },
     ]);
     expect(parseModule(tree[`${W}features/all/Types.test.ts`]).imports).toEqual([]);

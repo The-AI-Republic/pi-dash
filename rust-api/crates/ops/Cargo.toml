@@ -5,6 +5,9 @@ edition = "2021"
 license.workspace = true
 authors.workspace = true
 
+[lib]
+name = "pidash_ops"
+
 [dependencies]
 pidash-db = { path = "../db", package = "opendash-db" }
 pidash-services = { path = "../services", package = "opendash-services" }

@@ -505,6 +505,208 @@ class CompatTwinsTest(unittest.TestCase):
         self.assertEqual(rename.code_slot_for("x/vitest.config.ts"), "vite")
         self.assertEqual(rename.code_slot_for("x/vite.config.ts"), "vite")
 
+    def test_negated_filter_rewritten(self):
+        text = "run: pnpm turbo run test --filter='!@pidash/kit' --filter='!@pidash/api-client'\n"
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_flag_args(text, CARGO_MAP, NPM_MAP,
+                                                "w.yml", edit)
+        self.assertTrue(changed)
+        self.assertIn("--filter='!@open-dash/kit'", out)
+        self.assertIn("--filter='!@open-dash/api-client'", out)
+        edit2 = rename.CodeEdit()
+        out2, changed2 = rename.rewrite_flag_args(out, CARGO_MAP, NPM_MAP,
+                                                 "w.yml", edit2)
+        self.assertFalse(changed2)
+        self.assertEqual(out, out2)
+
+    def test_quoted_positive_filter_rewritten(self):
+        text = 'run: pnpm --filter "@pidash/kit" build\n'
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_flag_args(text, CARGO_MAP, NPM_MAP,
+                                                "w.yml", edit)
+        self.assertTrue(changed)
+        self.assertIn('pnpm --filter "@open-dash/kit" build', out)
+
+    def test_unmapped_filter_untouched(self):
+        text = "run: pnpm turbo run test --filter='!web_new'\n"
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_flag_args(text, CARGO_MAP, NPM_MAP,
+                                                "w.yml", edit)
+        self.assertFalse(changed)
+        self.assertEqual(out, text)
+
+
+class LibPinTest(unittest.TestCase):
+    def rewrite(self, text, has_lib):
+        edit = rename.CodeEdit()
+        return (rename.rewrite_cargo(text, CARGO_MAP, "x/Cargo.toml", edit,
+                                    has_lib=has_lib), edit)
+
+    def test_lib_name_pinned_on_rename(self):
+        text = '[package]\nname = "pidash-db"\nversion = "0.1.0"\n'
+        (out, changed), _ = self.rewrite(text, True)
+        self.assertTrue(changed)
+        self.assertIn('name = "opendash-db"', out)
+        self.assertIn('[lib]\nname = "pidash_db"', out)
+
+    def test_lib_pin_is_idempotent(self):
+        text = '[package]\nname = "pidash-db"\nversion = "0.1.0"\n'
+        (out1, _), _ = self.rewrite(text, True)
+        (out2, changed2), _ = self.rewrite(out1, True)
+        self.assertFalse(changed2)
+        self.assertEqual(out1, out2)
+
+    def test_lib_block_placed_before_next_section(self):
+        text = ('[package]\nname = "pidash-db"\nversion = "0.1.0"\n\n'
+                '[dependencies]\nfoo = "1"\n')
+        (out, _), _ = self.rewrite(text, True)
+        self.assertIn('[lib]\nname = "pidash_db"\n\n[dependencies]', out)
+
+    def test_no_lib_without_library_target(self):
+        text = ('[package]\nname = "pi-dash-desktop"\n\n'
+                '[[bin]]\nname = "pi-dash-desktop"\n')
+        (out, changed), _ = self.rewrite(text, False)
+        self.assertTrue(changed)
+        self.assertNotIn('[lib]', out)
+
+    def test_existing_lib_section_not_duplicated(self):
+        text = ('[package]\nname = "pidash-db"\n\n[lib]\nname = "custom"\n')
+        (out, _), _ = self.rewrite(text, True)
+        self.assertEqual(out.count('[lib]'), 1)
+        self.assertIn('name = "custom"', out)
+
+
+class ContribTest(unittest.TestCase):
+    def test_commands_and_example_prose_rewritten(self):
+        text = ('cargo clippy -p pidash-api --all-targets\n'
+                'cargo test -p pidash-api\n'
+                'Replace `pidash-api` with the crate you changed.\n')
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_contrib(text, CARGO_MAP,
+                                              "CONTRIBUTING.md", edit)
+        self.assertTrue(changed)
+        self.assertIn('cargo clippy -p opendash-api --all-targets', out)
+        self.assertIn('cargo test -p opendash-api', out)
+        self.assertIn('Replace `opendash-api` with the crate you changed.',
+                      out)
+
+    def test_contrib_is_idempotent(self):
+        text = ('cargo test -p pidash-api\n'
+                'Replace `pidash-api` with the crate you changed.\n')
+        edit = rename.CodeEdit()
+        out1, _ = rename.rewrite_contrib(text, CARGO_MAP,
+                                         "CONTRIBUTING.md", edit)
+        edit2 = rename.CodeEdit()
+        out2, changed2 = rename.rewrite_contrib(out1, CARGO_MAP,
+                                               "CONTRIBUTING.md", edit2)
+        self.assertFalse(changed2)
+        self.assertEqual(out1, out2)
+
+    def test_contrib_slot_routing(self):
+        self.assertEqual(rename.code_slot_for("CONTRIBUTING.md"), "contrib")
+        self.assertEqual(rename.code_slot_for("docs/CONTRIBUTING.md"),
+                         None)
+
+
+class DeskFiltersTest(unittest.TestCase):
+    def test_fake_filter_strings_rewritten(self):
+        text = ('if [[ "$*" == *"--filter @pidash/kit build"* ]]; then\n'
+                'if [[ "${1:-}" == "--filter" && "${2:-}" == "@pidash/kit" ]]; then\n'
+                'kit = next(i for i, l in enumerate(calls) if "--filter @pidash/kit build" in l)\n')
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_desk_filters(
+            text, NPM_MAP, "desktop/tests/test_x.py", edit)
+        self.assertTrue(changed)
+        self.assertNotIn("@pidash/kit", out)
+        self.assertEqual(out.count("@open-dash/kit"), 3)
+
+    def test_desk_frozen_fixtures_untouched(self):
+        text = ('TAG = "pidash-v0.1.2"\n'
+                'ARCHIVE = f"pidash-{TARGET}.tar.xz"\n'
+                'self.assertIn("pidash-ipc", path_dependencies("runner"))\n')
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_desk_filters(
+            text, NPM_MAP, "desktop/tests/test_x.py", edit)
+        self.assertFalse(changed)
+        self.assertEqual(out, text)
+
+    def test_desk_repo_slug_untouched(self):
+        # The bare `pi-dash` root name is a frozen repo slug here, not the
+        # npm package: the repo itself is not renamed.
+        text = ('REPO = "The-AI-Republic/pi-dash"\n'
+                'URL = "https://github.com/The-AI-Republic/pi-dash/releases"\n')
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_desk_filters(
+            text, {**NPM_MAP, "pi-dash": "open-dash"},
+            "desktop/tests/test_x.py", edit)
+        self.assertFalse(changed)
+        self.assertEqual(out, text)
+
+    def test_desk_is_idempotent(self):
+        text = 'if [[ "$*" == *"--filter @pidash/kit build"* ]]; then\n'
+        edit = rename.CodeEdit()
+        out1, _ = rename.rewrite_desk_filters(
+            text, NPM_MAP, "desktop/tests/test_x.py", edit)
+        edit2 = rename.CodeEdit()
+        out2, changed2 = rename.rewrite_desk_filters(
+            out1, NPM_MAP, "desktop/tests/test_x.py", edit2)
+        self.assertFalse(changed2)
+        self.assertEqual(out1, out2)
+
+    def test_desk_slot_routing(self):
+        self.assertEqual(
+            rename.code_slot_for("desktop/tests/test_dev_prep.py"),
+            "deskfilters")
+        self.assertEqual(rename.code_slot_for("desktop/scripts/dev-prep.sh"),
+                         "flags")
+
+
+class CheckTablesTest(unittest.TestCase):
+    MAP = ('    ["@pidash/kit", "packages/kit/src/index.ts"],\n'
+           '    ["@pidash/edition", editionModule],\n'
+           '    ["@pidash/platform-target", `${WEB_NEW}src/core/platform/web.ts`],\n')
+
+    def test_alias_map_gains_twins(self):
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_check_tables(
+            self.MAP, NPM_MAP, "apps/web_new/checks/test-impact.mjs", edit)
+        self.assertTrue(changed)
+        self.assertIn('["@open-dash/kit", "packages/kit/src/index.ts"],', out)
+        self.assertIn('["@open-dash/edition", editionModule],', out)
+        self.assertNotIn("@open-dash/platform-target", out)
+        self.assertIn('["@pidash/kit", "packages/kit/src/index.ts"],', out)
+
+    def test_twins_are_idempotent(self):
+        edit = rename.CodeEdit()
+        out1, _ = rename.rewrite_check_tables(
+            self.MAP, NPM_MAP, "apps/web_new/checks/test-impact.mjs", edit)
+        edit2 = rename.CodeEdit()
+        out2, changed2 = rename.rewrite_check_tables(
+            out1, NPM_MAP, "apps/web_new/checks/test-impact.mjs", edit2)
+        self.assertFalse(changed2)
+        self.assertEqual(out1, out2)
+
+    def test_parse_expectation_follows_rename(self):
+        text = ('      { from: "@pidash/kit", names: new Set(["DataTable"]) },\n'
+                '    expect(resolveSpecifier("x", "@pidash/kit", fileSet))\n')
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_check_tables(
+            text, NPM_MAP, "apps/web_new/checks/test-impact.test.mjs", edit)
+        self.assertTrue(changed)
+        self.assertIn('{ from: "@open-dash/kit", names', out)
+        self.assertIn('resolveSpecifier("x", "@pidash/kit", fileSet)', out)
+
+    def test_checktables_slot_routing(self):
+        self.assertEqual(
+            rename.code_slot_for("apps/web_new/checks/test-impact.mjs"),
+            "checktables")
+        self.assertEqual(
+            rename.code_slot_for("apps/web_new/checks/test-impact.test.mjs"),
+            "checktables")
+        self.assertEqual(
+            rename.code_slot_for("apps/web_new/checks/test-changed.mjs"),
+            "imports")
+
 
 if __name__ == "__main__":
     unittest.main()

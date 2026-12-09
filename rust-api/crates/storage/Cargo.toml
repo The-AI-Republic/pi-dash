@@ -5,6 +5,9 @@ edition = "2021"
 license.workspace = true
 authors.workspace = true
 
+[lib]
+name = "pidash_storage"
+
 [features]
 test-utils = ["dep:axum"]
 

@@ -5,6 +5,9 @@ edition = "2021"
 license.workspace = true
 authors.workspace = true
 
+[lib]
+name = "pidash_compat"
+
 [dependencies]
 # OVL-04 (PIDASHCONV-1542): the public home of the Python/DRF parity
 # plumbing every api module used to keep privately. A leaf crate: only

@@ -37,9 +37,32 @@ headers (dependency keys stay, so
 `find: /…/` regex forms), `import … from "@pidash/…"` specifiers (incl.
 bare side-effect imports, dynamic `import()`, `require()`, `vi.mock` /
 `vi.doMock` / `vi.doUnmock` specifiers, and CSS `@import`), and `cargo -p` /
-`--filter` arguments in CI, Dockerfiles and scripts. Anything else it
-finds is reported, not changed. Lock files are never edited (regenerated
-per design §6.4).
+`--filter` arguments in CI, Dockerfiles and scripts (including negated and
+quoted filter forms such as `--filter='!@pidash/kit'`, which name the same
+package and must follow the rename or the exclusion silently stops
+matching). Anything else it finds is reported, not changed. Lock files are
+never edited (regenerated per design §6.4).
+
+Two more slots keep the gates green without touching code. Renaming
+`[package] name` pins `[lib] name` to the old crate name when the manifest
+has a library target (no explicit `[lib]` yet, `src/lib.rs` present):
+dependency keys stay old by design, so with the pin every
+`use pidash_*::…` path — other crates', the crate's own bins, tests and
+doctests — keeps resolving, and no `.rs` file has to change. Bin-only
+manifests (no `src/lib.rs`) never get a `[lib]` section.
+`CONTRIBUTING.md` example commands (`cargo -p`) and the "Replace … with
+the crate you changed" prose follow the rename (the docs check requires
+every command there to name real crates). The `desktop/tests/*.py` shell
+fakes assert exact `pnpm --filter` argv, so `@`-scoped npm tokens follow
+the rename there (bare `pi-dash` repo slugs and `pidash-*` fixtures are
+frozen and never match). The `test-impact` check tables follow too:
+`apps/web_new/checks/test-impact.mjs` keeps its old alias keys and gains
+`@open-dash/*` twins (both names resolve during the window, except
+`@pidash/platform-target`, which has no new alias and stays single), and
+parse expectations (`from: "@…"`) in its test assert what the renamed
+sources contain. Resolver behavior cases (`resolveSpecifier("x",
+"@pidash/…")`) prove the old names still resolve and are left alone; the
+P4b pass drops them with the aliases.
 
 `--phase code --compat-aliases` (or `enabled = true` under
 `[compat_aliases]` in `code-map.toml`) keeps the old npm names as aliases

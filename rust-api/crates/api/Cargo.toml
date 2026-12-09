@@ -5,6 +5,9 @@ edition = "2021"
 license.workspace = true
 authors.workspace = true
 
+[lib]
+name = "pidash_api"
+
 [dependencies]
 pidash-types = { path = "../types", package = "opendash-types" }
 # OVL-04 (PIDASHCONV-1542): canonical Python/DRF parity plumbing

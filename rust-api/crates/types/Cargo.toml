@@ -5,6 +5,9 @@ edition = "2021"
 license.workspace = true
 authors.workspace = true
 
+[lib]
+name = "pidash_types"
+
 [dependencies]
 pidash-compat = { path = "../compat", package = "opendash-compat" }
 serde = { version = "1", features = ["derive"] }
