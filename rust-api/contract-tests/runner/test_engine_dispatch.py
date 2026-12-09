@@ -688,6 +688,12 @@ def test_preflight_counts_offline_pod_member_engine(seeder, daemon_world):
     )
     seeder.db.execute("UPDATE projects SET default_state_id = %s WHERE id = %s", (backlog["id"], project["id"]))
     issue_id = seeder.create_issue(ws["id"], project["id"], backlog["id"])["id"]
+    # The owner moves its own issue, so Rust's default "Who can run
+    # issues" policy (DIFF-53) admits the move, as in the cases above.
+    seeder.db.execute(
+        "UPDATE issues SET created_by_id = %s, updated_by_id = %s WHERE id = %s",
+        (daemon_world["owner"]["id"], daemon_world["owner"]["id"], issue_id),
+    )
     client = _v1_client(seeder, daemon_world)
     response = client.patch(
         _project_detail_url(ws, project["id"], issue_id),

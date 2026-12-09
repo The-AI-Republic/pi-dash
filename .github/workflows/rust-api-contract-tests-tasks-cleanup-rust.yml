@@ -15,6 +15,8 @@ on:
     paths:
       - "rust-api/**"
       - ".github/workflows/rust-api-contract-tests-tasks-cleanup-rust.yml"
+  # Manual runs, e.g. to prove a branch before merging (NEWPIDASH-449).
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -170,8 +172,42 @@ jobs:
         working-directory: rust-api
         run: cargo build --bin pidash-api
 
+      - name: Apply Rust migrations (release migrator)
+        working-directory: rust-api
+        run: |
+          # NEWPIDASH-380: Rust services gate startup on the read-only
+          # `migrate check` and never run DDL, so the release migrator
+          # runs first: `up` imports the Django baseline without
+          # rerunning it, then applies the Rust-only migrations on the
+          # same database the service below uses (the owner URL may
+          # carry different credentials but must target the same DB).
+          export MIGRATOR_DATABASE_URL="$DATABASE_URL"
+          ./target/debug/pidash-api migrate up
+
+      - name: Create the non-owner runtime role (prod shape)
+        # NEWPIDASH-449: prod's tables belong to the migrator role and the
+        # services connect as a separate runtime role. Catalog views such as
+        # information_schema.constraint_column_usage hide tables the
+        # connecting role does not own, which an owner-only test database
+        # never shows, so the worker runs as a non-owner with grants only.
+        run: |
+          python - <<'PY'
+          import psycopg
+          with psycopg.connect("postgresql://pi_dash:pi_dash@localhost:5432/pi_dash", autocommit=True) as conn:
+              for sql in (
+                  "CREATE ROLE pidash_runtime LOGIN PASSWORD 'pidash_runtime'",
+                  "GRANT USAGE ON SCHEMA public TO pidash_runtime",
+                  "GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER"
+                  " ON ALL TABLES IN SCHEMA public TO pidash_runtime",
+                  "GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO pidash_runtime",
+              ):
+                  conn.execute(sql)
+          PY
+
       - name: Start Rust worker (Django worker stays stopped)
         working-directory: rust-api
+        env:
+          DATABASE_URL: postgresql://pidash_runtime:pidash_runtime@localhost:5432/pi_dash
         run: |
           nohup ./target/debug/pidash-api worker \
             > /tmp/contract-rust-worker.log 2>&1 &

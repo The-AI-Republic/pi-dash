@@ -52,14 +52,16 @@ export interface SetupGateInput {
   email: string;
   password: string;
   confirmPassword: string;
+  /** The one-time setup proof the operator pastes from the terminal. */
+  setupProof: string;
   /** The hidden CSRF token is loaded; without it no POST can succeed. */
   csrfReady: boolean;
 }
 
 /**
- * Submit opens once first name, email, and password are non-empty, the
- * password is strong, and the confirmation matches. Last name and
- * company never gate.
+ * Submit opens once first name, email, password, and the setup proof
+ * are non-empty, the password is strong, and the confirmation matches.
+ * Last name and company never gate.
  */
 export function isSetupSubmittable(input: SetupGateInput): boolean {
   return (
@@ -68,7 +70,8 @@ export function isSetupSubmittable(input: SetupGateInput): boolean {
     input.email.length > 0 &&
     input.password.length > 0 &&
     isStrongSecret(input.password) &&
-    input.password === input.confirmPassword
+    input.password === input.confirmPassword &&
+    input.setupProof.trim().length > 0
   );
 }
 

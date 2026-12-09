@@ -27,7 +27,7 @@
 
 Pi Dash is an open-source AI agent orchestration platform built for **As Coding (asynchronous vibe coding)** — a workflow where you define what needs to be built, and coding agents handle the implementation in the background. Instead of babysitting agent runs and watching terminals scroll, Pi Dash lets you focus on the work that matters: scoping tasks, reviewing results, and shipping products.
 
-Try it now at **[pidash.airepublic.com](https://pidash.airepublic.com)** — no installation required.
+Run it on your own machine with one command (see [Installation](#-installation)), or try the hosted version at **[pidash.airepublic.com](https://pidash.airepublic.com)** with no installation.
 
 > Pi Dash is evolving every day. Your suggestions, ideas, and reported bugs help us immensely. Do not hesitate to open a [GitHub discussion](https://github.com/The-AI-Republic/pi-dash/discussions) or [raise an issue](https://github.com/The-AI-Republic/pi-dash/issues). We read everything and respond to most.
 
@@ -57,60 +57,52 @@ Pi Dash is agent-agnostic — bring your own coding agent. Today the runner ship
 
 ## 🚀 Installation
 
-> **Pi Dash Cloud** is now live at **[pidash.airepublic.com](https://pidash.airepublic.com)** — sign up to get started without running your own infrastructure. Prefer to self-host? Follow the steps below.
+Pi Dash is built to run on your own machine. You need the platform (step 1), a runner on the machine where your coding agent works (step 2) and the agent itself (step 3).
 
 ### 1. Pi Dash Platform (self-hosted)
 
-#### Requirements
+The platform is the Rust API (`rust-api/`, which also runs the background worker and the database migrator), the React web app (`apps/web_new/`, which also serves instance admin and public spaces) and the realtime server (`apps/live/`), behind a Caddy proxy. Background jobs queue in Postgres, so there is no message broker.
 
-- Docker Engine installed and running
-- Node.js version 22+ [LTS version](https://nodejs.org/en/about/previous-releases)
-- Python version 3.12+
-- Postgres version v15+
-- Valkey v7+ (or Redis 7+, drop-in compatible)
-- **Memory**: Minimum **12 GB RAM** recommended
-  > Running the project on a system with only 8 GB RAM may lead to setup failures or memory crashes (especially during Docker container build/start or dependency install). Use cloud environments like GitHub Codespaces or upgrade local RAM if possible.
+#### Quickstart
 
-#### Setup
+You need:
 
-1. Clone the repo
+- Docker Engine with the Compose v2 plugin (`docker compose version` works), and a user that can run `docker`
+- At least 4 GB of memory available to Docker and 10 GB of free disk
+- `git`
 
 ```bash
-git clone https://github.com/The-AI-Republic/pi-dash.git [folder-name]
-cd [folder-name]
-chmod +x setup.sh
+git clone https://github.com/The-AI-Republic/pi-dash.git
+cd pi-dash
+./setup.sh quickstart
 ```
 
-2. Run setup.sh
+The quickstart checks the machine first (Docker running, Compose installed, enough memory and disk, a free port) and stops with a clear message before it changes anything. It then generates the secrets once, writes them with the rest of the settings to an owner-only file outside the checkout (`~/.local/share/pidash/quickstart/pidash.env` by default) and starts the [Docker Compose stack](./deployments/cli/community/docker-compose.yml). Secrets are never printed.
 
-```bash
-./setup.sh
-```
+When the containers are up:
 
-`setup.sh` copies every `.env.example` to its `.env` counterpart (the repo root plus `apps/web`, `apps/api`, `apps/space`, `apps/admin`, `apps/live`), generates a unique Django `SECRET_KEY` and appends it to `apps/api/.env`, then runs `pnpm install`. For the default loopback-dev setup you do not need to edit any `.env` file manually — the `.env.example` defaults (localhost URLs, `pi-dash` database credentials, a local MinIO endpoint, etc.) work out of the box. Edit them only if you're binding to a non-default host/port or wiring in external services.
+1. Print the one-time setup code that proves you control this install: `./setup.sh quickstart --setup-code`
+2. Open http://localhost:8080/god-mode/, create the instance admin and enter the setup code.
+3. Open http://localhost:8080 and sign in with the same account.
 
-3. Start the containers
+Running the command again replaces the code; only the newest one works, and it stops working once the admin exists.
 
-```bash
-docker compose -f docker-compose-local.yml up
-```
+Pi Dash listens on `127.0.0.1` only, so other machines cannot reach it, including the god-mode page before the instance admin exists. To serve it on your network, create the instance admin first, then set `LISTEN_ADDRESS` (for example `0.0.0.0`) in the settings file and re-run the quickstart.
 
-4. Start web apps:
+Pass `--port <port>` (and `--https-port <port>`) to use other ports. Re-run `./setup.sh quickstart` whenever you like, including after Ctrl-C or a reboot: it resumes the same installation and keeps your settings, secrets and data. Run `./setup.sh quickstart --help` for the other options.
 
-```bash
-pnpm dev
-```
+#### Other ways to run it
 
-5. Open your browser to http://localhost:3001/god-mode/ and register yourself as instance admin
-6. Open your browser to http://localhost:3000 and log in using the same credentials
+- **[All-in-one compose bundle](./deployments/aio/community/README.md#compose-bundle-no-external-services)**: one Pi Dash container plus its own PostgreSQL, Valkey and MinIO, with the data in Docker volumes and Pi Dash served on `127.0.0.1` only. Already running the all-in-one image against your own database and storage? [Move its data onto the bundle](./deployments/aio/community/MIGRATING.md).
+- **[All-in-one image on its own](./deployments/aio/community/README.md#quick-start)**: a single `docker run` against PostgreSQL, Valkey (or Redis) and S3-compatible storage that you run.
+- **[Docker Compose / Swarm](./deployments/cli/community/README.md)**: the full stack, one container per service, with independent scaling and rolling updates. This is the stack the quickstart starts.
+- **Kubernetes / Helm**: a Helm chart is planned but not yet shipped; see [`deployments/kubernetes/community/README.md`](./deployments/kubernetes/community/README.md).
 
-#### Production deployment
+To work on Pi Dash itself, set up a development environment instead: see [Local development](./CONTRIBUTING.md#local-development) in CONTRIBUTING.md.
 
-For real self-hosted deployments (not local development), pick the path that matches how much you want to manage yourself:
+#### Prefer not to host it?
 
-- **[All-in-One Docker image](./deployments/aio/community/README.md)** — one container that bundles every Pi Dash service, managed by `supervisord` internally. Simplest path: a single `docker run` command. Best for demos, homelab setups, evaluation, and small teams. External Postgres / Redis / RabbitMQ / S3-compatible storage are still required.
-- **[Docker Compose / Swarm self-hosting](./deployments/cli/community/README.md)** — the full microservices stack (6 service containers + database + queue + storage). More configuration, but gives you independent scaling and rolling updates per service. Recommended for anything beyond evaluation.
-- **Kubernetes / Helm** — Helm chart publishing is planned but not yet shipped; see [`deployments/kubernetes/community/README.md`](./deployments/kubernetes/community/README.md).
+**Pi Dash Cloud** runs the platform for you at **[pidash.airepublic.com](https://pidash.airepublic.com)**. Sign up and continue with step 2.
 
 ### 2. Pi Dash CLI & Runner Daemon
 
@@ -138,7 +130,9 @@ Then authenticate the machine and register a runner. The standard flow is two co
 
 ```bash
 # 1. Browser-based device-code login (like `gh auth login` / `stripe login`).
-#    Stores a CLI token at ~/.config/pidash/config.toml.
+#    Stores a CLI token at ~/.config/pidash/config.toml. Use your
+#    instance's address: http://localhost:8080 for a quickstart install on
+#    this machine, https://pidash.airepublic.com for Pi Dash Cloud.
 pidash login --url https://your-pidash-instance.com
 
 # 2. Register this host as a runner. Uses the token from step 1 — no

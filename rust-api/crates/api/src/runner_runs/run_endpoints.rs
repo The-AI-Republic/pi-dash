@@ -60,6 +60,7 @@ use pidash_db::entity as orm;
 use pidash_db::orm_tx::TxConn;
 use pidash_db::pool::sea_orm_connection;
 use pidash_services::domain::comments as comment_domain;
+use pidash_services::domain::scope::{ScopeError, ScopedIssue};
 use pidash_services::runner_runs::failure_effects;
 use pidash_services::runner_runs::finalization as finalize_kernel;
 use pidash_services::runner_runs::lifecycle as lifecycle_kernel;
@@ -523,6 +524,15 @@ pub async fn insert_comment(
     // `db/models/issue.py:563-566`), not jsonb: bind typed empty
     // arrays (the v1 social comment insert's binding).
     let empty_list: Vec<String> = Vec::new();
+    // The lifecycle plan names the issue and project explicitly; the
+    // handle proves they belong together (NEWPIDASH-459) before writing
+    // inside the caller's transaction.
+    let scope = ScopedIssue::resolve(&TxConn::new(tx), insert.issue_id, insert.project_id)
+        .await
+        .map_err(|error| match error {
+            ScopeError::NotFound => sqlx::Error::RowNotFound,
+            ScopeError::Db(error) => pidash_db::orm_tx::into_sqlx(error),
+        })?;
     let rows = comment_domain::CommentRows {
         id: insert.comment_id,
         description_id: Uuid::new_v4(),
@@ -530,9 +540,7 @@ pub async fn insert_comment(
         updated_at: Utc::now(),
         desc_created_at: Utc::now(),
         desc_updated_at: Utc::now(),
-        workspace_id: insert.workspace_id,
-        project_id: insert.project_id,
-        issue_id: insert.issue_id,
+        issue: scope,
         actor_id: insert.actor_id,
         created_by: insert.created_by_id,
         updated_by: insert.updated_by_id,
@@ -920,6 +928,7 @@ pub async fn execute_terminal_effects(
     let refusal_category = locked.refusal_category().to_owned();
     let binding_id = locked.scheduler_binding_id;
     let mut pending_handoff = false;
+    let mut sample_state_move = None;
     if locked.terminal_hooks_applied_at.is_none() {
         let handoff = lifecycle_kernel::has_project_move_handoff(&locked.run_config);
         if status == AgentRunStatus::Failed && !handoff {
@@ -957,6 +966,27 @@ pub async fn execute_terminal_effects(
                 .post_run_orchestration_in_tx(hooks, pool, run_id)
                 .await
                 .map_err(|error| TerminalEffectsError::Ports(format!("{error:?}")))?;
+        }
+        if pidash_services::runner_runs::sample::is_sample_run(&locked.run_config) {
+            // The first-run sample (PDASHOSS01-395): post the verified
+            // result and move the issue to Done, isolated behind its own
+            // savepoint like the scheduler hook.
+            let mut savepoint = hooks.inner().begin().await.map_err(db)?;
+            let applied = apply_sample_hook(&mut savepoint, ports, run_id, created_by).await;
+            match applied {
+                Ok(state_move) => {
+                    savepoint.commit().await.map_err(db)?;
+                    sample_state_move = state_move;
+                }
+                Err(error) => {
+                    savepoint.rollback().await.map_err(db)?;
+                    tracing::error!(
+                        ?error,
+                        run_id = %run_id,
+                        "sample: failed to apply the result"
+                    );
+                }
+            }
         }
         if let Some(binding_id) = binding_id {
             // The savepoint pair always runs around the hook call;
@@ -997,6 +1027,16 @@ pub async fn execute_terminal_effects(
         hooks.commit().await.map_err(db)?;
     } else {
         hooks.rollback().await.map_err(db)?;
+    }
+
+    if let Some(state_move) = sample_state_move {
+        // The sample's move to Done fires its `issue.save()` signals
+        // once the hooks transaction has committed.
+        pidash_services::runner_runs::sample::fire_state_move(
+            ports.issue_transition_hook().as_ref(),
+            state_move,
+        )
+        .await;
     }
 
     if pending_handoff {
@@ -1176,6 +1216,31 @@ async fn post_failure_comment(
         }
     }
     Ok(())
+}
+
+/// `apply_sample_result(run)` (`runner/services/sample.py`) inside the
+/// sample savepoint. `Err` rolls back to the savepoint (logged by the
+/// caller); `Ok` carries the state move to fire after commit.
+async fn apply_sample_hook(
+    hooks: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ports: &impl RunnerPorts,
+    run_id: Uuid,
+    created_by: Option<Uuid>,
+) -> Result<Option<pidash_services::runner_runs::sample::SampleStateMove>, TerminalEffectsError> {
+    let agent_user_id = ports
+        .agent_system_user_id()
+        .await
+        .map_err(|error| TerminalEffectsError::Ports(format!("{error:?}")))?;
+    pidash_services::runner_runs::sample::apply_sample_result(
+        hooks,
+        run_id,
+        pidash_services::runner_runs::sample::SampleActors {
+            agent_user_id,
+            created_by,
+        },
+    )
+    .await
+    .map_err(|error| TerminalEffectsError::Database(error.to_string()))
 }
 
 /// `update_scheduler_binding_on_terminate` (`scheduler_hook.py:17-42`)

@@ -281,6 +281,7 @@ import type {
   WsSettingsApiTokenBackup,
   WsSettingsApiTokenRow,
   SettingsGeneralField,
+  SettingsGeneralRepoRow,
   CommentActivityTraffic,
 } from "./parity-driver";
 
@@ -52273,6 +52274,7 @@ export class WebDriver implements ParityDriver {
   async adminSetupFill(fields: AdminSetupFields): Promise<void> {
     const form = this.adminSetupForm();
     const entries: [keyof AdminSetupFields, string][] = [
+      ["setupProof", "setup_proof"],
       ["firstName", "first_name"],
       ["lastName", "last_name"],
       ["email", "email"],
@@ -56322,6 +56324,42 @@ export class WebDriver implements ParityDriver {
     return "bind";
   }
 
+  /**
+   * The old app renders a single repository URL field, never a list
+   * (NEWPIDASH-413): the repos-list scenarios run web_new-only, so these
+   * stay inert here and only satisfy the shared driver contract.
+   */
+  async settingsGeneralReposRows(): Promise<SettingsGeneralRepoRow[]> {
+    return [];
+  }
+  async settingsGeneralReposEmptyVisible(): Promise<boolean> {
+    return false;
+  }
+  async settingsGeneralReposAddDisabled(): Promise<boolean> {
+    return true;
+  }
+  async settingsGeneralReposAdd(_url: string, _branch: string): Promise<void> {
+    throw new Error("[parity] the old app has no repository list");
+  }
+  async settingsGeneralReposEdit(_index: number, _url: string, _branch: string): Promise<void> {
+    throw new Error("[parity] the old app has no repository list");
+  }
+  async settingsGeneralReposRemove(_index: number): Promise<void> {
+    throw new Error("[parity] the old app has no repository list");
+  }
+  async settingsGeneralReposRowError(): Promise<string> {
+    return "";
+  }
+  async settingsGeneralReposFormError(): Promise<string> {
+    return "";
+  }
+  async settingsGeneralReposCancelForm(): Promise<void> {
+    return undefined;
+  }
+  async settingsGeneralReposEchoWrites(): Promise<void> {
+    return undefined;
+  }
+
   async settingsGeneralBind(): Promise<void> {
     // The click either fires no request (empty input toasts client-side) or
     // exactly one bind POST. The response and the toast race: toasts
@@ -57929,7 +57967,7 @@ export class WebDriver implements ParityDriver {
     let installRefsReleaseDownload = false;
     for (let index = 0; index < codeBlocks; index++) {
       const text = (await blocks.nth(index).innerText()) ?? "";
-      if (text.includes("releases/latest/download")) installRefsReleaseDownload = true;
+      if (text.includes("releases/download/pidash-v")) installRefsReleaseDownload = true;
     }
     const msi = main.locator('a[href$=".msi"]').first();
     const msiHref = (await msi.count()) > 0 ? ((await msi.getAttribute("href")) ?? null) : null;
@@ -60631,6 +60669,19 @@ export class WebDriver implements ParityDriver {
   }
   async aiWorkersSkeletonVisible(): Promise<boolean> {
     this.aiWorkersMissing();
+  }
+
+  // --- Project settings Issue Execution (PSET-009). The old app keeps the
+  // --- run policy on its own settings page: no such tab exists there, so
+  // --- every method throws.
+  private issueExecutionMissing(): never {
+    throw new Error("[parity] the old app has no Issue Execution tab (moved from General on web_new).");
+  }
+  async issueExecutionOpen(_workspaceSlug: string, _projectId: string): Promise<void> {
+    this.issueExecutionMissing();
+  }
+  async issueExecutionSave(): Promise<void> {
+    this.issueExecutionMissing();
   }
 
   // --- Nested pages (D17, PAGE-084-090). The old app cannot show nested

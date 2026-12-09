@@ -1,33 +1,25 @@
 # Contract suites against the Rust server, all routing flags on (PIDASHCONV-821).
 #
 # Every HTTP contract suite under rust-api/contract-tests/ (see HTTP_SUITES.txt)
-# runs twice per matrix entry: first against live Django (oracle validity),
-# then against pidash-api serve with PIDASH_DJANGO_UPSTREAM pointing at that
-# same Django and EVERY PIDASH_RUST_* flag set to 1. One matrix job per suite
-# keeps failures attributable and bounds each job's duration (the job cap
-# is 60 minutes; the runner shard runs 421 tests per backend and needs ~35).
+# runs against pidash-api serve with PIDASH_DJANGO_UPSTREAM pointing at a live
+# Django and EVERY PIDASH_RUST_* flag set to 1. Django runs only as that
+# upstream for routes not yet cut over: the Django oracle run that used to
+# precede the Rust run is retired, because the Python backend is being
+# deprecated. One matrix job per suite keeps failures attributable.
 #
-# The database and Redis are reset between the two runs (drop + recreate +
-# migrate, FLUSHDB): suites must see a pristine backend on both sides, and
-# throttle counters must not leak from the Django run into the Rust run.
-# No worker runs by default — same as the existing Django HTTP
-# workflows, a worker would consume .delay() side effects the HTTP suites do
-# not expect. The suites in WORKER_SUITES.txt are the exception: they assert
-# on rows created only inside a task, so the Django run gets a solo Celery
-# worker (stopped at the reset) and the Rust run gets `pidash-api worker`
-# (PIDASHCONV-983; Rust handlers enqueue-only like Django, and the worker
-# drains rust_job_queue while the tests poll). Tests that publish tasks
-# directly branch on PIDASH_CONTRACT_BACKEND (django: Celery wire onto the
-# redis broker, rust: rust_job_queue rows); each pytest run sets it for its
-# own half (PIDASHCONV-1579), the Django half explicitly so a leaked
-# environment cannot flip the publish path. The task-oracle files inside
-# mixed suites (TASK_ORACLE_IGNORES.txt) are excluded from both runs with
-# the same --ignore selection. Django is served with runserver except for
-# the suites in ASGI_SUITES.txt, whose SSE/event streams are async
-# iterators runserver can never flush (uvicorn instead), plus loop, which
-# pins the production server's empty missing Content-Type (NEWPIDASH-25).
-# The suites in PRODUCTION_SUITES.txt boot both backends on
-# pi_dash.settings.production instead of the test profile (NEWPIDASH-25).
+# No worker runs by default: a worker would consume .delay() side effects the
+# HTTP suites do not expect. The suites in WORKER_SUITES.txt are the
+# exception: they assert on rows created only inside a task, so they get
+# `pidash-api worker` (PIDASHCONV-983; Rust handlers enqueue-only, and the
+# worker drains rust_job_queue while the tests poll). Tests that publish
+# tasks directly branch on PIDASH_CONTRACT_BACKEND (set to rust here). The
+# task-oracle files inside mixed suites (TASK_ORACLE_IGNORES.txt) are
+# excluded with --ignore. Django is served with runserver except for the
+# suites in ASGI_SUITES.txt, whose SSE/event streams are async iterators
+# runserver can never flush (uvicorn instead), plus loop, which pins the
+# production server's empty missing Content-Type (NEWPIDASH-25). The suites
+# in PRODUCTION_SUITES.txt boot on pi_dash.settings.production instead of
+# the test profile (NEWPIDASH-25).
 name: rust-api contract tests — Rust matrix
 
 on:
@@ -268,23 +260,6 @@ jobs:
             echo "DJANGO_SETTINGS_MODULE=pi_dash.settings.production" >> "$GITHUB_ENV"
           fi
 
-      # The prompting suite's dual-engine file tests compare the Rust
-      # section mirrors against the Django prompting tree they were
-      # ported from. The checkout's apps/api can be older than the port
-      # (drift issues port from origin/main while rust-dev's apps/api is
-      # frozen), so provision a detached worktree of origin/main at the
-      # pinned ported_from SHA and point the suite at it. Other suites
-      # ignore the variable. (PIDASHCONV-1058; retire once PIDASHCONV-1055
-      # merges main into rust-dev and the same-checkout default catches
-      # up with the fixtures.)
-      - name: Provision origin/main prompting tree for prompting suite
-        if: matrix.suite == 'prompting'
-        run: |
-          SHA=$(python3 -c "import json; print(json.load(open('rust-api/fixtures/prompting/FIX-registry.json'))['ported_from'])")
-          git fetch origin "$SHA" --depth=1
-          git worktree add --detach /tmp/pi-dash-main "$SHA"
-          echo "PIDASH_DJANGO_PROMPTING_DIR=/tmp/pi-dash-main/apps/api/pi_dash/prompting" >> "$GITHUB_ENV"
-
       # The auth_oauth avatar suite (PIDASHCONV-1321) is the only HTTP suite
       # doing live S3 I/O: both backends resolve the endpoint from
       # AWS_S3_ENDPOINT_URL with USE_MINIO unset (MinIO mode signs the app's
@@ -304,7 +279,7 @@ jobs:
           done
           echo "AWS_S3_ENDPOINT_URL=http://localhost:4566" >> "$GITHUB_ENV"
 
-      - name: Start live Django server
+      - name: Start Django server (Rust upstream)
         working-directory: apps/api
         # The assistant title contract test captures the DeepSeek wire body on
         # a public host (the SSRF guard rejects loopback provider URLs). The
@@ -330,133 +305,23 @@ jobs:
             sleep 2
           done
 
-      # Suites in WORKER_SUITES.txt assert on rows created only inside
-      # a task: they get a solo worker on the redis broker for the Django
-      # run. Every other suite runs workerless (consumed .delay() side
-      # effects break suites that do not expect them). The Django worker is
-      # stopped at the reset; the Rust run gets its own Rust worker below.
-      - name: Start Django worker for worker suites
-        working-directory: apps/api
-        run: |
-          if grep -qx "${{ matrix.suite }}" ../../rust-api/contract-tests/WORKER_SUITES.txt; then
-            nohup python -m celery -A pi_dash worker --pool=solo --concurrency=1 \
-              --loglevel=info > /tmp/django-worker.log 2>&1 &
-            echo $! > /tmp/django-worker.pid
-            echo "WORKER_STARTED=1" >> "$GITHUB_ENV"
-            for i in $(seq 1 60); do
-              grep -q "ready\." /tmp/django-worker.log 2>/dev/null && break
-              sleep 2
-            done
-            grep -q "ready\." /tmp/django-worker.log
-          else
-            echo "WORKER_STARTED=0" >> "$GITHUB_ENV"
-          fi
-
-      - name: Run ${{ matrix.suite }} vs Django (oracle validity)
-        working-directory: rust-api/contract-tests
-        env:
-          HTTP_PROXY: ${{ matrix.suite == 'assistant' && 'http://127.0.0.1:18097' || '' }}
-          NO_PROXY: 127.0.0.1,localhost
-        run: |
-          set +e
-          IGNORES=$(grep "^${{ matrix.suite }}/" TASK_ORACLE_IGNORES.txt | sed 's/^/--ignore=/' | tr '\n' ' ')
-          LOG="/tmp/pytest-django-${{ matrix.suite }}.log"
-          # CONTRACT_APP_BASE_URL: the APP_BASE_URL the backend under test
-          # was booted with (activity `origin`, app_issues bulk tests).
-          BASE_URL="$DJANGO_BASE_URL" CONTRACT_WEB_URL="$DJANGO_BASE_URL" \
-            CONTRACT_APP_BASE_URL="$DJANGO_BASE_URL" \
-            PIDASH_CONTRACT_BACKEND=django \
-            python -m pytest "${{ matrix.suite }}" $IGNORES -q --tb=short 2>&1 | tee "$LOG"
-          echo "DJANGO_EXIT=${PIPESTATUS[0]}" >> "$GITHUB_ENV"
-          echo "DJANGO_SUMMARY=$(tail -n 1 "$LOG")" >> "$GITHUB_ENV"
-
       - name: Build pidash-api
-        if: env.DJANGO_EXIT == '0'
         working-directory: rust-api
         run: cargo build --bin pidash-api
 
-      # runserver holds one idle connection for its whole life (despite
-      # CONN_MAX_AGE=0), which blocks DROP DATABASE — stop it for the reset
-      # and start it again afterwards as the Rust upstream.
-      - name: Stop Django and worker for reset
-        if: env.DJANGO_EXIT == '0'
+      - name: Apply Rust migrations (release migrator)
+        working-directory: rust-api
         run: |
-          stop_pid() {
-            # $1 = pid file, $2 = label. SIGTERM + grace, then SIGKILL.
-            # uvicorn can hang in "Waiting for background tasks" after
-            # SIGTERM (lingering SSE/WebSocket tasks from streaming
-            # suites): without the KILL fallback the survivor keeps its
-            # port and its DB backends, and the reset DROP fails with
-            # ObjectInUse (runner, CI run 38066491265).
-            [ -f "$1" ] || return 0
-            pid="$(cat "$1")"
-            kill "$pid" 2>/dev/null || return 0
-            for i in $(seq 1 30); do
-              kill -0 "$pid" 2>/dev/null || return 0
-              sleep 1
-            done
-            kill -9 "$pid" 2>/dev/null || return 0
-            for i in $(seq 1 10); do
-              kill -0 "$pid" 2>/dev/null || return 0
-              sleep 1
-            done
-            echo "$2 pid $pid survived SIGKILL"
-            return 1
-          }
-          stop_pid /tmp/django-contract.pid "Django server"
-          if [ "${WORKER_STARTED:-0}" = "1" ]; then
-            stop_pid /tmp/django-worker.pid "Django worker"
-          fi
-
-      - name: Reset database and Redis between backends
-        if: env.DJANGO_EXIT == '0'
-        run: |
-          python - <<'EOF'
-          import psycopg
-          with psycopg.connect("postgresql://postgres:postgres@localhost:5432/postgres",
-                                autocommit=True) as conn:
-              # A backend can briefly outlive its client (SIGTERM races):
-              # evict every pidash_contract backend first so the DROP
-              # cannot fail with ObjectInUse.
-              conn.execute(
-                  "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                  "WHERE datname = 'pidash_contract' AND pid <> pg_backend_pid()"
-              )
-              conn.execute("DROP DATABASE pidash_contract")
-              conn.execute("CREATE DATABASE pidash_contract")
-          EOF
-          python - <<'EOF'
-          import os
-          import redis
-          redis.Redis.from_url(os.environ["REDIS_URL"]).flushdb()
-          EOF
-
-      - name: Migrate contract database (Rust run)
-        if: env.DJANGO_EXIT == '0'
-        working-directory: apps/api
-        run: python manage.py migrate --noinput
-
-      - name: Restart Django server (Rust upstream)
-        if: env.DJANGO_EXIT == '0'
-        working-directory: apps/api
-        env:
-          HTTP_PROXY: ${{ matrix.suite == 'assistant' && 'http://127.0.0.1:18097' || '' }}
-          NO_PROXY: 127.0.0.1,localhost
-        run: |
-          if [ "$DJANGO_SERVER" = "uvicorn" ]; then
-            nohup python -m uvicorn pi_dash.asgi:application \
-              --host 127.0.0.1 --port 8000 >> /tmp/django-contract.log 2>&1 &
-          else
-            nohup python manage.py runserver 127.0.0.1:8000 --noreload \
-              >> /tmp/django-contract.log 2>&1 &
-          fi
-          for i in $(seq 1 60); do
-            (echo > /dev/tcp/127.0.0.1/8000) >/dev/null 2>&1 && break
-            sleep 2
-          done
+          # NEWPIDASH-380: Rust services gate startup on the read-only
+          # `migrate check` and never run DDL, so the release migrator
+          # runs first: `up` imports the Django baseline without
+          # rerunning it, then applies the Rust-only migrations on the
+          # same database the service below uses (the owner URL may
+          # carry different credentials but must target the same DB).
+          export MIGRATOR_DATABASE_URL="$DATABASE_URL"
+          ./target/debug/pidash-api migrate up
 
       - name: Start Rust server (all flags on)
-        if: env.DJANGO_EXIT == '0'
         working-directory: rust-api
         env:
           WEB_URL: http://127.0.0.1:8080
@@ -484,8 +349,15 @@ jobs:
       # Python-owned queue rows forward there with no consumer instead of
       # requeueing in Postgres. WEB_URL stays the Django :8000 default so
       # worker-rendered URLs match the Django run.
+      - name: Apply Rust migrations for worker suites (release migrator)
+        working-directory: rust-api
+        run: |
+          # NEWPIDASH-380: same release-migrator gate as the serve step
+          # above; the worker below only runs the read-only check.
+          export MIGRATOR_DATABASE_URL="$DATABASE_URL"
+          ./target/debug/pidash-api migrate up
+
       - name: Start Rust worker for worker suites
-        if: env.DJANGO_EXIT == '0'
         working-directory: rust-api
         env:
           AMQP_URL: amqp://pi_dash:pi_dash@localhost:5672/pi_dash
@@ -502,7 +374,6 @@ jobs:
           fi
 
       - name: Run ${{ matrix.suite }} vs Rust (all flags on)
-        if: env.DJANGO_EXIT == '0'
         working-directory: rust-api/contract-tests
         env:
           HTTP_PROXY: ${{ matrix.suite == 'assistant' && 'http://127.0.0.1:18097' || '' }}
@@ -522,12 +393,12 @@ jobs:
         if: always()
         working-directory: rust-api/contract-tests
         run: |
-          if [ -z "${DJANGO_EXIT+x}" ]; then
-            echo "gate FAILED: an earlier step failed before the Django run recorded an exit"
+          if [ -z "${RUST_EXIT+x}" ]; then
+            echo "gate FAILED: an earlier step failed before the Rust run recorded an exit"
             exit 1
           fi
           python3 _harness/rust_matrix.py gate --suite "${{ matrix.suite }}" \
-            --django-exit "$DJANGO_EXIT" --rust-exit "${RUST_EXIT:--1}"
+            --rust-exit "$RUST_EXIT"
 
       - name: Report counts
         if: always()
@@ -537,7 +408,6 @@ jobs:
             echo ""
             echo "| backend | exit | summary |"
             echo "|---|---|---|"
-            echo "| Django (:8000) | ${DJANGO_EXIT:-n/a} | ${DJANGO_SUMMARY:-n/a} |"
             echo "| Rust (:8080, all flags) | ${RUST_EXIT:-n/a} | ${RUST_SUMMARY:-n/a} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -548,8 +418,6 @@ jobs:
           name: contract-rust-${{ matrix.suite }}-logs
           path: |
             /tmp/django-contract.log
-            /tmp/django-worker.log
             /tmp/rust-serve.log
             /tmp/rust-worker.log
-            /tmp/pytest-django-${{ matrix.suite }}.log
             /tmp/pytest-rust-${{ matrix.suite }}.log

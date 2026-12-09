@@ -36,9 +36,12 @@ No skipped tests: every leg runs real code on both backends.
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import json
 import os
+import pty
+import select
 import socket
 import subprocess
 import sys
@@ -114,6 +117,7 @@ def run_rust(
     env_extra: dict | None = None,
     cwd: Path | None = None,
     drop_secret: bool = False,
+    tty: bool = False,
 ):
     env = _scrubbed_env()
     env["DATABASE_URL"] = db_url
@@ -121,12 +125,8 @@ def run_rust(
         env["SECRET_KEY"] = SECRET_KEY
     if env_extra:
         env.update(env_extra)
-    return subprocess.run(
-        [str(rust_bin()), "ops", "instance", *args],
-        env=env,
-        cwd=cwd or RUST_ROOT,
-        capture_output=True,
-        timeout=120,
+    return _execute(
+        [str(rust_bin()), "ops", "instance", *args], env, cwd or RUST_ROOT, 120, tty
     )
 
 
@@ -136,6 +136,7 @@ def run_django(
     env_extra: dict | None = None,
     cwd: Path | None = None,
     drop_secret: bool = False,
+    tty: bool = False,
 ):
     env = _scrubbed_env()
     env.update(
@@ -153,13 +154,45 @@ def run_django(
         env["SECRET_KEY"] = SECRET_KEY
     if env_extra:
         env.update(env_extra)
-    return subprocess.run(
-        [sys.executable, str(MANAGE), *args],
-        env=env,
-        cwd=cwd or API_ROOT,
-        capture_output=True,
-        timeout=180,
-    )
+    return _execute([sys.executable, str(MANAGE), *args], env, cwd or API_ROOT, 180, tty)
+
+
+def _execute(argv, env, cwd, timeout, tty):
+    """``subprocess.run`` with captured pipes, or (``tty``) under a real
+    pty: stdout and stderr then share the terminal, so the result's
+    ``stdout`` holds both (with the pty's ``\\r\\n``) and ``stderr`` is empty."""
+    if not tty:
+        return subprocess.run(argv, env=env, cwd=cwd, capture_output=True, timeout=timeout)
+    pid, fd = pty.fork()
+    if pid == 0:  # child
+        try:
+            os.chdir(cwd)
+            os.execvpe(argv[0], argv, env)
+        finally:
+            os._exit(127)
+    output = bytearray()
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            if time.monotonic() > deadline:
+                os.kill(pid, 9)
+                raise AssertionError(f"pty child timed out: {argv!r}")
+            readable, _, _ = select.select([fd], [], [], 0.2)
+            if not readable:
+                continue
+            try:
+                chunk = os.read(fd, 4096)
+            except OSError as error:
+                if error.errno == errno.EIO:  # child closed the pty
+                    break
+                raise
+            if not chunk:
+                break
+            output.extend(chunk)
+    finally:
+        _, status = os.waitpid(pid, 0)
+        os.close(fd)
+    return subprocess.CompletedProcess(argv, os.waitstatus_to_exitcode(status), bytes(output), b"")
 
 
 # ---------------------------------------------------------------------------
@@ -578,7 +611,8 @@ def instance_row(db_url):
     return dbh.fetchone(
         db_url,
         "select instance_name, instance_id, current_version, latest_version,"
-        " last_checked_at, is_test, edition from instances",
+        " last_checked_at, is_test, edition, is_telemetry_enabled, is_setup_done"
+        " from instances",
     )
 
 
@@ -658,8 +692,13 @@ def test_register_create_fallback_update_and_traces(scratch_pair):
         "latest_version",
         "is_test",
         "edition",
+        "is_telemetry_enabled",
+        "is_setup_done",
     ):
         assert django_row[key] == rust_row[key], key
+    # A fresh, unclaimed instance starts with telemetry off (opt-in).
+    assert rust_row["is_setup_done"] is False
+    assert rust_row["is_telemetry_enabled"] is False
     assert django_row["latest_version"] == django_row["current_version"]  # fallback
     assert len(rust_row["instance_id"]) == 24  # token_hex(12)
     assert (
@@ -1319,3 +1358,97 @@ def test_dryrun_pre_migration_shapes(scratch_pair):
         + b"=" * 80
         + b"\nTotals \xe2\x80\x94 MATCH=0  MISMATCH=0  FAIL=0\n"
     )
+
+
+# ---------------------------------------------------------------------------
+# rotate_setup_proof (PDASHOSS01-390): Django `rotate_setup_proof` vs Rust
+# `ops instance rotate-setup-proof`. The proof prints only to a terminal,
+# so the success legs run under a pty.
+# ---------------------------------------------------------------------------
+
+PROOF_HEADER = b"Setup proof (shown once; any earlier proof no longer works):"
+PROOF_FOOTER = b"Enter it in the setup form to create the first admin account."
+NOT_A_TTY = (
+    b"CommandError: Refusing to print a setup proof to a non-interactive output. "
+    b"Run this command from an interactive terminal."
+)
+SETUP_DONE = b"CommandError: Setup is already complete; there is nothing to claim."
+NO_INSTANCE = b"CommandError: The instance is not registered yet."
+
+
+def _rotate(db_url, backend, *, tty=True):
+    if backend == "django":
+        return run_django(db_url, "rotate_setup_proof", tty=tty)
+    return run_rust(db_url, "rotate-setup-proof", tty=tty)
+
+
+def _fresh_instance_table(db_url):
+    """The scratch clone starts without instances, whatever the template
+    holds."""
+    dbh.execute(db_url, "delete from instance_admins")
+    dbh.execute(db_url, "delete from instances")
+    return dbh.Database(db_url)
+
+
+def _stored_proof(db_url):
+    row = dbh.fetchone(db_url, "select setup_proof_hash, setup_proof_issued_at from instances")
+    return None if row is None else (row["setup_proof_hash"], row["setup_proof_issued_at"])
+
+
+def _printed_proof(result) -> str:
+    """The proof from a successful pty run; the output is exactly the
+    header, the proof and the footer, one per line."""
+    assert result.returncode == 0, result.stdout
+    header, proof, footer, tail = result.stdout.split(b"\r\n")
+    assert (header, footer, tail) == (PROOF_HEADER, PROOF_FOOTER, b""), result.stdout
+    # secrets.token_urlsafe(32): 43 urlsafe-base64 characters.
+    assert len(proof) == 43, proof
+    assert base64.urlsafe_b64decode(proof + b"=") and proof.isascii()
+    return proof.decode()
+
+
+def test_rotate_setup_proof_refuses_a_pipe(scratch_pair):
+    results = []
+    for db_url, backend in zip(scratch_pair, ("django", "rust")):
+        _fresh_instance_table(db_url).make_instance(is_setup_done=False)
+        results.append(_rotate(db_url, backend, tty=False))
+        assert _stored_proof(db_url) == (None, None)
+    oracle, rust = results
+    assert oracle.returncode == rust.returncode == 1
+    assert rust.stdout == oracle.stdout == b""
+    assert rust.stderr == oracle.stderr == NOT_A_TTY + b"\n"
+
+
+def test_rotate_setup_proof_prints_once_and_replaces_the_old_proof(scratch_pair):
+    for db_url, backend in zip(scratch_pair, ("django", "rust")):
+        _fresh_instance_table(db_url).make_instance(is_setup_done=False)
+        first = _printed_proof(_rotate(db_url, backend))
+        digest, issued_at = _stored_proof(db_url)
+        assert digest == hashlib.sha256(first.encode()).hexdigest()
+        assert issued_at is not None
+        second = _printed_proof(_rotate(db_url, backend))
+        assert second != first
+        digest, later = _stored_proof(db_url)
+        assert digest == hashlib.sha256(second.encode()).hexdigest()
+        assert later >= issued_at
+
+
+@pytest.mark.parametrize("world", ["no_instance", "setup_done", "admin_exists"])
+def test_rotate_setup_proof_refuses_without_a_claimable_instance(scratch_pair, world):
+    results = []
+    for db_url, backend in zip(scratch_pair, ("django", "rust")):
+        db = _fresh_instance_table(db_url)
+        if world != "no_instance":
+            instance = db.make_instance(is_setup_done=world == "setup_done")
+        if world == "admin_exists":
+            user = db.make_user(f"admin-{uuid.uuid4().hex[:8]}@example.com")
+            db.make_admin(instance["id"], user["id"])
+        results.append(_rotate(db_url, backend))
+        expected = None if world == "no_instance" else (None, None)
+        assert _stored_proof(db_url) == expected
+    oracle, rust = results
+    assert oracle.returncode == rust.returncode == 1
+    expected = NO_INSTANCE if world == "no_instance" else SETUP_DONE
+    # On a terminal Django writes the CommandError through style.ERROR
+    # (red bold), wrapping the message and its newline.
+    assert rust.stdout == oracle.stdout == b"\x1b[31;1m" + expected + b"\r\n\x1b[0m"

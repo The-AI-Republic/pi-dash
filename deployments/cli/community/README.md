@@ -6,10 +6,11 @@ We will cover two main options for setting up your self-hosted environment: usin
 
 > **Just want to try Pi Dash quickly?**
 > If you're evaluating Pi Dash or running it on a homelab / small VPS, the
-> [All-in-One Docker image](../aio/community/README.md) is a one-container
+> [All-in-One Docker image](../../aio/community/README.md) is a one-container
 > shortcut — single `docker run` command instead of docker-compose.
-> External Postgres / Redis / RabbitMQ / S3-compatible storage are still
-> required. Come back to this guide when you're ready for a full
+> External Postgres / Redis / S3-compatible storage are still
+> required. (The Rust worker queues in Postgres, so no RabbitMQ is needed.)
+> Come back to this guide when you're ready for a full
 > production deployment with independent service scaling.
 
 Let's get started!
@@ -63,9 +64,13 @@ Installing pi dash is a very easy and minimal step process.
 - User context used must have access to docker services. In most cases, use sudo su to switch as root user
 - Use the terminal (or gitbash) window to run all the future steps
 
-### Downloading Latest Release
+### Downloading a Release
+
+Pick the platform release you want from the [Releases page](https://github.com/The-AI-Republic/pi-dash/releases). Platform releases are tagged `vX.Y.Z`; the `pidash-vX.Y.Z` releases are the `pidash` CLI and are not what you want here. Download that release's script, its signed release manifest and the manifest's Sigstore bundle:
 
 ```
+TAG=vX.Y.Z   # the platform release you picked
+
 mkdir pi-dash-selfhost
 
 cd pi-dash-selfhost
@@ -74,18 +79,39 @@ cd pi-dash-selfhost
 #### For _Docker Compose_ based setup
 
 ```
-curl -fsSL -o setup.sh https://github.com/The-AI-Republic/pi-dash/releases/latest/download/setup.sh
-
-chmod +x setup.sh
+SCRIPT=setup.sh
+for f in "$SCRIPT" release-manifest.json release-manifest.json.sigstore.json; do
+  curl -fsSLO "https://github.com/The-AI-Republic/pi-dash/releases/download/$TAG/$f"
+done
 ```
 
 #### For _Docker Swarm_ based setup
 
 ```
-curl -fsSL -o setup.sh https://github.com/The-AI-Republic/pi-dash/releases/latest/download/swarm.sh
+SCRIPT=swarm.sh
+for f in "$SCRIPT" release-manifest.json release-manifest.json.sigstore.json; do
+  curl -fsSLO "https://github.com/The-AI-Republic/pi-dash/releases/download/$TAG/$f"
+done
+```
 
+#### Verify the script before you run it
+
+Check that the script is the one the release signed. This needs only Docker; [release/verify/README.md](../../../release/verify/README.md) also shows how to do it without a container.
+
+```
+docker build -t pidash-release-verify "https://github.com/The-AI-Republic/pi-dash.git#$TAG:release/verify"
+docker run --rm -v "$PWD:/release:ro" pidash-release-verify \
+  --family platform --tag "$TAG" --asset "$SCRIPT" /release
+```
+
+Continue only if this prints `OK setup.sh` (or `OK swarm.sh`):
+
+```
+[ "$SCRIPT" = setup.sh ] || mv swarm.sh setup.sh
 chmod +x setup.sh
 ```
+
+The script installs exactly release `$TAG`. Before it changes anything it downloads that release's signed manifest, checks the signature and the digest of every file it installs, and pins each Pi Dash image to its signed digest. If any check fails it stops and leaves your install as it was.
 
 ---
 
@@ -199,6 +225,23 @@ This is the confirmation that all images were downloaded and the services are up
 
 You have successfully self hosted `Pi Dash` instance. Access the application by going to IP or domain you have configured it (e.g `https://pi-dash.example.com:8080` or `http://[IP-ADDRESS]:8080`)
 
+### Create the instance admin
+
+The first person to submit the admin sign-up form becomes the instance admin, so the form also asks for a one-time setup code that only someone with access to the server can read.
+
+1. Print the code (it shows only in a terminal, never in a pipe or a log):
+
+   ```bash
+   cd pi-dash-app
+   docker compose -f docker-compose.yaml --env-file pi_dash.env exec api pidash-api ops instance rotate-setup-proof
+   ```
+
+   On Docker Swarm, run `pidash-api ops instance rotate-setup-proof` with `docker exec -it <api container>` on the node that runs the `api` task.
+
+2. Open `/god-mode/` on your address (e.g. `http://[IP-ADDRESS]:8080/god-mode/`), create the instance admin and enter the code. Then sign in at your address with the same account.
+
+Running the command again replaces the code; only the newest one works, and it stops working once the admin exists.
+
 ---
 
 ### Stopping the Server / Remove Stack
@@ -296,6 +339,8 @@ If all goes well, you will see the confirmation from docker cli
 
 It is always advised to keep Pi Dash up to date with the latest release.
 
+Each `setup.sh` (and `swarm.sh`) installs and upgrades to the one release it was published with. To upgrade, first download and verify the newer release's script as described in [Downloading a Release](#downloading-a-release), replacing your old `setup.sh` in the same folder.
+
 Lets again run the `./setup.sh` command. You will again be prompted with the below options. This time select `5` to upgrade the release.
 
 #### Docker Compose
@@ -314,7 +359,7 @@ Select a Action you want to perform:
 Action [2]: 5
 ```
 
-By choosing this, it will stop the services and then will download the latest `docker-compose.yaml` and `pi_dash.env`.
+By choosing this, it will download and verify the script's release (`docker-compose.yaml`, `pi_dash.env` and the image digests), then stop the services and install it. A release that does not verify is not installed, and the services are not stopped.
 
 You must expect the below message
 
@@ -342,7 +387,7 @@ Lets again run the `./setup.sh` command. You will again be prompted with the bel
 Action [3]: 5
 ```
 
-By choosing this, it will stop the services and then will download the latest `docker-compose.yaml` and `pi_dash.env`.
+By choosing this, it will download and verify the script's release (`docker-compose.yaml`, `pi_dash.env` and the image digests), then stop the services and install it. A release that does not verify is not installed, and the services are not stopped.
 
 Once done, choose `7` to exit from prompt.
 
@@ -350,19 +395,18 @@ Once done, choose `7` to exit from prompt.
 
 Once done with making changes in `pi_dash.env` file, jump on to `Redeploy Stack`
 
-#### Database and RabbitMQ credentials
+#### Database credentials
 
-Older `variables.env` templates set `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `PGDATABASE` and the `RABBITMQ_USER` / `RABBITMQ_PASSWORD` / `RABBITMQ_VHOST` values to `pi dash` (with a space). The current template uses `pi-dash`. That matches the `DATABASE_URL` / `AMQP_URL` defaults in `docker-compose.yml`, which the services use when those two variables are blank.
+Older `variables.env` templates set `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` and `PGDATABASE` to `pi dash` (with a space). The current template uses `pi-dash`. That matches the `DATABASE_URL` default in `docker-compose.yml`, which the services use when that variable is blank. (Older installs also ran RabbitMQ; the active system has no message broker, so its `RABBITMQ_*` / `AMQP_URL` values and `rabbitmq_data` volume are no longer used.)
 
-- **Upgrades keep your values.** `Upgrade` carries every value from your existing `pi_dash.env` into the new one, so an install that already works keeps its credentials. Nothing is renamed inside the database or the broker.
-- **PostgreSQL and RabbitMQ read these values only when their volume is first created.** Editing them in `pi_dash.env` later does not change the user, password or database stored in the `pgdata` / `rabbitmq_data` volumes.
-- **`Start` checks this.** Before the app starts, `setup.sh` starts the bundled database and broker. It then logs in to them from a one-off `api` container, using the app's image, its resolved `DATABASE_URL` / `AMQP_URL` and its own client libraries, over the same network path the app takes. If a volume refuses that login (wrong password, missing role or database, missing vhost or no permissions on it, for example after it was created with `pi dash`), `Start` stops and names the variable to fix, instead of leaving the API failing with authentication errors. If a data service fails to start, `Start` stops too. A service that is still not ready after `CREDENTIAL_CHECK_SECONDS` (default 120), or a check that cannot run, only gets a warning: the app starts and retries its own connection. External databases and brokers are not checked.
+- **Upgrades keep your values.** `Upgrade` carries every value from your existing `pi_dash.env` into the new one, so an install that already works keeps its credentials. Nothing is renamed inside the database.
+- **PostgreSQL reads these values only when its volume is first created.** Editing them in `pi_dash.env` later does not change the user, password or database stored in the `pgdata` volume.
+- **`Start` checks this.** Before the app starts, `setup.sh` starts the bundled database. It then logs in to it from a one-off `migrator` container (the app's resolved `DATABASE_URL`, over the same network path the app takes; the Rust `api` image has no Python to run the check). If the volume refuses that login (wrong password, missing role or database, for example after it was created with `pi dash`), `Start` stops and names the variable to fix, instead of leaving the API failing with authentication errors. If the database fails to start, `Start` stops too. A database that is still not ready after `CREDENTIAL_CHECK_SECONDS` (default 120), or a check that cannot run, only gets a warning: the app starts and retries its own connection. External databases are not checked.
 
 To fix a mismatch, keep your volumes and point the app at the credentials they were created with. Encode a space as `%20`:
 
 ```env
 DATABASE_URL=postgresql://pi%20dash:pi%20dash@pi-dash-db:5432/pi%20dash
-AMQP_URL=amqp://pi%20dash:pi%20dash@pi-dash-mq:5672/pi%20dash
 ```
 
 Then run `Start` again. Only remove the volumes if you mean to start with an empty database.
@@ -445,66 +489,30 @@ This will further open sub-menu with list of services
 
 ```bash
 Select a Service you want to view the logs for:
-   1) Web
-   2) Space
-   3) API
-   4) Worker
-   5) Beat-Worker
-   6) Migrator
-   7) Proxy
-   8) Redis
-   9) Postgres
-   10) Minio
-   11) RabbitMQ
+   1) Web-New
+   2) API
+   3) Worker
+   4) Migrator
+   5) Live
+   6) Proxy
+   7) Redis
+   8) Postgres
+   9) Minio
    0) Back to Main Menu
 
-Service: 3
+Service: 2
 ```
 
-Select any of the service to view the logs e.g. `3`. Expect something similar to this
+Select any of the service to view the logs e.g. `2`. The api container runs
+the Rust server (`pidash-api serve`), so its logs show the Rust startup
+instead of the old gunicorn/uvicorn lines. The installer itself reports
+progress while starting:
 
 ```bash
-api-1  | Waiting for database...
-api-1  | Database available!
-api-1  | Waiting for database migrations to complete...
-api-1  | Waiting for database migrations to complete...
-api-1  | Waiting for database migrations to complete...
-api-1  | Waiting for database migrations to complete...
-api-1  | Waiting for database migrations to complete...
-api-1  | Waiting for database migrations to complete...
-api-1  | Waiting for database migrations to complete...
-api-1  | No migrations Pending. Starting processes ...
-api-1  | Instance registered
-api-1  | ENABLE_SIGNUP loaded with value from environment variable.
-api-1  | ENABLE_EMAIL_PASSWORD loaded with value from environment variable.
-api-1  | ENABLE_MAGIC_LINK_LOGIN loaded with value from environment variable.
-api-1  | GOOGLE_CLIENT_ID loaded with value from environment variable.
-api-1  | GITHUB_CLIENT_ID loaded with value from environment variable.
-api-1  | GITHUB_CLIENT_SECRET loaded with value from environment variable.
-api-1  | EMAIL_HOST loaded with value from environment variable.
-api-1  | EMAIL_HOST_USER loaded with value from environment variable.
-api-1  | EMAIL_HOST_PASSWORD loaded with value from environment variable.
-api-1  | EMAIL_PORT loaded with value from environment variable.
-api-1  | EMAIL_FROM loaded with value from environment variable.
-api-1  | EMAIL_USE_TLS loaded with value from environment variable.
-api-1  | EMAIL_USE_SSL loaded with value from environment variable.
-api-1  | OPENAI_API_KEY loaded with value from environment variable.
-api-1  | GPT_ENGINE loaded with value from environment variable.
-api-1  | UNSPLASH_ACCESS_KEY loaded with value from environment variable.
-api-1  | Checking bucket...
-api-1  | Bucket 'uploads' does not exist. Creating bucket...
-api-1  | Bucket 'uploads' created successfully.
-api-1  | Public read access policy set for bucket 'uploads'.
-api-1  | Cache Cleared
-api-1  | [2024-05-02 03:56:01 +0000] [1] [INFO] Starting gunicorn 21.2.0
-api-1  | [2024-05-02 03:56:01 +0000] [1] [INFO] Listening at: http://0.0.0.0:8000 (1)
-api-1  | [2024-05-02 03:56:01 +0000] [1] [INFO] Using worker: uvicorn.workers.UvicornWorker
-api-1  | [2024-05-02 03:56:01 +0000] [25] [INFO] Booting worker with pid: 25
-api-1  | [2024-05-02 03:56:03 +0000] [25] [INFO] Started server process [25]
-api-1  | [2024-05-02 03:56:03 +0000] [25] [INFO] Waiting for application startup.
-api-1  | [2024-05-02 03:56:03 +0000] [25] [INFO] ASGI 'lifespan' protocol appears unsupported.
-api-1  | [2024-05-02 03:56:03 +0000] [25] [INFO] Application startup complete.
-
+>> Waiting for Data Migration to finish
+   Data Migration completed successfully ✅
+   Waiting for API Service to be ready...
+   API Service started successfully ✅
 ```
 
 To exit this, use `CTRL+C` and then you will land on to the main-menu with the list of actions.
@@ -554,7 +562,12 @@ When you want to restore the previously backed-up data, follow the instructions 
 1. Download the restore script using the command below. We suggest downloading it in the same folder as `setup.sh`.
 
    ```bash
-   curl -fsSL -o restore.sh https://github.com/The-AI-Republic/pi-dash/releases/latest/download/restore.sh
+   curl -fsSL -O "https://github.com/The-AI-Republic/pi-dash/releases/download/$TAG/restore.sh"
+   ```
+
+   `$TAG` is the platform release you run (`APP_RELEASE` in `pi-dash-app/pi_dash.env`). Download its `release-manifest.json` and `release-manifest.json.sigstore.json` too and check the script as in [Verify the script before you run it](#verify-the-script-before-you-run-it), with `--asset restore.sh`. Then:
+
+   ```bash
    chmod +x restore.sh
    ```
 
@@ -604,7 +617,12 @@ When you want to restore the previously backed-up data on Pi Dash Commercial Air
 1. Download the restore script using the command below
 
    ```bash
-   curl -fsSL -o restore-airgapped.sh https://github.com/The-AI-Republic/pi-dash/releases/latest/download/restore-airgapped.sh
+   curl -fsSL -O "https://github.com/The-AI-Republic/pi-dash/releases/download/$TAG/restore-airgapped.sh"
+   ```
+
+   `$TAG` is a platform release (`vX.Y.Z`). Download its `release-manifest.json` and `release-manifest.json.sigstore.json` too and check the script as in [Verify the script before you run it](#verify-the-script-before-you-run-it), with `--asset restore-airgapped.sh`. Then:
+
+   ```bash
    chmod +x restore-airgapped.sh
    ```
 

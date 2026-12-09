@@ -38,6 +38,13 @@ EXCLUDED = {}
 MISSING_FIX = {}
 
 OWNED_UNCOVERED = {
+    ("/api/runners/{}/sample/", "POST"): (
+        "PDASHOSS01-395 (#3564): the first-run sample ticket start landed in "
+        "Rust without a replay session (it creates the sample issue and run "
+        "through the matcher and dedupes per runner, so a recorded session "
+        "would need a live connected runner); covered on both backends by "
+        "contract-tests/runner/test_web_runner_sample.py instead."
+    ),
     ("/api/v1/auth/desktop-handoff/", "POST"): (
         "desktop_unified_signin §5: the handoff issue landed without a replay "
         "session (a code is single-use and lives 60s, so a recorded replay "

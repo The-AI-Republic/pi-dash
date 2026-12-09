@@ -3,8 +3,8 @@
 # See the LICENSE file for details.
 #
 # Pi Dash all-in-one with every dependency on this machine: PostgreSQL,
-# Valkey, RabbitMQ and MinIO run next to the AIO image on a private
-# network, with their data in named volumes. Only the AIO proxy is
+# Valkey and MinIO run next to the AIO image on a private network (the
+# active system has no message broker, NEWPIDASH-383), with their data in named volumes. Only the AIO proxy is
 # published, on host loopback, at the canonical origin
 # http://${DOMAIN_NAME:-localhost}:${PI_DASH_HTTP_PORT:-8080}. From another
 # machine, reach it through an SSH forward to the same port:
@@ -16,12 +16,13 @@
 # server-side calls use MinIO's internal URL.
 #
 # Required in .env next to this file (or the environment): APP_RELEASE,
-# SECRET_KEY, LIVE_SERVER_SECRET_KEY, POSTGRES_PASSWORD, RABBITMQ_PASSWORD,
-# AWS_SECRET_ACCESS_KEY. Generate secrets with: openssl rand -hex 32
-# POSTGRES_PASSWORD, RABBITMQ_PASSWORD, AWS_ACCESS_KEY_ID and
-# AWS_SECRET_ACCESS_KEY must be URL-safe (letters, digits, '-', '_'; hex is):
-# they go unencoded into DATABASE_URL, AMQP_URL and the bucket bootstrap's mc
-# URL, where '@', ':' or '/' would break them.
+# SECRET_KEY, LIVE_SERVER_SECRET_KEY, POSTGRES_PASSWORD, AWS_SECRET_ACCESS_KEY
+# (generate with: openssl rand -hex 32) and ASSISTANT_ENCRYPTION_KEY, a
+# Fernet key (generate with: head -c 32 /dev/urandom | base64 | tr '+/' '-_').
+# POSTGRES_PASSWORD, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY must be
+# URL-safe (letters, digits, '-', '_'; hex is): they go unencoded into
+# DATABASE_URL and the bucket bootstrap's mc URL, where '@', ':' or '/'
+# would break them.
 #
 # APP_RELEASE must be an AIO image built with this bundle: the first
 # supported release is the first one cut after the bundle landed (none is
@@ -65,18 +66,18 @@ services:
       DOMAIN_NAME: ${DOMAIN_NAME:-localhost}
       WEB_URL: http://${DOMAIN_NAME:-localhost}:${PI_DASH_HTTP_PORT:-8080}
       SITE_ADDRESS: ":80"
-      # Django refuses any other Host header, so the API only ever signs
-      # browser URLs for the canonical host. localhost stays allowed for the
-      # services inside the image that call the API on localhost:3004.
+      # The canonical host, plus localhost for the services inside the image
+      # that call the API on localhost:3004. Browsers reach the API on the
+      # canonical origin (see REDIRECT_LOOPBACK_IP), so URLs are signed for it.
       ALLOWED_HOSTS: ${DOMAIN_NAME:-localhost},localhost
       # A browser on http://127.0.0.1:<port> (the published address) is
       # redirected to WEB_URL by the proxy instead of getting 400.
       REDIRECT_LOOPBACK_IP: "1"
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set; generate with openssl rand -hex 32}
       LIVE_SERVER_SECRET_KEY: ${LIVE_SERVER_SECRET_KEY:?LIVE_SERVER_SECRET_KEY must be set; generate with openssl rand -hex 32}
+      ASSISTANT_ENCRYPTION_KEY: ${ASSISTANT_ENCRYPTION_KEY:?ASSISTANT_ENCRYPTION_KEY must be set to a Fernet key}
       DATABASE_URL: postgresql://pi_dash:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@pi-dash-db:5432/pi_dash
       REDIS_URL: redis://pi-dash-redis:6379/
-      AMQP_URL: amqp://pi_dash:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}@pi-dash-mq:5672/pi_dash
       USE_MINIO: "1"
       AWS_REGION: us-east-1
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-pi-dash-aio}
@@ -95,8 +96,6 @@ services:
       pi-dash-db:
         condition: service_healthy
       pi-dash-redis:
-        condition: service_healthy
-      pi-dash-mq:
         condition: service_healthy
       pi-dash-bucket:
         condition: service_completed_successfully
@@ -127,24 +126,6 @@ services:
       retries: 30
     volumes:
       - redisdata:/data
-
-  pi-dash-mq:
-    image: rabbitmq:3.13.6-management-alpine
-    restart: unless-stopped
-    # RabbitMQ keys its state in rabbitmq_data by node name, which comes
-    # from the hostname; a fixed one lets a recreated container reopen it.
-    hostname: pi-dash-mq
-    environment:
-      RABBITMQ_DEFAULT_USER: pi_dash
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
-      RABBITMQ_DEFAULT_VHOST: pi_dash
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 10s
-      timeout: 10s
-      retries: 30
-    volumes:
-      - rabbitmq_data:/var/lib/rabbitmq
 
   pi-dash-minio:
     <<: *minio-image
@@ -181,5 +162,4 @@ volumes:
   aio_logs:
   pgdata:
   redisdata:
-  rabbitmq_data:
   uploads:

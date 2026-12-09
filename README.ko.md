@@ -61,15 +61,15 @@ Pi Dash는 에이전트에 구애받지 않습니다. 직접 사용하는 코딩
 
 ### 1. Pi Dash Platform (셀프 호스팅)
 
+플랫폼은 Rust API(`rust-api/`, 백그라운드 worker와 데이터베이스 마이그레이터도 실행), React 웹 앱(`apps/web_new/`, 인스턴스 관리와 공개 스페이스도 제공), 실시간 서버(`apps/live/`)로 구성되며, 앞단에 Caddy 프록시가 있습니다. 백그라운드 작업은 Postgres에 큐로 쌓이므로 메시지 브로커가 필요 없습니다. Django 백엔드와 이전 프런트엔드는 동결되었으며 어떤 설치 방식에도 포함되지 않습니다.
+
 #### 요구 사항
 
-- Docker Engine 설치 및 실행 중
-- Node.js 버전 22 이상 [LTS 버전](https://nodejs.org/en/about/previous-releases)
-- Python 버전 3.12 이상
-- Postgres 버전 v15 이상
-- Valkey v7 이상 (또는 Redis 7 이상, 드롭인 호환)
+- Docker Engine(Compose v2 포함) 설치 및 실행
+- Node.js 22 이상 버전 ([LTS 버전](https://nodejs.org/en/about/previous-releases)) (`setup.sh`가 워크스페이스 패키지를 설치합니다)
+- Postgres v15 이상, Valkey v7 이상(또는 Redis 7 이상), MinIO는 Compose 파일이 실행하므로 따로 설치할 필요가 없습니다
 - **메모리**: 최소 **12 GB RAM** 권장
-  > RAM이 8 GB뿐인 시스템에서 프로젝트를 실행하면 (특히 Docker 컨테이너 빌드/시작 또는 의존성 설치 중에) 설정 실패나 메모리 충돌이 발생할 수 있습니다. 가능하면 GitHub Codespaces와 같은 클라우드 환경을 사용하거나 로컬 RAM을 늘리세요.
+  > RAM이 8 GB뿐인 시스템에서 프로젝트를 실행하면 설정 실패나 메모리 크래시가 발생할 수 있습니다(특히 Docker 컨테이너 빌드/시작 또는 의존성 설치 중). 가능하다면 GitHub Codespaces 같은 클라우드 환경을 사용하거나 로컬 RAM을 늘리세요.
 
 #### 설정
 
@@ -87,30 +87,28 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
-`setup.sh`는 모든 `.env.example`을 해당 `.env` 파일로 복사하고(저장소 루트 외에 `apps/web`, `apps/api`, `apps/space`, `apps/admin`, `apps/live`), 고유한 Django `SECRET_KEY`를 생성하여 `apps/api/.env`에 추가한 다음, `pnpm install`을 실행합니다. 기본 루프백 개발 설정의 경우 어떤 `.env` 파일도 수동으로 편집할 필요가 없습니다. `.env.example` 기본값(localhost URL, `pi-dash` 데이터베이스 자격 증명, 로컬 MinIO 엔드포인트 등)이 별다른 설정 없이 작동합니다. 기본값이 아닌 호스트/포트에 바인딩하거나 외부 서비스를 연결하는 경우에만 편집하세요.
+`setup.sh`는 각 `.env.example`로부터 `.env`(Postgres, Valkey, MinIO, 프록시 포트), `rust-api/.env`(Rust API, worker, 마이그레이터, live), `apps/live/.env`를 만들며, 이미 있는 파일은 덮어쓰지 않습니다. `SECRET_KEY`, `LIVE_SERVER_SECRET_KEY`, `ASSISTANT_ENCRYPTION_KEY`는 한 번만 생성되고 다시 실행해도 유지됩니다. 그다음 Rust 이미지를 빌드하고 데이터베이스 마이그레이터(`pidash-api migrate up`)를 실행합니다. 마이그레이션이 실패하면 setup이 중단되고 아무것도 시작되지 않습니다. 마지막으로 `pnpm install`을 실행합니다. 기본값은 80번 포트의 로컬 설치에 맞춰져 있습니다. 다른 포트를 쓰려면 `.env`의 `LISTEN_HTTP_PORT`를 설정하고, `rust-api/.env`의 `WEB_URL`과 `CORS_ALLOWED_ORIGINS`에 같은 주소(예: `http://localhost:8080`)를 넣으세요.
 
-3. 컨테이너 시작
-
-```bash
-docker compose -f docker-compose-local.yml up
-```
-
-4. 웹 앱 시작:
+3. 스택 시작
 
 ```bash
-pnpm dev
+docker compose up -d
 ```
 
-5. 브라우저에서 http://localhost:3001/god-mode/ 를 열고 인스턴스 관리자로 자신을 등록합니다
-6. 브라우저에서 http://localhost:3000 을 열고 동일한 자격 증명으로 로그인합니다
+`web_new`, Rust `api`와 `worker`, `live`, `proxy`, Postgres, Valkey, MinIO를 빌드하고 시작합니다. `api`와 `worker`는 마이그레이터가 완료된 후에만 시작됩니다. 새 코드를 받은 뒤 업그레이드하려면 `docker compose run --rm migrator && docker compose up -d --build`를 실행하세요.
+
+4. 브라우저에서 http://localhost/god-mode/ 를 열고 인스턴스 관리자로 등록합니다
+5. 브라우저에서 http://localhost 를 열고 같은 자격 증명으로 로그인합니다
+
+핫 리로드가 되는 개발 환경(`docker-compose-local.yml`: Rust API는 8000번 포트, `web_new` 개발 서버는 3010번 포트)은 [로컬 시작 가이드](./docs/wiki/04-getting-started.md)를 참고하세요.
 
 #### 프로덕션 배포
 
-(로컬 개발이 아닌) 실제 셀프 호스팅 배포의 경우, 직접 관리하고자 하는 범위에 맞는 방식을 선택하세요:
+실제 셀프 호스팅 배포(로컬 개발이 아닌 경우)에서는 직접 관리하려는 범위에 맞는 방식을 선택하세요.
 
-- **[올인원 Docker 이미지](./deployments/aio/community/README.md)** — 모든 Pi Dash 서비스를 하나로 묶어 내부적으로 `supervisord`가 관리하는 단일 컨테이너입니다. 가장 간단한 방식으로, `docker run` 명령 하나면 됩니다. 데모, 홈랩 구성, 평가, 소규모 팀에 가장 적합합니다. 외부 Postgres / Redis / RabbitMQ / S3 호환 스토리지는 여전히 필요합니다.
-- **[Docker Compose / Swarm 셀프 호스팅](./deployments/cli/community/README.md)** — 전체 마이크로서비스 스택입니다(서비스 컨테이너 6개 + 데이터베이스 + 큐 + 스토리지). 구성은 더 복잡하지만 서비스별로 독립적인 스케일링과 롤링 업데이트가 가능합니다. 평가 이상의 용도에는 이 방식을 권장합니다.
-- **Kubernetes / Helm** — Helm 차트 배포는 계획되어 있으나 아직 제공되지 않습니다. [`deployments/kubernetes/community/README.md`](./deployments/kubernetes/community/README.md)를 참조하세요.
+- **[All-in-One Docker 이미지](./deployments/aio/community/README.md)** — 모든 Pi Dash 서비스를 하나의 컨테이너에 묶고 내부에서 `supervisord`로 관리합니다. 가장 간단한 방법: 같은 폴더의 compose 번들(자체 Postgres, Valkey, MinIO 포함)을 쓰거나, `docker run` 한 번으로 직접 운영하는 Postgres, Valkey, S3 호환 스토리지에 연결합니다. 데모, 홈랩, 평가, 소규모 팀에 적합합니다.
+- **[Docker Compose / Swarm 셀프 호스팅](./deployments/cli/community/README.md)** — 전체 마이크로서비스 스택(`web_new`, Rust API·worker·마이그레이터, `live`, Caddy 프록시, 그리고 데이터베이스·캐시·스토리지). 설정할 것이 더 많지만 서비스별 독립 확장과 롤링 업데이트가 가능합니다. 평가 이상의 용도에는 이 방식을 권장합니다.
+- **Kubernetes / Helm** — Helm chart 배포는 계획되어 있지만 아직 출시되지 않았습니다. [`deployments/kubernetes/community/README.md`](./deployments/kubernetes/community/README.md)를 참고하세요.
 
 ### 2. Pi Dash CLI 및 Runner Daemon
 

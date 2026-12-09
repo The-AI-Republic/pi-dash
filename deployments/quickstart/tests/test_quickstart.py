@@ -25,7 +25,6 @@ SECRET_KEYS = (
     "SECRET_KEY",
     "LIVE_SERVER_SECRET_KEY",
     "POSTGRES_PASSWORD",
-    "RABBITMQ_PASSWORD",
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",
 )
@@ -178,15 +177,57 @@ class QuickstartTest(unittest.TestCase):
             self.assertRegex(env.get(key, ""), r"^[0-9a-f]{40,}$", key)
         self.assertEqual(len({env[k] for k in SECRET_KEYS}), len(SECRET_KEYS))
         self.assertIn(env["POSTGRES_PASSWORD"], env["DATABASE_URL"])
-        self.assertIn(env["RABBITMQ_PASSWORD"], env["AMQP_URL"])
         self.assertEqual(env["WEB_URL"], f"http://localhost:{self.port}")
+        # The active system has no message broker (NEWPIDASH-383).
+        self.assertNotIn("RABBITMQ_PASSWORD", env)
+        self.assertNotIn("AMQP_URL", env)
+        # The assistant key is a Fernet key, not hex.
+        self.assertRegex(env.get("ASSISTANT_ENCRYPTION_KEY", ""), r"^[A-Za-z0-9_-]{43}=$")
+
+    def test_publishes_on_loopback_only(self):
+        # The default stack publishes the proxy on every interface; the
+        # quickstart adds an override that replaces those ports with ones on
+        # LISTEN_ADDRESS, and sets that to 127.0.0.1. A fresh install's
+        # god-mode page is open until someone creates the admin.
+        override = REPO / "deployments/quickstart/loopback.compose.yml"
+        text = override.read_text()
+        self.assertIn("  proxy:\n    ports: !override\n", text)
+        entries = text.split("ports: !override\n", 1)[1].split("      - ")[1:]
+        self.assertEqual(sorted(re.search(r"target: (\d+)", e).group(1) for e in entries), ["443", "80"])
+        for entry in entries:
+            self.assertIn("host_ip: ${LISTEN_ADDRESS:-127.0.0.1}\n", entry)
+        r = self.run_qs()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(read_env(self.env_file())["LISTEN_ADDRESS"], "127.0.0.1")
+        self.assertIn("127.0.0.1", r.stdout)
+        up = [c for c in self.docker_calls() if c.startswith("compose") and " up " in c]
+        self.assertTrue(up)
+        for call in up:
+            self.assertIn(f"-f {REPO}/deployments/cli/community/docker-compose.yml -f {override}", call)
+
+    def test_preflight_requires_compose_with_override_support(self):
+        self.bin.joinpath("docker").write_text(FAKE_DOCKER.replace("v2.29.0", "v2.24.3"))
+        self.assert_preflight_fails("2.24.4", {})
+
+    def test_loopback_is_added_on_rerun_and_a_chosen_address_is_kept(self):
+        self.home.mkdir(mode=0o700)
+        self.env_file().write_text("APP_DOMAIN=localhost\n")
+        self.env_file().chmod(0o600)
+        self.assertEqual(self.run_qs().returncode, 0)
+        self.assertEqual(read_env(self.env_file())["LISTEN_ADDRESS"], "127.0.0.1")
+        text = self.env_file().read_text().replace("LISTEN_ADDRESS=127.0.0.1", "LISTEN_ADDRESS=0.0.0.0")
+        self.env_file().write_text(text)
+        r = self.run_qs()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(read_env(self.env_file())["LISTEN_ADDRESS"], "0.0.0.0")
+        self.assertIn("0.0.0.0", r.stdout)
 
     def test_secrets_never_in_argv_or_output(self):
         r = self.run_qs()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         env = read_env(self.env_file())
         seen = r.stdout + r.stderr + self.log.read_text()
-        for key in SECRET_KEYS:
+        for key in (*SECRET_KEYS, "ASSISTANT_ENCRYPTION_KEY"):
             self.assertNotIn(env[key], seen, key)
 
     def test_rerun_keeps_secrets_and_volumes(self):
@@ -194,8 +235,9 @@ class QuickstartTest(unittest.TestCase):
         first = read_env(self.env_file())
         r = self.run_qs()  # stack now "running": port check is skipped
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual({k: read_env(self.env_file())[k] for k in SECRET_KEYS},
-                         {k: first[k] for k in SECRET_KEYS})
+        kept = (*SECRET_KEYS, "ASSISTANT_ENCRYPTION_KEY")
+        self.assertEqual({k: read_env(self.env_file())[k] for k in kept},
+                         {k: first[k] for k in kept})
         calls = self.docker_calls()
         compose = [c for c in calls if c.startswith("compose") and c != "compose version"]
         self.assertTrue(all("-p pidash-quickstart" in c for c in compose), compose)
@@ -212,7 +254,7 @@ class QuickstartTest(unittest.TestCase):
         env = read_env(self.env_file())
         self.assertEqual(env["SECRET_KEY"], "ab" * 32)
         self.assertEqual(env["POSTGRES_PASSWORD"], "cd" * 32)
-        self.assertRegex(env["RABBITMQ_PASSWORD"], r"^[0-9a-f]{64}$")
+        self.assertRegex(env["AWS_SECRET_ACCESS_KEY"], r"^[0-9a-f]{64}$")
         self.assertEqual(stat.S_IMODE(self.home.stat().st_mode), 0o700)
         self.assertEqual(stat.S_IMODE(self.env_file().stat().st_mode), 0o600)
 
@@ -397,6 +439,12 @@ class QuickstartTest(unittest.TestCase):
                     env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                     text=True, cwd=self.tmp, start_new_session=True,
                 ) for _ in range(3)]
+                # Wait for the winner (a slow runner can take more than a
+                # second or two to get through preflight), then give any
+                # second run that wrongly got past the lock time to show up.
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline and not any(" up " in c for c in self.docker_calls()):
+                    time.sleep(0.1)
                 time.sleep(1.5)
                 ups = sum(" up " in c for c in self.docker_calls())
                 for p in procs:
@@ -409,6 +457,34 @@ class QuickstartTest(unittest.TestCase):
         r = self.run_qs()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertNotRegex(r.stdout.lower(), r"\bis ready\b|ready to use")
+
+    # --- first admin (PDASHOSS01-390 setup code) ---------------------------
+
+    def test_first_run_says_how_to_create_the_admin(self):
+        r = self.run_qs()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("./setup.sh quickstart --setup-code", r.stdout)
+        self.assertIn(f"http://localhost:{self.port}/god-mode/", r.stdout)
+
+    def test_setup_code_runs_the_rotation_in_the_api_container(self):
+        self.assertEqual(self.run_qs().returncode, 0)
+        self.log.unlink()
+        r = self.run_qs("--setup-code")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        calls = self.docker_calls()
+        self.assertEqual(len(calls), 1, calls)
+        call = calls[0]
+        self.assertIn("compose -p pidash-quickstart", call)
+        self.assertIn("loopback.compose.yml", call)
+        self.assertIn(f"--env-file {self.env_file()}", call)
+        self.assertTrue(call.endswith("exec api pidash-api ops instance rotate-setup-proof"), call)
+
+    def test_setup_code_before_an_install_fails_without_docker(self):
+        r = self.run_qs("--setup-code")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("run ./setup.sh quickstart first", r.stderr)
+        self.assertEqual(self.docker_calls(), [])
+        self.assertFalse(self.env_file().exists())
 
 
 if __name__ == "__main__":

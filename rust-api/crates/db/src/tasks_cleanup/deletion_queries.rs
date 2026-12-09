@@ -951,6 +951,144 @@ impl ReverseRelation {
     }
 }
 
+/// Every single-table FK edge in `public`, read from `pg_catalog`
+/// (NEWPIDASH-449), optionally only those referencing `parent_table`.
+/// Output columns: `child_table`, `fk_column`, `parent_table`,
+/// `delete_rule` (the `information_schema` spelling), `is_unique` (the FK
+/// column alone carries a PRIMARY KEY or UNIQUE constraint: the catalog
+/// form of a reverse `OneToOneRel`) and `child_pk` (the child's PK column,
+/// NULL without one), ordered by `(child_table, fk_column)`.
+///
+/// Why not `information_schema`: `constraint_column_usage` (the usual way
+/// to name the referenced table) lists only tables OWNED by the current
+/// role. Prod's tables belong to the migrator role and the services
+/// connect as a separate runtime role, so that view was empty there: the
+/// daily hard_delete collected no `CASCADE` children (the bare project
+/// DELETE then failed on `states.project_id`) and soft delete stamped no
+/// children. `pg_catalog` is visible to every role, and it skips the
+/// per-row privilege checks that made the `information_schema` joins take
+/// seconds per call.
+fn fk_edges_stmt(parent_table: Option<&str>) -> sea_query::SelectStatement {
+    fn a(name: &str) -> Alias {
+        Alias::new(name.to_owned())
+    }
+    fn text(expr: SimpleExpr) -> SimpleExpr {
+        expr.cast_as(a("text"))
+    }
+    fn contype_is(alias: &str, kinds: &[&str]) -> SimpleExpr {
+        Expr::expr(text(Expr::col((a(alias), a("contype"))).into()))
+            .is_in(kinds.iter().map(|k| (*k).to_owned()))
+    }
+    let deltype = || Expr::expr(text(Expr::col((a("con"), a("confdeltype"))).into()));
+    let delete_rule = sea_query::CaseStatement::new()
+        .case(deltype().eq("c"), "CASCADE")
+        .case(deltype().eq("n"), "SET NULL")
+        .case(deltype().eq("d"), "SET DEFAULT")
+        .case(deltype().eq("r"), "RESTRICT")
+        .finally("NO ACTION");
+
+    // EXISTS a PK/UNIQUE constraint on the child whose only column is the FK column.
+    let mut unique = Query::select();
+    unique
+        .expr(Expr::val(1))
+        .from_as((a("pg_catalog"), a("pg_constraint")), a("uq"))
+        .and_where(Expr::col((a("uq"), a("conrelid"))).equals((a("con"), a("conrelid"))))
+        .and_where(contype_is("uq", &["p", "u"]))
+        .and_where(
+            Expr::expr(Func::cust(a("cardinality")).arg(Expr::col((a("uq"), a("conkey"))))).eq(1),
+        )
+        .and_where(
+            Expr::col((a("att"), a("attnum")))
+                .eq(sea_query::PgFunc::any(Expr::col((a("uq"), a("conkey"))))),
+        );
+    // The child's (first) primary-key column.
+    let mut child_pk = Query::select();
+    child_pk
+        .expr(text(Expr::col((a("pka"), a("attname"))).into()))
+        .from_as((a("pg_catalog"), a("pg_constraint")), a("pk"))
+        .join_as(
+            sea_query::JoinType::InnerJoin,
+            (a("pg_catalog"), a("pg_attribute")),
+            a("pka"),
+            Expr::col((a("pka"), a("attrelid")))
+                .equals((a("pk"), a("conrelid")))
+                .and(
+                    Expr::col((a("pka"), a("attnum")))
+                        .eq(sea_query::PgFunc::any(Expr::col((a("pk"), a("conkey"))))),
+                ),
+        )
+        .and_where(Expr::col((a("pk"), a("conrelid"))).equals((a("con"), a("conrelid"))))
+        .and_where(contype_is("pk", &["p"]))
+        .order_by((a("pka"), a("attnum")), Order::Asc)
+        .limit(1);
+
+    let mut stmt = Query::select();
+    stmt.expr_as(
+        text(Expr::col((a("child"), a("relname"))).into()),
+        a("child_table"),
+    )
+    .expr_as(
+        text(Expr::col((a("att"), a("attname"))).into()),
+        a("fk_column"),
+    )
+    .expr_as(
+        text(Expr::col((a("parent"), a("relname"))).into()),
+        a("parent_table"),
+    )
+    .expr_as(delete_rule, a("delete_rule"))
+    .expr_as(Expr::exists(unique), a("is_unique"))
+    .expr_as(
+        SimpleExpr::SubQuery(None, Box::new(child_pk.into_sub_query_statement())),
+        a("child_pk"),
+    )
+    .distinct()
+    .from_as((a("pg_catalog"), a("pg_constraint")), a("con"))
+    .join_as(
+        sea_query::JoinType::InnerJoin,
+        (a("pg_catalog"), a("pg_class")),
+        a("child"),
+        Expr::col((a("child"), a("oid"))).equals((a("con"), a("conrelid"))),
+    )
+    .join_as(
+        sea_query::JoinType::InnerJoin,
+        (a("pg_catalog"), a("pg_namespace")),
+        a("child_ns"),
+        Expr::col((a("child_ns"), a("oid"))).equals((a("child"), a("relnamespace"))),
+    )
+    .join_as(
+        sea_query::JoinType::InnerJoin,
+        (a("pg_catalog"), a("pg_class")),
+        a("parent"),
+        Expr::col((a("parent"), a("oid"))).equals((a("con"), a("confrelid"))),
+    )
+    .join_as(
+        sea_query::JoinType::InnerJoin,
+        (a("pg_catalog"), a("pg_namespace")),
+        a("parent_ns"),
+        Expr::col((a("parent_ns"), a("oid"))).equals((a("parent"), a("relnamespace"))),
+    )
+    .join_as(
+        sea_query::JoinType::InnerJoin,
+        (a("pg_catalog"), a("pg_attribute")),
+        a("att"),
+        Expr::col((a("att"), a("attrelid")))
+            .equals((a("con"), a("conrelid")))
+            .and(
+                Expr::col((a("att"), a("attnum")))
+                    .eq(sea_query::PgFunc::any(Expr::col((a("con"), a("conkey"))))),
+            ),
+    )
+    .and_where(contype_is("con", &["f"]))
+    .and_where(Expr::col((a("child_ns"), a("nspname"))).eq("public"))
+    .and_where(Expr::col((a("parent_ns"), a("nspname"))).eq("public"));
+    if let Some(parent) = parent_table {
+        stmt.and_where(text(Expr::col((a("parent"), a("relname"))).into()).eq(parent));
+    }
+    stmt.order_by(a("child_table"), Order::Asc)
+        .order_by(a("fk_column"), Order::Asc);
+    stmt
+}
+
 /// Discover [`ReverseRelation`]s into `parent_table` from the catalog
 /// (one round trip). Ordered by `(child_table, fk_column)` for
 /// determinism; Python walks `_meta` order, which is likewise fixed per
@@ -959,173 +1097,7 @@ pub async fn reverse_relations(
     pool: &PgPool,
     parent_table: &str,
 ) -> Result<Vec<ReverseRelation>, sqlx::Error> {
-    let mut unique_inner = Query::select();
-    unique_inner
-        .expr(Expr::val(1))
-        .from_as(
-            (
-                Alias::new("information_schema"),
-                Alias::new("table_constraints"),
-            ),
-            Alias::new("tc2"),
-        )
-        .join_as(
-            sea_query::JoinType::InnerJoin,
-            (
-                Alias::new("information_schema"),
-                Alias::new("key_column_usage"),
-            ),
-            Alias::new("kcu2"),
-            Expr::col((Alias::new("kcu2"), Alias::new("constraint_name")))
-                .equals((Alias::new("tc2"), Alias::new("constraint_name")))
-                .and(
-                    Expr::col((Alias::new("kcu2"), Alias::new("constraint_schema")))
-                        .equals((Alias::new("tc2"), Alias::new("constraint_schema"))),
-                )
-                .and(
-                    Expr::col((Alias::new("kcu2"), Alias::new("table_name")))
-                        .equals((Alias::new("kcu"), Alias::new("table_name"))),
-                )
-                .and(
-                    Expr::col((Alias::new("kcu2"), Alias::new("column_name")))
-                        .equals((Alias::new("kcu"), Alias::new("column_name"))),
-                ),
-        )
-        .and_where(Expr::col((Alias::new("tc2"), Alias::new("constraint_schema"))).eq("public"))
-        .and_where(
-            Expr::col((Alias::new("tc2"), Alias::new("table_name")))
-                .equals((Alias::new("kcu"), Alias::new("table_name"))),
-        )
-        .and_where(
-            Expr::col((Alias::new("tc2"), Alias::new("constraint_type")))
-                .is_in(["UNIQUE", "PRIMARY KEY"]),
-        );
-    // (SELECT count(*) FROM kcu3 WHERE kcu3.constraint_name = tc2.constraint_name
-    //   AND kcu3.constraint_schema = tc2.constraint_schema) = 1
-    let mut single_col = Query::select();
-    single_col
-        .expr_as(
-            Func::count::<SimpleExpr>(Expr::col(Alias::new("column_name")).into()),
-            "count",
-        )
-        .from_as(
-            (
-                Alias::new("information_schema"),
-                Alias::new("key_column_usage"),
-            ),
-            Alias::new("kcu3"),
-        )
-        .and_where(
-            Expr::col((Alias::new("kcu3"), Alias::new("constraint_name")))
-                .equals((Alias::new("tc2"), Alias::new("constraint_name"))),
-        )
-        .and_where(
-            Expr::col((Alias::new("kcu3"), Alias::new("constraint_schema")))
-                .equals((Alias::new("tc2"), Alias::new("constraint_schema"))),
-        );
-    unique_inner.and_where(
-        SimpleExpr::SubQuery(None, Box::new(single_col.into_sub_query_statement()))
-            .binary(sea_query::BinOper::Equal, SimpleExpr::Value(1.into())),
-    );
-    let mut pk_inner = Query::select();
-    pk_inner
-        .expr(Expr::col((Alias::new("kcu4"), Alias::new("column_name"))))
-        .from_as(
-            (
-                Alias::new("information_schema"),
-                Alias::new("table_constraints"),
-            ),
-            Alias::new("tc4"),
-        )
-        .join_as(
-            sea_query::JoinType::InnerJoin,
-            (
-                Alias::new("information_schema"),
-                Alias::new("key_column_usage"),
-            ),
-            Alias::new("kcu4"),
-            Expr::col((Alias::new("kcu4"), Alias::new("constraint_name")))
-                .equals((Alias::new("tc4"), Alias::new("constraint_name")))
-                .and(
-                    Expr::col((Alias::new("kcu4"), Alias::new("constraint_schema")))
-                        .equals((Alias::new("tc4"), Alias::new("constraint_schema"))),
-                ),
-        )
-        .and_where(Expr::col((Alias::new("tc4"), Alias::new("constraint_schema"))).eq("public"))
-        .and_where(
-            Expr::col((Alias::new("tc4"), Alias::new("table_name")))
-                .equals((Alias::new("kcu"), Alias::new("table_name"))),
-        )
-        .and_where(Expr::col((Alias::new("tc4"), Alias::new("constraint_type"))).eq("PRIMARY KEY"))
-        .limit(1);
-    let mut stmt = Query::select();
-    stmt.expr_as(
-        Expr::col((Alias::new("kcu"), Alias::new("table_name"))),
-        Alias::new("child_table".to_owned()),
-    )
-    .expr_as(
-        Expr::col((Alias::new("kcu"), Alias::new("column_name"))),
-        Alias::new("fk_column".to_owned()),
-    )
-    .expr_as(
-        Expr::col((Alias::new("rc"), Alias::new("delete_rule"))),
-        Alias::new("delete_rule".to_owned()),
-    )
-    .expr_as(
-        Expr::exists(unique_inner),
-        Alias::new("is_unique".to_owned()),
-    )
-    .expr_as(
-        SimpleExpr::SubQuery(None, Box::new(pk_inner.into_sub_query_statement())),
-        Alias::new("child_pk".to_owned()),
-    )
-    .from_as(
-        (
-            Alias::new("information_schema"),
-            Alias::new("referential_constraints"),
-        ),
-        Alias::new("rc"),
-    )
-    .join_as(
-        sea_query::JoinType::InnerJoin,
-        (
-            Alias::new("information_schema"),
-            Alias::new("key_column_usage"),
-        ),
-        Alias::new("kcu"),
-        Expr::col((Alias::new("kcu"), Alias::new("constraint_name")))
-            .equals((Alias::new("rc"), Alias::new("constraint_name")))
-            .and(
-                Expr::col((Alias::new("kcu"), Alias::new("constraint_schema")))
-                    .equals((Alias::new("rc"), Alias::new("constraint_schema"))),
-            ),
-    )
-    .join_as(
-        sea_query::JoinType::InnerJoin,
-        (
-            Alias::new("information_schema"),
-            Alias::new("constraint_column_usage"),
-        ),
-        Alias::new("ccu"),
-        Expr::col((Alias::new("ccu"), Alias::new("constraint_name")))
-            .equals((Alias::new("rc"), Alias::new("unique_constraint_name")))
-            .and(
-                Expr::col((Alias::new("ccu"), Alias::new("constraint_schema")))
-                    .equals((Alias::new("rc"), Alias::new("unique_constraint_schema"))),
-            ),
-    )
-    .and_where(Expr::col((Alias::new("rc"), Alias::new("constraint_schema"))).eq("public"))
-    .and_where(Expr::col((Alias::new("ccu"), Alias::new("table_schema"))).eq("public"))
-    .and_where(Expr::col((Alias::new("ccu"), Alias::new("table_name"))).eq(parent_table))
-    .order_by(
-        (Alias::new("kcu"), Alias::new("table_name")),
-        sea_query::Order::Asc,
-    )
-    .order_by(
-        (Alias::new("kcu"), Alias::new("column_name")),
-        sea_query::Order::Asc,
-    );
-    // Replace the order aliases with column tuples for catalog scoping.
+    let stmt = fk_edges_stmt(Some(parent_table));
     let conn = crate::pool::sea_orm_connection(pool);
     let rows = conn
         .query_all(DbBackend::Postgres.build(&stmt))
@@ -1505,69 +1477,7 @@ impl FkEdge {
 /// Every FK edge in `public`, deduplicated, ordered by
 /// `(child_table, fk_column)` for determinism.
 pub async fn load_fk_details(pool: &PgPool) -> Result<Vec<FkEdge>, sqlx::Error> {
-    let mut stmt = Query::select();
-    stmt.expr_as(
-        Expr::col((Alias::new("kcu"), Alias::new("table_name"))),
-        Alias::new("child_table".to_owned()),
-    )
-    .expr_as(
-        Expr::col((Alias::new("kcu"), Alias::new("column_name"))),
-        Alias::new("fk_column".to_owned()),
-    )
-    .expr_as(
-        Expr::col((Alias::new("ccu"), Alias::new("table_name"))),
-        Alias::new("parent_table".to_owned()),
-    )
-    .expr_as(
-        Expr::col((Alias::new("rc"), Alias::new("delete_rule"))),
-        Alias::new("delete_rule".to_owned()),
-    )
-    .distinct()
-    .from_as(
-        (
-            Alias::new("information_schema"),
-            Alias::new("referential_constraints"),
-        ),
-        Alias::new("rc"),
-    )
-    .join_as(
-        sea_query::JoinType::InnerJoin,
-        (
-            Alias::new("information_schema"),
-            Alias::new("key_column_usage"),
-        ),
-        Alias::new("kcu"),
-        Expr::col((Alias::new("kcu"), Alias::new("constraint_name")))
-            .equals((Alias::new("rc"), Alias::new("constraint_name")))
-            .and(
-                Expr::col((Alias::new("kcu"), Alias::new("constraint_schema")))
-                    .equals((Alias::new("rc"), Alias::new("constraint_schema"))),
-            ),
-    )
-    .join_as(
-        sea_query::JoinType::InnerJoin,
-        (
-            Alias::new("information_schema"),
-            Alias::new("constraint_column_usage"),
-        ),
-        Alias::new("ccu"),
-        Expr::col((Alias::new("ccu"), Alias::new("constraint_name")))
-            .equals((Alias::new("rc"), Alias::new("unique_constraint_name")))
-            .and(
-                Expr::col((Alias::new("ccu"), Alias::new("constraint_schema")))
-                    .equals((Alias::new("rc"), Alias::new("unique_constraint_schema"))),
-            ),
-    )
-    .and_where(Expr::col((Alias::new("rc"), Alias::new("constraint_schema"))).eq("public"))
-    .and_where(Expr::col((Alias::new("ccu"), Alias::new("table_schema"))).eq("public"))
-    .order_by(
-        (Alias::new("kcu"), Alias::new("table_name")),
-        sea_query::Order::Asc,
-    )
-    .order_by(
-        (Alias::new("kcu"), Alias::new("column_name")),
-        sea_query::Order::Asc,
-    );
+    let stmt = fk_edges_stmt(None);
     let conn = crate::pool::sea_orm_connection(pool);
     let rows = conn
         .query_all(DbBackend::Postgres.build(&stmt))
@@ -2118,6 +2028,21 @@ mod tests {
 
     fn uuid(s: &str) -> uuid::Uuid {
         uuid::Uuid::parse_str(s).expect("valid test uuid")
+    }
+
+    #[test]
+    fn fk_edges_stmt_reads_pg_catalog_only() {
+        // NEWPIDASH-449: information_schema.constraint_column_usage hides
+        // tables the connecting role does not own (prod's runtime role).
+        for parent in [None, Some("projects")] {
+            let sql = fk_edges_stmt(parent).to_string(PostgresQueryBuilder);
+            if std::env::var_os("PRINT_FK_EDGES_SQL").is_some() {
+                println!("{sql};");
+            }
+            assert!(!sql.contains("information_schema"), "{sql}");
+            assert!(sql.contains("\"pg_catalog\".\"pg_constraint\""), "{sql}");
+            assert_eq!(sql.contains("'projects'"), parent.is_some(), "{sql}");
+        }
     }
 
     #[test]
