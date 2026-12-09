@@ -95,7 +95,7 @@ New design docs default to the private repository. `test_inventory.py`
 fails for any file under `.ai_design/` without a row below, so a doc is
 public only once it is reviewed and marked `keep` here.
 
-**Disposition:** 21 docs redacted, 156 kept, none removed.
+**Disposition:** 22 docs redacted, 156 kept, none removed.
 
 | Path                                                                                       | Disposition | Reason                           |
 | ------------------------------------------------------------------------------------------ | ----------- | -------------------------------- |
@@ -261,6 +261,7 @@ public only once it is reviewed and marked `keep` here.
 | `.ai_design/prompt_system/prompt-system-design.md`                                         | keep        | No private detail                |
 | `.ai_design/prompt_system/tasks.md`                                                        | keep        | No private detail                |
 | `.ai_design/prompt_system/workflow-handbook.md`                                            | keep        | No private detail                |
+| `.ai_design/rename_open_dash/design.md`                                                    | redacted    | Private internals removed (R)    |
 | `.ai_design/runner_agent_bridge/design.md`                                                 | keep        | No private detail                |
 | `.ai_design/runner_agent_bridge/tasks.md`                                                  | keep        | No private detail                |
 | `.ai_design/runner_direct_chat/design.md`                                                  | keep        | Names the cloud edition only (N) |

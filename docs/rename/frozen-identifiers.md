@@ -16,8 +16,10 @@ line (a block may span lines for multi-line fragments). Every fenced
 `rename-guard` parse these blocks; prose around them is ignored. Keep each
 entry on its own line(s) with no extra quoting.
 
-Ownership: each row names its owner. `private-pi-dash` links to this file
-instead of copying it. One string may appear under several rows (different
+Ownership: each row names its owner. `private-pi-dash` does not copy this
+file: its guard reads this file plus its own
+`docs/rename/frozen-identifiers.md`, which holds the private-only rows
+(prod deployment names) that this public repo does not publish. One string may appear under several rows (different
 owners); the guard counts each distinct string once.
 
 Evolving this list (all must hold, otherwise the guard fails the PR):
@@ -1048,7 +1050,7 @@ The `pidash:` localStorage prefix is frozen with its colon for precision.
 ### E1. Binaries inside images
 
 Owner: Private (`rust-cloud`, compose). Reason: prod compose runs them by
-name (`exec pidash-migrate up`). Frozen as the `[[bin]]` name fragments
+name. Frozen as the `[[bin]]` name fragments
 (D3 precedent: the P4 package rename changes `[package] name`, which these
 fragments do not contain) and as the quoted invoked name: the bare package
 names are substrings of the renamed `[package] name` and `cargo -p` lines,
@@ -1067,34 +1069,17 @@ name = "pidash-api"
 [[bin]]
 name = "pidash-migrate"
 ```
-```frozen
-exec pidash-migrate up
-```
 
-### E2. Compose project, ECR repos, CI runners
+### E2. Compose project, registry repositories, CI runners
 
-Owner: Private. Reason: prod (EC2 + docker compose) and its image pulls.
+Owner: Private. Reason: prod deployment and its image pulls. The exact
+prod-only names are listed in `private-pi-dash`, not here.
 
-```frozen
-rust-pidash-prod
-```
-```frozen
-airepublic/rust-pidash
-```
-```frozen
-rust-pidash-web
-```
-```frozen
-rust-pidash-live
-```
 ```frozen
 airepublic/pidash
 ```
-```frozen
-pidash-ci-runners
-```
 
-### E3. SSM and prod config keys
+### E3. Config paths and prod config keys
 
 Owner: Private. Reason: prod config tree and the registry that reads it.
 

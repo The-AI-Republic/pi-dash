@@ -528,6 +528,46 @@ def test_hard_delete_cascade_deletes_live_child(db_conn, broker_url):
     )
 
 
+def test_hard_delete_project_with_live_states(db_conn, broker_url):
+    """NEWPIDASH-449 oracle: a due project's LIVE states go with it.
+
+    The Collector cascades ``states.project_id`` unscoped, so states left
+    live under a tombstoned project (prod had 22) are deleted in the
+    project's pass, not left to fail the FK at commit.
+    """
+    tag = uuid.uuid4().hex[:8]
+    chain = seed_helpers.issue_chain(db_conn, f"449olive{tag}")
+    paused = insert_row(
+        db_conn,
+        "states",
+        {
+            "workspace_id": str(chain["workspace"]["id"]),
+            "project_id": str(chain["project"]["id"]),
+            "name": "Paused",
+            "description": "",
+            "color": "#888888",
+            "slug": f"paused-{tag}",
+            "sequence": 70000,
+            "group": "backlog",
+            "default": False,
+            "is_triage": False,
+        },
+    )
+    _tombstone(db_conn, "projects", chain["project"]["id"])
+    _tombstone(db_conn, "issues", chain["issue"]["id"])
+    celery_wire.publish(f"{M}.deletion_task.hard_delete")
+    for table, pk in (
+        ("projects", chain["project"]["id"]),
+        ("states", chain["state"]["id"]),
+        ("states", paused["id"]),
+        ("issues", chain["issue"]["id"]),
+    ):
+        wait_for(
+            lambda t=table, k=pk: _missing(db_conn, t, k),
+            what=f"{table} row of a due project hard-deleted",
+        )
+
+
 def test_hard_delete_mutual_project_state(db_conn, broker_url):
     """PIDASHCONV-928 oracle: Collector cracks the project/state FK cycle.
 

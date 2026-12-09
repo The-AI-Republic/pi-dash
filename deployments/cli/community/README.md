@@ -6,7 +6,7 @@ We will cover two main options for setting up your self-hosted environment: usin
 
 > **Just want to try Open Dash quickly?**
 > If you're evaluating Open Dash or running it on a homelab / small VPS, the
-> [All-in-One Docker image](../aio/community/README.md) is a one-container
+> [All-in-One Docker image](../../aio/community/README.md) is a one-container
 > shortcut — single `docker run` command instead of docker-compose.
 > External Postgres / Redis / S3-compatible storage are still
 > required. (The Rust worker queues in Postgres, so no RabbitMQ is needed.)
@@ -224,6 +224,23 @@ Be patient as it might take sometime based on download speed and system configur
 This is the confirmation that all images were downloaded and the services are up & running.
 
 You have successfully self hosted `Open Dash` instance. Access the application by going to IP or domain you have configured it (e.g `https://pi-dash.example.com:8080` or `http://[IP-ADDRESS]:8080`)
+
+### Create the instance admin
+
+The first person to submit the admin sign-up form becomes the instance admin, so the form also asks for a one-time setup code that only someone with access to the server can read.
+
+1. Print the code (it shows only in a terminal, never in a pipe or a log):
+
+   ```bash
+   cd pi-dash-app
+   docker compose -f docker-compose.yaml --env-file pi_dash.env exec api pidash-api ops instance rotate-setup-proof
+   ```
+
+   On Docker Swarm, run `pidash-api ops instance rotate-setup-proof` with `docker exec -it <api container>` on the node that runs the `api` task.
+
+2. Open `/god-mode/` on your address (e.g. `http://[IP-ADDRESS]:8080/god-mode/`), create the instance admin and enter the code. Then sign in at your address with the same account.
+
+Running the command again replaces the code; only the newest one works, and it stops working once the admin exists.
 
 ---
 

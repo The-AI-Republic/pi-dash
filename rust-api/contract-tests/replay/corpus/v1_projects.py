@@ -14,7 +14,7 @@ project-members aliases), test_states.py (states), test_invites.py
 from psycopg.rows import dict_row
 
 from ..session import Request, Session
-from ._settings import SETTINGS_DEFAULTS_JOB_PINS, SETTINGS_DEFAULTS_PIN
+from ._settings import REPOS_PIN, SETTINGS_DEFAULTS_JOB_PINS, SETTINGS_DEFAULTS_PIN
 
 # Fixed ids seeded by _seed_extras (addressed via static_context).
 NEWCOMER_ID = "dddddddd-0000-4000-8000-000000000001"
@@ -148,7 +148,8 @@ SESSIONS = (
                          "logo_name": "logo_props/icon/name",
                          "logo_color": "logo_props/icon/color"},
                 expect_status=201,
-                known_body_diffs=[SETTINGS_DEFAULTS_PIN],
+                # DIFF-75: Rust renders the project's repository list.
+                known_body_diffs=[SETTINGS_DEFAULTS_PIN, REPOS_PIN],
             ),
             Request(
                 "POST", _V1P + "/",
@@ -179,7 +180,7 @@ SESSIONS = (
                 route="/api/v1/workspaces/{slug}/projects/{pk}/",
                 json={"description": "patched via replay"},
                 auth="api_key", expect_status=200,
-                known_body_diffs=[SETTINGS_DEFAULTS_PIN],
+                known_body_diffs=[SETTINGS_DEFAULTS_PIN, REPOS_PIN],
             ),
             Request(
                 "POST", _V1P + "/{proj_a}/archive/",

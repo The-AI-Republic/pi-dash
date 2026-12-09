@@ -16,7 +16,7 @@ yield.
 
 from psycopg.rows import dict_row
 
-from ..session import Request, Session
+from ..session import ABSENT, Request, Session
 
 # Fixed move-target project id (seeded by _seed_move_target, addressed
 # as {target_project} in request templates).
@@ -400,6 +400,12 @@ SESSIONS = (
                 route="/api/v1/workspaces/{slug}/projects/{project_id}/work-items/{pk}/workpad/",
                 json={"body": "# notes"},
                 auth="api_key", expect_status=200,
+                # DIFF-60 (NEWPIDASH-320): Rust answers the stored body's
+                # SHA-256 for the stale-write guard (sha256 of "# notes").
+                known_body_diffs=[(
+                    "body_sha256", "NEWPIDASH-320", ABSENT,
+                    "c54df53b8ad1513ab0e1fb91056e0e1429d4f5bed2e073d84dbbc96e2b94230c",
+                )],
             ),
             Request(
                 "POST", _WI + "github/pull-requests/",

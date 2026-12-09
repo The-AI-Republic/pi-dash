@@ -1549,7 +1549,7 @@ fn engine_refusal_for_profile(
             "error": "engine_unavailable",
             "reason_code": pause_reason,
             "profile_reason_code": profile.reason_code,
-            "error_description": "This Pi Dash instance cannot serve the Pi Dash Agent for this account.",
+            "error_description": "This Pi Dash instance cannot serve the built-in engine for this account.",
         })
         .to_string(),
     ))
