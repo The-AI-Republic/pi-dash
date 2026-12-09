@@ -1290,8 +1290,8 @@ async fn render_issue_full(
             "assigned_runner_detail".to_owned(),
             assigned_runner_detail.unwrap_or(Value::Null),
         );
-        // `get_dispatch_wait`: single-item, latest QUEUED pinned run, no
-        // request in context on the dump path (viewer `None`).
+        // `get_dispatch_wait`: single-item, latest QUEUED run (pinned
+        // first), no request in context on the dump path (viewer `None`).
         let dispatch_wait =
             match pidash_services::domain::issue_assignment::fetch_active_dispatch_run(
                 &pidash_db::pool::sea_orm_connection(pool),

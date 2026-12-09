@@ -261,32 +261,29 @@ pub(crate) async fn drain_pod_by_id(
                     is_pidash_agent: false,
                     pod_member,
                     paused: false,
-                    team_runs: true,
                     last_dedicated,
                 }
             } else {
-                let (paused, team_runs) = match machine_id {
+                let paused = match machine_id {
                     Some(id) => {
                         let machine = dev_machine::Entity::find_by_id(id)
                             .one(&txn)
                             .await
                             .map_err(map)?;
                         match machine {
-                            Some(machine) => (
+                            Some(machine) => {
                                 machine.engine_paused_by_owner
-                                    || !machine.engine_auto_pause_reason.is_empty(),
-                                machine.engine_team_runs,
-                            ),
-                            None => (false, false),
+                                    || !machine.engine_auto_pause_reason.is_empty()
+                            }
+                            None => false,
                         }
                     }
-                    None => (false, false),
+                    None => false,
                 };
                 DispatchFacts {
                     is_pidash_agent: true,
                     pod_member,
                     paused,
-                    team_runs,
                     last_dedicated,
                 }
             }

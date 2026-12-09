@@ -1221,6 +1221,7 @@ async fn extras_for(
         work_item_id: run.work_item_id,
         pod_id: run.pod_id,
         created_by_id: run.created_by_id,
+        scheduler_binding_id: run.scheduler_binding_id,
         trigger: run.trigger.clone(),
         created_at: run.created_at.fixed_offset(),
     };

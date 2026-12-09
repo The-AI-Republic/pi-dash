@@ -10,16 +10,16 @@ import type { AgentRunSummary, DispatchWait, Issue } from "@pidash/api-client";
 import { formatRunnerSeenAgo } from "../../../../shared/pickers/index.js";
 import { formatCountdown } from "../agent/agentStatus.js";
 
-/** A queued run pinned to a runner, with its computed wait. */
+/** A queued run with its computed wait, pinned to a runner or waiting in the shared queue. */
 export interface WaitingRun {
   run: AgentRunSummary;
   wait: DispatchWait;
-  runnerName: string;
+  runnerName: string | null;
 }
 
 /**
- * The issue's waiting run, if its active run is queued behind a pin.
- * Anything else — no active run, a started run, an unpinned queue —
+ * The issue's waiting run, if its active run is queued with a wait.
+ * Anything else — no active run, a started run, a queue with no wait —
  * reads as not waiting.
  */
 export function selectWaitingRun(issue: Pick<Issue, "agent_status">): WaitingRun | null {
@@ -27,7 +27,7 @@ export function selectWaitingRun(issue: Pick<Issue, "agent_status">): WaitingRun
   if (run === null || run.status !== "queued") return null;
   const wait = run.dispatch_wait ?? null;
   if (wait === null) return null;
-  const runnerName = run.pinned_runner_name ?? wait.runner_name;
+  const runnerName = run.pinned_runner_name ?? wait.runner_name ?? null;
   return { run, wait, runnerName };
 }
 
@@ -64,6 +64,8 @@ export function waitingReasonText(wait: WaitingReasonInput, nowMs: number = Date
       return `busy, ${wait.runs_ahead} ${wait.runs_ahead === 1 ? "run" : "runs"} ahead`;
     case "runner_not_permitted":
       return "the runner can't take this issue";
+    case "no_starter_runner_available":
+      return "none of your runners is available";
     case "dispatching":
       return "dispatching";
     default:
@@ -71,8 +73,17 @@ export function waitingReasonText(wait: WaitingReasonInput, nowMs: number = Date
   }
 }
 
-/** The banner sentence: which runner, and why it waits. */
-export function waitingBannerText(runnerName: string, wait: WaitingReasonInput, nowMs: number = Date.now()): string {
+/**
+ * The banner sentence: which runner, and why it waits. A shared-queue
+ * run with no starter runner names no runner — the starter's own
+ * machines are all down, paused or busy.
+ */
+export function waitingBannerText(
+  runnerName: string | null,
+  wait: WaitingReasonInput,
+  nowMs: number = Date.now()
+): string {
+  if (wait.reason === "no_starter_runner_available") return "None of your runners is available.";
   const reason = waitingReasonText(wait, nowMs);
   const base = `Waiting for runner ${runnerName} — ${reason}.`;
   // expires_at: dedicated runs fail after 12h while the runner is unavailable
@@ -95,6 +106,8 @@ export function waitingBadgeLabel(wait: WaitingReasonInput): string {
       return wait.runs_ahead > 0 ? `${wait.runs_ahead} ahead` : "Busy";
     case "runner_not_permitted":
       return "Not permitted";
+    case "no_starter_runner_available":
+      return "No runner";
     case "dispatching":
       return "Dispatching";
     default:
