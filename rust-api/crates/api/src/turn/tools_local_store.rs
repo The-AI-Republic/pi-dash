@@ -29,6 +29,7 @@ use pidash_services::assistant::agent::AssistantDeps;
 use pidash_services::domain::comments as comment_domain;
 use pidash_services::domain::issues as issue_domain;
 use pidash_services::domain::relations as relation_domain;
+use pidash_services::domain::scope::{ScopeError, ScopedIssue};
 
 // ---------------------------------------------------------------------------
 // Environment (injected settings + clock)
@@ -3187,6 +3188,20 @@ impl ToolStore for PgToolStore {
         // call (PIDASHCONV-1582) — this migration is error-to-success.
         let empty_json = Value::Object(serde_json::Map::new());
         let empty_list: Vec<String> = Vec::new();
+        // The tool names the issue and project explicitly; the handle
+        // proves they belong together (NEWPIDASH-459) before the write.
+        let scope = ScopedIssue::resolve(
+            &pidash_db::pool::sea_orm_connection(&self.pool),
+            input.issue_id,
+            input.project_id,
+        )
+        .await
+        .map_err(|error| match error {
+            ScopeError::NotFound => StoreError::Missing { model: "Issue" },
+            ScopeError::Db(error) => {
+                StoreError::Db(pidash_db::orm_tx::into_sqlx(error).to_string())
+            }
+        })?;
         let rows = comment_domain::CommentRows {
             id: comment_id,
             description_id: Uuid::new_v4(),
@@ -3194,9 +3209,7 @@ impl ToolStore for PgToolStore {
             updated_at: *now,
             desc_created_at: *now,
             desc_updated_at: *now,
-            workspace_id: input.workspace_id,
-            project_id: input.project_id,
-            issue_id: input.issue_id,
+            issue: scope,
             actor_id: Some(input.actor_id),
             created_by: Some(input.actor_id),
             updated_by: None,

@@ -94,6 +94,7 @@ use pidash_db::entity::{
 };
 use pidash_services::domain::comments as comment_domain;
 use pidash_services::domain::issues as domain_issues;
+use pidash_services::domain::scope::ScopedIssue;
 use pidash_services::domain::transition::IssueTransitionHook;
 use pidash_services::integrations::accounts::account_credential;
 use pidash_services::integrations::adapters_github::{
@@ -2261,6 +2262,11 @@ pub async fn upsert_comment(
             // worker-crum quirk) while the comment audit restamps the
             // scan actor twice; one `now()` feeds all four stamps.
             let desc_stripped = strip_tags(&comment_html);
+            // The scan names the issue and project explicitly; the handle
+            // proves they belong together (NEWPIDASH-459) before the write.
+            let scope = ScopedIssue::resolve(&db, *issue_id, scan.project_id)
+                .await
+                .map_err(|error| format!("upsert mirror comment: {error}"))?;
             let rows = comment_domain::CommentRows {
                 id: Uuid::new_v4(),
                 description_id: Uuid::new_v4(),
@@ -2268,9 +2274,7 @@ pub async fn upsert_comment(
                 updated_at: *now,
                 desc_created_at: *now,
                 desc_updated_at: *now,
-                workspace_id: scan.workspace_id,
-                project_id: scan.project_id,
-                issue_id: *issue_id,
+                issue: scope,
                 actor_id: Some(scan.actor_id),
                 created_by: None,
                 updated_by: None,

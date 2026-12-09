@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 use super::lifecycle::CommentPlan;
 use crate::domain::comments as comment_domain;
+use crate::domain::scope::{ScopeError, ScopedIssue};
 
 /// `Issue.external_source` of the sample issue; `external_id` is the
 /// project id, so the pair names the one sample issue of a project.
@@ -334,6 +335,12 @@ async fn post_comment(
     let empty_json = Value::Object(Map::new());
     let empty_list: Vec<String> = Vec::new();
     let now = Utc::now();
+    let scope = ScopedIssue::resolve(&TxConn::new(tx), issue.id, issue.project_id)
+        .await
+        .map_err(|error| match error {
+            ScopeError::NotFound => sqlx::Error::RowNotFound,
+            ScopeError::Db(error) => into_sqlx(error),
+        })?;
     let rows = comment_domain::CommentRows {
         id: Uuid::new_v4(),
         description_id: Uuid::new_v4(),
@@ -341,9 +348,7 @@ async fn post_comment(
         updated_at: now,
         desc_created_at: now,
         desc_updated_at: now,
-        workspace_id: issue.workspace_id,
-        project_id: issue.project_id,
-        issue_id: issue.id,
+        issue: scope,
         actor_id: Some(actors.agent_user_id),
         created_by: actors.created_by,
         updated_by: None,

@@ -68,6 +68,7 @@ use pidash_services::domain::identity::{
     AGENT_USER_FIRST_NAME, AGENT_USER_LAST_NAME,
 };
 use pidash_services::domain::issues as domain_issues;
+use pidash_services::domain::scope::ScopedIssue;
 use pidash_services::orchestration::clock::ClockWrite;
 use pidash_services::orchestration::dispatch::{
     BounceOutcome, CandidateUser, ContinuationDispatchOutcome, DispatchError, DispatchSeam,
@@ -522,6 +523,15 @@ where
         let empty_json = serde_json::json!({});
         let empty_list: Vec<String> = Vec::new();
         let desc_stripped = description_stripped_for(Some(comment.comment_html.as_str()));
+        // The dispatch names the issue and project explicitly; the handle
+        // proves they belong together (NEWPIDASH-459) before the write.
+        let scope = ScopedIssue::resolve(
+            &pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
+            comment.issue_id,
+            comment.project_id,
+        )
+        .await
+        .map_err(|error| DispatchError::Db(error.to_string()))?;
         let rows = comment_domain::CommentRows {
             id: comment.id,
             description_id: comment.description_id,
@@ -529,9 +539,7 @@ where
             updated_at: comment.now,
             desc_created_at: comment.now,
             desc_updated_at: comment.now,
-            workspace_id: comment.workspace_id,
-            project_id: comment.project_id,
-            issue_id: comment.issue_id,
+            issue: scope,
             actor_id: Some(comment.actor_id),
             created_by: None,
             updated_by: None,
