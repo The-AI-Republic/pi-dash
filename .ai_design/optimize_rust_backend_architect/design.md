@@ -235,7 +235,15 @@ Approved in principle by the maintainer on 2026-12-09.
 whole project, stage 0 included, is developed on a dedicated long-lived branch,
 `new_bk_dev`, cut from `main` when the project starts. Every project PR targets that
 branch. `main` keeps receiving unrelated work and is merged into the branch regularly.
-The branch is tested until the done criteria (§10) hold, and then merged to `main` once.
+The branch is tested until the done criteria (§10) hold, and then merged to `main` once,
+by a merge commit and not a squash, so that each migration PR stays visible to
+`git bisect`.
+
+One part of the project lands on `main` early: the layering guard and its allowlist
+(UOP-04). It is a CI check, not backend code, and it stops handler files on `main` from
+gaining new queries and rules while the project runs. On `main` it enforces only the
+handler-side rules of §7; logic a new endpoint needs goes in `crates/services` until
+the typed operations arrive with the final merge.
 
 The reason is isolation: a faulty migration cannot reach `main`, or anything deployed
 from it, before the whole project has been verified together.
@@ -244,8 +252,9 @@ The costs are accepted with the decision and are handled in `execution.md` §3.1
 
 - A change on `main` to code the branch has already moved must be re-applied by hand in
   its new place. Git reports the conflict; it cannot resolve it.
-- Endpoints added on `main` during the project arrive in the old shape and are migrated
-  after they reach the branch.
+- Endpoints added on `main` during the project do not use the typed operations and are
+  migrated after they reach the branch. The guard on `main` keeps their handlers thin in
+  the meantime.
 - The final merge is large, and it is undone only as a whole.
 - Nothing in the project is exercised by production traffic before the final merge.
 
@@ -294,8 +303,9 @@ Approved by the maintainer on 2026-12-10.
 
 ### 2.1 Default rules for drift
 
-These let an agent resolve most drift without a human. They are proposals until the
-maintainer approves them (§11).
+These let an agent resolve most drift without a human. Approved by the maintainer on
+2026-12-10. Two copies that give opposite answers still go to the maintainer case by
+case.
 
 | Situation                                                                      | Default                                                                                                  |
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
@@ -646,25 +656,25 @@ the same PR.
 
 ## 8. Risks
 
-| Risk                                                                               | Mitigation                                                                                                                                                                      |
-| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A migration silently changes behaviour no test pins (971 ported bugs are unpinned) | D12: coverage first. The coverage unit for an action lists the `PB-` rows in its handler and pins or waives each.                                                               |
-| The contract matrix does not run on PRs, and `main` is often red                   | UOP-01 and UOP-02: a one-command local runner and a green baseline on the project branch. UOP-06: an on-demand PR job for the affected suites.                                  |
-| `main` changes code the branch has already moved, and the change is lost           | UOP-80: `main` is merged into the branch at least daily, never rebased. UOP-81: each such change is ported into the operation under its own issue (`execution.md` §3.1).        |
-| `main` gains endpoints in the old shape while the project runs                     | The catalogue check and the ratchet run on every catch-up merge and turn each new route into an inventory and a migration issue. See §11, item 10.                              |
-| The final merge is one large change to `main`                                      | Stage 7 validates the branch as a whole (D20). Stage 8: a last catch-up, the contract matrix and the journeys green on the merge result, and a rehearsed rollback.              |
-| The branch gets no production traffic before the final merge                       | The branch is deployed to the test host continuously (UOP-09), exercised after every wave, and used by the team for its daily work during validation (UOP-87).                  |
-| An agent edits a test or fixture to make it pass                                   | D12 as a CI rule: a migration PR that touches `contract-tests/` or `fixtures/` without a `DIFF-n` reference fails.                                                              |
-| Two agents edit the same 9,000-line handler file                                   | Lanes: one open migration issue per handler file (`execution.md` §5).                                                                                                           |
-| Merging the two validators changes error order or query count that a suite pins    | The kernel keeps lazy, ordered probes; the pilot measures how strictly suites pin them before the rest starts.                                                                  |
-| The permission merge widens or narrows access by accident                          | Rules are transcribed per action from the existing tables, with a generated before-and-after matrix reviewed in the PR; bypass differences are decision issues, never defaults. |
-| Overlay breaks on an OSS change                                                    | Legacy signatures are frozen until the overlay moves; the overlay compile check already runs on OSS PRs.                                                                        |
-| A shared read path makes list endpoints slower or adds queries                     | `IssueInclude` lets each frontend load only what it renders. UOP-89 pilots list and get on issues and compares query count and timing with today before other reads start.      |
-| The recipe is wrong in ways the pilot does not expose                              | Waves: five issues, review, fix the recipe, then widen.                                                                                                                         |
-| The work stalls half-way, leaving two patterns                                     | The branch works after every PR, so it can be merged to `main` in a partial state; the ratchet prevents backsliding; the catalogue shows exactly what remains.                  |
-| Handler shrinkage breaks 19,800 Python-citation comments and module docs           | Comments move with the code they describe; a citation on deleted parity behaviour is deleted with it.                                                                           |
-| Feature work continues in the old shape                                            | On the branch the ratchet blocks new violations. On `main` nothing does until the final merge, unless §11 item 10 is approved; `AGENTS.md` points new endpoints at the recipe.  |
-| `lint-staged` reformats goldens in an unrelated commit                             | Migration PRs do not stage fixtures; the rule above catches it.                                                                                                                 |
+| Risk                                                                               | Mitigation                                                                                                                                                                                  |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A migration silently changes behaviour no test pins (971 ported bugs are unpinned) | D12: coverage first. The coverage unit for an action lists the `PB-` rows in its handler and pins or waives each.                                                                           |
+| The contract matrix does not run on PRs, and `main` is often red                   | UOP-01 and UOP-02: a one-command local runner and a green baseline on the project branch. UOP-06: an on-demand PR job for the affected suites.                                              |
+| `main` changes code the branch has already moved, and the change is lost           | UOP-80: `main` is merged into the branch at least daily, never rebased. UOP-81: each such change is ported into the operation under its own issue (`execution.md` §3.1).                    |
+| `main` gains endpoints in the old shape while the project runs                     | The layering guard also runs on `main` (UOP-04), so new handlers there stay thin. The catalogue check on every catch-up merge turns each new route into an inventory and a migration issue. |
+| The final merge is one large change to `main`                                      | Stage 7 validates the branch as a whole (D20). Stage 8: a last catch-up, the contract matrix and the journeys green on the merge result, and a rehearsed rollback.                          |
+| The branch gets no production traffic before the final merge                       | The branch is deployed to the test host continuously (UOP-09), exercised after every wave, and used by the team for its daily work during validation (UOP-87).                              |
+| An agent edits a test or fixture to make it pass                                   | D12 as a CI rule: a migration PR that touches `contract-tests/` or `fixtures/` without a `DIFF-n` reference fails.                                                                          |
+| Two agents edit the same 9,000-line handler file                                   | Lanes: one open migration issue per handler file (`execution.md` §5).                                                                                                                       |
+| Merging the two validators changes error order or query count that a suite pins    | The kernel keeps lazy, ordered probes; the pilot measures how strictly suites pin them before the rest starts.                                                                              |
+| The permission merge widens or narrows access by accident                          | Rules are transcribed per action from the existing tables, with a generated before-and-after matrix reviewed in the PR; bypass differences are decision issues, never defaults.             |
+| Overlay breaks on an OSS change                                                    | Legacy signatures are frozen until the overlay moves; the overlay compile check already runs on OSS PRs.                                                                                    |
+| A shared read path makes list endpoints slower or adds queries                     | `IssueInclude` lets each frontend load only what it renders. UOP-89 pilots list and get on issues and compares query count and timing with today before other reads start.                  |
+| The recipe is wrong in ways the pilot does not expose                              | Waves: five issues, review, fix the recipe, then widen.                                                                                                                                     |
+| The work stalls half-way, leaving two patterns                                     | The branch works after every PR, so it can be merged to `main` in a partial state; the ratchet prevents backsliding; the catalogue shows exactly what remains.                              |
+| Handler shrinkage breaks 19,800 Python-citation comments and module docs           | Comments move with the code they describe; a citation on deleted parity behaviour is deleted with it.                                                                                       |
+| Feature work continues in the old shape                                            | The ratchet blocks new violations on the branch and on `main` (UOP-04 lands on both); `AGENTS.md` points new endpoints at the recipe.                                                       |
+| `lint-staged` reformats goldens in an unrelated commit                             | Migration PRs do not stage fixtures; the rule above catches it.                                                                                                                             |
 
 ## 9. Units
 
@@ -695,14 +705,15 @@ and the agent rules.
 
 1. **D16 and the amended D10:** approved 2026-12-09. Django is deprecated; the design is
    about the Rust backend only.
-2. **Default drift rules (§2.1):** rewritten from D17. Confirm the table.
+2. **Default drift rules (§2.1):** approved 2026-12-10.
 3. **Creator and workspace-admin bypass on issue update:** settled by D17. It is a rule
    about the person, so it applies on every frontend.
 4. **Run-policy gate on MCP state changes:** settled by D17. It applies to every user
    on every frontend; a request that carries its own run id stays exempt, as today.
 5. **Deactivated users on API-token and MCP-token paths:** refused. Approved 2026-12-09.
 6. **Waive the README rule** that foundation crates are read-only for agents, for issues
-   in this project.
+   in this project: approved 2026-12-10. The waiver is written into `rust-api/README.md`
+   by PR #3703.
 7. **Scope of the first release:** this design stops after the work-item, project and
    planning areas plus web-only writes in those modules. Confirm that the runner, auth,
    license and assistant surfaces are out of scope for now.
@@ -714,13 +725,10 @@ and the agent rules.
    machine first to find anything missing.
 9. **Branch model (D18):** decided 2026-12-10. All work lands on `new_bk_dev` and reaches
    `main` in one merge.
-10. **Ratchet on `main` during the project:** D18 puts stage 0 on the branch, so `main`
-    has no layering guard until the final merge and new endpoints there keep the old
-    shape. Landing only UOP-04 (the guard and its allowlist) on `main` as well would stop
-    that at the cost of one exception to D18. Decide yes or no.
-11. **How the final merge is made:** a merge commit keeps each migration PR visible to
-    `git bisect`; a squash makes one commit of the whole project. Confirm a merge commit,
-    and that the repository's merge settings allow it for this PR.
+10. **Ratchet on `main` during the project:** approved 2026-12-10. UOP-04 (the guard and
+    its allowlist) lands on `main` as well as on the branch, as the one exception to D18.
+11. **How the final merge is made:** a merge commit, decided 2026-12-10. The repository
+    allows merge commits.
 12. **Reads go through operations (D14):** decided 2026-12-10. No handler calls the
     loaders directly.
 13. **Outside systems (D19):** approved 2026-12-10.

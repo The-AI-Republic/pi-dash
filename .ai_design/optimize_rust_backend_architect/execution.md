@@ -90,7 +90,10 @@ private branch is caught up the same way. The catch-up PR:
 2. Runs `action_catalogue.py --check` and `layering_guard.py --check`. A route or a
    handler file that arrived from `main` in the old shape fails them. The catch-up PR
    adds the catalogue records and re-seeds the allowlist for those files only, and files
-   an inventory issue and the migration issues for each.
+   an inventory issue and the migration issues for each. The allowlist file itself
+   exists on both branches and will conflict; the catch-up PR regenerates it on the
+   branch and checks that no count is higher than the branch's count before the merge,
+   except for files that are new from `main`.
 3. Runs the contract suites for every module the merge touched, and the suites of any
    action a porting issue was filed for.
 
@@ -100,9 +103,10 @@ operation, adds or updates the contract case that `main` added for it, and cites
 `main` commit in the PR. A porting issue occupies the lane of the handler file it
 concerns.
 
-**What does not change on `main`.** No project code reaches `main` before stage 8.
-Whether the layering guard alone lands on `main` early is an open decision (design §11,
-item 10).
+**What does not change on `main`.** No backend code of the project reaches `main` before
+stage 8. The one thing that lands there early is the layering guard with its allowlist
+(UOP-04, design D18): it runs on `main` with the handler-side rules only, seeded from
+`main`, so that handler files there cannot gain new violations while the project runs.
 
 ## 4. Units
 
@@ -110,17 +114,17 @@ Unit ids are stable and appear in issue titles, PR titles and code comments.
 
 ### Stage 0: enablement
 
-| Unit   | Repo | Summary                                                                                                                                                                                                                                                                                                             | Blocked by      |
-| ------ | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| UOP-01 | OSS  | `rust-api/scripts/contract-run.sh <suite>…`: create or reuse a scratch database, migrate, boot `pidash-api serve` (and `worker` for worker suites) with the CI flag set, run the suites with `PIDASH_CONTRACT_BACKEND=rust`, tear down. Document it in `contract-tests/README.md`.                                  |                 |
-| UOP-02 | OSS  | Baseline: make the contract matrix green on `new_bk_dev`, or list each failing suite in `KNOWN_RUST_FAILURES.md` with its issue. Record per-suite pass counts in `rust-api/docs/operations/baseline.md`.                                                                                                            | UOP-01, UOP-09  |
-| UOP-03 | OSS  | `rust-api/scripts/action_catalogue.py`: parse every `.route(...)` in `crates/api/src`, emit `catalogue.json` and `catalogue.md`; `--check` fails when a route has no record. Seed action ids and frontend pairing from `current-state.md` §8.                                                                       |                 |
-| UOP-04 | OSS  | `rust-api/scripts/layering_guard.py` with a seeded allowlist and `rust-api-layering-guard.yml` (design §7).                                                                                                                                                                                                         |                 |
-| UOP-05 | OSS  | `rust-api/docs/operations/recipe.md` (first draft from design §4–§5), `drift.md` (seeded from design §5.3 and `current-state.md` §6–§7), and pointers from `AGENTS.md` and `rust-api/README.md`, including the waiver of the foundation-crates rule.                                                                | design approved |
-| UOP-06 | OSS  | `rust-api-contract-affected.yml`: on a PR labelled `contract`, or on dispatch with a suite list, run those suites against the PR build using UOP-01.                                                                                                                                                                | UOP-01          |
-| UOP-07 | OSS  | CI rule: a PR whose title carries a `UOP-` migrate unit fails if it changes `contract-tests/` or `fixtures/` without citing a `DIFF-n` row added in the same PR.                                                                                                                                                    | UOP-04          |
-| UOP-08 | OSS  | Enumerate the web-only and v1-only write actions, and every read action, into the catalogue (replacing the subtraction estimate), one inventory issue per `app_*` module.                                                                                                                                           | UOP-03          |
-| UOP-09 | both | Project branch (§3.1): cut `new_bk_dev` from `main` in both repositories and protect it; point the private `OSS_PIN` at it; extend the workflows a `rust-api/` change needs to PRs and pushes on `new_bk_dev`; add the nightly contract matrix on the branch; deploy the branch head to the test host. Filed first. | design approved |
+| Unit   | Repo | Summary                                                                                                                                                                                                                                                                                                               | Blocked by      |
+| ------ | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| UOP-01 | OSS  | `rust-api/scripts/contract-run.sh <suite>…`: create or reuse a scratch database, migrate, boot `pidash-api serve` (and `worker` for worker suites) with the CI flag set, run the suites with `PIDASH_CONTRACT_BACKEND=rust`, tear down. Document it in `contract-tests/README.md`.                                    |                 |
+| UOP-02 | OSS  | Baseline: make the contract matrix green on `new_bk_dev`, or list each failing suite in `KNOWN_RUST_FAILURES.md` with its issue. Record per-suite pass counts in `rust-api/docs/operations/baseline.md`.                                                                                                              | UOP-01, UOP-09  |
+| UOP-03 | OSS  | `rust-api/scripts/action_catalogue.py`: parse every `.route(...)` in `crates/api/src`, emit `catalogue.json` and `catalogue.md`; `--check` fails when a route has no record. Seed action ids and frontend pairing from `current-state.md` §8.                                                                         |                 |
+| UOP-04 | OSS  | `rust-api/scripts/layering_guard.py` with a seeded allowlist and `rust-api-layering-guard.yml` (design §7). Lands on `main` and on `new_bk_dev`: the PR targets `main` and reaches the branch by the next catch-up. On `main` only the handler-side rules run.                                                        |                 |
+| UOP-05 | OSS  | `rust-api/docs/operations/recipe.md` (first draft from design §4–§5), `drift.md` (seeded from design §5.3 and `current-state.md` §6–§7), and pointers from `AGENTS.md` and `rust-api/README.md`, including the waiver of the foundation-crates rule. The waiver itself is already in `rust-api/README.md` (PR #3703). | design approved |
+| UOP-06 | OSS  | `rust-api-contract-affected.yml`: on a PR labelled `contract`, or on dispatch with a suite list, run those suites against the PR build using UOP-01.                                                                                                                                                                  | UOP-01          |
+| UOP-07 | OSS  | CI rule: a PR whose title carries a `UOP-` migrate unit fails if it changes `contract-tests/` or `fixtures/` without citing a `DIFF-n` row added in the same PR.                                                                                                                                                      | UOP-04          |
+| UOP-08 | OSS  | Enumerate the web-only and v1-only write actions, and every read action, into the catalogue (replacing the subtraction estimate), one inventory issue per `app_*` module.                                                                                                                                             | UOP-03          |
+| UOP-09 | both | Project branch (§3.1): cut `new_bk_dev` from `main` in both repositories and protect it; point the private `OSS_PIN` at it; extend the workflows a `rust-api/` change needs to PRs and pushes on `new_bk_dev`; add the nightly contract matrix on the branch; deploy the branch head to the test host. Filed first.   | design approved |
 
 Every other unit in this file is blocked by UOP-09 and targets `new_bk_dev`.
 
@@ -218,11 +222,11 @@ Design D20. Migration tests prove each action; this stage proves the system.
 
 ### Stage 8: final merge
 
-| Unit   | Repo | Summary                                                                                                                                                                                                                                                                                | Blocked by |
-| ------ | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| UOP-96 | both | Freeze: a last catch-up (UOP-80) with every porting issue (UOP-81) closed. From here until UOP-98, a change to `main` under `rust-api/` needs the maintainer's approval.                                                                                                               | stage 6    |
-| UOP-97 | both | Verify the merge result: build `new_bk_dev` merged with `main`; run the full contract matrix, the `mcp_suite` and the journey suite (UOP-83) against it; compare the layering and catalogue totals with design §10.                                                                    | UOP-96     |
-| UOP-98 | both | Merge `new_bk_dev` to `main` in the OSS repository; set the private `OSS_PIN` to the merge commit and merge the private branch. Restore the workflow triggers UOP-09 changed, and delete both branches. The maintainer performs or approves this step; it is not assigned to an agent. | UOP-97     |
+| Unit   | Repo | Summary                                                                                                                                                                                                                                                                                                                           | Blocked by |
+| ------ | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| UOP-96 | both | Freeze: a last catch-up (UOP-80) with every porting issue (UOP-81) closed. From here until UOP-98, a change to `main` under `rust-api/` needs the maintainer's approval.                                                                                                                                                          | stage 6    |
+| UOP-97 | both | Verify the merge result: build `new_bk_dev` merged with `main`; run the full contract matrix, the `mcp_suite` and the journey suite (UOP-83) against it; compare the layering and catalogue totals with design §10.                                                                                                               | UOP-96     |
+| UOP-98 | both | Merge `new_bk_dev` to `main` in the OSS repository; set the private `OSS_PIN` to the merge commit and merge the private branch. Restore the workflow triggers UOP-09 changed, and delete both branches. The maintainer performs or approves this step; it is not assigned to an agent. The merge is a merge commit, not a squash. | UOP-97     |
 
 Rollback after UOP-98 is a revert of the merge commit in each repository. It undoes the
 whole project, so stage 7 is the place to find faults, not production.
