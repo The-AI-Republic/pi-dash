@@ -56,13 +56,26 @@ nearest handler, including its permission table and its plumbing.
 
 ## 2. Decision
 
-**D1. Four layers, one direction.** Every request flows handler → operation → domain →
-database access. A layer may call only the layer below it.
+**D1. Four layers, one direction.** A handler calls only operations. An operation calls
+data access to read and the domain to write. The domain writes to the database itself
+and may call data access for the reads a write needs. Data access calls nothing above
+it, so a read can never cause a write.
+
+```text
+handler ──► operation ──► domain (writes) ──► database
+                 │              │
+                 └──────────────┴──► data access (reads) ──► database
+```
+
+A read request goes handler → operation → data access and never enters the domain. A
+write request goes handler → operation → data access (load and check) and then
+operation → domain (write). There is no other path: no handler reaches the domain or
+data access directly, for a read or for a write (D14).
 
 | Layer       | Crate and path                                  | Owns                                                                                                                                                                    | Must not contain                                         |
 | ----------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
 | Handler     | `crates/api/src/<surface>_*`; overlay MCP tools | Authenticate; parse the transport and wire format into the operation's typed input; call the operation; render the typed result or error in that frontend's wire format | Queries, role checks, business rules, transactions       |
-| Operation   | `crates/services/src/operations/<aggregate>/`   | Authorization, policy gates, validation, loading current state, sequencing the write and its follow-ups                                                                 | HTTP types, status codes, JSON bodies, wire field names  |
+| Operation   | `crates/services/src/operations/<aggregate>/`   | Authorization, read scope, policy gates, validation, loading current state, sequencing the write and its follow-ups                                                     | HTTP types, status codes, JSON bodies, wire field names  |
 | Domain      | `crates/services/src/domain/`                   | The transaction, the row writes, the after-commit effects (activity, transition, jobs)                                                                                  | Permission decisions; per-frontend variants of one write |
 | Data access | `crates/services/src/read/` and `crates/db/`    | Loaders and query builders, grouped by entity                                                                                                                           | Directories or functions named after a frontend          |
 
@@ -75,7 +88,8 @@ family per action ("update an issue"), named for the action and not for a route.
 input is a typed change (`IssueChange`), never a JSON value. Its output is typed data
 (the loaded entity before and after), never a rendered body. It returns a typed error.
 An operation never mentions a status code, a wire field name, a content type, or a
-frontend.
+frontend. A read is a user action like any other: "get an issue" and "list the issues of
+a project" are operations, with a typed query as input and loaded entities as output.
 
 **D3. Operations own authorization, and the type system makes it unskippable.** An
 operation has two steps. `open` authorizes the actor for the action on the target and
@@ -100,7 +114,10 @@ enum and one rule per action: the level (workspace or project), the roles allowe
 creator and workspace-admin bypasses, and the archived-project rule. One loader builds
 the membership facts. The pure deciders in `crates/auth/src/permissions/` remain the
 kernel. The route-keyed `GATES` tables, the per-file `require_gate` copies and the MCP
-guards are deleted as their actions migrate.
+guards are deleted as their actions migrate. Read actions (`IssueView`, `IssueList`, …)
+are rows of the same table. For a list, authorization returns a scope: the set of rows
+this actor may see. The list loaders take that scope as a required argument with
+private fields, so a list cannot be loaded without it.
 
 **D6. One validator per aggregate.** Field parsing uses one shared kernel for the scalar
 rules (char, int, float, bool, date, datetime, choice, uuid) and their messages. Each
@@ -159,10 +176,21 @@ HTTP types and frontend-module imports in operations). Counts may only fall. A n
 handler file starts at zero. This follows the existing `write_guard.py` and
 `raw_sql_guard.py`.
 
-**D14. Reads share scope and loaders; serializers stay per frontend.** Web, v1 and MCP
-return different wire shapes for the same entity on purpose (`current-state.md` §5).
-Those renderers remain separate. What reads share is the permission scope, the filter
-compilers, and the loaders.
+**D14. Reads go through operations too; serializers stay per frontend.** There is no
+exception for reads. A read handler is as thin as a write handler: it builds the actor,
+parses the query parameters into the operation's typed query, calls the operation, and
+renders the result. The read operation authorizes the actor against the permission
+table (D5), applies the read scope, compiles the filters and ordering, and calls the
+loaders. It returns loaded entities and paging data, never a rendered body.
+
+Web, v1 and MCP return different wire shapes for the same entity on purpose
+(`current-state.md` §5). Those renderers remain separate and are the only per-frontend
+part of a read. Because the frontends show different columns and counts, a read
+operation takes a typed `include` option naming the joined data and annotations to
+load, so that no frontend pays for data it does not render.
+
+Decided by the maintainer on 2026-12-10. It replaces the earlier position that handlers
+call the loaders directly for list endpoints.
 
 **D15. The action catalogue is the backlog and the progress measure.** A generated file
 lists every action, the frontends that expose it, the function for each, its test
@@ -279,7 +307,7 @@ rust-api/crates/
     surface/                    # NEW: one copy of per-frontend plumbing
       web.rs                    #   session -> Actor; OpError -> web response; body negotiation
       v1.rs                     #   API key / machine token -> Actor; run header; OpError -> v1 response
-    app_<area>/                 # web handlers: thin (parse -> open -> apply -> render)
+    app_<area>/                 # web handlers: thin (parse -> open -> apply -> render; reads: parse -> get/list -> render)
     v1_<area>/                  # v1 handlers: thin
   services/src/
     operations/
@@ -294,6 +322,8 @@ rust-api/crates/
         change.rs               #   IssueChange, Patch<T>
         validate.rs             #   the one object-level validator
         create.rs  update.rs  delete.rs  move_project.rs
+        query.rs                #   IssueQuery (filters, ordering, paging), IssueInclude
+        get.rs  list.rs         #   read operations
       comment/  relation/  link/  label/  attachment/  workpad/  pull_request/
       project/  member/  state/  invitation/
       cycle/  module/  page/
@@ -427,13 +457,13 @@ pub enum IssueScope { Live, IssueObjects }    // Django's two managers, made exp
 
 ### 4.3 What each layer may import
 
-| From \ To              | `axum` / `http` | `sea_orm`, `sqlx`, `pidash_db::pool` | `services::domain` | `services::operations` | `services::read`               | `services::app_*` / `v1_*` |
-| ---------------------- | --------------- | ------------------------------------ | ------------------ | ---------------------- | ------------------------------ | -------------------------- |
-| Handler (`crates/api`) | yes             | no                                   | no                 | yes                    | reads only, for list endpoints | own frontend only          |
-| Operation              | no              | no (through `read` and `domain`)     | yes                | yes                    | yes                            | no                         |
-| Domain                 | no              | yes                                  | yes                | no                     | yes                            | no                         |
-| Read                   | no              | yes                                  | no                 | no                     | yes                            | no                         |
-| Frontend presentation  | no              | no                                   | no                 | types only             | types only                     | own frontend only          |
+| From \ To              | `axum` / `http` | `sea_orm`, `sqlx`, `pidash_db::pool` | `services::domain` | `services::operations` | `services::read` | `services::app_*` / `v1_*` |
+| ---------------------- | --------------- | ------------------------------------ | ------------------ | ---------------------- | ---------------- | -------------------------- |
+| Handler (`crates/api`) | yes             | no                                   | no                 | yes                    | types only       | own frontend only          |
+| Operation              | no              | no (through `read` and `domain`)     | yes                | yes                    | yes              | no                         |
+| Domain                 | no              | yes                                  | yes                | no                     | yes              | no                         |
+| Read                   | no              | yes                                  | no                 | no                     | yes              | no                         |
+| Frontend presentation  | no              | no                                   | no                 | types only             | types only       | own frontend only          |
 
 Today almost every "no" in the first row is violated; the ratchet (§7) records the
 current count per file and only lets it fall.
@@ -512,6 +542,28 @@ The issue is loaded twice (before and after), not three or four times.
 | Order of two independent validation errors                                      | Drift            | default rule                              |
 | Field names, 204 vs 200, error text                                             | Wire             | no                                        |
 
+### 5.4 A read: list the issues of a project
+
+The web handler:
+
+```rust
+pub async fn list_issues(State(state): State<AppState>, path: ProjectPath,
+                         session: WebSession, params: RawQuery) -> WebResult {
+    let actor = session.actor();                                  // surface::web
+    let deps  = state.operation_deps();
+    let query = app_issues::wire::issue_query(&params)?;          // query params -> IssueQuery
+    let page  = issue::list(&deps, &actor, path.project_ref(), query,
+                            IssueInclude::web_list()).await?;     // 401/403/404
+    Ok(app_issues::render::issue_page(&page, actor.timezone.as_deref()))
+}
+```
+
+Inside `issue::list`: resolve the project, load `MemberFacts`, apply
+`rule(Action::IssueList)` to get the scope (for example, a guest sees only the issues
+they created), compile the filters and ordering from `IssueQuery`, and call the
+`read::issue` list loader with the scope. The v1 handler and the MCP tool call the same
+function with their own query adapter, their own `IssueInclude` and their own renderer.
+
 ## 6. Overlay contract
 
 - The overlay keeps depending only on `pidash-sdk`. Each typed operation is re-exported
@@ -541,6 +593,7 @@ standard-library Python, `--check` and `--seed`, a step-summary count).
 | ---------------------------------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------- |
 | No `Entity::`, `ActiveModel`, `sea_orm_connection(`, `TxConn::new(`, `.begin()`, `sqlx::query` | production code in `crates/api/src/{app_*,v1_*}`   | per-file count; may only fall |
 | No direct `pidash_services::domain::` call                                                     | same                                               | per-file count; may only fall |
+| No direct call to a `pidash_services::read::` loader (its types may be named)                  | same                                               | per-file count; may only fall |
 | No `axum`, `http::`, `StatusCode`, `HeaderMap`                                                 | `crates/services/src/operations/` except `legacy/` | zero from the start           |
 | No `crate::app_*` or `crate::v1_*` import                                                      | `crates/services/src/operations/` except `legacy/` | zero from the start           |
 | No new `struct Denial`, `fn pool_of`, `fn actor`, `fn preamble`, role-constant definition      | `crates/api/src`                                   | total count; may only fall    |
@@ -566,6 +619,7 @@ the same PR.
 | Merging the two validators changes error order or query count that a suite pins    | The kernel keeps lazy, ordered probes; the pilot measures how strictly suites pin them before the rest starts.                                                                  |
 | The permission merge widens or narrows access by accident                          | Rules are transcribed per action from the existing tables, with a generated before-and-after matrix reviewed in the PR; bypass differences are decision issues, never defaults. |
 | Overlay breaks on an OSS change                                                    | Legacy signatures are frozen until the overlay moves; the overlay compile check already runs on OSS PRs.                                                                        |
+| A shared read path makes list endpoints slower or adds queries                     | `IssueInclude` lets each frontend load only what it renders. UOP-89 pilots list and get on issues and compares query count and timing with today before other reads start.      |
 | The recipe is wrong in ways the pilot does not expose                              | Waves: five issues, review, fix the recipe, then widen.                                                                                                                         |
 | The work stalls half-way, leaving two patterns                                     | The branch works after every PR, so it can be merged to `main` in a partial state; the ratchet prevents backsliding; the catalogue shows exactly what remains.                  |
 | Handler shrinkage breaks 19,800 Python-citation comments and module docs           | Comments move with the code they describe; a citation on deleted parity behaviour is deleted with it.                                                                           |
@@ -579,8 +633,8 @@ and the agent rules.
 
 ## 10. Done
 
-- Every write action in the catalogue is `migrated`: each frontend's handler calls the
-  same typed operation.
+- Every action in the catalogue, read or write, is `migrated`: each frontend's handler
+  calls the same typed operation.
 - `operations/legacy/` is empty and removed; the SDK exports only typed operations.
 - The layering allowlist has no entry for `crates/api/src/{app_*,v1_*}`.
 - One `Actor`, one `OpError`, one `authz` table. No `GATES` slice, `require_gate`, or
@@ -623,6 +677,8 @@ and the agent rules.
 11. **How the final merge is made:** a merge commit keeps each migration PR visible to
     `git bisect`; a squash makes one commit of the whole project. Confirm a merge commit,
     and that the repository's merge settings allow it for this PR.
+12. **Reads go through operations (D14):** decided 2026-12-10. No handler calls the
+    loaders directly.
 
 ## 12. Future extension: telling AI operations from human ones
 

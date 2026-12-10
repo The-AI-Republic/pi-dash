@@ -41,22 +41,24 @@ Catalogue record states: `inventoried` → `covered` → `operation-built` →
 Each stage ends at a gate. Work in a later stage is blocked in the tracker by the gate
 issue of the stage before it.
 
-| Stage | Purpose                                                       | Issues (est.) | Parallel | Gate                                                           |
-| ----- | ------------------------------------------------------------- | ------------- | -------- | -------------------------------------------------------------- |
-| 0     | Enablement: runner, baseline, catalogue, ratchet              | 8             | mostly   | Maintainer approves the design decisions (design §11)          |
-| 1     | Foundation kernel: actor, authz, errors, fields, loaders      | 10            | partly   | Kernel compiles and is unit-tested; nothing rewired yet        |
-| 2     | Pilot: issue update on web, v1 and MCP                        | 9             | no       | Maintainer reviews the pilot and approves the rewritten recipe |
-| 3     | Work-item family                                              | ~55           | by lane  | Spot-check per wave                                            |
-| 4     | Projects, planning, assets, schedulers                        | ~80           | by lane  | Spot-check per wave                                            |
-| 5     | Web-only and v1-only writes in migrated modules               | ~120          | by lane  | Spot-check per wave                                            |
-| 6     | Reads, plumbing, domain forks, `crates/db`, removal of legacy | ~40           | by lane  | Every done criterion in design §10 except the merge itself     |
-| 7     | Final merge of `new_bk_dev` to `main`                         | 3             | no       | Maintainer approves the merge                                  |
+| Stage | Purpose                                                                 | Issues (est.) | Parallel | Gate                                                           |
+| ----- | ----------------------------------------------------------------------- | ------------- | -------- | -------------------------------------------------------------- |
+| 0     | Enablement: runner, baseline, catalogue, ratchet                        | 8             | mostly   | Maintainer approves the design decisions (design §11)          |
+| 1     | Foundation kernel: actor, authz, errors, fields, loaders                | 10            | partly   | Kernel compiles and is unit-tested; nothing rewired yet        |
+| 2     | Pilot: issue update on web, v1 and MCP                                  | 9             | no       | Maintainer reviews the pilot and approves the rewritten recipe |
+| 3     | Work-item family                                                        | ~55           | by lane  | Spot-check per wave                                            |
+| 4     | Projects, planning, assets, schedulers                                  | ~80           | by lane  | Spot-check per wave                                            |
+| 5     | Web-only and v1-only writes in migrated modules                         | ~120          | by lane  | Spot-check per wave                                            |
+| 6     | Read operations, plumbing, domain forks, `crates/db`, removal of legacy | ~140          | by lane  | Every done criterion in design §10 except the merge itself     |
+| 7     | Final merge of `new_bk_dev` to `main`                                   | 3             | no       | Maintainer approves the merge                                  |
 
 Catching up with `main` (UOP-80, UOP-81) runs beside every stage and is not counted here.
 
 The totals are estimates from the action counts in `current-state.md` §8 at roughly four
 issues per multi-frontend entity family action group and one to two per single-frontend
-action. The pilot replaces them with measured numbers.
+action. The pilot replaces them with measured numbers. Stage 6 includes about 100 issues
+for read operations (design D14), a rough figure from the roughly 250 read handlers in
+`current-state.md` §2; the read pilot (UOP-89) replaces it.
 
 ### 3.1 Project branch
 
@@ -116,7 +118,7 @@ Unit ids are stable and appear in issue titles, PR titles and code comments.
 | UOP-05 | OSS  | `rust-api/docs/operations/recipe.md` (first draft from design §4–§5), `drift.md` (seeded from design §5.3 and `current-state.md` §6–§7), and pointers from `AGENTS.md` and `rust-api/README.md`, including the waiver of the foundation-crates rule.                                                                | design approved |
 | UOP-06 | OSS  | `rust-api-contract-affected.yml`: on a PR labelled `contract`, or on dispatch with a suite list, run those suites against the PR build using UOP-01.                                                                                                                                                                | UOP-01          |
 | UOP-07 | OSS  | CI rule: a PR whose title carries a `UOP-` migrate unit fails if it changes `contract-tests/` or `fixtures/` without citing a `DIFF-n` row added in the same PR.                                                                                                                                                    | UOP-04          |
-| UOP-08 | OSS  | Enumerate the web-only and v1-only write actions into the catalogue (replacing the subtraction estimate), one inventory issue per `app_*` module.                                                                                                                                                                   | UOP-03          |
+| UOP-08 | OSS  | Enumerate the web-only and v1-only write actions, and every read action, into the catalogue (replacing the subtraction estimate), one inventory issue per `app_*` module.                                                                                                                                           | UOP-03          |
 | UOP-09 | both | Project branch (§3.1): cut `new_bk_dev` from `main` in both repositories and protect it; point the private `OSS_PIN` at it; extend the workflows a `rust-api/` change needs to PRs and pushes on `new_bk_dev`; add the nightly contract matrix on the branch; deploy the branch head to the test host. Filed first. | design approved |
 
 Every other unit in this file is blocked by UOP-09 and targets `new_bk_dev`.
@@ -132,18 +134,18 @@ Every other unit in this file is blocked by UOP-09 and targets `new_bk_dev`.
 
 None of these changes behaviour. Each adds code and tests; rewiring starts in stage 2.
 
-| Unit   | Repo | Summary                                                                                                                                                                                                                     | Blocked by     |
-| ------ | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| UOP-10 | OSS  | Move today's `operations/*.rs` under `operations/legacy/`; keep every SDK path and `SURFACE.txt` unchanged.                                                                                                                 | stage 0        |
-| UOP-11 | OSS  | `operations/actor.rs`: `Actor`, `Credential`, `Surface`, `RunContext`. `WriteCtx` gains `From<&Actor>`.                                                                                                                     | UOP-10         |
-| UOP-12 | OSS  | `operations/authz.rs`: `Action`, `Rule`, `MemberFacts` loader, `ProjectGrant`/`WorkspaceGrant`, `authorize_*`. Transcribe the rules for the issue actions from `GATE_*` and `V1WorkItemsRoute`. Generate `authz-matrix.md`. | UOP-11         |
-| UOP-13 | OSS  | `operations/error.rs`: `OpError` and its parts, with unit tests.                                                                                                                                                            | UOP-10         |
-| UOP-14 | OSS  | `crates/api/src/surface/web.rs`: one session-to-`Actor` extractor, one `OpError` → web response renderer, one body-negotiation entry. Not yet used.                                                                         | UOP-11, UOP-13 |
-| UOP-15 | OSS  | `crates/api/src/surface/v1.rs`: one API-key and machine-token → `Actor` extractor including the run header, one `OpError` → v1 renderer. Not yet used.                                                                      | UOP-11, UOP-13 |
-| UOP-16 | OSS  | `operations/fields.rs`: the shared scalar parsing kernel. Port `operations/legacy/issues.rs` field parsing onto it with no behaviour change.                                                                                | UOP-10         |
-| UOP-17 | OSS  | Port the web field pass (`app_issues/handlers_core.rs:686-1460`) onto `operations/fields.rs` with no behaviour change. Record every difference between the two former copies in `drift.md`.                                 | UOP-16         |
-| UOP-18 | OSS  | `read/issue.rs`: `LoadedIssue`, `IssueScope`, one loader; `DecodedIssue::from_loaded`. `read/project.rs`: `LoadedProject` and one resolver by id or identifier.                                                             | UOP-10         |
-| UOP-19 | OSS  | `operations/deps.rs`: `Deps` with an effect policy (inline or queued drains, settings source), one constructor per frontend in `AppState` and exported for the overlay.                                                     | UOP-10         |
+| Unit   | Repo | Summary                                                                                                                                                                                                                                                                                                    | Blocked by     |
+| ------ | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| UOP-10 | OSS  | Move today's `operations/*.rs` under `operations/legacy/`; keep every SDK path and `SURFACE.txt` unchanged.                                                                                                                                                                                                | stage 0        |
+| UOP-11 | OSS  | `operations/actor.rs`: `Actor`, `Credential`, `Surface`, `RunContext`. `WriteCtx` gains `From<&Actor>`.                                                                                                                                                                                                    | UOP-10         |
+| UOP-12 | OSS  | `operations/authz.rs`: `Action`, `Rule`, `MemberFacts` loader, `ProjectGrant`/`WorkspaceGrant`, `authorize_*`. Transcribe the rules for the issue actions, reads included, from `GATE_*` and `V1WorkItemsRoute`. Add the list scope that the list loaders require (design D5). Generate `authz-matrix.md`. | UOP-11         |
+| UOP-13 | OSS  | `operations/error.rs`: `OpError` and its parts, with unit tests.                                                                                                                                                                                                                                           | UOP-10         |
+| UOP-14 | OSS  | `crates/api/src/surface/web.rs`: one session-to-`Actor` extractor, one `OpError` → web response renderer, one body-negotiation entry. Not yet used.                                                                                                                                                        | UOP-11, UOP-13 |
+| UOP-15 | OSS  | `crates/api/src/surface/v1.rs`: one API-key and machine-token → `Actor` extractor including the run header, one `OpError` → v1 renderer. Not yet used.                                                                                                                                                     | UOP-11, UOP-13 |
+| UOP-16 | OSS  | `operations/fields.rs`: the shared scalar parsing kernel. Port `operations/legacy/issues.rs` field parsing onto it with no behaviour change.                                                                                                                                                               | UOP-10         |
+| UOP-17 | OSS  | Port the web field pass (`app_issues/handlers_core.rs:686-1460`) onto `operations/fields.rs` with no behaviour change. Record every difference between the two former copies in `drift.md`.                                                                                                                | UOP-16         |
+| UOP-18 | OSS  | `read/issue.rs`: `LoadedIssue`, `IssueScope`, one loader; `DecodedIssue::from_loaded`. `read/project.rs`: `LoadedProject` and one resolver by id or identifier.                                                                                                                                            | UOP-10         |
+| UOP-19 | OSS  | `operations/deps.rs`: `Deps` with an effect policy (inline or queued drains, settings source), one constructor per frontend in `AppState` and exported for the overlay.                                                                                                                                    | UOP-10         |
 
 ### Stage 2: pilot (issue update)
 
@@ -190,14 +192,15 @@ has caused bugs.
 
 ### Stage 6: consolidation
 
-| Unit   | Summary                                                                                                                             |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| UOP-90 | Reads: move permission scope and loaders for list and detail endpoints into `read/`, per module. Serializers stay.                  |
-| UOP-91 | Plumbing: replace remaining per-file `pool_of`, `actor`, `preamble`, `Denial`, timezone and project-resolve copies with `surface/`. |
-| UOP-92 | Domain: merge the per-frontend writer forks listed in `current-state.md` §4.2; remove unused transactional twins or adopt them.     |
-| UOP-93 | `crates/db`: regroup per-surface directories by entity; delete duplicate hand-written models.                                       |
-| UOP-94 | Remove `operations/legacy/` and its SDK paths (paired with a private issue).                                                        |
-| UOP-95 | Fold the in-app assistant tools (`crates/api/src/turn`) and `space` writes onto the typed operations.                               |
+| Unit   | Summary                                                                                                                                                                                                                                       |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| UOP-89 | Read pilot: `issue::get` and `issue::list` on web, v1 and MCP (design §5.4). Pin today's responses, permission outcomes, query count and timing first; then build the operations and repoint the handlers. Add the read steps to `recipe.md`. |
+| UOP-90 | Read operations for every other read action, per family, in the same four steps as a write: coverage, build the operation, repoint each frontend, clean up. Serializers stay per frontend. Blocked by UOP-89.                                 |
+| UOP-91 | Plumbing: replace remaining per-file `pool_of`, `actor`, `preamble`, `Denial`, timezone and project-resolve copies with `surface/`.                                                                                                           |
+| UOP-92 | Domain: merge the per-frontend writer forks listed in `current-state.md` §4.2; remove unused transactional twins or adopt them.                                                                                                               |
+| UOP-93 | `crates/db`: regroup per-surface directories by entity; delete duplicate hand-written models.                                                                                                                                                 |
+| UOP-94 | Remove `operations/legacy/` and its SDK paths (paired with a private issue).                                                                                                                                                                  |
+| UOP-95 | Fold the in-app assistant tools (`crates/api/src/turn`) and `space` writes onto the typed operations.                                                                                                                                         |
 
 ### Stage 7: final merge
 
@@ -264,14 +267,14 @@ to `drift.md`, anything left undone).
 
 ### 7.1 Inventory
 
-> **Goal.** Enumerate every write action in `<module>` into `catalogue.json`.
+> **Goal.** Enumerate every action in `<module>`, read or write, into `catalogue.json`.
 > **Scope.** `rust-api/docs/operations/catalogue.json` only.
-> **Steps.** Run `action_catalogue.py --module <module>`. For each route with a write
-> method, set the action id and aggregate, and pair it with the same action on other
-> frontends if one exists. Fill the contract suite and test files that exercise it, or
-> mark `coverage: none`.
-> **Done when.** `action_catalogue.py --check` passes and every write route in the
-> module has a record.
+> **Steps.** Run `action_catalogue.py --module <module>`. For each route, set the action
+> id, the aggregate and whether it reads or writes, and pair it with the same action on
+> other frontends if one exists. Fill the contract suite and test files that exercise
+> it, or mark `coverage: none`.
+> **Done when.** `action_catalogue.py --check` passes and every route in the module has
+> a record.
 
 ### 7.2 Coverage
 
@@ -288,7 +291,9 @@ to `drift.md`, anything left undone).
 
 ### 7.3 Build the operation
 
-> **Goal.** Implement `operations::<aggregate>::<action>::{open, apply}`.
+> **Goal.** Implement `operations::<aggregate>::<action>::{open, apply}`. For a read
+> action, implement `operations::<aggregate>::{get, list}` with its typed query and
+> `include` option; there is no `apply`.
 > **Scope.** `crates/services/src/operations/<aggregate>/`, `crates/services/src/read/`,
 > `crates/sdk/`. No handler changes.
 > **Source of the rules.** The functions listed below, with file and line range, on each
@@ -353,8 +358,9 @@ These go verbatim into each issue.
 4. Do not weaken, skip or delete a test.
 5. Do not make a product decision. Apply the default drift rules; otherwise file a
    decision issue and stop.
-6. Put no query, role check or business rule in a handler. Put no HTTP type, status code
-   or wire field name in an operation.
+6. Put no query, role check or business rule in a handler. A handler calls operations
+   only: never a `read` loader and never `domain`, for a read or for a write. Put no HTTP
+   type, status code or wire field name in an operation.
 7. Writes to covered tables go in `crates/services/src/domain/`. Do not add raw SQL.
 8. Change no URL, wire shape or stored value.
 9. Stay inside the files the issue names. If the work needs a file in another lane, stop
@@ -392,6 +398,7 @@ These go verbatim into each issue.
 | ---------------------------------------------------- | --------------------------- | ---------------- | ----------------------------- |
 | Multi-frontend write actions migrated                | `catalogue.json`            | 0 of 77          | 77                            |
 | Single-frontend write actions migrated               | `catalogue.json`            | 0 of ~165        | all in scope                  |
+| Read actions migrated                                | `catalogue.json`            | 0 of ~250        | all in scope                  |
 | Layering violations in `crates/api/src/{app_*,v1_*}` | `layering_guard.py` summary | seeded by UOP-04 | 0                             |
 | Permission tables outside `authz.rs`                 | `layering_guard.py` summary | ~20              | 0                             |
 | `Denial` definitions                                 | `layering_guard.py` summary | 62               | 2 (one per frontend renderer) |
@@ -409,6 +416,10 @@ These go verbatim into each issue.
 - Whether the agent runners can run the contract stack (design §11, item 8).
 - Whether merging the two issue validators surfaces differences beyond those in
   `current-state.md` §6. UOP-17 and UOP-23 record them.
+- How many read actions there are and what each costs. The roughly 250 is a count of
+  read handlers, not of actions; UOP-08 counts the actions and UOP-89 measures the cost.
+- Whether the shared read path keeps today's query count and timing for list endpoints.
+  UOP-89 measures it on issues.
 - How much work catching up with `main` costs. It grows with the number of migrated
   handler files and with how much unrelated work touches them; the first two waves
   measure it.
