@@ -144,8 +144,9 @@ Every drift convergence is a behaviour change. It gets a `DIFF-n` row in
 **D11. Migrate by strangling, one action at a time.** The typed operations are built
 beside the existing ones. For each action: pin behaviour with tests, build the typed
 operation, repoint each frontend's handler, delete what is now unused. The legacy
-`operations` modules stay callable until their last caller is gone. The system works
-after every merged PR, and the work can stop at any point with a partial benefit.
+`operations` modules stay callable until their last caller is gone. The project branch
+(D18) works after every merged PR. Stopping early still gives a partial benefit, but only
+by merging the branch to `main` in the state it has reached.
 
 **D12. Behaviour is preserved by default, and tests come first.** A migration PR changes
 no contract test and no fixture unless the change is a `DIFF-n` row approved in the
@@ -201,6 +202,28 @@ that is a habit, not a rule the backend may rely on. So:
 - "Intended policy" in D10 can therefore never be an access rule.
 
 Approved in principle by the maintainer on 2026-12-09.
+
+**D18. All work lands on one project branch and reaches `main` in a single merge.** The
+whole project, stage 0 included, is developed on a dedicated long-lived branch,
+`new_bk_dev`, cut from `main` when the project starts. Every project PR targets that
+branch. `main` keeps receiving unrelated work and is merged into the branch regularly.
+The branch is tested until the done criteria (§10) hold, and then merged to `main` once.
+
+The reason is isolation: a faulty migration cannot reach `main`, or anything deployed
+from it, before the whole project has been verified together.
+
+The costs are accepted with the decision and are handled in `execution.md` §3.1:
+
+- A change on `main` to code the branch has already moved must be re-applied by hand in
+  its new place. Git reports the conflict; it cannot resolve it.
+- Endpoints added on `main` during the project arrive in the old shape and are migrated
+  after they reach the branch.
+- The final merge is large, and it is undone only as a whole.
+- Nothing in the project is exercised by production traffic before the final merge.
+
+The private overlay follows the same model on a branch of the same name.
+
+Decided by the maintainer on 2026-12-10.
 
 ### 2.1 Default rules for drift
 
@@ -533,16 +556,20 @@ the same PR.
 | Risk                                                                               | Mitigation                                                                                                                                                                      |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A migration silently changes behaviour no test pins (971 ported bugs are unpinned) | D12: coverage first. The coverage unit for an action lists the `PB-` rows in its handler and pins or waives each.                                                               |
-| The contract matrix does not run on PRs, and `main` is often red                   | UOP-01 and UOP-02: a one-command local runner and a green baseline. UOP-06: an on-demand PR job for the affected suites.                                                        |
+| The contract matrix does not run on PRs, and `main` is often red                   | UOP-01 and UOP-02: a one-command local runner and a green baseline on the project branch. UOP-06: an on-demand PR job for the affected suites.                                  |
+| `main` changes code the branch has already moved, and the change is lost           | UOP-80: `main` is merged into the branch at least daily, never rebased. UOP-81: each such change is ported into the operation under its own issue (`execution.md` §3.1).        |
+| `main` gains endpoints in the old shape while the project runs                     | The catalogue check and the ratchet run on every catch-up merge and turn each new route into an inventory and a migration issue. See §11, item 10.                              |
+| The final merge is one large change to `main`                                      | Stage 7: a last catch-up, the full contract matrix and the browser, CLI and MCP journeys green on the merge result, a soak on the test host, and a written rollback.            |
+| The branch gets no production traffic before the final merge                       | The branch is deployed to the test host continuously (UOP-09) and exercised through the web app, the CLI and an MCP client after every wave.                                    |
 | An agent edits a test or fixture to make it pass                                   | D12 as a CI rule: a migration PR that touches `contract-tests/` or `fixtures/` without a `DIFF-n` reference fails.                                                              |
 | Two agents edit the same 9,000-line handler file                                   | Lanes: one open migration issue per handler file (`execution.md` §5).                                                                                                           |
 | Merging the two validators changes error order or query count that a suite pins    | The kernel keeps lazy, ordered probes; the pilot measures how strictly suites pin them before the rest starts.                                                                  |
 | The permission merge widens or narrows access by accident                          | Rules are transcribed per action from the existing tables, with a generated before-and-after matrix reviewed in the PR; bypass differences are decision issues, never defaults. |
 | Overlay breaks on an OSS change                                                    | Legacy signatures are frozen until the overlay moves; the overlay compile check already runs on OSS PRs.                                                                        |
 | The recipe is wrong in ways the pilot does not expose                              | Waves: five issues, review, fix the recipe, then widen.                                                                                                                         |
-| The work stalls half-way, leaving two patterns                                     | Every merged action is a net improvement by itself; the ratchet prevents backsliding; the catalogue shows exactly what remains.                                                 |
+| The work stalls half-way, leaving two patterns                                     | The branch works after every PR, so it can be merged to `main` in a partial state; the ratchet prevents backsliding; the catalogue shows exactly what remains.                  |
 | Handler shrinkage breaks 19,800 Python-citation comments and module docs           | Comments move with the code they describe; a citation on deleted parity behaviour is deleted with it.                                                                           |
-| Feature work continues in the old shape                                            | The ratchet blocks new violations; `AGENTS.md` points new endpoints at the recipe.                                                                                              |
+| Feature work continues in the old shape                                            | On the branch the ratchet blocks new violations. On `main` nothing does until the final merge, unless §11 item 10 is approved; `AGENTS.md` points new endpoints at the recipe.  |
 | `lint-staged` reformats goldens in an unrelated commit                             | Migration PRs do not stage fixtures; the rule above catches it.                                                                                                                 |
 
 ## 9. Units
@@ -560,8 +587,14 @@ and the agent rules.
   per-file `Denial` remains in migrated areas.
 - `services/src/domain` has no function named after a frontend.
 - Every behaviour change made along the way has a `DIFF-n` row.
-- The contract matrix is green on `main`, and the affected suites ran on every migration
-  PR.
+- The contract matrix is green on `new_bk_dev`, and the affected suites ran on every
+  migration PR.
+- `new_bk_dev` contains the current `main`, and no porting issue (UOP-81) is open.
+- The contract matrix and the browser, CLI and MCP journeys are green on the result of
+  merging `new_bk_dev` into `main`, and the branch has soaked on the test host
+  (`execution.md` stage 7).
+- `new_bk_dev` is merged to `main`, and the private branch of the same name is merged to
+  the private `main` with `OSS_PIN` on the merge commit.
 
 ## 11. Decisions needed from the maintainer
 
@@ -581,6 +614,15 @@ and the agent rules.
 8. **Agent runner environment:** migration issues need Postgres, Redis and a Rust
    toolchain to run the affected contract suites locally. Confirm the runners assigned
    to this project provide them.
+9. **Branch model (D18):** decided 2026-12-10. All work lands on `new_bk_dev` and reaches
+   `main` in one merge.
+10. **Ratchet on `main` during the project:** D18 puts stage 0 on the branch, so `main`
+    has no layering guard until the final merge and new endpoints there keep the old
+    shape. Landing only UOP-04 (the guard and its allowlist) on `main` as well would stop
+    that at the cost of one exception to D18. Decide yes or no.
+11. **How the final merge is made:** a merge commit keeps each migration PR visible to
+    `git bisect`; a squash makes one commit of the whole project. Confirm a merge commit,
+    and that the repository's merge settings allow it for this PR.
 
 ## 12. Future extension: telling AI operations from human ones
 

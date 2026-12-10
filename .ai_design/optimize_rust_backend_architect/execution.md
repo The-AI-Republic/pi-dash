@@ -1,6 +1,6 @@
 # Execution plan: stages, units, issue templates and agent rules
 
-Companion to [`design.md`](design.md) (decisions, referenced as D1–D16) and
+Companion to [`design.md`](design.md) (decisions, referenced as D1–D18) and
 [`current-state.md`](current-state.md) (evidence). This file says how the design is
 carried out by AI agents working one tracker issue at a time, with humans only at
 approval gates.
@@ -9,15 +9,16 @@ Status: **proposed**, with the design.
 
 ## 1. Constraints the plan is built around
 
-| Constraint                                                                          | Consequence                                                                                                                                   |
-| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| An agent starts each issue with no memory of earlier ones                           | Conventions live in repo files every issue links to: the recipe, the catalogue, the ledger.                                                   |
-| An agent cannot make product decisions                                              | Default drift rules (design §2.1); anything outside them becomes a decision issue for a human.                                                |
-| An agent will take the cheapest path to green                                       | Acceptance is a list of commands; test and fixture edits are forbidden in migration issues and checked in CI.                                 |
-| Handler files are 2,000–16,000 lines                                                | Issues name exact functions and line ranges; one open migration issue per handler file.                                                       |
-| The contract matrix does not run on PRs and was red on `main` at the research basis | Stage 0 builds the local runner, a green baseline, and an on-demand PR job before any migration.                                              |
-| A PR that touches `rust-api/` may touch only allowlisted paths outside it           | Everything agents edit during migration lives under `rust-api/` or in `.ai_design/validation/`. This directory is changed only by design PRs. |
-| The overlay pins OSS by commit                                                      | Overlay work is a separate, later issue per action, blocked by the OSS issue.                                                                 |
+| Constraint                                                                          | Consequence                                                                                                                                    |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| An agent starts each issue with no memory of earlier ones                           | Conventions live in repo files every issue links to: the recipe, the catalogue, the ledger.                                                    |
+| An agent cannot make product decisions                                              | Default drift rules (design §2.1); anything outside them becomes a decision issue for a human.                                                 |
+| An agent will take the cheapest path to green                                       | Acceptance is a list of commands; test and fixture edits are forbidden in migration issues and checked in CI.                                  |
+| Handler files are 2,000–16,000 lines                                                | Issues name exact functions and line ranges; one open migration issue per handler file.                                                        |
+| The contract matrix does not run on PRs and was red on `main` at the research basis | Stage 0 builds the local runner, a green baseline, and an on-demand PR job before any migration.                                               |
+| A PR that touches `rust-api/` may touch only allowlisted paths outside it           | Everything agents edit during migration lives under `rust-api/` or in `.ai_design/validation/`. This directory is changed only by design PRs.  |
+| The overlay pins OSS by commit                                                      | Overlay work is a separate, later issue per action, blocked by the OSS issue.                                                                  |
+| All work lands on `new_bk_dev` and reaches `main` in one merge (design D18)         | Every project PR targets `new_bk_dev`. Stage 0 sets up the branch, its CI and its test deployment; a standing unit keeps it level with `main`. |
 
 ## 2. Files the agents work from
 
@@ -48,11 +49,57 @@ issue of the stage before it.
 | 3     | Work-item family                                              | ~55           | by lane  | Spot-check per wave                                            |
 | 4     | Projects, planning, assets, schedulers                        | ~80           | by lane  | Spot-check per wave                                            |
 | 5     | Web-only and v1-only writes in migrated modules               | ~120          | by lane  | Spot-check per wave                                            |
-| 6     | Reads, plumbing, domain forks, `crates/db`, removal of legacy | ~40           | by lane  | Done criteria (design §10)                                     |
+| 6     | Reads, plumbing, domain forks, `crates/db`, removal of legacy | ~40           | by lane  | Every done criterion in design §10 except the merge itself     |
+| 7     | Final merge of `new_bk_dev` to `main`                         | 3             | no       | Maintainer approves the merge                                  |
+
+Catching up with `main` (UOP-80, UOP-81) runs beside every stage and is not counted here.
 
 The totals are estimates from the action counts in `current-state.md` §8 at roughly four
 issues per multi-frontend entity family action group and one to two per single-frontend
 action. The pilot replaces them with measured numbers.
+
+### 3.1 Project branch
+
+Design D18: the whole project is developed on `new_bk_dev` and merged to `main` once.
+
+**The branch.** `new_bk_dev` is cut from `main` in the OSS repository when the project
+starts (UOP-09). The private repository gets a branch of the same name, and its
+`OSS_PIN` points at commits of the OSS `new_bk_dev`. Both are protected: changes arrive
+only through PRs, and nobody pushes to them directly.
+
+**CI.** At the research basis 49 of the 55 OSS workflows are restricted to `main` by a
+branch filter, and scheduled workflows run only on the default branch. UOP-09 extends
+the PR and push triggers of the workflows a `rust-api/` change needs to `new_bk_dev`, and
+adds a nightly job that checks out `new_bk_dev` and runs the contract matrix.
+
+**Test deployment.** The head of `new_bk_dev`, with the private branch, is deployed to
+the test host continuously. It is the only place the project runs as a whole before the
+final merge.
+
+**Catching up with `main` (UOP-80).** `main` is merged into `new_bk_dev` at least once a
+day, by a merge commit and never by a rebase, through a PR like any other change. The
+private branch is caught up the same way. The catch-up PR:
+
+1. Resolves textual conflicts. Where `main` changed code that the branch has moved or
+   deleted, it does not guess: it keeps the branch's side, and files a porting issue
+   (UOP-81) that quotes the `main` commit and names the operation the change belongs in.
+   The catch-up PR is blocked on nothing; the porting issue blocks the final merge.
+2. Runs `action_catalogue.py --check` and `layering_guard.py --check`. A route or a
+   handler file that arrived from `main` in the old shape fails them. The catch-up PR
+   adds the catalogue records and re-seeds the allowlist for those files only, and files
+   an inventory issue and the migration issues for each.
+3. Runs the contract suites for every module the merge touched, and the suites of any
+   action a porting issue was filed for.
+
+**Porting a change from `main` (UOP-81).** One issue per change on `main` that touched
+logic already migrated on the branch. The agent re-applies the change inside the typed
+operation, adds or updates the contract case that `main` added for it, and cites the
+`main` commit in the PR. A porting issue occupies the lane of the handler file it
+concerns.
+
+**What does not change on `main`.** No project code reaches `main` before stage 7.
+Whether the layering guard alone lands on `main` early is an open decision (design §11,
+item 10).
 
 ## 4. Units
 
@@ -60,16 +107,26 @@ Unit ids are stable and appear in issue titles, PR titles and code comments.
 
 ### Stage 0: enablement
 
-| Unit   | Repo | Summary                                                                                                                                                                                                                                                                            | Blocked by      |
-| ------ | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| UOP-01 | OSS  | `rust-api/scripts/contract-run.sh <suite>…`: create or reuse a scratch database, migrate, boot `pidash-api serve` (and `worker` for worker suites) with the CI flag set, run the suites with `PIDASH_CONTRACT_BACKEND=rust`, tear down. Document it in `contract-tests/README.md`. |                 |
-| UOP-02 | OSS  | Baseline: make the contract matrix green on `main`, or list each failing suite in `KNOWN_RUST_FAILURES.md` with its issue. Record per-suite pass counts in `rust-api/docs/operations/baseline.md`.                                                                                 | UOP-01          |
-| UOP-03 | OSS  | `rust-api/scripts/action_catalogue.py`: parse every `.route(...)` in `crates/api/src`, emit `catalogue.json` and `catalogue.md`; `--check` fails when a route has no record. Seed action ids and frontend pairing from `current-state.md` §8.                                      |                 |
-| UOP-04 | OSS  | `rust-api/scripts/layering_guard.py` with a seeded allowlist and `rust-api-layering-guard.yml` (design §7).                                                                                                                                                                        |                 |
-| UOP-05 | OSS  | `rust-api/docs/operations/recipe.md` (first draft from design §4–§5), `drift.md` (seeded from design §5.3 and `current-state.md` §6–§7), and pointers from `AGENTS.md` and `rust-api/README.md`, including the waiver of the foundation-crates rule.                               | design approved |
-| UOP-06 | OSS  | `rust-api-contract-affected.yml`: on a PR labelled `contract`, or on dispatch with a suite list, run those suites against the PR build using UOP-01.                                                                                                                               | UOP-01          |
-| UOP-07 | OSS  | CI rule: a PR whose title carries a `UOP-` migrate unit fails if it changes `contract-tests/` or `fixtures/` without citing a `DIFF-n` row added in the same PR.                                                                                                                   | UOP-04          |
-| UOP-08 | OSS  | Enumerate the web-only and v1-only write actions into the catalogue (replacing the subtraction estimate), one inventory issue per `app_*` module.                                                                                                                                  | UOP-03          |
+| Unit   | Repo | Summary                                                                                                                                                                                                                                                                                                             | Blocked by      |
+| ------ | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| UOP-01 | OSS  | `rust-api/scripts/contract-run.sh <suite>…`: create or reuse a scratch database, migrate, boot `pidash-api serve` (and `worker` for worker suites) with the CI flag set, run the suites with `PIDASH_CONTRACT_BACKEND=rust`, tear down. Document it in `contract-tests/README.md`.                                  |                 |
+| UOP-02 | OSS  | Baseline: make the contract matrix green on `new_bk_dev`, or list each failing suite in `KNOWN_RUST_FAILURES.md` with its issue. Record per-suite pass counts in `rust-api/docs/operations/baseline.md`.                                                                                                            | UOP-01, UOP-09  |
+| UOP-03 | OSS  | `rust-api/scripts/action_catalogue.py`: parse every `.route(...)` in `crates/api/src`, emit `catalogue.json` and `catalogue.md`; `--check` fails when a route has no record. Seed action ids and frontend pairing from `current-state.md` §8.                                                                       |                 |
+| UOP-04 | OSS  | `rust-api/scripts/layering_guard.py` with a seeded allowlist and `rust-api-layering-guard.yml` (design §7).                                                                                                                                                                                                         |                 |
+| UOP-05 | OSS  | `rust-api/docs/operations/recipe.md` (first draft from design §4–§5), `drift.md` (seeded from design §5.3 and `current-state.md` §6–§7), and pointers from `AGENTS.md` and `rust-api/README.md`, including the waiver of the foundation-crates rule.                                                                | design approved |
+| UOP-06 | OSS  | `rust-api-contract-affected.yml`: on a PR labelled `contract`, or on dispatch with a suite list, run those suites against the PR build using UOP-01.                                                                                                                                                                | UOP-01          |
+| UOP-07 | OSS  | CI rule: a PR whose title carries a `UOP-` migrate unit fails if it changes `contract-tests/` or `fixtures/` without citing a `DIFF-n` row added in the same PR.                                                                                                                                                    | UOP-04          |
+| UOP-08 | OSS  | Enumerate the web-only and v1-only write actions into the catalogue (replacing the subtraction estimate), one inventory issue per `app_*` module.                                                                                                                                                                   | UOP-03          |
+| UOP-09 | both | Project branch (§3.1): cut `new_bk_dev` from `main` in both repositories and protect it; point the private `OSS_PIN` at it; extend the workflows a `rust-api/` change needs to PRs and pushes on `new_bk_dev`; add the nightly contract matrix on the branch; deploy the branch head to the test host. Filed first. | design approved |
+
+Every other unit in this file is blocked by UOP-09 and targets `new_bk_dev`.
+
+### Throughout: keeping level with `main`
+
+| Unit   | Repo | Summary                                                                                                                   | Blocked by |
+| ------ | ---- | ------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| UOP-80 | both | Standing: merge `main` into `new_bk_dev` at least daily, following §3.1. One issue per catch-up, generated on a schedule. | UOP-09     |
+| UOP-81 | both | Port one change made on `main` to logic the branch has already migrated (§3.1). Filed by UOP-80, one per change.          | UOP-80     |
 
 ### Stage 1: foundation kernel
 
@@ -141,6 +198,17 @@ has caused bugs.
 | UOP-93 | `crates/db`: regroup per-surface directories by entity; delete duplicate hand-written models.                                       |
 | UOP-94 | Remove `operations/legacy/` and its SDK paths (paired with a private issue).                                                        |
 | UOP-95 | Fold the in-app assistant tools (`crates/api/src/turn`) and `space` writes onto the typed operations.                               |
+
+### Stage 7: final merge
+
+| Unit   | Repo | Summary                                                                                                                                                                                                                                                                                | Blocked by |
+| ------ | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| UOP-96 | both | Freeze: a last catch-up (UOP-80) with every porting issue (UOP-81) closed. From here until UOP-98, a change to `main` under `rust-api/` needs the maintainer's approval.                                                                                                               | stage 6    |
+| UOP-97 | both | Verify the merge result: build `new_bk_dev` merged with `main`; run the full contract matrix, the `mcp_suite`, and the browser, CLI and MCP journeys against it; soak it on the test host; compare the layering and catalogue totals with design §10. Write the rollback steps.        | UOP-96     |
+| UOP-98 | both | Merge `new_bk_dev` to `main` in the OSS repository; set the private `OSS_PIN` to the merge commit and merge the private branch. Restore the workflow triggers UOP-09 changed, and delete both branches. The maintainer performs or approves this step; it is not assigned to an agent. | UOP-97     |
+
+Rollback after UOP-98 is a revert of the merge commit in each repository. It undoes the
+whole project, so UOP-97 is the place to find faults, not production.
 
 ## 5. Lanes and waves
 
@@ -215,7 +283,8 @@ to `drift.md`, anything left undone).
 > rule in the handlers named below; each `PB-` row that cites those handlers, pinned or
 > explicitly waived in `drift.md`; one tenant-isolation case.
 > **Also record.** Every difference between the frontends in `drift.md`, with its class.
-> **Done when.** `scripts/contract-run.sh <suites>` passes on unchanged `main`, twice.
+> **Done when.** `scripts/contract-run.sh <suites>` passes on unchanged `new_bk_dev`,
+> twice.
 
 ### 7.3 Build the operation
 
@@ -275,8 +344,9 @@ Decision issues are the only type assigned to a human.
 These go verbatim into each issue.
 
 1. Read `rust-api/docs/operations/recipe.md` before changing anything.
-2. Branch from `origin/main`. Never commit to `main`. One issue, one PR, with the unit id
-   in the title.
+2. Branch from `origin/new_bk_dev` and open the PR against `new_bk_dev`. Never open a
+   project PR against `main`, and never push to `main` or `new_bk_dev` directly. One
+   issue, one PR, with the unit id in the title.
 3. Do not change any file under `rust-api/contract-tests/` or `rust-api/fixtures/`,
    unless the issue is a coverage issue or the change cites a `DIFF-n` row you add in the
    same PR under an approved rule.
@@ -291,8 +361,8 @@ These go verbatim into each issue.
    and report it.
 10. Run the acceptance commands and paste their summary lines in the report. Print the
     `DATABASE_URL` target before any migrate or seed. Use a scratch database only.
-11. If `scripts/contract-run.sh` fails on unchanged `main` for the suites you need, stop
-    and report it; do not proceed against a red baseline.
+11. If `scripts/contract-run.sh` fails on unchanged `new_bk_dev` for the suites you
+    need, stop and report it; do not proceed against a red baseline.
 12. In the PR body, list every `PB-` row whose behaviour your change touches and every
     row you added to `drift.md`.
 13. Pass the whole `&Actor` into every operation and into `authz`. Do not narrow it to a
@@ -307,10 +377,14 @@ These go verbatim into each issue.
   the rule; `drift.md` has a row for each difference; the allowlist went down.
 - **Human spot-check.** One PR in five during the first two waves, one in twenty after.
   Every decision issue, the pilot, and every change to `authz.rs` rules.
-- **After merge.** The nightly contract matrix on `main` is the backstop. A red suite
-  that a migration PR caused reverts that PR; the issue is reopened.
-- **Staging.** Each wave is deployed to the test host and exercised through the web app,
-  the CLI and an MCP client before the next wave is released.
+- **After merge.** The nightly contract matrix on `new_bk_dev` is the backstop. A red
+  suite that a migration PR caused reverts that PR on the branch; the issue is reopened.
+- **Staging.** The head of `new_bk_dev` is deployed to the test host continuously. Each
+  wave is exercised there through the web app, the CLI and an MCP client before the next
+  wave is released.
+- **Catch-up.** Every catch-up PR (UOP-80) is reviewed for one thing above all: no change
+  from `main` was dropped without a porting issue.
+- **Final merge.** Stage 7. The maintainer approves it.
 
 ## 10. Measures
 
@@ -322,7 +396,9 @@ These go verbatim into each issue.
 | Permission tables outside `authz.rs`                 | `layering_guard.py` summary | ~20              | 0                             |
 | `Denial` definitions                                 | `layering_guard.py` summary | 62               | 2 (one per frontend renderer) |
 | Open decision issues                                 | tracker                     |                  | 0                             |
-| Contract matrix on `main`                            | nightly run                 | red              | green throughout              |
+| Contract matrix on `new_bk_dev`                      | nightly run on the branch   | red              | green throughout              |
+| Commits on `main` not yet in `new_bk_dev`            | `git rev-list --count`      | 0                | under one day's worth         |
+| Open porting issues (UOP-81)                         | tracker                     | 0                | 0 at the final merge          |
 
 ## 11. What is not known yet
 
@@ -333,3 +409,7 @@ These go verbatim into each issue.
 - Whether the agent runners can run the contract stack (design §11, item 8).
 - Whether merging the two issue validators surfaces differences beyond those in
   `current-state.md` §6. UOP-17 and UOP-23 record them.
+- How much work catching up with `main` costs. It grows with the number of migrated
+  handler files and with how much unrelated work touches them; the first two waves
+  measure it.
+- Which workflows need their triggers extended to `new_bk_dev`. UOP-09 lists them.
