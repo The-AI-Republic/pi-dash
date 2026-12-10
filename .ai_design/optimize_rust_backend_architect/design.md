@@ -90,7 +90,9 @@ frontend has now.
 
 **D4. One actor model.** Every frontend builds the same `Actor` and passes it to every
 operation. It carries the user, the credential kind, the frontend, and the agent run if
-there is one. It replaces `WriteActor`, the 24 `Actor` structs, the 9 `Preamble` pairs
+there is one. The actor is a **human** unless the request carries a verified agent run,
+in which case it is an **agent** acting for that user; an agent that uses a person's
+token with no run is treated as that person. It replaces `WriteActor`, the 24 `Actor` structs, the 9 `Preamble` pairs
 and `MCPPrincipal`'s role in operations.
 
 **D5. One permission table, keyed by action.** `operations::authz` holds one `Action`
@@ -132,7 +134,7 @@ the same action, the difference is exactly one of:
 | --------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
 | Wire            | Field names, body shape, datetime format, status code or error text for the same outcome   | The handler's adapter and renderer. No decision needed.                                                         |
 | Caller context  | Something true of the caller, not the frontend: an agent run, a form body, a `pin` request | A field on `Actor` or on the typed input. No decision needed.                                                   |
-| Intended policy | A deliberate product difference between frontends                                          | A named option on the operation, with a comment saying why. Needs a maintainer decision recorded in the ledger. |
+| Intended policy | A deliberate product difference between frontends that is not about access (D17)           | A named option on the operation, with a comment saying why. Needs a maintainer decision recorded in the ledger. |
 | Drift           | An accidental difference: one copy has a rule or a bug the other lacks                     | Converge. The default rules in §2.1 pick the winner; anything else is a decision issue.                         |
 
 Every drift convergence is a behaviour change. It gets a `DIFF-n` row in
@@ -174,23 +176,44 @@ unified, through the same `DIFF-n` process. This replaces "same JSON byte for by
 `rust-api/README.md` for migrated actions and needs the maintainer's explicit approval
 (§11).
 
+**D17. Access depends on the actor, never on the frontend.** Pi Dash is built for people
+and AI agents to work in the same system, and both reach it through all three
+frontends. The web UI is mainly used by people and the CLI and MCP mainly by agents, but
+that is a habit, not a rule the backend may rely on. So:
+
+- What a caller may do is a function of who they are (user, active or not), what they
+  are (human or agent in a run), their workspace and project roles, their relation to
+  the object (creator, assignee) and the project's settings. Nothing else.
+- The frontend decides only how the caller is authenticated and how the request and
+  response are encoded. `operations::authz` takes no `Surface` argument, so a rule that
+  depends on the frontend cannot be written. `Actor.surface` is for audit fields and
+  logs.
+- Rules for people apply to people on every frontend. Rules for agents (the work-type
+  lock, the own-issue-run refusal, the exemption from the run-policy gate) apply to
+  agents on every frontend.
+- "Intended policy" in D10 can therefore never be an access rule.
+
+Approved in principle by the maintainer on 2026-12-09.
+
 ### 2.1 Default rules for drift
 
 These let an agent resolve most drift without a human. They are proposals until the
 maintainer approves them (§11).
 
-| Situation                                                                    | Default                                                                                                   |
-| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| One frontend enforces a permission or policy rule and another does not       | The rule applies everywhere. Raise a decision issue if this would break a documented CLI or MCP workflow. |
-| One frontend allows a bypass (creator, workspace admin) another lacks        | Decision issue. Do not guess.                                                                             |
-| One frontend validates more strictly                                         | The stricter validation applies everywhere, unless the web frontend demonstrably sends the looser input.  |
-| A frontend accepts extra input fields (`description_markdown`, `created_by`) | Caller context: keep them on that frontend's adapter only.                                                |
-| The same outcome has different status codes                                  | Wire: each frontend keeps its own until a decision says otherwise.                                        |
-| The same outcome has different error text or keys                            | Wire: each frontend keeps its own.                                                                        |
-| Two independent validation errors are reported in a different order          | The operation's order wins. Record a `DIFF-n` row only if a contract test pins the old order.             |
-| A deactivated user is served on a token path but not on a session path       | Decision issue (security).                                                                                |
-| A ported Django bug is present in one copy only                              | The fixed behaviour wins; note the `PB-` id.                                                              |
-| Anything else                                                                | Decision issue.                                                                                           |
+| Situation                                                                      | Default                                                                                                        |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| One frontend enforces a permission or policy check and another omits it        | The check applies on every frontend (D17).                                                                     |
+| One frontend grants an explicit exception to people (creator, workspace admin) | The exception applies to people on every frontend (D17). The web copy is the reference for rules about people. |
+| One frontend applies a rule only to agents in a run                            | The rule applies to agents on every frontend (D17). The v1 copy is the reference for rules about agents.       |
+| Two copies give opposite answers for the same actor and neither is an omission | Decision issue. Do not guess.                                                                                  |
+| One frontend validates more strictly                                           | The stricter validation applies everywhere, unless the web frontend demonstrably sends the looser input.       |
+| A frontend accepts extra input fields (`description_markdown`, `created_by`)   | Caller context: keep them on that frontend's adapter only.                                                     |
+| The same outcome has different status codes                                    | Wire: each frontend keeps its own until a decision says otherwise.                                             |
+| The same outcome has different error text or keys                              | Wire: each frontend keeps its own.                                                                             |
+| Two independent validation errors are reported in a different order            | The operation's order wins. Record a `DIFF-n` row only if a contract test pins the old order.                  |
+| A deactivated user is served on a token path but not on a session path         | Refuse the deactivated user on every path (D17; approved 2026-12-09).                                          |
+| A ported Django bug is present in one copy only                                | The fixed behaviour wins; note the `PB-` id.                                                                   |
+| Anything else                                                                  | Decision issue.                                                                                                |
 
 ## 3. Non-goals
 
@@ -445,13 +468,13 @@ The issue is loaded twice (before and after), not three or four times.
 
 | Change                                                                          | Class (D10)      | Needs a decision                          |
 | ------------------------------------------------------------------------------- | ---------------- | ----------------------------------------- |
-| MCP starts enforcing the run-policy gate on a state change                      | Drift            | default rule; confirm (§11)               |
+| MCP starts enforcing the run-policy gate on a state change                      | Drift            | no: D17                                   |
 | Web and MCP start enforcing the work-type lock and the own-issue-run refusal    | Caller context   | no: they only apply when a run is present |
-| Creator and workspace-admin bypass: web only today                              | Drift            | **yes**                                   |
+| Creator and workspace-admin bypass: web only today                              | Drift            | no: D17, applies to people everywhere     |
 | External-id duplicate guard: v1 and MCP only today                              | Drift            | default rule (stricter wins)              |
 | Git-sync lock on name and description: web only today                           | Drift            | default rule (stricter wins)              |
 | Pod reassign refused on any change (v1) or only when a pod is already set (web) | Drift            | **yes**                                   |
-| Deactivated users served on API-token paths                                     | Drift (security) | **yes**                                   |
+| Deactivated users served on API-token paths                                     | Drift (security) | no: refused everywhere (approved)         |
 | `PUT .../issues/<pk>/` has no role gate                                         | Drift (security) | default rule; confirm                     |
 | Order of two independent validation errors                                      | Drift            | default rule                              |
 | Field names, 204 vs 200, error text                                             | Wire             | no                                        |
@@ -532,13 +555,14 @@ and the agent rules.
 
 ## 11. Decisions needed from the maintainer
 
-1. **Approve D16** (parity is no longer a goal in itself) and the amended classification
-   rule D10, or state which parity guarantees must hold.
-2. **Approve or edit the default drift rules** in §2.1.
-3. **Creator and workspace-admin bypass on issue update:** keep on every frontend, or
-   remove from the web.
-4. **Run-policy gate on MCP state changes:** confirm it should apply.
-5. **Deactivated users on API-token and MCP-token paths:** refuse them, as the web does.
+1. **D16 and the amended D10:** approved 2026-12-09. Django is deprecated; the design is
+   about the Rust backend only.
+2. **Default drift rules (§2.1):** rewritten from D17. Confirm the table.
+3. **Creator and workspace-admin bypass on issue update:** settled by D17. It is a rule
+   about the person, so it applies on every frontend.
+4. **Run-policy gate on MCP state changes:** settled by D17. It applies to people on
+   every frontend; agents in a run stay exempt on every frontend.
+5. **Deactivated users on API-token and MCP-token paths:** refused. Approved 2026-12-09.
 6. **Waive the README rule** that foundation crates are read-only for agents, for issues
    in this project.
 7. **Scope of the first release:** this design stops after the work-item, project and
