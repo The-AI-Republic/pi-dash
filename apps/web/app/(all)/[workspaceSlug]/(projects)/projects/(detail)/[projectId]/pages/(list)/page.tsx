@@ -63,9 +63,7 @@ function ProjectPagesPage({ params }: Route.ComponentProps) {
       <div className="flex h-full w-full items-center justify-center">
         <DetailedEmptyState
           title={t("Pages are not enabled for the project.")}
-          description={t(
-            "Pages are the building blocks of your project. Enable pages from project settings to start using them."
-          )}
+          description={t("Pages are the building blocks of your project. Enable pages from project settings to start using them.")}
           assetPath={resolvedPath}
           primaryButton={{
             text: t("Manage features"),

@@ -122,9 +122,7 @@ function AnalyticsPage({ params }: Route.ComponentProps) {
             <EmptyStateDetailed
               assetKey="project"
               title={t("No project")}
-              description={t(
-                "To create work items or manage your work, you need to create a project or be a part of one."
-              )}
+              description={t("To create work items or manage your work, you need to create a project or be a part of one.")}
               actions={[
                 {
                   label: "Create a project",

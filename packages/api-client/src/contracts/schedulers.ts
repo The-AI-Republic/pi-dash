@@ -96,8 +96,10 @@ export interface SchedulerUpdateInput {
 }
 
 /**
- * PATCH .../schedulers/<id>/ answers 200 with the updated row. The
- * handle is immutable after creation, so it is not part of the input.
+ * PATCH .../schedulers/<id>/ answers 200 with the updated row. A new
+ * `name` re-derives the slug (except on built-in rows, which keep
+ * theirs); the slug itself is server-derived, so it is not part of
+ * the input.
  */
 export async function updateScheduler(
   client: ApiClient,
