@@ -1,0 +1,549 @@
+# Unified backend architecture: thin handlers, shared operations, one permission check
+
+Status: **proposed** (awaiting maintainer decision; drafted 2026-12-09). Follows the
+Django → Rust conversion (PIDASHCONV-1) now that `rust-api` is the production backend and
+`apps/api` is deprecated. Issues are filed from [`execution.md`](execution.md); each issue
+names its unit id (`UOP-xx`).
+
+Companions: [`current-state.md`](current-state.md) holds the measurements and code
+references; [`execution.md`](execution.md) holds the stages, units, issue templates and
+the rules for the agents that do the work.
+
+Research basis: OSS `main` at `5f28f7e47`, private overlay `main` at `5397677`. File:line
+references were read at that basis and must be rechecked by the implementing run.
+
+Public document: it describes OSS crates and the contract a downstream overlay relies
+on. Overlay-side changes are described only as far as that contract requires.
+
+## 1. Problem
+
+The backend exposes the same user actions to several frontends: the web app, the v1 API
+behind the `pidash` CLI, and MCP tools. The port from Django was done view by view, and
+Django had separate web and v1 views, so the Rust code has a separate implementation of
+each action per frontend. No phase after cutover consolidated them.
+
+| Measure (at `5f28f7e47`)                                  | Value                                   |
+| --------------------------------------------------------- | --------------------------------------- |
+| Write actions exposed on two or more frontends            | 77                                      |
+| Of those, with any shared entry point                     | 15                                      |
+| Of those, where the web uses the shared entry point       | 0                                       |
+| Production lines in web handlers (`crates/api/src/app_*`) | ~178,000                                |
+| Production lines in v1 handlers (`crates/api/src/v1_*`)   | ~86,000                                 |
+| Production lines in the shared operations layer           | 7,930                                   |
+| Entity queries written inline in `crates/api`             | 1,193 finds, 471 writes                 |
+| Permission tables / gate functions                        | ~20 / more than 100                     |
+| Full validators for an issue write                        | 2 (plus one unused, plus the assistant) |
+| Structs describing an issue row                           | 25 or more                              |
+| Definitions of `Denial` / `pool_of` / `actor`             | 62 / 75 / 32                            |
+
+Three consequences follow.
+
+**Rules drift between frontends.** For "update an issue" the three frontends disagree on
+who may do it and which rules apply (`current-state.md` §7.3). The web lets the issue's
+creator and a workspace admin through; v1 and MCP do not. Web and v1 enforce the
+project's run policy on a state change; MCP does not. v1 enforces the work-type lock and
+the own-issue-run refusal; web and MCP do not. A fix lands in one copy: PDASHOSS01-328
+was fixed on v1 in #3318 and stayed broken on the web.
+
+**The shared layer that exists is the v1 endpoint in a function.** `operations::issues::update`
+takes the raw JSON body, returns a pre-rendered v1 response string with an HTTP status,
+checks no permission, and expects its caller to pre-fetch rows. The v1 handler still runs
+about 200 lines of rules before calling it. MCP has to build a v1-shaped JSON body, parse
+the response string back, and match errors by string. The web cannot use it at all.
+
+**A new frontend or a new action has no obvious home.** Each new endpoint copies the
+nearest handler, including its permission table and its plumbing.
+
+## 2. Decision
+
+**D1. Four layers, one direction.** Every request flows handler → operation → domain →
+database access. A layer may call only the layer below it.
+
+| Layer       | Crate and path                                  | Owns                                                                                                                                                                    | Must not contain                                         |
+| ----------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Handler     | `crates/api/src/<surface>_*`; overlay MCP tools | Authenticate; parse the transport and wire format into the operation's typed input; call the operation; render the typed result or error in that frontend's wire format | Queries, role checks, business rules, transactions       |
+| Operation   | `crates/services/src/operations/<aggregate>/`   | Authorization, policy gates, validation, loading current state, sequencing the write and its follow-ups                                                                 | HTTP types, status codes, JSON bodies, wire field names  |
+| Domain      | `crates/services/src/domain/`                   | The transaction, the row writes, the after-commit effects (activity, transition, jobs)                                                                                  | Permission decisions; per-frontend variants of one write |
+| Data access | `crates/services/src/read/` and `crates/db/`    | Loaders and query builders, grouped by entity                                                                                                                           | Directories or functions named after a frontend          |
+
+Presentation code that is neither transport nor rule (serializers, wire-name adapters)
+stays per frontend in `crates/services/src/app_*` and `crates/services/src/v1_*`, and is
+called only by that frontend's handlers.
+
+**D2. An operation is one user action, with typed input and typed output.** One function
+family per action ("update an issue"), named for the action and not for a route. Its
+input is a typed change (`IssueChange`), never a JSON value. Its output is typed data
+(the loaded entity before and after), never a rendered body. It returns a typed error.
+An operation never mentions a status code, a wire field name, a content type, or a
+frontend.
+
+**D3. Operations own authorization, and the type system makes it unskippable.** An
+operation has two steps. `open` authorizes the actor for the action on the target and
+loads the current state; it returns a grant with private fields that only `open` can
+construct. `apply` takes the grant and the typed change. A caller cannot write without a
+grant, the same way `ScopedIssue` already prevents writing a comment outside the gated
+project.
+
+The split also preserves today's response precedence: a missing or forbidden target is
+answered from `open`, before the handler parses the body, which is the order every
+frontend has now.
+
+**D4. One actor model.** Every frontend builds the same `Actor` and passes it to every
+operation. It carries the user, the credential kind, the frontend, and the agent run if
+there is one. It replaces `WriteActor`, the 24 `Actor` structs, the 9 `Preamble` pairs
+and `MCPPrincipal`'s role in operations.
+
+**D5. One permission table, keyed by action.** `operations::authz` holds one `Action`
+enum and one rule per action: the level (workspace or project), the roles allowed, the
+creator and workspace-admin bypasses, and the archived-project rule. One loader builds
+the membership facts. The pure deciders in `crates/auth/src/permissions/` remain the
+kernel. The route-keyed `GATES` tables, the per-file `require_gate` copies and the MCP
+guards are deleted as their actions migrate.
+
+**D6. One validator per aggregate.** Field parsing uses one shared kernel for the scalar
+rules (char, int, float, bool, date, datetime, choice, uuid) and their messages. Each
+frontend has a thin wire adapter that maps its field names (`assignee_ids` or
+`assignees`) onto the typed change and remembers the name the caller used, so an error
+can echo it. The object-level rules run once, in the operation.
+
+**D7. Typed errors; frontends render them.** `OpError` names what went wrong
+(`Forbidden(reason)`, `NotFound(entity)`, `ProjectArchived`, `Invalid(violations)`,
+`Rule(violation)`, `Conflict(kind)`, `Stale`, `Internal`). Each frontend has one renderer
+from `OpError` to its own status and body. This replaces the 62 `Denial` types as their
+modules migrate.
+
+**D8. One loaded type per entity.** `read::LoadedIssue` is the generated entity model
+plus its joined references and optional annotations. Every operation loads through it.
+Frontend-specific shapes such as `DecodedIssue` become views derived from it at render
+time. Query scope (live only, or Django's `issue_objects`) is a parameter of the loader,
+not a separate function.
+
+**D9. Side effects are decided once.** The domain layer keeps its after-commit chain.
+The operation chooses the effects through a small typed options struct. Follow-ups the
+caller performs today (draining a pod after a re-pointed run, emitting the version task)
+move inside the operation. Hook wiring and drain policy come from `Deps`, built once per
+frontend at startup, not per request.
+
+**D10. Classify every difference between copies before merging them.** This amends
+`rust_orm` D6 for the period after Django's deprecation. When two frontends differ for
+the same action, the difference is exactly one of:
+
+| Class           | Meaning                                                                                    | Where it goes                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| Wire            | Field names, body shape, datetime format, status code or error text for the same outcome   | The handler's adapter and renderer. No decision needed.                                                         |
+| Caller context  | Something true of the caller, not the frontend: an agent run, a form body, a `pin` request | A field on `Actor` or on the typed input. No decision needed.                                                   |
+| Intended policy | A deliberate product difference between frontends                                          | A named option on the operation, with a comment saying why. Needs a maintainer decision recorded in the ledger. |
+| Drift           | An accidental difference: one copy has a rule or a bug the other lacks                     | Converge. The default rules in §2.1 pick the winner; anything else is a decision issue.                         |
+
+Every drift convergence is a behaviour change. It gets a `DIFF-n` row in
+`.ai_design/validation/differences.md` and, if it fixes a ported bug, a note against its
+`PB-` id.
+
+**D11. Migrate by strangling, one action at a time.** The typed operations are built
+beside the existing ones. For each action: pin behaviour with tests, build the typed
+operation, repoint each frontend's handler, delete what is now unused. The legacy
+`operations` modules stay callable until their last caller is gone. The system works
+after every merged PR, and the work can stop at any point with a partial benefit.
+
+**D12. Behaviour is preserved by default, and tests come first.** A migration PR changes
+no contract test and no fixture unless the change is a `DIFF-n` row approved in the
+ledger. An action without contract coverage on every frontend that exposes it gets
+coverage in a separate, earlier PR that changes no production code.
+
+**D13. The layers are enforced by a ratchet.** A new guard counts, per file, the
+constructs that break the layering (entity queries and transactions in handler files;
+HTTP types and frontend-module imports in operations). Counts may only fall. A new
+handler file starts at zero. This follows the existing `write_guard.py` and
+`raw_sql_guard.py`.
+
+**D14. Reads share scope and loaders; serializers stay per frontend.** Web, v1 and MCP
+return different wire shapes for the same entity on purpose (`current-state.md` §5).
+Those renderers remain separate. What reads share is the permission scope, the filter
+compilers, and the loaders.
+
+**D15. The action catalogue is the backlog and the progress measure.** A generated file
+lists every action, the frontends that expose it, the function for each, its test
+coverage, and its migration state. Issues are generated from it; progress is its
+`migrated` count plus the ratchet totals.
+
+**D16. Django parity is no longer a goal in itself.** Behaviour the web frontend, the
+CLI, or a stored or wire value depends on is kept. Behaviour that exists only because
+Django happened to do it (an HTTP 500 for a malformed body, the order of two
+independent validation errors, an unpinned ported bug) may change when an action is
+unified, through the same `DIFF-n` process. This replaces "same JSON byte for byte" in
+`rust-api/README.md` for migrated actions and needs the maintainer's explicit approval
+(§11).
+
+### 2.1 Default rules for drift
+
+These let an agent resolve most drift without a human. They are proposals until the
+maintainer approves them (§11).
+
+| Situation                                                                    | Default                                                                                                   |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| One frontend enforces a permission or policy rule and another does not       | The rule applies everywhere. Raise a decision issue if this would break a documented CLI or MCP workflow. |
+| One frontend allows a bypass (creator, workspace admin) another lacks        | Decision issue. Do not guess.                                                                             |
+| One frontend validates more strictly                                         | The stricter validation applies everywhere, unless the web frontend demonstrably sends the looser input.  |
+| A frontend accepts extra input fields (`description_markdown`, `created_by`) | Caller context: keep them on that frontend's adapter only.                                                |
+| The same outcome has different status codes                                  | Wire: each frontend keeps its own until a decision says otherwise.                                        |
+| The same outcome has different error text or keys                            | Wire: each frontend keeps its own.                                                                        |
+| Two independent validation errors are reported in a different order          | The operation's order wins. Record a `DIFF-n` row only if a contract test pins the old order.             |
+| A deactivated user is served on a token path but not on a session path       | Decision issue (security).                                                                                |
+| A ported Django bug is present in one copy only                              | The fixed behaviour wins; note the `PB-` id.                                                              |
+| Anything else                                                                | Decision issue.                                                                                           |
+
+## 3. Non-goals
+
+- **No schema change.** Any schema need goes through a Rust migration under
+  `.ai_design/schema_ownership/design.md`, outside this work.
+- **No change to URLs, wire shapes, or stored values**, except error responses changed
+  through a `DIFF-n` row.
+- **No single serializer.** Response shapes stay per frontend (D14).
+- **No rewrite of the domain transaction kernel.** `domain::run`, `WriteTxn`, the hook
+  registry and the after-commit chain stay. Forked per-frontend writers in `domain` are
+  merged only when their action migrates.
+- **No regrouping of `crates/db` up front.** It is the last stage, after callers have
+  converged.
+- **No change to the runner, auth, license, loop, prompting or assistant-turn surfaces**
+  until the work-item, project and planning areas are done. They are single-frontend and
+  gain the least.
+- **No deletion of Django-parity machinery** (`crates/compat`, `edge.rs`,
+  `PORTED_BUGS.md`) as part of this work. Removing the inert edge proxy is its own
+  decision.
+- **No new feature work.** Security gaps found are fixed only where convergence fixes
+  them; anything larger is a separate issue.
+
+## 4. Shape of the code
+
+### 4.1 Directory layout at the end
+
+```text
+rust-api/crates/
+  api/src/
+    surface/                    # NEW: one copy of per-frontend plumbing
+      web.rs                    #   session -> Actor; OpError -> web response; body negotiation
+      v1.rs                     #   API key / machine token -> Actor; run header; OpError -> v1 response
+    app_<area>/                 # web handlers: thin (parse -> open -> apply -> render)
+    v1_<area>/                  # v1 handlers: thin
+  services/src/
+    operations/
+      mod.rs
+      actor.rs                  # Actor, Credential, Surface, RunContext
+      authz.rs                  # Action, rule table, facts loader, grants
+      error.rs                  # OpError and its parts
+      deps.rs                   # Deps (pool, orm, hooks, effect policy)
+      fields.rs                 # shared scalar parsing kernel (DRF rules and messages)
+      issue/                    # one directory per aggregate
+        mod.rs
+        change.rs               #   IssueChange, Patch<T>
+        validate.rs             #   the one object-level validator
+        create.rs  update.rs  delete.rs  move_project.rs
+      comment/  relation/  link/  label/  attachment/  workpad/  pull_request/
+      project/  member/  state/  invitation/
+      cycle/  module/  page/
+      asset/  sticky/  intake/  scheduler/
+      legacy/                   # today's operations, unchanged, until their callers are gone
+    domain/                     # unchanged role; forks merged as actions migrate
+    read/                       # loaders by entity: LoadedIssue, LoadedProject, LoadedComment, ...
+    app_<area>/                 # web presentation: wire adapters and serializers only
+    v1_<area>/                  # v1 presentation: wire adapters and serializers only
+  sdk/src/lib.rs                # re-exports operations::{actor, authz, error, issue, ...} for the overlay
+```
+
+Moving today's modules under `operations/legacy/` does not move any SDK path:
+`pidash_sdk::operations::issues` is a re-export and keeps pointing at the same items.
+
+### 4.2 Core types
+
+These are sketches to fix the shape. Names and fields are settled by the foundation
+units and the pilot.
+
+```rust
+// operations/actor.rs
+pub struct Actor {
+    pub user_id: Uuid,
+    pub timezone: Option<String>,
+    pub credential: Credential,
+    pub surface: Surface,
+    pub run: Option<RunContext>,
+}
+pub enum Credential { Session, ApiToken, MachineToken, SessionJwt, System }
+pub enum Surface { Web, V1, Mcp, Space, Assistant, Job }
+/// The agent run acting through this request. `explicit` is true when the caller named
+/// the run (the `X-Pi-Dash-Run-Id` header); false when it was inferred.
+pub struct RunContext { pub run_id: Uuid, pub explicit: bool }
+```
+
+```rust
+// operations/authz.rs
+pub enum Action { IssueCreate, IssueUpdate, IssueDelete, IssueMove, CommentCreate, /* ... */ }
+
+pub struct Rule {
+    pub level: Level,                    // Workspace | Project
+    pub roles: RoleSet,                  // {Admin, Member, Guest}
+    pub creator_bypass: bool,
+    pub workspace_admin_bypass: bool,
+    pub archived: ArchivedRule,          // Refuse | Allow
+    pub require_active_user: bool,
+}
+pub const fn rule(action: Action) -> Rule { /* the one table */ }
+
+/// Facts about one actor in one project, loaded once per request.
+pub struct MemberFacts { /* private */ }
+
+/// Proof that `authorize` passed for this action on this project.
+pub struct ProjectGrant { /* private: action, project, facts */ }
+
+pub async fn authorize_project(
+    deps: &Deps, actor: &Actor, action: Action, project: ProjectRef<'_>,
+    creator_of: Option<Uuid>,
+) -> Result<ProjectGrant, OpError>;
+```
+
+```rust
+// operations/error.rs
+pub enum OpError {
+    Unauthenticated,
+    Forbidden(ForbidReason),        // NotMember, RoleTooLow, NotIssueRunner, AgentRefused(..), ...
+    NotFound(Entity),               // Workspace, Project, Issue, Comment, ...
+    ProjectArchived(ArchivedInfo),
+    Invalid(Vec<FieldViolation>),   // field id, rule id, and the wire name the caller used
+    Rule(RuleViolation),            // StartExceedsTarget, PodWrongProject, WorkTypeLocked, ...
+    Conflict(ConflictKind),         // ExternalDuplicate { existing }, GitSynced, ...
+    Stale { current_sha: String },  // workpad compare-and-set
+    Internal,
+}
+```
+
+```rust
+// operations/issue/change.rs
+pub enum Patch<T> { Absent, Set(T) }          // nullable fields use Patch<Option<T>>
+
+pub struct IssueChange {
+    pub name: Patch<String>,
+    pub description: Patch<Description>,      // Html | Markdown | Json, tagged by the adapter
+    pub state: Patch<StateRef>,
+    pub parent: Patch<Option<IssueRef>>,
+    pub assignees: Patch<Vec<Uuid>>,
+    pub labels: Patch<Vec<Uuid>>,
+    pub priority: Patch<Priority>,
+    pub start_date: Patch<Option<NaiveDate>>,
+    pub target_date: Patch<Option<NaiveDate>>,
+    pub assigned_pod: Patch<Option<PodRef>>,
+    pub assigned_runner: Patch<Option<Uuid>>,
+    pub work_type: Patch<Option<String>>,
+    // ... every writable column, once
+    pub wire: WireNames,                      // field -> the key the caller sent, for error echo
+}
+```
+
+```rust
+// operations/issue/update.rs
+/// Proof that the actor may update this issue, with the state loaded to do it.
+pub struct UpdateGrant { /* private: ProjectGrant, LoadedIssue, LoadedProject */ }
+
+pub async fn open(deps: &Deps, actor: &Actor, target: IssueRef<'_>)
+    -> Result<UpdateGrant, OpError>;
+
+pub struct UpdateOptions {
+    pub activity: ActivityMode,               // Standard | Suppressed (caller emits its own)
+    pub notify: bool,
+    pub pod_once: bool,
+    pub dispatch_immediately: bool,
+}
+
+pub struct IssueUpdated { pub before: LoadedIssue, pub after: LoadedIssue }
+
+pub async fn apply(deps: &Deps, actor: &Actor, grant: UpdateGrant,
+                   change: IssueChange, options: UpdateOptions)
+    -> Result<IssueUpdated, OpError>;
+```
+
+```rust
+// read/issue.rs
+pub struct LoadedIssue {
+    pub model: issues::Model,
+    pub refs: IssueRefs,                      // project identifier, workspace slug, state name and group
+    pub annotations: Option<IssueAnnotations>, // counts, label/assignee/module ids, is_subscribed
+}
+pub enum IssueScope { Live, IssueObjects }    // Django's two managers, made explicit
+```
+
+### 4.3 What each layer may import
+
+| From \ To              | `axum` / `http` | `sea_orm`, `sqlx`, `pidash_db::pool` | `services::domain` | `services::operations` | `services::read`               | `services::app_*` / `v1_*` |
+| ---------------------- | --------------- | ------------------------------------ | ------------------ | ---------------------- | ------------------------------ | -------------------------- |
+| Handler (`crates/api`) | yes             | no                                   | no                 | yes                    | reads only, for list endpoints | own frontend only          |
+| Operation              | no              | no (through `read` and `domain`)     | yes                | yes                    | yes                            | no                         |
+| Domain                 | no              | yes                                  | yes                | no                     | yes                            | no                         |
+| Read                   | no              | yes                                  | no                 | no                     | yes                            | no                         |
+| Frontend presentation  | no              | no                                   | no                 | types only             | types only                     | own frontend only          |
+
+Today almost every "no" in the first row is violated; the ratchet (§7) records the
+current count per file and only lets it fall.
+
+## 5. Worked example: update an issue
+
+### 5.1 Today
+
+| Step                       | Web (`app_issues/handlers_core.rs`)       | v1 (`v1_work_items/handlers_core.rs`)                  | MCP (`private:mcp/tools_issues_write.rs`)   |
+| -------------------------- | ----------------------------------------- | ------------------------------------------------------ | ------------------------------------------- |
+| Authenticate               | `core_session` (291)                      | `preamble` (535)                                       | `authenticate_mcp_request`                  |
+| Permission                 | `core_gate` + `GATE_PATCH`                | `require_gate` (652)                                   | `ensure_can_write_project`                  |
+| Archived check             | inside `core_gate`                        | `project_archived::archived_by_id` (1774)              | scope SQL                                   |
+| Load issue                 | `fetch_annotated_issue`                   | `fetch_issue_for_write`, then re-read in the operation | `resolve_issue`, then the operation's loads |
+| Agent run context          | none                                      | `resolve_moved_by_run`                                 | none                                        |
+| Parse fields               | `validate_issue_body`                     | `parse_issue_write` (in the operation)                 | arguments → v1 JSON → `parse_issue_write`   |
+| Object rules               | `run_validate`                            | `run_write_validate` (in the operation)                | same, through the operation                 |
+| Work-type lock             | none                                      | handler (1842–1861)                                    | none                                        |
+| Run-policy gate            | `gate_web_state_change`                   | `gate_v1_state_change`                                 | none                                        |
+| Own-issue-run refusal      | none                                      | `gate_agent_state_change`                              | none                                        |
+| Write                      | `domain::issues::partial_update` directly | `operations::issues::update`                           | `operations::issues::update`                |
+| Runner re-point, pod drain | handler                                   | operation + handler drain                              | operation; drain ignored                    |
+| Response                   | 204, empty                                | 200, rendered issue (by the operation)                 | parse the operation's body, prune, add keys |
+
+### 5.2 After
+
+The web handler, in full:
+
+```rust
+pub async fn partial_update_issue(State(state): State<AppState>, path: IssuePath,
+                                  session: WebSession, req: Request) -> WebResult {
+    let actor = session.actor();                                  // surface::web
+    let deps  = state.operation_deps();
+    let grant = issue::update::open(&deps, &actor, path.issue_ref()).await?;   // 401/403/404/409
+    let body  = web::negotiate(req).await?;                       // 400/415: transport only
+    let change = app_issues::wire::issue_change(&body)?;          // field names -> IssueChange
+    issue::update::apply(&deps, &actor, grant, change, UpdateOptions::web(&body)).await?;
+    Ok(web::no_content())
+}
+```
+
+The v1 handler is the same four calls with `surface::v1`, `v1_work_items::wire`, and a
+final `v1_work_items::render::issue(&updated.after, tz)`. The MCP tool is the same four
+calls with its own argument adapter and renderer; it no longer builds or parses JSON.
+
+Inside `open`: resolve the project, load `MemberFacts`, apply `rule(Action::IssueUpdate)`,
+check the archived rule, load the `LoadedIssue` in the right scope.
+
+Inside `apply`, in one fixed order:
+
+1. Field-level rules on `IssueChange` (the shared kernel).
+2. Object-level rules (dates, pod, runner, executor, work type, HTML, assignees, labels,
+   state, parent, estimate).
+3. Agent rules, when `actor.run` is set: the work-type lock and the own-issue-run refusal.
+4. The run-policy gate on a state change, skipped for an explicit agent run.
+5. The duplicate guard for a changed external id.
+6. Build the field set from `grant.issue.model`, overlay the change, call
+   `domain::issues::partial_update` inside `domain::run`.
+7. Re-point or clear the dedicated runner; drain the pod through `Deps`.
+8. Load the post-image and return `IssueUpdated`.
+
+The issue is loaded twice (before and after), not three or four times.
+
+### 5.3 What changes for callers of this action
+
+| Change                                                                          | Class (D10)      | Needs a decision                          |
+| ------------------------------------------------------------------------------- | ---------------- | ----------------------------------------- |
+| MCP starts enforcing the run-policy gate on a state change                      | Drift            | default rule; confirm (§11)               |
+| Web and MCP start enforcing the work-type lock and the own-issue-run refusal    | Caller context   | no: they only apply when a run is present |
+| Creator and workspace-admin bypass: web only today                              | Drift            | **yes**                                   |
+| External-id duplicate guard: v1 and MCP only today                              | Drift            | default rule (stricter wins)              |
+| Git-sync lock on name and description: web only today                           | Drift            | default rule (stricter wins)              |
+| Pod reassign refused on any change (v1) or only when a pod is already set (web) | Drift            | **yes**                                   |
+| Deactivated users served on API-token paths                                     | Drift (security) | **yes**                                   |
+| `PUT .../issues/<pk>/` has no role gate                                         | Drift (security) | default rule; confirm                     |
+| Order of two independent validation errors                                      | Drift            | default rule                              |
+| Field names, 204 vs 200, error text                                             | Wire             | no                                        |
+
+## 6. Overlay contract
+
+- The overlay keeps depending only on `pidash-sdk`. Each typed operation is re-exported
+  as it lands, under `pidash_sdk::operations::<aggregate>`, alongside `actor`, `authz`
+  and `error`.
+- The legacy paths (`pidash_sdk::operations::{issues, comments, relations, workpad,
+pull_requests}`) keep their exact signatures until the overlay has moved off them. They
+  are then removed in one OSS PR that updates `lib.rs`, `tests/surface.rs` and
+  `SURFACE.txt` together.
+- Each overlay migration is a paired issue: the OSS unit lands first, the overlay unit
+  bumps `OSS_PIN`, repoints the MCP tool, and re-freezes the overlay's guard allowlists.
+- New input and option structs exported through the SDK are `#[non_exhaustive]` with a
+  constructor, so adding a field stops being a compile break in the overlay.
+- The MCP tools' own SQL in `private:mcp/resolve.rs` (project and issue resolution,
+  membership guards) is replaced by `read` loaders and `authz`, exported through the
+  SDK. The overlay's design rule already says a missing capability is an OSS issue.
+- `v1_schedulers::service` moves from the api crate to `services/src/operations/scheduler/`;
+  the SDK alias `operations::schedulers` keeps its path.
+
+## 7. Enforcement
+
+A new `rust-api/scripts/layering_guard.py` with a committed allowlist and a
+`rust-api-layering-guard.yml` workflow, in the style of the existing guards (pure
+standard-library Python, `--check` and `--seed`, a step-summary count).
+
+| Rule                                                                                           | Scope                                              | Mode                          |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------- |
+| No `Entity::`, `ActiveModel`, `sea_orm_connection(`, `TxConn::new(`, `.begin()`, `sqlx::query` | production code in `crates/api/src/{app_*,v1_*}`   | per-file count; may only fall |
+| No direct `pidash_services::domain::` call                                                     | same                                               | per-file count; may only fall |
+| No `axum`, `http::`, `StatusCode`, `HeaderMap`                                                 | `crates/services/src/operations/` except `legacy/` | zero from the start           |
+| No `crate::app_*` or `crate::v1_*` import                                                      | `crates/services/src/operations/` except `legacy/` | zero from the start           |
+| No new `struct Denial`, `fn pool_of`, `fn actor`, `fn preamble`, role-constant definition      | `crates/api/src`                                   | total count; may only fall    |
+| A handler file not on the allowlist has zero of the above                                      | `crates/api/src/{app_*,v1_*}`                      | hard                          |
+
+The allowlist is the second progress measure next to the catalogue. `write_guard.py` and
+`raw_sql_guard.py` keep applying unchanged: a covered-table write moved out of a handler
+must land in `services/src/domain/`, and moved raw SQL must be converted or annotated in
+the same PR.
+
+## 8. Risks
+
+| Risk                                                                               | Mitigation                                                                                                                                                                      |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A migration silently changes behaviour no test pins (971 ported bugs are unpinned) | D12: coverage first. The coverage unit for an action lists the `PB-` rows in its handler and pins or waives each.                                                               |
+| The contract matrix does not run on PRs, and `main` is often red                   | UOP-01 and UOP-02: a one-command local runner and a green baseline. UOP-06: an on-demand PR job for the affected suites.                                                        |
+| An agent edits a test or fixture to make it pass                                   | D12 as a CI rule: a migration PR that touches `contract-tests/` or `fixtures/` without a `DIFF-n` reference fails.                                                              |
+| Two agents edit the same 9,000-line handler file                                   | Lanes: one open migration issue per handler file (`execution.md` §5).                                                                                                           |
+| Merging the two validators changes error order or query count that a suite pins    | The kernel keeps lazy, ordered probes; the pilot measures how strictly suites pin them before the rest starts.                                                                  |
+| The permission merge widens or narrows access by accident                          | Rules are transcribed per action from the existing tables, with a generated before-and-after matrix reviewed in the PR; bypass differences are decision issues, never defaults. |
+| Overlay breaks on an OSS change                                                    | Legacy signatures are frozen until the overlay moves; the overlay compile check already runs on OSS PRs.                                                                        |
+| The recipe is wrong in ways the pilot does not expose                              | Waves: five issues, review, fix the recipe, then widen.                                                                                                                         |
+| The work stalls half-way, leaving two patterns                                     | Every merged action is a net improvement by itself; the ratchet prevents backsliding; the catalogue shows exactly what remains.                                                 |
+| Handler shrinkage breaks 19,800 Python-citation comments and module docs           | Comments move with the code they describe; a citation on deleted parity behaviour is deleted with it.                                                                           |
+| Feature work continues in the old shape                                            | The ratchet blocks new violations; `AGENTS.md` points new endpoints at the recipe.                                                                                              |
+| `lint-staged` reformats goldens in an unrelated commit                             | Migration PRs do not stage fixtures; the rule above catches it.                                                                                                                 |
+
+## 9. Units
+
+See [`execution.md`](execution.md) for the stages, the unit table, the issue templates
+and the agent rules.
+
+## 10. Done
+
+- Every write action in the catalogue is `migrated`: each frontend's handler calls the
+  same typed operation.
+- `operations/legacy/` is empty and removed; the SDK exports only typed operations.
+- The layering allowlist has no entry for `crates/api/src/{app_*,v1_*}`.
+- One `Actor`, one `OpError`, one `authz` table. No `GATES` slice, `require_gate`, or
+  per-file `Denial` remains in migrated areas.
+- `services/src/domain` has no function named after a frontend.
+- Every behaviour change made along the way has a `DIFF-n` row.
+- The contract matrix is green on `main`, and the affected suites ran on every migration
+  PR.
+
+## 11. Decisions needed from the maintainer
+
+1. **Approve D16** (parity is no longer a goal in itself) and the amended classification
+   rule D10, or state which parity guarantees must hold.
+2. **Approve or edit the default drift rules** in §2.1.
+3. **Creator and workspace-admin bypass on issue update:** keep on every frontend, or
+   remove from the web.
+4. **Run-policy gate on MCP state changes:** confirm it should apply.
+5. **Deactivated users on API-token and MCP-token paths:** refuse them, as the web does.
+6. **Waive the README rule** that foundation crates are read-only for agents, for issues
+   in this project.
+7. **Scope of the first release:** this design stops after the work-item, project and
+   planning areas plus web-only writes in those modules. Confirm that the runner, auth,
+   license and assistant surfaces are out of scope for now.
+8. **Agent runner environment:** migration issues need Postgres, Redis and a Rust
+   toolchain to run the affected contract suites locally. Confirm the runners assigned
+   to this project provide them.
