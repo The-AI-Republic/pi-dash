@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useCallback } from "react";
 import { observer } from "mobx-react";
@@ -69,7 +72,9 @@ function ProjectModulesPage({ params }: Route.ComponentProps) {
       <div className="flex h-full w-full items-center justify-center">
         <DetailedEmptyState
           title={t("Modules are not enabled for the project.")}
-          description={t("Modules are the building blocks of your project. Enable modules from project settings to start using them.")}
+          description={t(
+            "Modules are the building blocks of your project. Enable modules from project settings to start using them."
+          )}
           assetPath={resolvedPath}
           primaryButton={{
             text: t("Manage features"),

@@ -654,6 +654,7 @@ mod tests {
             next_retry_at: None,
             cloud_deleted_confirmations: 0,
             workspace_signed_out: false,
+            readiness: None,
             observability: None,
         }
     }
@@ -665,6 +666,7 @@ mod tests {
                 connected: daemon_connected,
                 uptime_secs: 1,
                 update: None,
+                run_queue: None,
             },
             runners,
         }

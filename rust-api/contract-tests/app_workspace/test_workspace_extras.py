@@ -22,6 +22,7 @@ import uuid
 import pytest
 
 from _harness import env
+from _harness.diffs import expect
 from _harness.seed import Seed
 
 THEME_KEYS = {
@@ -185,6 +186,7 @@ ISSUE_CREATE_KEYS = {
     "type",
     "updated_at",
     "updated_by",
+    "work_type",
     "workspace",
     "workspace_id",
 }
@@ -921,6 +923,41 @@ def test_draft_to_issue_requires_project(user_api, space):
     assert res.json() == {"error": "Project is required to create an issue."}
 
 
+def test_draft_to_issue_missing_draft_404(user_api, space):
+    # NEWPIDASH-265 (DIFF-35, PB-0901): draft-to-issue on a missing draft id
+    # must answer 404 {"error": "The required object does not exist."},
+    # matching the drafts viewset's other missing-draft 404s (retrieve).
+    # Django dereferences None.project_id and answers 500; Rust answers 404.
+    # Covers both the never-existed id and the already-deleted draft id.
+    missing = str(uuid.uuid4())
+    res = user_api.post(
+        f"/api/workspaces/{space['slug']}/draft-to-issue/{missing}/",
+        json={"name": "I1"},
+    )
+    assert res.status_code == expect("DIFF-35", django=500, rust=404), res.text
+    assert res.json() == expect(
+        "DIFF-35",
+        django={"error": "Something went wrong please try again later"},
+        rust={"error": "The required object does not exist."},
+    )
+    did = user_api.post(
+        f"/api/workspaces/{space['slug']}/draft-issues/", json={"name": "D1"}
+    ).json()["id"]
+    assert (
+        user_api.delete(f"/api/workspaces/{space['slug']}/draft-issues/{did}/").status_code
+        == 204
+    )
+    res = user_api.post(
+        f"/api/workspaces/{space['slug']}/draft-to-issue/{did}/", json={"name": "I1"}
+    )
+    assert res.status_code == expect("DIFF-35", django=500, rust=404), res.text
+    assert res.json() == expect(
+        "DIFF-35",
+        django={"error": "Something went wrong please try again later"},
+        rust={"error": "The required object does not exist."},
+    )
+
+
 def test_draft_to_issue_converts_with_project(user_api, space, world):
     # PIDASHCONV-904: converting a project-bearing draft 500'd on Rust
     # (the issue_sequences INSERT missed its deleted_at bind) while
@@ -1114,13 +1151,15 @@ def test_draft_to_issue_with_module_ids(user_api, space, world):
 def test_draft_to_issue_body_reports_stored_state(user_api, space, world):
     """NEWPIDASH-184: draft-to-issue 201 must report the stored state.
 
-    A ticking-state issue with no eligible runner in its pod is bounced
-    back to the project's Backlog state via a post-save DB update.
-    Django renders `serializer.data` after the signal so it reports the
-    bounced (stored) state; the Rust body rendered from the pre-hook
-    row reported the requested Started state while the row was Backlog.
-    The pod is required: without one the orchestration short-circuits
-    (`no-pod-available`) and no bounce happens.
+    The 201 body must be rendered from the row as stored after the
+    orchestration hook ran, not from the pre-hook row. The pod is required:
+    without one the orchestration short-circuits (`no-pod-available`) and
+    the no-eligible-runner preflight never runs.
+
+    PDASHOSS01-366 (#3274): a human-chosen ticking state is no longer
+    bounced to Backlog when the pod has no eligible runner; the issue keeps
+    the requested Started state, the skip comment posts and the ticker is
+    disarmed. Body and row must still agree on that stored state.
     """
     db = world["db"]
     proj = db.make_project(space["id"], "DST1")
@@ -1170,40 +1209,47 @@ def test_draft_to_issue_body_reports_stored_state(user_api, space, world):
         f"/api/workspaces/{space['slug']}/draft-issues/",
         json={"name": "D-state", "project_id": proj["id"]},
     ).json()["id"]
-    res = user_api.post(
-        f"/api/workspaces/{space['slug']}/draft-to-issue/{did}/",
-        json={"name": "DI-state", "state_id": started_id},
-    )
-    assert res.status_code == 201
-    body = res.json()
-    assert set(body.keys()) == ISSUE_CREATE_KEYS
-    fetched = user_api.get(
-        f"/api/workspaces/{space['slug']}/projects/{proj['id']}/issues/{body['id']}/"
-    )
-    assert fetched.status_code == 200
-    stored = fetched.json()
-    # Body and row agree on the stored (bounced) state, not the requested one.
-    assert body["state_id"] == stored["state_id"]
-    assert body["state"] == body["state_id"]
-    assert stored["state_id"] == backlog_id
-    # Clean up the pod and the ticker this test minted: the domain
-    # `clean_db` fixture sweeps neither, and a leftover pod would block
-    # the next test's `DELETE FROM projects` on its FK while a leftover
-    # ticker would block `DELETE FROM issues` (the bounced issue left an
-    # armed ticker plus the skip comment).
-    with db.connect() as conn:
-        with conn.cursor() as cur:
-            cur.execute("DELETE FROM pod WHERE id=%s", (pod_id,))
-            cur.execute("DELETE FROM issue_agent_ticker WHERE issue_id=%s", (body["id"],))
-            cur.execute("DELETE FROM issue_comments WHERE issue_id=%s", (body["id"],))
-            cur.execute("DELETE FROM issue_sequences WHERE issue_id=%s", (body["id"],))
-            # The skip comment mints a descriptions row keyed by project
-            # (db/models/issue.py): the domain clean_db sweep deletes
-            # projects but not descriptions, so the next test's reset
-            # would hit the FK. Remove it here.
-            cur.execute("DELETE FROM descriptions WHERE project_id=%s", (proj["id"],))
-            cur.execute("DELETE FROM issues WHERE id=%s", (body["id"],))
-        conn.commit()
+    issue_id = None
+    try:
+        res = user_api.post(
+            f"/api/workspaces/{space['slug']}/draft-to-issue/{did}/",
+            json={"name": "DI-state", "state_id": started_id},
+        )
+        assert res.status_code == 201
+        body = res.json()
+        issue_id = body["id"]
+        assert set(body.keys()) == ISSUE_CREATE_KEYS
+        fetched = user_api.get(
+            f"/api/workspaces/{space['slug']}/projects/{proj['id']}/issues/{issue_id}/"
+        )
+        assert fetched.status_code == 200
+        stored = fetched.json()
+        # Body and row agree on the stored state; the human-chosen Started
+        # state is kept (PDASHOSS01-366), not bounced to Backlog.
+        assert body["state_id"] == stored["state_id"]
+        assert body["state"] == body["state_id"]
+        assert stored["state_id"] == started_id
+    finally:
+        # Clean up the pod and the rows this test minted even when an
+        # assertion fails: the domain `clean_db` fixture sweeps neither the
+        # pod (blocks `DELETE FROM projects`) nor the ticker / skip comment
+        # (block `DELETE FROM issues`), so a leftover would error the setup
+        # of every later test in the module.
+        with db.connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM pod WHERE id=%s", (pod_id,))
+                if issue_id is not None:
+                    cur.execute("DELETE FROM issue_agent_ticker WHERE issue_id=%s", (issue_id,))
+                    cur.execute("DELETE FROM issue_comments WHERE issue_id=%s", (issue_id,))
+                    cur.execute("DELETE FROM issue_sequences WHERE issue_id=%s", (issue_id,))
+                # The skip comment mints a descriptions row keyed by project
+                # (db/models/issue.py): the domain clean_db sweep deletes
+                # projects but not descriptions, so the next test's reset
+                # would hit the FK. Remove it here.
+                cur.execute("DELETE FROM descriptions WHERE project_id=%s", (proj["id"],))
+                if issue_id is not None:
+                    cur.execute("DELETE FROM issues WHERE id=%s", (issue_id,))
+            conn.commit()
 
 
 def test_drafts_only_own_visible(user_api, member_api, space):
@@ -1465,6 +1511,19 @@ def test_home_prefs_autocreate(user_api, space):
     body = res.json()
     assert {p["key"] for p in body} == {"my_stickies", "recents", "quick_links"}
     assert set(body[0].keys()) == {"config", "is_enabled", "key", "sort_order"}
+    # NEWPIDASH-301 (DIFF-39): the new home autocreates quick_links/recents
+    # disabled so a first-time home is the chat composer with no widget
+    # clutter; Django autocreates all three enabled (model default).
+    by_key = {p["key"]: p for p in body}
+    assert by_key["quick_links"]["is_enabled"] == expect(
+        "DIFF-39", django=True, rust=False
+    )
+    assert by_key["recents"]["is_enabled"] == expect(
+        "DIFF-39", django=True, rust=False
+    )
+    assert by_key["my_stickies"]["is_enabled"] == expect(
+        "DIFF-39", django=True, rust=True
+    )
 
 
 def test_home_pref_patch(user_api, space):

@@ -278,6 +278,7 @@ import type {
   WsSettingsApiTokenBackup,
   WsSettingsApiTokenRow,
   SettingsGeneralField,
+  SettingsGeneralRepoRow,
   CommentActivityTraffic,
   ModulesXPaletteMenuItem,
 } from "./parity-driver";
@@ -3520,9 +3521,11 @@ export class WebNewDriver implements ParityDriver {
   // the link dialog reports validation through an alert.
 
   async homeAllOffVisible(): Promise<boolean> {
-    const empty = this.page.getByTestId("home-all-off").first();
-    if ((await empty.count()) === 0) return false;
-    return empty.isVisible().catch(() => false);
+    // NEWPIDASH-301 (DIFF-39): the new home renders no all-off
+    // illustration — an all-widgets-off home shows only the composer
+    // while Manage widgets stays reachable. The oracle home keeps its
+    // guidance illustration (see web.ts).
+    return false;
   }
 
   private homeLinksSection(): Locator {
@@ -5137,9 +5140,13 @@ export class WebNewDriver implements ParityDriver {
     await input.setInputFiles([{ name: file.name, mimeType: file.mime, buffer: file.bytes }]);
   }
   async clickWidgetAction(name: string): Promise<void> {
-    // The Run AI slot renders its own dispatch button instead of the
-    // generic action-row button, so fall back to it by testid.
-    if (name === "Manually Run AI" && (await this.page.getByTestId("issue-run-ai").count()) > 0) {
+    // The run control lives on its own Properties row (NEWPIDASH-306),
+    // not in the action strip, so the run labels fall back to it by
+    // testid; anything else stays a strip lookup.
+    if (
+      (name === "Start Run" || name === "Start Extra Run" || name === "Rework" || name === "Manually Run AI") &&
+      (await this.page.getByTestId("issue-run-ai").count()) > 0
+    ) {
       await this.page.getByTestId("issue-run-ai").first().click({ timeout: WebNewDriver.WAIT_MS });
       return;
     }
@@ -5161,10 +5168,13 @@ export class WebNewDriver implements ParityDriver {
     await editor.pressSequentially(text, { timeout: WebNewDriver.WAIT_MS });
   }
   async clickCommentAndRun(): Promise<void> {
-    await this.page.getByRole("button", { name: "Comment & Run" }).first().click({ timeout: WebNewDriver.WAIT_MS });
+    await this.composerBox()
+      .getByRole("button", { name: "Comment", exact: true })
+      .first()
+      .click({ timeout: WebNewDriver.WAIT_MS });
   }
   async commentAndRunDisabled(): Promise<boolean> {
-    const button = this.page.getByRole("button", { name: "Comment & Run" }).first();
+    const button = this.composerBox().getByRole("button", { name: "Comment", exact: true }).first();
     await button.waitFor({ timeout: WebNewDriver.WAIT_MS });
     return button.isDisabled().catch(() => true);
   }
@@ -14270,7 +14280,7 @@ export class WebNewDriver implements ParityDriver {
   }
 
   async desktopRuntimeApprovalModeVisible(): Promise<boolean> {
-    return (await this.page.getByRole("group", { name: "Approval mode" }).count()) > 0;
+    return (await this.page.getByRole("combobox", { name: "Approval mode" }).count()) > 0;
   }
 
   async desktopRuntimeRuntimeBannerVisible(): Promise<boolean> {
@@ -18463,9 +18473,21 @@ export class WebNewDriver implements ParityDriver {
   /** GPT-editor request bodies observed since the driver started. */
   private assistantGptSeen: { prompt: string; task: string }[] = [];
 
-  /** The shared composer textarea (landing and conversation share it). */
+  /**
+   * The shared composer box (landing and conversation share it): the
+   * Tiptap chat input's contenteditable textbox, matched by its
+   * aria-placeholder since it has no native placeholder.
+   */
   private assistantComposerBox() {
-    return this.page.locator('textarea[placeholder*="Ask Pi Dash to do something"]');
+    return this.page.locator('[role="textbox"][aria-placeholder*="Ask Pi Dash to do something"]');
+  }
+
+  /**
+   * The plain-text draft of a chat input. A contenteditable has no
+   * inputValue; the input mirrors its draft string onto its frame.
+   */
+  private async assistantChatDraft(box: Locator): Promise<string> {
+    return box.evaluate((node) => node.closest("[data-chat-input]")?.getAttribute("data-draft") ?? "");
   }
 
   /** The composer's send action (icon-only, so it is labelled). */
@@ -18473,9 +18495,62 @@ export class WebNewDriver implements ParityDriver {
     return this.page.locator('button[aria-label="Send message"]').first();
   }
 
-  /** The assistant rail beside the landing and conversation routes. */
-  private assistantSidebar() {
-    return this.page.locator('[data-testid="assistant-rail"]').first();
+  /**
+   * The Chat History button in the assistant page header. The conversation
+   * uses the full width (NEWPIDASH-337): the history opens from here, not
+   * from a persistent rail.
+   */
+  private assistantHistoryButton() {
+    return this.page
+      .locator('[data-testid="assistant-layout"]')
+      .first()
+      .getByRole("button", { name: "Chat History" })
+      .first();
+  }
+
+  /**
+   * The history dialog; present only while open. Its thread rows keep the
+   * rail's contract (newest-first links, untitled fallback, archived
+   * hidden, open-row highlight, resolved-empty placeholder, refused reads
+   * show neither rows nor placeholder).
+   */
+  private assistantHistoryDialog() {
+    return this.page.locator('[data-testid="assistant-history-dialog"]').first();
+  }
+
+  /**
+   * The dialog root, named by the dialog title. The content div above can
+   * collapse to zero size when it holds nothing (a refused guest read
+   * renders neither rows nor the placeholder), so open/closed checks key
+   * on the root, which is always sized while open and detached while
+   * closed.
+   */
+  private assistantHistoryDialogRoot() {
+    return this.page.getByRole("dialog", { name: "Chat History", exact: true }).first();
+  }
+
+  /** Open the history dialog unless it is already open. */
+  private async assistantEnsureHistoryOpen(): Promise<void> {
+    if (
+      await this.assistantHistoryDialogRoot()
+        .isVisible()
+        .catch(() => false)
+    )
+      return;
+    await this.assistantHistoryButton().click();
+    await this.assistantHistoryDialogRoot().waitFor({ state: "visible", timeout: WebNewDriver.WAIT_MS });
+  }
+
+  /** Close the history dialog when a read left it open (it blocks the page). */
+  private async assistantEnsureHistoryClosed(): Promise<void> {
+    if (
+      !(await this.assistantHistoryDialogRoot()
+        .isVisible()
+        .catch(() => false))
+    )
+      return;
+    await this.page.keyboard.press("Escape");
+    await this.assistantHistoryDialogRoot().waitFor({ state: "hidden", timeout: WebNewDriver.WAIT_MS });
   }
 
   /**
@@ -18490,14 +18565,28 @@ export class WebNewDriver implements ParityDriver {
     await this.page.locator(`${selector}[data-settled="true"]`).first().waitFor({ timeout: WebNewDriver.WAIT_MS });
   }
 
-  /** The dashboard card's single-line entry input. */
+  /**
+   * The dashboard card's entry composer. The new home renders a
+   * multi-line Tiptap chat input with the Ask action inside its box
+   * (NEWPIDASH-301, DIFF-39), while the oracle home keeps its
+   * single-line input.
+   */
   private assistantHomeCardInput() {
-    return this.page.locator('input[placeholder*="Ask Pi Dash to do something"]');
+    return this.page.locator('#home-assistant-card [role="textbox"][aria-placeholder*="Ask Pi Dash to do something"]');
   }
 
   /** The dashboard card root: the card shell around the entry input. */
   private assistantHomeCard() {
     return this.page.locator("#home-assistant-card").first();
+  }
+
+  /**
+   * The recent-conversations section. The new home renders recents as
+   * their own section below the composer (NEWPIDASH-301, DIFF-39),
+   * while the oracle home lists them inside the card.
+   */
+  private assistantRecentConversations() {
+    return this.page.locator('[data-testid="home-recent-conversations"]').first();
   }
 
   /** The conversation's scrolling body that holds the transcript. */
@@ -18559,7 +18648,9 @@ export class WebNewDriver implements ParityDriver {
   }
   async assistantLandingComposerVisible(): Promise<boolean> {
     return this.isShown(
-      this.page.locator('[data-testid="assistant-landing"] textarea[placeholder*="Ask Pi Dash to do something"]')
+      this.page.locator(
+        '[data-testid="assistant-landing"] [role="textbox"][aria-placeholder*="Ask Pi Dash to do something"]'
+      )
     );
   }
   async assistantSetupCard(): Promise<{ title: string; body: string; button: string } | null> {
@@ -18596,7 +18687,7 @@ export class WebNewDriver implements ParityDriver {
     await this.assistantComposerBox().first().fill(text);
   }
   async assistantDraftValue(): Promise<string> {
-    return this.assistantComposerBox().first().inputValue();
+    return this.assistantChatDraft(this.assistantComposerBox().first());
   }
   async assistantPressEnter(): Promise<void> {
     await this.assistantComposerBox().first().press("Enter");
@@ -18760,7 +18851,8 @@ export class WebNewDriver implements ParityDriver {
       .click();
   }
   async assistantSidebarThreads(): Promise<AssistantSidebarThread[]> {
-    const links = this.assistantSidebar().locator("nav a");
+    await this.assistantEnsureHistoryOpen();
+    const links = this.assistantHistoryDialog().locator("nav a");
     const total = await links.count();
     const out: AssistantSidebarThread[] = [];
     for (let i = 0; i < total; i++) {
@@ -18774,8 +18866,8 @@ export class WebNewDriver implements ParityDriver {
     return out;
   }
   async assistantSidebarEmptyVisible(): Promise<boolean> {
-    return this.page
-      .locator('[data-testid="assistant-rail"]')
+    await this.assistantEnsureHistoryOpen();
+    return this.assistantHistoryDialog()
       .getByText("No conversations yet.", { exact: true })
       .first()
       .isVisible()
@@ -18785,10 +18877,17 @@ export class WebNewDriver implements ParityDriver {
       );
   }
   async assistantClickNewChat(): Promise<void> {
-    await this.assistantSidebar().getByRole("link", { name: "New chat" }).click();
+    // The dialog's backdrop blocks the page while open, so a read that
+    // left it open has to close first.
+    await this.assistantEnsureHistoryClosed();
+    await this.page.locator('[data-testid="assistant-layout"]').first().getByRole("link", { name: "New chat" }).click();
   }
   async assistantClickSidebarThread(index: number): Promise<void> {
-    await this.assistantSidebar().locator("nav a").nth(index).click();
+    await this.assistantEnsureHistoryOpen();
+    await this.assistantHistoryDialog().locator("nav a").nth(index).click();
+    // Picking a row navigates and closes the dialog; wait for the close so
+    // the next read sees the thread, not the backdrop.
+    await this.assistantHistoryDialogRoot().waitFor({ state: "hidden", timeout: WebNewDriver.WAIT_MS });
   }
   async assistantCardVisible(): Promise<boolean> {
     return (await this.assistantHomeCardInput().count()) > 0;
@@ -18797,7 +18896,7 @@ export class WebNewDriver implements ParityDriver {
     await this.assistantHomeCardInput().first().fill(text);
   }
   async assistantCardDraftValue(): Promise<string> {
-    return this.assistantHomeCardInput().first().inputValue();
+    return this.assistantChatDraft(this.assistantHomeCardInput().first());
   }
   async assistantCardPressEnter(): Promise<void> {
     await this.assistantHomeCardInput().first().press("Enter");
@@ -18818,9 +18917,10 @@ export class WebNewDriver implements ParityDriver {
   }
   async assistantCardRecents(): Promise<{ title: string; href: string }[]> {
     if (!(await this.assistantCardVisible())) return [];
-    // Only the recents list counts: the keyless setup reminder is also an
-    // anchor inside the card and must not displace the newest thread.
-    const links = this.assistantHomeCard().locator("ul a");
+    // Only the sibling recents section counts: it lives outside the card
+    // (NEWPIDASH-301, DIFF-39), so the keyless setup link inside the card
+    // can never displace the newest thread.
+    const links = this.assistantRecentConversations().locator("ul a");
     const total = await links.count();
     const out: { title: string; href: string }[] = [];
     for (let i = 0; i < total; i++) {
@@ -18833,7 +18933,7 @@ export class WebNewDriver implements ParityDriver {
     return out;
   }
   async assistantCardClickRecent(index: number): Promise<void> {
-    await this.assistantHomeCard().locator("ul a").nth(index).click();
+    await this.assistantRecentConversations().locator("ul a").nth(index).click();
   }
   async assistantStubStream(threadId: string, frames: AssistantStreamFrame[]): Promise<void> {
     this.assistantStreamFrames.set(threadId, frames);
@@ -19181,44 +19281,69 @@ export class WebNewDriver implements ParityDriver {
     return [...this.assistantTranscribeSeen];
   }
   async assistantSidebarButtons(): Promise<string[]> {
-    const sidebar = this.assistantSidebar();
-    if ((await sidebar.count()) === 0) return [];
-    return sidebar.locator("button").allInnerTexts();
+    // The history dialog is links-only (no close button of its own), so a
+    // closed dialog and an open one both report no buttons.
+    const dialog = this.assistantHistoryDialog();
+    if ((await dialog.count()) === 0) return [];
+    return dialog.locator("button").allInnerTexts();
   }
   async assistantThreadManagementControls(): Promise<string[]> {
-    // The assistant layout (sidebar + outlet) must offer no thread
-    // rename/archive/delete affordance; the report names any violator.
+    // The assistant layout (header + outlet) must offer no thread
+    // rename/archive/delete affordance; the report names any violator. An
+    // open history dialog is portaled outside the layout, so it is scanned
+    // too — history reads in the negative specs leave it open.
+    const hits: string[] = [];
+    const scan = async (scope: Locator): Promise<void> => {
+      const candidates = scope.locator("button, a");
+      const total = await candidates.count();
+      for (let i = 0; i < total; i += 1) {
+        const text = ((await candidates.nth(i).textContent()) ?? "").trim().toLowerCase();
+        if (text.includes("rename") || text.includes("archive") || text.includes("delete")) hits.push(text);
+      }
+    };
     const layout = this.page.locator('[data-testid="assistant-layout"]').first();
     if ((await layout.count()) === 0) return [];
-    const candidates = layout.locator("button, a");
-    const total = await candidates.count();
-    const hits: string[] = [];
-    for (let i = 0; i < total; i += 1) {
-      const text = ((await candidates.nth(i).textContent()) ?? "").trim().toLowerCase();
-      if (text.includes("rename") || text.includes("archive") || text.includes("delete")) hits.push(text);
-    }
+    await scan(layout);
+    const dialog = this.assistantHistoryDialog();
+    if (
+      await this.assistantHistoryDialogRoot()
+        .isVisible()
+        .catch(() => false)
+    )
+      await scan(dialog);
     return hits;
   }
   async assistantSidebarHeader(): Promise<string | null> {
-    const header = this.assistantSidebar().locator('[data-testid="assistant-rail-header"]').first();
-    if ((await header.count()) === 0) return null;
+    // The history surface's label: the header button that opens it. Null
+    // where the button is absent (the desktop local chat has no server
+    // history). An open history dialog hides the header behind aria-hidden
+    // while the modal is open, so a read that left it open closes first.
+    await this.assistantEnsureHistoryClosed();
+    const button = this.assistantHistoryButton();
+    if ((await button.count()) === 0) return null;
     // textContent: innerText would apply CSS text transforms.
-    const text = ((await header.textContent()) ?? "").trim();
+    const text = ((await button.textContent()) ?? "").trim();
     return text === "" ? null : text;
   }
   async assistantSidebarRowKinds(): Promise<{ newChat: string | null; rows: string[] }> {
-    const sidebar = this.assistantSidebar();
-    if ((await sidebar.count()) === 0) return { newChat: null, rows: [] };
-    const links = sidebar.locator(":scope a, :scope button");
+    // New chat lives in the page header; thread rows live in the history
+    // dialog. Both stay links, never buttons, on the new app as on the old.
+    // An open history dialog hides the header behind aria-hidden while the
+    // modal is open, so the header link is read with the dialog closed and
+    // the rows with it open.
+    await this.assistantEnsureHistoryClosed();
+    const layout = this.page.locator('[data-testid="assistant-layout"]').first();
+    if ((await layout.count()) === 0) return { newChat: null, rows: [] };
+    const newChatLink = layout.getByRole("link", { name: "New chat" }).first();
+    const newChat =
+      (await newChatLink.count()) > 0 ? await newChatLink.evaluate((element) => element.tagName.toLowerCase()) : null;
+    if ((await this.assistantHistoryButton().count()) === 0) return { newChat, rows: [] };
+    await this.assistantEnsureHistoryOpen();
+    const links = this.assistantHistoryDialog().locator("nav a");
     const total = await links.count();
-    let newChat: string | null = null;
     const rows: string[] = [];
     for (let i = 0; i < total; i += 1) {
-      const node = links.nth(i);
-      const tag = await node.evaluate((element) => element.tagName.toLowerCase());
-      const text = ((await node.textContent()) ?? "").trim();
-      if (text === "New chat") newChat = tag;
-      else rows.push(tag);
+      rows.push(await links.nth(i).evaluate((element) => element.tagName.toLowerCase()));
     }
     return { newChat, rows };
   }
@@ -20786,6 +20911,24 @@ export class WebNewDriver implements ParityDriver {
   }
   async archivesCyclesOpenPeek(name: string): Promise<void> {
     await this.openArchivedCyclePeek(name);
+  }
+  async archivesCyclesClickRow(name: string): Promise<void> {
+    // Row body click: archived rows render a button that opens the peek,
+    // live rows (not used here) would link to detail. Click the name's
+    // owning button and wait for the peek panel, as a user would.
+    const row = this.cycleRowRoot(name);
+    const nameLocator = row.getByText(name, { exact: true }).first();
+    const button = nameLocator.locator("xpath=ancestor::button[1]");
+    if ((await button.count()) > 0) {
+      await button.first().click({ timeout: WebNewDriver.WAIT_MS });
+    } else {
+      // Fallback for live rows (not expected on the archived tab): click the link.
+      await row.locator("a").first().click({ timeout: WebNewDriver.WAIT_MS });
+    }
+    await this.page.waitForFunction(() => new URL(location.href).searchParams.has("peekCycle"), undefined, {
+      timeout: WebNewDriver.WAIT_MS,
+    });
+    await this.archivedCyclePeekPanel().waitFor({ state: "visible", timeout: WebNewDriver.WAIT_MS });
   }
   async archivesCyclesOpenPeekLink(workspaceSlug: string, projectId: string, cycleId: string): Promise<void> {
     await this.page.goto(`/${workspaceSlug}/projects/${projectId}/archives/cycles?peekCycle=${cycleId}`);
@@ -22466,6 +22609,38 @@ export class WebNewDriver implements ParityDriver {
       await this.page.keyboard.press("Escape");
     }
     await expect.poll(() => this.archivesPeekParamName(), { timeout: WebNewDriver.WAIT_MS }).toBeNull();
+  }
+  async archivesPeekQuickActionNames(): Promise<string[]> {
+    const panel = this.archivesPeekPanel();
+    const trigger = panel.getByTestId("detail-menu-trigger").first();
+    const visibleItems = this.page.locator('[role="menuitem"]:visible');
+    for (let attempt = 0; ; attempt++) {
+      await trigger.click({ timeout: WebNewDriver.WAIT_MS });
+      try {
+        await visibleItems.first().waitFor({ timeout: 5000 });
+        break;
+      } catch {
+        if (attempt >= 2) throw new Error("[parity] archived peek quick-action menu did not open.");
+      }
+    }
+    const names = (await visibleItems.allTextContents()).map((t) => t.trim()).filter((t) => t.length > 0);
+    await this.page.keyboard.press("Escape").catch(() => {});
+    return names;
+  }
+  async archivesPeekChoose(entry: string): Promise<void> {
+    const panel = this.archivesPeekPanel();
+    const trigger = panel.getByTestId("detail-menu-trigger").first();
+    await trigger.click({ timeout: WebNewDriver.WAIT_MS });
+    const item = this.page.getByRole("menuitem").filter({ hasText: entry }).first();
+    await item.waitFor({ timeout: WebNewDriver.WAIT_MS });
+    await item.click({ timeout: WebNewDriver.WAIT_MS });
+  }
+  async archivesPeekCopyLink(): Promise<void> {
+    // The archived peek header carries its own copy-link control beside
+    // the row-menu trigger; it writes the archived detail address.
+    await this.page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    const panel = this.archivesPeekPanel();
+    await panel.getByRole("button", { name: "Copy work item link" }).first().click({ timeout: WebNewDriver.WAIT_MS });
   }
   async archivesDetailBannerText(): Promise<string | null> {
     return this.archivesDetailBannerRead();
@@ -25128,13 +25303,13 @@ export class WebNewDriver implements ParityDriver {
   // --- Settings toggle and flag gate (NEWFRONT-806, MOD-036) ---
 
   /**
-   * Open one project's Modules feature tab and settle on whichever body it
-   * shows: the modules switch (admin standing) or the settings shell's
-   * not-authorized body. Both counts are stable, so a direct address never
-   * leaves the caller reading a half-mounted screen.
+   * Open the project's merged Features page and settle on whichever body
+   * it shows: the modules switch (admin standing) or the settings
+   * shell's not-authorized body. Both counts are stable, so a direct
+   * address never leaves the caller reading a half-mounted screen.
    */
   async modulesXOpenSettingsModules(workspaceSlug: string, projectId: string): Promise<void> {
-    const path = `/${workspaceSlug}/settings/projects/${projectId}/features/modules`;
+    const path = `/${workspaceSlug}/settings/projects/${projectId}/features`;
     await this.page.goto(path, {
       waitUntil: "domcontentloaded",
       timeout: 120_000,
@@ -29384,6 +29559,15 @@ export class WebNewDriver implements ParityDriver {
       .click({ timeout: WebNewDriver.WAIT_MS });
     await this.page.waitForURL(/\/cycles\/[^/]+\/?$/, { timeout: WebNewDriver.WAIT_MS });
   }
+  async cyclesHeroTapBreakdownEntryByText(entryText: string): Promise<void> {
+    // No navigation wait: the no-assignee row carries no click action,
+    // so the scenario asserts the address stays on the list.
+    await this.cyclesHeroBreakdownCard()
+      .locator('[data-testid="hero-breakdown-entry"]')
+      .filter({ hasText: entryText })
+      .first()
+      .click({ timeout: WebNewDriver.WAIT_MS });
+  }
   async cyclesHeroOpenWorkspaceActives(workspaceSlug: string): Promise<void> {
     await this.page.goto(`/${workspaceSlug}/active-cycles`, { waitUntil: "domcontentloaded" });
     await this.page.waitForLoadState("domcontentloaded");
@@ -32795,6 +32979,25 @@ export class WebNewDriver implements ParityDriver {
 
   async modulesListCardQuickMenuVisible(name: string): Promise<boolean> {
     return this.isShown(this.modulesCardSlot(name, "menu"));
+  }
+
+  async modulesListCardQuickMenuOpacityOnHover(name: string): Promise<string> {
+    await this.modulesBoardCard(name).hover({ timeout: WebNewDriver.WAIT_MS });
+    const trigger = this.modulesCardSlot(name, "menu").getByTestId("module-row-menu-trigger").first();
+    // The trigger fades in over `transition-opacity` after hover starts, so
+    // a single immediate read can sample the transition mid-flight ("0").
+    // Poll until the settled value instead of asserting one frame.
+    let opacity = "";
+    await expect
+      .poll(
+        async () => {
+          opacity = ((await trigger.evaluate((node) => getComputedStyle(node).opacity)) ?? "").trim();
+          return opacity;
+        },
+        { timeout: WebNewDriver.WAIT_MS }
+      )
+      .toBe("1");
+    return opacity;
   }
 
   async modulesListCardClickBody(name: string): Promise<void> {
@@ -38526,9 +38729,10 @@ export class WebNewDriver implements ParityDriver {
   }
 
   // --- Project-settings feature flags oracle (NEWFRONT-393, PSET-043..047,
-  // --- PSET-061 slice). The dedicated tabs mount the settings shell
-  // --- around one switch that reads the loaded project; the switch PATCHes
-  // --- one boolean and the answered row repaints the project navigation.
+  // --- PSET-061 slice). The merged Features page mounts the settings shell
+  // --- around five switches that read the loaded project; each switch
+  // --- PATCHes one boolean and the answered row repaints the project
+  // --- navigation. The tab names which switch the oracle settles on.
   private static readonly projectFeaturesSwitchLabel = {
     views: "Enable views",
     cycles: "Enable cycles",
@@ -38537,8 +38741,11 @@ export class WebNewDriver implements ParityDriver {
     pages: "Enable pages",
   } as const;
 
+  private projectFeaturesTab: keyof typeof WebNewDriver.projectFeaturesSwitchLabel = "views";
+
   private projectFeatureSwitch(): Locator {
-    return this.page.getByRole("switch").first();
+    const label = WebNewDriver.projectFeaturesSwitchLabel[this.projectFeaturesTab];
+    return this.page.getByRole("switch", { name: label, exact: true }).first();
   }
 
   async projectFeaturesOpenTab(
@@ -38546,9 +38753,10 @@ export class WebNewDriver implements ParityDriver {
     projectId: string,
     tab: "views" | "cycles" | "intake" | "modules" | "pages"
   ): Promise<void> {
+    this.projectFeaturesTab = tab;
     const label = WebNewDriver.projectFeaturesSwitchLabel[tab];
     for (let round = 0; round < 2; round++) {
-      await this.page.goto(`/${workspaceSlug}/settings/projects/${projectId}/features/${tab}`);
+      await this.page.goto(`/${workspaceSlug}/settings/projects/${projectId}/features`);
       await this.page.waitForLoadState("domcontentloaded");
       const settled = await Promise.race([
         this.page
@@ -45280,6 +45488,7 @@ export class WebNewDriver implements ParityDriver {
       const field = form.locator(`#${id}`);
       await field.fill(value);
     };
+    await fill("setup_proof", fields.setupProof);
     await fill("first_name", fields.firstName);
     await fill("last_name", fields.lastName);
     await fill("email", fields.email);
@@ -50097,7 +50306,7 @@ export class WebNewDriver implements ParityDriver {
     let installRefsReleaseDownload = false;
     for (let index = 0; index < codeBlocks; index++) {
       const text = (await blocks.nth(index).innerText()) ?? "";
-      if (text.includes("releases/latest/download")) installRefsReleaseDownload = true;
+      if (text.includes("releases/download/pidash-v")) installRefsReleaseDownload = true;
     }
     const msi = main.locator('a[href$=".msi"]').first();
     const msiHref = (await msi.count()) > 0 ? ((await msi.getAttribute("href")) ?? null) : null;
@@ -51972,6 +52181,178 @@ export class WebNewDriver implements ParityDriver {
       )
       .not.toBe("waiting");
   }
+  async settingsGeneralReposRows(): Promise<SettingsGeneralRepoRow[]> {
+    const rows = this.page.getByTestId("general-repos-row");
+    const count = await rows.count();
+    const out: SettingsGeneralRepoRow[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const row = rows.nth(index);
+      out.push({
+        url: ((await row.getByTestId("general-repos-row-url").innerText()) ?? "").trim(),
+        provider: ((await row.getByTestId("general-repos-row-provider").innerText()) ?? "").trim(),
+        branch: ((await row.getByTestId("general-repos-row-branch").innerText()) ?? "").trim(),
+      });
+    }
+    return out;
+  }
+  async settingsGeneralReposEmptyVisible(): Promise<boolean> {
+    return (await this.page.getByTestId("general-repos-empty").count()) > 0;
+  }
+  async settingsGeneralReposAddDisabled(): Promise<boolean> {
+    const add = this.page.getByTestId("general-repos-add");
+    await add.waitFor({ state: "attached", timeout: WebNewDriver.WAIT_MS });
+    return await add.isDisabled();
+  }
+  /**
+   * Echo every project-row repos PATCH back with the written list merged
+   * on top (NEWPIDASH-413): the parity stack's Django backend stores the
+   * settings bag raw and never renders a merged list, so the scenarios
+   * answer their own writes and stay backend-agnostic. The tab re-reads
+   * the row after every write, so re-reads replay the last write for
+   * that project row; every other read passes through untouched.
+   */
+  async settingsGeneralReposEchoWrites(): Promise<void> {
+    const writtenByRow = new Map<string, unknown>();
+    const withRepos = (row: { settings?: Record<string, unknown>; repos?: unknown }, written: unknown) => {
+      row.settings = { ...(row.settings ?? {}), repos: written };
+      row.repos = written;
+      return row;
+    };
+    await this.page.route(
+      (url) => url.pathname.match(/\/api\/workspaces\/[^/]+\/projects\/[^/]+\/$/) !== null,
+      async (route) => {
+        const request = route.request();
+        const key = new URL(request.url()).pathname;
+        if (request.method() === "PATCH") {
+          const response = await route.fetch();
+          const row = (await response.json()) as {
+            settings?: Record<string, unknown>;
+            repos?: unknown;
+          };
+          const written = (request.postDataJSON() as { settings?: { repos?: unknown } } | null)?.settings?.repos;
+          if (written !== undefined) {
+            writtenByRow.set(key, written);
+            withRepos(row, written);
+          }
+          await route.fulfill({ response, json: row });
+          return;
+        }
+        const replay = request.method() === "GET" ? writtenByRow.get(key) : undefined;
+        if (replay === undefined) {
+          await route.fallback();
+          return;
+        }
+        // The tab can abandon this re-read (remount aborts the fetch and
+        // disposes the upstream answer); fall back untouched in that case
+        // rather than failing the row — the settled re-read replays.
+        try {
+          const response = await route.fetch();
+          const row = (await response.json()) as {
+            settings?: Record<string, unknown>;
+            repos?: unknown;
+          };
+          await route.fulfill({ response, json: withRepos(row, replay) });
+        } catch {
+          await route.fallback();
+        }
+      }
+    );
+  }
+  /**
+   * Every inline error the open add or edit form can show: kit input
+   * alerts render as `#{inputId}-error`, while row-level and provider
+   * errors carry testids on the section itself.
+   */
+  private static readonly REPOS_FORM_ERROR_SELECTORS = [
+    '[data-testid="general-repos-new-error"]',
+    '[data-testid="general-repos-edit-error"]',
+    '[data-testid="general-repos-new-provider-error"]',
+    '[data-testid="general-repos-edit-provider-error"]',
+    "#general-repos-new-url-error",
+    "#general-repos-new-branch-error",
+    "#general-repos-edit-url-error",
+    "#general-repos-edit-branch-error",
+  ];
+
+  private async settingsGeneralReposFormErrorText(): Promise<string> {
+    for (const selector of WebNewDriver.REPOS_FORM_ERROR_SELECTORS) {
+      const error = this.page.locator(selector).first();
+      if ((await error.count()) === 0) continue;
+      const text = ((await error.innerText({ timeout: WebNewDriver.WAIT_MS })) ?? "").trim();
+      if (text !== "") return text;
+    }
+    return "";
+  }
+
+  /**
+   * Settle a confirmed add or edit: the write answers with a project-row
+   * PATCH, while a client-side refusal surfaces an inline error with no
+   * request at all. Whichever shows first settles the confirm.
+   */
+  private async settingsGeneralReposWaitSettled(): Promise<void> {
+    let patched = false;
+    void this.page
+      .waitForResponse((seen) => seen.url().includes("/projects/") && seen.request().method() === "PATCH", {
+        timeout: WebNewDriver.WAIT_MS,
+      })
+      .then(
+        () => {
+          patched = true;
+        },
+        () => {
+          patched = false;
+        }
+      );
+    await expect
+      .poll(
+        async () => {
+          if (patched) return "settled";
+          return (await this.settingsGeneralReposFormErrorText()) !== "" ? "settled" : "waiting";
+        },
+        { timeout: WebNewDriver.WAIT_MS }
+      )
+      .toBe("settled");
+  }
+  async settingsGeneralReposAdd(url: string, branch: string): Promise<void> {
+    await this.page.getByTestId("general-repos-add").click({ timeout: WebNewDriver.WAIT_MS });
+    const urlInput = this.page.getByTestId("general-repos-new-url");
+    await urlInput.waitFor({ state: "visible", timeout: WebNewDriver.WAIT_MS });
+    await urlInput.fill(url, { timeout: WebNewDriver.WAIT_MS });
+    await this.page.getByTestId("general-repos-new-branch").fill(branch, { timeout: WebNewDriver.WAIT_MS });
+    await this.page.getByTestId("general-repos-new-confirm").click({ timeout: WebNewDriver.WAIT_MS });
+    await this.settingsGeneralReposWaitSettled();
+  }
+  async settingsGeneralReposEdit(index: number, url: string, branch: string): Promise<void> {
+    const rows = this.page.getByTestId("general-repos-row");
+    await rows.nth(index).getByTestId("general-repos-edit").click({ timeout: WebNewDriver.WAIT_MS });
+    const urlInput = this.page.getByTestId("general-repos-edit-url");
+    await urlInput.waitFor({ state: "visible", timeout: WebNewDriver.WAIT_MS });
+    await urlInput.fill(url, { timeout: WebNewDriver.WAIT_MS });
+    await this.page.getByTestId("general-repos-edit-branch").fill(branch, { timeout: WebNewDriver.WAIT_MS });
+    await this.page.getByTestId("general-repos-edit-confirm").click({ timeout: WebNewDriver.WAIT_MS });
+    await this.settingsGeneralReposWaitSettled();
+  }
+  async settingsGeneralReposRemove(index: number): Promise<void> {
+    const rows = this.page.getByTestId("general-repos-row");
+    await rows.nth(index).getByTestId("general-repos-remove").click({ timeout: WebNewDriver.WAIT_MS });
+    // Removing always writes: any subset of a valid list stays valid, so
+    // the refused branch cannot fire here.
+    await this.page.waitForResponse(
+      (seen) => seen.url().includes("/projects/") && seen.request().method() === "PATCH",
+      { timeout: WebNewDriver.WAIT_MS }
+    );
+  }
+  async settingsGeneralReposRowError(index: number): Promise<string> {
+    const error = this.page.getByTestId("general-repos-row").nth(index).getByTestId("general-repos-row-error");
+    if ((await error.count()) === 0) return "";
+    return ((await error.innerText({ timeout: WebNewDriver.WAIT_MS })) ?? "").trim();
+  }
+  async settingsGeneralReposFormError(): Promise<string> {
+    return this.settingsGeneralReposFormErrorText();
+  }
+  async settingsGeneralReposCancelForm(): Promise<void> {
+    await this.page.getByTestId("general-repos-form-cancel").click({ timeout: WebNewDriver.WAIT_MS });
+  }
   private generalEmblemDialog(): Locator {
     // Kit dialogs carry no testid (the prop does not forward), so the
     // picker scopes off its "Change emblem" heading instead.
@@ -53043,6 +53424,45 @@ export class WebNewDriver implements ParityDriver {
   }
   async aiWorkersSkeletonVisible(): Promise<boolean> {
     return (await this.page.getByTestId("project-settings-ai-workers-skeleton").count()) > 0;
+  }
+
+  // --- Project settings Issue Execution (PSET-009). The automated-run
+  // --- policy form; the run controls moved here from the General tab, so
+  // --- the page owns its open and save while the control selectors (kept
+  // --- stable across the move) stay shared with the General surface.
+
+  private issueExecutionForm(): Locator {
+    return this.page.getByRole("form", { name: "Issue Execution settings" });
+  }
+
+  async issueExecutionOpen(workspaceSlug: string, projectId: string): Promise<void> {
+    await this.page.goto(`/${workspaceSlug}/settings/projects/${projectId}/issue-execution`);
+    await this.page.waitForLoadState("domcontentloaded");
+    // Settles on the policy form or either denial view; callers assert
+    // which one they got.
+    const settle = (target: { waitFor: (options: { timeout: number }) => Promise<boolean> }): Promise<boolean> =>
+      target.waitFor({ timeout: 60_000 }).then(
+        () => true,
+        () => false
+      );
+    const settled = await Promise.race([
+      settle(this.issueExecutionForm()),
+      settle(this.page.getByRole("heading", { name: /not authorized/i }).first()),
+      settle(this.page.getByRole("heading", { name: /don.t have access/i }).first()),
+    ]);
+    if (!settled) throw new Error("[parity] Issue Execution settled on neither the form nor the denial view.");
+  }
+  async issueExecutionSave(): Promise<void> {
+    const submit = this.issueExecutionForm().getByRole("button", { name: /^(Save changes|Saving)$/ });
+    await submit.click({ timeout: WebNewDriver.WAIT_MS });
+    // A save that starts flips the button to its loading label; a save
+    // blocked by client-side validation never does. Either way this
+    // resolves once the button is back at rest (or never left it).
+    await this.issueExecutionForm()
+      .getByRole("button", { name: "Saving" })
+      .waitFor({ state: "hidden", timeout: 30_000 })
+      .catch(() => {});
+    await this.page.waitForTimeout(500);
   }
 
   // --- Nested pages (D17, PAGE-084-090). Real selectors and real server
@@ -54128,6 +54548,54 @@ export class WebNewDriver implements ParityDriver {
     const row = this.page.getByText(name, { exact: true });
     if ((await row.count()) === 0) return false;
     return row.first().isVisible();
+  }
+
+  private viewsDetailMenuTrigger(): Locator {
+    return this.page.getByTestId("project-view-detail-menu-trigger");
+  }
+
+  async viewsDetailMenuOpen(): Promise<void> {
+    const trigger = this.viewsDetailMenuTrigger();
+    await trigger.waitFor({ state: "visible", timeout: WebNewDriver.WAIT_MS });
+    await trigger.click({ timeout: WebNewDriver.WAIT_MS });
+    await this.page.getByRole("menuitem").first().waitFor({ timeout: WebNewDriver.WAIT_MS });
+  }
+
+  async viewsDetailMenuItems(): Promise<string[]> {
+    const menu = this.page.getByRole("menu");
+    await menu.getByRole("menuitem").first().waitFor({ timeout: WebNewDriver.WAIT_MS });
+    const texts = await menu.getByRole("menuitem").allInnerTexts();
+    return texts.map((text) => text.replace(/\s+/g, " ").trim()).filter((text) => text.length > 0);
+  }
+
+  async viewsDetailMenuPick(item: string): Promise<void> {
+    const menu = this.page.getByRole("menu");
+    await menu.getByRole("menuitem", { name: item }).first().click({ timeout: WebNewDriver.WAIT_MS });
+    await menu.waitFor({ state: "hidden", timeout: WebNewDriver.WAIT_MS }).catch(() => undefined);
+  }
+
+  async viewsDetailCopyLink(): Promise<string> {
+    await this.page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await this.viewsDetailMenuOpen();
+    await this.viewsDetailMenuPick("Copy link");
+    await expect
+      .poll(() => this.page.evaluate(() => navigator.clipboard.readText()), {
+        timeout: WebNewDriver.WAIT_MS,
+      })
+      .not.toBe("");
+    return this.page.evaluate(() => navigator.clipboard.readText());
+  }
+
+  async viewsDetailMenuOpenNewTabHref(): Promise<string> {
+    await this.viewsDetailMenuOpen();
+    const menu = this.page.getByRole("menu");
+    const [popup] = await Promise.all([
+      this.page.waitForEvent("popup", { timeout: WebNewDriver.WAIT_MS }),
+      menu.getByRole("menuitem", { name: "Open in new tab" }).first().click({ timeout: WebNewDriver.WAIT_MS }),
+    ]);
+    const href = popup.url();
+    await popup.close().catch(() => undefined);
+    return href;
   }
 
   // --- Workspace views list, CRUD and detail (VIEW-029-040) ---------------

@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 AUTHENTICATION_ERROR_CODES = {
     # Global
@@ -67,6 +70,7 @@ AUTHENTICATION_ERROR_CODES = {
     "ADMIN_USER_ALREADY_EXIST": 5180,
     "ADMIN_USER_DOES_NOT_EXIST": 5185,
     "ADMIN_USER_DEACTIVATED": 5190,
+    "INVALID_SETUP_PROOF": 5195,
     # Rate limit
     "RATE_LIMIT_EXCEEDED": 5900,
     # Unknown

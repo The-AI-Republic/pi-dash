@@ -1886,8 +1886,8 @@ async fn callback_success(
     let found = find_user_by_email(pool, &email).await?;
     // B4: `is_signup = bool(user)` — inverted as written.
     let is_signup = found.is_some();
-    // Avatar I/O client (`S3Storage(request)` signs the public host,
-    // `base.py:198` — `is_server=False`). Bounded S3 client (60s/60s,
+    // Avatar I/O client (`S3Storage(request, is_server=True)`,
+    // `base.py:187`; MinIO mode signs the internal endpoint). Bounded S3 client (60s/60s,
     // PIDASHCONV-1728): provider download keeps its 10s per-request
     // timeout while S3 PUT/HEAD/DELETE must not hang the callback.
     let client = super::avatar_s3_client();

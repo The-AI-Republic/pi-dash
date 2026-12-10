@@ -30,8 +30,17 @@ test(
       await expect.poll(() => driver.issueDetailTitle(), { timeout: 120_000 }).toBe(issue.name);
       await expect.poll(() => driver.sidebarProperty("State"), { timeout: 30_000 }).not.toBeNull();
       await test.step("the action row offers every add control plus Run AI", async () => {
-        for (const name of ["Add sub-work item", "Add relation", "Add link", "Attach", "Manually Run AI"]) {
+        // NEWPIDASH-306: web_new shows the run control on its own
+        // Properties row instead of the action strip.
+        const names =
+          driver.target === "web_new"
+            ? ["Add sub-work item", "Add relation", "Add link", "Attach"]
+            : ["Add sub-work item", "Add relation", "Add link", "Attach", "Manually Run AI"];
+        for (const name of names) {
           expect(await driver.page.getByRole("button", { name }).count(), name).toBeGreaterThan(0);
+        }
+        if (driver.target === "web_new") {
+          expect(await driver.page.getByRole("button", { name: "Start Run" }).count()).toBeGreaterThan(0);
         }
       });
       await test.step("a fresh issue renders no widget sections", async () => {

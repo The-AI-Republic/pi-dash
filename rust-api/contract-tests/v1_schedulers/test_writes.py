@@ -677,16 +677,15 @@ def test_name_and_description(world):
 
 
 def test_builtin_definition_is_rejected(world, conn):
+    # NEWPIDASH-256: catalog empty — `security-audit` is no longer builtin,
+    # so the former builtin is now an ordinary editable definition.
     r = send(
         "PATCH", world["keys"]["owner"], definition_url(world, world["builtin"]["id"]),
         json={"prompt": "Do something else."},
     )
-    _assert_conflict(
-        r,
-        "builtin_scheduler",
-        BUILTIN_MESSAGE,
-    )
-    assert scheduler_row(conn, world["builtin"]["id"])["prompt"] == PROMPT
+    assert r.status_code == 200, r.text
+    assert r.json()["is_builtin"] is False
+    assert scheduler_row(conn, world["builtin"]["id"])["prompt"] == "Do something else."
 
 
 def test_user_created_default_source_is_editable(world, conn):
@@ -874,6 +873,16 @@ def test_create_name_errors(world):
         400,
         {"name": ["A scheduler with the same name already exists in this workspace."]},
     )
+    # NEWPIDASH-256: the catalog is empty, so no slug is reserved. A
+    # fresh name that was once a built-in slug still creates normally,
+    # deriving that slug (PDASHOSS01-319: body `slug` is ignored).
+    fresh = send(
+        "POST", key, ws_list_url(world),
+        json=new_scheduler(world, name="Fable Security Audit", slug="ignored"),
+    )
+    assert fresh.status_code == 201, fresh.text
+    assert fresh.json()["slug"] == "fable-security-audit"
+    assert fresh.json()["is_builtin"] is False
 
 
 def test_create_validation(world, conn):
@@ -961,11 +970,12 @@ def test_workspace_admin_deletes_definition_and_installs(world, conn):
 
 
 def test_delete_builtin_is_rejected(world, conn):
+    # NEWPIDASH-256: former builtin is ordinary — delete succeeds.
     r = send(
         "DELETE", world["keys"]["owner"], definition_url(world, world["builtin"]["id"])
     )
-    _assert_conflict(r, "builtin_scheduler", BUILTIN_MESSAGE)
-    assert scheduler_row(conn, world["builtin"]["id"])["deleted_at"] is None
+    assert r.status_code == 204, r.text
+    assert scheduler_row(conn, world["builtin"]["id"])["deleted_at"] is not None
 
 
 def test_delete_precondition(world, conn):

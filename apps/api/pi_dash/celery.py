@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 # Python imports
 import os
@@ -109,6 +112,14 @@ app.conf.beat_schedule = {
     },
     "runner-sweep-stranded-dedicated-runs": {
         "task": "runner.sweep_stranded_dedicated_runs",
+        "schedule": crontab(minute="*/1"),
+    },
+    # Unsatisfiable-pin recovery — releases wedged-busy pinned runners and
+    # auto-clears pins held past RUNNER_PIN_AUTO_RELEASE_SECS, then drains
+    # the affected pods. Time-driven by nature (a pin to a dead runner
+    # produces no event), so it must live on beat. See PDASHOSS01-233.
+    "runner-reconcile-unsatisfiable-pins": {
+        "task": "runner.reconcile_unsatisfiable_pins",
         "schedule": crontab(minute="*/1"),
     },
     # Per-active-run agent stall watchdog. Backstop for the runner's own

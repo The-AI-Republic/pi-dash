@@ -42,13 +42,13 @@ afterEach(() => {
 });
 
 describe("resolveSetupPrefill", () => {
-  it("starts empty with telemetry on", () => {
+  it("starts empty with telemetry off", () => {
     expect(resolveSetupPrefill({})).toEqual({
       firstName: "",
       lastName: "",
       email: "",
       company: "",
-      telemetryChecked: true,
+      telemetryChecked: false,
     });
   });
 
@@ -65,7 +65,7 @@ describe("resolveSetupPrefill", () => {
       lastName: "Prefill",
       email: "a@example.com",
       company: "Prefill Co",
-      telemetryChecked: true,
+      telemetryChecked: false,
     });
   });
 
@@ -75,10 +75,11 @@ describe("resolveSetupPrefill", () => {
     expect(resolveSetupPrefill({ company: "Crafted Co" }).company).toBe("Crafted Co");
   });
 
-  it("turns telemetry off only on the explicit flag", () => {
-    expect(resolveSetupPrefill({ is_telemetry_enabled: "False" }).telemetryChecked).toBe(false);
+  it("turns telemetry on only for the server's explicit opt-in echo", () => {
     expect(resolveSetupPrefill({ is_telemetry_enabled: "True" }).telemetryChecked).toBe(true);
-    expect(resolveSetupPrefill({ is_telemetry_enabled: "0" }).telemetryChecked).toBe(true);
+    expect(resolveSetupPrefill({ is_telemetry_enabled: "False" }).telemetryChecked).toBe(false);
+    expect(resolveSetupPrefill({ is_telemetry_enabled: "0" }).telemetryChecked).toBe(false);
+    expect(resolveSetupPrefill({ is_telemetry_enabled: "" }).telemetryChecked).toBe(false);
   });
 });
 
@@ -100,9 +101,9 @@ describe("AdminSetupForm", () => {
     expect(token).toHaveAttribute("value", "");
     await waitFor(() => expect(token).toHaveAttribute("value", "csrf-1"));
     const telemetry = form.querySelector('input[name="is_telemetry_enabled"]');
-    expect(telemetry).toHaveAttribute("value", "True");
-    fireEvent.click(screen.getByRole("checkbox"));
     expect(telemetry).toHaveAttribute("value", "False");
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(telemetry).toHaveAttribute("value", "True");
   });
 
   it("keeps a fresh form shut with a messageless meter and no mismatch", () => {
@@ -111,7 +112,7 @@ describe("AdminSetupForm", () => {
     expect(screen.getByTestId("admin-setup-strength")).toBeInTheDocument();
     expect(screen.queryByTestId("admin-setup-strength-message")).not.toBeInTheDocument();
     expect(screen.queryByTestId("admin-setup-mismatch")).not.toBeInTheDocument();
-    expect(screen.getByRole("checkbox")).toBeChecked();
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
   });
 
   it("stays shut while the forgery token is still loading", () => {
@@ -131,6 +132,7 @@ describe("AdminSetupForm", () => {
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "short" } });
     expect(screen.getByTestId("admin-setup-submit")).toBeDisabled();
     expect(screen.getByTestId("admin-setup-strength-message")).toHaveTextContent(/8 or more characters/);
+    fireEvent.change(screen.getByLabelText("Setup proof"), { target: { value: "proof-1" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: STRONG } });
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: STRONG } });
     await waitFor(() => expect(screen.getByTestId("admin-setup-submit")).toBeEnabled());
@@ -230,19 +232,19 @@ describe("AdminSetupForm", () => {
     expect(company).toHaveAttribute("maxlength", "80");
   });
 
-  it("prefills from the redirect params with telemetry defaulting on", () => {
+  it("prefills from the redirect params with telemetry defaulting off", () => {
     renderForm({ first_name: "Parity", last_name: "Prefill", company: "Prefill Co", email: "a@example.com" });
     expect(screen.getByLabelText("First name")).toHaveValue("Parity");
     expect(screen.getByLabelText("Last name")).toHaveValue("Prefill");
     expect(screen.getByLabelText("Email")).toHaveValue("a@example.com");
     expect(screen.getByLabelText("Company")).toHaveValue("Prefill Co");
-    expect(screen.getByRole("checkbox")).toBeChecked();
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
   });
 
   it("prefills the company from the server echo spelling and honors the telemetry flag", () => {
-    renderForm({ company_name: "Server Co", is_telemetry_enabled: "False" });
+    renderForm({ company_name: "Server Co", is_telemetry_enabled: "True" });
     expect(screen.getByLabelText("Company")).toHaveValue("Server Co");
-    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    expect(screen.getByRole("checkbox")).toBeChecked();
   });
 
   it("renders crafted email/password codes inline under their field", () => {
@@ -273,12 +275,50 @@ describe("AdminSetupForm", () => {
     expect(screen.getByLabelText("Company")).toHaveValue("Bug Co");
   });
 
+  it("posts the setup proof and stays shut without it (PDASHOSS01-390)", async () => {
+    renderForm();
+    const proof = screen.getByLabelText("Setup proof");
+    expect(proof).toHaveAttribute("name", "setup_proof");
+    // A secret: masked like the password fields, never shown in clear.
+    expect(proof).toHaveAttribute("type", "password");
+    expect(proof).toBeRequired();
+    expect(proof).toHaveValue("");
+    fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Parity" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "a@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: STRONG } });
+    fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: STRONG } });
+    const submit = screen.getByTestId("admin-setup-submit");
+    await waitFor(() =>
+      expect(screen.getByTestId("admin-setup-form").querySelector('input[name="csrfmiddlewaretoken"]')).toHaveAttribute(
+        "value",
+        "csrf-1"
+      )
+    );
+    expect(submit).toBeDisabled();
+    fireEvent.change(proof, { target: { value: "proof-1" } });
+    await waitFor(() => expect(submit).toBeEnabled());
+  });
+
+  it("renders a rejected proof under the proof field and never prefills it", () => {
+    renderForm({ error_code: "5195", error_message: "parity-probe-proof", setup_proof: "leaked" } as AdminEntrySearch);
+    expect(screen.getByText("parity-probe-proof")).toHaveAttribute("id", "setup_proof-error");
+    expect(screen.queryByTestId("admin-setup-banner")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Setup proof")).toHaveValue("");
+  });
+
+  it("trims a pasted setup proof, as the terminal copy often carries whitespace", () => {
+    renderForm();
+    fireEvent.change(screen.getByLabelText("Setup proof"), { target: { value: "  proof-1\n" } });
+    expect(screen.getByLabelText("Setup proof")).toHaveValue("proof-1");
+  });
+
   it("shows the busy state while the native POST is in flight", async () => {
     renderForm();
     fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Parity" } });
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "a@example.com" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: STRONG } });
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: STRONG } });
+    fireEvent.change(screen.getByLabelText("Setup proof"), { target: { value: "proof-1" } });
     const submit = screen.getByTestId("admin-setup-submit");
     await waitFor(() => expect(submit).toBeEnabled());
     fireEvent.submit(screen.getByTestId("admin-setup-form"));

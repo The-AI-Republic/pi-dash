@@ -157,12 +157,12 @@ def _queued_run(seeder, workspace_id, owner_id, pod_id, issue_id, *,
             executor_kind, run_config, required_capabilities, thread_id,
             llm_model, usage, dispatch_attempts, cancel_reason,
             error_details, tool_plan, phase_kind, agent_metadata, pin_kind,
-            created_at)
+            created_at, failure_reason)
            VALUES (%s,%s,%s,%s,%s,%s,
                    NULL,%s,'queued','',%s,
                    %s,'{}','[]','','','{}',0,'',
                    '{}','{}','','{}','locality',
-                   now())""",
+                   now(),'')""",
         (
             run_id, workspace_id, owner_id, created_by, pod_id, issue_id,
             pinned_runner_id, trigger, executor_kind,
@@ -612,8 +612,14 @@ def _project_detail_url(workspace, project_id, issue_id):
 def test_tick_preflight_counts_pod_member_engine_only(
     seeder, daemon_world, user_client
 ):
-    """Backlog → In Progress bounces with only a ``pinned_only`` engine in
-    the pod, and dispatches once the engine takes pod work."""
+    """Backlog → In Progress fails the preflight with only a ``pinned_only``
+    engine in the pod, and passes it once the engine takes pod work.
+
+    PDASHOSS01-366 (#3274): a human move that fails the preflight keeps the
+    requested state instead of bouncing to Backlog, so the preflight outcome
+    is read from the ticker and the skip comment: a failed preflight disarms
+    the ticker (``left_ticking_state``) and posts the no-eligible-runner
+    notice; a passing one leaves the ticker armed and posts nothing."""
     ws = daemon_world["workspace"]
     project = daemon_world["project"]
     seeder.create_project_member(
@@ -640,13 +646,33 @@ def test_tick_preflight_counts_pod_member_engine_only(
             json={"state": started["id"]},
         )
 
+    def _ticker(iid):
+        return seeder.db.fetchone(
+            "SELECT enabled, disarm_reason FROM issue_agent_ticker"
+            " WHERE issue_id = %s",
+            (iid,),
+        )
+
+    def _skip_comments(iid):
+        return seeder.db.fetchone(
+            "SELECT count(*) AS n FROM issue_comments WHERE issue_id = %s"
+            " AND comment_html LIKE %s",
+            (iid, "%no eligible runner%"),
+        )["n"]
+
     response = _move()
     assert response.status_code == 200, response.text
-    # Bounced back to Backlog.
+    # Preflight failed: the human-chosen state is kept (PDASHOSS01-366),
+    # the ticker is disarmed and the skip notice posts.
     row = seeder.db.fetchone(
         "SELECT state_id FROM issues WHERE id = %s", (issue_id,)
     )
-    assert str(row["state_id"]) == backlog["id"]
+    assert str(row["state_id"]) == started["id"]
+    tick = _ticker(issue_id)
+    assert tick is not None
+    assert tick["enabled"] is False
+    assert tick["disarm_reason"] == "left_ticking_state"
+    assert _skip_comments(issue_id) == 1
 
     seeder.db.execute(
         "UPDATE runner SET pod_dispatch = 'pod_member' WHERE id = %s",
@@ -667,6 +693,11 @@ def test_tick_preflight_counts_pod_member_engine_only(
         "SELECT state_id FROM issues WHERE id = %s", (issue2,)
     )
     assert str(row["state_id"]) == started["id"]
+    # Preflight passed: the ticker stays armed and no skip notice posts.
+    tick = _ticker(issue2)
+    assert tick is not None
+    assert tick["enabled"] is True
+    assert _skip_comments(issue2) == 0
 
 
 def test_preflight_counts_offline_pod_member_engine(seeder, daemon_world):
@@ -688,6 +719,12 @@ def test_preflight_counts_offline_pod_member_engine(seeder, daemon_world):
     )
     seeder.db.execute("UPDATE projects SET default_state_id = %s WHERE id = %s", (backlog["id"], project["id"]))
     issue_id = seeder.create_issue(ws["id"], project["id"], backlog["id"])["id"]
+    # The owner moves its own issue, so Rust's default "Who can run
+    # issues" policy (DIFF-53) admits the move, as in the cases above.
+    seeder.db.execute(
+        "UPDATE issues SET created_by_id = %s, updated_by_id = %s WHERE id = %s",
+        (daemon_world["owner"]["id"], daemon_world["owner"]["id"], issue_id),
+    )
     client = _v1_client(seeder, daemon_world)
     response = client.patch(
         _project_detail_url(ws, project["id"], issue_id),

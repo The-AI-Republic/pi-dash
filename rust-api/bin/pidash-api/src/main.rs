@@ -1,10 +1,12 @@
 #![forbid(unsafe_code)]
 
-//! The `pidash-api` binary: one binary, two modes.
+//! The `pidash-api` binary: serve and worker modes, a Django ops-command
+//! port, inventory printers, and the native schema migrator.
 //!
 //! - `pidash-api serve` runs the axum HTTP server.
 //! - `pidash-api worker` runs the job worker loop plus the beat-equivalent
 //!   scheduler loop (F-09: Postgres queue, Celery-format forwarding).
+//! - `pidash-api migrate` owns the database schema (NEWPIDASH-380).
 //!
 //! This `main` is deliberately thin: `serve` and `worker` are thin
 //! callers of [`ServeBuilder`](pidash_api::startup::ServeBuilder) and
@@ -13,14 +15,7 @@
 //! composes the same builders with its own settings, seams, routes and
 //! jobs (see the runbook), so OSS and overlay boot through one code path.
 
-/// Re-export shims for the inventory mirror test (PIDASHCONV-918):
-/// the providers moved to `pidash_jobs::oss_worker`, and only the
-/// `#[cfg(test)]` mirror still addresses them through the binary.
-#[cfg(test)]
-mod execute_seams;
 mod inventory;
-#[cfg(test)]
-mod model_runtime;
 #[cfg(test)]
 mod runner_seams;
 
@@ -62,6 +57,11 @@ enum Mode {
         #[command(subcommand)]
         command: pidash_ops::OpsCommand,
     },
+    /// Manage the database schema (native migrator; owns the schema).
+    Migrate {
+        #[command(subcommand)]
+        command: MigrateCommand,
+    },
     /// Print the route inventory (parity tooling, PIDASHCONV-820).
     Routes {
         /// Emit the machine-readable inventory as JSON.
@@ -95,6 +95,68 @@ async fn worker(concurrency: u32, queue: String, no_scheduler: bool) -> MainResu
         .await
 }
 
+/// Native schema-migration commands (NEWPIDASH-380). Top-level, not under
+/// `ops`: `up` is the release/install step (replaces the Django migrator),
+/// `status` reports as JSON, and `check` is the read-only fail-fast gate the
+/// entrypoints run before services start (replaces `ops wait_for_migrations`
+/// and, once NEWPIDASH-378 lands, its interim check).
+#[derive(Debug, Subcommand)]
+enum MigrateCommand {
+    /// Apply pending migrations with MIGRATOR_DATABASE_URL; forward-only.
+    Up,
+    /// Print missing baseline and pending migrations as JSON; read-only.
+    Status,
+    /// Exit unsuccessfully when required migrations are missing; read-only.
+    Check,
+}
+
+fn nonempty_env(key: &str) -> Option<String> {
+    std::env::var(key)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+async fn migrate(command: MigrateCommand) -> MainResult {
+    let runtime_url = nonempty_env("DATABASE_URL");
+    let migrator_url = nonempty_env("MIGRATOR_DATABASE_URL");
+    match command {
+        MigrateCommand::Up => {
+            let url =
+                pidash_migration::select_up_url(migrator_url.as_deref(), runtime_url.as_deref())?;
+            let status = pidash_migration::run_up(&url).await?;
+            println!("{}", serde_json::to_string_pretty(&status)?);
+            Ok(())
+        }
+        MigrateCommand::Status => {
+            let url =
+                pidash_migration::select_read_url(runtime_url.as_deref(), migrator_url.as_deref())?;
+            let status = pidash_migration::run_status(&url).await?;
+            println!("{}", serde_json::to_string_pretty(&status)?);
+            Ok(())
+        }
+        MigrateCommand::Check => {
+            let url =
+                pidash_migration::select_read_url(runtime_url.as_deref(), migrator_url.as_deref())?;
+            // Gated here rather than via run_check so the JSON status is
+            // still printed before failing; the message mirrors
+            // Status::require_ready verbatim (kept in sync by hand).
+            let status = pidash_migration::run_status(&url).await?;
+            println!("{}", serde_json::to_string_pretty(&status)?);
+            if !status.ready() {
+                let mut missing = status.baseline_missing.clone();
+                missing.extend(status.pending.clone());
+                return Err(format!(
+                    "Database migrations are pending: {}. Run the release migrator before starting the API.",
+                    missing.join(", ")
+                )
+                .into());
+            }
+            Ok(())
+        }
+    }
+}
+
 type MainResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn main() -> MainResult {
@@ -111,7 +173,7 @@ fn main() -> MainResult {
     // carries the inventory (JSON with --json) and nothing else.
     if !matches!(
         cli.mode,
-        Mode::Ops { .. } | Mode::Routes { .. } | Mode::Jobs { .. }
+        Mode::Ops { .. } | Mode::Routes { .. } | Mode::Jobs { .. } | Mode::Migrate { .. }
     ) {
         tracing_subscriber::fmt()
             .with_env_filter(
@@ -131,6 +193,7 @@ fn main() -> MainResult {
             no_scheduler,
         } => runtime.block_on(worker(concurrency, queue, no_scheduler)),
         Mode::Ops { command } => runtime.block_on(pidash_ops::run(command)),
+        Mode::Migrate { command } => runtime.block_on(migrate(command)),
         Mode::Routes { json } => {
             if json {
                 println!("{}", inventory::routes_json());
@@ -279,6 +342,20 @@ mod tests {
     }
 
     #[test]
+    fn cli_parses_ops_instance_rotate_setup_proof() {
+        let ops = Cli::try_parse_from(["pidash-api", "ops", "instance", "rotate-setup-proof"])
+            .expect("ops instance rotate-setup-proof");
+        assert!(matches!(
+            ops.mode,
+            Mode::Ops {
+                command: pidash_ops::OpsCommand::Instance(
+                    pidash_ops::instance::InstanceCommand::RotateSetupProof
+                ),
+            }
+        ));
+    }
+
+    #[test]
     fn cli_parses_ops_instance_commands() {
         let ops = Cli::try_parse_from(["pidash-api", "ops", "instance", "configure-instance"])
             .expect("ops instance");
@@ -344,6 +421,21 @@ mod tests {
         assert!(
             Cli::try_parse_from(["pidash-api", "ops", "wait-for-db"]).is_err(),
             "kebab-case is not a Django command name"
+        );
+    }
+
+    /// `check_migrations` is new-system-only (NEWPIDASH-378 fail-fast
+    /// gate, no Django counterpart): still snake_case like the Django
+    /// names, and kebab-case is still rejected.
+    #[test]
+    fn check_migrations_name_is_snake_case() {
+        assert!(matches!(
+            parse_ops(&["check_migrations"]),
+            pidash_ops::OpsCommand::CheckMigrations
+        ));
+        assert!(
+            Cli::try_parse_from(["pidash-api", "ops", "check-migrations"]).is_err(),
+            "kebab-case is not accepted for the new command either"
         );
     }
 
@@ -420,10 +512,8 @@ mod tests {
         tasks_cleanup::register_workspace_seed(
             &mut registry,
             pool.clone(),
-            std::env::temp_dir(),
-            seed_settings.cloud_agent.clone(),
-            seed_settings.managed_runner.clone(),
-            std::sync::Arc::new(pidash_services::extensions::NoExtraToolsets),
+            Some(std::env::temp_dir()),
+            seed_settings.pidash_agent.clone(),
             std::sync::Arc::new(DefaultSeam),
         );
         tasks_cleanup::dummy_data::register(&mut registry, pool.clone());
@@ -494,15 +584,15 @@ mod tests {
         }
     }
 
-    /// PIDASHCONV-238: the worker owns all six D-05 task names with live
-    /// providers. Mirrors the `WorkerBuilder` registration: the real
+    /// PIDASHCONV-238: the worker owns all three D-05 task names with
+    /// live providers. Mirrors the `WorkerBuilder` registration: the real
     /// register fns over a lazy pool (no I/O) plus `from_env` providers
     /// (`Keyring::from_env` falls back to an empty secret, so no env is
     /// needed). `github_signals` owns no names of its own — its dispatch
     /// targets the git `post_completion_comment` task.
     #[tokio::test]
     async fn worker_registry_owns_all_d05_local_tasks() {
-        use pidash_jobs::integrations::{git_sync, github_sync};
+        use pidash_jobs::integrations::git_sync;
         use pidash_jobs::worker::Registry;
 
         // `connect_lazy` never touches the network (it needs a Tokio
@@ -519,16 +609,9 @@ mod tests {
             git_sync::LiveProviders::from_env(),
             None,
         );
-        github_sync::register_github_sync_tasks(
-            &mut registry,
-            pool.clone(),
-            github_sync::LiveTransports::from_env(),
-            None,
-        );
 
-        let mut local: Vec<&str> = git_sync::TASK_NAMES.to_vec();
-        local.extend(github_sync::TASK_NAMES);
-        assert_eq!(local.len(), 6, "D-05 local task count drifted");
+        let local: Vec<&str> = git_sync::TASK_NAMES.to_vec();
+        assert_eq!(local.len(), 3, "D-05 local task count drifted");
         for name in local {
             assert!(registry.owns(name), "{name} must be worker-owned");
         }

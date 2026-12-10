@@ -5,8 +5,9 @@
 // The connected row (parity/specs/pages.md §3.8, PAGE-013–017): each state
 // entry drives this slice's write, the delete entry opens the confirmation
 // only on a shelved page and closes it once the write lands, the move
-// dialog is mounted only for an edition that serves the move, and both
-// dialogs stay closed until their entry is chosen.
+// entry is offered only to a project admin on an unlocked page, a refused
+// move names the server's reason, and both dialogs stay closed until their
+// entry is chosen.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -38,8 +39,10 @@ interface Harness {
   deleteStatus: number;
   moveStatus: number;
   moveCalls: number;
+  moveBody: unknown;
   childPages: ReturnType<typeof makePageRow>[];
   childReadCalls: number;
+  childReadStatus: number;
   childReadRelease: (() => void) | null;
   childReadHold: Promise<void> | null;
 }
@@ -55,8 +58,10 @@ beforeEach(() => {
     deleteStatus: 204,
     moveStatus: 204,
     moveCalls: 0,
+    moveBody: null,
     childPages: [],
     childReadCalls: 0,
+    childReadStatus: 200,
     childReadRelease: null,
     childReadHold: null,
   };
@@ -80,7 +85,7 @@ beforeEach(() => {
     }
     if (url.endsWith("/move/")) {
       harness.moveCalls += 1;
-      return jsonResponse(url, harness.moveStatus, null);
+      return jsonResponse(url, harness.moveStatus, harness.moveBody);
     }
     if (
       new RegExp(`/api/workspaces/acme/projects/[0-9a-f-]+/pages/[0-9a-f-]+/$`).test(url) &&
@@ -94,7 +99,7 @@ beforeEach(() => {
     if (pagesRead !== null) {
       harness.childReadCalls += 1;
       if (harness.childReadHold !== null) await harness.childReadHold;
-      return jsonResponse(url, 200, harness.childPages);
+      return jsonResponse(url, harness.childReadStatus, harness.childPages);
     }
     throw new Error(`unexpected request: ${url}`);
   }) as never);
@@ -180,6 +185,36 @@ describe("PageRowConnected", () => {
     expect(screen.getByRole("button", { name: "Delete" })).toBeEnabled();
   });
 
+  it("keeps the delete dialog confirmable when the child count read fails", async () => {
+    harness.childReadStatus = 500;
+    renderRow({ page: makePageRow({ name: "Connected row", archived_at: "2026-10-01" }) });
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(await screen.findByRole("heading", { name: "Delete page" })).toBeInTheDocument();
+    await waitFor(() => expect(harness.childReadCalls).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Delete" })).toBeEnabled());
+    expect(screen.queryByTestId("page-delete-rehomed-loading")).not.toBeInTheDocument();
+    expect(screen.getByTestId("page-delete-rehomed-error")).toHaveTextContent(
+      "The sub-page count could not be loaded."
+    );
+  });
+
+  it("refetches the child count from the dialog error retry", async () => {
+    harness.childReadStatus = 500;
+    renderRow({ page: makePageRow({ name: "Connected row", archived_at: "2026-10-01" }) });
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    await screen.findByTestId("page-delete-rehomed-error");
+    const before = harness.childReadCalls;
+    harness.childReadStatus = 200;
+    harness.childPages = [makePageRow({ name: "Shelved child", archived_at: "2026-10-01" })];
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(harness.childReadCalls).toBeGreaterThan(before));
+    expect(await screen.findByTestId("page-delete-rehomed")).toHaveTextContent(
+      "1 sub-page will move to the top level."
+    );
+  });
+
   it("keeps the delete dialog open when the write is refused", async () => {
     harness.deleteStatus = 500;
     renderRow({ page: makePageRow({ name: "Connected row", archived_at: "2026-10-01" }) });
@@ -192,9 +227,16 @@ describe("PageRowConnected", () => {
     expect(screen.getByRole("heading", { name: "Delete page" })).toBeInTheDocument();
   });
 
-  it("mounts the move dialog only where the edition serves the move", () => {
+  it("offers no move entry when the viewer cannot move (guest or outsider)", () => {
     renderRow();
     openMenu();
+    expect(screen.queryByRole("menuitem", { name: "Move to project…" })).not.toBeInTheDocument();
+  });
+
+  it("offers no move entry on a locked page, even to an admin", () => {
+    renderRow({ canMove: true, page: makePageRow({ name: "Connected row", is_locked: true }) });
+    openMenu();
+    expect(screen.getByRole("menuitem", { name: "Unlock" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Move to project…" })).not.toBeInTheDocument();
   });
 
@@ -274,4 +316,47 @@ describe("PageRowConnected", () => {
     await waitFor(() => expect(toaster.notifyError).toHaveBeenCalledWith("Page could not be moved."));
     expect(PAGES_PAGE_ID).toMatch(/^[0-9a-f-]{36}$/);
   });
+
+  it("names the server's reason when the move is refused and keeps the dialog open", async () => {
+    harness.moveStatus = 400;
+    harness.moveBody = { error: "Page is locked", error_code: 4701, error_message: "PAGE_LOCKED" };
+    pickerHarness.projects = [targetProjectRow()];
+    renderRow({ canMove: true });
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to project…" }));
+    await screen.findByRole("heading", { name: "Move page" });
+    fireEvent.click(screen.getByRole("button", { name: "Select a project" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Target project/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Move page" }));
+    await waitFor(() => expect(toaster.notifyError).toHaveBeenCalledWith("Page could not be moved.", "Page is locked"));
+    expect(toaster.notifySuccess).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "Move page" })).toBeInTheDocument();
+  });
 });
+
+function targetProjectRow(): Record<string, unknown> {
+  return {
+    id: "33333333-3333-4333-8333-333333333333",
+    name: "Target project",
+    identifier: "TARG",
+    sort_order: null,
+    logo_props: {},
+    member_role: 20,
+    intake_count: 0,
+    archived_at: null,
+    workspace: "44444444-4444-4444-8444-444444444444",
+    cycle_view: false,
+    issue_views_view: false,
+    module_view: false,
+    page_view: false,
+    inbox_view: false,
+    is_default: false,
+    guest_view_all_features: false,
+    project_lead: null,
+    network: 0,
+    created_at: "2026-01-01T00:00:00.000Z",
+    updated_at: "2026-01-01T00:00:00.000Z",
+    created_by: null,
+    updated_by: null,
+  };
+}

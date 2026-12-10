@@ -12,7 +12,7 @@ def sched_list(world):
 
 SCHEDULER_KEYS = {
     "id", "workspace", "slug", "name", "description", "prompt", "color",
-    "source", "is_enabled", "active_binding_count", "created_at",
+    "source", "is_builtin", "is_enabled", "active_binding_count", "created_at",
     "updated_at",
 }
 
@@ -23,7 +23,6 @@ NAME_TAKEN = {
     "name": ["A scheduler with the same name already exists in this workspace."]
 }
 NAME_NEEDS_ALNUM = {"name": ["Name must contain at least one letter or digit."]}
-
 
 def test_list_empty(org):
     r = org.request("GET", sched_list(org), "admin")

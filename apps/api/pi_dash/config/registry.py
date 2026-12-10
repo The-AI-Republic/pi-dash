@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 """Single source of truth for where each config value is read from.
 
@@ -195,8 +198,12 @@ _ENV_INFRA = {
     "MIN_RUNNER_VERSION": None,
     "RUNNER_AGENT_STALL_THRESHOLD_SECS": 360,
     "RUNNER_AGENT_OBSERVABILITY_STALE_SECS": 90,
+    # Bounded auto-release for unsatisfiable runner pins (PDASHOSS01-233).
+    "RUNNER_PIN_AUTO_RELEASE_SECS": 600,
     # Desktop-bundled managed runner (.ai_design/managed_runner/design.md §16).
     "MANAGED_RUNNER_ENABLED": "false",
+    # Desktop session handoff kill switch (desktop_unified_signin §5.1): default on.
+    "DESKTOP_SESSION_HANDOFF_ENABLED": "true",
     "MANAGED_RUNNER_QUEUED_MAX_AGE_SECS": 43200,
     "DEDICATED_RUN_QUEUED_MAX_AGE_SECS": 43200,
     "MANAGED_RUNNER_GRACEFUL_STOP_SECS": 30,

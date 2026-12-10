@@ -14,7 +14,7 @@ describe("intake addresses (INT-002)", () => {
     expect(retiredInboxHref("acme", "p-1")).toBe("/acme/projects/p-1/inbox");
   });
 
-  it("targets the feature leaf, never the bare index", () => {
-    expect(intakeFeatureSettingsHref("acme", "p-1")).toBe("/acme/settings/projects/p-1/features/intake");
+  it("targets the merged Features page that renders the intake switch", () => {
+    expect(intakeFeatureSettingsHref("acme", "p-1")).toBe("/acme/settings/projects/p-1/features");
   });
 });

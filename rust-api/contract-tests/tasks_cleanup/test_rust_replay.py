@@ -922,6 +922,48 @@ def test_rust_hard_delete_mutual_project_state(db_conn):
 
 
 
+def test_rust_hard_delete_project_with_live_states(db_conn):
+    """NEWPIDASH-449: a due tombstoned project whose states stayed live.
+
+    Soft-deleting a project leaves its ``states`` rows live (prod held 5
+    such projects with 22 live states, e.g. the db/0184 ``Paused`` rows).
+    Django's Collector cascades ``states.project_id`` unscoped, so the
+    project and every one of its states go in the project's pass; the
+    Rust port failed the whole task on the ``states`` FK instead.
+    """
+    tag = uuid.uuid4().hex[:8]
+    chain = seed_helpers.issue_chain(db_conn, f"449live{tag}")
+    paused = insert_row(
+        db_conn,
+        "states",
+        {
+            "workspace_id": str(chain["workspace"]["id"]),
+            "project_id": str(chain["project"]["id"]),
+            "name": "Paused",
+            "description": "",
+            "color": "#888888",
+            "slug": f"paused-{tag}",
+            "sequence": 70000,
+            "group": "backlog",
+            "default": False,
+            "is_triage": False,
+        },
+    )
+    _tombstone(db_conn, "projects", chain["project"]["id"])
+    _tombstone(db_conn, "issues", chain["issue"]["id"])
+    rust_queue.publish(f"{M}.deletion_task.hard_delete")
+    for table, pk in (
+        ("projects", chain["project"]["id"]),
+        ("states", chain["state"]["id"]),
+        ("states", paused["id"]),
+        ("issues", chain["issue"]["id"]),
+    ):
+        wait_for(
+            lambda t=table, k=pk: _missing(db_conn, t, k),
+            what=f"{table} row of a due project hard-deleted by rust worker",
+        )
+
+
 def _future(days: int = 30) -> str:
     return (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()
 
@@ -1650,6 +1692,8 @@ def test_rust_workspace_seed_before_after(db_conn):
     # bot audit, first-project default, workspace timezone.
     assert _seed_count(db_conn, "projects") == before_projects + 1
     assert project["name"] == workspace["name"]
+    # No repo bound: `save()` resolves the blank work type (PDASHOSS01-234).
+    assert project["default_work_type"] == "general"
     expected_identifier = "".join(
         ch for ch in workspace["name"] if ch.isalnum()
     )[:5].upper()
@@ -2015,6 +2059,8 @@ def test_rust_dummy_data_before_after(db_conn):
     assert project["is_default"] is True
     assert project["intake_view"] is True
     assert project["default_agent_executor"] == "local_runner"
+    # No repo bound: `save()` resolves the blank work type (PDASHOSS01-234).
+    assert project["default_work_type"] == "general"
     assert project["timezone"] == workspace["timezone"]
     assert project["created_by_id"] is None
     assert project["updated_by_id"] is None

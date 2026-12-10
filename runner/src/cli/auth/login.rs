@@ -4,7 +4,9 @@
 //!
 //! 1. `POST /api/v1/auth/device/start/` — get `user_code` + `device_code`.
 //! 2. Show `user_code` + verification URI; try to open the URL in a
-//!    browser as a convenience.
+//!    browser as a convenience. The URI must be on the cloud's own origin
+//!    (the sign-in stops otherwise), and the browser gets the bare page:
+//!    the user types the code, which never travels in a launched URL.
 //! 3. Poll `POST /api/v1/auth/device/token/` at the cloud-specified
 //!    interval until the user approves in the browser, hits a terminal
 //!    error, or the grant expires.
@@ -29,7 +31,7 @@ use std::time::Duration;
 
 use crate::cli::runner_ops;
 use crate::config::file;
-use crate::engine::api::{EngineApi, EngineSignInState, IssuedEngineCredential};
+use crate::pidash_agent::api::{EngineSignInState, IssuedPidashAgentCredential, PidashAgentApi};
 use crate::util::paths::Paths;
 
 #[derive(Debug, ClapArgs)]
@@ -74,7 +76,7 @@ pub struct Args {
     #[arg(long, hide = true)]
     pub device_code_stdin: bool,
 
-    /// Sign in only the built-in engine (design §4.3): renew its 14-day
+    /// Sign in only the Pi Dash Agent (design §4.3): renew its 14-day
     /// credential without touching the daemon's, or add the engine to an
     /// install that signed in before it existed. Needs this computer to be
     /// signed in already (the credential is bound to its machine token).
@@ -99,12 +101,12 @@ struct TokenSuccess {
     #[serde(default)]
     user_email: Option<String>,
     /// Issued with the daemon credential when the instance can serve the
-    /// built-in engine (design §4.3).
+    /// Pi Dash Agent (design §4.3).
     #[serde(default)]
-    engine_credential: Option<IssuedEngineCredential>,
+    engine_credential: Option<IssuedPidashAgentCredential>,
     #[serde(
         default,
-        deserialize_with = "crate::engine::api::lenient_sign_in_state"
+        deserialize_with = "crate::pidash_agent::api::lenient_sign_in_state"
     )]
     engine_sign_in_state: Option<EngineSignInState>,
     // The server also returns `workspace_slug` here (the workspace the
@@ -121,10 +123,10 @@ struct MachineTokenResponse {
     /// The engine credential, when the server issues it with the machine
     /// token rather than with the device token.
     #[serde(default)]
-    engine_credential: Option<IssuedEngineCredential>,
+    engine_credential: Option<IssuedPidashAgentCredential>,
     #[serde(
         default,
-        deserialize_with = "crate::engine::api::lenient_sign_in_state"
+        deserialize_with = "crate::pidash_agent::api::lenient_sign_in_state"
     )]
     engine_sign_in_state: Option<EngineSignInState>,
 }
@@ -170,6 +172,9 @@ struct LoginOutcome {
 async fn login_and_bind_workspace(args: &Args, paths: &Paths) -> Result<LoginOutcome> {
     let (cloud_url, source) = resolve_cloud_url(args, paths)?;
     crate::cli::connect::validate_cloud_url(&cloud_url)?;
+    // Refuse another cloud (without `--force`) before anything else, so a
+    // refused sign-in never signs the current account out (§6.4).
+    runner_ops::check_cloud_binding(paths, &cloud_url, args.force)?;
 
     // Only worth saying when we chose for them. If they passed `--url` or
     // this host is already enrolled, repeating the URL back is noise.
@@ -203,31 +208,86 @@ async fn login_and_bind_workspace(args: &Args, paths: &Paths) -> Result<LoginOut
         },
         None => {
             let start = start_device_code(&client, &cloud_url).await?;
-
-            print_user_code_block(&start);
-
-            if !args.no_browser {
-                let with_code = format!("{}?code={}", start.verification_uri, start.user_code);
-                let _ = crate::util::browser::open_url(&with_code);
-            }
+            hand_off_to_browser(&cloud_url, &start, args.no_browser)?;
             start
         }
     };
 
     let token = poll_for_token(&client, &cloud_url, &start).await?;
 
-    // Refuse a cloud mismatch, and make sure `config.toml` exists so the
-    // dev-machine id can be persisted. Only after approval, so an aborted
-    // login on a fresh host leaves no config behind (bare `pidash` then
-    // still drops into login).
-    runner_ops::bind_cloud(paths, &cloud_url, args.force)
-        .context("binding config.toml to the cloud")?;
-
     println!();
     if let Some(email) = token.user_email.as_deref() {
         println!("✓ Logged in as {email}.");
     } else {
         println!("✓ Logged in.");
+    }
+
+    // Account switch (desktop_unified_signin §6.4): this computer is signed
+    // in (or was) as another account. The old account is signed out first
+    // (on its own cloud), its machine identity parked, and the new
+    // account's own identity restored (or the machine id cleared so a new
+    // one is minted). Runs before the cloud bind, so the old account's
+    // revokes reach its own cloud; the restore runs after the bind, so the
+    // new identity is keyed by the sign-in's cloud.
+    let incoming_user_id = fetch_user_id(&client, &cloud_url, &token.access_token).await;
+    let mut switched = false;
+    let mut switch_restore_account: Option<super::switch::SwitchAccount> = None;
+    if let Ok(cfg) = file::load_config(paths) {
+        let stored_cloud = cfg.daemon.cloud_url.clone();
+        match super::switch::plan_switch(
+            &cfg,
+            &cloud_url,
+            token.user_email.as_deref(),
+            incoming_user_id.as_deref(),
+        ) {
+            super::switch::SwitchPlan::None => {}
+            super::switch::SwitchPlan::Switch {
+                previous,
+                incoming,
+                signed_in,
+            } => {
+                let active = super::switch::count_active_runs(paths).await;
+                if !super::switch::confirm_switch(
+                    previous.email.as_deref(),
+                    incoming.email.as_deref(),
+                    active,
+                ) {
+                    anyhow::bail!(
+                        "sign-in cancelled; this computer is still signed in as the previous account"
+                    );
+                }
+                // Park: sign the old account out first when it holds live
+                // credentials (revokes them on its own cloud; its
+                // `signed_out` event is recorded), then move its machine
+                // identity to the parked store, keyed by that cloud.
+                if signed_in {
+                    sign_out_previous(paths).await?;
+                }
+                if active > 0 {
+                    println!(
+                        "  {active} in-flight task(s) end as failed; the account can retry them by hand."
+                    );
+                }
+                super::switch::park_identity(paths, &stored_cloud, &previous)
+                    .context("parking the previous account's machine identity")?;
+                switched = true;
+                switch_restore_account = Some(incoming);
+            }
+        }
+    }
+
+    // Make sure `config.toml` exists and is bound to this cloud (the
+    // mismatch was refused up front; `--force` rebinds here, after the
+    // old cloud's account was signed out above) so the dev-machine id can
+    // be persisted. Only after approval, so an aborted
+    // login on a fresh host leaves no config behind (bare `pidash` then
+    // still drops into login).
+    runner_ops::bind_cloud(paths, &cloud_url, args.force)
+        .context("binding config.toml to the cloud")?;
+
+    if let Some(incoming) = switch_restore_account.take() {
+        super::switch::restore_or_clear_identity(paths, &cloud_url, &incoming)
+            .context("restoring the new account's machine identity")?;
     }
 
     // One daemon serves several workspaces (design §4.9). `--workspace`
@@ -269,15 +329,6 @@ async fn login_and_bind_workspace(args: &Args, paths: &Paths) -> Result<LoginOut
             false,
         )),
     );
-    let cfg = runner_ops::store_workspace_token(
-        paths,
-        &cloud_url,
-        &machine_token.workspace_slug,
-        &machine_token.machine_token,
-        explicit_workspace.is_none(),
-        args.force,
-    )
-    .context("writing dev-machine token to config.toml")?;
     // The engine credential arrives with this sign-in when the instance
     // can serve the engine (design §4.3): on the device token or the
     // machine-token exchange.
@@ -287,26 +338,35 @@ async fn login_and_bind_workspace(args: &Args, paths: &Paths) -> Result<LoginOut
         .or(token.engine_credential.clone());
     let engine_state = machine_token
         .engine_sign_in_state
-        .or(token.engine_sign_in_state);
-    if let Some(credential) = engine_credential {
-        runner_ops::store_engine_credential(
-            paths,
-            Some(&credential),
-            engine_state.unwrap_or(EngineSignInState::Active),
-        )
-        .context("storing the engine credential")?;
-        println!(
+        .or(token.engine_sign_in_state)
+        .unwrap_or(EngineSignInState::Active);
+    let user_id = fetch_user_id(&client, &cloud_url, &machine_token.machine_token)
+        .await
+        .or(incoming_user_id);
+    // The credentials, the account and the `signed_in` event in one write
+    // (design §6.1).
+    let cfg = runner_ops::store_sign_in(
+        paths,
+        &runner_ops::SignIn {
+            cloud_url: &cloud_url,
+            slug: &machine_token.workspace_slug,
+            token: &machine_token.machine_token,
+            as_default: explicit_workspace.is_none(),
+            force: args.force,
+            engine: engine_credential.as_ref().map(|c| (c, engine_state)),
+            email: token.user_email.as_deref(),
+            user_id: user_id.as_deref(),
+        },
+    )
+    .context("writing dev-machine token to config.toml")?;
+    match &engine_credential {
+        Some(credential) => println!(
             "  Built-in engine: signed in{}",
             until(credential.expires_at)
-        );
-    } else {
-        println!("  Built-in engine: not signed in by this server (`pidash login --engine` later)");
-    }
-    let user_id = fetch_user_id(&client, &cloud_url, &machine_token.machine_token).await;
-    if let Err(e) =
-        runner_ops::store_account(paths, token.user_email.as_deref(), user_id.as_deref())
-    {
-        tracing::warn!("recording the signed-in account failed: {e:#}");
+        ),
+        None => println!(
+            "  Built-in engine: not signed in by this server (`pidash login --engine` later)"
+        ),
     }
     println!("  Workspace: {}", machine_token.workspace_slug);
     let signed_in = cfg
@@ -321,8 +381,21 @@ async fn login_and_bind_workspace(args: &Args, paths: &Paths) -> Result<LoginOut
 
     // A running daemon picks the new or refreshed token up without a
     // restart. Best-effort: no daemon, or an older one, just means the
-    // token is used from the next start.
-    crate::service::reload::notify_credentials_changed(paths).await;
+    // token is used from the next start. An account switch changed the
+    // daemon's identity, which needs a restart (design §6.4 step 4).
+    if switched {
+        let outcome = crate::service::reload::restart_and_verify(paths).await;
+        if outcome.ok {
+            println!("  Daemon restarted as this account.");
+        } else {
+            println!(
+                "  The daemon needs a restart to serve this account: {}",
+                outcome.detail.unwrap_or_else(|| outcome.summary.clone())
+            );
+        }
+    } else {
+        crate::service::reload::notify_credentials_changed(paths).await;
+    }
 
     // "Is this <label>, last seen <date>? Replace it" (design §4.10). Only
     // for a new machine and only with someone at the terminal: the desktop
@@ -348,6 +421,45 @@ async fn login_and_bind_workspace(args: &Args, paths: &Paths) -> Result<LoginOut
     }
 
     Ok(LoginOutcome { cloud_url })
+}
+
+/// Sign the previous account out before a switch (§6.4). Its credentials
+/// are revoked on its own cloud when that cloud answers; when it cannot be
+/// reached they are forgotten locally instead (with a warning), so the
+/// switch does not stop half-way with the engine already signed out.
+async fn sign_out_previous(paths: &Paths) -> Result<()> {
+    let remote = super::logout::run(
+        super::logout::Args {
+            local_only: false,
+            workspace: None,
+        },
+        paths,
+    )
+    .await;
+    match remote {
+        Ok(()) => Ok(()),
+        Err(e) if is_transport_error(&e) => {
+            eprintln!(
+                "warning: the previous account's cloud did not answer ({e:#}); signing it out on this computer only"
+            );
+            super::logout::run(
+                super::logout::Args {
+                    local_only: true,
+                    workspace: None,
+                },
+                paths,
+            )
+            .await
+            .context("signing out the previous account before the switch")
+        }
+        Err(e) => Err(e).context("signing out the previous account before the switch"),
+    }
+}
+
+/// A network failure (no answer, timeout, TLS), as opposed to a local error.
+fn is_transport_error(e: &anyhow::Error) -> bool {
+    e.chain()
+        .any(|c| c.downcast_ref::<reqwest::Error>().is_some())
 }
 
 /// ` (until <date>)`, or nothing when the expiry is unknown.
@@ -397,7 +509,7 @@ async fn engine_login(args: &Args, paths: &Paths) -> Result<()> {
                 "this computer holds no daemon credential; run `pidash auth login` first (it signs in the engine too)"
             )
         })?;
-    let api = EngineApi::new(&cloud_url)?;
+    let api = PidashAgentApi::new(&cloud_url)?;
     let (device_code, interval, expires_in) = if args.device_code_stdin {
         (read_device_code(std::io::stdin().lock())?, 1, 300)
     } else {
@@ -407,11 +519,7 @@ async fn engine_login(args: &Args, paths: &Paths) -> Result<()> {
             .map_err(|e| anyhow::anyhow!("starting the engine sign-in failed: {e}"))?;
         let start: StartResponse =
             serde_json::from_value(raw).context("parsing the device-code start response")?;
-        print_user_code_block(&start);
-        if !args.no_browser {
-            let with_code = format!("{}?code={}", start.verification_uri, start.user_code);
-            let _ = crate::util::browser::open_url(&with_code);
-        }
+        hand_off_to_browser(&cloud_url, &start, args.no_browser)?;
         (start.device_code, start.interval, start.expires_in)
     };
     let granted = poll_engine_grant(
@@ -444,13 +552,13 @@ async fn engine_login(args: &Args, paths: &Paths) -> Result<()> {
 /// Redeem an engine-only grant until the user approves it, with the
 /// machine token that binds the credential to this computer.
 pub(crate) async fn poll_engine_grant(
-    api: &EngineApi,
+    api: &PidashAgentApi,
     device_code: &str,
     machine_token: &str,
     interval: Duration,
     within: Duration,
-) -> Result<crate::engine::api::EngineGrantResponse> {
-    use crate::engine::api::GrantPoll;
+) -> Result<crate::pidash_agent::api::PidashAgentGrantResponse> {
+    use crate::pidash_agent::api::GrantPoll;
     let deadline = std::time::Instant::now() + within;
     let mut interval = interval;
     loop {
@@ -551,16 +659,74 @@ async fn start_device_code(client: &reqwest::Client, cloud_url: &str) -> Result<
         .context("parsing device-code start response")
 }
 
-fn print_user_code_block(start: &StartResponse) {
+/// Show the one-time code and the approval page, then (unless
+/// `no_browser`) open that page. Both browser launch sites of a sign-in go
+/// through here.
+///
+/// The page must be on the origin being signed in to
+/// ([`bound_verification_page`]); otherwise the sign-in stops before
+/// anything is shown, opened or polled. The browser gets the bare page,
+/// never the code: the user types the code they see here, so a code never
+/// lands in browser history, a URL handler's argv or a referrer.
+fn hand_off_to_browser(cloud_url: &str, start: &StartResponse, no_browser: bool) -> Result<()> {
+    let page = bound_verification_page(cloud_url, &start.verification_uri)?;
+    print_user_code_block(start, &page);
+    if !no_browser {
+        let _ = crate::util::browser::open_url(&page);
+    }
+    Ok(())
+}
+
+/// The server's approval page, checked against the cloud this sign-in
+/// talks to, with any query or fragment dropped.
+///
+/// The page must have the cloud URL's scheme, host and port, and no user
+/// info. One exception: on a loopback cloud (local development, where the
+/// API and the web app listen on different ports) the port may differ. A
+/// page anywhere else is refused, so a misconfigured or hostile server
+/// cannot send the user to approve a sign-in on another site.
+fn bound_verification_page(cloud_url: &str, page: &str) -> Result<String> {
+    let refuse = || {
+        anyhow::anyhow!(
+            "the server's sign-in page ({page}) is not on {cloud_url}; refusing to continue. \
+             Check the server's public web address setting, or pass the right `--url`."
+        )
+    };
+    let cloud = reqwest::Url::parse(cloud_url).map_err(|_| refuse())?;
+    let mut page_url = reqwest::Url::parse(page).map_err(|_| refuse())?;
+    let same_host = matches!(
+        (cloud.host(), page_url.host()),
+        (Some(a), Some(b)) if a == b
+    );
+    let loopback = cloud.host_str().is_some_and(is_loopback_host);
+    let same_port = page_url.port_or_known_default() == cloud.port_or_known_default();
+    let bound = page_url.scheme() == cloud.scheme()
+        && same_host
+        && (same_port || loopback)
+        && page_url.username().is_empty()
+        && page_url.password().is_none();
+    if !bound {
+        return Err(refuse());
+    }
+    page_url.set_query(None);
+    page_url.set_fragment(None);
+    Ok(page_url.into())
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1" | "[::1]" | "::1")
+}
+
+fn print_user_code_block(start: &StartResponse, page: &str) {
     let minutes = start.expires_in / 60;
     println!();
     println!("First, copy your one-time code:");
     println!();
     println!("    {}", start.user_code);
     println!();
-    println!("Then open this URL in your browser and approve the login:");
+    println!("Then open this URL in your browser, enter the code and approve the login:");
     println!();
-    println!("    {}", start.verification_uri);
+    println!("    {page}");
     println!();
     println!("(Code expires in {minutes} minutes.)");
     println!();
@@ -602,7 +768,7 @@ async fn poll_for_token(
             return serde_json::from_str::<TokenSuccess>(&body_text).map_err(|e| {
                 anyhow::anyhow!(
                     "parsing device-code token response: {}",
-                    crate::engine::api::unparsable(&e)
+                    crate::pidash_agent::api::unparsable(&e)
                 )
             });
         }
@@ -785,7 +951,7 @@ fn parse_machine_token_response(body: &str) -> Result<MachineTokenResponse> {
     serde_json::from_str::<MachineTokenResponse>(body).map_err(|e| {
         anyhow::anyhow!(
             "parsing machine-token exchange response: {}",
-            crate::engine::api::unparsable(&e)
+            crate::pidash_agent::api::unparsable(&e)
         )
     })
 }
@@ -815,6 +981,44 @@ fn pick_workspace(workspaces: &[WorkspaceRow]) -> Result<&WorkspaceRow> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_switch_signs_the_previous_account_out_locally_when_its_cloud_is_down() {
+        use crate::config::schema::{AuthEventReason, CliSection, Config, DaemonConfig};
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            config_dir: tmp.path().join("config"),
+            data_dir: tmp.path().join("data"),
+            runtime_dir: tmp.path().join("runtime"),
+            machine_context_dir: tmp.path().join("config"),
+        };
+        let cfg = Config {
+            version: 2,
+            // Nothing listens on port 1: every request fails to connect.
+            daemon: DaemonConfig {
+                cloud_url: "http://127.0.0.1:1".into(),
+                ..DaemonConfig::default()
+            },
+            runners: vec![],
+            cli: Some(CliSection {
+                token: Some("mt_old".into()),
+                workspace_slug: Some("acme".into()),
+                account_email: Some("old@example.com".into()),
+                ..Default::default()
+            }),
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+        };
+        file::write_config(&paths, &cfg).unwrap();
+
+        sign_out_previous(&paths).await.unwrap();
+
+        let after = file::load_config(&paths).unwrap();
+        assert!(after.cli.unwrap().workspace_tokens().is_empty());
+        let event = after.auth_event.unwrap();
+        assert_eq!(event.reason, Some(AuthEventReason::Logout));
+    }
 
     #[test]
     fn a_machine_token_parse_error_never_prints_the_credentials() {
@@ -929,13 +1133,13 @@ mod tests {
 
     #[tokio::test]
     async fn engine_login_redeems_the_grant_with_the_machine_token() {
-        use crate::engine::test_server::{self, Handler};
+        use crate::pidash_agent::test_server::{self, Handler};
         use std::sync::Arc;
         use std::sync::atomic::{AtomicUsize, Ordering};
         let polls = Arc::new(AtomicUsize::new(0));
         let p = polls.clone();
         let handler: Handler = Arc::new(move |req| {
-            assert_eq!(req.path, crate::engine::api::DEVICE_TOKEN_PATH);
+            assert_eq!(req.path, crate::pidash_agent::api::DEVICE_TOKEN_PATH);
             // The machine token binds the credential to this machine.
             if req.bearer() != Some("mt_acme") {
                 return (401, r#"{"error":"machine_token_required"}"#.into());
@@ -952,7 +1156,7 @@ mod tests {
             )
         });
         let server = test_server::start(handler).await;
-        let api = EngineApi::new(&server.url).unwrap();
+        let api = PidashAgentApi::new(&server.url).unwrap();
         let granted = poll_engine_grant(
             &api,
             "DEV-1",
@@ -988,7 +1192,7 @@ mod tests {
         // A denied grant is an error, not a credential.
         let denied: Handler = Arc::new(|_| (400, r#"{"error":"access_denied"}"#.into()));
         let server = test_server::start(denied).await;
-        let api = EngineApi::new(&server.url).unwrap();
+        let api = PidashAgentApi::new(&server.url).unwrap();
         let err = poll_engine_grant(
             &api,
             "DEV-1",
@@ -999,5 +1203,253 @@ mod tests {
         .await
         .unwrap_err();
         assert!(err.to_string().contains("denied"), "{err}");
+    }
+
+    // ---- Browser hand-off: the page is the cloud's own, and the URL carries
+    // no code (the user types the code they see in the terminal).
+
+    const USER_CODE: &str = "WXYZ-1234";
+
+    /// A fake Pi Dash whose device-code start answers with `page(server
+    /// url)` as the verification page, and whose token endpoint denies the
+    /// grant, so a sign-in stops right after the browser hand-off.
+    async fn device_server(
+        page: fn(&str) -> String,
+    ) -> crate::pidash_agent::test_server::MockServer {
+        use crate::pidash_agent::test_server::{self, Handler};
+        use std::sync::{Arc, OnceLock};
+        let base: Arc<OnceLock<String>> = Arc::default();
+        let b = base.clone();
+        let handler: Handler = Arc::new(move |req| {
+            if req.path == crate::pidash_agent::api::DEVICE_START_PATH {
+                let uri = page(b.get().map(String::as_str).unwrap_or_default());
+                let body = serde_json::json!({
+                    "device_code": "DEV-1",
+                    "user_code": USER_CODE,
+                    "verification_uri": uri,
+                    "expires_in": 60,
+                    "interval": 1,
+                });
+                return (200, body.to_string());
+            }
+            (400, r#"{"error":"access_denied"}"#.into())
+        });
+        let server = test_server::start(handler).await;
+        base.set(server.url.clone()).unwrap();
+        server
+    }
+
+    fn own_page(base: &str) -> String {
+        format!("{base}/auth/device/")
+    }
+
+    fn foreign_page(_base: &str) -> String {
+        "https://elsewhere.example/auth/device/".into()
+    }
+
+    fn browser_args(url: Option<&str>, engine: bool) -> Args {
+        Args {
+            no_browser: false,
+            engine,
+            ..args_with_url(url)
+        }
+    }
+
+    fn assert_code_free(launched: &[String]) {
+        for url in launched {
+            assert!(!url.contains(USER_CODE), "code in launched URL: {url}");
+            assert!(!url.contains("code="), "code in launched URL: {url}");
+        }
+    }
+
+    fn engine_ready_host(paths: &Paths, cloud_url: &str) {
+        runner_ops::write_cli_token(paths, cloud_url, "mt_acme", false).unwrap();
+    }
+
+    #[tokio::test]
+    async fn sign_in_opens_the_cloud_page_without_the_code() {
+        let server = device_server(own_page).await;
+        let tmp = tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        crate::util::browser::test_launches::start();
+        let err = login_and_bind_workspace(&browser_args(Some(&server.url), false), &paths)
+            .await
+            .err()
+            .expect("the fake server denies the grant");
+        let launched = crate::util::browser::test_launches::take();
+        assert!(err.to_string().contains("denied"), "{err:#}");
+        assert_eq!(launched, vec![own_page(&server.url)]);
+        assert_code_free(&launched);
+    }
+
+    #[tokio::test]
+    async fn engine_sign_in_opens_the_cloud_page_without_the_code() {
+        let server = device_server(own_page).await;
+        let tmp = tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        engine_ready_host(&paths, &server.url);
+        crate::util::browser::test_launches::start();
+        let err = engine_login(&browser_args(None, true), &paths)
+            .await
+            .expect_err("the fake server denies the grant");
+        let launched = crate::util::browser::test_launches::take();
+        assert!(err.to_string().contains("denied"), "{err:#}");
+        assert_eq!(launched, vec![own_page(&server.url)]);
+        assert_code_free(&launched);
+    }
+
+    #[tokio::test]
+    async fn sign_in_refuses_a_page_on_another_origin() {
+        let server = device_server(foreign_page).await;
+        let tmp = tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        crate::util::browser::test_launches::start();
+        let err = login_and_bind_workspace(&browser_args(Some(&server.url), false), &paths)
+            .await
+            .err()
+            .expect("a page on another origin must fail the sign-in");
+        let launched = crate::util::browser::test_launches::take();
+        assert!(launched.is_empty(), "opened {launched:?}");
+        assert!(err.to_string().contains("not on"), "{err:#}");
+        assert!(
+            server
+                .requests_to(crate::pidash_agent::api::DEVICE_TOKEN_PATH)
+                .is_empty(),
+            "a refused sign-in must not poll for a token"
+        );
+        assert!(
+            !paths.config_path().exists(),
+            "a refused sign-in leaves no config behind"
+        );
+    }
+
+    #[tokio::test]
+    async fn engine_sign_in_refuses_a_page_on_another_origin() {
+        let server = device_server(foreign_page).await;
+        let tmp = tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        engine_ready_host(&paths, &server.url);
+        crate::util::browser::test_launches::start();
+        let err = engine_login(&browser_args(None, true), &paths)
+            .await
+            .expect_err("a page on another origin must fail the sign-in");
+        let launched = crate::util::browser::test_launches::take();
+        assert!(launched.is_empty(), "opened {launched:?}");
+        assert!(err.to_string().contains("not on"), "{err:#}");
+        assert!(
+            server
+                .requests_to(crate::pidash_agent::api::DEVICE_TOKEN_PATH)
+                .is_empty(),
+            "a refused sign-in must not poll for a token"
+        );
+    }
+
+    #[tokio::test]
+    async fn no_browser_opens_nothing() {
+        let server = device_server(own_page).await;
+        let tmp = tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        crate::util::browser::test_launches::start();
+        let _ = login_and_bind_workspace(&args_with_url(Some(&server.url)), &paths).await;
+        assert!(crate::util::browser::test_launches::take().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_url_for_another_cloud_fails_before_any_request() {
+        // A host bound to one cloud is never moved by a `--url` (the install
+        // wrappers pass one) unless `--force` says so.
+        let server = device_server(own_page).await;
+        let tmp = tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        runner_ops::write_cli_token(&paths, "https://self.example.com", "mt_acme", false).unwrap();
+        crate::util::browser::test_launches::start();
+        let err = login_and_bind_workspace(&browser_args(Some(&server.url), false), &paths)
+            .await
+            .err()
+            .expect("another cloud is refused without --force");
+        assert!(crate::util::browser::test_launches::take().is_empty());
+        assert!(server.requests.lock().unwrap().is_empty(), "{err:#}");
+        let cfg = file::load_config(&paths).unwrap();
+        assert_eq!(cfg.daemon.cloud_url, "https://self.example.com");
+    }
+
+    #[test]
+    fn the_page_must_be_on_the_cloud_origin() {
+        let ok = |cloud: &str, page: &str| bound_verification_page(cloud, page);
+        assert_eq!(
+            ok(
+                "https://pd.example.com",
+                "https://pd.example.com/auth/device/"
+            )
+            .unwrap(),
+            "https://pd.example.com/auth/device/"
+        );
+        // Host names compare case-insensitively; an explicit default port
+        // is the same origin.
+        assert!(
+            ok(
+                "https://pd.example.com",
+                "https://PD.example.com:443/auth/device/"
+            )
+            .is_ok()
+        );
+        // Local development serves the API and the web app on different
+        // loopback ports.
+        assert!(
+            ok(
+                "http://localhost:8000",
+                "http://localhost:3000/auth/device/"
+            )
+            .is_ok()
+        );
+        assert!(
+            ok(
+                "http://127.0.0.1:8000",
+                "http://127.0.0.1:3000/auth/device/"
+            )
+            .is_ok()
+        );
+
+        for page in [
+            "https://elsewhere.example/auth/device/",
+            "https://pd.example.com.elsewhere.example/auth/device/",
+            "https://sub.pd.example.com/auth/device/",
+            "http://pd.example.com/auth/device/",
+            "https://pd.example.com:8443/auth/device/",
+            "https://someone@pd.example.com/auth/device/",
+            "/auth/device/",
+            "javascript:alert(1)",
+            "",
+        ] {
+            let err = ok("https://pd.example.com", page).unwrap_err();
+            assert!(err.to_string().contains("not on"), "{page}: {err:#}");
+        }
+        // Loopback leniency covers ports only, never another host.
+        assert!(
+            ok(
+                "http://localhost:8000",
+                "http://127.0.0.2:3000/auth/device/"
+            )
+            .is_err()
+        );
+        assert!(
+            ok(
+                "http://localhost:8000",
+                "https://localhost:3000/auth/device/"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn the_launched_page_drops_anything_the_server_appended() {
+        // Even a server that puts the code in the page address itself never
+        // gets it into the browser launch.
+        let page = bound_verification_page(
+            "https://pd.example.com",
+            "https://pd.example.com/auth/device/?code=WXYZ-1234#WXYZ-1234",
+        )
+        .unwrap();
+        assert_eq!(page, "https://pd.example.com/auth/device/");
     }
 }

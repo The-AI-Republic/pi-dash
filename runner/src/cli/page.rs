@@ -22,7 +22,7 @@ use crate::api_client::{
     ApiClient, CliEnv, CliError, EXIT_INVALID, EXIT_SERVER, EXIT_UNKNOWN, report_error,
 };
 
-use super::issue::build_query_string;
+use super::issue::{build_query_string, pagination_note};
 use super::resolve::looks_like_uuid;
 
 #[derive(Debug, Args)]
@@ -34,8 +34,14 @@ pub struct PageArgs {
 #[derive(Debug, Subcommand)]
 pub enum PageCommand {
     /// List the pages of a project. Returns the server's paginated envelope
-    /// (`{count, next_cursor, prev_cursor, results: [...]}`) carrying page
-    /// metadata only — read a single page to get its body.
+    /// (`{grouped_by, sub_grouped_by, total_count, next_cursor, prev_cursor,
+    /// next_page_results, prev_page_results, count, total_pages,
+    /// total_results, extra_stats, results: [...]}`) carrying page metadata
+    /// only — read a single page to get its body. One invocation fetches one
+    /// page of at most `per_page` items (server default and max: 1000): when
+    /// `next_page_results` is `true` the list is truncated, and passing
+    /// `next_cursor` back via `--cursor` fetches the rest. A note on stderr
+    /// flags the truncation; stdout stays the bare envelope.
     List(ListArgs),
     /// Fetch one page, including `description_markdown`.
     Get(GetArgs),
@@ -48,6 +54,12 @@ pub enum PageCommand {
     Archive(ArchiveArgs),
     /// Restore an archived page. Prints the restored page.
     Unarchive(ArchiveArgs),
+    /// Move a page, with its sub-pages, to another project of the
+    /// workspace. The page keeps its id, owner, body, labels and history; a
+    /// sub-page moved on its own becomes a top-level page. You must be a
+    /// member (or admin) of both projects. Prints the moved page as seen in
+    /// the target project.
+    Move(MoveArgs),
 }
 
 /// Who can see a page. Sent to the server as the integer `access` field.
@@ -137,6 +149,12 @@ pub struct UpdateArgs {
     /// New page visibility.
     #[arg(long, value_enum)]
     pub access: Option<PageAccess>,
+
+    /// Allow an empty or whitespace-only body to clear the page.
+    /// Without this flag an empty body is rejected so an accidental empty
+    /// file cannot wipe the page.
+    #[arg(long = "allow-empty")]
+    pub allow_empty: bool,
 }
 
 #[derive(Debug, Args)]
@@ -150,6 +168,20 @@ pub struct ArchiveArgs {
 }
 
 #[derive(Debug, Args)]
+pub struct MoveArgs {
+    /// Page UUID, as listed by `pidash page list`.
+    pub page_id: String,
+
+    /// Project the page is in now: identifier (slug like `ENG`) or UUID.
+    #[arg(long)]
+    pub project: String,
+
+    /// Project to move the page to: identifier (slug like `DOCS`) or UUID.
+    #[arg(long)]
+    pub to: String,
+}
+
+#[derive(Debug, Args)]
 pub struct ListArgs {
     /// Project identifier (slug like `ENG`) or project UUID.
     #[arg(long)]
@@ -159,7 +191,8 @@ pub struct ListArgs {
     #[arg(long)]
     pub cursor: Option<String>,
 
-    /// Items per page. Server-side default applies if omitted.
+    /// Items per page. The server default (1000) is also the maximum, so a
+    /// project with more pages can only be read by walking `--cursor` pages.
     #[arg(long)]
     pub per_page: Option<u32>,
 
@@ -200,6 +233,7 @@ pub async fn run(args: PageArgs, paths: &crate::util::paths::Paths) -> i32 {
         PageCommand::Update(args) => cmd_update(&client, args).await,
         PageCommand::Archive(args) => cmd_archive(&client, args).await,
         PageCommand::Unarchive(args) => cmd_unarchive(&client, args).await,
+        PageCommand::Move(args) => cmd_move(&client, args).await,
     };
     match result {
         Ok(()) => 0,
@@ -222,6 +256,9 @@ pub async fn cmd_list(client: &ApiClient, args: ListArgs) -> Result<(), CliError
         "{}",
         serde_json::to_string(&resp).expect("serialize JSON value")
     );
+    if let Some(note) = pagination_note(&resp) {
+        eprintln!("{note}");
+    }
     Ok(())
 }
 
@@ -277,6 +314,23 @@ pub async fn cmd_unarchive(client: &ApiClient, args: ArchiveArgs) -> Result<(), 
     let page_id = validated_page_id(&args.page_id)?;
     let path = format!("{}archive/", page_path(client, project_ref, page_id));
     let resp = client.delete(&path).await?;
+    print_json(&resp);
+    Ok(())
+}
+
+pub async fn cmd_move(client: &ApiClient, args: MoveArgs) -> Result<(), CliError> {
+    let project_ref = validated_project(&args.project)?;
+    let page_id = validated_page_id(&args.page_id)?;
+    let to = args.to.trim();
+    if to.is_empty() {
+        return Err(CliError::new(EXIT_INVALID, "--to must not be empty"));
+    }
+    // The server resolves the target itself: an identifier like `DOCS` or a
+    // project UUID.
+    let path = format!("{}move/", page_path(client, project_ref, page_id));
+    let mut body = Map::new();
+    body.insert("target_project_id".into(), Value::String(to.to_string()));
+    let resp = client.post(&path, &Value::Object(body)).await?;
     print_json(&resp);
     Ok(())
 }
@@ -340,13 +394,26 @@ fn update_payload(args: &UpdateArgs, stdin: impl Read) -> Result<Map<String, Val
         payload.insert("access".into(), Value::from(access.as_api()));
     }
     if let Some(body) = load_body(&args.body, stdin)? {
+        check_page_body(&body, args.allow_empty)?;
         payload.insert("description_markdown".into(), Value::String(body));
     }
     Ok(payload)
 }
 
+/// Refuse an empty or whitespace-only page body unless `--allow-empty`.
+/// Mirrors the workpad guard so an accidental empty file cannot wipe a page.
+fn check_page_body(body: &str, allow_empty: bool) -> Result<(), CliError> {
+    if !allow_empty && body.trim().is_empty() {
+        return Err(CliError::new(
+            EXIT_INVALID,
+            "page body is empty (empty or whitespace-only); pass --allow-empty to clear intentionally and do not upload an empty file when a get failed (e.g. 429)",
+        ));
+    }
+    Ok(())
+}
+
 /// Resolve the body source. `--body-file -` reads `stdin`; `None` when no
-/// body flag was given. An empty body is legitimate (it clears the page).
+/// body flag was given. Empty bodies require `--allow-empty` on update.
 fn load_body(args: &PageBodyArgs, mut stdin: impl Read) -> Result<Option<String>, CliError> {
     match (&args.body, &args.body_file) {
         (Some(body), _) => Ok(Some(body.clone())),
@@ -458,9 +525,9 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        CreateArgs, GetArgs, ListArgs, PageAccess, PageBodyArgs, UpdateArgs, create_payload,
-        list_params, load_body, markdown_body, render_get, update_payload, validated_page_id,
-        validated_project,
+        CreateArgs, GetArgs, ListArgs, PageAccess, PageBodyArgs, UpdateArgs, check_page_body,
+        create_payload, list_params, load_body, markdown_body, render_get, update_payload,
+        validated_page_id, validated_project,
     };
     use crate::api_client::{EXIT_INVALID, EXIT_SERVER};
     use crate::cli::issue::build_query_string;
@@ -621,6 +688,7 @@ mod tests {
             parent: None,
             clear_parent: false,
             access: None,
+            allow_empty: false,
         }
     }
 
@@ -759,12 +827,28 @@ mod tests {
     }
 
     #[test]
-    fn update_accepts_an_empty_body_to_clear_the_page() {
+    fn update_rejects_an_empty_body_without_allow_empty() {
+        let args = UpdateArgs {
+            body: PageBodyArgs {
+                body: Some("   \n".to_string()),
+                body_file: None,
+            },
+            ..update_args()
+        };
+
+        let err = update_payload(&args, NO_STDIN).expect_err("empty must be rejected");
+        assert_eq!(err.exit_code, EXIT_INVALID);
+        assert!(err.message.contains("--allow-empty"));
+    }
+
+    #[test]
+    fn update_accepts_an_empty_body_to_clear_the_page_with_allow_empty() {
         let args = UpdateArgs {
             body: PageBodyArgs {
                 body: Some(String::new()),
                 body_file: None,
             },
+            allow_empty: true,
             ..update_args()
         };
 
@@ -833,5 +917,19 @@ mod tests {
         .expect("parse");
 
         assert_eq!(parsed.args.access, Some(PageAccess::Private));
+    }
+
+    #[test]
+    fn empty_page_body_is_rejected_without_allow_empty() {
+        for body in ["", "   ", "\n"] {
+            let err = check_page_body(body, false).expect_err("empty must be rejected");
+            assert_eq!(err.exit_code, EXIT_INVALID);
+        }
+    }
+
+    #[test]
+    fn empty_page_body_is_allowed_with_allow_empty() {
+        check_page_body("", true).expect("allow-empty passes");
+        check_page_body("  \n", true).expect("allow-empty passes");
     }
 }

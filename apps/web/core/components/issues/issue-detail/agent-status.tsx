@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LucideIcon } from "lucide-react";
@@ -546,6 +549,28 @@ function getTickerOnlyView(ticker: TIssueAgentTicker, now: number, t: Translatio
       badgeVariant: "neutral",
       icon: CirclePause,
       iconClassName: "text-tertiary",
+    };
+  }
+
+  if (ticker.disarm_reason === "failure_needs_human" || ticker.disarm_reason === "repeated_failure") {
+    // The failure policy stopped the clock (PDASHOSS01-183): the last run
+    // failed in a way a retry cannot fix (or kept failing identically).
+    // The failure comment on the issue names the reason and the fix; the
+    // Re-tick button re-arms without spending budget once it's fixed.
+    return {
+      title: t("AI agent ticking is paused after a failure"),
+      detail:
+        ticker.disarm_reason === "repeated_failure"
+          ? t(
+              "Several runs in a row failed the same way. Fix the cause from the failure comment, then press Re-tick to resume."
+            )
+          : t(
+              "The last run failed in a way a retry cannot fix. Fix the cause from the failure comment, then press Re-tick to resume."
+            ),
+      badge: t("Needs attention"),
+      badgeVariant: "warning",
+      icon: CircleAlert,
+      iconClassName: "text-warning-primary",
     };
   }
 

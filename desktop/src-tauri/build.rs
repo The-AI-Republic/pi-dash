@@ -4,7 +4,7 @@
 
 mod dist_guard;
 
-use dist_guard::{check_dist_bundle, check_login_handoff, scan_text_assets};
+use dist_guard::{check_dist_bundle, check_login_handoff, resolve_web_base, scan_text_assets};
 
 fn main() {
     println!("cargo:rerun-if-env-changed=PI_DASH_URL");
@@ -12,6 +12,9 @@ fn main() {
     println!("cargo:rerun-if-env-changed=VITE_WEB_BASE_URL");
     println!("cargo:rerun-if-env-changed=PI_DASH_OSS_SHA");
     println!("cargo:rerun-if-env-changed=PIDASH_DESKTOP_EXTERNAL_SIGNIN");
+    println!("cargo:rerun-if-env-changed=PIDASH_DESKTOP_SESSION_REFRESH_PATH");
+    // Read by main.rs via option_env!, like PIDASH_DESKTOP_HOT_RELOAD below.
+    println!("cargo:rerun-if-env-changed=PIDASH_DESKTOP_CSP_CONNECT_SRC");
     // PIDASH_DESKTOP_HOT_RELOAD is read by main.rs via option_env! at
     // compile time, not by build.rs. Re-declaring it here makes Cargo
     // invalidate the crate (not just build.rs) when the env toggles, so
@@ -26,6 +29,16 @@ fn main() {
         && url::Url::parse(&url).is_err()
     {
         panic!("PI_DASH_URL is set but is not a valid absolute URL: {url}");
+    }
+
+    // main.rs reads this with option_env! and hands it to the native API
+    // transport, which only talks to /api/ and /auth/ on the API origin.
+    if let Ok(path) = std::env::var("PIDASH_DESKTOP_SESSION_REFRESH_PATH")
+        && !(path.is_empty() || path.starts_with("/api/") || path.starts_with("/auth/"))
+    {
+        panic!(
+            "PIDASH_DESKTOP_SESSION_REFRESH_PATH must be a path under /api/ or /auth/, got {path:?}"
+        );
     }
 
     // Embed a yes/no flag for main.rs: is dist/ a real SPA bundle, or
@@ -115,9 +128,14 @@ fn validate_baked_api_base(dist: &std::path::Path) {
 /// this is never empty, and the panic below is reachable only from a
 /// hand-managed `dist/`.
 fn validate_baked_web_base(dist: &std::path::Path) {
-    let expected = std::env::var("VITE_WEB_BASE_URL")
-        .or_else(|_| std::env::var("PI_DASH_URL"))
-        .unwrap_or_default();
+    // `resolve_web_base` treats empty/whitespace as unset, matching
+    // `dev-prep.sh` (`${VAR:-...}`) and `main.rs`, so a set-but-empty
+    // `VITE_WEB_BASE_URL` falls back to `PI_DASH_URL` here just as it did
+    // when the SPA was baked.
+    let expected = resolve_web_base(
+        std::env::var("VITE_WEB_BASE_URL").ok(),
+        std::env::var("PI_DASH_URL").ok(),
+    );
     if expected.trim().is_empty() {
         panic!(
             "Release build but neither VITE_WEB_BASE_URL nor PI_DASH_URL is set. The bundled \

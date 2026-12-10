@@ -478,6 +478,8 @@ pub const ROUTES: &[RouteRow] = &[
         owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "app", path: "/api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/lock/",
         owned: &["POST", "DELETE"], proxied: &["GET", "PUT", "PATCH", "HEAD", "OPTIONS"] },
+    RouteRow { group: "app", path: "/api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/move/",
+        owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "app", path: "/api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/versions/",
         owned: &["GET"], proxied: &["POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "app", path: "/api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/versions/{pk}/",
@@ -776,8 +778,6 @@ pub const ROUTES: &[RouteRow] = &[
         owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "runner_web", path: "/api/runners/dev-machines/{machine_id}/create-runner/{request_id}/",
         owned: &["GET"], proxied: &["POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
-    RouteRow { group: "runner_web", path: "/api/runners/dev-machines/{machine_id}/engine-sign-out/",
-        owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "runner_web", path: "/api/runners/dev-machines/{machine_id}/revoke/",
         owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "runner_web", path: "/api/runners/dev-machines/{machine_id}/rotate/",
@@ -808,11 +808,20 @@ pub const ROUTES: &[RouteRow] = &[
     // through to the GET proxy arm (NEWPIDASH-31).
     RouteRow { group: "runner_web", path: "/api/runners/{runner_id}/pause/",
         owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
+    // Runner reconfigure (edit working dir / agent / model through the
+    // machine control channel): POST + status GET, Rust-only.
+    RouteRow { group: "runner_web", path: "/api/runners/{runner_id}/reconfigure/",
+        owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
+    RouteRow { group: "runner_web", path: "/api/runners/{runner_id}/reconfigure/{request_id}/",
+        owned: &["GET"], proxied: &["POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "runner_web", path: "/api/runners/{runner_id}/resume/",
         owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "runner_web", path: "/api/runners/{runner_id}/revive/",
         owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "runner_web", path: "/api/runners/{runner_id}/revoke/",
+        owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
+    // First-run sample ticket (PDASHOSS01-395): POST owned.
+    RouteRow { group: "runner_web", path: "/api/runners/{runner_id}/sample/",
         owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "api_v1", path: "/api/v1/assets/user-assets/",
         owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
@@ -822,6 +831,10 @@ pub const ROUTES: &[RouteRow] = &[
         owned: &["PATCH", "DELETE"], proxied: &["GET", "POST", "PUT", "HEAD", "OPTIONS"] },
     RouteRow { group: "api_v1", path: "/api/v1/assets/user-assets/{asset_id}/server/",
         owned: &["PATCH", "DELETE"], proxied: &["GET", "POST", "PUT", "HEAD", "OPTIONS"] },
+    RouteRow { group: "api_v1", path: "/api/v1/auth/desktop-handoff/",
+        owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
+    RouteRow { group: "api_v1", path: "/api/v1/auth/desktop-handoff/redeem/",
+        owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "api_v1", path: "/api/v1/auth/device/approve/",
         owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "api_v1", path: "/api/v1/auth/device/start/",
@@ -938,6 +951,8 @@ pub const ROUTES: &[RouteRow] = &[
         owned: &["GET", "PATCH"], proxied: &["POST", "PUT", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "api_v1", path: "/api/v1/workspaces/{slug}/projects/{project_id}/pages/{page_id}/archive/",
         owned: &["POST", "DELETE"], proxied: &["GET", "PUT", "PATCH", "HEAD", "OPTIONS"] },
+    RouteRow { group: "api_v1", path: "/api/v1/workspaces/{slug}/projects/{project_id}/pages/{page_id}/move/",
+        owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "api_v1", path: "/api/v1/workspaces/{slug}/projects/{project_id}/project-members/",
         owned: &["GET", "POST"], proxied: &["PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "api_v1", path: "/api/v1/workspaces/{slug}/projects/{project_id}/project-members/{pk}/",
@@ -995,6 +1010,8 @@ pub const ROUTES: &[RouteRow] = &[
         owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "api_v1", path: "/api/v1/workspaces/{slug}/projects/{project_id}/work-items/{issue_id}/relations/unrelate/",
         owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
+    RouteRow { group: "api_v1", path: "/api/v1/workspaces/{slug}/projects/{project_id}/work-items/{issue_id}/tree/",
+        owned: &["GET"], proxied: &["POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "api_v1", path: "/api/v1/workspaces/{slug}/projects/{project_id}/work-items/{issue_id}/workpad/",
         owned: &["GET", "PATCH"], proxied: &["POST", "PUT", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "api_v1", path: "/api/v1/workspaces/{slug}/projects/{project_id}/work-items/{pk}/",
@@ -1114,6 +1131,8 @@ pub const ROUTES: &[RouteRow] = &[
         owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "auth", path: "/auth/change-password/",
         owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
+    RouteRow { group: "auth", path: "/auth/desktop-handoff/redeem/",
+        owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "auth", path: "/auth/email-check/",
         owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "auth", path: "/auth/forgot-password/",
@@ -1212,15 +1231,6 @@ pub const TASKS: &[TaskRow] = &[
         name: "assistant.sweep_stale_turns",
     },
     TaskRow {
-        name: "cloud_agent.run_agent_run",
-    },
-    TaskRow {
-        name: "cloud_agent.scan_queued_runs",
-    },
-    TaskRow {
-        name: "cloud_agent.sweep_stale_runs",
-    },
-    TaskRow {
         name: "managed_runner.expire_waiting_runs",
     },
     TaskRow {
@@ -1288,15 +1298,6 @@ pub const TASKS: &[TaskRow] = &[
     },
     TaskRow {
         name: "pi_dash.bgtasks.git_sync_task.sync_one_binding",
-    },
-    TaskRow {
-        name: "pi_dash.bgtasks.github_sync_task.post_completion_comment",
-    },
-    TaskRow {
-        name: "pi_dash.bgtasks.github_sync_task.sync_all_repos",
-    },
-    TaskRow {
-        name: "pi_dash.bgtasks.github_sync_task.sync_one_repo",
     },
     TaskRow {
         name: "pi_dash.bgtasks.issue_activities_task.issue_activity",
@@ -1420,6 +1421,9 @@ pub const TASKS: &[TaskRow] = &[
     },
     TaskRow {
         name: "runner.reconcile_stalled_runs",
+    },
+    TaskRow {
+        name: "runner.reconcile_unsatisfiable_pins",
     },
     TaskRow {
         name: "runner.release_pins_on_offline_runners",
@@ -1761,38 +1765,6 @@ mod tests {
     /// table's rust names. Residual: a registration outside these
     /// consts is invisible here (`Registry` has no iterator) — review
     /// catches it, and the parity diff flags the behavior change.
-    /// The mirror's `ToolCtx` needs a transition hook; handlers never run
-    /// here, so it is never called.
-    struct NoopTransitionHook;
-
-    impl pidash_services::domain::transition::IssueTransitionHook for NoopTransitionHook {
-        fn enqueue_completion_comment(
-            &self,
-            _issue_id: uuid::Uuid,
-            _prev_state_id: Option<uuid::Uuid>,
-            _current_state_id: Option<uuid::Uuid>,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
-            Box::pin(async move {})
-        }
-
-        fn fire(
-            &self,
-            _actor_id: uuid::Uuid,
-            _request: pidash_services::orchestration::entries::FireRequest,
-        ) -> std::pin::Pin<
-            Box<
-                dyn std::future::Future<
-                        Output = Result<pidash_services::orchestration::entries::FireOutcome, ()>,
-                    > + Send
-                    + '_,
-            >,
-        > {
-            Box::pin(async move {
-                Ok(pidash_services::orchestration::entries::FireOutcome::NoTransition)
-            })
-        }
-    }
-
     #[tokio::test]
     async fn mirror_registry_matches_tasks_table() {
         use pidash_jobs::tasks_cleanup;
@@ -1868,10 +1840,8 @@ mod tests {
         tasks_cleanup::register_workspace_seed(
             &mut registry,
             pool.clone(),
-            std::env::temp_dir(),
-            seed_settings.cloud_agent.clone(),
-            seed_settings.managed_runner.clone(),
-            std::sync::Arc::new(pidash_services::extensions::NoExtraToolsets),
+            Some(std::env::temp_dir()),
+            seed_settings.pidash_agent.clone(),
             std::sync::Arc::new(DefaultSeam),
         );
         tasks_cleanup::dummy_data::register(&mut registry, pool.clone());
@@ -1889,12 +1859,6 @@ mod tests {
             &mut registry,
             pool.clone(),
             pidash_jobs::integrations::git_sync::LiveProviders::from_env(),
-            None,
-        );
-        pidash_jobs::integrations::github_sync::register_github_sync_tasks(
-            &mut registry,
-            pool.clone(),
-            pidash_jobs::integrations::github_sync::LiveTransports::from_env(),
             None,
         );
         pidash_jobs::license::tasks::register(&mut registry, pool.clone());
@@ -1926,11 +1890,9 @@ mod tests {
             pool.clone(),
             std::sync::Arc::new(pidash_jobs::orchestration::LiveFireTickSeam::new(
                 pool.clone(),
-                dispatch_settings.cloud_agent.clone(),
-                dispatch_settings.managed_runner.clone(),
+                dispatch_settings.pidash_agent.clone(),
                 None,
                 dispatch_settings.runner.clone(),
-                std::sync::Arc::new(pidash_services::extensions::NoExtraToolsets),
                 dispatch_assistant_seam.clone(),
             )),
         );
@@ -1939,11 +1901,9 @@ mod tests {
             pool.clone(),
             pidash_jobs::orchestration::live_scheduler_dispatch(
                 pool.clone(),
-                dispatch_settings.cloud_agent,
-                dispatch_settings.managed_runner,
+                dispatch_settings.pidash_agent,
                 None,
                 dispatch_settings.runner.clone(),
-                std::sync::Arc::new(pidash_services::extensions::NoExtraToolsets),
                 dispatch_assistant_seam,
             ),
         );
@@ -1963,7 +1923,6 @@ mod tests {
             pool.clone(),
             None,
             &runner_settings,
-            std::sync::Arc::new(pidash_services::extensions::NoExtraToolsets),
             std::sync::Arc::new(pidash_api::assistant::model_seam::CeAssistantSeam::new(
                 std::sync::Arc::new(runner_settings.clone()),
             )),
@@ -1982,53 +1941,27 @@ mod tests {
         pidash_jobs::runner_runs::register_offline_recovery_tasks(
             &mut registry,
             pool.clone(),
-            runner_seams,
+            runner_seams.clone(),
         );
-        pidash_jobs::runner_runs::register_engine_pause_tasks(&mut registry, pool.clone());
-        // D-11 execution tasks (PIDASHCONV-832 + PIDASHCONV-866):
-        // the same calls the worker builder makes — real register over the
-        // lazy pool, no forward override (handlers never run here).
-        let execute_settings =
-            pidash_db::config::Settings::from_env().expect("settings parse in test env");
-        let invoke = crate::model_runtime::invoke::InvokeCtx {
-            tools: crate::model_runtime::tools_exec::ToolCtx {
-                toolsets: std::sync::Arc::new(pidash_services::extensions::NoExtraToolsets),
-                pool: pool.clone(),
-                orm: pidash_db::pool::sea_orm_connection(&pool),
-                cloud: execute_settings.cloud_agent.clone(),
-                managed: execute_settings.managed_runner.clone(),
-                http: reqwest::Client::new(),
-                github: crate::model_runtime::github::GithubAppContext::new(
-                    pool.clone(),
-                    pidash_db::redis::RedisHandle::from_settings(&execute_settings),
-                    execute_settings.secret_key.clone(),
-                ),
-                // No Redis client in the mirror (handlers never run
-                // here), like the runner-seams and turn-seam mirrors
-                // above; the worker builder builds this from REDIS_URL.
-                redis: None,
-                runner: execute_settings.runner.clone(),
-                transition_hook: std::sync::Arc::new(NoopTransitionHook),
-            },
-            keys: crate::model_runtime::keys::KeyResolver::from_env(
-                execute_settings.assistant.key_cache_ttl_secs,
-                execute_settings.assistant.key_cache_maxsize,
-            ),
-        };
-        pidash_jobs::dispatch_execute::register_execute_tasks(
+        pidash_jobs::runner_runs::register_unsatisfiable_pins_tasks(
             &mut registry,
             pool.clone(),
-            execute_settings.cloud_agent.clone(),
-            execute_settings.managed_runner.clone(),
-            std::sync::Arc::new(crate::execute_seams::LiveExecuteSeams::new(
-                pool.clone(),
-                execute_settings.cloud_agent.block_private_urls,
-                invoke,
-                std::sync::Arc::new(pidash_api::assistant::model_seam::CeAssistantSeam::new(
-                    std::sync::Arc::new(execute_settings.clone()),
-                )),
-            )),
-            std::sync::Arc::new(pidash_services::extensions::NoExtraToolsets),
+            runner_seams,
+        );
+        pidash_jobs::runner_runs::register_pidash_agent_pause_tasks(&mut registry, pool.clone());
+        // Managed wait expiry (P3 step A): the only execute-plane
+        // handler that survives; same call the worker builder makes —
+        // real register over the lazy pool, no forward override
+        // (handlers never run here).
+        let execute_settings =
+            pidash_db::config::Settings::from_env().expect("settings parse in test env");
+        pidash_jobs::runner_runs::waiting_expiry::register_waiting_expiry_tasks(
+            &mut registry,
+            pool.clone(),
+            execute_settings.pidash_agent.clone(),
+            std::sync::Arc::new(
+                pidash_jobs::runner_runs::waiting_expiry::LiveExecuteSeams::new(pool.clone()),
+            ),
         );
         // The same call the worker builder makes (PIDASHCONV-865): every seam
         // constructor is lazy (no I/O), so the mirror builds them over
@@ -2104,7 +2037,6 @@ mod tests {
         ]);
         expected_rust.extend(pidash_jobs::tasks_webhooks::link_crawl::TASK_NAMES);
         expected_rust.extend(pidash_jobs::integrations::git_sync::TASK_NAMES);
-        expected_rust.extend(pidash_jobs::integrations::github_sync::TASK_NAMES);
         expected_rust.insert(pidash_jobs::license::tasks::TASK_NAME);
         expected_rust.extend(pidash_jobs::assistant::TASK_NAMES);
         expected_rust.extend(pidash_jobs::loop_scan::TASK_NAMES);
@@ -2114,10 +2046,7 @@ mod tests {
             pidash_jobs::tasks_ticker::scan::SCAN_DUE_BINDINGS_TASK,
             pidash_jobs::tasks_ticker::scan::FIRE_TICK_TASK,
             pidash_jobs::tasks_ticker::scan::FIRE_SCHEDULER_BINDING_TASK,
-            pidash_jobs::dispatch::RUN_CLOUD_AGENT_TASK,
-            pidash_jobs::dispatch_execute::SCAN_QUEUED_RUNS_TASK,
-            pidash_jobs::dispatch_execute::SWEEP_STALE_RUNS_TASK,
-            pidash_jobs::dispatch_execute::EXPIRE_WAITING_RUNS_TASK,
+            pidash_jobs::runner_runs::waiting_expiry::EXPIRE_WAITING_RUNS_TASK,
         ]);
         expected_rust.insert(pidash_jobs::tasks_mail::NOTIFICATIONS_TASK);
         expected_rust.extend(pidash_jobs::runner_runs::TASK_NAMES);
@@ -2150,18 +2079,13 @@ mod tests {
             "git_sync group drifted"
         );
         assert_eq!(
-            pidash_jobs::integrations::github_sync::TASK_NAMES.len(),
-            3,
-            "github_sync group drifted"
-        );
-        assert_eq!(
             pidash_jobs::loop_scan::TASK_NAMES.len(),
             2,
             "loop_scan group drifted"
         );
         assert_eq!(
             pidash_jobs::runner_runs::TASK_NAMES.len(),
-            16,
+            17,
             "runner_runs group drifted"
         );
         assert_eq!(
@@ -2174,7 +2098,9 @@ mod tests {
             4,
             "auth mail group drifted"
         );
-        assert_eq!(expected_rust.len(), 80, "worker-owned count drifted");
+        // 81 -> 78 with the retired execute plane (f77224102), then -> 75
+        // with the three github_sync_task names (#3041).
+        assert_eq!(expected_rust.len(), 75, "worker-owned count drifted");
 
         let table_rust: std::collections::BTreeSet<&str> =
             TASKS.iter().map(|row| row.name).collect();
@@ -2190,6 +2116,70 @@ mod tests {
         // Deliberately unregistered: restore (BUG-DEL-2) is not a Django
         // task at all, so it is not in the table either.
         assert!(!registry.owns(tasks_cleanup::RESTORE_TASK_NAME));
+        assert_github_sync_task_retired(&table_rust, |name| registry.owns(name));
+    }
+
+    /// The legacy `github_sync_task` module Rust retired in PDASHOSS01-358
+    /// (#3041). Django still defines and enqueues these tasks
+    /// (`bgtasks/github_sync_task.py`, `github_signals.py`) until
+    /// PDASHOSS01-359, so a parity port could plausibly bring one back.
+    /// `git_sync_task.*` replaces them.
+    const RETIRED_GITHUB_SYNC_PREFIX: &str = "pi_dash.bgtasks.github_sync_task.";
+    const RETIRED_GITHUB_SYNC_TASKS: [&str; 3] = [
+        "pi_dash.bgtasks.github_sync_task.post_completion_comment",
+        "pi_dash.bgtasks.github_sync_task.sync_all_repos",
+        "pi_dash.bgtasks.github_sync_task.sync_one_repo",
+    ];
+
+    /// No table row may sit in the retired module (by prefix, so a renamed
+    /// or new task there is caught too), and the registry may not own a
+    /// retired name. The registry has no iterator, so it is checked by
+    /// exact name only.
+    fn assert_github_sync_task_retired(
+        table_rust: &std::collections::BTreeSet<&str>,
+        registry_owns: impl Fn(&str) -> bool,
+    ) {
+        let leaked: Vec<&str> = table_rust
+            .iter()
+            .copied()
+            .filter(|name| name.starts_with(RETIRED_GITHUB_SYNC_PREFIX))
+            .collect();
+        assert!(
+            leaked.is_empty(),
+            "table lists retired github_sync_task names: {leaked:?}"
+        );
+        for retired in RETIRED_GITHUB_SYNC_TASKS {
+            assert!(!registry_owns(retired), "registry still owns {retired}");
+        }
+    }
+
+    /// The retired-name guard rejects any name in the retired module, not
+    /// only the three that existed (the inline loop it replaced missed a
+    /// renamed task), and still rejects a registry that owns one.
+    #[test]
+    #[should_panic(expected = "table lists retired github_sync_task names")]
+    fn retired_github_sync_guard_rejects_any_table_name_in_the_module() {
+        let mut table: std::collections::BTreeSet<&str> =
+            TASKS.iter().map(|row| row.name).collect();
+        table.insert("pi_dash.bgtasks.github_sync_task.sync_one_repo_v2");
+        assert_github_sync_task_retired(&table, |_| false);
+    }
+
+    #[test]
+    #[should_panic(expected = "registry still owns")]
+    fn retired_github_sync_guard_rejects_a_registry_owner() {
+        let table: std::collections::BTreeSet<&str> = TASKS.iter().map(|row| row.name).collect();
+        assert_github_sync_task_retired(&table, |name| {
+            name == "pi_dash.bgtasks.github_sync_task.sync_all_repos"
+        });
+    }
+
+    /// Main's table passes the guard (git_sync_task.* is a different module).
+    #[test]
+    fn retired_github_sync_guard_accepts_the_current_table() {
+        let table: std::collections::BTreeSet<&str> = TASKS.iter().map(|row| row.name).collect();
+        assert!(table.contains("pi_dash.bgtasks.git_sync_task.sync_one_binding"));
+        assert_github_sync_task_retired(&table, |_| false);
     }
 
     /// The schedule serializer: spot-check set shapes (full content is
@@ -2201,7 +2191,7 @@ mod tests {
             .get("schedule")
             .and_then(|v| v.as_array())
             .expect("schedule");
-        assert_eq!(schedule.len(), 31);
+        assert_eq!(schedule.len(), 30);
         let find = |name: &str| {
             schedule
                 .iter()

@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 """Prompt recipes, startup checks and settings for the managed runner.
 
@@ -40,7 +43,7 @@ def test_managed_recipes_share_local_sections_unlike_cloud():
     restriction."""
     coding = recipes.MANAGED_RECIPES[recipes.KIND_CODING_TASK]
     assert "pidash-cli" in coding
-    assert not any(key.startswith("cloud-") for key in coding)
+    assert not any(isinstance(key, str) and key.startswith("cloud-") for key in coding)
 
 
 def test_recipe_for_routes_by_executor_kind():

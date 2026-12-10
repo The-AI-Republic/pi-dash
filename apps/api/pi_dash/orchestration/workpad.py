@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 """Agent workpad + agent system-user helpers.
 
@@ -29,7 +32,7 @@ from pi_dash.db.models.user import User
 AGENT_USERNAME = "pi_dash_agent"
 AGENT_USER_EMAIL = "agent@example.com"
 AGENT_USER_FIRST_NAME = "Pi Dash"
-AGENT_USER_LAST_NAME = "Agent"
+AGENT_USER_LAST_NAME = "Bot"
 
 
 class AgentUserCollisionError(RuntimeError):
@@ -56,6 +59,9 @@ def get_agent_system_user() -> User:
             "email": AGENT_USER_EMAIL,
             "first_name": AGENT_USER_FIRST_NAME,
             "last_name": AGENT_USER_LAST_NAME,
+            # P6a (decision 1): explicit display name, no longer the
+            # email-prefix derivation `User.save()` applies when blank.
+            "display_name": "Pi Dash Bot",
             "is_bot": True,
         },
     )

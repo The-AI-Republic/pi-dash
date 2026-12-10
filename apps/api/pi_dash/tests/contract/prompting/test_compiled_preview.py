@@ -1,6 +1,9 @@
 # Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 """Contract tests for the compiled-template and preview endpoints (§7.2)."""
 
@@ -14,13 +17,13 @@ from rest_framework.test import APIClient
 
 from pi_dash.db.models import Issue, Project, State, User
 from pi_dash.db.models.scheduler import Scheduler, SchedulerBinding
-from pi_dash.prompting import recipes, registry
+from pi_dash.prompting import recipes, registry, work_types
 from pi_dash.prompting.models import PromptSectionOverride
 
 
 def _section_of_tier(kind, tier):
     """First section key in ``kind``'s recipe with the given customizable tier."""
-    for key in recipes.recipe_for(kind):
+    for key in work_types.expand(recipes.recipe_for(kind), work_types.DEFAULT_WORK_TYPE):
         if registry.get_section(key).customizable == tier:
             return key
     return None

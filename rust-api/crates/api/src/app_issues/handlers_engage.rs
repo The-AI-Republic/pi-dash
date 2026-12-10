@@ -98,6 +98,8 @@ use pidash_db::entity::{
 };
 use pidash_db::orm_tx::is_integrity_violation;
 use pidash_services::domain::comments as comment_domain;
+use pidash_services::domain::scope as scope_domain;
+use pidash_services::domain::social as social_domain;
 use pidash_services::v1_projects::tasks::model_activity_kwargs;
 
 // ---------------------------------------------------------------------------
@@ -266,6 +268,8 @@ pub(crate) enum Denial {
     UnsupportedMediaType(String),
     /// 502, truncated request-body read (the shared bad-gateway shape).
     TruncatedBody,
+    /// 409, archived project (NEWPIDASH-236, pre-rendered body).
+    ProjectArchived(String),
     /// 500, generic branch.
     ServerError,
 }
@@ -330,6 +334,7 @@ impl Denial {
                 StatusCode::BAD_GATEWAY,
                 crate::edge::BAD_GATEWAY_BODY.to_owned(),
             ),
+            Denial::ProjectArchived(body) => (StatusCode::CONFLICT, body.clone()),
             Denial::ServerError => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 super::SERVER_ERROR_BODY.to_owned(),
@@ -548,9 +553,26 @@ async fn check_admin_creator(
         .await
         .map_err(db_denial)?;
     if created {
+        if let Some(info) = crate::project_archived::archived_by_id(pool, *project_id)
+            .await
+            .map_err(|_| Denial::ServerError)?
+        {
+            return Err(Denial::ProjectArchived(
+                crate::project_archived::archived_body(&info),
+            ));
+        }
         return Ok(());
     }
-    check_allow(&membership, &[20])
+    check_allow(&membership, &[20])?;
+    if let Some(info) = crate::project_archived::archived_by_id(pool, *project_id)
+        .await
+        .map_err(|_| Denial::ServerError)?
+    {
+        return Err(Denial::ProjectArchived(
+            crate::project_archived::archived_body(&info),
+        ));
+    }
+    Ok(())
 }
 
 /// The `model` behind an `allow_permission(creator=True, model=...)`.
@@ -1696,48 +1718,32 @@ struct IntakeSourceDb {
 // ---------------------------------------------------------------------------
 
 /// `_comment_is_actively_synced` (`issue.py:79-87`): native rows
-/// (`external_source` empty) short-circuit before any DB probe.
+/// (`external_source` empty) short-circuit before any DB probe. Git-only
+/// after PDASHOSS01-354.
 async fn comment_is_synced(
     pool: &sqlx::PgPool,
     external_source: Option<&str>,
     comment_id: &uuid::Uuid,
 ) -> Result<bool, Denial> {
-    use pidash_services::app_issues::serializers_engage::{
-        git_comment_synced, github_comment_synced,
-    };
+    use pidash_services::app_issues::serializers_engage::git_comment_synced;
     if external_source.unwrap_or("").is_empty() {
         return Ok(false);
     }
     let db = orm(pool);
-    if git_comment_synced(&db, *comment_id)
-        .await
-        .map_err(db_denial)?
-    {
-        return Ok(true);
-    }
-    github_comment_synced(&db, *comment_id)
+    git_comment_synced(&db, *comment_id)
         .await
         .map_err(db_denial)
 }
 
-/// The destroy guard (`comment.py:158-160`): a raw OR over both sync
-/// tables, with NO `external_source` short-circuit — unlike
-/// [`comment_is_synced`].
+/// The destroy guard (`comment.py:158-160`): git-only sync table, with NO
+/// `external_source` short-circuit — unlike [`comment_is_synced`].
 async fn comment_has_sync_row(
     pool: &sqlx::PgPool,
     comment_id: &uuid::Uuid,
 ) -> Result<bool, Denial> {
-    use pidash_services::app_issues::serializers_engage::{
-        git_comment_synced, github_comment_synced,
-    };
+    use pidash_services::app_issues::serializers_engage::git_comment_synced;
     let db = orm(pool);
-    if git_comment_synced(&db, *comment_id)
-        .await
-        .map_err(db_denial)?
-    {
-        return Ok(true);
-    }
-    github_comment_synced(&db, *comment_id)
+    git_comment_synced(&db, *comment_id)
         .await
         .map_err(db_denial)
 }
@@ -3815,12 +3821,21 @@ async fn history(
         Ok(membership) => membership,
         Err(error) => return error.into_response(),
     };
-    // Class permission first, decorator second — Django's order.
+    // Class permission first, decorator second — Django's order. The
+    // archived check runs once, after both gates (401 → 403 → 409).
     if let Err(error) = check_entity(&membership, true) {
         return error.into_response();
     }
     if let Err(error) = check_allow(&membership, &[20, 15, 5]) {
         return error.into_response();
+    }
+    let archived = match crate::project_archived::archived_by_id(&pool, project_id).await {
+        Ok(info) => info,
+        Err(_) => return Denial::ServerError.into_response(),
+    };
+    if let Some(info) = archived {
+        return Denial::ProjectArchived(crate::project_archived::archived_body(&info))
+            .into_response();
     }
     let tenant = match tenant_context(&pool, &user_id).await {
         Ok(tenant) => tenant,
@@ -4237,6 +4252,14 @@ async fn read_context(
     let user_id = actor_user_id(&pool, extension).await?;
     let project_id = resolve_project_id(&pool, slug, project_raw).await?;
     let tenant = tenant_context(&pool, &user_id).await?;
+    if let Some(info) = crate::project_archived::archived_by_id(&pool, project_id)
+        .await
+        .map_err(|_| Denial::ServerError)?
+    {
+        return Err(Denial::ProjectArchived(
+            crate::project_archived::archived_body(&info),
+        ));
+    }
     Ok(ReadContext {
         pool,
         slug: slug.to_owned(),
@@ -4410,11 +4433,20 @@ async fn comment_create(
     if let Err(error) = check_allow(&membership, &[20, 15, 5]) {
         return error.into_response();
     }
+    let archived = match crate::project_archived::archived_by_id(&pool, project_id).await {
+        Ok(info) => info,
+        Err(_) => return Denial::ServerError.into_response(),
+    };
+    if let Some(info) = archived {
+        return Denial::ProjectArchived(crate::project_archived::archived_body(&info))
+            .into_response();
+    }
     // `Project.objects.get` plus the issue load: default managers
     // (soft-deleted rows 404), unscoped by tenant (the gate scoped).
-    // DIFF-13: the issue load is scoped to the URL's project, so a
-    // work item of another (e.g. private) project answers 404
-    // instead of accepting the write Django took (NEWPIDASH-170).
+    // DIFF-13: the scope handle proves the issue belongs to the URL's
+    // project, so a work item of another (e.g. private) project answers
+    // 404 instead of accepting the write Django took (NEWPIDASH-170;
+    // NEWPIDASH-459 moved the check into the domain layer).
     let db = orm(&pool);
     let project = match super::access::project_tenant(&db, project_id).await {
         Ok(row) => row,
@@ -4423,24 +4455,14 @@ async fn comment_create(
     let Some((workspace_id, guest_view_all)) = project else {
         return Denial::NotFound.into_response();
     };
-    let issue: Option<Option<uuid::Uuid>> = match issues::Entity::find()
-        .select_only()
-        .column(issues::Column::CreatedById)
-        .filter(issues::Column::Id.eq(issue_id))
-        .filter(issues::Column::ProjectId.eq(project_id))
-        .filter(issues::Column::DeletedAt.is_null())
-        .into_tuple()
-        .one(&db)
-        .await
-    {
-        Ok(row) => row,
+    let scope = match scope_domain::ScopedIssue::resolve(&db, issue_id, project_id).await {
+        Ok(scope) => scope,
+        Err(scope_domain::ScopeError::NotFound) => return Denial::NotFound.into_response(),
         Err(_) => return Denial::ServerError.into_response(),
     };
-    let Some(issue_created_by) = issue else {
-        return Denial::NotFound.into_response();
-    };
     // The guest-view rule refuses with 400, not 403.
-    if membership.project_role == Some(5) && !guest_view_all && issue_created_by != Some(user_id) {
+    if membership.project_role == Some(5) && !guest_view_all && scope.created_by() != Some(user_id)
+    {
         return Denial::BadError("You are not allowed to comment on the issue".to_owned())
             .into_response();
     }
@@ -4516,9 +4538,7 @@ async fn comment_create(
         updated_at: base.updated_at,
         desc_created_at: now,
         desc_updated_at: now,
-        workspace_id: base.workspace_id,
-        project_id: base.project_id,
-        issue_id: base.issue_id,
+        issue: scope,
         actor_id: base.actor_id,
         created_by: base.created_by,
         updated_by: base.updated_by,
@@ -5252,6 +5272,14 @@ async fn comment_reaction_list(
         Ok(id) => id,
         Err(error) => return error.into_response(),
     };
+    let archived = match crate::project_archived::archived_by_id(&pool, project_id).await {
+        Ok(info) => info,
+        Err(_) => return Denial::ServerError.into_response(),
+    };
+    if let Some(info) = archived {
+        return Denial::ProjectArchived(crate::project_archived::archived_body(&info))
+            .into_response();
+    }
     let tenant = match tenant_context(&pool, &user_id).await {
         Ok(tenant) => tenant,
         Err(error) => return error.into_response(),
@@ -5277,32 +5305,6 @@ async fn comment_reaction_list(
         Ok(body) => json_response(StatusCode::OK, body),
         Err(_) => Denial::ServerError.into_response(),
     }
-}
-
-/// The comment reaction `INSERT` (`BaseModel.save`: no `updated_by`, no
-/// `deleted_at`).
-async fn insert_comment_reaction(
-    db: &impl sea_orm::ConnectionTrait,
-    base: &CommentReactionBaseOwned,
-) -> Result<(), DbErr> {
-    use sea_orm::Set;
-    let row = comment_reactions::ActiveModel {
-        id: Set(base.id),
-        created_at: Set(base.created_at.into()),
-        updated_at: Set(base.updated_at.into()),
-        created_by_id: Set(base.created_by),
-        updated_by_id: Set(None),
-        deleted_at: Set(None),
-        project_id: Set(base.project_id),
-        workspace_id: Set(base.workspace_id),
-        actor_id: Set(base.actor_id),
-        comment_id: Set(base.comment_id),
-        reaction: Set(base.reaction.clone()),
-    };
-    comment_reactions::Entity::insert(row)
-        .exec_without_returning(db)
-        .await
-        .map(|_| ())
 }
 
 /// `CommentReactionViewSet.create` (`comment.py:202-212`): the only
@@ -5337,6 +5339,14 @@ async fn comment_reaction_create(
     if let Err(error) = check_allow(&membership, &[20, 15, 5]) {
         return error.into_response();
     }
+    let archived = match crate::project_archived::archived_by_id(&pool, project_id).await {
+        Ok(info) => info,
+        Err(_) => return Denial::ServerError.into_response(),
+    };
+    if let Some(info) = archived {
+        return Denial::ProjectArchived(crate::project_archived::archived_body(&info))
+            .into_response();
+    }
     let tenant = match tenant_context(&pool, &user_id).await {
         Ok(tenant) => tenant,
         Err(error) => return error.into_response(),
@@ -5360,27 +5370,15 @@ async fn comment_reaction_create(
         Some(reaction) => reaction,
         None => return Denial::ServerError.into_response(),
     };
-    // DIFF-13: the comment must belong to the URL's project
-    // (NEWPIDASH-170); Django took the comment id unscoped.
-    let comment: Option<uuid::Uuid> = match issue_comments::Entity::find()
-        .select_only()
-        .column(issue_comments::Column::Id)
-        .filter(issue_comments::Column::Id.eq(comment_id))
-        .filter(issue_comments::Column::ProjectId.eq(project_id))
-        .into_tuple()
-        .one(&orm(&pool))
-        .await
-    {
-        Ok(row) => row,
-        Err(_) => return Denial::ServerError.into_response(),
-    };
-    if comment.is_none() {
-        return Denial::NotFound.into_response();
-    }
-    let workspace_id = match fetch_project_workspace_unguarded(&pool, &project_id).await {
-        Ok(id) => id,
-        Err(error) => return error.into_response(),
-    };
+    // DIFF-13: the scope handle proves the comment belongs to the URL's
+    // project (NEWPIDASH-170; NEWPIDASH-459 moved the check into the
+    // domain layer); Django took the comment id unscoped.
+    let scope =
+        match scope_domain::ScopedComment::resolve(&orm(&pool), comment_id, project_id).await {
+            Ok(scope) => scope,
+            Err(scope_domain::ScopeError::NotFound) => return Denial::NotFound.into_response(),
+            Err(_) => return Denial::ServerError.into_response(),
+        };
     let now = chrono::Utc::now();
     let base = CommentReactionBaseOwned {
         id: uuid::Uuid::new_v4(),
@@ -5389,13 +5387,26 @@ async fn comment_reaction_create(
         deleted_at: None,
         created_by: Some(user_id),
         updated_by: None,
-        project_id,
-        workspace_id,
-        comment_id,
+        project_id: scope.issue().project_id(),
+        workspace_id: scope.issue().workspace_id(),
+        comment_id: scope.id(),
         actor_id: user_id,
-        reaction,
+        reaction: reaction.clone(),
     };
-    if let Err(error) = insert_comment_reaction(&orm(&pool), &base).await {
+    if let Err(error) = social_domain::insert_comment_reaction(
+        &orm(&pool),
+        &scope,
+        &social_domain::CommentReactionInsert {
+            id: base.id,
+            created_at: base.created_at,
+            updated_at: base.updated_at,
+            created_by: base.created_by,
+            actor_id: base.actor_id,
+            reaction,
+        },
+    )
+    .await
+    {
         if is_integrity_violation(&error) {
             return Denial::BadError("Reaction already exists for the user".to_owned())
                 .into_response();
@@ -5467,6 +5478,14 @@ async fn comment_reaction_destroy(
     };
     if let Err(error) = check_allow(&membership, &[20, 15, 5]) {
         return error.into_response();
+    }
+    let archived = match crate::project_archived::archived_by_id(&pool, project_id).await {
+        Ok(info) => info,
+        Err(_) => return Denial::ServerError.into_response(),
+    };
+    if let Some(info) = archived {
+        return Denial::ProjectArchived(crate::project_archived::archived_body(&info))
+            .into_response();
     }
     // The body is never read here; drop `req` without parsing.
     let _ = req;
@@ -5564,6 +5583,14 @@ async fn issue_reaction_list(
         Ok(id) => id,
         Err(error) => return error.into_response(),
     };
+    let archived = match crate::project_archived::archived_by_id(&pool, project_id).await {
+        Ok(info) => info,
+        Err(_) => return Denial::ServerError.into_response(),
+    };
+    if let Some(info) = archived {
+        return Denial::ProjectArchived(crate::project_archived::archived_body(&info))
+            .into_response();
+    }
     let tenant = match tenant_context(&pool, &user_id).await {
         Ok(tenant) => tenant,
         Err(error) => return error.into_response(),
@@ -5658,6 +5685,14 @@ async fn issue_reaction_create(
     if let Err(error) = check_allow(&membership, &[20, 15, 5]) {
         return error.into_response();
     }
+    let archived = match crate::project_archived::archived_by_id(&pool, project_id).await {
+        Ok(info) => info,
+        Err(_) => return Denial::ServerError.into_response(),
+    };
+    if let Some(info) = archived {
+        return Denial::ProjectArchived(crate::project_archived::archived_body(&info))
+            .into_response();
+    }
     let tenant = match tenant_context(&pool, &user_id).await {
         Ok(tenant) => tenant,
         Err(error) => return error.into_response(),
@@ -5707,27 +5742,13 @@ async fn issue_reaction_create(
         Some(reaction) => reaction,
         None => return Denial::ServerError.into_response(),
     };
-    // DIFF-13: the issue must belong to the URL's project
-    // (NEWPIDASH-170); Django never loaded it on this path.
-    let issue: Option<uuid::Uuid> = match issues::Entity::find()
-        .select_only()
-        .column(issues::Column::Id)
-        .filter(issues::Column::Id.eq(issue_id))
-        .filter(issues::Column::ProjectId.eq(project_id))
-        .filter(issues::Column::DeletedAt.is_null())
-        .into_tuple()
-        .one(&orm(&pool))
-        .await
-    {
-        Ok(row) => row,
+    // DIFF-13: the scope handle proves the issue belongs to the URL's
+    // project (NEWPIDASH-170; NEWPIDASH-459 moved the check into the
+    // domain layer); Django never loaded it on this path.
+    let scope = match scope_domain::ScopedIssue::resolve(&orm(&pool), issue_id, project_id).await {
+        Ok(scope) => scope,
+        Err(scope_domain::ScopeError::NotFound) => return Denial::NotFound.into_response(),
         Err(_) => return Denial::ServerError.into_response(),
-    };
-    if issue.is_none() {
-        return Denial::NotFound.into_response();
-    }
-    let workspace_id = match fetch_project_workspace_unguarded(&pool, &project_id).await {
-        Ok(id) => id,
-        Err(error) => return error.into_response(),
     };
     let now = chrono::Utc::now();
     let base = IssueReactionBaseOwned {
@@ -5735,33 +5756,27 @@ async fn issue_reaction_create(
         created_at: now,
         updated_at: now,
         deleted_at: None,
-        reaction,
+        reaction: reaction.clone(),
         created_by: Some(user_id),
         updated_by: None,
-        project_id,
-        workspace_id,
-        issue_id,
+        project_id: scope.project_id(),
+        workspace_id: scope.workspace_id(),
+        issue_id: scope.id(),
         actor_id: user_id,
     };
-    let row = {
-        use sea_orm::Set;
-        issue_reactions::ActiveModel {
-            id: Set(base.id),
-            created_at: Set(base.created_at.into()),
-            updated_at: Set(base.updated_at.into()),
-            deleted_at: Set(None),
-            reaction: Set(base.reaction.clone()),
-            created_by_id: Set(base.created_by),
-            updated_by_id: Set(None),
-            project_id: Set(base.project_id),
-            workspace_id: Set(base.workspace_id),
-            issue_id: Set(base.issue_id),
-            actor_id: Set(base.actor_id),
-        }
-    };
-    if let Err(error) = issue_reactions::Entity::insert(row)
-        .exec_without_returning(&orm(&pool))
-        .await
+    if let Err(error) = social_domain::insert_issue_reaction(
+        &orm(&pool),
+        &scope,
+        &social_domain::IssueReactionInsert {
+            id: base.id,
+            created_at: base.created_at,
+            updated_at: base.updated_at,
+            created_by: base.created_by,
+            actor_id: base.actor_id,
+            reaction,
+        },
+    )
+    .await
     {
         return integrity_denial_orm(error).into_response();
     }
@@ -5830,6 +5845,14 @@ async fn issue_reaction_destroy(
     };
     if let Err(error) = check_allow(&membership, &[20, 15, 5]) {
         return error.into_response();
+    }
+    let archived = match crate::project_archived::archived_by_id(&pool, project_id).await {
+        Ok(info) => info,
+        Err(_) => return Denial::ServerError.into_response(),
+    };
+    if let Some(info) = archived {
+        return Denial::ProjectArchived(crate::project_archived::archived_body(&info))
+            .into_response();
     }
     let _ = req;
     let row: Option<uuid::Uuid> = match issue_reactions::Entity::find()
@@ -5953,6 +5976,14 @@ async fn subscriber_list(
     };
     if let Err(error) = check_entity(&membership, true) {
         return error.into_response();
+    }
+    let archived = match crate::project_archived::archived_by_id(&pool, project_id).await {
+        Ok(info) => info,
+        Err(_) => return Denial::ServerError.into_response(),
+    };
+    if let Some(info) = archived {
+        return Denial::ProjectArchived(crate::project_archived::archived_body(&info))
+            .into_response();
     }
     let rows = match subscriber_roster_select(&slug, project_id)
         .into_model::<RosterRow>()
@@ -6080,30 +6111,6 @@ fn subscriber_roster_select(
         .order_by_desc(project_members::Column::CreatedAt)
 }
 
-/// The `issue_subscribers` `INSERT` (`BaseModel.save`: no `updated_by`).
-async fn insert_subscriber(
-    db: &impl sea_orm::ConnectionTrait,
-    base: &SubscriberOwned,
-) -> Result<(), DbErr> {
-    use sea_orm::Set;
-    let row = issue_subscribers::ActiveModel {
-        id: Set(base.id),
-        created_at: Set(base.created_at.into()),
-        updated_at: Set(base.updated_at.into()),
-        deleted_at: Set(base.deleted_at.map(Into::into)),
-        created_by_id: Set(base.created_by),
-        updated_by_id: Set(None),
-        project_id: Set(base.project_id),
-        workspace_id: Set(base.workspace_id),
-        issue_id: Set(base.issue_id),
-        subscriber_id: Set(base.subscriber_id),
-    };
-    issue_subscribers::Entity::insert(row)
-        .exec_without_returning(db)
-        .await
-        .map(|_| ())
-}
-
 /// `IssueSubscriberViewSet.create`: DRF's default
 /// (`subscriber.py:16-51`). `deleted_at` is REQUIRED input (the
 /// `unique_together` uniqueness extras), `subscriber` is a required
@@ -6136,6 +6143,14 @@ async fn subscriber_create(
     };
     if let Err(error) = check_entity(&membership, false) {
         return error.into_response();
+    }
+    let archived = match crate::project_archived::archived_by_id(&pool, project_id).await {
+        Ok(info) => info,
+        Err(_) => return Denial::ServerError.into_response(),
+    };
+    if let Some(info) = archived {
+        return Denial::ProjectArchived(crate::project_archived::archived_body(&info))
+            .into_response();
     }
     let tenant = match tenant_context(&pool, &user_id).await {
         Ok(tenant) => tenant,
@@ -6199,27 +6214,13 @@ async fn subscriber_create(
     let (Some(subscriber_id), Some(deleted_at)) = (subscriber, deleted_at) else {
         return Denial::ServerError.into_response();
     };
-    // DIFF-13: the issue must belong to the URL's project
-    // (NEWPIDASH-170); Django never loaded it on this path.
-    let issue: Option<uuid::Uuid> = match issues::Entity::find()
-        .select_only()
-        .column(issues::Column::Id)
-        .filter(issues::Column::Id.eq(issue_id))
-        .filter(issues::Column::ProjectId.eq(project_id))
-        .filter(issues::Column::DeletedAt.is_null())
-        .into_tuple()
-        .one(&orm(&pool))
-        .await
-    {
-        Ok(row) => row,
+    // DIFF-13: the scope handle proves the issue belongs to the URL's
+    // project (NEWPIDASH-170; NEWPIDASH-459 moved the check into the
+    // domain layer); Django never loaded it on this path.
+    let scope = match scope_domain::ScopedIssue::resolve(&orm(&pool), issue_id, project_id).await {
+        Ok(scope) => scope,
+        Err(scope_domain::ScopeError::NotFound) => return Denial::NotFound.into_response(),
         Err(_) => return Denial::ServerError.into_response(),
-    };
-    if issue.is_none() {
-        return Denial::NotFound.into_response();
-    }
-    let workspace_id = match fetch_project_workspace_unguarded(&pool, &project_id).await {
-        Ok(id) => id,
-        Err(error) => return error.into_response(),
     };
     let now = chrono::Utc::now();
     let base = SubscriberOwned {
@@ -6229,12 +6230,25 @@ async fn subscriber_create(
         deleted_at,
         created_by: Some(user_id),
         updated_by: None,
-        project_id,
-        workspace_id,
-        issue_id,
+        project_id: scope.project_id(),
+        workspace_id: scope.workspace_id(),
+        issue_id: scope.id(),
         subscriber_id,
     };
-    if let Err(error) = insert_subscriber(&orm(&pool), &base).await {
+    if let Err(error) = social_domain::insert_subscriber(
+        &orm(&pool),
+        &scope,
+        &social_domain::SubscriberInsert {
+            id: base.id,
+            created_at: base.created_at,
+            updated_at: base.updated_at,
+            deleted_at: base.deleted_at,
+            created_by: base.created_by,
+            subscriber_id: base.subscriber_id,
+        },
+    )
+    .await
+    {
         return integrity_denial_orm(error).into_response();
     }
     match render_subscriber(&base, &tenant.timezone) {
@@ -6304,6 +6318,14 @@ async fn subscriber_destroy(
     if let Err(error) = check_entity(&membership, false) {
         return error.into_response();
     }
+    let archived = match crate::project_archived::archived_by_id(&pool, project_id).await {
+        Ok(info) => info,
+        Err(_) => return Denial::ServerError.into_response(),
+    };
+    if let Some(info) = archived {
+        return Denial::ProjectArchived(crate::project_archived::archived_body(&info))
+            .into_response();
+    }
     let _ = req;
     let pk = match fetch_subscription(&pool, &slug, &project_id, &issue_id, &subscriber_id).await {
         Ok(Some(pk)) => pk,
@@ -6357,25 +6379,23 @@ async fn subscribe(
     if let Err(error) = check_lite(&membership) {
         return error.into_response();
     }
-    // DIFF-13: the issue must belong to the URL's project
-    // (NEWPIDASH-170), before any subscription read or write;
-    // Django never loaded it on this path.
-    let issue: Option<uuid::Uuid> = match issues::Entity::find()
-        .select_only()
-        .column(issues::Column::Id)
-        .filter(issues::Column::Id.eq(issue_id))
-        .filter(issues::Column::ProjectId.eq(project_id))
-        .filter(issues::Column::DeletedAt.is_null())
-        .into_tuple()
-        .one(&orm(&pool))
-        .await
-    {
-        Ok(row) => row,
+    let archived = match crate::project_archived::archived_by_id(&pool, project_id).await {
+        Ok(info) => info,
         Err(_) => return Denial::ServerError.into_response(),
     };
-    if issue.is_none() {
-        return Denial::NotFound.into_response();
+    if let Some(info) = archived {
+        return Denial::ProjectArchived(crate::project_archived::archived_body(&info))
+            .into_response();
     }
+    // DIFF-13: the scope handle proves the issue belongs to the URL's
+    // project (NEWPIDASH-170; NEWPIDASH-459 moved the check into the
+    // domain layer), before any subscription read or write;
+    // Django never loaded it on this path.
+    let scope = match scope_domain::ScopedIssue::resolve(&orm(&pool), issue_id, project_id).await {
+        Ok(scope) => scope,
+        Err(scope_domain::ScopeError::NotFound) => return Denial::NotFound.into_response(),
+        Err(_) => return Denial::ServerError.into_response(),
+    };
     // The body is never read here; drop `req` without parsing.
     let _ = req;
     let tenant = match tenant_context(&pool, &user_id).await {
@@ -6390,10 +6410,6 @@ async fn subscribe(
         Ok(None) => {}
         Err(error) => return error.into_response(),
     }
-    let workspace_id = match fetch_project_workspace_unguarded(&pool, &project_id).await {
-        Ok(id) => id,
-        Err(error) => return error.into_response(),
-    };
     let now = chrono::Utc::now();
     let base = SubscriberOwned {
         id: uuid::Uuid::new_v4(),
@@ -6402,12 +6418,25 @@ async fn subscribe(
         deleted_at: None,
         created_by: Some(user_id),
         updated_by: None,
-        project_id,
-        workspace_id,
-        issue_id,
+        project_id: scope.project_id(),
+        workspace_id: scope.workspace_id(),
+        issue_id: scope.id(),
         subscriber_id: user_id,
     };
-    if let Err(error) = insert_subscriber(&orm(&pool), &base).await {
+    if let Err(error) = social_domain::insert_subscriber(
+        &orm(&pool),
+        &scope,
+        &social_domain::SubscriberInsert {
+            id: base.id,
+            created_at: base.created_at,
+            updated_at: base.updated_at,
+            deleted_at: base.deleted_at,
+            created_by: base.created_by,
+            subscriber_id: base.subscriber_id,
+        },
+    )
+    .await
+    {
         return integrity_denial_orm(error).into_response();
     }
     match render_subscriber(&base, &tenant.timezone) {
@@ -6448,6 +6477,14 @@ async fn unsubscribe(
     };
     if let Err(error) = check_lite(&membership) {
         return error.into_response();
+    }
+    let archived = match crate::project_archived::archived_by_id(&pool, project_id).await {
+        Ok(info) => info,
+        Err(_) => return Denial::ServerError.into_response(),
+    };
+    if let Some(info) = archived {
+        return Denial::ProjectArchived(crate::project_archived::archived_body(&info))
+            .into_response();
     }
     let _ = req;
     let pk = match fetch_subscription(&pool, &slug, &project_id, &issue_id, &user_id).await {
@@ -6500,6 +6537,14 @@ async fn subscription_status(
     };
     if let Err(error) = check_lite(&membership) {
         return error.into_response();
+    }
+    let archived = match crate::project_archived::archived_by_id(&pool, project_id).await {
+        Ok(info) => info,
+        Err(_) => return Denial::ServerError.into_response(),
+    };
+    if let Some(info) = archived {
+        return Denial::ProjectArchived(crate::project_archived::archived_body(&info))
+            .into_response();
     }
     let _ = req;
     match fetch_subscription(&pool, &slug, &project_id, &issue_id, &user_id).await {
@@ -7130,6 +7175,14 @@ async fn worklog_create(
     };
     if let Err(error) = check_allow(&membership, &[20, 15]) {
         return error.into_response();
+    }
+    let archived = match crate::project_archived::archived_by_id(&pool, project_id).await {
+        Ok(info) => info,
+        Err(_) => return Denial::ServerError.into_response(),
+    };
+    if let Some(info) = archived {
+        return Denial::ProjectArchived(crate::project_archived::archived_body(&info))
+            .into_response();
     }
     // `Issue.objects.get(pk=issue_id, project_id=project_id)`: default
     // manager (soft-deleted rows miss), unscoped by workspace slug.
@@ -8894,7 +8947,6 @@ mod orm_tests {
             "issue_assignees",
             "intake_issues",
             "git_comment_syncs",
-            "github_comment_syncs",
             "issue_activities",
         ] {
             exec(
@@ -8993,10 +9045,10 @@ mod orm_tests {
                  (gen_random_uuid(), '{issue}', 1, '{project}', '{ws}', NULL, now(), '{{\"k\":2}}')"
             ),
             format!(
-                "INSERT INTO github_comment_syncs (id, comment_id, deleted_at) VALUES (gen_random_uuid(), '{comment}', NULL)"
+                "INSERT INTO git_comment_syncs (id, comment_id, deleted_at) VALUES (gen_random_uuid(), '{comment}', now())"
             ),
             format!(
-                "INSERT INTO git_comment_syncs (id, comment_id, deleted_at) VALUES (gen_random_uuid(), '{comment}', now())"
+                "INSERT INTO git_comment_syncs (id, comment_id, deleted_at) VALUES (gen_random_uuid(), '{comment}', NULL)"
             ),
         ] {
             exec(&pool, &sql).await;
@@ -9097,7 +9149,7 @@ mod orm_tests {
         assert_eq!((flat.sequence_id, flat.sort_order), (7, 65535.5));
         assert_eq!(flat.description_html.as_deref(), Some("<p>x</p>"));
 
-        // Comments: the scoped get, sync probes (the git row is tombstoned).
+        // Comments: the scoped get, sync probes (git-only after PDASHOSS01-354).
         let stored = fetch_scoped_comment(&pool, "acme", &project, &issue, &comment)
             .await
             .unwrap()
@@ -9144,7 +9196,23 @@ mod orm_tests {
             actor_id: other,
             reaction: "eyes".to_owned(),
         };
-        insert_comment_reaction(&db, &fresh).await.unwrap();
+        let fresh_scope = scope_domain::ScopedComment::resolve(&db, comment, project)
+            .await
+            .expect("scope");
+        social_domain::insert_comment_reaction(
+            &db,
+            &fresh_scope,
+            &social_domain::CommentReactionInsert {
+                id: fresh.id,
+                created_at: fresh.created_at,
+                updated_at: fresh.updated_at,
+                created_by: fresh.created_by,
+                actor_id: fresh.actor_id,
+                reaction: fresh.reaction.clone(),
+            },
+        )
+        .await
+        .unwrap();
         let stored_reaction = comment_reactions::Entity::find_by_id(fresh.id)
             .one(&db)
             .await
@@ -9230,7 +9298,23 @@ mod orm_tests {
             issue_id: issue,
             subscriber_id: other,
         };
-        insert_subscriber(&db, &sub).await.unwrap();
+        let scope = scope_domain::ScopedIssue::resolve(&db, issue, project)
+            .await
+            .expect("scope");
+        social_domain::insert_subscriber(
+            &db,
+            &scope,
+            &social_domain::SubscriberInsert {
+                id: sub.id,
+                created_at: sub.created_at,
+                updated_at: sub.updated_at,
+                deleted_at: sub.deleted_at,
+                created_by: sub.created_by,
+                subscriber_id: sub.subscriber_id,
+            },
+        )
+        .await
+        .unwrap();
         assert_eq!(
             fetch_subscription(&pool, "acme", &project, &issue, &other)
                 .await

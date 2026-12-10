@@ -33,7 +33,11 @@ vi.mock("../../../shared/shell/toaster.js", () => shell);
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { createRealtimeHub, getRealtimeHub, resetRealtimeHub } from "../../../core/query/realtime.js";
+import { ApiError } from "@pidash/api-client";
+import { sidebarKeys } from "../../sidebar/index.js";
+import { PAGE_RESTORE_TO_TOP_TITLE } from "../lib/pageNested.js";
 import { pageKeys } from "./keys.js";
+import { pageForestKey } from "./treeQueries.js";
 import {
   PAGE_EVENT_ARCHIVED,
   PAGE_EVENT_DELETED,
@@ -44,6 +48,7 @@ import {
   PAGE_EVENT_UNARCHIVED,
   PAGE_EVENT_UNLOCKED,
   PAGES_REALTIME_TOPIC,
+  dropMovedPages,
   localCalendarDate,
   patchPageRow,
   publishPageEvent,
@@ -73,6 +78,9 @@ import { PAGES_PAGE_ID, PAGES_PROJECT_ID, makePageRow } from "../testing.js";
 const SLUG = "acme";
 const OTHER_PROJECT = "723e4567-e89b-12d3-a456-426614174008";
 const OTHER_ROW = "823e4567-e89b-12d3-a456-426614174007";
+const CHILD_ROW = "923e4567-e89b-12d3-a456-426614174009";
+const GRANDCHILD_ROW = "a23e4567-e89b-12d3-a456-42661417400a";
+const PARENT_ROW = "923e4567-e89b-12d3-a456-426614174011";
 
 function newClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -175,6 +183,9 @@ describe("usePageVisibilityWrite", () => {
     expect(events).toEqual([expect.objectContaining({ event: PAGE_EVENT_MADE_PRIVATE })]);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: pageKeys.list(SLUG, PAGES_PROJECT_ID) });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: pageKeys.detail(SLUG, PAGES_PROJECT_ID, PAGES_PAGE_ID) });
+    // Discovery, the Archived tab and child rows read other entries under
+    // the pages root, so the whole subtree is re-read (NEWPIDASH-347).
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: pageKeys.all(SLUG) });
   });
 
   it("makes the page public again", async () => {
@@ -251,6 +262,7 @@ describe("usePageLockWrite", () => {
     contracts.lockPage.mockResolvedValue(undefined);
     const events: unknown[] = [];
     getRealtimeHub().subscribe(PAGES_REALTIME_TOPIC, (event) => events.push(event.payload));
+    const invalidate = vi.spyOn(client, "invalidateQueries");
     const hook = renderHook(() => usePageLockWrite(target()), { wrapper: wrapper(client) });
 
     await act(async () => {
@@ -263,6 +275,9 @@ describe("usePageLockWrite", () => {
     expect(cachedDetail(client)?.is_locked).toBe(true);
     expect(shell.notifySuccess).toHaveBeenCalledWith(PAGE_LOCKED_TITLE);
     expect(events).toEqual([expect.objectContaining({ event: PAGE_EVENT_LOCKED })]);
+    // A lock on a search hit or an expanded child row must refresh the
+    // forest and children entries too (NEWPIDASH-347).
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: pageKeys.all(SLUG) });
   });
 
   it("unlocks through the delete route", async () => {
@@ -376,6 +391,95 @@ describe("usePageArchiveWrite", () => {
     expect(events).toEqual([expect.objectContaining({ event: PAGE_EVENT_UNARCHIVED })]);
   });
 
+  it("re-reads the pages subtree and the sidebar favourites when shelving", async () => {
+    const client = newClient();
+    seed(client, makePageRow({ is_favorite: true }), makePageRow({ is_favorite: true }));
+    contracts.archivePage.mockResolvedValue({ archived_at: "2026-10-25 10:00:00.123456" });
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const hook = renderHook(() => usePageArchiveWrite(target()), { wrapper: wrapper(client) });
+
+    await act(async () => {
+      hook.result.current.toggleArchive(true);
+      await settle();
+    });
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: pageKeys.all(SLUG) });
+    // Shelving clears the favourite, so the sidebar favourites the old app
+    // drops at once must be re-read too (NEWPIDASH-347).
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: sidebarKeys.favorites(SLUG) });
+  });
+
+  it("leaves the sidebar favourites alone when restoring", async () => {
+    const client = newClient();
+    seed(client, makePageRow({ archived_at: "2026-10-01" }), makePageRow({ archived_at: "2026-10-01" }));
+    contracts.restorePage.mockResolvedValue(undefined);
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const hook = renderHook(() => usePageArchiveWrite(target()), { wrapper: wrapper(client) });
+
+    await act(async () => {
+      hook.result.current.toggleArchive(false);
+      await settle();
+    });
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: pageKeys.all(SLUG) });
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: sidebarKeys.favorites(SLUG) });
+  });
+
+  it("announces the top-level detach when restoring under a shelved parent", async () => {
+    const parent = makePageRow({ id: PARENT_ROW, name: "Shelved parent", archived_at: "2026-10-01" });
+    const child = makePageRow({
+      archived_at: "2026-10-01",
+      parent: PARENT_ROW,
+      parent_id: PARENT_ROW,
+    });
+    const client = newClient();
+    seed(client, child, child);
+    contracts.restorePage.mockResolvedValue(undefined);
+    const hook = renderHook(
+      () =>
+        usePageArchiveWrite(
+          { workspaceSlug: SLUG, projectId: PAGES_PROJECT_ID, page: child },
+          { rows: [parent, child] }
+        ),
+      { wrapper: wrapper(client) }
+    );
+
+    await act(async () => {
+      hook.result.current.toggleArchive(false);
+      await settle();
+    });
+
+    expect(shell.notifySuccess).toHaveBeenCalledWith(PAGE_RESTORE_TO_TOP_TITLE);
+  });
+
+  it("keeps the plain restore notice when the parent is not shelved", async () => {
+    const parent = makePageRow({ id: PARENT_ROW, name: "Live parent" });
+    const child = makePageRow({
+      archived_at: "2026-10-01",
+      parent: PARENT_ROW,
+      parent_id: PARENT_ROW,
+    });
+    const client = newClient();
+    seed(client, child, child);
+    contracts.restorePage.mockResolvedValue(undefined);
+    const hook = renderHook(
+      () =>
+        usePageArchiveWrite(
+          { workspaceSlug: SLUG, projectId: PAGES_PROJECT_ID, page: child },
+          { rows: [parent, child] }
+        ),
+      { wrapper: wrapper(client) }
+    );
+
+    await act(async () => {
+      hook.result.current.toggleArchive(false);
+      await settle();
+    });
+
+    expect(shell.notifySuccess).toHaveBeenCalledWith(PAGE_RESTORED_TITLE);
+    expect(shell.notifySuccess).not.toHaveBeenCalledWith(PAGE_RESTORE_TO_TOP_TITLE);
+  });
+
   it("rolls the archive stamp back on refusal", async () => {
     const client = newClient();
     seed(client);
@@ -439,6 +543,7 @@ describe("usePageDeleteWrite", () => {
     contracts.deletePage.mockResolvedValue(undefined);
     const events: unknown[] = [];
     getRealtimeHub().subscribe(PAGES_REALTIME_TOPIC, (event) => events.push(event.payload));
+    const invalidate = vi.spyOn(client, "invalidateQueries");
     const onDeleted = vi.fn();
     const hook = renderHook(() => usePageDeleteWrite(target()), { wrapper: wrapper(client) });
 
@@ -453,6 +558,11 @@ describe("usePageDeleteWrite", () => {
     expect(shell.notifySuccess).toHaveBeenCalledWith(PAGE_DELETED_TITLE);
     expect(onDeleted).toHaveBeenCalledTimes(1);
     expect(events).toEqual([expect.objectContaining({ event: PAGE_EVENT_DELETED })]);
+    // The Archived tab renders from the forest and the sidebar owns the
+    // favourites: both are re-read so neither keeps the ghost row
+    // (NEWPIDASH-347).
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: pageKeys.all(SLUG) });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: sidebarKeys.favorites(SLUG) });
   });
 
   it("leaves the row in place when the delete is refused", async () => {
@@ -507,6 +617,7 @@ describe("usePageMoveWrite", () => {
     contracts.movePageToProject.mockResolvedValue(undefined);
     const events: unknown[] = [];
     getRealtimeHub().subscribe(PAGES_REALTIME_TOPIC, (event) => events.push(event.payload));
+    const invalidate = vi.spyOn(client, "invalidateQueries");
     const hook = renderHook(() => usePageMoveWrite(target()), { wrapper: wrapper(client) });
 
     await act(async () => {
@@ -515,11 +626,70 @@ describe("usePageMoveWrite", () => {
     });
 
     expect(contracts.movePageToProject).toHaveBeenCalledWith(expect.anything(), SLUG, PAGES_PROJECT_ID, PAGES_PAGE_ID, {
-      new_project_id: OTHER_PROJECT,
+      project_id: OTHER_PROJECT,
     });
     expect(cachedList(client).map((row) => row.id)).toEqual([OTHER_ROW]);
     expect(shell.notifySuccess).toHaveBeenCalledWith(PAGE_MOVED_TITLE);
     expect(events).toEqual([expect.objectContaining({ event: PAGE_EVENT_MOVED })]);
+    // The moved page leaves every surface at once, including the forest
+    // and child rows (NEWPIDASH-347).
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: pageKeys.all(SLUG) });
+  });
+
+  it("drops the moved page's sub-pages and detail, then hands the target to the caller", async () => {
+    const client = newClient();
+    seed(client);
+    const child = makePageRow({ id: CHILD_ROW, name: "Child", parent: PAGES_PAGE_ID, parent_id: PAGES_PAGE_ID });
+    client.setQueryData(pageKeys.children(SLUG, PAGES_PROJECT_ID, PAGES_PAGE_ID), [child]);
+    client.setQueryData(pageForestKey(SLUG, PAGES_PROJECT_ID), {
+      rows: [makePageRow(), child, makePageRow({ id: OTHER_ROW, name: "Other" })],
+      complete: true,
+    });
+    client.setQueryData(pageKeys.detail(SLUG, PAGES_PROJECT_ID, CHILD_ROW), child);
+    contracts.movePageToProject.mockResolvedValue(undefined);
+    const onMoved = vi.fn();
+    const hook = renderHook(() => usePageMoveWrite(target()), { wrapper: wrapper(client) });
+
+    await act(async () => {
+      hook.result.current.move(OTHER_PROJECT, { onMoved });
+      await settle();
+    });
+
+    expect(onMoved).toHaveBeenCalledWith(OTHER_PROJECT);
+    expect(cachedList(client).map((row) => row.id)).toEqual([OTHER_ROW]);
+    expect(
+      client.getQueryData<{ rows: { id: string }[] }>(pageForestKey(SLUG, PAGES_PROJECT_ID))?.rows.map((row) => row.id)
+    ).toEqual([OTHER_ROW]);
+    expect(client.getQueryData(pageKeys.children(SLUG, PAGES_PROJECT_ID, PAGES_PAGE_ID))).toBeUndefined();
+    expect(cachedDetail(client)).toBeUndefined();
+    expect(client.getQueryData(pageKeys.detail(SLUG, PAGES_PROJECT_ID, CHILD_ROW))).toBeUndefined();
+  });
+
+  it("names the server's reason when the move is refused", async () => {
+    const client = newClient();
+    seed(client);
+    contracts.movePageToProject.mockRejectedValue(
+      new ApiError({
+        status: 403,
+        code: "http",
+        message: "Only a project admin can move a page to another project",
+        body: { error: "Only a project admin can move a page to another project" },
+      })
+    );
+    const onMoved = vi.fn();
+    const hook = renderHook(() => usePageMoveWrite(target()), { wrapper: wrapper(client) });
+
+    await act(async () => {
+      hook.result.current.move(OTHER_PROJECT, { onMoved });
+      await settle();
+    });
+
+    expect(onMoved).not.toHaveBeenCalled();
+    expect(cachedList(client).map((row) => row.id)).toEqual([PAGES_PAGE_ID, OTHER_ROW]);
+    expect(shell.notifyError).toHaveBeenCalledWith(
+      PAGE_MOVE_FAILED_TITLE,
+      "Only a project admin can move a page to another project"
+    );
   });
 
   it("keeps the row when the move fails", async () => {
@@ -560,5 +730,50 @@ describe("usePageMoveWrite", () => {
       await settle();
     });
     await waitFor(() => expect(shell.notifySuccess).toHaveBeenCalled());
+  });
+});
+
+describe("dropMovedPages", () => {
+  it("removes the whole cached subtree and leaves unrelated rows and lists alone", () => {
+    const client = newClient();
+    const root = makePageRow();
+    const child = makePageRow({ id: CHILD_ROW, parent: PAGES_PAGE_ID, parent_id: PAGES_PAGE_ID });
+    const grandchild = makePageRow({ id: GRANDCHILD_ROW, parent: CHILD_ROW, parent_id: CHILD_ROW });
+    const other = makePageRow({ id: OTHER_ROW, name: "Other" });
+    const otherChild = makePageRow({
+      id: "b23e4567-e89b-12d3-a456-42661417400b",
+      parent: OTHER_ROW,
+      parent_id: OTHER_ROW,
+    });
+    client.setQueryData(pageKeys.list(SLUG, PAGES_PROJECT_ID), [root, other]);
+    client.setQueryData(pageKeys.children(SLUG, PAGES_PROJECT_ID, PAGES_PAGE_ID), [child]);
+    client.setQueryData(pageKeys.children(SLUG, PAGES_PROJECT_ID, CHILD_ROW, true), [grandchild]);
+    client.setQueryData(pageKeys.children(SLUG, PAGES_PROJECT_ID, OTHER_ROW), [otherChild]);
+    client.setQueryData(pageForestKey(SLUG, PAGES_PROJECT_ID, true), {
+      rows: [root, child, grandchild, other, otherChild],
+      complete: true,
+    });
+    // Another project's identical keys are never touched.
+    client.setQueryData(pageKeys.list(SLUG, OTHER_PROJECT), [root]);
+
+    const moved = dropMovedPages(client, SLUG, PAGES_PROJECT_ID, PAGES_PAGE_ID);
+
+    expect([...moved].sort()).toEqual([PAGES_PAGE_ID, CHILD_ROW, GRANDCHILD_ROW].sort());
+    expect(cachedList(client).map((row) => row.id)).toEqual([OTHER_ROW]);
+    expect(client.getQueryData(pageKeys.children(SLUG, PAGES_PROJECT_ID, PAGES_PAGE_ID))).toBeUndefined();
+    expect(client.getQueryData(pageKeys.children(SLUG, PAGES_PROJECT_ID, CHILD_ROW, true))).toBeUndefined();
+    expect(client.getQueryData(pageKeys.children(SLUG, PAGES_PROJECT_ID, OTHER_ROW))).toEqual([otherChild]);
+    expect(
+      client
+        .getQueryData<{ rows: { id: string }[] }>(pageForestKey(SLUG, PAGES_PROJECT_ID, true))
+        ?.rows.map((row) => row.id)
+    ).toEqual([OTHER_ROW, otherChild.id]);
+    expect(client.getQueryData(pageKeys.list(SLUG, OTHER_PROJECT))).toEqual([root]);
+  });
+
+  it("still drops the page itself when nothing about it is cached", () => {
+    const client = newClient();
+    expect([...dropMovedPages(client, SLUG, PAGES_PROJECT_ID, PAGES_PAGE_ID)]).toEqual([PAGES_PAGE_ID]);
+    expect(cachedList(client)).toEqual([]);
   });
 });
