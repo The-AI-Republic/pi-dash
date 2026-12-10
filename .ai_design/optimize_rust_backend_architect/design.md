@@ -581,3 +581,30 @@ and the agent rules.
 8. **Agent runner environment:** migration issues need Postgres, Redis and a Rust
    toolchain to run the affected contract suites locally. Confirm the runners assigned
    to this project provide them.
+
+## 12. Future extension: telling AI operations from human ones
+
+**Out of scope. Nothing in this section is built, filed as an issue, or decided by this
+design.** It is recorded only so the migration does not close the door on it.
+
+Today an agent acts as the user whose credential it holds, and the backend cannot tell
+the two apart (D17). If Pi Dash later designs a reliable signal, for example a
+credential issued to agents as agents or a signed delegation, the unified layers let it
+be added in three places, each once:
+
+| Place               | Future change                                                                   |
+| ------------------- | ------------------------------------------------------------------------------- |
+| `Actor`             | One new field: who is driving the request (human, agent, or unknown).           |
+| Each frontend       | Its authentication step fills that field from the new signal.                   |
+| `operations::authz` | Rules per action may read the field; one row applies on web, CLI and MCP alike. |
+
+Activity and audit records are written in one place by then, so "done by an agent on
+behalf of user X" is also a single change.
+
+The unification does not supply the signal. An agent driving a browser on a person's
+session looks exactly like that person; that is a product and security design of its
+own.
+
+The one thing this design does to keep the extension cheap: **every operation takes the
+whole `&Actor`, never a bare user id** (`execution.md` §8, rule 13). A new field on
+`Actor` then reaches every operation without a signature change.

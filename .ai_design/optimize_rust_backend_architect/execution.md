@@ -295,6 +295,9 @@ These go verbatim into each issue.
     and report it; do not proceed against a red baseline.
 12. In the PR body, list every `PB-` row whose behaviour your change touches and every
     row you added to `drift.md`.
+13. Pass the whole `&Actor` into every operation and into `authz`. Do not narrow it to a
+    user id at the operation boundary, and do not add any rule that depends on the
+    frontend or on "human" versus "agent" (design D17, §12).
 
 ## 9. Review and verification
 
