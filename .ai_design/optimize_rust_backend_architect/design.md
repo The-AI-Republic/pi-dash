@@ -90,9 +90,9 @@ frontend has now.
 
 **D4. One actor model.** Every frontend builds the same `Actor` and passes it to every
 operation. It carries the user, the credential kind, the frontend, and the agent run if
-there is one. The actor is a **human** unless the request carries a verified agent run,
-in which case it is an **agent** acting for that user; an agent that uses a person's
-token with no run is treated as that person. It replaces `WriteActor`, the 24 `Actor` structs, the 9 `Preamble` pairs
+there is one. The actor is always a user account: Pi Dash cannot tell today whether a
+person or an AI agent is driving a request, on any frontend, and the actor model does
+not pretend to (D17). It replaces `WriteActor`, the 24 `Actor` structs, the 9 `Preamble` pairs
 and `MCPPrincipal`'s role in operations.
 
 **D5. One permission table, keyed by action.** `operations::authz` holds one `Action`
@@ -181,16 +181,23 @@ and AI agents to work in the same system, and both reach it through all three
 frontends. The web UI is mainly used by people and the CLI and MCP mainly by agents, but
 that is a habit, not a rule the backend may rely on. So:
 
-- What a caller may do is a function of who they are (user, active or not), what they
-  are (human or agent in a run), their workspace and project roles, their relation to
-  the object (creator, assignee) and the project's settings. Nothing else.
+- There is one kind of caller: a user account. An AI agent reaches Pi Dash with a
+  person's identity (CLI token, MCP token, or a browser it drives) and works under that
+  person's access control. The backend has no reliable way to tell the two apart, so no
+  rule may depend on "human" or "agent".
+- What a caller may do is a function of the user (active or not), their workspace and
+  project roles, their relation to the object (creator, assignee) and the project's
+  settings. Nothing else.
 - The frontend decides only how the caller is authenticated and how the request and
   response are encoded. `operations::authz` takes no `Surface` argument, so a rule that
   depends on the frontend cannot be written. `Actor.surface` is for audit fields and
   logs.
-- Rules for people apply to people on every frontend. Rules for agents (the work-type
-  lock, the own-issue-run refusal, the exemption from the run-policy gate) apply to
-  agents on every frontend.
+- A run id on a request (`X-Pi-Dash-Run-Id`, sent by the CLI) is request context, not
+  identity: it says "this call is part of run X on this issue". The rules keyed on it
+  today (the work-type lock, the own-issue-run refusal, skipping the run-policy gate for
+  a run's own state move) stay keyed on it and behave as they do now. This design does
+  not add a run id to the web or MCP frontends.
+- Telling AI operations from human ones is a separate, later goal (§3).
 - "Intended policy" in D10 can therefore never be an access rule.
 
 Approved in principle by the maintainer on 2026-12-09.
@@ -200,20 +207,20 @@ Approved in principle by the maintainer on 2026-12-09.
 These let an agent resolve most drift without a human. They are proposals until the
 maintainer approves them (§11).
 
-| Situation                                                                      | Default                                                                                                        |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| One frontend enforces a permission or policy check and another omits it        | The check applies on every frontend (D17).                                                                     |
-| One frontend grants an explicit exception to people (creator, workspace admin) | The exception applies to people on every frontend (D17). The web copy is the reference for rules about people. |
-| One frontend applies a rule only to agents in a run                            | The rule applies to agents on every frontend (D17). The v1 copy is the reference for rules about agents.       |
-| Two copies give opposite answers for the same actor and neither is an omission | Decision issue. Do not guess.                                                                                  |
-| One frontend validates more strictly                                           | The stricter validation applies everywhere, unless the web frontend demonstrably sends the looser input.       |
-| A frontend accepts extra input fields (`description_markdown`, `created_by`)   | Caller context: keep them on that frontend's adapter only.                                                     |
-| The same outcome has different status codes                                    | Wire: each frontend keeps its own until a decision says otherwise.                                             |
-| The same outcome has different error text or keys                              | Wire: each frontend keeps its own.                                                                             |
-| Two independent validation errors are reported in a different order            | The operation's order wins. Record a `DIFF-n` row only if a contract test pins the old order.                  |
-| A deactivated user is served on a token path but not on a session path         | Refuse the deactivated user on every path (D17; approved 2026-12-09).                                          |
-| A ported Django bug is present in one copy only                                | The fixed behaviour wins; note the `PB-` id.                                                                   |
-| Anything else                                                                  | Decision issue.                                                                                                |
+| Situation                                                                      | Default                                                                                                  |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| One frontend enforces a permission or policy check and another omits it        | The check applies on every frontend (D17).                                                               |
+| One frontend grants an explicit exception (creator, workspace admin)           | The exception applies on every frontend (D17). The web copy is the reference for user access rules.      |
+| One frontend applies a rule only when a run id is present                      | Caller context: the rule stays keyed on the run id and moves into the operation unchanged.               |
+| Two copies give opposite answers for the same actor and neither is an omission | Decision issue. Do not guess.                                                                            |
+| One frontend validates more strictly                                           | The stricter validation applies everywhere, unless the web frontend demonstrably sends the looser input. |
+| A frontend accepts extra input fields (`description_markdown`, `created_by`)   | Caller context: keep them on that frontend's adapter only.                                               |
+| The same outcome has different status codes                                    | Wire: each frontend keeps its own until a decision says otherwise.                                       |
+| The same outcome has different error text or keys                              | Wire: each frontend keeps its own.                                                                       |
+| Two independent validation errors are reported in a different order            | The operation's order wins. Record a `DIFF-n` row only if a contract test pins the old order.            |
+| A deactivated user is served on a token path but not on a session path         | Refuse the deactivated user on every path (D17; approved 2026-12-09).                                    |
+| A ported Django bug is present in one copy only                                | The fixed behaviour wins; note the `PB-` id.                                                             |
+| Anything else                                                                  | Decision issue.                                                                                          |
 
 ## 3. Non-goals
 
@@ -227,6 +234,9 @@ maintainer approves them (§11).
   merged only when their action migrates.
 - **No regrouping of `crates/db` up front.** It is the last stage, after callers have
   converged.
+- **No human-versus-agent distinction.** Identifying which operations an AI performed
+  and which a person performed, and giving agents their own identity or permissions, is
+  future work. Until then an agent acts as the user whose credential it holds.
 - **No change to the runner, auth, license, loop, prompting or assistant-turn surfaces**
   until the work-item, project and planning areas are done. They are single-frontend and
   gain the least.
@@ -470,7 +480,7 @@ The issue is loaded twice (before and after), not three or four times.
 | ------------------------------------------------------------------------------- | ---------------- | ----------------------------------------- |
 | MCP starts enforcing the run-policy gate on a state change                      | Drift            | no: D17                                   |
 | Web and MCP start enforcing the work-type lock and the own-issue-run refusal    | Caller context   | no: they only apply when a run is present |
-| Creator and workspace-admin bypass: web only today                              | Drift            | no: D17, applies to people everywhere     |
+| Creator and workspace-admin bypass: web only today                              | Drift            | no: D17, applies on every frontend        |
 | External-id duplicate guard: v1 and MCP only today                              | Drift            | default rule (stricter wins)              |
 | Git-sync lock on name and description: web only today                           | Drift            | default rule (stricter wins)              |
 | Pod reassign refused on any change (v1) or only when a pod is already set (web) | Drift            | **yes**                                   |
@@ -560,8 +570,8 @@ and the agent rules.
 2. **Default drift rules (§2.1):** rewritten from D17. Confirm the table.
 3. **Creator and workspace-admin bypass on issue update:** settled by D17. It is a rule
    about the person, so it applies on every frontend.
-4. **Run-policy gate on MCP state changes:** settled by D17. It applies to people on
-   every frontend; agents in a run stay exempt on every frontend.
+4. **Run-policy gate on MCP state changes:** settled by D17. It applies to every user
+   on every frontend; a request that carries its own run id stays exempt, as today.
 5. **Deactivated users on API-token and MCP-token paths:** refused. Approved 2026-12-09.
 6. **Waive the README rule** that foundation crates are read-only for agents, for issues
    in this project.
