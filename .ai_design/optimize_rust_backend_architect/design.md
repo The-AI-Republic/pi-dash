@@ -301,6 +301,21 @@ checklist that the maintainer signs.
 
 Approved by the maintainer on 2026-12-10.
 
+**D21. The whole backend is in scope.** No area is left in the old shape. Besides the
+work-item, project and planning areas, the project migrates the runner, license, loop,
+prompting and assistant areas, although each is reached by one frontend only: they get
+typed operations, rows in the permission table and thin handlers like every other area.
+Otherwise a quarter of the handler crate would keep its own queries and permission
+checks, and "one permission table" would not be true.
+
+Authentication (`auth_oauth`, `auth_session`, `v1_cli_auth`) is treated differently in
+one respect. Signing in, OAuth and sessions establish who the caller is; that happens
+before any operation and belongs at the edge. These modules do not go through the
+permission table. Their queries and writes still move out of the handlers into data
+access and the domain, and the ratchet applies to them.
+
+Decided by the maintainer on 2026-12-10.
+
 ### 2.1 Default rules for drift
 
 These let an agent resolve most drift without a human. Approved by the maintainer on
@@ -337,9 +352,9 @@ case.
 - **No human-versus-agent distinction.** Identifying which operations an AI performed
   and which a person performed, and giving agents their own identity or permissions, is
   future work. Until then an agent acts as the user whose credential it holds.
-- **No change to the runner, auth, license, loop, prompting or assistant-turn surfaces**
-  until the work-item, project and planning areas are done. They are single-frontend and
-  gain the least.
+- **No area is skipped** (D21), but the single-frontend areas (runner, license, loop,
+  prompting, assistant, authentication) come after the work-item, project and planning
+  areas, where the duplication is.
 - **No deletion of Django-parity machinery** (`crates/compat`, `edge.rs`,
   `PORTED_BUGS.md`) as part of this work. Removing the inert edge proxy is its own
   decision.
@@ -377,6 +392,7 @@ rust-api/crates/
       project/  member/  state/  invitation/
       cycle/  module/  page/
       asset/  sticky/  intake/  scheduler/
+      runner/  license/  agent_loop/  prompting/  assistant/
       legacy/                   # today's operations, unchanged, until their callers are gone
     domain/                     # unchanged role; forks merged as actions migrate
     read/                       # loaders by entity: LoadedIssue, LoadedProject, LoadedComment, ...
@@ -638,16 +654,16 @@ A new `rust-api/scripts/layering_guard.py` with a committed allowlist and a
 `rust-api-layering-guard.yml` workflow, in the style of the existing guards (pure
 standard-library Python, `--check` and `--seed`, a step-summary count).
 
-| Rule                                                                                           | Scope                                                                  | Mode                          |
-| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------- |
-| No `Entity::`, `ActiveModel`, `sea_orm_connection(`, `TxConn::new(`, `.begin()`, `sqlx::query` | production code in `crates/api/src/{app_*,v1_*}`                       | per-file count; may only fall |
-| No direct `pidash_services::domain::` call                                                     | same                                                                   | per-file count; may only fall |
-| No direct call to a `pidash_services::read::` loader (its types may be named)                  | same                                                                   | per-file count; may only fall |
-| No `pidash_storage::`, `pidash_db::redis::` or task-enqueue call (D19)                         | same; `surface/` and middleware are exempt for throttling and sessions | per-file count; may only fall |
-| No `axum`, `http::`, `StatusCode`, `HeaderMap`                                                 | `crates/services/src/operations/` except `legacy/`                     | zero from the start           |
-| No `crate::app_*` or `crate::v1_*` import                                                      | `crates/services/src/operations/` except `legacy/`                     | zero from the start           |
-| No new `struct Denial`, `fn pool_of`, `fn actor`, `fn preamble`, role-constant definition      | `crates/api/src`                                                       | total count; may only fall    |
-| A handler file not on the allowlist has zero of the above                                      | `crates/api/src/{app_*,v1_*}`                                          | hard                          |
+| Rule                                                                                           | Scope                                                                                                                            | Mode                          |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| No `Entity::`, `ActiveModel`, `sea_orm_connection(`, `TxConn::new(`, `.begin()`, `sqlx::query` | production code in the handler modules of `crates/api/src`: every module except `surface/`, `middleware/`, `startup/` and `ops/` | per-file count; may only fall |
+| No direct `pidash_services::domain::` call                                                     | same                                                                                                                             | per-file count; may only fall |
+| No direct call to a `pidash_services::read::` loader (its types may be named)                  | same                                                                                                                             | per-file count; may only fall |
+| No `pidash_storage::`, `pidash_db::redis::` or task-enqueue call (D19)                         | same; `surface/` and middleware are exempt for throttling and sessions                                                           | per-file count; may only fall |
+| No `axum`, `http::`, `StatusCode`, `HeaderMap`                                                 | `crates/services/src/operations/` except `legacy/`                                                                               | zero from the start           |
+| No `crate::app_*` or `crate::v1_*` import                                                      | `crates/services/src/operations/` except `legacy/`                                                                               | zero from the start           |
+| No new `struct Denial`, `fn pool_of`, `fn actor`, `fn preamble`, role-constant definition      | `crates/api/src`                                                                                                                 | total count; may only fall    |
+| A handler file not on the allowlist has zero of the above                                      | same                                                                                                                             | hard                          |
 
 The allowlist is the second progress measure next to the catalogue. `write_guard.py` and
 `raw_sql_guard.py` keep applying unchanged: a covered-table write moved out of a handler
@@ -670,6 +686,7 @@ the same PR.
 | The permission merge widens or narrows access by accident                          | Rules are transcribed per action from the existing tables, with a generated before-and-after matrix reviewed in the PR; bypass differences are decision issues, never defaults.             |
 | Overlay breaks on an OSS change                                                    | Legacy signatures are frozen until the overlay moves; the overlay compile check already runs on OSS PRs.                                                                                    |
 | A shared read path makes list endpoints slower or adds queries                     | `IssueInclude` lets each frontend load only what it renders. UOP-89 pilots list and get on issues and compares query count and timing with today before other reads start.                  |
+| A mistake in authentication or license code locks users out or opens access        | Every PR in those two areas is reviewed by a person, not sampled. They migrate last among the areas, when the recipe is most settled.                                                       |
 | The recipe is wrong in ways the pilot does not expose                              | Waves: five issues, review, fix the recipe, then widen.                                                                                                                                     |
 | The work stalls half-way, leaving two patterns                                     | The branch works after every PR, so it can be merged to `main` in a partial state; the ratchet prevents backsliding; the catalogue shows exactly what remains.                              |
 | Handler shrinkage breaks 19,800 Python-citation comments and module docs           | Comments move with the code they describe; a citation on deleted parity behaviour is deleted with it.                                                                                       |
@@ -686,7 +703,7 @@ and the agent rules.
 - Every action in the catalogue, read or write, is `migrated`: each frontend's handler
   calls the same typed operation.
 - `operations/legacy/` is empty and removed; the SDK exports only typed operations.
-- The layering allowlist has no entry for `crates/api/src/{app_*,v1_*}`.
+- The layering allowlist is empty: no handler module of `crates/api/src` has an entry.
 - One `Actor`, one `OpError`, one `authz` table. No `GATES` slice, `require_gate`, or
   per-file `Denial` remains in migrated areas.
 - `services/src/domain` has no function named after a frontend.
@@ -714,9 +731,8 @@ and the agent rules.
 6. **Waive the README rule** that foundation crates are read-only for agents, for issues
    in this project: approved 2026-12-10. The waiver is written into `rust-api/README.md`
    by PR #3703.
-7. **Scope of the first release:** this design stops after the work-item, project and
-   planning areas plus web-only writes in those modules. Confirm that the runner, auth,
-   license and assistant surfaces are out of scope for now.
+7. **Scope:** decided 2026-12-10 (D21). The whole backend is in scope, the runner,
+   license, loop, prompting, assistant and authentication areas included.
 8. **Agent runner environment:** confirmed 2026-12-10. The dev machines assigned to this
    project will provide what the contract suites need: Postgres with the right to create
    and drop scratch databases, Redis with a database index per parallel run, a Rust
