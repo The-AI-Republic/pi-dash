@@ -19,6 +19,7 @@ export {
   emptySchedulerDefinition,
   hasSchedulerDefinitionErrors,
   isSchedulerSwatchColor,
+  NAME_NEEDS_ALNUM_MESSAGE,
   SCHEDULER_COLOR_SWATCHES,
   validateSchedulerDefinition,
 } from "./definition.js";

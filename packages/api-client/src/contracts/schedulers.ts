@@ -58,7 +58,12 @@ export async function getScheduler(client: ApiClient, slug: string, schedulerId:
 
 export interface SchedulerCreateInput {
   name: string;
-  slug: string;
+  /**
+   * Ignored by the server (PDASHOSS01-319): the slug is derived from
+   * `name`, so clients send no slug. Kept optional so older callers keep
+   * compiling; anything sent is silently dropped.
+   */
+  slug?: string;
   description?: string;
   prompt: string;
   color?: string;
@@ -67,8 +72,10 @@ export interface SchedulerCreateInput {
 
 /**
  * POST .../schedulers/ answers 201 with the created row. Workspace admin
- * only; the handle must be unique per workspace and the color a 7-char
- * hex string.
+ * only; the slug derives from `name` (lowercase, runs of other characters
+ * become one dash, trimmed, capped at 64 characters) and must be unique
+ * per workspace — a duplicate answers 400 on the `name` field, as does a
+ * name with no letter or digit. The color must be a 7-char hex string.
  */
 export async function createScheduler(
   client: ApiClient,

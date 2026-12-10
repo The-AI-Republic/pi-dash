@@ -135,9 +135,12 @@ def test_patch_body_slug_ignored(org):
     assert r.json()["prompt"] == "new"
 
 
-def test_patch_rename_builtin_keeps_slug(org):
-    # ensure_builtin_schedulers matches built-ins by slug, so a rename only
-    # changes the display name.
+def test_patch_rename_former_builtin_rederives_slug(org):
+    # NEWPIDASH-256: the catalog is empty, so a seeded `security-audit`
+    # row is an ordinary definition and a rename re-derives the slug like
+    # any other row. PDASHOSS01-319 keeps the slug only for rows whose
+    # slug is in BUILTINS (pinned vacuously by
+    # `patch_rename_keeps_builtin_slug` while the catalog is empty).
     sched = seed_s.create_scheduler(
         org.conn, workspace_id=org.workspace["id"], slug="security-audit",
         name="Security Audit",
@@ -148,13 +151,13 @@ def test_patch_rename_builtin_keeps_slug(org):
     )
     assert r.status_code == 200, r.text
     assert (r.json()["name"], r.json()["slug"]) == (
-        "Weekly Sec Sweep", "security-audit",
+        "Weekly Sec Sweep", "weekly-sec-sweep",
     )
     r = org.request("GET", sched_detail(org, sched["id"]), "admin")
-    assert r.json()["slug"] == "security-audit"
+    assert r.json()["slug"] == "weekly-sec-sweep"
 
 
-def test_patch_rename_builtin_to_taken_name(org):
+def test_patch_rename_former_builtin_to_taken_name(org):
     _create(org, name="Keep")
     sched = seed_s.create_scheduler(
         org.conn, workspace_id=org.workspace["id"], slug="security-audit",

@@ -22,10 +22,13 @@ vi.mock("@pidash/api-client", async (importOriginal) => {
 vi.mock("../../shared/shell/index.js", () => ({ notifyError: vi.fn(), notifySuccess: vi.fn() }));
 
 import { SchedulerDefinitionDialog } from "./SchedulerDefinitionDialog.js";
+import { NAME_NEEDS_ALNUM_MESSAGE } from "./definition.js";
 
 const SLUG = "acme";
 
-function row(): Scheduler {
+const DUPLICATE_NAME_MESSAGE = "A scheduler with the same name already exists in this workspace.";
+
+function row(overrides: Partial<Scheduler> = {}): Scheduler {
   return {
     id: "123e4567-e89b-12d3-a456-426614174000",
     workspace: "223e4567-e89b-12d3-a456-426614174000",
@@ -40,6 +43,7 @@ function row(): Scheduler {
     active_binding_count: 2,
     created_at: "2026-10-01T00:00:00Z",
     updated_at: "2026-10-02T00:00:00Z",
+    ...overrides,
   };
 }
 
@@ -52,6 +56,11 @@ function setup(scheduler: Scheduler | null = null, open = true) {
     </QueryClientProvider>
   );
   return { onClose };
+}
+
+function handlePreview(): string {
+  const preview = screen.getByTestId("scheduler-handle-preview");
+  return preview.textContent ?? "";
 }
 
 beforeEach(() => {
@@ -67,38 +76,33 @@ describe("SchedulerDefinitionDialog", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("derives the create handle until the user edits it", async () => {
+  it("shows no handle input and previews the derived handle", async () => {
     const user = userEvent.setup();
     setup();
-    const name = screen.getByLabelText("Name");
-    const handle = screen.getByLabelText("Handle");
-    await user.type(name, "Weekly Report!");
-    expect(handle).toHaveValue("weekly-report");
-    await user.clear(handle);
-    await user.type(handle, "Custom_Handle");
-    expect(handle).toHaveValue("custom_handle");
-    await user.clear(name);
-    await user.type(name, "Changed Name");
-    expect(handle).toHaveValue("custom_handle");
+    expect(screen.queryByLabelText("Handle")).not.toBeInTheDocument();
+    expect(handlePreview()).toContain("—");
+    await user.type(screen.getByLabelText("Name"), "Weekly Report!");
+    expect(handlePreview()).toContain("weekly-report");
+    await user.clear(screen.getByLabelText("Name"));
+    await user.type(screen.getByLabelText("Name"), "Changed Name");
+    expect(handlePreview()).toContain("changed-name");
   });
 
-  it("validates blank and malformed create values inline", async () => {
+  it("validates blank and letter-less create values inline", async () => {
     const user = userEvent.setup();
     setup();
     await user.click(screen.getByRole("button", { name: "Create scheduler" }));
     expect(await screen.findByText("Enter a scheduler name.")).toBeInTheDocument();
-    expect(screen.getByText("Enter a handle.")).toBeInTheDocument();
     expect(screen.getByText("Enter the base prompt.")).toBeInTheDocument();
     expect(contracts.createScheduler).not.toHaveBeenCalled();
-    await user.type(screen.getByLabelText("Name"), "Name");
-    await user.clear(screen.getByLabelText("Handle"));
-    await user.type(screen.getByLabelText("Handle"), "bad_handle");
+    await user.type(screen.getByLabelText("Name"), "!!!");
     await user.type(screen.getByLabelText("Base prompt"), "Prompt");
     await user.click(screen.getByRole("button", { name: "Create scheduler" }));
-    expect(await screen.findByText("Use lowercase letters, numbers, and single dashes.")).toBeInTheDocument();
+    expect(await screen.findByText(NAME_NEEDS_ALNUM_MESSAGE)).toBeInTheDocument();
+    expect(contracts.createScheduler).not.toHaveBeenCalled();
   });
 
-  it("submits every create field and closes after success", async () => {
+  it("submits every create field without a slug and closes after success", async () => {
     const user = userEvent.setup();
     contracts.createScheduler.mockResolvedValue(row());
     const { onClose } = setup();
@@ -110,7 +114,6 @@ describe("SchedulerDefinitionDialog", () => {
     await waitFor(() => expect(contracts.createScheduler).toHaveBeenCalled());
     expect(contracts.createScheduler).toHaveBeenCalledWith(expect.anything(), SLUG, {
       name: "Weekly report",
-      slug: "weekly-report",
       description: "Summary",
       prompt: "Review the week",
       color: "#3b82f6",
@@ -119,35 +122,35 @@ describe("SchedulerDefinitionDialog", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
-  it("maps backend fields inline and stays open", async () => {
+  it("maps a duplicate name inline under Name and stays open", async () => {
     const user = userEvent.setup();
     contracts.createScheduler.mockRejectedValue(
       new ApiError({
         status: 400,
-        code: "http",
+        code: "invalid",
         message: "Rejected",
-        fields: { slug: ["That handle is taken."], is_enabled: ["Cannot enable this definition."] },
+        fields: { name: [DUPLICATE_NAME_MESSAGE] },
       })
     );
     const { onClose } = setup();
     await user.type(screen.getByLabelText("Name"), "Weekly report");
     await user.type(screen.getByLabelText("Base prompt"), "Review");
     await user.click(screen.getByRole("button", { name: "Create scheduler" }));
-    expect(await screen.findByText("That handle is taken.")).toBeInTheDocument();
-    expect(screen.getByText("Cannot enable this definition.")).toBeInTheDocument();
+    expect(await screen.findByText(DUPLICATE_NAME_MESSAGE)).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("prefills edit, locks the handle, and omits it from the patch", async () => {
+  it("prefills edit, previews the re-derived handle, and omits it from the patch", async () => {
     const user = userEvent.setup();
     contracts.updateScheduler.mockResolvedValue({ ...row(), name: "Renamed" });
     const { onClose } = setup(row());
-    expect(screen.getByLabelText("Handle")).toBeDisabled();
-    expect(screen.getByLabelText("Handle")).toHaveValue("weekly-report");
+    expect(screen.queryByLabelText("Handle")).not.toBeInTheDocument();
+    expect(handlePreview()).toContain("weekly-report");
     expect(screen.getByLabelText("Description")).toHaveValue("Summary");
     await user.clear(screen.getByLabelText("Name"));
     await user.type(screen.getByLabelText("Name"), "Renamed");
+    expect(handlePreview()).toContain("renamed");
     await user.click(screen.getByRole("button", { name: "Save scheduler" }));
     await waitFor(() => expect(contracts.updateScheduler).toHaveBeenCalled());
     expect(contracts.updateScheduler).toHaveBeenCalledWith(expect.anything(), SLUG, row().id, {
@@ -158,6 +161,18 @@ describe("SchedulerDefinitionDialog", () => {
       is_enabled: true,
     });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the stored handle preview for a built-in scheduler", async () => {
+    const user = userEvent.setup();
+    contracts.updateScheduler.mockResolvedValue(row({ name: "My Audit" }));
+    setup(row({ slug: "security-audit", name: "Security Audit", is_builtin: true }));
+    expect(handlePreview()).toContain("security-audit");
+    await user.clear(screen.getByLabelText("Name"));
+    await user.type(screen.getByLabelText("Name"), "My Audit");
+    // Built-in handles never change, so the preview holds the stored slug.
+    expect(handlePreview()).toContain("security-audit");
+    expect(handlePreview()).not.toContain("my-audit");
   });
 
   it("accepts a preset color in the create payload", async () => {
