@@ -253,6 +253,45 @@ The private overlay follows the same model on a branch of the same name.
 
 Decided by the maintainer on 2026-12-10.
 
+**D19. Outside systems are shared modules with a rule about who may call them.** Object
+storage (S3), the Redis cache, rate limiting and the job queue are each implemented
+once. Storage, cache and rate limiting are plain shared modules: the existing
+`pidash-storage` crate and one module each for cache and rate limiting. They have one
+implementation and nothing to substitute, so they are not interfaces on `Deps`. The
+settings and connection handles they need (bucket, region, Redis client) are carried on
+`Deps` and passed in. The job queue and the transition hook stay on `Deps` as injected
+interfaces, as today: their implementations live in `pidash_jobs`, above `services`,
+and the frontends drain queues differently (D9).
+
+Which layer may call them:
+
+| Outside system    | Operation                           | Domain, after commit             | Data access       | Handler                                                  |
+| ----------------- | ----------------------------------- | -------------------------------- | ----------------- | -------------------------------------------------------- |
+| Object storage    | yes (upload URLs, existence checks) | yes (delete a file with its row) | no                | no                                                       |
+| Job queue         | only when no write is involved      | yes                              | no                | no                                                       |
+| Cache, read       | yes                                 | no                               | read-through only | no                                                       |
+| Cache, invalidate | no                                  | yes                              | no                | no                                                       |
+| Rate limiting     | per-action limits                   | no                               | no                | per-request throttling, in middleware or `surface/` only |
+| Session store     | no                                  | no                               | no                | authentication only, in middleware or `surface/`         |
+
+An effect that must follow a successful write (queue a job, delete a file, clear a cache
+entry) runs in the domain's after-commit step, so a rolled-back write leaves nothing
+behind. A cached read is keyed by the caller's read scope (D5), so one user is never
+served another user's view.
+
+Approved by the maintainer on 2026-12-10.
+
+**D20. The branch is validated as a whole before it is merged.** Per-action tests prove
+each migration; they do not prove the system. Before the final merge the project passes
+a dedicated validation stage (`execution.md` stage 7): automated user journeys on the
+web app, the CLI and MCP; a replay of the same requests against the old and the new
+build with every difference traced to a `DIFF-n` row; a performance comparison; a review
+of the permission matrix for every action; a period in which the team uses the branch
+deployment for its daily work; and a rehearsed rollback. The stage ends with a written
+checklist that the maintainer signs.
+
+Approved by the maintainer on 2026-12-10.
+
 ### 2.1 Default rules for drift
 
 These let an agent resolve most drift without a human. They are proposals until the
@@ -315,7 +354,7 @@ rust-api/crates/
       actor.rs                  # Actor, Credential, Surface, RunContext
       authz.rs                  # Action, rule table, facts loader, grants
       error.rs                  # OpError and its parts
-      deps.rs                   # Deps (pool, orm, hooks, effect policy)
+      deps.rs                   # Deps (pool, orm, hooks, effect policy, settings and handles for storage and cache)
       fields.rs                 # shared scalar parsing kernel (DRF rules and messages)
       issue/                    # one directory per aggregate
         mod.rs
@@ -589,15 +628,16 @@ A new `rust-api/scripts/layering_guard.py` with a committed allowlist and a
 `rust-api-layering-guard.yml` workflow, in the style of the existing guards (pure
 standard-library Python, `--check` and `--seed`, a step-summary count).
 
-| Rule                                                                                           | Scope                                              | Mode                          |
-| ---------------------------------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------- |
-| No `Entity::`, `ActiveModel`, `sea_orm_connection(`, `TxConn::new(`, `.begin()`, `sqlx::query` | production code in `crates/api/src/{app_*,v1_*}`   | per-file count; may only fall |
-| No direct `pidash_services::domain::` call                                                     | same                                               | per-file count; may only fall |
-| No direct call to a `pidash_services::read::` loader (its types may be named)                  | same                                               | per-file count; may only fall |
-| No `axum`, `http::`, `StatusCode`, `HeaderMap`                                                 | `crates/services/src/operations/` except `legacy/` | zero from the start           |
-| No `crate::app_*` or `crate::v1_*` import                                                      | `crates/services/src/operations/` except `legacy/` | zero from the start           |
-| No new `struct Denial`, `fn pool_of`, `fn actor`, `fn preamble`, role-constant definition      | `crates/api/src`                                   | total count; may only fall    |
-| A handler file not on the allowlist has zero of the above                                      | `crates/api/src/{app_*,v1_*}`                      | hard                          |
+| Rule                                                                                           | Scope                                                                  | Mode                          |
+| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------- |
+| No `Entity::`, `ActiveModel`, `sea_orm_connection(`, `TxConn::new(`, `.begin()`, `sqlx::query` | production code in `crates/api/src/{app_*,v1_*}`                       | per-file count; may only fall |
+| No direct `pidash_services::domain::` call                                                     | same                                                                   | per-file count; may only fall |
+| No direct call to a `pidash_services::read::` loader (its types may be named)                  | same                                                                   | per-file count; may only fall |
+| No `pidash_storage::`, `pidash_db::redis::` or task-enqueue call (D19)                         | same; `surface/` and middleware are exempt for throttling and sessions | per-file count; may only fall |
+| No `axum`, `http::`, `StatusCode`, `HeaderMap`                                                 | `crates/services/src/operations/` except `legacy/`                     | zero from the start           |
+| No `crate::app_*` or `crate::v1_*` import                                                      | `crates/services/src/operations/` except `legacy/`                     | zero from the start           |
+| No new `struct Denial`, `fn pool_of`, `fn actor`, `fn preamble`, role-constant definition      | `crates/api/src`                                                       | total count; may only fall    |
+| A handler file not on the allowlist has zero of the above                                      | `crates/api/src/{app_*,v1_*}`                                          | hard                          |
 
 The allowlist is the second progress measure next to the catalogue. `write_guard.py` and
 `raw_sql_guard.py` keep applying unchanged: a covered-table write moved out of a handler
@@ -612,8 +652,8 @@ the same PR.
 | The contract matrix does not run on PRs, and `main` is often red                   | UOP-01 and UOP-02: a one-command local runner and a green baseline on the project branch. UOP-06: an on-demand PR job for the affected suites.                                  |
 | `main` changes code the branch has already moved, and the change is lost           | UOP-80: `main` is merged into the branch at least daily, never rebased. UOP-81: each such change is ported into the operation under its own issue (`execution.md` §3.1).        |
 | `main` gains endpoints in the old shape while the project runs                     | The catalogue check and the ratchet run on every catch-up merge and turn each new route into an inventory and a migration issue. See §11, item 10.                              |
-| The final merge is one large change to `main`                                      | Stage 7: a last catch-up, the full contract matrix and the browser, CLI and MCP journeys green on the merge result, a soak on the test host, and a written rollback.            |
-| The branch gets no production traffic before the final merge                       | The branch is deployed to the test host continuously (UOP-09) and exercised through the web app, the CLI and an MCP client after every wave.                                    |
+| The final merge is one large change to `main`                                      | Stage 7 validates the branch as a whole (D20). Stage 8: a last catch-up, the contract matrix and the journeys green on the merge result, and a rehearsed rollback.              |
+| The branch gets no production traffic before the final merge                       | The branch is deployed to the test host continuously (UOP-09), exercised after every wave, and used by the team for its daily work during validation (UOP-87).                  |
 | An agent edits a test or fixture to make it pass                                   | D12 as a CI rule: a migration PR that touches `contract-tests/` or `fixtures/` without a `DIFF-n` reference fails.                                                              |
 | Two agents edit the same 9,000-line handler file                                   | Lanes: one open migration issue per handler file (`execution.md` §5).                                                                                                           |
 | Merging the two validators changes error order or query count that a suite pins    | The kernel keeps lazy, ordered probes; the pilot measures how strictly suites pin them before the rest starts.                                                                  |
@@ -645,8 +685,9 @@ and the agent rules.
   migration PR.
 - `new_bk_dev` contains the current `main`, and no porting issue (UOP-81) is open.
 - The contract matrix and the browser, CLI and MCP journeys are green on the result of
-  merging `new_bk_dev` into `main`, and the branch has soaked on the test host
-  (`execution.md` stage 7).
+  merging `new_bk_dev` into `main` (`execution.md` stage 8).
+- The validation stage has passed and the maintainer has signed its exit checklist
+  (D20, `execution.md` stage 7).
 - `new_bk_dev` is merged to `main`, and the private branch of the same name is merged to
   the private `main` with `OSS_PIN` on the merge commit.
 
@@ -665,9 +706,12 @@ and the agent rules.
 7. **Scope of the first release:** this design stops after the work-item, project and
    planning areas plus web-only writes in those modules. Confirm that the runner, auth,
    license and assistant surfaces are out of scope for now.
-8. **Agent runner environment:** migration issues need Postgres, Redis and a Rust
-   toolchain to run the affected contract suites locally. Confirm the runners assigned
-   to this project provide them.
+8. **Agent runner environment:** confirmed 2026-12-10. The dev machines assigned to this
+   project will provide what the contract suites need: Postgres with the right to create
+   and drop scratch databases, Redis with a database index per parallel run, a Rust
+   toolchain matching CI, Python 3.12 for the suites themselves, and the storage
+   settings the asset suites expect (`contract-tests/README.md`). UOP-01 is run on one
+   machine first to find anything missing.
 9. **Branch model (D18):** decided 2026-12-10. All work lands on `new_bk_dev` and reaches
    `main` in one merge.
 10. **Ratchet on `main` during the project:** D18 puts stage 0 on the branch, so `main`
@@ -679,6 +723,13 @@ and the agent rules.
     and that the repository's merge settings allow it for this PR.
 12. **Reads go through operations (D14):** decided 2026-12-10. No handler calls the
     loaders directly.
+13. **Outside systems (D19):** approved 2026-12-10.
+14. **Validation stage (D20):** approved 2026-12-10. Still to set: how long the team uses
+    the branch deployment (two weeks proposed), the bug bar that ends it (no open
+    severity 1 or 2 proposed), and the performance tolerance for UOP-85.
+15. **How the merged build reaches production:** whether it can go to a share of traffic
+    first, or with the previous build kept ready to switch back to. Not designed here;
+    it depends on the deployment setup.
 
 ## 12. Future extension: telling AI operations from human ones
 

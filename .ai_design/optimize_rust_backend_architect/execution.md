@@ -1,6 +1,6 @@
 # Execution plan: stages, units, issue templates and agent rules
 
-Companion to [`design.md`](design.md) (decisions, referenced as D1–D18) and
+Companion to [`design.md`](design.md) (decisions, referenced as D1–D20) and
 [`current-state.md`](current-state.md) (evidence). This file says how the design is
 carried out by AI agents working one tracker issue at a time, with humans only at
 approval gates.
@@ -41,16 +41,17 @@ Catalogue record states: `inventoried` → `covered` → `operation-built` →
 Each stage ends at a gate. Work in a later stage is blocked in the tracker by the gate
 issue of the stage before it.
 
-| Stage | Purpose                                                                 | Issues (est.) | Parallel | Gate                                                           |
-| ----- | ----------------------------------------------------------------------- | ------------- | -------- | -------------------------------------------------------------- |
-| 0     | Enablement: runner, baseline, catalogue, ratchet                        | 8             | mostly   | Maintainer approves the design decisions (design §11)          |
-| 1     | Foundation kernel: actor, authz, errors, fields, loaders                | 10            | partly   | Kernel compiles and is unit-tested; nothing rewired yet        |
-| 2     | Pilot: issue update on web, v1 and MCP                                  | 9             | no       | Maintainer reviews the pilot and approves the rewritten recipe |
-| 3     | Work-item family                                                        | ~55           | by lane  | Spot-check per wave                                            |
-| 4     | Projects, planning, assets, schedulers                                  | ~80           | by lane  | Spot-check per wave                                            |
-| 5     | Web-only and v1-only writes in migrated modules                         | ~120          | by lane  | Spot-check per wave                                            |
-| 6     | Read operations, plumbing, domain forks, `crates/db`, removal of legacy | ~140          | by lane  | Every done criterion in design §10 except the merge itself     |
-| 7     | Final merge of `new_bk_dev` to `main`                                   | 3             | no       | Maintainer approves the merge                                  |
+| Stage | Purpose                                                                         | Issues (est.) | Parallel | Gate                                                           |
+| ----- | ------------------------------------------------------------------------------- | ------------- | -------- | -------------------------------------------------------------- |
+| 0     | Enablement: project branch, runner, baseline, catalogue, ratchet, journey suite | 10            | mostly   | Maintainer approves the design decisions (design §11)          |
+| 1     | Foundation kernel: actor, authz, errors, fields, loaders                        | 10            | partly   | Kernel compiles and is unit-tested; nothing rewired yet        |
+| 2     | Pilot: issue update on web, v1 and MCP                                          | 9             | no       | Maintainer reviews the pilot and approves the rewritten recipe |
+| 3     | Work-item family                                                                | ~55           | by lane  | Spot-check per wave                                            |
+| 4     | Projects, planning, assets, schedulers                                          | ~80           | by lane  | Spot-check per wave                                            |
+| 5     | Web-only and v1-only writes in migrated modules                                 | ~120          | by lane  | Spot-check per wave                                            |
+| 6     | Read operations, plumbing, domain forks, `crates/db`, removal of legacy         | ~140          | by lane  | Every done criterion in design §10 except the merge itself     |
+| 7     | Validation of the branch as a whole (design D20)                                | 5             | partly   | Maintainer signs the exit checklist                            |
+| 8     | Final merge of `new_bk_dev` to `main`                                           | 3             | no       | Maintainer approves the merge                                  |
 
 Catching up with `main` (UOP-80, UOP-81) runs beside every stage and is not counted here.
 
@@ -99,7 +100,7 @@ operation, adds or updates the contract case that `main` added for it, and cites
 `main` commit in the PR. A porting issue occupies the lane of the handler file it
 concerns.
 
-**What does not change on `main`.** No project code reaches `main` before stage 7.
+**What does not change on `main`.** No project code reaches `main` before stage 8.
 Whether the layering guard alone lands on `main` early is an open decision (design §11,
 item 10).
 
@@ -202,16 +203,29 @@ has caused bugs.
 | UOP-94 | Remove `operations/legacy/` and its SDK paths (paired with a private issue).                                                                                                                                                                  |
 | UOP-95 | Fold the in-app assistant tools (`crates/api/src/turn`) and `space` writes onto the typed operations.                                                                                                                                         |
 
-### Stage 7: final merge
+### Stage 7: validation
+
+Design D20. Migration tests prove each action; this stage proves the system.
+
+| Unit   | Repo | Summary                                                                                                                                                                                                                                                                                                                                                                            | Blocked by     |
+| ------ | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| UOP-83 | both | Journey suite: automated user journeys for the core flows (create, edit, comment, change state, assign, relate, attach, delete; project, cycle, module and page basics) on the web app (extending `apps/web_new/e2e`), the CLI and an MCP client. It runs against a `main` build and a `new_bk_dev` build and expects the same results. Filed in stage 0 and run after every wave. | UOP-09         |
+| UOP-84 | both | Old-versus-new replay: send one recorded set of requests to a `main` build and a `new_bk_dev` build on copies of the same database; compare the responses and the rows written (activity, notifications and queued jobs included). Every difference is traced to a `DIFF-n` row or filed as a bug.                                                                                 | stage 6        |
+| UOP-85 | OSS  | Performance comparison: query count and response time, old build against new, for the list and write endpoints with the most traffic. The maintainer sets the tolerance.                                                                                                                                                                                                           | stage 6        |
+| UOP-86 | both | Review: the generated `authz-matrix.md` for every action, before and after; and the full `DIFF-n` list, with release notes for CLI and MCP users. Assigned to the maintainer.                                                                                                                                                                                                      | stage 6        |
+| UOP-87 | both | Daily use: the team works on the branch deployment for a fixed period (two weeks proposed). Bugs found are filed and fixed on the branch. It ends when the period has passed with no open severity 1 or 2 bug.                                                                                                                                                                     | UOP-84, UOP-85 |
+| UOP-88 | both | Rollback rehearsal and exit checklist: merge and revert on a copy of both repositories and a copy of the database; write the steps; the maintainer signs the checklist (UOP-83 to UOP-87 passed, contract matrix green, no open porting issue).                                                                                                                                    | UOP-86, UOP-87 |
+
+### Stage 8: final merge
 
 | Unit   | Repo | Summary                                                                                                                                                                                                                                                                                | Blocked by |
 | ------ | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | UOP-96 | both | Freeze: a last catch-up (UOP-80) with every porting issue (UOP-81) closed. From here until UOP-98, a change to `main` under `rust-api/` needs the maintainer's approval.                                                                                                               | stage 6    |
-| UOP-97 | both | Verify the merge result: build `new_bk_dev` merged with `main`; run the full contract matrix, the `mcp_suite`, and the browser, CLI and MCP journeys against it; soak it on the test host; compare the layering and catalogue totals with design §10. Write the rollback steps.        | UOP-96     |
+| UOP-97 | both | Verify the merge result: build `new_bk_dev` merged with `main`; run the full contract matrix, the `mcp_suite` and the journey suite (UOP-83) against it; compare the layering and catalogue totals with design §10.                                                                    | UOP-96     |
 | UOP-98 | both | Merge `new_bk_dev` to `main` in the OSS repository; set the private `OSS_PIN` to the merge commit and merge the private branch. Restore the workflow triggers UOP-09 changed, and delete both branches. The maintainer performs or approves this step; it is not assigned to an agent. | UOP-97     |
 
 Rollback after UOP-98 is a revert of the merge commit in each repository. It undoes the
-whole project, so UOP-97 is the place to find faults, not production.
+whole project, so stage 7 is the place to find faults, not production.
 
 ## 5. Lanes and waves
 
@@ -374,6 +388,9 @@ These go verbatim into each issue.
 13. Pass the whole `&Actor` into every operation and into `authz`. Do not narrow it to a
     user id at the operation boundary, and do not add any rule that depends on the
     frontend or on "human" versus "agent" (design D17, §12).
+14. Call object storage, the cache, rate limiting and the job queue only from the layers
+    design D19 allows: never from a handler, and after commit for anything that must
+    follow a successful write.
 
 ## 9. Review and verification
 
@@ -390,22 +407,26 @@ These go verbatim into each issue.
   wave is released.
 - **Catch-up.** Every catch-up PR (UOP-80) is reviewed for one thing above all: no change
   from `main` was dropped without a porting issue.
-- **Final merge.** Stage 7. The maintainer approves it.
+- **Validation.** Stage 7. The journey suite (UOP-83) also runs after every wave, so a
+  fault is found near the change that caused it.
+- **Final merge.** Stage 8. The maintainer approves it.
 
 ## 10. Measures
 
-| Measure                                              | Source                      | Start            | Target                        |
-| ---------------------------------------------------- | --------------------------- | ---------------- | ----------------------------- |
-| Multi-frontend write actions migrated                | `catalogue.json`            | 0 of 77          | 77                            |
-| Single-frontend write actions migrated               | `catalogue.json`            | 0 of ~165        | all in scope                  |
-| Read actions migrated                                | `catalogue.json`            | 0 of ~250        | all in scope                  |
-| Layering violations in `crates/api/src/{app_*,v1_*}` | `layering_guard.py` summary | seeded by UOP-04 | 0                             |
-| Permission tables outside `authz.rs`                 | `layering_guard.py` summary | ~20              | 0                             |
-| `Denial` definitions                                 | `layering_guard.py` summary | 62               | 2 (one per frontend renderer) |
-| Open decision issues                                 | tracker                     |                  | 0                             |
-| Contract matrix on `new_bk_dev`                      | nightly run on the branch   | red              | green throughout              |
-| Commits on `main` not yet in `new_bk_dev`            | `git rev-list --count`      | 0                | under one day's worth         |
-| Open porting issues (UOP-81)                         | tracker                     | 0                | 0 at the final merge          |
+| Measure                                              | Source                      | Start            | Target                              |
+| ---------------------------------------------------- | --------------------------- | ---------------- | ----------------------------------- |
+| Multi-frontend write actions migrated                | `catalogue.json`            | 0 of 77          | 77                                  |
+| Single-frontend write actions migrated               | `catalogue.json`            | 0 of ~165        | all in scope                        |
+| Read actions migrated                                | `catalogue.json`            | 0 of ~250        | all in scope                        |
+| Layering violations in `crates/api/src/{app_*,v1_*}` | `layering_guard.py` summary | seeded by UOP-04 | 0                                   |
+| Permission tables outside `authz.rs`                 | `layering_guard.py` summary | ~20              | 0                                   |
+| `Denial` definitions                                 | `layering_guard.py` summary | 62               | 2 (one per frontend renderer)       |
+| Open decision issues                                 | tracker                     |                  | 0                                   |
+| Contract matrix on `new_bk_dev`                      | nightly run on the branch   | red              | green throughout                    |
+| Commits on `main` not yet in `new_bk_dev`            | `git rev-list --count`      | 0                | under one day's worth               |
+| Open porting issues (UOP-81)                         | tracker                     | 0                | 0 at the final merge                |
+| Storage, Redis and enqueue calls in handler files    | `layering_guard.py` summary | seeded by UOP-04 | 0 outside `surface/` and middleware |
+| Journey suite, old build against new                 | UOP-83 run                  |                  | same results on both                |
 
 ## 11. What is not known yet
 
@@ -413,7 +434,8 @@ These go verbatim into each issue.
 - How many actions lack contract coverage. UOP-03 and UOP-08 measure it.
 - How strictly suites pin query count and error order. The pilot measures it on the
   hardest case.
-- Whether the agent runners can run the contract stack (design §11, item 8).
+- Whether the dev machines, as provisioned, run every contract suite (design §11,
+  item 8). UOP-01 is tried on one machine first.
 - Whether merging the two issue validators surfaces differences beyond those in
   `current-state.md` §6. UOP-17 and UOP-23 record them.
 - How many read actions there are and what each costs. The roughly 250 is a count of
