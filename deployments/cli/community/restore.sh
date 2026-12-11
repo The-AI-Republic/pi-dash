@@ -62,7 +62,7 @@ function restoreData() {
     dockerServicePrefix="running"
 
     if [[ $dockerServiceStatus == $dockerServicePrefix* ]]; then
-        echo "Pi Dash App is running. Please STOP the Pi Dash App before restoring data."
+        echo "Open Dash App is running. Please STOP the Open Dash App before restoring data."
         exit 1
     fi
 

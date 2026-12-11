@@ -86,7 +86,7 @@ describe("MaintenanceScreen", () => {
   it("names the unreachable server with a retry route instead of the maintenance text", () => {
     render(<MaintenanceScreen unreachableServer="api.pidash.example.test" />);
     expect(
-      screen.getByRole("heading", { name: "Pi Dash could not reach api.pidash.example.test" })
+      screen.getByRole("heading", { name: "Open Dash could not reach api.pidash.example.test" })
     ).toBeInTheDocument();
     expect(screen.getByText(/system proxy settings/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();

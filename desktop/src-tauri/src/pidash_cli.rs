@@ -316,7 +316,7 @@ pub(crate) fn already_on_path(path_var: &str, dir: &Path) -> bool {
 }
 
 /// The `pidash` the app ships, inside its own bundle: the same program the
-/// standalone installer downloads, carried so the app can set Pi Dash up on
+/// standalone installer downloads, carried so the app can set Open Dash up on
 /// this computer offline (design §4.5, §4.7). The app never runs it from the
 /// bundle; set-up installs it into the official location first.
 pub(crate) fn bundled_cli<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
@@ -449,7 +449,7 @@ fn ensure_on_path(dir: &Path, _home: &Path) -> Vec<String> {
 }
 
 /// What a build with no bundled CLI says instead of downloading one.
-pub(crate) const NO_BUNDLE_MESSAGE: &str = "This build of Pi Dash has no bundled pidash CLI to install. \
+pub(crate) const NO_BUNDLE_MESSAGE: &str = "This build of Open Dash has no bundled pidash CLI to install. \
 Install pidash with the verified installer attached to a pidash-v<version> release \
 (install.sh, or install.ps1 on Windows) at https://github.com/The-AI-Republic/pi-dash/releases, \
 then try again.";
@@ -557,7 +557,7 @@ fn login_invocation(
         args.push("--workspace".to_string());
         args.push(slug);
     }
-    // Only for "Sign Pi Dash on this computer in as me" (design §4.6), after
+    // Only for "Sign Open Dash on this computer in as me" (design §4.6), after
     // the user chose to rebind a daemon bound to another cloud.
     if force {
         args.push("--force".to_string());
@@ -646,7 +646,7 @@ static INSTALL_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 /// double-click or the silent startup auto-install (which the user never
 /// explicitly triggered), so it doesn't read as "you did something wrong".
 const INSTALL_BUSY_MESSAGE: &str =
-    "Pi Dash is already setting up the pidash CLI — please wait for it to finish, then try again.";
+    "Open Dash is already setting up the pidash CLI — please wait for it to finish, then try again.";
 
 /// RAII guard over [`INSTALL_IN_PROGRESS`]. [`acquire`](Self::acquire) returns
 /// `None` when an install is already in flight (the `compare_exchange` failed);
@@ -721,7 +721,7 @@ pub async fn install_pidash_cli<R: Runtime>(app: AppHandle<R>) -> Result<(), Str
 /// Spawn `program` with stdout/stderr piped. `stdin`, when given, is written
 /// to the child followed by EOF; otherwise the child gets a null stdin.
 ///
-/// The child always targets the computer's standard Pi Dash install: any
+/// The child always targets the computer's standard Open Dash install: any
 /// `PIDASH_CONFIG_DIR` / `PIDASH_DATA_DIR` the app itself inherited is
 /// removed, so no command the app runs can reach a re-rooted tree. `path`,
 /// when given, replaces the child's `PATH` (the user's login-shell `PATH` for

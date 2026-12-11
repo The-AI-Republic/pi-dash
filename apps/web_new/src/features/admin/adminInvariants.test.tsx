@@ -282,7 +282,7 @@ const SET_UP_ENVELOPE = {
     created_by: null,
     updated_by: null,
     deleted_at: null,
-    instance_name: "Pi Dash",
+    instance_name: "Open Dash",
     whitelist_emails: null,
     instance_id: "instance-1",
     current_version: "1.0.0",

@@ -229,7 +229,7 @@ describe("AuthSyncSupervisor", () => {
     await vi.waitFor(() =>
       expect(harness.notifyInfo).toHaveBeenCalledWith(
         "Signed out from this computer",
-        "You were signed out because Pi Dash on this computer was signed out."
+        "You were signed out because Open Dash on this computer was signed out."
       )
     );
     expect(harness.performSignOut).toHaveBeenCalledWith(expect.objectContaining({ skipRuntimeConfirm: true }));

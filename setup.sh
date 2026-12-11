@@ -1,13 +1,13 @@
 #!/bin/bash
 
-# Pi Dash Project Setup Script (NEWPIDASH-382: active system only)
+# Open Dash Project Setup Script (NEWPIDASH-382: active system only)
 # This script prepares the environment by setting up all necessary .env
 # files, generating stable secrets, and running the database migrator.
 # https://github.com/The-AI-Republic/pi-dash
 #
 # Usage:
 #   ./setup.sh             contributor setup (env files, packages)
-#   ./setup.sh quickstart  self-host Pi Dash with Docker (see deployments/quickstart)
+#   ./setup.sh quickstart  self-host Open Dash with Docker (see deployments/quickstart)
 
 if [ "${1:-}" = "quickstart" ]; then
     shift
@@ -24,7 +24,7 @@ NC='\033[0m' # No Color
 
 # Print header
 echo -e "${BOLD}${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${BOLD}${BLUE}                   Pi Dash - Project Management Tool                    ${NC}"
+echo -e "${BOLD}${BLUE}                   Open Dash - Project Management Tool                    ${NC}"
 echo -e "${BOLD}${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 echo -e "${BOLD}Setting up your environment...${NC}\n"
 

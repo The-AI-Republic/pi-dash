@@ -45,7 +45,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   notFoundComponent: NotFoundPage,
   component: function RootComponent() {
     const context = Route.useRouteContext();
-    useDocumentHead({ title: "Pi Dash", robots: "index, nofollow", fallback: true });
+    useDocumentHead({ title: "Open Dash", robots: "index, nofollow", fallback: true });
     React.useEffect(() => {
       markInitialColorScheme();
     }, []);

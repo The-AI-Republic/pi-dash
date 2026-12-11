@@ -1,13 +1,16 @@
 ---
 name: pidash
-description: Use when the user wants to work with Pi Dash from the current coding workspace through the pidash CLI — issues, comments, pages, states, labels, runners, or schedulers.
+description: Use when the user wants to work with Open Dash from the current coding workspace through the pidash CLI — issues, comments, pages, states, labels, runners, or schedulers.
 metadata:
-  short-description: Use Pi Dash from a coding agent
+  short-description: Use Open Dash from a coding agent
 ---
 
-If `PIDASH_RUN_ID` is set you are inside a Pi Dash agent run: your prompt already has the CLI instructions. Do not load further references; use `pidash docs <topic>` only for commands not covered there.
+If `PIDASH_RUN_ID` is set you are inside an Open Dash agent run: your prompt already has the CLI instructions.
+Do not load further references;
+use `pidash docs <topic>` only for commands not covered there.
 
-Use the local `pidash` CLI to work with Pi Dash from the current coding workspace. Full reference: `pidash docs <topic>` (topics: issue, comment, workpad, page, label, state, scheduler, pods, run, context, recipes). Flags: `pidash <command> --help`.
+Use the local `pidash` CLI to work with Open Dash from the current coding workspace.
+Full reference: `pidash docs <topic>` (topics: issue, comment, workpad, page, label, state, scheduler, pods, run, context, recipes). Flags: `pidash <command> --help`.
 
 ```bash
 pidash --version

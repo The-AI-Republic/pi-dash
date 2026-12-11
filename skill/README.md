@@ -1,6 +1,6 @@
-# Pi Dash Skill
+# Open Dash Skill
 
-An agent skill that teaches Claude Code or Codex to use Pi Dash through the
+An agent skill that teaches Claude Code or Codex to use Open Dash through the
 `pidash` CLI — creating, searching, updating, and commenting on issues, linking
 pull requests, and reading project pages without leaving the coding session.
 
@@ -10,7 +10,7 @@ change and the matching skill change land in the same pull request.
 
 ## Prerequisites
 
-Install and authenticate the Pi Dash CLI first:
+Install and authenticate the Open Dash CLI first:
 
 ```bash
 pidash auth login
@@ -119,7 +119,7 @@ pidash workspace me
 pidash project list
 ```
 
-Then ask the agent to create or inspect a Pi Dash issue. If
+Then ask the agent to create or inspect an Open Dash issue. If
 `.pidash/context.md` is missing, the agent should list projects, propose the
 best match, ask for confirmation, and initialize workspace context after you
 confirm.

@@ -56,7 +56,7 @@ function releaseTag() {
         local self
         self=$(basename "$0")
         case "$self" in setup.sh|swarm.sh) ;; *) self=setup.sh ;; esac
-        echo "This copy of $self is not from a Pi Dash release, so it does not know which release to install ❌" >&2
+        echo "This copy of $self is not from an Open Dash release, so it does not know which release to install ❌" >&2
         echo "Download it from the release you want (a vX.Y.Z tag, not pidash-v...):" >&2
         echo "   https://github.com/$GH_REPO/releases/download/vX.Y.Z/$self" >&2
         echo "Releases: https://github.com/$GH_REPO/releases" >&2
@@ -300,7 +300,7 @@ function download() {
     local rel=$stage/release
     if ! writeImagesOverride "$rel/docker-compose.yml" "$stage/images.txt" "$stage/$PI_DASH_IMAGES_FILE"; then
         rm -rf "$stage"
-        echo "Pi Dash $tag does not verify, so nothing was installed or changed ❌" >&2
+        echo "Open Dash $tag does not verify, so nothing was installed or changed ❌" >&2
         exit 1
     fi
     export APP_RELEASE=$tag
@@ -393,7 +393,7 @@ function deployStack() {
     # Check API service
     local api_service=$(docker service ls --filter name=${stack_name}_api -q)
     if [ -z "$api_service" ]; then
-        echo "Pi Dash Server failed to start ❌"
+        echo "Open Dash Server failed to start ❌"
         echo "Please check the logs for the 'api' service and resolve the issue(s)."
         echo "Stop the services by running the command: ./swarm.sh stop"
         exit 1
@@ -414,7 +414,7 @@ function deployStack() {
         fi
         local now=$(date +%s)
         if [ $((now - api_start)) -gt $api_max_wait ]; then
-            echo "Pi Dash Server failed to start ❌"
+            echo "Open Dash Server failed to start ❌"
             echo "API did not pass the /healthz check within 5 minutes."
             echo "Please check the logs for the 'api' service and resolve the issue(s)."
             echo "Stop the services by running the command: ./swarm.sh stop"
@@ -422,7 +422,7 @@ function deployStack() {
         fi
         sleep 2
     done
-    echo "   Pi Dash Server started successfully ✅"
+    echo "   Open Dash Server started successfully ✅"
     echo ""
     echo "   You can access the application at $WEB_URL"
     echo ""

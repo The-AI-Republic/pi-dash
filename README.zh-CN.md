@@ -2,11 +2,11 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./pi-symbol-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="./pi-symbol-light.svg" />
-    <img alt="Pi Dash" src="./pi-symbol-light.svg" width="120" />
+    <img alt="Open Dash" src="./pi-symbol-light.svg" width="120" />
   </picture>
 </p>
 
-<p align="center"><b>Pi Dash —— AI 智能体编排平台</b></p>
+<p align="center"><b>Open Dash —— AI 智能体编排平台</b></p>
 
 <p align="center">
     <a href="https://pidash.airepublic.com"><b>在线体验</b></a> •
@@ -25,43 +25,45 @@
     <a href="./README.ko.md"><b>한국어</b></a>
 </p>
 
-Pi Dash 是一个开源的 AI 智能体编排平台，专为 **As Coding（异步氛围编程）** 打造——在这种工作流中，你只需定义需要构建的内容，编码智能体便会在后台完成具体实现。无需再盯着智能体运行、看着终端不断滚动，Pi Dash 让你专注于真正重要的工作：规划任务、审阅结果、交付产品。
+Open Dash 是一个开源的 AI 智能体编排平台，专为 **As Coding（异步氛围编程）** 打造——在这种工作流中，你只需定义需要构建的内容，编码智能体便会在后台完成具体实现。无需再盯着智能体运行、看着终端不断滚动，Open Dash 让你专注于真正重要的工作：规划任务、审阅结果、交付产品。
 
 立即在 **[pidash.airepublic.com](https://pidash.airepublic.com)** 试用——无需安装。
 
-> Pi Dash 每天都在不断进化。你的建议、想法和反馈的 bug 对我们帮助极大。欢迎随时发起 [GitHub 讨论](https://github.com/The-AI-Republic/pi-dash/discussions) 或 [提交 issue](https://github.com/The-AI-Republic/pi-dash/issues)。我们会阅读每一条反馈，并回复其中的绝大多数。
+> Open Dash 每天都在不断进化。你的建议、想法和反馈的 bug 对我们帮助极大。
+> 欢迎随时发起 [GitHub 讨论](https://github.com/The-AI-Republic/pi-dash/discussions) 或 [提交 issue](https://github.com/The-AI-Republic/pi-dash/issues)。我们会阅读每一条反馈，并回复其中的绝大多数。
 
 ## 🌟 架构
 
-Pi Dash 由三大核心组件构成：
+Open Dash 由三大核心组件构成：
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./images/pidash_diagram_white.png" />
     <source media="(prefers-color-scheme: light)" srcset="./images/pidash_diagram_black.png" />
-    <img alt="Pi Dash 架构图" src="./images/pidash_diagram_black.png" width="358" />
+    <img alt="Open Dash 架构图" src="./images/pidash_diagram_black.png" width="358" />
   </picture>
 </p>
 
-### Pi Dash 平台
+### Open Dash 平台
 
 基于 Web 的编排中枢，用于管理项目、定义任务、监控智能体进度。在这里创建工作项，将它们组织成周期（cycle）和模块（module），审阅智能体的输出，并跟踪分析数据——一切都在同一个仪表盘中完成。你把时间花在这里，而不是盯着终端。
 
-### Pi Dash CLI 与 Runner 守护进程
+### Open Dash CLI 与 Runner 守护进程
 
-运行在你的开发机器上的本地命令行工具和后台守护进程。CLI 连接到 Pi Dash 平台，领取分配的任务，将其派发给你配置的 AI 智能体，并把结果回报。Runner 守护进程持续保持这一循环运转，因此你无需手动触发每个任务。
+运行在你的开发机器上的本地命令行工具和后台守护进程。CLI 连接到 Open Dash 平台，领取分配的任务，将其派发给你配置的 AI 智能体，并把结果回报。Runner 守护进程持续保持这一循环运转，因此你无需手动触发每个任务。
 
 ### AI 智能体（由用户提供）
 
-Pi Dash 与智能体无关——你可以使用自己的编码智能体。目前 Runner 已对 **Claude Code** 和 **Codex** 提供一流支持；派发层的设计使得在不改变编排模型的前提下即可接入更多智能体。你只需配置 Runner 调用哪个智能体，其余的交给 Pi Dash 处理。
+Open Dash 与智能体无关——你可以使用自己的编码智能体。目前 Runner 已对 **Claude Code** 和 **Codex** 提供一流支持；派发层的设计使得在不改变编排模型的前提下即可接入更多智能体。你只需配置 Runner 调用哪个智能体，其余的交给 Open Dash 处理。
 
 ## 🚀 安装
 
-> **Pi Dash Cloud** 现已上线，地址为 **[pidash.airepublic.com](https://pidash.airepublic.com)**——注册即可上手，无需自行运维基础设施。更倾向于自托管？请按照下面的步骤操作。
+> **Open Dash Cloud** 现已上线，地址为
+> **[pidash.airepublic.com](https://pidash.airepublic.com)**——注册即可上手，无需自行运维基础设施。更倾向于自托管？请按照下面的步骤操作。
 
-### 1. Pi Dash 平台（自托管）
+### 1. Open Dash 平台（自托管）
 
-Pi Dash 平台由 Rust API（`rust-api/`，同时运行后台 worker 和数据库迁移器）、React Web 应用（`apps/web_new/`，同时提供实例管理和公开空间）以及实时协作服务（`apps/live/`）组成，前面是一个 Caddy 代理。后台任务在 Postgres 中排队，因此不需要消息代理。Django 后端和旧前端已冻结，不属于任何安装方式。
+Open Dash 平台由 Rust API（`rust-api/`，同时运行后台 worker 和数据库迁移器）、React Web 应用（`apps/web_new/`，同时提供实例管理和公开空间）以及实时协作服务（`apps/live/`）组成，前面是一个 Caddy 代理。后台任务在 Postgres 中排队，因此不需要消息代理。Django 后端和旧前端已冻结，不属于任何安装方式。
 
 #### 环境要求
 
@@ -106,11 +108,11 @@ docker compose up -d
 
 对于真正的自托管部署（而非本地开发），请根据你希望自行管理的程度选择对应方案：
 
-- **[All-in-One Docker 镜像](./deployments/aio/community/README.md)** —— 单个容器打包了所有 Pi Dash 服务，内部由 `supervisord` 管理。最简单的方式：使用同目录下的 compose 套件（自带 Postgres、Valkey 和 MinIO），或用一条 `docker run` 命令连接你自己的 Postgres、Valkey 和兼容 S3 的存储。适合演示、homelab 环境、评估以及小型团队。
+- **[All-in-One Docker 镜像](./deployments/aio/community/README.md)** —— 单个容器打包了所有 Open Dash 服务，内部由 `supervisord` 管理。最简单的方式：使用同目录下的 compose 套件（自带 Postgres、Valkey 和 MinIO），或用一条 `docker run` 命令连接你自己的 Postgres、Valkey 和兼容 S3 的存储。适合演示、homelab 环境、评估以及小型团队。
 - **[Docker Compose / Swarm 自托管](./deployments/cli/community/README.md)** —— 完整的微服务栈（`web_new`、Rust API、worker 和迁移器、`live`、Caddy 代理，以及数据库、缓存和存储）。配置更多，但能为每个服务提供独立扩缩容和滚动更新。除评估场景外，推荐使用此方案。
 - **Kubernetes / Helm** —— Helm chart 的发布已在计划中，但尚未推出；详见 [`deployments/kubernetes/community/README.md`](./deployments/kubernetes/community/README.md)。
 
-### 2. Pi Dash CLI 与 Runner 守护进程
+### 2. Open Dash CLI 与 Runner 守护进程
 
 在任何你希望智能体领取并执行任务的机器上安装 CLI。目前支持的平台：
 
@@ -163,16 +165,16 @@ Runner 守护进程在后台运行，轮询分配的任务，将其派发给你�
 
 ### 3. AI 智能体（由用户提供）
 
-Pi Dash 不附带 AI 智能体——你需要自备。请确保你所选的智能体 CLI 已安装，并在运行 Pi Dash CLI 的机器上可访问。Runner 目前开箱支持两类智能体：
+Open Dash 不附带 AI 智能体——你需要自备。请确保你所选的智能体 CLI 已安装，并在运行 Open Dash CLI 的机器上可访问。Runner 目前开箱支持两类智能体：
 
 - **Claude Code** —— 安装 [`claude`](https://docs.anthropic.com/en/docs/claude-code)，并确保 `claude --version` 可正常运行。
 - **Codex** —— 安装 [`codex`](https://github.com/openai/codex)，并确保 `codex --version` 可正常运行。
 
 在你正式上线之前，`pidash doctor` 会验证所配置的智能体是否在 `PATH` 中，以及云端是否可达。
 
-### 4. 面向编码智能体的 Pi Dash skill（可选）
+### 4. 面向编码智能体的 Open Dash skill（可选）
 
-[`skill/`](skill/) 将一个可移植的智能体 skill 打包在一起，使 Claude Code 或 Codex 能够通过 `pidash` CLI 直接在编码会话中创建、列出、移动和查看 Pi Dash issue。
+[`skill/`](skill/) 将一个可移植的智能体 skill 打包在一起，使 Claude Code 或 Codex 能够通过 `pidash` CLI 直接在编码会话中创建、列出、移动和查看 Open Dash issue。
 
 ```bash
 npx @airepublic/pidash-skill-installer           # 安装到 Claude Code、Codex 或两者
@@ -190,7 +192,7 @@ Codex 用户也可以在 Codex 会话内通过内置的 `$skill-installer` 进�
 
 ## 📝 文档
 
-浏览 [Pi Dash 文档](https://airepublic.com/docs) 以了解功能、配置和使用方法。
+浏览 [Open Dash 文档](https://airepublic.com/docs) 以了解功能、配置和使用方法。
 
 ## ❤️ 社区
 
@@ -200,13 +202,13 @@ Codex 用户也可以在 Codex 会话内通过内置的 `$skill-installer` 进�
 
 ## 🛡️ 安全
 
-如果你在 Pi Dash 中发现了安全漏洞，请负责任地报告，而不要公开提交 issue。更多信息详见 [SECURITY.md](./SECURITY.md)。
+如果你在 Open Dash 中发现了安全漏洞，请负责任地报告，而不要公开提交 issue。更多信息详见 [SECURITY.md](./SECURITY.md)。
 
 如需披露任何安全问题，请发送邮件至 [privacy_security@airepublic.com](mailto:privacy_security@airepublic.com)。
 
 ## 🤝 贡献
 
-你可以通过多种方式为 Pi Dash 做出贡献：
+你可以通过多种方式为 Open Dash 做出贡献：
 
 - 报告 [bug](https://github.com/The-AI-Republic/pi-dash/issues/new) 或提交功能请求。
 - 审阅文档并提交 pull request 加以改进——无论是修正错别字还是补充新内容。
@@ -222,7 +224,7 @@ Codex 用户也可以在 Codex 会话内通过内置的 `$skill-installer` 进�
 
 ## 致谢
 
-Pi Dash 构建于 [Plane](https://github.com/makeplane/plane) 之上，这是一个开源的项目管理工具。我们衷心感谢 Plane 团队及其贡献者，是他们奠定的基础让 Pi Dash 成为可能。
+Open Dash 构建于 [Plane](https://github.com/makeplane/plane) 之上，这是一个开源的项目管理工具。我们衷心感谢 Plane 团队及其贡献者，是他们奠定的基础让 Open Dash 成为可能。
 
 ## 许可证
 

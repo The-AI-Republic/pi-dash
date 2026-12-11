@@ -46,7 +46,7 @@ export function WorkspaceNotFoundScreen({ email, workspaceSlug }: WorkspaceNotFo
   return (
     <div className="flex min-h-screen flex-col bg-(--bg)">
       <header className="flex items-center justify-between gap-(--space-4) p-(--space-6)">
-        <span className="text-emphasis text-(--text)">Pi Dash</span>
+        <span className="text-emphasis text-(--text)">Open Dash</span>
         <div className="flex items-center gap-(--space-2)">
           <span className="text-body text-(--text-muted)">{email}</span>
           <IconButton label="Sign out" size="small" onClick={handleSignOut}>

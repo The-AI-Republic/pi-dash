@@ -78,15 +78,12 @@ export default defineConfig(({ mode }) => {
         // Resolve the workspace client to source so dev/test/typecheck
         // never depend on a prior package build; CI builds it anyway.
         { find: "@open-dash/api-client", replacement: resolve(here, "../../packages/api-client/src/index.ts") },
-        { find: "@pidash/api-client", replacement: resolve(here, "../../packages/api-client/src/index.ts") },
         // Same for the design system now that screens render kit components.
         // Exact match only: the kit CSS entries must keep resolving to the
         // built package (see styles/app.css).
         { find: /^@open-dash\/kit$/, replacement: resolve(here, "../../packages/kit/src/index.ts") },
-        { find: /^@pidash\/kit$/, replacement: resolve(here, "../../packages/kit/src/index.ts") },
         // Single edition swap point: PIDASH_EDITION_MODULE or oss.ts.
         { find: "@open-dash/edition", replacement: editionModule },
-        { find: "@pidash/edition", replacement: editionModule },
         // Public sources for the edition module: the private cloud module
         // imports its slot components from public web_new through here
         // (maintainer decision 2026-10-18), so no checkout layout is

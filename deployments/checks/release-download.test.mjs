@@ -300,7 +300,7 @@ function snapshot(fx) {
 const INSTALL = 'loadReleaseLib || exit 1\nstage=$(stageVerifiedRelease) || exit 1\ndownload false "$stage"';
 
 describe("setup.sh installs only a verified, explicitly tagged platform release", () => {
-  it("installs the signed bytes and pins every Pi Dash image to its signed digest", () => {
+  it("installs the signed bytes and pins every Open Dash image to its signed digest", () => {
     const fx = fixture();
     const r = sh(fx, fx.setup, INSTALL);
     assert.equal(r.status, 0, r.out);
@@ -397,7 +397,7 @@ describe("setup.sh installs only a verified, explicitly tagged platform release"
     assert.doesNotMatch(r.calls, /^cosign /m, "the tampered verifier ran");
   });
 
-  it("refuses a compose file naming a Pi Dash image the manifest does not sign", () => {
+  it("refuses a compose file naming an Open Dash image the manifest does not sign", () => {
     const composeSrc = readFileSync(join(root, "deployments", "cli", "community", "docker-compose.yml"), "utf8");
     const text = composeSrc.replace(
       /\nvolumes:\n/,
@@ -420,7 +420,7 @@ describe("setup.sh installs only a verified, explicitly tagged platform release"
     for (const code of [INSTALL, "install", "echo y | upgrade"]) {
       const r = sh(fx, fx.setup, code);
       assert.notEqual(r.status, 0, r.out);
-      assert.match(r.out, /not from a Pi Dash release/);
+      assert.match(r.out, /not from an Open Dash release/);
       assert.match(r.out, /releases\/download\/vX\.Y\.Z\/setup\.sh/);
       assert.doesNotMatch(r.calls, /^curl /m);
     }
@@ -575,7 +575,7 @@ describe("swarm.sh", () => {
     const fx = fixture({ stamp: false });
     const r = sh(fx, fx.swarm, "download");
     assert.notEqual(r.status, 0, r.out);
-    assert.match(r.out, /not from a Pi Dash release/);
+    assert.match(r.out, /not from an Open Dash release/);
     assert.doesNotMatch(r.calls, /^curl /m);
   });
 });

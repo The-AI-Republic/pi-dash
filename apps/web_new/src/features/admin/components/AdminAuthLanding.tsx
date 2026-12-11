@@ -24,7 +24,7 @@ import {
 import { useInstanceConfigurations, useUpdateInstanceConfigurations } from "../hooks.js";
 import { AdminAuthMethodCard } from "./AdminAuthMethodCard.js";
 
-export const AUTH_LANDING_TITLE = "Authentication — Pi Dash instance admin";
+export const AUTH_LANDING_TITLE = "Authentication — Open Dash instance admin";
 
 /** Skeleton bars while configuration loads, pinned by the parity scenario. */
 export const AUTH_LANDING_SKELETON_BARS = 5;
@@ -55,7 +55,7 @@ export function AdminAuthLanding(): React.ReactElement {
       >
         <div className="flex flex-col gap-(--space-1)">
           <h1 className="text-h2 text-(--text)">Authentication</h1>
-          <p className="text-body text-(--text-muted)">Choose how members sign in to this Pi Dash instance.</p>
+          <p className="text-body text-(--text-muted)">Choose how members sign in to this Open Dash instance.</p>
         </div>
         <div
           data-testid="admin-auth-skeleton"
@@ -101,7 +101,7 @@ export function AdminAuthLanding(): React.ReactElement {
     >
       <div className="flex flex-col gap-(--space-1)">
         <h1 className="text-h2 text-(--text)">Authentication</h1>
-        <p className="text-body text-(--text-muted)">Choose how members sign in to this Pi Dash instance.</p>
+        <p className="text-body text-(--text-muted)">Choose how members sign in to this Open Dash instance.</p>
       </div>
       <div
         aria-busy={saving}

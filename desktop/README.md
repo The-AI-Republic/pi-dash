@@ -1,8 +1,8 @@
-# Pi Dash Desktop
+# Open Dash Desktop
 
-The Pi Dash desktop app: a Tauri v2 wrapper that bundles the Pi Dash web UI
+The Open Dash desktop app: a Tauri v2 wrapper that bundles the Open Dash web UI
 as static assets and runs it in a native window. Work on the user's own
-machine runs on that computer's Pi Dash daemon — the `pidash` CLI, run as a
+machine runs on that computer's Open Dash daemon — the `pidash` CLI, run as a
 user service, with the built-in engine it ships — and the app is a client of
 that daemon over its local socket. It carries a copy of the CLI so it can set
 the daemon up when there is none. Builds to `.AppImage` / `.deb` on Linux,
@@ -15,7 +15,7 @@ the daemon up when there is none. Builds to `.AppImage` / `.deb` on Linux,
 - **Discovery.** The app connects to the daemon's standard control socket
   (the path an override-less `pidash` resolves) and sends `Hello`
   (`src-tauri/src/daemon.rs`). No answer means a daemon too old for the app,
-  which offers "Update Pi Dash on this computer" (never silently, and not for
+  which offers "Update Open Dash on this computer" (never silently, and not for
   an install it cannot write); a newer protocol asks the user to update the
   app; a daemon signed in to another account or cloud is refused, with offers
   to switch either side. The app never starts a second daemon, and never
@@ -266,7 +266,7 @@ users at the web app.
 The bundled agent additionally needs the server to offer a model lane for the
 desktop engine (`agent_model_profile_for_user` in
 `apps/api/pi_dash/ee/assistant/model_provider.py`). The community edition
-serves your own API key (BYOK) to Pi Dash AI and cloud runs only, so Pi Dash
+serves your own API key (BYOK) to Open Dash AI and cloud runs only, so Open Dash
 Agent reports itself unavailable there.
 
 ## Auto-update

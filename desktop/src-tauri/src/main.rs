@@ -494,7 +494,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // in the startup eprintln below for support-debugging.
     let oss_sha = option_env!("PI_DASH_OSS_SHA").unwrap_or("<unset>");
     let mode = if hot_reload { "hot-reload" } else { "bundled" };
-    eprintln!("Pi Dash: mode={mode} server target {target_url_str} (oss-sha {oss_sha})");
+    eprintln!("Open Dash: mode={mode} server target {target_url_str} (oss-sha {oss_sha})");
     let target_url = Url::parse(target_url_str)?;
     let api_url = Url::parse(api_base_for(
         option_env!("VITE_API_BASE_URL"),
@@ -508,7 +508,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         && let Some(baked) = baked_api_base_mismatch(option_env!("PIDASH_BAKED_API_BASE"), &api_url)
     {
         eprintln!(
-            "Pi Dash: WARNING the bundled SPA was built against API base {baked} but this \
+            "Open Dash: WARNING the bundled SPA was built against API base {baked} but this \
              binary's native transport serves {} — API requests will bypass it and go out \
              without session cookies (401s). Rebuild both with the same VITE_API_BASE_URL \
              (PI_DASH_URL only sets the sign-in target).",
@@ -545,7 +545,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // from dist_guard::check_dist_bundle, the check the release guard uses.
     if !hot_reload && option_env!("PIDASH_DIST_VALID") == Some("0") {
         eprintln!(
-            "Pi Dash: WARNING dist/ looks like the 118-byte placeholder — the window will \
+            "Open Dash: WARNING dist/ looks like the 118-byte placeholder — the window will \
              render blank/Loading forever. Run `cargo tauri dev` (which invokes \
              desktop/scripts/dev-prep.sh) instead of plain `cargo build`/`cargo run`, \
              or set PIDASH_DESKTOP_HOT_RELOAD=1 to load from a dev server."
@@ -621,16 +621,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             pidash_cli::detect_pidash_cli,
             pidash_cli::install_pidash_cli,
             pidash_cli::pidash_cli_login,
-            // Direct local chat with the Pi Dash Agent (PDASHOSS01-159):
+            // Direct local chat with the Open Dash Agent (PDASHOSS01-159):
             // these reach the daemon over its IPC socket and stream Chat*
             // frames back to the webview as `chat://frame` events — never via
-            // the Pi Dash cloud chat relay.
+            // the Open Dash cloud chat relay.
             chat::chat_warm,
             chat::chat_send,
             chat::chat_cancel,
             chat::chat_close,
             chat::chat_decide,
-            // The computer's Pi Dash daemon (design §4.4–§4.8, §10, §12):
+            // The computer's Open Dash daemon (design §4.4–§4.8, §10, §12):
             // the app is a client over its standard control socket and never
             // starts, stops or re-roots it.
             daemon::daemon_discover,
@@ -669,7 +669,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             updates::desktop_install_update,
             about::desktop_about,
             // Direct local chat history: stored on this machine only, per
-            // account, never relayed to or stored by the Pi Dash server.
+            // account, never relayed to or stored by the Open Dash server.
             chat_history::chat_create_session,
             chat_history::chat_list_sessions,
             chat_history::chat_get_session,
@@ -746,7 +746,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     serde_json::to_string(&api_origin)?,
                     native_session
                 ))
-                .title("Pi Dash")
+                .title("Open Dash")
                 .inner_size(1400.0, 900.0)
                 .min_inner_size(800.0, 600.0)
                 .resizable(true)
@@ -849,15 +849,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let menu = MenuBuilder::new(app).items(&[&view]).build()?;
             app.set_menu(menu)?;
 
-            let tray_show = MenuItemBuilder::with_id("tray_show", "Show Pi Dash").build(app)?;
-            let tray_quit = MenuItemBuilder::with_id("tray_quit", "Quit Pi Dash").build(app)?;
+            let tray_show = MenuItemBuilder::with_id("tray_show", "Show Open Dash").build(app)?;
+            let tray_quit = MenuItemBuilder::with_id("tray_quit", "Quit Open Dash").build(app)?;
             let tray_menu = MenuBuilder::new(app)
                 .items(&[&tray_show])
                 .separator()
                 .items(&[&tray_quit])
                 .build()?;
             let mut tray_builder = TrayIconBuilder::with_id("main")
-                .tooltip("Pi Dash")
+                .tooltip("Open Dash")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {

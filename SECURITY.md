@@ -1,14 +1,14 @@
 # Security policy
 
-This document outlines the security protocols and vulnerability reporting guidelines for the Pi Dash project. Ensuring the security of our systems is a top priority, and while we work diligently to maintain robust protection, vulnerabilities may still occur. We highly value the community’s role in identifying and reporting security concerns to uphold the integrity of our systems and safeguard our users.
+This document outlines the security protocols and vulnerability reporting guidelines for the Open Dash project. Ensuring the security of our systems is a top priority, and while we work diligently to maintain robust protection, vulnerabilities may still occur. We highly value the community’s role in identifying and reporting security concerns to uphold the integrity of our systems and safeguard our users.
 
 ## Supported versions
 
-Pi Dash ships two components, each released on its own (see [RELEASING.md](./RELEASING.md)). Security fixes go into `main` first and then into the next release of the component affected. Older releases don't get backported fixes, so upgrade to the latest release to get them.
+Open Dash ships two components, each released on its own (see [RELEASING.md](./RELEASING.md)). Security fixes go into `main` first and then into the next release of the component affected. Older releases don't get backported fixes, so upgrade to the latest release to get them.
 
 | Component                                                                                        | Release tags          | Gets security fixes                                                                       |
 | ------------------------------------------------------------------------------------------------ | --------------------- | ----------------------------------------------------------------------------------------- |
-| Pi Dash platform (the server images, the all-in-one image, the quickstart and the compose files) | `platform-v<version>` | The latest release, and `main`.                                                           |
+| Open Dash platform (the server images, the all-in-one image, the quickstart and the compose files) | `platform-v<version>` | The latest release, and `main`.                                                           |
 | Runner and `pidash` CLI                                                                          | `pidash-v<version>`   | The latest release only. Prereleases (`-rc`, `-beta` and so on) and older releases don't. |
 
 ## Reporting a vulnerability
@@ -35,7 +35,7 @@ While we appreciate all efforts to assist in improving our security, please note
 
 ## Our commitment
 
-At Pi Dash, we are committed to maintaining transparent and collaborative communication throughout the vulnerability resolution process. Here's what you can expect from us:
+At Open Dash, we are committed to maintaining transparent and collaborative communication throughout the vulnerability resolution process. Here's what you can expect from us:
 
 - **Response Time** <br/>
   We will acknowledge receipt of your vulnerability report within three business days and provide an estimated timeline for resolution.
@@ -48,4 +48,4 @@ At Pi Dash, we are committed to maintaining transparent and collaborative commun
 - **Timely Resolution** <br/>
   We are committed to working closely with you throughout the resolution process, providing timely updates as necessary. Our goal is to address all reported vulnerabilities swiftly, and we will actively engage with you to coordinate a responsible disclosure once the issue is fully resolved.
 
-We appreciate your help in ensuring the security of our platform. Your contributions are crucial to protecting our users and maintaining a secure environment. Thank you for working with us to keep Pi Dash safe.
+We appreciate your help in ensuring the security of our platform. Your contributions are crucial to protecting our users and maintaining a secure environment. Thank you for working with us to keep Open Dash safe.

@@ -1,6 +1,6 @@
 # 10 — Realtime Collaboration
 
-Pi Dash supports realtime multi-user editing of rich-text content (pages, work item descriptions, comments). This is done by a dedicated **Node service** (`apps/live`) — clients never go through the Rust API for live edits, and the API never handles editor WebSockets.
+Open Dash supports realtime multi-user editing of rich-text content (pages, work item descriptions, comments). This is done by a dedicated **Node service** (`apps/live`) — clients never go through the Rust API for live edits, and the API never handles editor WebSockets.
 
 ## The two pieces
 
@@ -24,7 +24,7 @@ Runs with `node --env-file=.env`. Builds via `tsdown`. The default OxLint ceilin
 
 - Accept WebSocket connections from editor clients (`@pi-dash/editor`).
 - Sync Yjs documents between clients (CRDT merge — conflict-free).
-- Authenticate each connection against the Pi Dash session.
+- Authenticate each connection against the Open Dash session.
 - Persist document snapshots back to the main store (so reopening a page picks up where you left off).
 - Broadcast presence (cursors, selections).
 
@@ -47,7 +47,7 @@ Browser tab                       apps/live                    Postgres
 │  (Tiptap)       │            │  + Express   │             │ pages    │
 └─────────────────┘            └──────────────┘             └──────────┘
        ▲                              │
-       │  WS (presence + ops)         │ Pi Dash session auth
+       │  WS (presence + ops)         │ Open Dash session auth
        ▼                              ▼
 ┌─────────────────┐            ┌──────────────┐
 │ Other tabs /    │            │ Rust API     │  (rust-api)

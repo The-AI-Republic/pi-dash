@@ -1,13 +1,13 @@
-# Pi Dash Community All-In-One (AIO) Docker Image
+# Open Dash Community All-In-One (AIO) Docker Image
 
-The Pi Dash Community All-In-One Docker image packages all Pi Dash services into a single container for easy deployment and testing. This image includes web interface, API server, background workers, live server, and more.
+The Open Dash Community All-In-One Docker image packages all Open Dash services into a single container for easy deployment and testing. This image includes web interface, API server, background workers, live server, and more.
 
 ## What's Included
 
 The AIO image contains the following services (the active system only —
 no old web/space/admin frontends, no beat worker, no RabbitMQ):
 
-- **Web-New**: Main Pi Dash web interface (files at `/app/web_new`, served by the proxy)
+- **Web-New**: Main Open Dash web interface (files at `/app/web_new`, served by the proxy)
 - **API Server** (Port 3004): Rust backend API (`pidash-api serve`)
 - **Worker**: Background task processing (the scheduler runs inside the worker)
 - **Migrator**: One-shot database migration at container start (exits afterwards)
@@ -59,7 +59,7 @@ The script writes `DOMAIN_NAME` (and `CERT_EMAIL`) to `.env` and recreates the s
 - machine tokens, engine credentials, unredeemed desktop hand-off codes and legacy runner tokens;
 - open runner and machine connections. Runners go offline and get no work until their computer signs in again.
 
-On each computer running the Pi Dash daemon, sign in to the new origin and answer yes when asked to replace the computer's previous entry, so its runners carry over:
+On each computer running the Open Dash daemon, sign in to the new origin and answer yes when asked to replace the computer's previous entry, so its runners carry over:
 
 ```bash
 pidash auth login --url https://pidash.example.com --force
@@ -204,7 +204,7 @@ IMAGE_NAME=mypidash-aio ./build.sh --release=v0.27.1 [--platform=linux/amd64]
 
 Available build options:
 
-- `--release`: Pi Dash version to build (required)
+- `--release`: Open Dash version to build (required)
 - `--image-name`: Custom image name (default: `pi-dash-aio-community`)
 
 ## Troubleshooting
@@ -255,4 +255,4 @@ The container will validate required environment variables on startup and displa
 
 ## Support
 
-For issues and support, please refer to the official Pi Dash documentation.
+For issues and support, please refer to the official Open Dash documentation.

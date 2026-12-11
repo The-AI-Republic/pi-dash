@@ -18,7 +18,7 @@ import { useAdminCsrfToken } from "../hooks.js";
 import type { AdminEntrySearch } from "./AdminEntryGate.js";
 
 export const SIGN_IN_POST_PATH = "/api/instances/admins/sign-in/";
-export const SIGN_IN_TITLE = "Sign in — Pi Dash instance admin";
+export const SIGN_IN_TITLE = "Sign in — Open Dash instance admin";
 
 export function AdminSignInForm({ search }: { search: AdminEntrySearch }): React.ReactElement {
   useDocumentHead({ title: SIGN_IN_TITLE, robots: "noindex, nofollow" });
@@ -44,7 +44,7 @@ export function AdminSignInForm({ search }: { search: AdminEntrySearch }): React
           <h1 data-testid="admin-sign-in-heading" className="text-h2 text-(--text)">
             Sign in to instance admin
           </h1>
-          <p className="text-body text-(--text-muted)">Manage this Pi Dash instance and its settings.</p>
+          <p className="text-body text-(--text-muted)">Manage this Open Dash instance and its settings.</p>
         </div>
         {banners.generic !== null ? (
           <div

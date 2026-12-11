@@ -51,7 +51,7 @@ function shell(props: Partial<React.ComponentProps<typeof SidebarShell>> = {}): 
   return (
     <>
       <SidebarShell
-        brand={<span data-testid="brand">Pi Dash</span>}
+        brand={<span data-testid="brand">Open Dash</span>}
         onPersonalize={() => undefined}
         quickActions={<button type="button">Drill</button>}
         account={<button type="button">Account</button>}
@@ -310,7 +310,7 @@ describe("SidebarShell", () => {
   it("collapses the floating sidebar on content taps (SHELL-062)", () => {
     narrowMatches = true;
     render(
-      <SidebarShell brand={<span>Pi Dash</span>}>
+      <SidebarShell brand={<span>Open Dash</span>}>
         <a href="/acme/">Home</a>
         <button type="button">Project</button>
         <button type="button" data-keep-open="true">
@@ -337,7 +337,7 @@ describe("SidebarShell", () => {
 
   it("ignores content taps while docked or collapsed", () => {
     render(
-      <SidebarShell brand={<span>Pi Dash</span>}>
+      <SidebarShell brand={<span>Open Dash</span>}>
         <a href="/acme/">Home</a>
       </SidebarShell>
     );

@@ -7,7 +7,7 @@ print_header(){
         clear || true
     fi
     echo "------------------------------------------------"
-    echo "Pi Dash Community (All-In-One)"
+    echo "Open Dash Community (All-In-One)"
     echo "------------------------------------------------"
     echo ""
     echo "You are required to pass below environment variables to the script"

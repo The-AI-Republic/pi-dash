@@ -39,7 +39,7 @@ export function NotReadyScreen(): React.ReactElement {
         className="pointer-events-none absolute -right-14 -bottom-12 size-44 opacity-10"
       />
       <div className="relative flex max-w-lg flex-col items-center gap-(--space-6)">
-        <img src={PRODUCT_MARK_SRC} alt="Pi Dash mark" width={96} height={96} className="size-24" />
+        <img src={PRODUCT_MARK_SRC} alt={`${PRODUCT_NAME} mark`} width={96} height={96} className="size-24" />
         <div className="flex flex-col items-center gap-(--space-3)">
           <h1 className="text-h2">{NOT_READY_HEADING}</h1>
           <p className="text-body text-(--text-muted)">{NOT_READY_BODY}</p>

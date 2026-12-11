@@ -13,7 +13,7 @@ import { metaFor, type MarketingPageMeta } from "../content.js";
 
 /** Social preview image served from the app's public directory. */
 export const SOCIAL_PREVIEW_PATH = "/social-card.svg";
-export const SOCIAL_PREVIEW_ALT = "Pi Dash — projects, issues and agents in one place";
+export const SOCIAL_PREVIEW_ALT = "Open Dash — projects, issues and agents in one place";
 export const SOCIAL_SITE_HANDLE = "@airepublic";
 
 export interface MarketingHeadProps {

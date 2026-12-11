@@ -18,7 +18,7 @@ export function reloadSpacePage(): void {
 }
 
 export function SpaceInstanceFailureScreen(): React.ReactElement {
-  useDocumentHead({ title: "Pi Dash — Instance unavailable", robots: "noindex, nofollow" });
+  useDocumentHead({ title: "Open Dash — Instance unavailable", robots: "noindex, nofollow" });
   return (
     <main
       data-testid="space-instance-failure"
@@ -26,7 +26,7 @@ export function SpaceInstanceFailureScreen(): React.ReactElement {
     >
       <a href="/" className="text-emphasis flex items-center gap-(--space-2)">
         <img src="/icon.svg" alt="" width={28} height={28} />
-        <span>Pi Dash</span>
+        <span>Open Dash</span>
       </a>
       <img src={SPACE_INSTANCE_FAILURE_ART} alt="An unavailable server" width={320} height={240} />
       <h1 className="text-h2">{SPACE_INSTANCE_FAILURE_HEADING}</h1>

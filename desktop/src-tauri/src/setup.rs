@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
-//! Setting up, updating and signing in the computer's Pi Dash daemon from the
+//! Setting up, updating and signing in the computer's Open Dash daemon from the
 //! app (`.ai_design/built_engine_as_runner/design.md` §4.4, §4.6, §4.7).
 //!
 //! Every step goes through the installed `pidash` CLI rather than a second
@@ -247,11 +247,11 @@ pub async fn daemon_install_service<R: Runtime>(app: AppHandle<R>) -> Result<(),
     let socket = DaemonPaths::standard()?.socket();
     if !wait_for_hello(&socket, START_WAIT).await {
         return Err(
-            "Pi Dash was installed as a service but did not start. Run `pidash status` in a terminal to see why."
+            "Open Dash was installed as a service but did not start. Run `pidash status` in a terminal to see why."
                 .into(),
         );
     }
-    log(&app, "Pi Dash is running on this computer.");
+    log(&app, "Open Dash is running on this computer.");
     Ok(())
 }
 
@@ -271,7 +271,7 @@ pub async fn daemon_ensure_engine<R: Runtime>(app: AppHandle<R>) -> Result<(), S
     .await
 }
 
-/// "Update Pi Dash on this computer" (design §4.4): install the CLI the app
+/// "Update Open Dash on this computer" (design §4.4): install the CLI the app
 /// carries over the installed one, atomically, then restart the service with
 /// the CLI's reload helper (`pidash restart`). Only on the user's click, and
 /// refused for an install the app cannot write.
@@ -282,10 +282,10 @@ pub async fn daemon_update_cli<R: Runtime>(app: AppHandle<R>) -> Result<(), Stri
         let cli = installed_cli()?;
         let (updatable, hint) = crate::daemon::cli_update_offer(Some(&cli));
         if !updatable {
-            return Err(hint.unwrap_or_else(|| "This app cannot update Pi Dash here.".into()));
+            return Err(hint.unwrap_or_else(|| "This app cannot update Open Dash here.".into()));
         }
         let bundled = bundled.ok_or(
-            "This build of the app carries no Pi Dash CLI. Run `pidash update` in a terminal.",
+            "This build of the app carries no Open Dash CLI. Run `pidash update` in a terminal.",
         )?;
         let dir = cli.parent().ok_or("the installed CLI has no directory")?;
         log(&app, format!("Updating {}", cli.display()));

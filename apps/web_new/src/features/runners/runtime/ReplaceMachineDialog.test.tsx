@@ -35,7 +35,7 @@ vi.mock("./desktop-replace.js", () => ({
   setReplacePromptOpen: mocks.setOpen,
   errorText: (e: unknown) => {
     const code = (e as { body?: { error?: string } })?.body?.error;
-    if (code === "source_machine_has_live_session") return "That computer is still connected to Pi Dash.";
+    if (code === "source_machine_has_live_session") return "That computer is still connected to Open Dash.";
     return e instanceof Error ? e.message : String(e);
   },
 }));
@@ -101,7 +101,7 @@ describe("replace-machine dialog", () => {
     await open();
     expect(mocks.setOpen).toHaveBeenLastCalledWith(true);
     fireEvent.click(screen.getByRole("button", { name: "Replace it" }));
-    await screen.findByText("Replacing it did not finish: That computer is still connected to Pi Dash.");
+    await screen.findByText("Replacing it did not finish: That computer is still connected to Open Dash.");
     expect(screen.getByRole("button", { name: "Replace it" })).toBeTruthy();
   });
 
