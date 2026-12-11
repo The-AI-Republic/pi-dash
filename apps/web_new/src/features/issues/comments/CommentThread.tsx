@@ -17,6 +17,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
 import { useMe } from "../../../core/session/index.js";
+import { copyShareAddress } from "../../../shared/shell/shareLink.js";
 import { useTriggerAgentRun } from "../../runners/index.js";
 import { ActivityFeed } from "../activity/ActivityFeed.js";
 import type { TimelinePosition } from "../activity/TimelineRow.js";
@@ -57,11 +58,15 @@ export interface CommentLocation {
   pathname: string;
 }
 
-/** Relative deep link for a comment on the current page (CMT-007). */
+/**
+ * App-relative deep link for a comment on the current page (CMT-007), with
+ * a slash before the hash exactly like the old app. This is the path the
+ * copy handler hands to the shared link seam, which resolves it against
+ * the platform origin (hosted app on desktop, page origin on web) before
+ * writing it — the clipboard must carry that absolute address, never this
+ * relative string (PIDESKAPP-235).
+ */
 export function commentLinkFor(location: CommentLocation, commentId: string): string {
-  // The copied link is app-relative with a slash before the hash, exactly
-  // what the old app writes (parity/specs/comments.md §5.2); relative
-  // links stay valid across origins (dev port, cloud, desktop).
   const path = location.pathname.endsWith("/") ? location.pathname : `${location.pathname}/`;
   return commentDeepLink(path, commentId);
 }
@@ -167,8 +172,11 @@ export function CommentThread({
         };
 
   const copyLink = async (comment: IssueComment): Promise<void> => {
+    // Through the shared seam (DESK-019) so the clipboard carries the
+    // platform's shareable address — the hosted absolute URL on desktop,
+    // the page-origin absolute on web — never the relative deep link.
     try {
-      await navigator.clipboard.writeText(
+      await copyShareAddress(
         commentLinkFor(
           { href: window.location.href, hash: window.location.hash, pathname: window.location.pathname },
           comment.id
