@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pi Dash quickstart: start a self-hosted Pi Dash with Docker Compose.
+# Open Dash quickstart: start a self-hosted Open Dash with Docker Compose.
 #
 # Safe to re-run at any time, including after Ctrl-C or a crash:
 #   - preflight checks run before anything is written or started;
@@ -394,26 +394,26 @@ HTTPS_PORT="${HTTPS_PORT:-8443}"
 valid_port "$HTTP_PORT" || die "invalid --port: $HTTP_PORT"
 valid_port "$HTTPS_PORT" || die "invalid --https-port: $HTTPS_PORT"
 
-say "Pi Dash quickstart: checking this machine..."
+say "Open Dash quickstart: checking this machine..."
 preflight
 prepare_install_dir
 take_lock
 write_env_file
 say "Settings and secrets: $ENV_FILE (owner-only)"
 
-say "Starting Pi Dash (compose project '$PROJECT'); this can take a few minutes on first run..."
+say "Starting Open Dash (compose project '$PROJECT'); this can take a few minutes on first run..."
 set +e
 compose up -d 2>&1 | redact
 status="${PIPESTATUS[0]}"
 set -e
 [ "$status" -eq 0 ] || die "docker compose failed (exit $status). Fix the problem above and re-run ./setup.sh quickstart; your data is kept."
 
-say "Containers started. Pi Dash will be served at http://localhost:$HTTP_PORT once its services are up."
+say "Containers started. Open Dash will be served at http://localhost:$HTTP_PORT once its services are up."
 listen="$(env_get LISTEN_ADDRESS || true)"
 if [ "$listen" = 127.0.0.1 ]; then
   say "It listens on 127.0.0.1 only, so other machines cannot reach it. To serve it on the network, create the instance admin first, then set LISTEN_ADDRESS in $ENV_FILE and re-run."
 else
-  say "warning: LISTEN_ADDRESS in $ENV_FILE is '${listen:-every interface}', so other machines can reach Pi Dash. Create the instance admin now."
+  say "warning: LISTEN_ADDRESS in $ENV_FILE is '${listen:-every interface}', so other machines can reach Open Dash. Create the instance admin now."
 fi
 say ""
 say "Next, create the instance admin:"

@@ -103,7 +103,7 @@ describe("helpers", () => {
   it("flags unquoted whitespace only", () => {
     assert.equal(hasUnquotedWhitespace("pi dash"), true);
     assert.equal(hasUnquotedWhitespace("pi-dash"), false);
-    assert.equal(hasUnquotedWhitespace('"Pi Dash <a@b>"'), false);
+    assert.equal(hasUnquotedWhitespace('"Open Dash <a@b>"'), false);
     assert.equal(hasUnquotedWhitespace("trailing "), true);
   });
 

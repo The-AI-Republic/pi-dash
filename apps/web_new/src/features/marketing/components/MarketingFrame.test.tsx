@@ -48,7 +48,7 @@ describe("MarketingFrame", () => {
         .filter((link) => link.external)
         .map((link) => link.href)
     ).toEqual([REPOSITORY_URL]);
-    expect(facts(header())[0]?.label).toBe("Pi Dash home");
+    expect(facts(header())[0]?.label).toBe("Open Dash home");
   });
 
   it("renders the footer product and legal links, leaving legal links in place", () => {

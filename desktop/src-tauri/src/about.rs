@@ -28,7 +28,7 @@ struct NoticeFile {
 /// shown — `tests::every_file_the_build_stages_is_rendered` guards that.
 const NOTICE_FILES: &[NoticeFile] = &[NoticeFile {
     file: "pidash-LICENSE.txt",
-    component: "Pi Dash",
+    component: "Open Dash",
     license: "AGPL-3.0-only",
 }];
 

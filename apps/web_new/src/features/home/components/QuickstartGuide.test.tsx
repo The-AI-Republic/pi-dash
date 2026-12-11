@@ -143,7 +143,7 @@ describe("QuickstartGuide", () => {
     expect(screen.getByRole("heading", { name: "Create a project" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Invite your team" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Set up your workspace" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Make Pi Dash yours" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Make Open Dash yours" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "/acme/projects");
     expect(screen.getByRole("link", { name: "Get them in" })).toHaveAttribute("href", "/acme/settings/members");
     expect(screen.getByRole("link", { name: "Configure this workspace" })).toHaveAttribute("href", "/acme/settings");
@@ -182,7 +182,7 @@ describe("QuickstartGuide", () => {
     const user = userEvent.setup();
     renderGuide({});
     await user.click(screen.getByRole("link", { name: "Personalize now" }));
-    expect(cardByTitle("Make Pi Dash yours")).toHaveAttribute("data-done", "true");
+    expect(cardByTitle("Make Open Dash yours")).toHaveAttribute("data-done", "true");
     expect(window.localStorage.getItem("web_new.home.quickstart.acme")).toContain('"visited_profile":true');
   });
 

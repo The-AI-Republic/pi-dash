@@ -6,9 +6,9 @@
 //!
 //! This is the desktop-host half of the direct local-chat feature: the webview
 //! talks to the bundled engine through the Tauri host and the daemon's IPC
-//! socket, and never through the Pi Dash cloud chat relay. It builds directly on
+//! socket, and never through the Open Dash cloud chat relay. It builds directly on
 //! the slice-1a wire protocol (`pidash_ipc::protocol::Chat*`) and the slice-1b
-//! daemon handler (`runner/src/ipc/chat.rs`), which drives the Pi Dash Agent
+//! daemon handler (`runner/src/ipc/chat.rs`), which drives the Open Dash Agent
 //! and streams `Response::Chat*` frames back on the same connection.
 //!
 //! Two directions, matching the local-chat transport contract the webview
@@ -171,7 +171,7 @@ async fn drive_stream<S: ChatSink>(
             Some(next) => frame = next,
             None => {
                 return Err(
-                    "the Pi Dash daemon closed the chat stream before it completed".to_string(),
+                    "the Open Dash daemon closed the chat stream before it completed".to_string(),
                 );
             }
         }
@@ -188,7 +188,7 @@ pub(crate) async fn stream_session<S: ChatSink>(
 ) -> Result<(), String> {
     let mut client = Client::connect(socket)
         .await
-        .map_err(|e| format!("connecting to the Pi Dash daemon: {e}"))?;
+        .map_err(|e| format!("connecting to the Open Dash daemon: {e}"))?;
     // `call` sends the request and reads the first response line; for a
     // streaming request that first line is the first `Chat*` frame (or a
     // synchronous `Error`), and the rest arrive via `read_next`.
@@ -205,7 +205,7 @@ pub(crate) async fn stream_session<S: ChatSink>(
 async fn call_once(socket: &Path, req: Request) -> Result<(), String> {
     let mut client = Client::connect(socket)
         .await
-        .map_err(|e| format!("connecting to the Pi Dash daemon: {e}"))?;
+        .map_err(|e| format!("connecting to the Open Dash daemon: {e}"))?;
     match client
         .call(req)
         .await

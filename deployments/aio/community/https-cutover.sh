@@ -81,8 +81,8 @@ compose=(docker compose -f docker-compose.yml -f docker-compose.https.yml)
 for attempt in $(seq 1 60); do
     if "${compose[@]}" exec -T aio pidash-api ops https_cutover --yes; then
         echo ""
-        echo "Pi Dash now answers on https://$domain. Every user signs in again there."
-        echo "On each computer running the Pi Dash daemon, run:"
+        echo "Open Dash now answers on https://$domain. Every user signs in again there."
+        echo "On each computer running the Open Dash daemon, run:"
         echo "  pidash auth login --url https://$domain --force"
         exit 0
     fi

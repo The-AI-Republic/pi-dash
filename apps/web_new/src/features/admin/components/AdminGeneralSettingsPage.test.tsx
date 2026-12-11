@@ -34,7 +34,7 @@ function bootstrapBody(): Record<string, unknown> {
       created_by: null,
       updated_by: null,
       deleted_at: null,
-      instance_name: "Pi Dash",
+      instance_name: "Open Dash",
       whitelist_emails: null,
       instance_id: "instance-1",
       current_version: "1.0.0",
@@ -135,7 +135,7 @@ describe("AdminGeneralSettingsPage", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading general settings");
     expect(document.title).toBe(GENERAL_SETTINGS_TITLE);
     await waitFor(() => expect(screen.getByTestId("admin-general-form")).toBeInTheDocument());
-    expect(screen.getByRole("textbox", { name: "Instance name" })).toHaveValue("Pi Dash");
+    expect(screen.getByRole("textbox", { name: "Instance name" })).toHaveValue("Open Dash");
     expect(screen.getByRole("textbox", { name: "Administrator email" })).toHaveValue("ada@example.com");
     expect(screen.getByRole("textbox", { name: "Instance ID" })).toHaveValue("instance-1");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
@@ -147,7 +147,7 @@ describe("AdminGeneralSettingsPage", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("General settings failed to load."));
     await user.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.getByTestId("admin-general-form")).toBeInTheDocument());
-    expect(screen.getByRole("textbox", { name: "Instance name" })).toHaveValue("Pi Dash");
+    expect(screen.getByRole("textbox", { name: "Instance name" })).toHaveValue("Open Dash");
   });
 
   it("retries both reads after an admins failure", async () => {

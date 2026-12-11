@@ -13,7 +13,7 @@ What moves:
 
 Valkey (or Redis) holds only caches, not records, so nothing is copied from it. Background jobs queue in PostgreSQL, so jobs still queued when you stop the old container move with the database.
 
-**Keep the old `SECRET_KEY` and `ASSISTANT_ENCRYPTION_KEY`.** Pi Dash encrypts some stored secrets with `SECRET_KEY` and derives runner tokens from it, and it encrypts the AI assistant's stored model API keys with `ASSISTANT_ENCRYPTION_KEY`. With new keys the database restores without error, but those secrets can no longer be read: every runner has to be added again and every assistant API key entered again.
+**Keep the old `SECRET_KEY` and `ASSISTANT_ENCRYPTION_KEY`.** Open Dash encrypts some stored secrets with `SECRET_KEY` and derives runner tokens from it, and it encrypts the AI assistant's stored model API keys with `ASSISTANT_ENCRYPTION_KEY`. With new keys the database restores without error, but those secrets can no longer be read: every runner has to be added again and every assistant API key entered again.
 
 The old services are only read, never changed. Until you remove them, you can go back by starting the old container again.
 
@@ -23,7 +23,7 @@ The old services are only read, never changed. Until you remove them, you can go
 - **PostgreSQL version.** The bundle runs PostgreSQL 15. The old server must be version 15 or older: a dump made from a newer server does not restore into 15.
 - **Space.** You need disk space for the database dump and for a second copy of every uploaded file.
 - **Old settings.** Write down the old container's `DATABASE_URL`, `SECRET_KEY`, `ASSISTANT_ENCRYPTION_KEY`, storage settings (`AWS_S3_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_S3_BUCKET_NAME`), `DOMAIN_NAME` and `FILE_SIZE_LIMIT` **before step 1**, with `docker inspect <old-container>` while it runs. The quick-start `docker run` uses `--rm`, so stopping the container deletes it and its settings with it. Keep the full `docker run` command too: you need it to go back.
-- **Address.** The bundle publishes Pi Dash on `127.0.0.1` only (port 8080 by default). If people reached the old container from other machines, they need an SSH forward or a reverse proxy of your own in front of the bundle (see the [bundle notes](./README.md#compose-bundle-no-external-services)).
+- **Address.** The bundle publishes Open Dash on `127.0.0.1` only (port 8080 by default). If people reached the old container from other machines, they need an SSH forward or a reverse proxy of your own in front of the bundle (see the [bundle notes](./README.md#compose-bundle-no-external-services)).
 
 From step 3 on, each command block starts from the repository root, with its own `cd`. The commands below put secrets in environment variables, not on command lines, so they don't appear in `ps` or your shell history. Start a shell whose history you don't keep, or clear it afterwards.
 
@@ -89,7 +89,7 @@ The key is written in single quotes because Docker Compose reads anything else i
 
 `AWS_SECRET_ACCESS_KEY` here is the password of the bundle's own MinIO, not the old storage's. The bucket name must be URL-safe, like the passwords. If the old install served a domain other than `localhost`, also add `DOMAIN_NAME=<domain>` (see `docker-compose.yml`). If the old container set `FILE_SIZE_LIMIT`, add the same `FILE_SIZE_LIMIT=<bytes>`: the bundle's default is 5242880 bytes (5 MiB), and larger uploads that worked before would be refused.
 
-When `.env` is complete, check that the bundle sees exactly the old keys. This runs the `aio` image without starting Pi Dash, and prints only whether the keys match:
+When `.env` is complete, check that the bundle sees exactly the old keys. This runs the `aio` image without starting Open Dash, and prints only whether the keys match:
 
 ```bash
 cd deployments/aio/community
@@ -108,7 +108,7 @@ docker compose up -d --wait pi-dash-db pi-dash-minio
 docker compose up pi-dash-bucket
 ```
 
-Pi Dash itself (`aio`) is not started yet, so the database is still empty, and the bucket exists but has no files.
+Open Dash itself (`aio`) is not started yet, so the database is still empty, and the bucket exists but has no files.
 
 ## 5. Restore the database
 
@@ -137,7 +137,7 @@ docker compose run --rm --no-deps -e OLD_S3_URL -e OLD_S3_KEY -e OLD_S3_SECRET -
 
 This runs `mc` in the bundle's network, where `local` is already the bundle's MinIO and `BUCKET` is the bucket from `.env`. The old storage must be reachable from a container. A MinIO on this machine's `localhost` is not: use the host's LAN address instead. If the copy stops partway, run the same command again; `mc mirror` skips the files it has already copied.
 
-## 7. Start Pi Dash
+## 7. Start Open Dash
 
 ```bash
 cd deployments/aio/community
@@ -150,7 +150,7 @@ The `aio` container applies any database migrations newer than the old release, 
 ## 8. Check, then clean up
 
 - Open a few work items that have attachments and images, and download one. A broken image means its file is missing from the bucket: run step 6 again.
-- If the address people use for Pi Dash changed, point every runner at the new one with `pidash auth login --url <new address> --force` on each runner machine. Runner tokens stay valid because `SECRET_KEY` didn't change.
+- If the address people use for Open Dash changed, point every runner at the new one with `pidash auth login --url <new address> --force` on each runner machine. Runner tokens stay valid because `SECRET_KEY` didn't change.
 - Delete `pidash.dump` once you are happy: it holds all your data, unencrypted.
 - Back up the bundle's volumes (`pgdata` and `uploads`) from now on. `docker compose down` keeps them. `docker compose down -v` deletes them.
 

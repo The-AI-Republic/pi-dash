@@ -5,7 +5,7 @@
 // only: on web and cloud the platform exposes no runtime capability, so
 // this renders nothing and runs no step. Mounted once in the signed-in
 // workspace layout. On desktop it resumes the runtime for the signed
-// account (discovery of this computer's Pi Dash daemon is evaluated for
+// account (discovery of this computer's Open Dash daemon is evaluated for
 // it), registers the local chat transport, re-checks the daemon and the
 // engine sign-in on a minute cadence plus window focus and network recovery
 // (the re-check also wakes the daemon's cloud connections — PIDESKAPP-181),
@@ -121,7 +121,7 @@ export function RuntimeSupervisor(props: RuntimeSupervisorProps): React.ReactEle
         // retrying every minute.
         if (outcome.status !== "blocked") migrated = true;
         if (outcome.status === "done" && outcome.failed.length) {
-          console.warn("Moving to Pi Dash on this computer did not finish for", outcome.failed);
+          console.warn("Moving to Open Dash on this computer did not finish for", outcome.failed);
         }
       }
       // "Is this <label>? Replace it": once per launch for each machine the

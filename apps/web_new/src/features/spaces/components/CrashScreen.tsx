@@ -19,7 +19,7 @@ export function reloadSpaceCrash(): void {
 }
 
 export function SpaceCrashScreen(): React.ReactElement {
-  useDocumentHead({ title: "Pi Dash — Board error", robots: "noindex, nofollow" });
+  useDocumentHead({ title: "Open Dash — Board error", robots: "noindex, nofollow" });
   return (
     <main
       data-testid="space-crash"

@@ -26,7 +26,7 @@ const LazyDesktopHandOff = React.lazy(() =>
   import("../coexistence/DesktopHandOffBoundary.js").then((module) => ({ default: module.DesktopHandOffBoundary }))
 );
 
-export const NOT_FOUND_TITLE = "404 — Pi Dash";
+export const NOT_FOUND_TITLE = "404 — Open Dash";
 export const NOT_FOUND_ROBOTS = "noindex, nofollow";
 export const NOT_FOUND_ART = "/illustrations/not-found.svg";
 

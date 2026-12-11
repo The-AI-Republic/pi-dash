@@ -94,7 +94,7 @@ describe("WorkspaceHomeTour", () => {
   it("greets by first name and dismisses through the flag write", async () => {
     const user = userEvent.setup();
     const { posted, queryClient } = renderSeam({ profile: { is_tour_completed: false }, me: { first_name: "Ada" } });
-    expect(screen.getByRole("heading", { name: "Welcome to Pi Dash, Ada" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Welcome to Open Dash, Ada" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: TOUR_SKIP_LABEL }));
     await waitFor(() => expect(posted).toEqual([{ is_tour_completed: true }]));
@@ -106,7 +106,7 @@ describe("WorkspaceHomeTour", () => {
 
   it("greets plainly when the user row has not loaded", () => {
     renderSeam({ profile: { is_tour_completed: false }, me: "missing" });
-    expect(screen.getByRole("heading", { name: "Welcome to Pi Dash" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Welcome to Open Dash" })).toBeInTheDocument();
   });
 
   it("keeps the overlay up when the flag write fails", async () => {

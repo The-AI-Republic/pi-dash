@@ -19,7 +19,7 @@ import { configValueMap, useDisableEmailFeature, useInstanceConfigurations } fro
 import { AdminEmailForm } from "./AdminEmailForm.js";
 
 /** Document title for the email settings route. */
-export const EMAIL_PAGE_TITLE = "Email settings — Pi Dash";
+export const EMAIL_PAGE_TITLE = "Email settings — Open Dash";
 
 /** Form skeleton rows while an on toggle has no configuration (ADM-022). */
 const FORM_SKELETON_ROWS = [0, 1, 2, 3, 4];

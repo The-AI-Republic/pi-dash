@@ -75,7 +75,7 @@ function releaseTag() {
         local self
         self=$(basename "$0")
         case "$self" in setup.sh|swarm.sh) ;; *) self=setup.sh ;; esac
-        echo "This copy of $self is not from a Pi Dash release, so it does not know which release to install ❌" >&2
+        echo "This copy of $self is not from an Open Dash release, so it does not know which release to install ❌" >&2
         echo "Download it from the release you want (a vX.Y.Z tag, not pidash-v...):" >&2
         echo "   https://github.com/$GH_REPO/releases/download/vX.Y.Z/$self" >&2
         echo "Releases: https://github.com/$GH_REPO/releases" >&2
@@ -154,7 +154,7 @@ function initialize(){
     wait "$pid"
 
     if [ $? -eq 0 ]; then
-        echo "Pi Dash supports ${CPU_ARCH}" >&2
+        echo "Open Dash supports ${CPU_ARCH}" >&2
         echo "available"
         return 0
     else
@@ -421,7 +421,7 @@ function buildYourOwnImage(){
 # install [STAGE]: install the release this script was published for, from
 # STAGE when the caller already verified it (upgrade does).
 function install() {
-    echo "Begin Installing Pi Dash"
+    echo "Begin Installing Open Dash"
     echo ""
 
     local tag stage=${1:-}
@@ -473,7 +473,7 @@ function download() {
     if [ "$LOCAL_BUILD" != "true" ]; then
         if ! writeImagesOverride "$rel/docker-compose.yml" "$stage/images.txt" "$stage/$PI_DASH_IMAGES_FILE"; then
             rm -rf "$stage"
-            echo "Pi Dash $APP_RELEASE does not verify, so nothing was installed or changed ❌" >&2
+            echo "Open Dash $APP_RELEASE does not verify, so nothing was installed or changed ❌" >&2
             exit 1
         fi
     fi
@@ -526,7 +526,7 @@ function download() {
     fi
     
     echo ""
-    echo "Pi Dash $APP_RELEASE is now available for you to use"
+    echo "Open Dash $APP_RELEASE is now available for you to use"
     echo ""
     echo "In case of 'Upgrade', please check the 'pi_dash.env 'file for any new variables and update them accordingly"
     echo ""
@@ -559,7 +559,7 @@ function migrationFailed() {
     printf "\r\033[K"
     echo ""
     echo "   Data migration failed ❌"
-    echo "   Pi Dash Server is not ready."
+    echo "   Open Dash Server is not ready."
     echo
     echo "   Check the 'migrator' service logs: ./setup.sh logs"
     echo "   After fixing the cause, run ./setup.sh start again."
@@ -768,26 +768,26 @@ function startServices() {
     local start_time=$(date +%s)
     local elapsed_time=0
     local reason
-    echo "   Waiting for Pi Dash to be ready..."
+    echo "   Waiting for Open Dash to be ready..."
     until reason=$(checkReadiness "$api_container_id"); do
         elapsed_time=$(( $(date +%s) - start_time ))
         if [ $elapsed_time -ge $READINESS_TIMEOUT ]; then
             printf "\r\033[K"
             echo ""
-            echo "   Pi Dash Server is not ready after ${READINESS_TIMEOUT}s ❌"
+            echo "   Open Dash Server is not ready after ${READINESS_TIMEOUT}s ❌"
             echo "   Reason: ${reason:-no answer from the API container}"
             echo
             echo "   Check the service logs: ./setup.sh logs"
             echo "   After fixing the cause, run ./setup.sh start again."
             exit 1
         fi
-        echo -ne "\r>> Waiting for Pi Dash to be ready (${elapsed_time}s)"
+        echo -ne "\r>> Waiting for Open Dash to be ready (${elapsed_time}s)"
         sleep "$READINESS_INTERVAL"
     done
     printf "\r\033[K"
     echo "   API Service started successfully ✅"
     source "${DOCKER_ENV_PATH}"
-    echo "   Pi Dash Server started successfully ✅"
+    echo "   Open Dash Server started successfully ✅"
     echo ""
     echo "   You can access the application at $WEB_URL"
     echo ""
@@ -833,7 +833,7 @@ function upgrade() {
     stage=$(stageVerifiedRelease) || exit 1
     export APP_RELEASE=$tag
 
-    echo "Upgrading Pi Dash to $tag..."
+    echo "Upgrading Open Dash to $tag..."
     echo ""
 
     echo "***** STOPPING SERVICES ****"

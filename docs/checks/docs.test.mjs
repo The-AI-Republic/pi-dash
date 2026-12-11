@@ -779,7 +779,7 @@ describe("docs content", () => {
     );
   });
 
-  it("README: says the quickstart serves Pi Dash on 127.0.0.1 only", () => {
+  it("README: says the quickstart serves Open Dash on 127.0.0.1 only", () => {
     const install = section(read("README.md"), /Installation|Self-host/i);
     const quickstart = install
       .split(/^#### Quickstart\s*$/m)[1]
@@ -977,7 +977,7 @@ describe("docs content", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-    // Before Pi Dash starts, the guide compares the key the aio container sees with the old one.
+    // Before Open Dash starts, the guide compares the key the aio container sees with the old one.
     const beforeStart = text.slice(0, text.search(/^## 7\./m));
     const checks = splitMarkdown(beforeStart).blocks.filter((b) =>
       b.lines

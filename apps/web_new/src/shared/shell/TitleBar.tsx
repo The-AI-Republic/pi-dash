@@ -35,7 +35,7 @@ export function TitleBar({
   onSelectSearchResult,
 }: TitleBarProps): React.ReactElement {
   const desktop = platform.window;
-  const title = section ? `${section} — Pi Dash` : "Pi Dash";
+  const title = section ? `${section} — Open Dash` : "Open Dash";
 
   useWindowTitle(title);
 
@@ -46,7 +46,7 @@ export function TitleBar({
       }`}
     >
       <div className="flex min-w-0 items-center gap-(--space-2)" aria-label="Location">
-        <span className="text-emphasis text-(--text)">Pi Dash</span>
+        <span className="text-emphasis text-(--text)">Open Dash</span>
         <span aria-hidden="true" className="text-(--text-muted)">
           /
         </span>

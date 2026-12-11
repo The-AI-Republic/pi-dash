@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
-//! The app as a client of the computer's Pi Dash daemon
+//! The app as a client of the computer's Open Dash daemon
 //! (`.ai_design/built_engine_as_runner/design.md` §4.1, §4.4).
 //!
 //! One computer has one daemon: the `pidash` CLI's, installed as a user
@@ -67,7 +67,7 @@ pub struct DaemonPaths {
 impl DaemonPaths {
     pub fn standard() -> Result<Self, String> {
         let dirs = directories::ProjectDirs::from("so", "pidash", "pidash")
-            .ok_or("unable to resolve the standard Pi Dash directories")?;
+            .ok_or("unable to resolve the standard Open Dash directories")?;
         let data_dir = dirs.data_dir().to_path_buf();
         let runtime_dir = dirs
             .runtime_dir()
@@ -147,8 +147,8 @@ pub enum CallError {
 impl CallError {
     pub fn message(&self) -> String {
         match self {
-            Self::Unreachable(e) => format!("Pi Dash is not running on this computer ({e})"),
-            Self::NoAnswer(e) => format!("Pi Dash on this computer is not answering ({e})"),
+            Self::Unreachable(e) => format!("Open Dash is not running on this computer ({e})"),
+            Self::NoAnswer(e) => format!("Open Dash on this computer is not answering ({e})"),
             Self::Failed(e) => e.clone(),
         }
     }
@@ -165,7 +165,7 @@ pub async fn call_at(
         .map_err(classify_connect_error)?;
     match tokio::time::timeout(timeout, client.call(req)).await {
         Err(_) => Err(CallError::NoAnswer(
-            "the Pi Dash daemon did not answer in time".into(),
+            "the Open Dash daemon did not answer in time".into(),
         )),
         Ok(Err(e)) => Err(CallError::Failed(format!("{e:#}"))),
         Ok(Ok(Response::Error(err))) => Err(CallError::Failed(err.message)),
@@ -281,7 +281,7 @@ pub struct CliInfo {
     pub path: Option<PathBuf>,
     pub version: Option<String>,
     /// Whether the app can replace the installed CLI with the copy it
-    /// carries ("Update Pi Dash on this computer"). `false` for an install
+    /// carries ("Update Open Dash on this computer"). `false` for an install
     /// under a system location (an MSI under `Program Files`, `/usr/…`).
     pub updatable: bool,
     /// Why it cannot, in the user's words.
@@ -323,7 +323,7 @@ pub enum Discovery {
         /// How to name the daemon's account to the user.
         daemon_account: String,
         daemon_cloud_url: String,
-        /// Whether the daemon hosts runners; "Sign Pi Dash on this computer
+        /// Whether the daemon hosts runners; "Sign Open Dash on this computer
         /// in as me" is offered only when it hosts none.
         hosts_runners: bool,
     },
@@ -382,7 +382,7 @@ pub fn evaluate(probe: HelloProbe, app: &AppIdentity, cli: CliInfo) -> Discovery
     Discovery::Compatible { hello }
 }
 
-/// Same Pi Dash cloud: scheme, host and port, whatever the path or a
+/// Same Open Dash cloud: scheme, host and port, whatever the path or a
 /// trailing slash.
 pub fn same_cloud(a: &str, b: &str) -> bool {
     match (Url::parse(a.trim()), Url::parse(b.trim())) {
@@ -432,7 +432,7 @@ pub fn cli_update_offer(cli: Option<&Path>) -> (bool, Option<String>) {
         return (
             false,
             Some(format!(
-                "Pi Dash is installed in {}, which this app cannot update. Update it the way it was installed (for example `pidash update`, or a new installer).",
+                "Open Dash is installed in {}, which this app cannot update. Update it the way it was installed (for example `pidash update`, or a new installer).",
                 dir.display()
             )),
         );
@@ -506,7 +506,7 @@ pub async fn daemon_hello() -> Result<HelloInfo, String> {
             }
             Ok(*hello)
         }
-        HelloProbe::Unreachable => Err("Pi Dash is not running on this computer".to_string()),
+        HelloProbe::Unreachable => Err("Open Dash is not running on this computer".to_string()),
         HelloProbe::NoHello(_) => Err("the daemon is too old".to_string()),
         HelloProbe::NoAnswer(reason) => Err(reason),
     }
@@ -563,7 +563,7 @@ pub async fn daemon_engine_status() -> Result<EngineStatusInfo, String> {
     }
 }
 
-/// The owner's "Pause the Pi Dash Agent" switch for this computer
+/// The owner's "Pause the Open Dash Agent" switch for this computer
 /// (design §8). The daemon asks the server and answers with the engine
 /// status, pause state included.
 #[tauri::command]
@@ -598,7 +598,7 @@ pub async fn daemon_engine_settings_set(
     }
 }
 
-/// Turn the Pi Dash Agent on for a project (design §5).
+/// Turn the Open Dash Agent on for a project (design §5).
 #[tauri::command]
 pub async fn daemon_engine_runner_add(
     workspace: String,
@@ -661,7 +661,7 @@ pub struct LocalRunner {
     pub workspace_slug: Option<String>,
     pub project_slug: Option<String>,
     pub working_dir: PathBuf,
-    /// `agent.kind`: `engine` for the Pi Dash Agent.
+    /// `agent.kind`: `engine` for the Open Dash Agent.
     pub agent: String,
 }
 
@@ -760,7 +760,7 @@ pub(crate) async fn set_runner_working_dir(runner: String, folder: PathBuf) -> R
 }
 
 fn unexpected(resp: &Response) -> String {
-    format!("unexpected answer from the Pi Dash daemon: {resp:?}")
+    format!("unexpected answer from the Open Dash daemon: {resp:?}")
 }
 
 #[cfg(test)]

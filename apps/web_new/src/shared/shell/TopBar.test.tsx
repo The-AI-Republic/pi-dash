@@ -175,7 +175,7 @@ describe("TopBar platform chrome", () => {
     expect(header).not.toHaveAttribute("data-tauri-drag-region");
     expect(header.className).not.toContain("select-none");
     expect(header.className).toContain("pl-20");
-    expect(setTitle).toHaveBeenCalledWith("Atlas — Pi Dash");
+    expect(setTitle).toHaveBeenCalledWith("Atlas — Open Dash");
   });
 
   it("falls back to the product title without a section", () => {
@@ -183,6 +183,6 @@ describe("TopBar platform chrome", () => {
     platform.window = { trafficLightInset: false, setTitle };
     renderBar({ section: "" });
     expect(screen.getByRole("banner").className).not.toContain("pl-20");
-    expect(setTitle).toHaveBeenCalledWith("Pi Dash");
+    expect(setTitle).toHaveBeenCalledWith("Open Dash");
   });
 });

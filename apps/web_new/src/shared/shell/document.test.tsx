@@ -87,11 +87,11 @@ describe("useDocumentHead", () => {
     seedServedHead();
     render(
       <HeadProbe
-        title="Pi Dash docs"
+        title="Open Dash docs"
         robots="index, follow"
         tags={[
           { tag: "link", attributes: { rel: "canonical", href: "https://site.test/docs" } },
-          { tag: "meta", attributes: { name: "description", content: "How Pi Dash works." } },
+          { tag: "meta", attributes: { name: "description", content: "How Open Dash works." } },
           { tag: "meta", attributes: { property: "og:url", content: "https://site.test/docs" } },
           { tag: "meta", attributes: { property: "og:image:width", content: "1200" } },
         ]}
@@ -99,7 +99,7 @@ describe("useDocumentHead", () => {
     );
     expect(document.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe("https://site.test/docs");
     expect(document.querySelector('meta[property="og:url"]')?.getAttribute("content")).toBe("https://site.test/docs");
-    expect(document.querySelector('meta[name="description"]')?.getAttribute("content")).toBe("How Pi Dash works.");
+    expect(document.querySelector('meta[name="description"]')?.getAttribute("content")).toBe("How Open Dash works.");
     expect(document.querySelector('meta[property="og:image:width"]')?.getAttribute("content")).toBe("1200");
     // The served canonical is replaced, not duplicated (CLOUD-005).
     expect(document.querySelectorAll('link[rel="canonical"]')).toHaveLength(1);
@@ -107,7 +107,7 @@ describe("useDocumentHead", () => {
 
   it("takes the managed tags away when a crawlable page unmounts", () => {
     document.title = "served";
-    const { unmount } = render(<HeadProbe title="Pi Dash docs" robots="index, follow" tags={CANONICAL_TAGS("docs")} />);
+    const { unmount } = render(<HeadProbe title="Open Dash docs" robots="index, follow" tags={CANONICAL_TAGS("docs")} />);
     expect(document.querySelectorAll('link[rel="canonical"]')).toHaveLength(1);
     unmount();
     expect(document.querySelector('link[rel="canonical"]')).toBeNull();
@@ -150,7 +150,7 @@ describe("useDocumentHead", () => {
     // last — the route must still win (gate-found home title clobber).
     document.title = "served title";
     render(
-      <HeadProbe title="Pi Dash" robots="index, nofollow" fallback>
+      <HeadProbe title="Open Dash" robots="index, nofollow" fallback>
         <HeadProbe title="Parity Workspace · Home" robots="noindex, nofollow" />
       </HeadProbe>
     );
@@ -162,30 +162,30 @@ describe("useDocumentHead", () => {
   it("restores the surviving fallback when the route unmounts", () => {
     document.title = "served title";
     const { rerender } = render(
-      <HeadProbe title="Pi Dash" robots="index, nofollow" fallback>
+      <HeadProbe title="Open Dash" robots="index, nofollow" fallback>
         <HeadProbe title="Parity Workspace · Home" robots="noindex, nofollow" />
       </HeadProbe>
     );
     expect(document.title).toBe("Parity Workspace · Home");
 
     rerender(
-      <HeadProbe title="Pi Dash" robots="index, nofollow" fallback>
+      <HeadProbe title="Open Dash" robots="index, nofollow" fallback>
         <span>route gone</span>
       </HeadProbe>
     );
-    expect(document.title).toBe("Pi Dash");
+    expect(document.title).toBe("Open Dash");
     expect(document.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe("index, nofollow");
   });
 
   it("prefers the newest route when two routes overlap, then reveals the older", () => {
     document.title = "served title";
     const { rerender } = render(
-      <HeadProbe title="Pi Dash" robots="index, nofollow" fallback>
+      <HeadProbe title="Open Dash" robots="index, nofollow" fallback>
         <HeadProbe title="First route" robots="noindex, nofollow" />
       </HeadProbe>
     );
     rerender(
-      <HeadProbe title="Pi Dash" robots="index, nofollow" fallback>
+      <HeadProbe title="Open Dash" robots="index, nofollow" fallback>
         <HeadProbe title="First route" robots="noindex, nofollow" />
         <HeadProbe title="Second route" robots="noindex, nofollow" />
       </HeadProbe>
@@ -193,7 +193,7 @@ describe("useDocumentHead", () => {
     expect(document.title).toBe("Second route");
 
     rerender(
-      <HeadProbe title="Pi Dash" robots="index, nofollow" fallback>
+      <HeadProbe title="Open Dash" robots="index, nofollow" fallback>
         <HeadProbe title="First route" robots="noindex, nofollow" />
       </HeadProbe>
     );
@@ -203,14 +203,14 @@ describe("useDocumentHead", () => {
   it("reapplies a route title when it changes", () => {
     document.title = "served title";
     const { rerender } = render(
-      <HeadProbe title="Pi Dash" robots="index, nofollow" fallback>
+      <HeadProbe title="Open Dash" robots="index, nofollow" fallback>
         <HeadProbe title="workspace-slug · Home" robots="noindex, nofollow" />
       </HeadProbe>
     );
     expect(document.title).toBe("workspace-slug · Home");
 
     rerender(
-      <HeadProbe title="Pi Dash" robots="index, nofollow" fallback>
+      <HeadProbe title="Open Dash" robots="index, nofollow" fallback>
         <HeadProbe title="Workspace Name · Home" robots="noindex, nofollow" />
       </HeadProbe>
     );
@@ -225,7 +225,7 @@ describe("useDocumentHead", () => {
     stale.setAttribute("data-route-head", "");
     document.head.appendChild(stale);
 
-    render(<HeadProbe title="Pi Dash docs" robots="index, follow" tags={CANONICAL_TAGS("docs")} />);
+    render(<HeadProbe title="Open Dash docs" robots="index, follow" tags={CANONICAL_TAGS("docs")} />);
     const ogUrls = document.querySelectorAll('meta[property="og:url"]');
     expect(ogUrls).toHaveLength(1);
     expect(ogUrls[0]?.getAttribute("content")).toBe("https://site.test/docs");
@@ -234,9 +234,9 @@ describe("useDocumentHead", () => {
   it("replaces the managed tags when a crawlable page changes address", () => {
     seedServedHead();
     const { rerender } = render(
-      <HeadProbe title="Pi Dash docs" robots="index, follow" tags={CANONICAL_TAGS("docs")} />
+      <HeadProbe title="Open Dash docs" robots="index, follow" tags={CANONICAL_TAGS("docs")} />
     );
-    rerender(<HeadProbe title="Pi Dash pricing" robots="index, follow" tags={CANONICAL_TAGS("pricing")} />);
+    rerender(<HeadProbe title="Open Dash pricing" robots="index, follow" tags={CANONICAL_TAGS("pricing")} />);
     const canonicals = document.querySelectorAll('link[rel="canonical"]');
     expect(canonicals).toHaveLength(1);
     expect(canonicals[0]?.getAttribute("href")).toBe("https://site.test/pricing");

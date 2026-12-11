@@ -14,7 +14,7 @@ import { firstAdminEmail } from "../generalSettings.js";
 import { useInstanceAdmins, useInstanceBootstrap } from "../hooks.js";
 import { AdminGeneralSettingsForm } from "./AdminGeneralSettingsForm.js";
 
-export const GENERAL_SETTINGS_TITLE = "General settings — Pi Dash";
+export const GENERAL_SETTINGS_TITLE = "General settings — Open Dash";
 
 export function AdminGeneralSettingsPage(): React.ReactElement {
   useDocumentHead({ title: GENERAL_SETTINGS_TITLE, robots: "noindex, nofollow" });

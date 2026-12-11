@@ -91,11 +91,11 @@ export interface ReplaceOutcome {
 /** The merge endpoint's error codes, in the user's words. */
 const MERGE_ERRORS: Record<string, string> = {
   source_machine_has_live_session:
-    "That computer is still connected to Pi Dash. Quit Pi Dash there, or sign it out, then try again.",
+    "That computer is still connected to Open Dash. Quit Open Dash there, or sign it out, then try again.",
   already_merged_into_another_machine: "That computer was already replaced by another one.",
-  target_machine_not_live: "Pi Dash on this computer is not connected right now. Try again in a moment.",
-  source_machine_revoked: "That computer was removed from Pi Dash, so there is nothing to replace.",
-  dev_machine_not_found: "That computer is no longer in Pi Dash.",
+  target_machine_not_live: "Open Dash on this computer is not connected right now. Try again in a moment.",
+  source_machine_revoked: "That computer was removed from Open Dash, so there is nothing to replace.",
+  dev_machine_not_found: "That computer is no longer in Open Dash.",
   cannot_merge_into_self: "This is already that computer.",
   dev_machine_mismatch: "That computer belongs to another account.",
 };
@@ -164,7 +164,7 @@ export async function replaceMachine(prompt: ReplacePrompt, deps: ReplaceDeps): 
   const discovery = deps.discovery();
   const hello = discovery?.kind === "compatible" ? discovery.hello : null;
   if (hello?.machine_id !== prompt.machineId) {
-    throw new Error("Pi Dash on this computer changed meanwhile. Try again.");
+    throw new Error("Open Dash on this computer changed meanwhile. Try again.");
   }
   const merge = await mergeDevMachineInto(deps.client, prompt.candidate.id, prompt.machineId);
   const moved = merge.moved_runner_ids ?? [];

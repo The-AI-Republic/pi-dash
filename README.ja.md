@@ -2,11 +2,11 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./pi-symbol-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="./pi-symbol-light.svg" />
-    <img alt="Pi Dash" src="./pi-symbol-light.svg" width="120" />
+    <img alt="Open Dash" src="./pi-symbol-light.svg" width="120" />
   </picture>
 </p>
 
-<p align="center"><b>Pi Dash -- AIエージェントオーケストレーションプラットフォーム</b></p>
+<p align="center"><b>Open Dash -- AIエージェントオーケストレーションプラットフォーム</b></p>
 
 <p align="center">
     <a href="https://pidash.airepublic.com"><b>Live</b></a> •
@@ -25,41 +25,43 @@
     <a href="./README.ko.md"><b>한국어</b></a>
 </p>
 
-Pi Dash は、**As Coding（非同期バイブコーディング）** のために構築されたオープンソースの AI エージェントオーケストレーションプラットフォームです。これは、何を構築すべきかを定義すれば、コーディングエージェントがバックグラウンドで実装を処理してくれるワークフローです。エージェントの実行を見守ったり、スクロールするターミナルを眺めたりする代わりに、Pi Dash を使えば本当に重要な作業、すなわちタスクのスコープ設定、結果のレビュー、プロダクトの出荷に集中できます。
+Open Dash は、**As Coding（非同期バイブコーディング）** のために構築されたオープンソースの AI エージェントオーケストレーションプラットフォームです。これは、何を構築すべきかを定義すれば、コーディングエージェントがバックグラウンドで実装を処理してくれるワークフローです。エージェントの実行を見守ったり、スクロールするターミナルを眺めたりする代わりに、Open Dash を使えば本当に重要な作業、すなわちタスクのスコープ設定、結果のレビュー、プロダクトの出荷に集中できます。
 
 **[pidash.airepublic.com](https://pidash.airepublic.com)** で今すぐお試しください。インストールは不要です。
 
-> Pi Dash は日々進化しています。皆さまからの提案、アイデア、バグ報告は私たちにとって大きな助けとなります。お気軽に [GitHub ディスカッション](https://github.com/The-AI-Republic/pi-dash/discussions)を開いたり、[Issue を起票](https://github.com/The-AI-Republic/pi-dash/issues)したりしてください。私たちはすべてに目を通し、ほとんどに返信しています。
+> Open Dash は日々進化しています。皆さまからの提案、アイデア、バグ報告は私たちにとって大きな助けとなります。
+> お気軽に [GitHub ディスカッション](https://github.com/The-AI-Republic/pi-dash/discussions)を開いたり、[Issue を起票](https://github.com/The-AI-Republic/pi-dash/issues)したりしてください。私たちはすべてに目を通し、ほとんどに返信しています。
 
 ## 🌟 アーキテクチャ
 
-Pi Dash は 3 つの主要コンポーネントで構成されています。
+Open Dash は 3 つの主要コンポーネントで構成されています。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./images/pidash_diagram_white.png" />
     <source media="(prefers-color-scheme: light)" srcset="./images/pidash_diagram_black.png" />
-    <img alt="Pi Dash architecture diagram" src="./images/pidash_diagram_black.png" width="358" />
+    <img alt="Open Dash architecture diagram" src="./images/pidash_diagram_black.png" width="358" />
   </picture>
 </p>
 
-### Pi Dash Platform
+### Open Dash Platform
 
 プロジェクトを管理し、タスクを定義し、エージェントの進捗を監視するための Web ベースのオーケストレーションハブです。作業項目を作成し、サイクルやモジュールに整理し、エージェントの出力をレビューし、分析を追跡する。これらすべてを単一のダッシュボードから行えます。ここが、ターミナルを眺める代わりに時間を費やす場所です。
 
-### Pi Dash CLI & Runner Daemon
+### Open Dash CLI & Runner Daemon
 
-開発マシン上で動作するローカルのコマンドラインツールとバックグラウンドデーモンです。CLI は Pi Dash プラットフォームに接続し、割り当てられたタスクを受け取り、設定された AI エージェントにディスパッチし、結果を報告します。runner デーモンはこのループを継続的に回し続けるため、各タスクを手動でトリガーする必要はありません。
+開発マシン上で動作するローカルのコマンドラインツールとバックグラウンドデーモンです。CLI は Open Dash プラットフォームに接続し、割り当てられたタスクを受け取り、設定された AI エージェントにディスパッチし、結果を報告します。runner デーモンはこのループを継続的に回し続けるため、各タスクを手動でトリガーする必要はありません。
 
 ### AI Agent（ユーザー提供）
 
-Pi Dash はエージェント非依存であり、お好みのコーディングエージェントを持ち込めます。現在、runner は **Claude Code** と **Codex** をファーストクラスでサポートしています。ディスパッチ層は、オーケストレーションモデルを変更することなく追加のエージェントを組み込めるように設計されています。runner が呼び出すエージェントを設定すれば、残りは Pi Dash が処理します。
+Open Dash はエージェント非依存であり、お好みのコーディングエージェントを持ち込めます。現在、runner は **Claude Code** と **Codex** をファーストクラスでサポートしています。ディスパッチ層は、オーケストレーションモデルを変更することなく追加のエージェントを組み込めるように設計されています。runner が呼び出すエージェントを設定すれば、残りは Open Dash が処理します。
 
 ## 🚀 インストール
 
-> **Pi Dash Cloud** が **[pidash.airepublic.com](https://pidash.airepublic.com)** で公開されました。サインアップすれば、自身のインフラを運用することなく始められます。セルフホストをご希望ですか？以下の手順に従ってください。
+> **Open Dash Cloud** が
+> **[pidash.airepublic.com](https://pidash.airepublic.com)** で公開されました。サインアップすれば、自身のインフラを運用することなく始められます。セルフホストをご希望ですか？以下の手順に従ってください。
 
-### 1. Pi Dash Platform（セルフホスト）
+### 1. Open Dash Platform（セルフホスト）
 
 プラットフォームは、Rust API（`rust-api/`。バックグラウンド worker とデータベースマイグレーターも実行します）、React Web アプリ（`apps/web_new/`。インスタンス管理と公開スペースも提供します）、リアルタイムサーバー（`apps/live/`）で構成され、その前段に Caddy プロキシがあります。バックグラウンドジョブは Postgres にキューイングされるため、メッセージブローカーは不要です。Django バックエンドと旧フロントエンドは凍結されており、どのインストール方法にも含まれません。
 
@@ -106,11 +108,11 @@ docker compose up -d
 
 実際のセルフホストデプロイ（ローカル開発ではない場合）では、どこまで自分で管理したいかに応じて方法を選んでください。
 
-- **[All-in-One Docker イメージ](./deployments/aio/community/README.md)** — すべての Pi Dash サービスを 1 つのコンテナにまとめ、内部で `supervisord` が管理します。最も簡単な方法: 同じフォルダーの compose バンドル（専用の Postgres、Valkey、MinIO 付き）を使うか、1 つの `docker run` コマンドで自前の Postgres、Valkey、S3 互換ストレージに接続します。デモ、ホームラボ、評価、小規模チームに最適です。
+- **[All-in-One Docker イメージ](./deployments/aio/community/README.md)** — すべての Open Dash サービスを 1 つのコンテナにまとめ、内部で `supervisord` が管理します。最も簡単な方法: 同じフォルダーの compose バンドル（専用の Postgres、Valkey、MinIO 付き）を使うか、1 つの `docker run` コマンドで自前の Postgres、Valkey、S3 互換ストレージに接続します。デモ、ホームラボ、評価、小規模チームに最適です。
 - **[Docker Compose / Swarm によるセルフホスト](./deployments/cli/community/README.md)** — フルのマイクロサービス構成（`web_new`、Rust API・worker・マイグレーター、`live`、Caddy プロキシ、およびデータベース・キャッシュ・ストレージ）。設定項目は増えますが、サービスごとに独立したスケーリングとローリングアップデートが可能です。評価以外の用途ではこちらを推奨します。
 - **Kubernetes / Helm** — Helm chart の公開は計画中ですが、まだリリースされていません。[`deployments/kubernetes/community/README.md`](./deployments/kubernetes/community/README.md) を参照してください。
 
-### 2. Pi Dash CLI & Runner Daemon
+### 2. Open Dash CLI & Runner Daemon
 
 エージェントにタスクを受け取らせて実行させたい任意のマシンに CLI をインストールします。現在サポートされているプラットフォーム:
 
@@ -164,16 +166,16 @@ runner デーモンはバックグラウンドで動作し、割り当てられ�
 
 ### 3. AI Agent（ユーザー提供）
 
-Pi Dash は AI エージェントを同梱していません。お好みのものを持ち込んでください。選択したエージェントの CLI が、Pi Dash CLI を実行するマシン上にインストールされ、アクセス可能であることを確認してください。runner は現在、2 種類のエージェントを標準でサポートしています:
+Open Dash は AI エージェントを同梱していません。お好みのものを持ち込んでください。選択したエージェントの CLI が、Open Dash CLI を実行するマシン上にインストールされ、アクセス可能であることを確認してください。runner は現在、2 種類のエージェントを標準でサポートしています:
 
 - **Claude Code** — [`claude`](https://docs.anthropic.com/en/docs/claude-code) をインストールし、`claude --version` が動作することを確認してください。
 - **Codex** — [`codex`](https://github.com/openai/codex) をインストールし、`codex --version` が動作することを確認してください。
 
 `pidash doctor` は、本番稼働前に、設定されたエージェントが `PATH` 上にあること、およびクラウドに到達可能であることを検証します。
 
-### 4. コーディングエージェント向け Pi Dash スキル（オプション）
+### 4. コーディングエージェント向け Open Dash スキル（オプション）
 
-[`skill/`](skill/) は、ポータブルなエージェントスキルをパッケージ化したものです。これにより、Claude Code や Codex が `pidash` CLI を介して、コーディングセッションから直接 Pi Dash の Issue を作成、一覧表示、移動、検査できます。
+[`skill/`](skill/) は、ポータブルなエージェントスキルをパッケージ化したものです。これにより、Claude Code や Codex が `pidash` CLI を介して、コーディングセッションから直接 Open Dash の Issue を作成、一覧表示、移動、検査できます。
 
 ```bash
 npx @airepublic/pidash-skill-installer           # Claude Code、Codex、またはその両方にインストールします
@@ -191,7 +193,7 @@ Codex ユーザーは、Codex セッション内から組み込みの `$skill-in
 
 ## 📝 ドキュメント
 
-機能、セットアップ、使用方法について学ぶには、[Pi Dash ドキュメント](https://airepublic.com/docs)をご覧ください。
+機能、セットアップ、使用方法について学ぶには、[Open Dash ドキュメント](https://airepublic.com/docs)をご覧ください。
 
 ## ❤️ コミュニティ
 
@@ -201,13 +203,13 @@ Codex ユーザーは、Codex セッション内から組み込みの `$skill-in
 
 ## 🛡️ セキュリティ
 
-Pi Dash にセキュリティ脆弱性を発見した場合は、公開 Issue を作成するのではなく、責任を持って報告してください。詳細は [SECURITY.md](./SECURITY.md) を参照してください。
+Open Dash にセキュリティ脆弱性を発見した場合は、公開 Issue を作成するのではなく、責任を持って報告してください。詳細は [SECURITY.md](./SECURITY.md) を参照してください。
 
 セキュリティ上の問題を開示するには、[privacy_security@airepublic.com](mailto:privacy_security@airepublic.com) までメールでご連絡ください。
 
 ## 🤝 コントリビューション
 
-Pi Dash には多くの貢献方法があります:
+Open Dash には多くの貢献方法があります:
 
 - [バグ](https://github.com/The-AI-Republic/pi-dash/issues/new)を報告したり、機能リクエストを送信したりする。
 - ドキュメントをレビューし、それを改善するためのプルリクエストを送信する。誤字の修正でも新しいコンテンツの追加でも構いません。
@@ -223,7 +225,7 @@ Pi Dash には多くの貢献方法があります:
 
 ## 謝辞
 
-Pi Dash は、オープンソースのプロジェクト管理ツールである [Plane](https://github.com/makeplane/plane) の上に構築されています。Pi Dash を可能にする基盤を築いてくれた Plane チームとそのコントリビューターの皆さまに感謝します。
+Open Dash は、オープンソースのプロジェクト管理ツールである [Plane](https://github.com/makeplane/plane) の上に構築されています。Open Dash を可能にする基盤を築いてくれた Plane チームとそのコントリビューターの皆さまに感謝します。
 
 ## ライセンス
 

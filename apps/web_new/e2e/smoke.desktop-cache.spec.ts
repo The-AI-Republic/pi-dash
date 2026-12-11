@@ -46,7 +46,7 @@ test.describe("desktop launch to cached relaunch", () => {
     // mirrored in the document title.
     await expect(page.locator("header")).toBeVisible();
     await expect(page.locator("header[data-tauri-drag-region]")).toHaveCount(0);
-    await expect.poll(() => page.title(), { timeout: 15_000 }).toContain("Pi Dash");
+    await expect.poll(() => page.title(), { timeout: 15_000 }).toContain("Open Dash");
 
     // Wait for the debounced cache write before simulating the relaunch, and
     // for it to hold this project's issue-list rows. The persistor waits a

@@ -76,7 +76,7 @@ export function ProductTour({ firstName, onComplete, onCreateProject }: ProductT
           <div className="aspect-video w-full bg-(--subtle)">
             <iframe
               src={TOUR_VIDEO_EMBED_URL}
-              title="Pi Dash core concept video"
+              title="Open Dash core concept video"
               className="h-full w-full border-0"
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
               sandbox="allow-scripts allow-same-origin allow-presentation"

@@ -1,6 +1,6 @@
-# Contributing to Pi Dash
+# Contributing to Open Dash
 
-Thank you for your interest in contributing to Pi Dash — an open-source AI agent orchestration platform built for **As Coding (asynchronous vibe coding)**. All kinds of contributions are valuable to us. This guide covers how to get started quickly.
+Thank you for your interest in contributing to Open Dash — an open-source AI agent orchestration platform built for **As Coding (asynchronous vibe coding)**. All kinds of contributions are valuable to us. This guide covers how to get started quickly.
 
 ## Submitting an issue
 
@@ -34,7 +34,7 @@ Use a clear, concise title following this format:
 
 ## Local development
 
-This section sets up a development environment: the services run in Docker and the apps run from source, with hot reload. To run Pi Dash rather than work on it, use the [quickstart](./README.md#quickstart) instead.
+This section sets up a development environment: the services run in Docker and the apps run from source, with hot reload. To run Open Dash rather than work on it, use the [quickstart](./README.md#quickstart) instead.
 
 ### Requirements
 
@@ -131,7 +131,7 @@ To ensure consistency throughout the source code:
 
 ## Ways to contribute
 
-- Try Pi Dash (cloud or self-hosted) and give feedback
+- Try Open Dash (cloud or self-hosted) and give feedback
 - Add new agent integrations or connectors
 - Add or update translations
 - Help with open [issues](https://github.com/The-AI-Republic/pi-dash/issues) or [create your own](https://github.com/The-AI-Republic/pi-dash/issues/new/choose)
@@ -148,14 +148,14 @@ The open-source build ships **English only**. UI copy is wrapped in
 there is no separate key catalogue to keep in sync, and no per-string entry to
 add when you introduce new copy.
 
-Self-hosters who want to run Pi Dash in another language can add their own
+Self-hosters who want to run Open Dash in another language can add their own
 locale files; the package is built for it, with no code changes required. The
 full how-to (locale file shape, registering the language so it appears in the
 picker, ICU MessageFormat) lives next to the code in
 [`packages/i18n/README.md`](packages/i18n/README.md).
 
 > The upstream multi-language locales and the key-sync / machine-translation
-> tooling that maintains them are part of Pi Dash Cloud, layered on top at build
+> tooling that maintains them are part of Open Dash Cloud, layered on top at build
 > time, and are not maintained in this repository.
 
 ## Need help?

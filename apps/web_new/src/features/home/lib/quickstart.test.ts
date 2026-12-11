@@ -44,7 +44,7 @@ describe("quickstart copy", () => {
     expect(QUICKSTART_TITLES["create-project"]).toMatch(/create a project/i);
     expect(QUICKSTART_TITLES["invite-team"]).toMatch(/invite your team/i);
     expect(QUICKSTART_TITLES["configure-workspace"]).toMatch(/set up your workspace/i);
-    expect(QUICKSTART_TITLES["personalize-account"]).toMatch(/make pi dash yours/i);
+    expect(QUICKSTART_TITLES["personalize-account"]).toMatch(/make open dash yours/i);
     expect(QUICKSTART_ACTIONS["create-project"]).toMatch(/get started/i);
     expect(QUICKSTART_ACTIONS["invite-team"]).toMatch(/get them in/i);
     expect(QUICKSTART_ACTIONS["configure-workspace"]).toMatch(/configure this workspace/i);

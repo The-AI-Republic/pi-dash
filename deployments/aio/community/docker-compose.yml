@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 #
-# Pi Dash all-in-one with every dependency on this machine: PostgreSQL,
+# Open Dash all-in-one with every dependency on this machine: PostgreSQL,
 # Valkey and MinIO run next to the AIO image on a private network (the
 # active system has no message broker, NEWPIDASH-383), with their data in named volumes. Only the AIO proxy is
 # published, on host loopback, at the canonical origin

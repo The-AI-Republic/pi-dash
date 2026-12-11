@@ -25,7 +25,7 @@ function runner(overrides: Partial<Runner>): Runner {
   } as Runner;
 }
 
-const RESULT = { file_name: "hello-pidash.txt", content: "Hello from Pi Dash!", sha256: "ab12", verified: true };
+const RESULT = { file_name: "hello-pidash.txt", content: "Hello from Open Dash!", sha256: "ab12", verified: true };
 
 function run(overrides: Partial<AgentRun>): AgentRun {
   return { id: "run", status: "running", error: "", error_code: "", done_payload: null, ...overrides } as AgentRun;

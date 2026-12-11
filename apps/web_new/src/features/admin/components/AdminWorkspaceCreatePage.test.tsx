@@ -61,7 +61,7 @@ afterEach(() => {
 
 describe("AdminWorkspaceCreatePage", () => {
   it("titles the document and heads the page", async () => {
-    expect(WORKSPACE_CREATE_PAGE_TITLE).toBe("Create workspace — Pi Dash");
+    expect(WORKSPACE_CREATE_PAGE_TITLE).toBe("Create workspace — Open Dash");
     await renderPage();
     expect(document.title).toBe(WORKSPACE_CREATE_PAGE_TITLE);
     expect(screen.getByTestId("admin-workspace-create-heading")).toHaveTextContent(WORKSPACE_CREATE_HEADING);

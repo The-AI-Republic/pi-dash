@@ -44,10 +44,10 @@ import {
 export const SPACE_PRODUCT_MARK_SRC = "/icon.svg";
 
 /** Product name for the gate's brand surfaces. */
-export const SPACE_PRODUCT_NAME = "Pi Dash";
+export const SPACE_PRODUCT_NAME = "Open Dash";
 
 /** Live-document title for the landing states. */
-export const SPACE_LANDING_TITLE = "Pi Dash — Public boards";
+export const SPACE_LANDING_TITLE = "Open Dash — Public boards";
 
 /** Guidance heading: the visitor is signed in with nowhere to go yet. */
 export const SPACE_GUIDANCE_HEADING = "You are signed in";

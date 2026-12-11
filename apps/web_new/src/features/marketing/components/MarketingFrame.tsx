@@ -106,7 +106,7 @@ function BrandMark(): React.ReactElement {
   return (
     <a
       href="/home"
-      aria-label="Pi Dash home"
+      aria-label="Open Dash home"
       className={`flex shrink-0 items-center gap-(--space-2) rounded-(--radius-card) text-(--text) ${FOCUS_RING}`}
     >
       <span aria-hidden="true" className="flex items-center gap-(--space-1) text-(--accent)">
@@ -115,7 +115,7 @@ function BrandMark(): React.ReactElement {
         <span className="block h-3 w-7 rounded-full bg-current" />
         <span className="block size-3 rounded-full bg-current" />
       </span>
-      <span className="hidden text-[1rem] leading-[1.4] font-semibold min-[400px]:inline">Pi Dash</span>
+      <span className="hidden text-[1rem] leading-[1.4] font-semibold min-[400px]:inline">Open Dash</span>
     </a>
   );
 }
@@ -132,7 +132,7 @@ export function MarketingFooter(): React.ReactElement {
               <span className="block h-3 w-7 rounded-full bg-current" />
               <span className="block size-3 rounded-full bg-current" />
             </span>
-            Pi Dash
+            Open Dash
           </span>
           <p className="max-w-sm text-[0.875rem] leading-[1.4] text-(--text-muted)">{POSITIONING_LINE}</p>
         </div>

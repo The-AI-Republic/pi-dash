@@ -73,7 +73,7 @@ describe("InstanceAppGate in the desktop shell", () => {
     platformHarness.current = { kind: "desktop", apiOrigin: "https://api.test" };
     renderGate(() => Promise.reject(new TypeError("Network request failed")));
     await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Pi Dash could not reach api.test" })).toBeInTheDocument()
+      expect(screen.getByRole("heading", { name: "Open Dash could not reach api.test" })).toBeInTheDocument()
     );
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
