@@ -384,7 +384,7 @@ def test_rust_workspace_invitation_non_ascii_headers_encoded(db_conn, smtp_sink)
 
     head = delivered["raw"].split("\r\n\r\n")[0]
     assert (
-        "Subject: \r\n =?utf-8?q?Jos=C3=A9_has_invited_you_to_join_them_in_Caf=C3=A9_on_Pi_Dash?="
+        "Subject: \r\n =?utf-8?q?Jos=C3=A9_has_invited_you_to_join_them_in_Caf=C3=A9_on_Open_Dash?="
         in head
     ), f"Subject not RFC 2047-encoded on the wire:\n{head}"
     assert (
