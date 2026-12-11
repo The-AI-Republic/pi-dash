@@ -48,7 +48,7 @@ export function creditNote(detail: string | undefined, topUpUrl: string): string
   return topUpUrl ? `${text}\nAdd credit: ${topUpUrl}` : text;
 }
 
-/** A turn in flight: what was asked, so it can be submitted once more. */
+/** A turn in flight: what was asked. An auth retry continues it with empty input (see retryWithNewCredential), never by resubmitting this. */
 interface ActiveTurn {
   /** The daemon message id of the current submission. */
   messageId: string;
@@ -352,7 +352,10 @@ export function createLocalChatTransport(deps: LocalTransportDeps): LocalChatTra
 
   /**
    * The gateway refused the engine's credential: renew the engine sign-in and
-   * submit the turn again, once. The user's message is already in history. If
+   * continue the turn once, with no user text. The interrupted turn already
+   * recorded the prompt in the engine thread, so resending it would bill it
+   * twice and read as a repeated message; an empty input continues the turn
+   * on the same thread instead. The user's message is already in history. If
    * the sign-in cannot be renewed, the turn ends with the reason and a
    * request to sign in — in the transcript.
    */
@@ -376,11 +379,13 @@ export function createLocalChatTransport(deps: LocalTransportDeps): LocalChatTra
       }
       const record = await api.getSession(account(), sessionId);
       turn.messageId = crypto.randomUUID();
+      // Empty continuation on the same thread: the refused turn's input is
+      // still in the engine's history, so the retry must not send it again.
       await api.send({
         workspaceSlug: deps.workspaceSlug(),
         sessionId,
         messageId: turn.messageId,
-        content: turn.content,
+        content: "",
         cwd: record?.working_dir,
         mode: await modeFor(sessionId, record?.project, deps.storedMode),
         localThreadId: record?.engine_thread_id ?? undefined,
