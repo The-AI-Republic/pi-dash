@@ -88,7 +88,7 @@ function requireGuest(seed: ParitySeedFacts): { email: string; password: string 
 }
 
 test(
-  specTitle(["ISS-222"], "guest reads but cannot write: no quick-add, disabled sidebar, no labels, no comment tools"),
+  specTitle(["ISS-222"], "guest reads but cannot write: no creation, disabled sidebar, no labels, no comment tools"),
   { tag: specTags(["ISS-222"]) },
   async ({ driver, seed }) => {
     const tag = `NF122 pmg${Date.now()}`;
@@ -122,9 +122,11 @@ test(
     try {
       await driver.rulesEnsureSignedIn(guestCreds.email, guestCreds.password, seed.workspaceSlug);
 
-      await test.step("the project list offers no quick-add to guests", async () => {
-        // The sidebar create button shares the trigger's label but is a
-        // different control (disabled for guests); the driver excludes it.
+      await test.step("the project list offers no creation to guests", async () => {
+        // The list quick-add is removed (PDASHOSS01-452); the step pins
+        // that no quick-add renders (the driver scopes away from the
+        // disabled sidebar create button) and the header Add stays
+        // hidden for guests (ISS-012 gate, asserted by absence below).
         await openListSettled(driver, seed.workspaceSlug, projectId, `${tag} issue`);
         expect(await driver.projectQuickAddVisible()).toBe(false);
       });
@@ -223,9 +225,11 @@ test(
     try {
       await driver.rulesEnsureSignedIn(member.email, member.password, seed.workspaceSlug);
 
-      await test.step("members keep the list quick-add and an editable title", async () => {
+      await test.step("members have no list quick-add and keep an editable title", async () => {
+        // The list quick-add is removed for every role (PDASHOSS01-452);
+        // member creation goes through the group-header control (ISS-012).
         await openListSettled(driver, seed.workspaceSlug, projectId, `${tag} issue`);
-        expect(await driver.projectQuickAddVisible()).toBe(true);
+        expect(await driver.projectQuickAddVisible()).toBe(false);
         await driver.openIssueDetail(seed.workspaceSlug, projectId, issue.id);
         expect(await driver.issueTitleInputEnabled()).toBe(true);
       });
@@ -278,7 +282,7 @@ test(
 );
 
 test(
-  specTitle(["ISS-222"], "admin creator keeps quick-add, editing, labels, comment tools and delete"),
+  specTitle(["ISS-222"], "admin creator keeps creation, editing, labels, comment tools and delete"),
   { tag: specTags(["ISS-222"]) },
   async ({ driver, seed }) => {
     const tag = `NF122 pmo${Date.now()}`;
@@ -303,9 +307,11 @@ test(
     try {
       await driver.rulesEnsureSignedIn(seed.email, seed.password, seed.workspaceSlug);
 
-      await test.step("quick-add, editable title, comment tools and label creation stay available", async () => {
+      await test.step("no list quick-add; editable title, comment tools and label creation stay available", async () => {
+        // The list quick-add is removed for every role (PDASHOSS01-452);
+        // admin creation goes through the group-header control (ISS-012).
         await openListSettled(driver, seed.workspaceSlug, projectId, `${tag} issue`);
-        expect(await driver.projectQuickAddVisible()).toBe(true);
+        expect(await driver.projectQuickAddVisible()).toBe(false);
         await driver.openIssueDetail(seed.workspaceSlug, projectId, issue.id);
         expect(await driver.issueTitleInputEnabled()).toBe(true);
         const options = await driver.rulesCommentMenuOptions(comment.id);
