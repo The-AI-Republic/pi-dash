@@ -10,6 +10,7 @@ vi.mock("@pidash/api-client", async (importOriginal) => {
     ...original,
     startDeviceGrant: vi.fn(),
     approveDeviceCode: vi.fn(),
+    getCloudCsrfToken: vi.fn(),
     getProject: vi.fn(),
     getIssue: vi.fn(),
     getPidashAgentProfile: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("@pidash/api-client", async (importOriginal) => {
 
 import {
   approveDeviceCode,
+  getCloudCsrfToken,
   getPidashAgentProfile,
   getIssue,
   getProject,
@@ -40,10 +42,13 @@ import type {
 import {
   compatibleHello,
   daemonAccountKey,
+  devMachinesPath,
   discoverDaemon,
   discoveryProblem,
   disposeRuntimeForSignOut,
   PIDASH_AGENT_STILL_CONNECTING_TEXT,
+  PidashAgentNotReadyError,
+  setupRefusalNote,
   PidashAgentUnavailableError,
   pidashAgentActionFor,
   ensureChatRuntime,
@@ -56,6 +61,7 @@ import {
   resetRuntimeServiceForTests,
   resumeRuntime,
   setUpDaemon,
+  signInPidashAgentExplicitly,
   signInWorkspace,
   SILENT_RENEW_RETRY_MS,
   turnOnPidashAgentForProject,
@@ -172,6 +178,7 @@ beforeEach(() => {
   resetRuntimeServiceForTests();
   vi.mocked(startDeviceGrant).mockReset();
   vi.mocked(approveDeviceCode).mockReset();
+  vi.mocked(getCloudCsrfToken).mockReset();
   vi.mocked(getProject).mockReset();
   vi.mocked(getIssue).mockReset();
   vi.mocked(getPidashAgentProfile).mockReset();
@@ -316,6 +323,41 @@ describe("silent engine renewal", () => {
   });
 });
 
+describe("explicit engine sign-in", () => {
+  it("signs in interactively without a cloud token on OSS builds", async () => {
+    const runtime = fakeRuntime();
+    resume(runtime);
+    await signInPidashAgentExplicitly({ client, runtime });
+    expect(startDeviceGrant).toHaveBeenCalledWith(client, { scope: "engine" });
+    expect(approveDeviceCode).toHaveBeenCalledWith(client, "USER-1", { interactive: true });
+    expect(getCloudCsrfToken).not.toHaveBeenCalled();
+    expect(runtime.pidashAgentLogin).toHaveBeenCalledWith("device-1");
+    expect(compatibleHello()).not.toBeNull();
+  });
+
+  it("reads the CSRF token from the cloud endpoint on cloud builds", async () => {
+    vi.mocked(getCloudCsrfToken).mockResolvedValue({ csrf_token: "cloud-csrf" });
+    const runtime = fakeRuntime();
+    resume(runtime);
+    await signInPidashAgentExplicitly({ client, runtime, cloud: true });
+    expect(getCloudCsrfToken).toHaveBeenCalledWith(client);
+    expect(startDeviceGrant).toHaveBeenCalledWith(client, { scope: "engine", csrfToken: "cloud-csrf" });
+    expect(approveDeviceCode).toHaveBeenCalledWith(client, "USER-1", {
+      interactive: true,
+      csrfToken: "cloud-csrf",
+    });
+    expect(runtime.pidashAgentLogin).toHaveBeenCalledWith("device-1");
+  });
+
+  it("surfaces an approval the server refused instead of dropping it", async () => {
+    vi.mocked(approveDeviceCode).mockRejectedValueOnce(new Error("engine_silent_renewal_refused"));
+    const runtime = fakeRuntime();
+    resume(runtime);
+    await expect(signInPidashAgentExplicitly({ client, runtime })).rejects.toThrow("engine_silent_renewal_refused");
+    expect(runtime.pidashAgentLogin).not.toHaveBeenCalled();
+  });
+});
+
 describe("ensureChatRuntime", () => {
   it("passes for a compatible daemon with an active engine, setting nothing up", async () => {
     const runtime = fakeRuntime();
@@ -357,6 +399,59 @@ describe("ensureChatRuntime", () => {
     await expect(ensureChatRuntime({ workspaceSlug: "ws", client, runtime })).rejects.toBeInstanceOf(
       PidashAgentUnavailableError
     );
+  });
+
+  it("points a never engine whose silent sign-in failed at the This computer section", async () => {
+    const offline = compatible("never", {
+      engine: "unavailable",
+      engine_detail: { state: "unavailable", sign_in_state: "never" },
+    });
+    const runtime = fakeRuntime(offline);
+    vi.mocked(approveDeviceCode).mockRejectedValueOnce(new Error("engine_silent_renewal_refused"));
+    resume(runtime);
+    const error = await ensureChatRuntime({ workspaceSlug: "ws", client, runtime }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PidashAgentNotReadyError);
+    expect(error).toHaveProperty("workspaceSlug", "ws");
+    expect(String((error as Error).message)).toContain("Turn on the Pi Dash Agent");
+    expect(String((error as Error).message)).toContain("This computer in AI Dev Machines");
+    expect(devMachinesPath("ws")).toBe("/ws/ai-dev-machines");
+    expect(runtime.pidashAgentLogin).not.toHaveBeenCalled();
+  });
+
+  it("points a signed-out engine whose silent sign-in failed at the This computer section", async () => {
+    const offline = compatible("signed_out", {
+      engine: "signed_out",
+      engine_detail: { state: "signed_out", sign_in_state: "signed_out" },
+    });
+    const runtime = fakeRuntime(offline);
+    vi.mocked(approveDeviceCode).mockRejectedValueOnce(new Error("engine_silent_renewal_refused"));
+    resume(runtime);
+    const error = await ensureChatRuntime({ workspaceSlug: "ws", client, runtime }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PidashAgentNotReadyError);
+    expect(String((error as Error).message)).toContain("Reconnect it");
+    expect(String((error as Error).message)).toContain("Pi Dash Agent");
+    expect(String((error as Error).message)).toContain("This computer in AI Dev Machines");
+  });
+
+  it("writes the section pointer into the transcript note", () => {
+    const note = setupRefusalNote(
+      new PidashAgentNotReadyError("ws", "Turn on the Pi Dash Agent from This computer in AI Dev Machines.")
+    );
+    expect(note).toContain("Pi Dash Agent");
+    expect(note).toContain("/ws/ai-dev-machines");
+  });
+
+  it("still chats when a re-read shows the engine recovered after a failed renewal", async () => {
+    const offline = compatible("never", {
+      engine: "unavailable",
+      engine_detail: { state: "unavailable", sign_in_state: "never" },
+    });
+    const runtime = fakeRuntime();
+    runtime.discover.mockResolvedValueOnce(offline);
+    runtime.discover.mockResolvedValue(compatible("active"));
+    vi.mocked(approveDeviceCode).mockRejectedValueOnce(new Error("offline"));
+    resume(runtime);
+    await expect(ensureChatRuntime({ workspaceSlug: "ws", client, runtime })).resolves.toBeUndefined();
   });
 
   it("refuses a daemon signed in as someone else without offering set-up", async () => {
