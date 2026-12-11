@@ -26,7 +26,7 @@ import {
   type NotificationListQuery,
   type NotificationListResponse,
   type UnreadNotifications,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { notifySuccess } from "../../../shared/shell/index.js";

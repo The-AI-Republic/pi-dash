@@ -9,8 +9,8 @@
 // menu, which comes from the one action builder so both stay in step. A
 // locked page also shows its lock beside the visibility glyph.
 
-import { Avatar, ContextMenu, IconButton, Menu, Tooltip } from "@pidash/kit";
-import type { PageRow as PageRowData } from "@pidash/api-client";
+import { Avatar, ContextMenu, IconButton, Menu, Tooltip } from "@open-dash/kit";
+import type { PageRow as PageRowData } from "@open-dash/api-client";
 import { CalendarDays, Ellipsis, FileText, Globe2, Lock, LockKeyhole } from "lucide-react";
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
@@ -33,7 +33,7 @@ export interface PageRowProps {
   canDuplicate: boolean;
   /** The page's owner or a project admin may switch its state. */
   canManage: boolean;
-  /** Cross-project move is an edition flag; community builds carry none. */
+  /** The viewer is a project admin; locked pages still hide the entry. */
   canMove: boolean;
   /** Member and above: the nested menu entry that creates a child (PAGE-084). */
   onAddSubPage?: (() => void) | undefined;

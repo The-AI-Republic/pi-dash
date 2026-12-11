@@ -9,7 +9,7 @@
 
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 
 import { settingsQueryOptions, workspacesQueryOptions } from "../../core/session/index.js";
 import { legacySettingsRedirect } from "./lib/legacyRedirect.js";

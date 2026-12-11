@@ -791,11 +791,17 @@ importers:
       '@hocuspocus/provider':
         specifier: 2.15.2
         version: 2.15.2(y-protocols@1.0.6(yjs@13.6.27))(yjs@13.6.27)
-      '@pidash/api-client':
+      '@open-dash/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
-      '@pidash/kit':
+      '@open-dash/kit':
         specifier: workspace:*
+        version: link:../../packages/kit
+      '@pidash/api-client':
+        specifier: workspace:@open-dash/api-client@*
+        version: link:../../packages/api-client
+      '@pidash/kit':
+        specifier: workspace:@open-dash/kit@*
         version: link:../../packages/kit
       '@react-pdf/renderer':
         specifier: ^4.9.0

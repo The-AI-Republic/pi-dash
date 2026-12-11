@@ -16,7 +16,7 @@
 // only, so its handler clears the record it was opened with.
 
 import { createFileRoute } from "@tanstack/react-router";
-import type { SavedView } from "@pidash/api-client";
+import type { SavedView } from "@open-dash/api-client";
 import * as React from "react";
 
 // Deep imports: this route module is eager, so the views barrel would pin

@@ -7,7 +7,7 @@
 // identifier (not its uuid) because both the CLI flag and the create payload
 // take the slug.
 
-import type { Pod, Project, ProjectLite } from "@pidash/api-client";
+import type { Pod, Project, ProjectLite } from "@open-dash/api-client";
 
 import { firstSupportedAgent, PRESELECTED_MODEL, RUNNER_AGENTS, type RunnerAgent } from "./catalog.js";
 

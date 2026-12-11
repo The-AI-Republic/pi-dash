@@ -13,8 +13,8 @@
 // the view actions (ISS-104). ISS-095 resolves to per-condition removal:
 // no chip bar renders on issues surfaces (NEWFRONT-148).
 
-import type { SavedView } from "@pidash/api-client";
-import { Button, IconButton, Tooltip } from "@pidash/kit";
+import type { SavedView } from "@open-dash/api-client";
+import { Button, IconButton, Tooltip } from "@open-dash/kit";
 import { Filter, Plus } from "lucide-react";
 import * as React from "react";
 

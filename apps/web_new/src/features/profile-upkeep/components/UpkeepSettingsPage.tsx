@@ -9,7 +9,7 @@
 // a notice when their write fails. No polling or shortcuts (PROF-027);
 // every write is the member's own (PROF-028).
 
-import { Skeleton, Switch } from "@pidash/kit";
+import { Skeleton, Switch } from "@open-dash/kit";
 import * as React from "react";
 
 import { useSetUpkeepJobEnabled, useSetUpkeepPaused, useUpkeepSettings } from "../api.js";

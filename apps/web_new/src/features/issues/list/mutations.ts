@@ -14,7 +14,7 @@ import {
   updateIssue,
   type ApiClient,
   type IssuePatch,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { rollbackSnapshots, snapshotQueries } from "../../../core/query/optimistic.js";

@@ -9,7 +9,7 @@
 // edit/delete handlers and the pair hides. Copy and new-tab act on the
 // absolute detail address through the shared link helper.
 
-import { IconButton, Menu, type MenuEntry } from "@pidash/kit";
+import { IconButton, Menu, type MenuEntry } from "@open-dash/kit";
 import { Ellipsis, ExternalLink, Link2, Pencil, Trash2 } from "lucide-react";
 import * as React from "react";
 

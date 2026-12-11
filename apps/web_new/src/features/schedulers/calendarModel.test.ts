@@ -5,7 +5,7 @@
 // Sunday to Saturday, month grids on the same week boundary, day bucketing,
 // the minute-to-pixel mapping and the packing rules for crowded days.
 import { describe, expect, it } from "vitest";
-import type { SchedulerOccurrence } from "@pidash/api-client";
+import type { SchedulerOccurrence } from "@open-dash/api-client";
 
 import {
   DAY_HEIGHT,

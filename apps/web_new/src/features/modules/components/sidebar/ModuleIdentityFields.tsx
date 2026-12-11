@@ -8,7 +8,7 @@
 // form. A refusal leaves the typed value in place for a retry; the
 // parent's mutation owns the notice and cache rollback.
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import * as React from "react";
 
 /** The pinned success notice for a module field edit (§4). */

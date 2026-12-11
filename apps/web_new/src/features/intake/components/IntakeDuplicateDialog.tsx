@@ -7,8 +7,8 @@
 // Picking a row marks the request duplicate at once; there is no
 // second confirmation. The caller owns the write and closes on settle.
 
-import type { IssueSearchHit } from "@pidash/api-client";
-import { Button, Dialog } from "@pidash/kit";
+import type { IssueSearchHit } from "@open-dash/api-client";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { useDebouncedValue } from "../../../shared/commands/index.js";

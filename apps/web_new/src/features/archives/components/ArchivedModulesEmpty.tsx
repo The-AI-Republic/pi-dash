@@ -9,7 +9,7 @@
 // modules reach the screen. The kind is exposed as data because the oracle
 // reads which empty is showing, and the bodies never share a marker.
 
-import { emptyStateImagePath } from "@pidash/kit";
+import { emptyStateImagePath } from "@open-dash/kit";
 import { ListFilter, Search } from "lucide-react";
 import * as React from "react";
 

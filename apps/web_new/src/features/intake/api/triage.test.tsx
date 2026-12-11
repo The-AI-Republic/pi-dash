@@ -15,7 +15,7 @@ import {
   type IntakeIssueDetailItem,
   type IssueSearchHit,
   type TransportResponse,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

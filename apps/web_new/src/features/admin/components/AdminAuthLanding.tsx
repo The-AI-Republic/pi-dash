@@ -9,7 +9,7 @@
 // with an error notice and no request. All switches lock while a save
 // flies, and a five-bar skeleton stands in until config loads. Notice
 // wording is pinned by the parity scenarios; headings are fresh.
-import { showToast, Skeleton, Switch } from "@pidash/kit";
+import { showToast, Skeleton, Switch } from "@open-dash/kit";
 import * as React from "react";
 
 import { getToastManager, notifyError, notifySuccess, useDocumentHead } from "../../../shared/shell/index.js";

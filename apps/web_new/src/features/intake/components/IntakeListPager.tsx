@@ -8,7 +8,7 @@
 // and reads `nearListEnd`; this component owns the placeholders and the
 // sentinel they stand over.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 /** Placeholder rows per pending page; enough to fill the pane's tail. */

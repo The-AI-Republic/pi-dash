@@ -1,7 +1,7 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import { INTAKE_STATUS } from "@pidash/api-client";
+import { INTAKE_STATUS } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

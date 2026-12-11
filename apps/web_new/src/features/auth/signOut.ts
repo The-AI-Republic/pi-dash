@@ -17,7 +17,7 @@ import {
   signOut as postSignOut,
   type ApiClient,
   type InstanceConfig,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 import { markExplicitLogout } from "./cloudLogin.js";

@@ -12,7 +12,7 @@
 // no panel.
 
 import { useQuery } from "@tanstack/react-query";
-import { Breadcrumbs, Button, Skeleton } from "@pidash/kit";
+import { Breadcrumbs, Button, Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

@@ -6,7 +6,7 @@
 // rows and every empty state: the screen swaps it out in one commit
 // once data arrives, and a background refetch never brings it back.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 const PLACEHOLDER_ROWS = 4;

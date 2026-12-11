@@ -5,7 +5,7 @@
 // GitLab card (parity/specs/workspace-settings.md §17, WSET-018): loading,
 // read failure, disconnected form (optional host), the connected account
 // naming login and host, and per-account disconnect.
-import type { GitProviderAccount } from "@pidash/api-client";
+import type { GitProviderAccount } from "@open-dash/api-client";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";

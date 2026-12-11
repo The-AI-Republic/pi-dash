@@ -7,7 +7,7 @@
 // cancelling only closes. The body names the page and states the deletion
 // is permanent and cannot be undone; the oracle reads both literally.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { pageDisplayTitle } from "../lib/pageList.js";

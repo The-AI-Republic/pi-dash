@@ -7,7 +7,7 @@
 // Until the workspace directory answers, the row holds its place with a
 // neutral placeholder instead of claiming the creator is unknown.
 
-import { Skeleton, Avatar } from "@pidash/kit";
+import { Skeleton, Avatar } from "@open-dash/kit";
 import * as React from "react";
 
 import type { CreatorDisplay } from "./creator.js";

@@ -9,7 +9,7 @@
 // single-field writes (bug NEWFRONT-150). The bare DateRangeCalendar is
 // exported for surfaces that compose their own trigger.
 
-import { IconButton, Popover } from "@pidash/kit";
+import { IconButton, Popover } from "@open-dash/kit";
 import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, X } from "lucide-react";
 import * as React from "react";
 

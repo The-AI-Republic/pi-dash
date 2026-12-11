@@ -4,7 +4,7 @@
 // Menu assembly per role and archive state: the entry order, the
 // archive gate with its explanation, and the restore-only archived set.
 
-import type { ModuleStatus } from "@pidash/api-client";
+import type { ModuleStatus } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { MODULE_ARCHIVE_GATE_HINT, moduleCanArchive, moduleMenuEntries } from "./moduleMenuModel.js";

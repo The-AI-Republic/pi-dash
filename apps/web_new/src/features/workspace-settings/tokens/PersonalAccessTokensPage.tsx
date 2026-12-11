@@ -8,7 +8,7 @@
 // self-sufficient leaf: the profile settings shell mounts it later, but it
 // renders and proves its content without that parent layout.
 
-import { Button, EmptyState, Spinner } from "@pidash/kit";
+import { Button, EmptyState, Spinner } from "@open-dash/kit";
 import { KeyRound } from "lucide-react";
 import * as React from "react";
 

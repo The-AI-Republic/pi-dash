@@ -16,7 +16,7 @@ import {
   type ApiClient,
   type ArchivedModuleDetail,
   type ModuleDetail,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { FETCH_ON_MOUNT_FRESHNESS, fetchOnMountOptions } from "../../../issues/index.js";
 import { projectEstimatesQueryOptions } from "../../../estimates/index.js";

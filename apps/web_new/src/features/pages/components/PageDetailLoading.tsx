@@ -6,7 +6,7 @@
 // snapshot get skeleton blocks, announced as one status region so a
 // screen reader hears the wait once instead of per block.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 /** Centered brand mark while a record is unresolved. */

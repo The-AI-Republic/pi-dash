@@ -8,7 +8,7 @@
 // One dialog serves member removal, self-leave and invitation withdrawal;
 // its title names what leaves.
 
-import type { WorkspaceInvitation, WorkspaceRosterMember } from "@pidash/api-client";
+import type { WorkspaceInvitation, WorkspaceRosterMember } from "@open-dash/api-client";
 
 import { isSuspended } from "./roster.js";
 

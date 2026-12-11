@@ -7,7 +7,7 @@
 // load with this chunk.
 
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { Badge, Button } from "@pidash/kit";
+import { Badge, Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../../../../core/api/client.js";

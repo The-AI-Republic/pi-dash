@@ -5,7 +5,7 @@
 // admins remove others, anyone leaves their own row, suspended rows offer
 // nothing, only an admin sees another's role control, and each target
 // gets its own confirmation wording.
-import type { WorkspaceRosterMember } from "@pidash/api-client";
+import type { WorkspaceRosterMember } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { memberDisplayName, memberMenuAction, memberRoleEditable, removeDialogCopy } from "./memberRules.js";

@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { ProjectSettingsDetail } from "@pidash/api-client";
+import type { ProjectSettingsDetail } from "@open-dash/api-client";
 import {
   budgetOnSave,
   buildIssueExecutionPayload,

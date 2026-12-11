@@ -6,7 +6,7 @@
 // share the transferable count and the open-only destination rule; only
 // the snapshot clause differs between the two gates.
 
-import type { CycleListItem } from "@pidash/api-client";
+import type { CycleListItem } from "@open-dash/api-client";
 
 /** The row fields the transfer gates read. */
 export interface TransferableCycle {

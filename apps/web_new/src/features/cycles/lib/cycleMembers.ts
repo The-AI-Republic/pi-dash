@@ -7,7 +7,7 @@
 // from the directory render a stable fallback instead of an empty
 // cluster.
 
-import type { WorkspaceMemberList } from "@pidash/api-client";
+import type { WorkspaceMemberList } from "@open-dash/api-client";
 
 export interface CycleMemberEntry {
   displayName: string;

@@ -8,7 +8,7 @@
 
 import { mutationOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { updateHomePreference, type ApiClient, type HomePreferenceList, type HomeWidgetKey } from "@pidash/api-client";
+import { updateHomePreference, type ApiClient, type HomePreferenceList, type HomeWidgetKey } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { applyOptimisticUpdate, type Rollback } from "../../../core/query/optimistic.js";

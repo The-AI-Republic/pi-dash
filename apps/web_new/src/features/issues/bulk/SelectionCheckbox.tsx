@@ -9,7 +9,7 @@
 // belong to another project show the same footprint, disabled, with the
 // same-project hint a reader can hover or focus.
 
-import { cn, Tooltip } from "@pidash/kit";
+import { cn, Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import type { GroupSelectionState } from "./model.js";

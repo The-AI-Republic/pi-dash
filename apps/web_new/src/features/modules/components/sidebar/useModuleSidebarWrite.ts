@@ -10,7 +10,7 @@
 // the server sentence when there is one.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { isApiError, updateModule, type ApiClient, type ModulePatch } from "@pidash/api-client";
+import { isApiError, updateModule, type ApiClient, type ModulePatch } from "@open-dash/api-client";
 
 import { rollbackSnapshots, snapshotQueries } from "../../../../core/query/optimistic.js";
 import { notifyError, notifySuccess } from "../../../../shared/shell/index.js";

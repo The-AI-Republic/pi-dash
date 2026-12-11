@@ -8,7 +8,7 @@
 // date is computed in the viewer's own calendar so a member near
 // midnight exports their today, not UTC's.
 
-import { exportUserProfileActivity, type ApiClient, type ActivityExport } from "@pidash/api-client";
+import { exportUserProfileActivity, type ApiClient, type ActivityExport } from "@open-dash/api-client";
 
 /** Server failures surface as a message the button can toast. */
 export const PROFILE_EXPORT_FAILED_TITLE = "Could not download activity";

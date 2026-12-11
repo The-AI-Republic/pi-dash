@@ -6,7 +6,7 @@
 // went to, and its only action returns to the create view. Written from
 // parity/specs/auth.md.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 export interface WorkspacePendingViewProps {

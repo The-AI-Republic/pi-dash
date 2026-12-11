@@ -9,8 +9,8 @@
 // except the solo size and the already-member shortcut, which finish
 // directly. Written from parity/specs/auth.md.
 
-import { Button } from "@pidash/kit";
-import type { WorkspaceInvitationList, WorkspaceJoinRequestList } from "@pidash/api-client";
+import { Button } from "@open-dash/kit";
+import type { WorkspaceInvitationList, WorkspaceJoinRequestList } from "@open-dash/api-client";
 import * as React from "react";
 
 import {

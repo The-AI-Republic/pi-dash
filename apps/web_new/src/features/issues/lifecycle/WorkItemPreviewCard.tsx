@@ -10,8 +10,8 @@
 // line carries only the priority. The presentation rules live in
 // preview.ts so they are testable without the hover primitive.
 
-import type { IssueListItem } from "@pidash/api-client";
-import { PreviewCard } from "@pidash/kit";
+import type { IssueListItem } from "@open-dash/api-client";
+import { PreviewCard } from "@open-dash/kit";
 import { CalendarClock, CalendarDays, CircleAlert, CircleDashed } from "lucide-react";
 import * as React from "react";
 

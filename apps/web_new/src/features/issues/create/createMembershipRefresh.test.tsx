@@ -9,8 +9,8 @@ import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ addCycle: vi.fn(), setModules: vi.fn() }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   addIssueToCycle: mocks.addCycle,
   setIssueModules: mocks.setModules,
 }));

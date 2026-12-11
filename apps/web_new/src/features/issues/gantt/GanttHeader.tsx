@@ -6,7 +6,7 @@
 // and the expand/shrink control that moves the chart in and out of the
 // full-screen portal. Purely presentational: actions arrive as callbacks.
 
-import { Button, cn, IconButton } from "@pidash/kit";
+import { Button, cn, IconButton } from "@open-dash/kit";
 import { Maximize2, Minimize2 } from "lucide-react";
 import * as React from "react";
 

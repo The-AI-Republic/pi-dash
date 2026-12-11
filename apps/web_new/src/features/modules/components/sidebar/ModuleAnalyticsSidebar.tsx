@@ -13,9 +13,9 @@
 // insert the progress section below these fields, and slice M's links
 // section closes the tree below it.
 
-import { Button, IconButton, Skeleton } from "@pidash/kit";
+import { Button, IconButton, Skeleton } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
-import type { ApiClient, ModuleStatus } from "@pidash/api-client";
+import type { ApiClient, ModuleStatus } from "@open-dash/api-client";
 import { X } from "lucide-react";
 import * as React from "react";
 

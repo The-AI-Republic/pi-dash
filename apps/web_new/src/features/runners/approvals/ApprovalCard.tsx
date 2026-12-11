@@ -6,10 +6,10 @@
 // heading with the optional reason, expiry and full payload, and the
 // three decision buttons share one per-card loading flag.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
-import type { ApprovalDecision, ApprovalRequest } from "@pidash/api-client";
+import type { ApprovalDecision, ApprovalRequest } from "@open-dash/api-client";
 import { approvalKindLabel } from "./approvalKind.js";
 
 export interface ApprovalCardProps {

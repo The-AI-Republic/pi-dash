@@ -6,7 +6,7 @@
 // the section. In cycle/module context the add is a menu (create or
 // attach existing); elsewhere it opens the create modal directly.
 
-import { Menu, cn } from "@pidash/kit";
+import { Menu, cn } from "@open-dash/kit";
 import { ChevronDown, ChevronRight, ListTodo, Plus } from "lucide-react";
 import * as React from "react";
 

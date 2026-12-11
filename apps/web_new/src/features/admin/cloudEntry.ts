@@ -7,7 +7,7 @@
 // spinner, OIDC bounce, terminal denied, or retryable error — never by
 // instance setup state, and never by guessing on ambiguity (the
 // loop-avoiding classification behind NEWFRONT-496 is load-bearing).
-import type { AdminSession, CloudAuthProbe } from "@pidash/api-client";
+import type { AdminSession, CloudAuthProbe } from "@open-dash/api-client";
 
 /** Admin-check verdicts the entry branches on. */
 export type CloudEntrySessionState = "pending" | "admin" | "anonymous" | "forbidden" | "error";

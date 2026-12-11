@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
 
-import type { IssueLink } from "@pidash/api-client";
+import type { IssueLink } from "@open-dash/api-client";
 import { linkFailureDetail, newestLinks, normalizeLinkUrl, withoutRelationRow } from "./api.js";
 import { emptyRelations, linkRow, relatedRow } from "./widgetTestUtils.js";
 

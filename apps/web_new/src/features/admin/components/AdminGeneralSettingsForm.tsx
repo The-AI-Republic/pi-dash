@@ -7,8 +7,8 @@
 // The switch flips locally and persists only through the save; an
 // empty name fails with an inline required message and sends nothing
 // (NEWFRONT-475 intent); the read-only pair never rides the payload.
-import type { InstanceDetails } from "@pidash/api-client";
-import { Button, Input } from "@pidash/kit";
+import type { InstanceDetails } from "@open-dash/api-client";
+import { Button, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { useUpdateGeneralSettings } from "../hooks.js";

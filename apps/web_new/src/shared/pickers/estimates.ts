@@ -9,7 +9,7 @@
 // Without an active system the list holds a single non-interactive
 // empty row. The list stays thin: estimate system configuration lives
 // in the estimates area.
-import { orderEstimatePoints, selectActiveEstimate, type Estimate } from "@pidash/api-client";
+import { orderEstimatePoints, selectActiveEstimate, type Estimate } from "@open-dash/api-client";
 
 import { formatEstimatePoint } from "../shell/contextual/workItems.js";
 

@@ -6,7 +6,7 @@
 // one read-outcome decision the detail gate renders, and the pinned
 // work-item badge tooltip the detail frame renders.
 
-import { isApiError } from "@pidash/api-client";
+import { isApiError } from "@open-dash/api-client";
 
 import { decideProjectDenial, type ProjectAccessWallKind } from "../../auth/index.js";
 import { moduleDetailHref } from "./moduleList.js";

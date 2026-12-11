@@ -6,7 +6,7 @@
 // finished member passes through.
 import type { QueryClient } from "@tanstack/react-query";
 import { isRedirect } from "@tanstack/react-router";
-import { ApiError, createClient } from "@pidash/api-client";
+import { ApiError, createClient } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { enforceProfileSettingsGate } from "./guard.js";

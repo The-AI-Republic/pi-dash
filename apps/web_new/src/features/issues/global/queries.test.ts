@@ -4,10 +4,10 @@
 // Cursor paging for the workspace all-issues view (ISS-223): the read
 // asks for the first window, follows the server's cursor until a page
 // reports no successor, and the flattening step keeps row order.
-import type { ApiClient, GlobalIssueListResponse, IssueListQuery } from "@pidash/api-client";
+import type { ApiClient, GlobalIssueListResponse, IssueListQuery } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
-import type { GlobalIssueRow } from "@pidash/api-client";
+import type { GlobalIssueRow } from "@open-dash/api-client";
 import { flattenGlobalPages, GLOBAL_ISSUES_PAGE_SIZE, globalIssuesQueryOptions, globalTotalCount } from "./queries.js";
 
 const PROJECT = "223e4567-e89b-12d3-a456-426614174001";

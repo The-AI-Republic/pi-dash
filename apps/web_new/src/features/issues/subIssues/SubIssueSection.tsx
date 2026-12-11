@@ -10,8 +10,8 @@
 // cursor page exists, and the create/add-existing/delete dialogs. Every
 // parent keeps its own open flag and settings (store.ts).
 
-import { Button, Dialog, IconButton, Menu, Spinner, type MenuEntry } from "@pidash/kit";
-import type { Issue, IssuePatch, ProjectDetails, SubIssueItem } from "@pidash/api-client";
+import { Button, Dialog, IconButton, Menu, Spinner, type MenuEntry } from "@open-dash/kit";
+import type { Issue, IssuePatch, ProjectDetails, SubIssueItem } from "@open-dash/api-client";
 import { ChevronRight, ListFilter, Plus, Workflow } from "lucide-react";
 import * as React from "react";
 

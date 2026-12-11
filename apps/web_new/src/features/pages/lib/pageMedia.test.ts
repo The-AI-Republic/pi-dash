@@ -9,7 +9,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 
 import {
   clonePageImage,
@@ -25,8 +25,8 @@ const FILE = new File(["bytes"], "shot.png", { type: "image/png" });
 
 const pageAssets = vi.hoisted(() => ({ uploadPageAsset: vi.fn(), duplicatePageAsset: vi.fn(), pageAssetUrl: vi.fn() }));
 
-vi.mock("@pidash/api-client", async (original) => {
-  const actual = await original<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (original) => {
+  const actual = await original<typeof import("@open-dash/api-client")>();
   return {
     ...actual,
     uploadPageAsset: pageAssets.uploadPageAsset,

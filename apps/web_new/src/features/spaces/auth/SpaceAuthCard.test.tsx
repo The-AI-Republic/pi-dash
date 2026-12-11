@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {

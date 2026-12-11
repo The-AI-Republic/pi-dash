@@ -9,7 +9,7 @@
 // (WorkspaceHomeTour) gates it on the profile flag and wires completion.
 // Written from parity/specs/auth.md.
 
-import { Button, IconButton } from "@pidash/kit";
+import { Button, IconButton } from "@open-dash/kit";
 import { Bot, FileText, ListTodo, MessagesSquare, StickyNote, X } from "lucide-react";
 import * as React from "react";
 

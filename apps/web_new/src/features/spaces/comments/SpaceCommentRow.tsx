@@ -8,8 +8,8 @@
 // body, and the reaction row below it. Folded rows keep the header and
 // the menu while the body and the reactions stay hidden until expanded.
 
-import { Avatar } from "@pidash/kit";
-import type { SpaceComment } from "@pidash/api-client";
+import { Avatar } from "@open-dash/kit";
+import type { SpaceComment } from "@open-dash/api-client";
 import * as React from "react";
 
 import { RichTextView } from "../../../shared/editor/index.js";

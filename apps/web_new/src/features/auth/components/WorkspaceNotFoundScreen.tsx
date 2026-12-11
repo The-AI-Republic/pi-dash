@@ -8,7 +8,7 @@
 // somewhere, or workspace creation when they belong nowhere.
 
 import { Link, useNavigate } from "@tanstack/react-router";
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { LogOut } from "lucide-react";
 import * as React from "react";
 

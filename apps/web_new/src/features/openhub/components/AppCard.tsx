@@ -5,8 +5,8 @@
 // CLOUD-028): the installed and unfinished markers, state-driven
 // actions behind a per-card busy guard, and the self-hosted-graphic
 // to proxy to letter-tile icon chain.
-import type { OpenhubApp } from "@pidash/api-client";
-import { Badge, Button } from "@pidash/kit";
+import type { OpenhubApp } from "@open-dash/api-client";
+import { Badge, Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

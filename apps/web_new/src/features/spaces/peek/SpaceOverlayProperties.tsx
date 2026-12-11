@@ -13,8 +13,8 @@
 // placeholder instead of claiming the explicit empty marker; only a
 // settled fetch that still cannot resolve the id prints "Empty".
 
-import type { SpaceBoardIssueDetail, SpaceBoardState } from "@pidash/api-client";
-import { Skeleton } from "@pidash/kit";
+import type { SpaceBoardIssueDetail, SpaceBoardState } from "@open-dash/api-client";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import { PriorityMarker } from "../filters/PriorityMarker.js";

@@ -8,7 +8,7 @@
 // side so each stays visible and clickable. Blocks are buttons with a
 // title: click to inspect, nothing else.
 
-import type { SchedulerOccurrence } from "@pidash/api-client";
+import type { SchedulerOccurrence } from "@open-dash/api-client";
 import * as React from "react";
 
 import {

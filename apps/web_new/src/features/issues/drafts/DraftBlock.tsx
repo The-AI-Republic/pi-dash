@@ -14,8 +14,8 @@
 // `data-draft-block` so parity hooks can find it without the old app's
 // element ids.
 
-import { Tooltip, cn } from "@pidash/kit";
-import type { DraftIssue, ProjectDetails } from "@pidash/api-client";
+import { Tooltip, cn } from "@open-dash/kit";
+import type { DraftIssue, ProjectDetails } from "@open-dash/api-client";
 import { Copy, Ellipsis, PenLine, Shapes, SquareStack, Trash2 } from "lucide-react";
 import * as React from "react";
 

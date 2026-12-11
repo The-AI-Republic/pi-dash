@@ -10,7 +10,7 @@
 // one controls object the detail builds, so buttons and menu share a
 // single dialog state.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { WorkItemCreateDialog } from "../../issues/index.js";

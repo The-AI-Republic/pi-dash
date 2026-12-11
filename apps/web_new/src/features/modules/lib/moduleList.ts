@@ -7,7 +7,7 @@
 // the name ordering the list's default sort uses. Nothing here touches
 // React, the router, the network or the browser.
 
-import type { ModuleRow } from "@pidash/api-client";
+import type { ModuleRow } from "@open-dash/api-client";
 
 /** Crumb and fallback tab title for the modules list. */
 export const MODULES_CRUMB = "Modules";

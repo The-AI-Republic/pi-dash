@@ -6,8 +6,8 @@
 // reconfigure the daemon applies and confirms. The project is shown, never
 // edited. Only the changed fields are sent; an untouched form just closes.
 
-import { Button, Combobox, Dialog, Input, type ComboboxOption } from "@pidash/kit";
-import { getRunnerReconfigureStatus, reconfigureRunner, type Runner } from "@pidash/api-client";
+import { Button, Combobox, Dialog, Input, type ComboboxOption } from "@open-dash/kit";
+import { getRunnerReconfigureStatus, reconfigureRunner, type Runner } from "@open-dash/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 

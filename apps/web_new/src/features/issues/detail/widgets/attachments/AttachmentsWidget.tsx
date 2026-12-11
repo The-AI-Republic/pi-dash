@@ -10,8 +10,8 @@
 // section renders only once a row exists; an empty issue is attached
 // from the widget root's action row, which opens this picker.
 
-import { Avatar, Button, Dialog, IconButton, Menu, Spinner, Tooltip } from "@pidash/kit";
-import type { IssueAttachment } from "@pidash/api-client";
+import { Avatar, Button, Dialog, IconButton, Menu, Spinner, Tooltip } from "@open-dash/kit";
+import type { IssueAttachment } from "@open-dash/api-client";
 import { Ellipsis, File, FileArchive, FileImage, FileSpreadsheet, FileText, Paperclip, Upload } from "lucide-react";
 import * as React from "react";
 

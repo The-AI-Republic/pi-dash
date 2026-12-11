@@ -111,7 +111,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
   useNavigate: () => mocks.navigate,
 }));
 
-import { createClient, type IssueListItem, type Project, type ProjectDetails } from "@pidash/api-client";
+import { createClient, type IssueListItem, type Project, type ProjectDetails } from "@open-dash/api-client";
 
 import { FULL_SCREEN_PORTAL_ID } from "../../../shared/shell/document.js";
 import type { DisplayPrefs } from "../prefs/displayPrefs.js";

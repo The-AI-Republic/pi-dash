@@ -7,7 +7,7 @@
 // finishes without sending anything. Enter never submits. Written from
 // parity/specs/auth.md.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { ROLE_MEMBER, useWorkspaces } from "../../../core/session/index.js";

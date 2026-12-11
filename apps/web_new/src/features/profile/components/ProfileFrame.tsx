@@ -8,11 +8,11 @@
 // frame. The sidebar is hidden for signed-out-less states; the route only
 // mounts this frame once the segregation read resolved.
 
-import { Breadcrumbs } from "@pidash/kit";
+import { Breadcrumbs } from "@open-dash/kit";
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import * as React from "react";
 
-import type { UserProfileSegregation } from "@pidash/api-client";
+import type { UserProfileSegregation } from "@open-dash/api-client";
 import type { Permissions } from "../../../core/session/permissions.js";
 import { useNarrowViewport } from "../../../shared/shell/narrowViewport.js";
 import { profileBreadcrumbLabel } from "../lib/identity.js";

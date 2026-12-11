@@ -10,7 +10,7 @@
 // space at rest so nothing shifts, and every action stops its click from
 // selecting the card. Selection is a native button covering the card body;
 // the actions sit beside it rather than inside it.
-import { Avatar } from "@pidash/kit";
+import { Avatar } from "@open-dash/kit";
 import { Archive, ArchiveRestore, Mail, MailOpen } from "lucide-react";
 import * as React from "react";
 

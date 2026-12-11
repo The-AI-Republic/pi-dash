@@ -4,7 +4,7 @@
 // Overview composition (parity/specs/profile.md §1, PROF-003/004).
 import { describe, expect, it } from "vitest";
 
-import type { ProfilePriorityBucket, ProfileStateBucket, UserProfileStats } from "@pidash/api-client";
+import type { ProfilePriorityBucket, ProfileStateBucket, UserProfileStats } from "@open-dash/api-client";
 
 import {
   PROFILE_STATE_GROUPS,

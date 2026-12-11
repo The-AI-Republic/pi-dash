@@ -6,9 +6,9 @@
    own utilities — otherwise kit's duplicate base rules land after the
    app's responsive variants and win by source order, breaking every
    `hidden sm:/md:/lg:` pattern app-wide (NEWFRONT-295 gate). */
-@import "@pidash/kit/kit.css";
+@import "@open-dash/kit/kit.css";
 @import "tailwindcss";
-@import "@pidash/kit/tokens.css";
+@import "@open-dash/kit/tokens.css";
 
 /* Section tabs mark the current view with the accent underline. The
    utility keeps the token indirection in one place (the parity driver

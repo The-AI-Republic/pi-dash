@@ -6,7 +6,7 @@
 // plus the cycle/module bridge a drop carries, the optimistic paint and
 // its rollback, and the entity lists refreshed on settle.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import { renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,8 +19,8 @@ const mocks = vi.hoisted(() => ({
   notifyError: vi.fn(),
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   updateIssue: mocks.updateIssue,
   addIssueToCycle: mocks.addCycle,
   removeIssueFromCycle: mocks.removeCycle,

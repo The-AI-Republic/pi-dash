@@ -6,7 +6,7 @@
 // failures never end the poll early. Dependencies are injected so timing
 // and cancellation are unit-testable without a real clock.
 
-import { isApiError, type RunnerReconfigure, type RunnerReconfigureStatus } from "@pidash/api-client";
+import { isApiError, type RunnerReconfigure, type RunnerReconfigureStatus } from "@open-dash/api-client";
 
 import { RECONFIGURE_POLL_MS, RECONFIGURE_TIMEOUT_MS } from "./model.js";
 

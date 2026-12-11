@@ -10,7 +10,7 @@
 // (NEWFRONT-841) appends the table, image and colour entries after the
 // core twelve, and the shell hides the whole bar read-only.
 
-import { Kbd, Menu, Tooltip } from "@pidash/kit";
+import { Kbd, Menu, Tooltip } from "@open-dash/kit";
 import {
   AlignCenter,
   AlignLeft,

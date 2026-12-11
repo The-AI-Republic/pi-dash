@@ -8,7 +8,7 @@
 // from it. The status section never empties: unchecking the last
 // remaining status is refused on both tabs.
 
-import type { IntakeStatus } from "@pidash/api-client";
+import type { IntakeStatus } from "@open-dash/api-client";
 
 import type { IntakeListFilters } from "../api/keys.js";
 import { intakeDateToken, todayLocalIsoDay, type IntakeDatePresetId, type IntakeDateValue } from "./dates.js";

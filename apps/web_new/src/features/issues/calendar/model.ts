@@ -6,7 +6,7 @@
 // title, and the drag rule. Week rows honor the profile's first day and
 // drop weekend columns when the option is off.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 import { isIsoDay, parseIsoDay, toIsoDay } from "../dropdowns/calendar.js";
 

@@ -6,7 +6,7 @@
 // and route guards. Components and the route build on these; nothing
 // here touches React, the router, or the network.
 
-import type { Project } from "@pidash/api-client";
+import type { Project } from "@open-dash/api-client";
 
 import { ROLE_MEMBER } from "../../core/session/permissions.js";
 import { selectDefaultTarget, selectProjectTabs, tabHref, type ProjectTab, type ProjectTabFlags } from "./tabs.js";

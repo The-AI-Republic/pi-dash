@@ -7,7 +7,7 @@
 // back with a toast on failure.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateIssue } from "@pidash/api-client";
+import { updateIssue } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { rollbackSnapshots, snapshotQueries } from "../../../core/query/optimistic.js";

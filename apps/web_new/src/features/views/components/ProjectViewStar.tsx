@@ -5,7 +5,7 @@
 // VIEW-012). The button only flips; the container owns the standing
 // check, the silent write and the pending state.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { Star } from "lucide-react";
 import * as React from "react";
 

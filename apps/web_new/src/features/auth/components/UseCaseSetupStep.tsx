@@ -7,7 +7,7 @@
 // instances. A failed save toasts but still advances. Written from
 // parity/specs/auth.md.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { useProfile } from "../../../core/session/index.js";

@@ -8,7 +8,7 @@
 // slide-over and dialog slots stay mounted by the shell so sibling slices
 // fill them without reworking this composition.
 
-import { ToastHost } from "@pidash/kit";
+import { ToastHost } from "@open-dash/kit";
 import * as React from "react";
 
 import {

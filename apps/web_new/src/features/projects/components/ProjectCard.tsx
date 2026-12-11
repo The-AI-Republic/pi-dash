@@ -11,8 +11,8 @@
 // fire on archived cards. Archived cards collapse to a muted branch
 // with inline restore and delete for project admins.
 import { Link } from "@tanstack/react-router";
-import type { ProjectDetails, WorkspaceMember } from "@pidash/api-client";
-import { ContextMenu, IconButton, Menu, cn } from "@pidash/kit";
+import type { ProjectDetails, WorkspaceMember } from "@open-dash/api-client";
+import { ContextMenu, IconButton, Menu, cn } from "@open-dash/kit";
 import { Check, Ellipsis, Lock, Settings, Star } from "lucide-react";
 import * as React from "react";
 

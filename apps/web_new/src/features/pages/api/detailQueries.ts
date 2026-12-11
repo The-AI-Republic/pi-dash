@@ -6,7 +6,7 @@
 // query the list and sibling switcher use, and the version reads feed the
 // snapshot overlay. A stopped query never flashes a stale editor.
 
-import { getPage, getPageVersion, listPageVersions, type ApiClient } from "@pidash/api-client";
+import { getPage, getPageVersion, listPageVersions, type ApiClient } from "@open-dash/api-client";
 import { queryOptions } from "@tanstack/react-query";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";

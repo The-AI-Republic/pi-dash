@@ -11,8 +11,8 @@
 // slices mount recovery pages and guards on its step, error, and
 // return-path conventions.
 
-import { Button, IconButton, Input, Popover, Spinner } from "@pidash/kit";
-import { isApiError, type SignInResult } from "@pidash/api-client";
+import { Button, IconButton, Input, Popover, Spinner } from "@open-dash/kit";
+import { isApiError, type SignInResult } from "@open-dash/api-client";
 import { X } from "lucide-react";
 import * as React from "react";
 

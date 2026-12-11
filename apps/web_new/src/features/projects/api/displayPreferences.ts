@@ -10,7 +10,7 @@
 // back on failure with an error toast, and re-read after settling.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateWorkspaceUserProperties, type WorkspaceUserProperties } from "@pidash/api-client";
+import { updateWorkspaceUserProperties, type WorkspaceUserProperties } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { applyOptimisticUpdate } from "../../../core/query/optimistic.js";

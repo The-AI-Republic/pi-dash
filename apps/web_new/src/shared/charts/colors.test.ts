@@ -5,7 +5,7 @@
 // NEWFRONT-732).
 import { describe, expect, it } from "vitest";
 
-import { CHART_CATEGORICAL_DARK, CHART_CATEGORICAL_LIGHT } from "@pidash/kit";
+import { CHART_CATEGORICAL_DARK, CHART_CATEGORICAL_LIGHT } from "@open-dash/kit";
 
 import { CHART_PALETTE_SLOTS, chartPalette, chartSlotColor, resolveChartScheme } from "./colors.js";
 

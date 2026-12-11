@@ -8,8 +8,8 @@
 // last-method guard with sign-up exempt.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { showToast } from "@pidash/kit";
-import type { Transport } from "@pidash/api-client";
+import { showToast } from "@open-dash/kit";
+import type { Transport } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -35,7 +35,7 @@ vi.mock("../../../shared/shell/index.js", async (importOriginal) => {
   return { ...original, notifySuccess: vi.fn(), notifyError: vi.fn() };
 });
 
-vi.mock("@pidash/kit", async (importOriginal) => {
+vi.mock("@open-dash/kit", async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();
   const realShowToast = original["showToast"] as (...args: never[]) => string;
   return { ...original, showToast: vi.fn((...args: never[]) => realShowToast(...args)) };

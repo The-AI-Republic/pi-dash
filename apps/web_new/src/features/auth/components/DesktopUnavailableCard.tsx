@@ -9,7 +9,7 @@
 // recognized by, so a misbuilt bundle fails its build check instead of
 // passing silently.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

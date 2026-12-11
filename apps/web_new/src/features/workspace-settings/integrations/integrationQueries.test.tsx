@@ -21,12 +21,12 @@ const { contracts } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contracts };
 });
 
-import type { GitProviderAccount } from "@pidash/api-client";
+import type { GitProviderAccount } from "@open-dash/api-client";
 
 import { createAppClient, getAppClient, resetAppClient } from "../../../core/api/client.js";
 import { LIST_STALE_TIME_MS } from "../../../core/query/index.js";

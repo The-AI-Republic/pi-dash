@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { GithubAppStatus } from "@pidash/api-client";
+import type { GithubAppStatus } from "@open-dash/api-client";
 
 const harness = vi.hoisted(() => ({
   location: { searchStr: "" as string, pathname: "/settings/profile/integrations" },

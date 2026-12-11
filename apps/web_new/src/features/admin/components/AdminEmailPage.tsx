@@ -10,7 +10,7 @@
 // in for the toggle; with no configuration behind an on toggle, a
 // five-row skeleton stands in for the form. Skeletons never render
 // beside the real controls.
-import { Skeleton, Switch } from "@pidash/kit";
+import { Skeleton, Switch } from "@open-dash/kit";
 import * as React from "react";
 
 import { useDocumentHead } from "../../../shared/shell/index.js";

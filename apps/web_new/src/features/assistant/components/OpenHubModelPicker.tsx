@@ -17,11 +17,11 @@
 // gates its pending branch on that read, so a mount-time refetch here
 // would flip the host back to its spinner, unmount the picker, and loop.
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
-import type { LlmConfig } from "@pidash/api-client";
+import type { LlmConfig } from "@open-dash/api-client";
 
 import {
   actionFailureDetail,

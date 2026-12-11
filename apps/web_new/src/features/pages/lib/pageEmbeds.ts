@@ -13,7 +13,7 @@ import {
   type ApiClient,
   type EntitySearchIssue,
   type EntitySearchPage,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import type { PageEntityReferenceAttributes } from "../../../shared/editor/pageBlockExtensions.js";
 import type { PageEmbedAttributes } from "./pageBlocks.js";

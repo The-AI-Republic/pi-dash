@@ -20,7 +20,7 @@ import {
   SidebarPreferences,
   UnreadNotifications,
   WorkspaceList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import {
   mockInstanceBootstrap,
   mockIssue,

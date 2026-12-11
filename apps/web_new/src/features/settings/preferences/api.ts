@@ -8,7 +8,7 @@
 // their engines, which own the immediate re-skin and re-render.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateProfile, type Profile } from "@pidash/api-client";
+import { updateProfile, type Profile } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { sessionKeys } from "../../../core/session/index.js";

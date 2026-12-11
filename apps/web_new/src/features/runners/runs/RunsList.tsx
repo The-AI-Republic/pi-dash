@@ -7,10 +7,10 @@
 // failed read (transport or contract) shows an error with a retry rather
 // than the empty text.
 
-import { Button, Spinner } from "@pidash/kit";
+import { Button, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
-import type { AgentRunPage } from "@pidash/api-client";
+import type { AgentRunPage } from "@open-dash/api-client";
 import { pageLabel, startedLabel } from "./runsModel.js";
 import { RunStatusBadge } from "./RunStatusBadge.js";
 

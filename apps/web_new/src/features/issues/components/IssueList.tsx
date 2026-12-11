@@ -9,8 +9,8 @@
 // a pulsing overlay until the server confirms. Selection, filters and
 // detail arrive with NEWFRONT-71.
 
-import { Badge, cn, VirtualList } from "@pidash/kit";
-import type { IssueListItem } from "@pidash/api-client";
+import { Badge, cn, VirtualList } from "@open-dash/kit";
+import type { IssueListItem } from "@open-dash/api-client";
 import * as React from "react";
 
 import type { IssueLayout } from "../filters/search.js";

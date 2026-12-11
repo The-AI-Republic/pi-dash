@@ -16,7 +16,7 @@
 // One provider sits at the edge so every write in the tree finds it; the
 // surface renders no floating spinner, matching the old workspace list.
 
-import { updateWorkspaceView, type IssueListQuery, type SavedView, type SavedViewList } from "@pidash/api-client";
+import { updateWorkspaceView, type IssueListQuery, type SavedView, type SavedViewList } from "@open-dash/api-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";

@@ -8,7 +8,7 @@
 // project with a success notice; a refused write toasts and keeps
 // the dialog open. Reached from the project list and the settings
 // danger zone.
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { useDeleteProject } from "../api/mutations.js";

@@ -7,7 +7,7 @@
 // with its full form on hover, and a completion badge whose tone
 // flips above the halfway mark. Placeholder rows cover the fetch;
 // an empty or failed read shows the header with an empty list.
-import { Badge, Skeleton, Tooltip } from "@pidash/kit";
+import { Badge, Skeleton, Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import { ProjectMark } from "../../../shared/pickers/ProjectMark.js";

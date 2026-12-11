@@ -8,7 +8,7 @@
 // that already has a transcript.
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { getChatSession, type ApiClient } from "@pidash/api-client";
+import { getChatSession, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { chatKeys } from "./keys.js";

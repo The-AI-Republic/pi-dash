@@ -6,7 +6,7 @@
 // carrying its name, default marker and runner count; a tile toggles the
 // table filter; the tile menu opens the edit and delete dialogs; the last
 // entry creates a pod; a failed read replaces the tiles with its message.
-import type { Pod } from "@pidash/api-client";
+import type { Pod } from "@open-dash/api-client";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";

@@ -7,7 +7,7 @@
 // missing metric — or a failed read — settles to zero with no
 // error banner. Later slices mount their sections below this grid.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

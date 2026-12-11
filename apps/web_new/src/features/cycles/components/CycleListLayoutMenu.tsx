@@ -8,7 +8,7 @@
 // re-presents the same rows — same order, same hero and groups — and
 // switching is pure display state: no read, no write to the server.
 
-import { Button, Menu } from "@pidash/kit";
+import { Button, Menu } from "@open-dash/kit";
 import { LayoutGrid, LayoutList } from "lucide-react";
 import * as React from "react";
 

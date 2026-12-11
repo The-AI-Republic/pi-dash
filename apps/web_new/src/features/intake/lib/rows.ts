@@ -5,7 +5,7 @@
 // INT-007): the project-scoped id label, and cursor-page assembly that
 // never repeats a request already on screen.
 
-import type { IntakeIssueRow } from "@pidash/api-client";
+import type { IntakeIssueRow } from "@open-dash/api-client";
 
 /** The project-scoped id label: the project prefix plus sequence number. */
 export function intakeRowIdLabel(projectIdentifier: string, sequenceId: number): string {

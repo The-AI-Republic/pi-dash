@@ -5,7 +5,7 @@
 // short label per request kind; the chat prompts carry their own
 // sentence-shaped wording, so this module stays queue-specific.
 
-import type { ApprovalKind } from "@pidash/api-client";
+import type { ApprovalKind } from "@open-dash/api-client";
 
 /** Card heading per approval kind. */
 export const APPROVAL_KIND_LABELS: Record<ApprovalKind, string> = {

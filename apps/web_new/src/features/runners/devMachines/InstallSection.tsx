@@ -5,7 +5,7 @@
 // with its own copy control that confirms for a couple of seconds and toasts
 // when the clipboard refuses. The MSI block additionally links the download.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { Check, Copy, Download } from "lucide-react";
 import * as React from "react";
 

@@ -2543,6 +2543,50 @@ dependencies = [
 ]
 
 [[package]]
+name = "open-dash-desktop"
+version = "0.3.4"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "directories",
+ "libc",
+ "opendash-ipc",
+ "reqwest",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "system-configuration",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-deep-link",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+ "tempfile",
+ "tokio",
+ "toml 0.9.12+spec-1.1.0",
+ "url",
+ "uuid",
+ "windows-registry",
+]
+
+[[package]]
+name = "opendash-ipc"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "openssl-probe"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2705,50 +2749,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e57fef6bc5981e38c2ce2d63bfa546861309f875b8a75f092d1d54ae2d64f266"
 dependencies = [
  "siphasher",
-]
-
-[[package]]
-name = "pi-dash-desktop"
-version = "0.3.4"
-dependencies = [
- "anyhow",
- "chrono",
- "directories",
- "libc",
- "pidash-ipc",
- "reqwest",
- "rusqlite",
- "rustls",
- "serde",
- "serde_json",
- "sha2",
- "system-configuration",
- "tauri",
- "tauri-build",
- "tauri-plugin-deep-link",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tauri-plugin-single-instance",
- "tauri-plugin-updater",
- "tempfile",
- "tokio",
- "toml 0.9.12+spec-1.1.0",
- "url",
- "uuid",
- "windows-registry",
-]
-
-[[package]]
-name = "pidash-ipc"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "serde",
- "serde_json",
- "tokio",
- "uuid",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

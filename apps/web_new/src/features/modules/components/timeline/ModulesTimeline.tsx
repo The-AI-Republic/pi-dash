@@ -13,7 +13,7 @@
 // whole chart but every edit stays a silent no-op.
 
 import { useNavigate } from "@tanstack/react-router";
-import type { ModuleRow } from "@pidash/api-client";
+import type { ModuleRow } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../../core/api/client.js";

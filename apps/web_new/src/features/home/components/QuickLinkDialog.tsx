@@ -9,8 +9,8 @@
 
 import * as React from "react";
 
-import type { QuickLink } from "@pidash/api-client";
-import { Button, Dialog, Input } from "@pidash/kit";
+import type { QuickLink } from "@open-dash/api-client";
+import { Button, Dialog, Input } from "@open-dash/kit";
 
 import { useCreateQuickLink, useUpdateQuickLink } from "../api/quicklinks.js";
 import { validateQuickLinkForm } from "../lib/quicklinks.js";

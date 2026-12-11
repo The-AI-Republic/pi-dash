@@ -8,7 +8,7 @@
 // on unfinished rows so the restriction is discoverable (CYC-025);
 // guests keep the link actions only.
 
-import type { CycleRow } from "@pidash/api-client";
+import type { CycleRow } from "@open-dash/api-client";
 
 /** Menu entry kinds in spec order; archive yields to restore on archived rows. */
 export type CycleMenuEntryId = "edit" | "open" | "copy" | "archive" | "restore" | "delete";

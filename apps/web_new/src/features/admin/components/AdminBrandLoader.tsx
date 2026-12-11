@@ -5,7 +5,7 @@
 // pulsing spinner covering the full screen while the entry gate is
 // unresolved. It never renders beside a form or the shell.
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 export function AdminBrandLoader(): React.ReactElement {

@@ -6,7 +6,7 @@
 // then sends the user to sign-in. Only 401 expires the session: 403 and
 // other failures surface to their callers untouched.
 
-import type { Middleware } from "@pidash/api-client";
+import type { Middleware } from "@open-dash/api-client";
 
 import { useSessionStore } from "./store.js";
 

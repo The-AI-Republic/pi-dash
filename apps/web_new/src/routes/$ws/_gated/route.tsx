@@ -82,7 +82,7 @@ import {
   type SwitcherWorkspace,
 } from "../../../shared/shell/index.js";
 import { isWorkspaceSettingsRouteId } from "../../../features/workspace-settings/lib/routeId.js";
-import { ToastHost } from "@pidash/kit";
+import { ToastHost } from "@open-dash/kit";
 
 // Deferred below the initial shell chain (Quality gates budget): the
 // palette catalogs register once their chunk lands, and the creation

@@ -7,7 +7,7 @@
 // blocks plus the top reload bar. The list skeleton stands alone in the
 // eager ListSkeleton leaf (the route pending component renders it).
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import type { LayoutKind } from "../layouts/kinds.js";

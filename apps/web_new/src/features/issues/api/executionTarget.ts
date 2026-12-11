@@ -9,7 +9,7 @@
 // a toast.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { isApiError, updateIssue } from "@pidash/api-client";
+import { isApiError, updateIssue } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

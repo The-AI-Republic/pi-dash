@@ -31,15 +31,15 @@ vi.mock("../../../shared/shell/favorites.js", () => ({
 }));
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
-import { listPages } from "@pidash/api-client";
+import { listPages } from "@open-dash/api-client";
 import { PAGES_PROJECT_ID, PAGES_USER_ID, jsonResponse, makePageRow } from "../testing.js";
 import { childCountLabel, draggedPageId, dropTargetId, expandLabel, PAGE_DRAG_MIME, PageTree } from "./PageTree.js";
 import { resetPageExpansion } from "../lib/pageTreeState.js";
 import { notifyError } from "../../../shared/shell/toaster.js";
 import { PAGE_MOVE_REFUSED_TITLE, pageMoveRefusalMessage } from "../lib/pageNested.js";
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   listPages: vi.fn(),
 }));
 

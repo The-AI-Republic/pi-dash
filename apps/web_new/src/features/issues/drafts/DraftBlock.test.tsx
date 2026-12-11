@@ -6,7 +6,7 @@
 // project code's click-to-copy, double-click edit, and the ellipsis menu.
 
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import type { DraftIssue, ProjectDetails } from "@pidash/api-client";
+import type { DraftIssue, ProjectDetails } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

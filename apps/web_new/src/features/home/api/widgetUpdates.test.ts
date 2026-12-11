@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { HomePreferenceList } from "@pidash/api-client";
+import type { HomePreferenceList } from "@open-dash/api-client";
 
 import { widgetPrefsKeys } from "./widgetPrefs.js";
 import { reorderWidgetMutationOptions, toggleWidgetMutationOptions } from "./widgetUpdates.js";

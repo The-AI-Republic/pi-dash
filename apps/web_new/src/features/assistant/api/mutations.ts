@@ -8,7 +8,7 @@
 // the send path revalidates it and picks up the server-assigned title.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createAssistantThread, isApiError, type AssistantThread } from "@pidash/api-client";
+import { createAssistantThread, isApiError, type AssistantThread } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { assistantKeys } from "./keys.js";

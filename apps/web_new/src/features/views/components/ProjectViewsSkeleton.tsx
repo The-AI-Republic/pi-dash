@@ -6,7 +6,7 @@
 // exclusive with rows and both empty states: the screen swaps it out in
 // one commit once data arrives.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 const PLACEHOLDER_ROWS = 6;

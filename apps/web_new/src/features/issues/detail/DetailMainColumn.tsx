@@ -13,7 +13,7 @@
 // (ISS-231) sits beside the save indicator; the community build renders
 // nothing there.
 
-import type { Issue } from "@pidash/api-client";
+import type { Issue } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

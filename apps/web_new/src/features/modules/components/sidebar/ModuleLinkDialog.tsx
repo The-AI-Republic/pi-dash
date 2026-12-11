@@ -9,7 +9,7 @@
 
 import * as React from "react";
 
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 
 import {
   MODULE_LINK_ADD_TITLE,

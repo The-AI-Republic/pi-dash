@@ -9,7 +9,7 @@
 // server echo; required gaps block silently, and a failed save only
 // logs (the accepted OSS quirk). Credential field sets arrive in
 // NEWFRONT-511; the sync/copy/save/guard behavior here is final.
-import { Button, IconButton, Input, Switch } from "@pidash/kit";
+import { Button, IconButton, Input, Switch } from "@open-dash/kit";
 import { Eye, EyeOff } from "lucide-react";
 import * as React from "react";
 

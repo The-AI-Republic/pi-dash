@@ -9,7 +9,7 @@
 // submit. Also pins the dialog reset when it is reopened.
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ProjectMemberList, WorkspaceMemberList } from "@pidash/api-client";
+import type { ProjectMemberList, WorkspaceMemberList } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

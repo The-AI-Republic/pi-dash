@@ -14,7 +14,7 @@
 // between press and release and the release would land off the button,
 // silently dropping the toggle (ADM-005).
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import { Eye, EyeOff } from "lucide-react";
 import * as React from "react";
 

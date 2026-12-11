@@ -11,7 +11,7 @@ import { Link } from "@tanstack/react-router";
 import { Bot, LayoutDashboard } from "lucide-react";
 import * as React from "react";
 
-import type { Runner } from "@pidash/api-client";
+import type { Runner } from "@open-dash/api-client";
 import type { PidashAgentContact } from "../chat/localContact.js";
 import { runnersBase, type RunnersScopeInput } from "../scope.js";
 import { runnerDisplayStatus } from "../status.js";

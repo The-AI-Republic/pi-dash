@@ -9,7 +9,7 @@
 
 import * as React from "react";
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 
 import { APPROVAL_MODE_COPY, APPROVAL_MODES, isApprovalMode, type ApprovalMode } from "./approvalCopy.js";
 

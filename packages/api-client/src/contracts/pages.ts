@@ -341,14 +341,20 @@ export async function removePageFavorite(
 }
 
 /**
- * Move a page into another project (PAGE-017). Cloud editions serve the
- * route; the community build has no route at all (404). The caller gates
- * the affordance on the edition flag.
+ * Body of the cross-project page move (PAGE-017): the target project's id.
+ * The page keeps its id; it and its live sub-pages leave the source project.
  */
 export interface PageMoveInput {
-  new_project_id: string;
+  project_id: string;
 }
 
+/**
+ * POST .../pages/<id>/move/ — move a page (and its sub-pages) into another
+ * project of the same workspace. Answers 200 with the page detail under the
+ * target (ignored here). The caller must be a member or admin of both
+ * projects (403 otherwise); a locked page or a missing target answers 400
+ * `{"error": "<reason>"}`, an archived target 409 `project_archived`.
+ */
 export async function movePageToProject(
   client: ApiClient,
   slug: string,

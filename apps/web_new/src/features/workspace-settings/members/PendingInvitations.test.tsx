@@ -6,7 +6,7 @@
 // a count of search-matching rows, collapsing hides the rows, every row
 // carries its role control and a menu with Copy link (only with a link)
 // and Remove.
-import type { WorkspaceInvitation } from "@pidash/api-client";
+import type { WorkspaceInvitation } from "@open-dash/api-client";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";

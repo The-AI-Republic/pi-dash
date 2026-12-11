@@ -11,7 +11,7 @@ import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { generalFormFrom, type GeneralFormValues } from "../rules.js";
-import type { ProjectSettingsDetail } from "@pidash/api-client";
+import type { ProjectSettingsDetail } from "@open-dash/api-client";
 import { GeneralDetailsFields } from "./GeneralDetailsFields.js";
 
 function stored(overrides: Partial<ProjectSettingsDetail> = {}): ProjectSettingsDetail {

@@ -7,7 +7,7 @@
 // is never offered. A refused move notices through the mutation and
 // leaves the dialog open so the reader can try another target.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import { RefreshCw } from "lucide-react";
 import * as React from "react";
 

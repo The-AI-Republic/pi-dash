@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { render, screen } from "@testing-library/react";
-import type { Issue } from "@pidash/api-client";
+import type { Issue } from "@open-dash/api-client";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./IssueDetailRoot.js", () => ({

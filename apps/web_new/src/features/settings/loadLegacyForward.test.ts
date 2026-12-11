@@ -7,7 +7,7 @@
 // remembered fallback slug, the workspace list to undefined.
 import type { QueryClient } from "@tanstack/react-query";
 import { isNotFound } from "@tanstack/react-router";
-import { ApiError, createClient } from "@pidash/api-client";
+import { ApiError, createClient } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { CREATE_WORKSPACE_PATH } from "../../core/session/index.js";

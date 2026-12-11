@@ -16,7 +16,7 @@ import {
   listCommentReactions,
   listIssueReactions,
   type ApiClient,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";

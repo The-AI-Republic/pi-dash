@@ -10,8 +10,8 @@
 // dropdown size picker through renderSizeSelector. Written from
 // parity/specs/auth.md.
 
-import { Button, Input } from "@pidash/kit";
-import type { CreatedWorkspace } from "@pidash/api-client";
+import { Button, Input } from "@open-dash/kit";
+import type { CreatedWorkspace } from "@open-dash/api-client";
 import * as React from "react";
 
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";

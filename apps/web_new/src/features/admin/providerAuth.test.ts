@@ -4,7 +4,7 @@
 // Provider registry and shared form helpers: pinned identity strings,
 // origin/callback derivation, sync codec, defaults/dirty/gating/payload
 // helpers, and the copy-field assembly per provider.
-import type { InstanceConfigurationList } from "@pidash/api-client";
+import type { InstanceConfigurationList } from "@open-dash/api-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ConfigMap } from "./authMethods.js";

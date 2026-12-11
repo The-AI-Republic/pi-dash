@@ -26,7 +26,7 @@ import { issueKeys } from "../api/keys.js";
 import { TITLE_SAVE_FAILED_TITLE, useUpdateIssue } from "../api/mutations.js";
 import { invalidateCommentViews } from "../comments/api.js";
 import { issueDetailQueryOptions } from "../api/queries.js";
-import type { SubIssueItem } from "@pidash/api-client";
+import type { SubIssueItem } from "@open-dash/api-client";
 import { CommentThread } from "../comments/CommentThread.js";
 import { AgentStatusPanel } from "../detail/agent/AgentStatusPanel.js";
 import { DetailHeaderActions } from "../detail/DetailHeaderActions.js";

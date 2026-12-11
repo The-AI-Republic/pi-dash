@@ -12,7 +12,7 @@
 // instead of hidden personal preferences.
 // The panel rides React.lazy so the route chunk carries only the trigger.
 
-import { Button, Popover } from "@pidash/kit";
+import { Button, Popover } from "@open-dash/kit";
 import { SlidersHorizontal } from "lucide-react";
 import * as React from "react";
 

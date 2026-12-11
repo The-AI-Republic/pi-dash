@@ -9,7 +9,7 @@
 // stream cleanup — so a composer only decides when to start and stop.
 
 import * as React from "react";
-import { transcribeAudio } from "@pidash/api-client";
+import { transcribeAudio } from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 

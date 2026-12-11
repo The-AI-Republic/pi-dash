@@ -5,7 +5,7 @@
 // Scheduler catalog route (AGT-001). Proves prefetch and workspace mount.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
-import type { Scheduler } from "@pidash/api-client";
+import type { Scheduler } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

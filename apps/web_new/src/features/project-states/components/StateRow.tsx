@@ -9,11 +9,11 @@
 // disabled. Placement during drag is the card's business: the row only
 // reports enter/leave so the card can light an edge marker.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { GripVertical, Pencil, Star, Trash2 } from "lucide-react";
 import * as React from "react";
 
-import type { State } from "@pidash/api-client";
+import type { State } from "@open-dash/api-client";
 import type { WorkflowGroup } from "../groups.js";
 import { GroupGlyph } from "./GroupGlyph.js";
 

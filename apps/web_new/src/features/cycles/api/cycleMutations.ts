@@ -12,7 +12,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { archiveCycle, deleteCycle, isApiError, restoreCycle } from "@pidash/api-client";
+import { archiveCycle, deleteCycle, isApiError, restoreCycle } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

@@ -6,7 +6,7 @@
 // and the query keys each surface refetches.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
-import type { CommentReaction, IssueReaction, TransportInit } from "@pidash/api-client";
+import type { CommentReaction, IssueReaction, TransportInit } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

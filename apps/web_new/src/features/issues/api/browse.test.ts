@@ -3,12 +3,12 @@
 // See the LICENSE file for details.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...actual, getIssueByIdentifier: vi.fn(), getIssueMeta: vi.fn() };
 });
 
-import { ApiError, getIssueByIdentifier, getIssueMeta, type IssueLite } from "@pidash/api-client";
+import { ApiError, getIssueByIdentifier, getIssueMeta, type IssueLite } from "@open-dash/api-client";
 
 import { liteIssueQueryOptions, loadLiteIssue, parseBrowseKey, resolveShortLink } from "./browse.js";
 import { issueKeys } from "./keys.js";

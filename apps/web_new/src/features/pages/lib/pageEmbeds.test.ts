@@ -5,7 +5,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import type { EntitySearchIssue, EntitySearchPage } from "@pidash/api-client";
+import type { EntitySearchIssue, EntitySearchPage } from "@open-dash/api-client";
 
 import {
   entityChoiceFromIssue,

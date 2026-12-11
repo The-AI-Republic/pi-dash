@@ -10,7 +10,7 @@
 // as-is, and nothing here throws: a refusal must never replace the error
 // that caused it with a crash.
 
-import { isApiError } from "@pidash/api-client";
+import { isApiError } from "@open-dash/api-client";
 
 /**
  * One plain-language sentence per server or client reason code. Each

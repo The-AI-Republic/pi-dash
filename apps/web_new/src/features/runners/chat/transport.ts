@@ -26,7 +26,7 @@ import {
   type ChatMessage,
   type ChatSession,
   type Runner,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { platform, type EventStream, type StreamInit } from "../../../core/platform/index.js";

@@ -1,7 +1,7 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import type { Transport } from "@pidash/api-client";
+import type { Transport } from "@open-dash/api-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const host = vi.hoisted(() => ({

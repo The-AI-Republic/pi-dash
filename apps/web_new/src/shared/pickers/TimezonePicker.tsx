@@ -7,7 +7,7 @@
 // The profile timezone section mounts this; the palette's Change-timezone
 // page renders the same options through its own page chrome.
 
-import { Input, Spinner } from "@pidash/kit";
+import { Input, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { filterTimezoneOptions, selectTimezoneOptions, useTimezones } from "./timezone.js";

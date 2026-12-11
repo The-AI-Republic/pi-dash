@@ -4,7 +4,7 @@
 // See the LICENSE file for details.
 // Pod filter affordance (NEWFRONT-540 groundwork, RUN-012). The bar names
 // the active pod and clears it; the tiles live in the pods section.
-import type { Pod } from "@pidash/api-client";
+import type { Pod } from "@open-dash/api-client";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";

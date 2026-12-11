@@ -8,7 +8,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
-import { ApiError, type Transport } from "@pidash/api-client";
+import { ApiError, type Transport } from "@open-dash/api-client";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";

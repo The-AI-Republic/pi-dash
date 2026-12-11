@@ -13,8 +13,8 @@
 // backend's assistant turn error codes to their own inline text. The OSS
 // edition leaves the free-quota gate off and stays verbatim.
 
-import type { AssistantSkippedServer } from "@pidash/api-client";
-import type { AssistantMessage } from "@pidash/api-client";
+import type { AssistantSkippedServer } from "@open-dash/api-client";
+import type { AssistantMessage } from "@open-dash/api-client";
 
 import { edition } from "../../../core/edition/index.js";
 import { isOpenhubFreeQuotaEnabled } from "../../../core/edition/index.js";

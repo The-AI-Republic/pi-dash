@@ -6,7 +6,7 @@
 // replaced by this inline notice steering to joining, with a single
 // action into the join-by-email view. Written from parity/specs/auth.md.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 export const CREATION_NOTICE_JOIN_LABEL = "Join by admin email";

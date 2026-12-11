@@ -13,7 +13,7 @@ import {
   type ApiClient,
   type WorkspaceInvitationList,
   type WorkspaceRosterMemberList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { REFERENCE_STALE_TIME_MS, workspaceScope } from "../../../core/query/index.js";

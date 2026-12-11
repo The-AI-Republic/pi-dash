@@ -12,11 +12,11 @@
 // description, state, priority, assignees, labels and the date window —
 // because an epic is a work item stored under its own collection.
 
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
-import type { Issue } from "@pidash/api-client";
-import { createEpic, updateEpic } from "@pidash/api-client";
+import type { Issue } from "@open-dash/api-client";
+import { createEpic, updateEpic } from "@open-dash/api-client";
 import { getAppClient } from "../../../core/api/client.js";
 import type { PriorityLevel } from "../../../shared/pickers/index.js";
 import { MemberPicker, PriorityPicker, StatePicker } from "../../../shared/pickers/index.js";

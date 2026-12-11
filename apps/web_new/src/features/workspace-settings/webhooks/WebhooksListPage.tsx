@@ -8,11 +8,11 @@
 // links to the detail page and carries the active switch. Each row's
 // switch writes `is_active` alone and shows the stored answer.
 
-import { Button, EmptyState, Spinner, Switch } from "@pidash/kit";
+import { Button, EmptyState, Spinner, Switch } from "@open-dash/kit";
 import { Link } from "@tanstack/react-router";
 import * as React from "react";
 
-import type { WorkspaceWebhook } from "@pidash/api-client";
+import type { WorkspaceWebhook } from "@open-dash/api-client";
 
 import { useSetWebhookActive, useWebhooksList } from "./api.js";
 import { CreateWebhookDialog } from "./CreateWebhookDialog.js";

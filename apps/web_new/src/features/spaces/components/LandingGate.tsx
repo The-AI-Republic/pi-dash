@@ -20,8 +20,8 @@
 // - Guidance state mounts [data-testid="space-landing-guidance"] with an
 //   h1 and the paste-a-link line.
 
-import type { InstanceBootstrap } from "@pidash/api-client";
-import { Spinner } from "@pidash/kit";
+import type { InstanceBootstrap } from "@open-dash/api-client";
+import { Spinner } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import { Navigate } from "@tanstack/react-router";
 import { Link2 } from "lucide-react";

@@ -6,7 +6,7 @@
 // canonical work-item address through the platform, and a refused copy
 // surfaces the failure toast instead of a stale or private link.
 
-import { ToastHost } from "@pidash/kit";
+import { ToastHost } from "@open-dash/kit";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

@@ -8,7 +8,7 @@
 // header shows, the deep link a copied comment points at, the asset ids
 // an edit duplicates (CMT-009), and the Enter key decision (CMT-011).
 
-import { COMMENT_FOLD_LABEL, type IssueComment } from "@pidash/api-client";
+import { COMMENT_FOLD_LABEL, type IssueComment } from "@open-dash/api-client";
 
 import { isStoredHtmlEmptyIgnoring } from "../../../shared/editor/index.js";
 

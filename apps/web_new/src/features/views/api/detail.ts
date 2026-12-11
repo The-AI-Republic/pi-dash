@@ -7,7 +7,7 @@
 // failed fetch — is handled by the screen as the missing-view state.
 
 import { queryOptions } from "@tanstack/react-query";
-import { getProjectView, getWorkspaceView, type ApiClient } from "@pidash/api-client";
+import { getProjectView, getWorkspaceView, type ApiClient } from "@open-dash/api-client";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";
 import { viewKeys } from "./keys.js";

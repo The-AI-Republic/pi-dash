@@ -9,7 +9,7 @@
 // absent without project create standing, in a completed cycle, or when
 // an edition workflow rule blocks creation.
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import { Plus } from "lucide-react";
 import * as React from "react";
 

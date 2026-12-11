@@ -10,8 +10,8 @@
 // feature flags. The toolbar itself never mounts on the community build;
 // the edition seam decides that before rendering.
 
-import type { BulkIssueProperties } from "@pidash/api-client";
-import { Button, Dialog } from "@pidash/kit";
+import type { BulkIssueProperties } from "@open-dash/api-client";
+import { Button, Dialog } from "@open-dash/kit";
 import { Archive, Bell, CalendarDays, Repeat, Tag, Trash2, UserRound } from "lucide-react";
 import * as React from "react";
 

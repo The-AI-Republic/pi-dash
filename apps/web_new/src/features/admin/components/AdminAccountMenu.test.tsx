@@ -6,7 +6,7 @@
 // off the avatar trigger expanded and collapsed.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { AdminSession, Transport } from "@pidash/api-client";
+import type { AdminSession, Transport } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

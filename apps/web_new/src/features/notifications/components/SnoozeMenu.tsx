@@ -6,7 +6,7 @@
 // custom-resume entry that hands off to the dialog, and — only for a card
 // that already carries a snooze — a remove entry. Menu rows are the only
 // way in: no key or drag gesture reaches them (NTF-029).
-import { Popover } from "@pidash/kit";
+import { Popover } from "@open-dash/kit";
 import { Clock, X } from "lucide-react";
 import * as React from "react";
 

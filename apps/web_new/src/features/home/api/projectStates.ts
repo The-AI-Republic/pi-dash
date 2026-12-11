@@ -7,7 +7,7 @@
 // the row (its status marker is omitted), never an error surface.
 
 import { queryOptions } from "@tanstack/react-query";
-import { listStates, type ApiClient } from "@pidash/api-client";
+import { listStates, type ApiClient } from "@open-dash/api-client";
 
 import { REFERENCE_STALE_TIME_MS, workspaceScope } from "../../../core/query/client.js";
 import { logHomeFetch } from "./fetch.js";

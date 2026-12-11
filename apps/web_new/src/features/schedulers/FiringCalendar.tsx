@@ -10,8 +10,8 @@
 // reschedules or exports.
 
 import { useQueryClient } from "@tanstack/react-query";
-import type { SchedulerBinding, SchedulerOccurrence } from "@pidash/api-client";
-import { Button, Skeleton } from "@pidash/kit";
+import type { SchedulerBinding, SchedulerOccurrence } from "@open-dash/api-client";
+import { Button, Skeleton } from "@open-dash/kit";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import * as React from "react";
 

@@ -7,7 +7,7 @@
 // through the hook, never through the HTTP client directly.
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { listArchivedIssues, type ApiClient } from "@pidash/api-client";
+import { listArchivedIssues, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";

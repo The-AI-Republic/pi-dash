@@ -8,7 +8,7 @@
 // view behind one header action, and every write reports its outcome here
 // so a control that unmounts mid-request cannot swallow it.
 
-import { Button, Spinner } from "@pidash/kit";
+import { Button, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { actionFailureDetail, useCloudAssistantActions } from "../api/mutations.js";

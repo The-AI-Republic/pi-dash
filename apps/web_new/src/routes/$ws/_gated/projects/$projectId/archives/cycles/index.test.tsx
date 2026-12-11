@@ -11,7 +11,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { ArchivedCycleListItem, ProjectDetail } from "@pidash/api-client";
+import type { ArchivedCycleListItem, ProjectDetail } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

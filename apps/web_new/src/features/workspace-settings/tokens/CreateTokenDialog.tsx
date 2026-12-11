@@ -7,9 +7,9 @@
 // Success swaps the same dialog to the one-time secret with copy and a CSV
 // backup; closing that step discards the secret from memory.
 
-import type { CreatedPersonalApiToken } from "@pidash/api-client";
+import type { CreatedPersonalApiToken } from "@open-dash/api-client";
 import { useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog, IconButton, Input, Textarea } from "@pidash/kit";
+import { Button, Dialog, IconButton, Input, Textarea } from "@open-dash/kit";
 import { Check, Copy } from "lucide-react";
 import * as React from "react";
 

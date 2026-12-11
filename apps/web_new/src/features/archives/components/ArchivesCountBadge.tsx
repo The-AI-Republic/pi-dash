@@ -6,7 +6,7 @@
 // trail, and hides entirely at zero. Hovering or focusing it shows how
 // many archived work items the project holds.
 
-import { Badge, Tooltip } from "@pidash/kit";
+import { Badge, Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 export interface ArchivesCountBadgeProps {

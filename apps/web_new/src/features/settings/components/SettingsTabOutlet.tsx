@@ -11,7 +11,7 @@
 // its own fiber so two tabs never share (or re-seed from) one another's
 // state.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import { useProfileSettingsPage } from "../lib/registry.js";

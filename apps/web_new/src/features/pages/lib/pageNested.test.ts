@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { PageRow } from "@pidash/api-client";
+import type { PageRow } from "@open-dash/api-client";
 import { makePageRow } from "../testing.js";
 import {
   childrenOf,

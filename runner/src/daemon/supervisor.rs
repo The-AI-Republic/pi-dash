@@ -5455,14 +5455,14 @@ impl AssignWorker {
     ) -> Result<()> {
         self.sample = context.sample.clone();
         // Resolve the directory the agent runs in: this runner's single,
-        // exclusive `workspace.working_dir`. Clone-bootstrap the assign's
-        // repos when the dir is empty (`resolve` tolerates a non-git task
-        // folder too).
+        // exclusive `workspace.working_dir`. The platform never clones here
+        // (PDASHOSS01-279): the assign's `repos` reach the agent through the
+        // prompt's repo context, and the agent clones itself if the task
+        // needs them.
         let workspace_path = {
             let wd = self.runner_config.workspace.working_dir.clone();
             match crate::workspace::resolve(&wd, &repos).await {
                 Ok(crate::workspace::Resolution::ExistingRepo(p))
-                | Ok(crate::workspace::Resolution::Cloned(p))
                 | Ok(crate::workspace::Resolution::Directory(p)) => p,
                 Err(e) => {
                     // Git never fails a run: `workspace::resolve` degrades every
@@ -8315,8 +8315,7 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess_sample","
             .unwrap()
         {
             crate::workspace::Resolution::Directory(p)
-            | crate::workspace::Resolution::ExistingRepo(p)
-            | crate::workspace::Resolution::Cloned(p) => p,
+            | crate::workspace::Resolution::ExistingRepo(p) => p,
         };
         assert_eq!(run_dir, chat_dir);
     }

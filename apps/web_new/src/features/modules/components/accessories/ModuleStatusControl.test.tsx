@@ -25,14 +25,14 @@ vi.mock("../../../../shared/shell/index.js", async (importOriginal) => ({
   notifyError: mocks.notifyError,
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   updateModule: mocks.updateModule,
 }));
 
 vi.mock("../../../../core/api/client.js", () => ({ getAppClient: () => ({ stub: true }) }));
 
-import type { ModuleStatus } from "@pidash/api-client";
+import type { ModuleStatus } from "@open-dash/api-client";
 
 import { makeModuleRow, MODULES_MODULE_ID, MODULES_PROJECT_ID } from "../../testing.js";
 import { ModuleStatusControl } from "./ModuleStatusControl.js";

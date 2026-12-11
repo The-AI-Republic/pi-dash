@@ -8,7 +8,7 @@
 // route by its short key. Rows whose work item was not serialised still
 // render their sentence without a link.
 
-import type { IssueActivity } from "@pidash/api-client";
+import type { IssueActivity } from "@open-dash/api-client";
 
 /** Human names for the fields an activity row can change. */
 const FIELD_NAMES: Record<string, string> = {

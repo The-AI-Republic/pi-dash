@@ -7,7 +7,7 @@
 // rows too, and revalidates once each time the list mounts again so a
 // return from a page refreshes the held rows without a tab refetch.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import { renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -16,10 +16,10 @@ import { makePageRow } from "../testing.js";
 import { pageKeys } from "./keys.js";
 import { pagesListQueryOptions } from "./queries.js";
 
-import { listPages } from "@pidash/api-client";
+import { listPages } from "@open-dash/api-client";
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   listPages: vi.fn(),
 }));
 

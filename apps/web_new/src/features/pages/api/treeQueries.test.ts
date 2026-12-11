@@ -7,7 +7,7 @@
 // pool whose parents are missing.
 
 import { QueryClient } from "@tanstack/react-query";
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makePageRow } from "../testing.js";
@@ -20,10 +20,10 @@ import {
   readPageForest,
   rootsOf,
 } from "./treeQueries.js";
-import { listPages } from "@pidash/api-client";
+import { listPages } from "@open-dash/api-client";
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   listPages: vi.fn(),
 }));
 

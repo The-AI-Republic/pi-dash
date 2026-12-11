@@ -9,7 +9,7 @@
 // intended behavior behind NEWFRONT-419 — so the builder takes the key
 // as an argument instead of reading it from a render closure.
 
-import type { CreatedWorkspaceWebhook } from "@pidash/api-client";
+import type { CreatedWorkspaceWebhook } from "@open-dash/api-client";
 
 export const BACKUP_COLUMNS = [
   "id",

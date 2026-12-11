@@ -8,8 +8,8 @@
 // It renders nothing until a block is picked and never covers the edit
 // dialog: choosing Edit closes it first.
 
-import type { SchedulerBinding, SchedulerOccurrence } from "@pidash/api-client";
-import { Button, IconButton } from "@pidash/kit";
+import type { SchedulerBinding, SchedulerOccurrence } from "@open-dash/api-client";
+import { Button, IconButton } from "@open-dash/kit";
 import { X } from "lucide-react";
 import * as React from "react";
 

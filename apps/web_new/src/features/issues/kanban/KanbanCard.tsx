@@ -13,8 +13,8 @@
 // to the board's drag instead of opening it; presses starting on the
 // card's own controls never drag.
 
-import type { IssueListItem, State } from "@pidash/api-client";
-import { Menu, cn } from "@pidash/kit";
+import type { IssueListItem, State } from "@open-dash/api-client";
+import { Menu, cn } from "@open-dash/kit";
 import { Copy, ExternalLink, MoreHorizontal } from "lucide-react";
 import * as React from "react";
 

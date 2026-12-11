@@ -12,7 +12,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { IssueListItem, IssueListResponse } from "@pidash/api-client";
+import type { IssueListItem, IssueListResponse } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

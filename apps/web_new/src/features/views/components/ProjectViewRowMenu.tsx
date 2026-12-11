@@ -6,7 +6,7 @@
 // caller's standing permits; this menu renders them in order, each
 // with an icon, and reports the pick.
 
-import { IconButton, Menu, type MenuEntry } from "@pidash/kit";
+import { IconButton, Menu, type MenuEntry } from "@open-dash/kit";
 import { Ellipsis, ExternalLink, Globe, Link2, Pencil, Trash2 } from "lucide-react";
 import * as React from "react";
 

@@ -36,30 +36,30 @@ const tree = {
   [`${W}features/auth/index.ts`]:
     'export { useSession } from "./session";\nexport { SignIn } from "./SignIn";\nexport * from "./register";',
   [`${W}features/auth/session.ts`]:
-    'import { listProjects } from "@pidash/api-client";\nexport const useSession = listProjects;',
+    'import { listProjects } from "@open-dash/api-client";\nexport const useSession = listProjects;',
   [`${W}features/auth/SignIn.tsx`]:
-    'import { Button } from "@pidash/kit";\nexport default function SignIn() {}\nexport { SignIn };',
+    'import { Button } from "@open-dash/kit";\nexport default function SignIn() {}\nexport { SignIn };',
   [`${W}features/auth/register.ts`]:
     'import { cx } from "../../shared/cx";\nregisterAuth(cx);\nexport const registered = true;',
   [`${W}shared/cx.ts`]: 'import { useState } from "react";\nexport const cx = 2;',
   [`${W}features/auth/session.test.ts`]: 'import { useSession } from "@web_new/features/auth";',
   [`${W}features/auth/SignIn.test.tsx`]: 'import { SignIn } from "../auth";',
   [`${W}features/grid/Grid.tsx`]:
-    'import { DataTable as T, type DialogProps } from "@pidash/kit";\nimport "./grid.css";\nexport default T;',
+    'import { DataTable as T, type DialogProps } from "@open-dash/kit";\nimport "./grid.css";\nexport default T;',
   [`${W}features/grid/grid.css`]: ".grid {}",
   [`${W}features/grid/Grid.test.tsx`]: 'import Grid from "./Grid";',
-  [`${W}features/all/All.test.tsx`]: 'import * as kit from "@pidash/kit";',
+  [`${W}features/all/All.test.tsx`]: 'import * as kit from "@open-dash/kit";',
   [`${W}features/all/Lazy.test.tsx`]: 'const m = await import("../cycles/cycles");',
   [`${W}features/all/Types.test.ts`]:
-    'import type { Button } from "@pidash/kit";\nlet t: typeof import("@pidash/kit");',
+    'import type { Button } from "@open-dash/kit";\nlet t: typeof import("@open-dash/kit");',
   [`${W}features/cycles/cycles.ts`]:
-    'import { listCycles } from "@pidash/api-client";\nexport const cycles = listCycles;',
+    'import { listCycles } from "@open-dash/api-client";\nexport const cycles = listCycles;',
   [`${W}features/cycles/cycles.test.ts`]: 'import { cycles } from "./cycles";',
   [`${W}core/edition/oss.ts`]: "export const edition = 1;",
-  [`${W}core/edition/edition.test.ts`]: 'import { edition } from "@pidash/edition";',
+  [`${W}core/edition/edition.test.ts`]: 'import { edition } from "@open-dash/edition";',
   [`${W}test-setup.ts`]: 'import { budget } from "./testing/budget";',
   [`${W}testing/budget.ts`]: "export const budget = 1;",
-  "apps/web_new/e2e/parity/drivers/x.test.ts": 'import { RED } from "@pidash/kit";',
+  "apps/web_new/e2e/parity/drivers/x.test.ts": 'import { RED } from "@open-dash/kit";',
 };
 const files = Object.keys(tree);
 const fileSet = new Set(files);
@@ -72,7 +72,7 @@ const select = (changedFiles, readBase = read, over = {}) => {
 describe("parseModule", () => {
   it("reads value imports, skipping type-only ones, comments and re-export statements", () => {
     expect(parseModule(tree[`${W}features/grid/Grid.tsx`], "Grid.tsx").imports).toEqual([
-      { from: "@pidash/kit", names: new Set(["DataTable"]) },
+      { from: "@open-dash/kit", names: new Set(["DataTable"]) },
       { from: "./grid.css", names: null },
     ]);
     expect(parseModule(tree[`${W}features/all/Types.test.ts`]).imports).toEqual([]);
@@ -240,10 +240,10 @@ describe("affectedTests", () => {
       "packages/kit/src/components/index.ts": 'export { Button } from "./B2";',
       "packages/kit/src/components/B1.ts": "export const Button = 1;",
       "packages/kit/src/components/B2.ts": "export const Button = 2;",
-      [`${W}a.test.ts`]: 'import { Button } from "@pidash/kit";',
-      [`${W}b.test.ts`]: 'import { Btn } from "@pidash/kit";',
-      [`${W}c.test.ts`]: 'import { Other } from "@pidash/kit";',
-      [`${W}d.test.ts`]: 'import { comps } from "@pidash/kit";',
+      [`${W}a.test.ts`]: 'import { Button } from "@open-dash/kit";',
+      [`${W}b.test.ts`]: 'import { Btn } from "@open-dash/kit";',
+      [`${W}c.test.ts`]: 'import { Other } from "@open-dash/kit";',
+      [`${W}d.test.ts`]: 'import { comps } from "@open-dash/kit";',
     };
     const result = affectedTests({
       changedFiles: ["packages/kit/src/components/index.ts"],

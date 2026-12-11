@@ -13,7 +13,7 @@
 
 import * as React from "react";
 
-import type { Runner } from "@pidash/api-client";
+import type { Runner } from "@open-dash/api-client";
 
 import type { PidashAgentContact } from "../chat/localContact.js";
 import type { RunnersAccess } from "../access.js";

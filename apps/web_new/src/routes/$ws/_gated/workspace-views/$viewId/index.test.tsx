@@ -9,7 +9,7 @@
 // commits, and that an unreadable view is not turned into a route-level
 // load error.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createClient, type GlobalIssueListResponse } from "@pidash/api-client";
+import { createClient, type GlobalIssueListResponse } from "@open-dash/api-client";
 import { fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";

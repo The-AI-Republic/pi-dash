@@ -8,7 +8,7 @@
 // here is pure so the grids, the window maths and the drawer share one
 // notion of "which day is this firing on".
 
-import type { SchedulerOccurrence } from "@pidash/api-client";
+import type { SchedulerOccurrence } from "@open-dash/api-client";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

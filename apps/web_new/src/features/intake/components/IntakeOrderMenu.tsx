@@ -6,7 +6,7 @@
 // and every pick re-sorts server-side through `order_by`. Field picks
 // leave the menu open so the direction can follow in one visit.
 
-import { Button, Menu, type MenuEntry } from "@pidash/kit";
+import { Button, Menu, type MenuEntry } from "@open-dash/kit";
 import { ArrowUpDown, Check } from "lucide-react";
 import * as React from "react";
 

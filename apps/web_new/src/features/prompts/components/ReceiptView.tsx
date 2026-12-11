@@ -6,7 +6,7 @@
 // a side nav listing the kinds with rendered counts and anchors, and a
 // loading line or failure banner instead of a blank page (AGT-032).
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { usePromptReceipts } from "../api/queries.js";

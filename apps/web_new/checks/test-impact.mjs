@@ -37,8 +37,11 @@ const TEST = /\.test\.[cm]?[jt]sx?$/;
 function aliasesFor(editionModule = `${WEB_NEW}src/core/edition/oss.ts`) {
   return new Map([
     ["@pidash/kit", "packages/kit/src/index.ts"],
+    ["@open-dash/kit", "packages/kit/src/index.ts"],
     ["@pidash/api-client", "packages/api-client/src/index.ts"],
+    ["@open-dash/api-client", "packages/api-client/src/index.ts"],
     ["@pidash/edition", editionModule],
+    ["@open-dash/edition", editionModule],
     ["@pidash/platform-target", `${WEB_NEW}src/core/platform/web.ts`],
   ]);
 }

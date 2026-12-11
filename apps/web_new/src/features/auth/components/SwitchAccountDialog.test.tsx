@@ -5,8 +5,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { applyTheme, resolveTheme } from "@pidash/kit";
-import type { Transport, TransportInit } from "@pidash/api-client";
+import { applyTheme, resolveTheme } from "@open-dash/kit";
+import type { Transport, TransportInit } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

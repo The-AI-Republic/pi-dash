@@ -26,7 +26,7 @@
 // panel's own address. Deleting the peeked module from a row or card menu
 // closes the panel the same way; any other deletion keeps the peek.
 
-import type { ModuleRow, WorkspaceMember } from "@pidash/api-client";
+import type { ModuleRow, WorkspaceMember } from "@open-dash/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";

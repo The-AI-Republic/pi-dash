@@ -12,7 +12,7 @@
 // The first add opens the sidebar favorites section live.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createFavorite, deleteFavorite, listFavorites, type CycleRow } from "@pidash/api-client";
+import { createFavorite, deleteFavorite, listFavorites, type CycleRow } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { applyOptimisticUpdate, type Rollback } from "../../../core/query/optimistic.js";

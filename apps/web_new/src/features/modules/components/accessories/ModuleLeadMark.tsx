@@ -9,7 +9,7 @@
 // lead is an editor action in the edit dialog and the sidebar, never an
 // inline picker here.
 
-import { Avatar, Tooltip } from "@pidash/kit";
+import { Avatar, Tooltip } from "@open-dash/kit";
 import { SquareUser } from "lucide-react";
 import * as React from "react";
 

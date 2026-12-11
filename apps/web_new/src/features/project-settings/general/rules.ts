@@ -16,7 +16,7 @@ import {
   type ProjectRepo,
   type ProjectSettingsDetail,
   type ProjectUpdateInput,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 /** Longest project name the server stores (PSET-006). */
 export const GENERAL_NAME_MAX_LENGTH = 255;

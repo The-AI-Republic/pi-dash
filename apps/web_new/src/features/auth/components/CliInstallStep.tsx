@@ -6,7 +6,7 @@
 // per command block, and two continue actions that advance identically
 // and store nothing. Written from parity/specs/auth.md.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { notifyError } from "../../../shared/shell/index.js";

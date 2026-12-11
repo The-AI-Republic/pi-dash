@@ -24,7 +24,7 @@ import {
   type AgentRun,
   type ApiClient,
   type RunnerSampleStart,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import { mutationOptions, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import * as React from "react";

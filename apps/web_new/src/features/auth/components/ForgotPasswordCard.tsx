@@ -7,7 +7,7 @@
 // Failures toast without leaking account existence. Written from
 // parity/specs/auth.md AUTH-012 on the sign-in card's conventions.
 
-import { Button, IconButton, Input } from "@pidash/kit";
+import { Button, IconButton, Input } from "@open-dash/kit";
 import { X } from "lucide-react";
 import * as React from "react";
 

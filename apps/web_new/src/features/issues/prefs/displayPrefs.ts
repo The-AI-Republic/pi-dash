@@ -10,7 +10,7 @@
 // failure, and refetch the entity's lists under the mutation loader.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { PrefsPatch } from "@pidash/api-client";
+import type { PrefsPatch } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { notifyError } from "../../../shared/shell/index.js";

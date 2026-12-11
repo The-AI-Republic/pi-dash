@@ -8,7 +8,7 @@
 // directions and a clear entry once sorted, and only the active header
 // paints a direction marker.
 
-import { Avatar, Button, Combobox, Menu, cn, type MenuEntry } from "@pidash/kit";
+import { Avatar, Button, Combobox, Menu, cn, type MenuEntry } from "@open-dash/kit";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, RotateCcw } from "lucide-react";
 import * as React from "react";
 

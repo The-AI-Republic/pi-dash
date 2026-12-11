@@ -29,7 +29,7 @@ import {
   type SpaceBoardSettings,
   type SpaceBoardState,
   type SpaceComment,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { isValidAnchor, type SpaceBoardFilters } from "../lib/address.js";
 import { isSpaceIssueId } from "../lib/peek.js";

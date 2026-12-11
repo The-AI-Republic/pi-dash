@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 // Pure roster rules (PSET-018–021): join, bot filter, search, role filter,
 // per-column order, tie stability and the cleared default.
-import type { ProjectMember, WorkspaceMember } from "@pidash/api-client";
+import type { ProjectMember, WorkspaceMember } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

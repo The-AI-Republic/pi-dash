@@ -8,7 +8,7 @@
 // opt-in left is "Also delete chat history" (unticked every time the
 // dialog opens); the computer logout is not optional any more.
 
-import { Button, Dialog, Switch } from "@pidash/kit";
+import { Button, Dialog, Switch } from "@open-dash/kit";
 import * as React from "react";
 
 import type { RuntimeSignOutChoice } from "../../../core/session/index.js";

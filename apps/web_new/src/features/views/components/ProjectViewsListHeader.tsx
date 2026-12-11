@@ -6,7 +6,7 @@
 // button renders for every role that reached the list, guests included;
 // creation itself is left to the server (VIEW-003).
 
-import { Breadcrumbs, Button } from "@pidash/kit";
+import { Breadcrumbs, Button } from "@open-dash/kit";
 import { Plus } from "lucide-react";
 import * as React from "react";
 

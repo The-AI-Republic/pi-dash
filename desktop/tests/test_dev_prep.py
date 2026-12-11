@@ -32,11 +32,11 @@ echo "pnpm $*" >> "$DEV_PREP_TEST_LOG/calls"
 if [[ "${1:-}" == "install" ]]; then
     exit 0
 fi
-if [[ "$*" == *"--filter @pidash/kit build"* ]]; then
+if [[ "$*" == *"--filter @open-dash/kit build"* ]]; then
     printf '%s' "${VITE_WEB_BASE_URL-<absent>}" > "$DEV_PREP_TEST_LOG/kit-web-base"
     exit 0
 fi
-if [[ "$*" == *"--filter @pidash/api-client build"* ]]; then
+if [[ "$*" == *"--filter @open-dash/api-client build"* ]]; then
     exit 0
 fi
 if [[ "$*" == *"--filter web_new build:desktop"* ]]; then
@@ -150,18 +150,18 @@ class DevPrepBakedOriginTests(unittest.TestCase):
         self.assertNotIn("turbo", calls)
 
     def test_the_kit_package_is_built_before_the_app(self):
-        # web_new imports @pidash/kit's built stylesheet, which the source
+        # web_new imports @open-dash/kit's built stylesheet, which the source
         # alias cannot stand in for; a clean checkout fails its very first
         # desktop build without this step (PIDESKAPP-185).
         self.prep()
         calls = (self.log / "calls").read_text().splitlines()
-        kit = next(i for i, line in enumerate(calls) if "--filter @pidash/kit build" in line)
+        kit = next(i for i, line in enumerate(calls) if "--filter @open-dash/kit build" in line)
         app = next(i for i, line in enumerate(calls) if "--filter web_new build:desktop" in line)
         self.assertLess(kit, app)
         install = next(i for i, line in enumerate(calls) if line.startswith("pnpm install"))
         self.assertLess(install, kit)
         # Both workspace deps (PIDESKAPP-185): the API client feeds the SPA too.
-        api_client = next(i for i, line in enumerate(calls) if "--filter @pidash/api-client build" in line)
+        api_client = next(i for i, line in enumerate(calls) if "--filter @open-dash/api-client build" in line)
         self.assertLess(api_client, app)
         self.assertLess(install, api_client)
 

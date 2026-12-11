@@ -8,7 +8,7 @@
 // navigation callback. The sidebar variant triggers off the full
 // account card; the compact variant triggers off the avatar alone in
 // the top bar. Neither variant touches sidebar peek state.
-import { Avatar, Button, Menu } from "@pidash/kit";
+import { Avatar, Button, Menu } from "@open-dash/kit";
 import { Briefcase, ChevronsUpDown, LogOut, Settings } from "lucide-react";
 import * as React from "react";
 

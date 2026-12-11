@@ -6,7 +6,7 @@
 // render above the shared picker. Stale ids (labels deleted since the
 // issue was read) render nothing.
 
-import type { Label } from "@pidash/api-client";
+import type { Label } from "@open-dash/api-client";
 import { X } from "lucide-react";
 import * as React from "react";
 

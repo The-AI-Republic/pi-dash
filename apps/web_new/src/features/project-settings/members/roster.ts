@@ -13,7 +13,7 @@
 // an unknown id still renders a row so the roster never silently drops a
 // member.
 
-import type { ProjectMemberList, WorkspaceMember, WorkspaceMemberList } from "@pidash/api-client";
+import type { ProjectMemberList, WorkspaceMember, WorkspaceMemberList } from "@open-dash/api-client";
 
 import { ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER } from "../../../core/session/permissions.js";
 

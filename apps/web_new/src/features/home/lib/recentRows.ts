@@ -8,7 +8,7 @@
 // or of an unknown kind are skipped, and missing fields degrade to null
 // (their marker is omitted) instead of breaking the row.
 
-import type { ProjectList, RecentVisit, RecentVisitList, StateList } from "@pidash/api-client";
+import type { ProjectList, RecentVisit, RecentVisitList, StateList } from "@open-dash/api-client";
 
 export type RecentFilter = "all" | "issue" | "page" | "project";
 

@@ -8,7 +8,7 @@
 // key or direction changes nothing; picking Manual leaves the stored order
 // as-is.
 
-import { Button, Menu } from "@pidash/kit";
+import { Button, Menu } from "@open-dash/kit";
 import { ArrowDownWideNarrow, Check } from "lucide-react";
 import * as React from "react";
 

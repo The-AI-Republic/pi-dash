@@ -10,7 +10,7 @@
 
 import * as React from "react";
 
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 
 import { platform } from "../../core/platform/index.js";
 import { useResolvedScheme } from "../../core/theme/index.js";

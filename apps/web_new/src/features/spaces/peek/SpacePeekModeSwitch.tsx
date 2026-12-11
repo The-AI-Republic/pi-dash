@@ -6,7 +6,7 @@
 // state, never an address parameter, so switching keeps the open issue and
 // the whole board position untouched.
 
-import { IconButton, Menu, type MenuEntry } from "@pidash/kit";
+import { IconButton, Menu, type MenuEntry } from "@open-dash/kit";
 import { Check, Maximize2, PanelRight, Square } from "lucide-react";
 import * as React from "react";
 

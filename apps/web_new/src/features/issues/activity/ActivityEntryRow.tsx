@@ -8,8 +8,8 @@
 // member surface. System rows keep the product name in the text but hang a
 // type badge instead of an avatar, so they never read as member comments.
 
-import { Tooltip } from "@pidash/kit";
-import { isEstimateActivityField, type IssueActivity } from "@pidash/api-client";
+import { Tooltip } from "@open-dash/kit";
+import { isEstimateActivityField, type IssueActivity } from "@open-dash/api-client";
 import {
   AlarmClock,
   Archive,

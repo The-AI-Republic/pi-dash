@@ -7,7 +7,7 @@
 // oracle scenario, so it is behavior rather than old-app wording.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createWorkspaceExport } from "@pidash/api-client";
+import { createWorkspaceExport } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";

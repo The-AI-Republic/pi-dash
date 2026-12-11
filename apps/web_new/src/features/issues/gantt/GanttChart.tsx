@@ -14,7 +14,7 @@
 // visible on scroll, off-screen bars offer a scroll-to-block arrow, and
 // the sidebar carries bulk checkboxes plus the load-more sentinel.
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import * as React from "react";
 
 import { FULL_SCREEN_PORTAL_ID, OverlayPortal } from "../../../shared/shell/index.js";

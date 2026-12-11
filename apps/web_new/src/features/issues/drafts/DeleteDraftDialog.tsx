@@ -6,7 +6,7 @@
 // write and the failure toast, because a refusal reads differently from a
 // generic failure and the caller already holds the server answer.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export const DELETE_DRAFT_TITLE = "Delete draft";

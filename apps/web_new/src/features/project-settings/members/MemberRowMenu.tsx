@@ -8,7 +8,7 @@
 // names the member and warns that access is gone for good, the leave copy
 // asks to leave the project.
 
-import { Button, Dialog, IconButton, Menu, type MenuEntry } from "@pidash/kit";
+import { Button, Dialog, IconButton, Menu, type MenuEntry } from "@open-dash/kit";
 import { MoreHorizontal } from "lucide-react";
 import * as React from "react";
 

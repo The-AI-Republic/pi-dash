@@ -6,7 +6,7 @@
 // terminal frames ask for a re-read, the strip derives from the feed, a
 // transient error shows until the next frame or a dismissal, and a feed
 // that ends reopens past the last sequence it saw.
-import type { ChatEvent, ChatMessage } from "@pidash/api-client";
+import type { ChatEvent, ChatMessage } from "@open-dash/api-client";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

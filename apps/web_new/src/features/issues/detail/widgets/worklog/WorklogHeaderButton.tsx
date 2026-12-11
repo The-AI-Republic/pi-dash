@@ -7,7 +7,7 @@
 // refused one keeps it open with the values intact. The parent gates
 // the mount on eligibility — this button always renders when mounted.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { Timer } from "lucide-react";
 import * as React from "react";
 

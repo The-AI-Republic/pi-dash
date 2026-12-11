@@ -8,8 +8,8 @@
 // star — and neither do archived rows. The pressed state is the honest
 // reading: set while starred, clear otherwise.
 
-import { IconButton } from "@pidash/kit";
-import type { ModuleRow } from "@pidash/api-client";
+import { IconButton } from "@open-dash/kit";
+import type { ModuleRow } from "@open-dash/api-client";
 import { Star } from "lucide-react";
 import * as React from "react";
 

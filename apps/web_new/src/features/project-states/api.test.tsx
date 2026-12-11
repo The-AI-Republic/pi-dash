@@ -7,7 +7,7 @@
 // notices per refusal kind and the project-flag write.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { ProjectDetails, State, TransportResponse } from "@pidash/api-client";
+import type { ProjectDetails, State, TransportResponse } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

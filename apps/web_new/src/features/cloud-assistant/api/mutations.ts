@@ -24,7 +24,7 @@ import {
   type LlmConfigTestResult,
   type OpenAILoginStatus,
   type OpenAILoginStart,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { getAppClient } from "../../../core/api/client.js";

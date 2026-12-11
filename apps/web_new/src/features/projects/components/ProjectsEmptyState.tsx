@@ -6,7 +6,7 @@
 // role-gated creation action, the no-match and empty-archive states are
 // informational. The creation dialog itself arrives with NEWFRONT-284;
 // this component only raises the request through onCreate.
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 export type ProjectsEmptyVariant = "first-run" | "no-match" | "empty-archive";

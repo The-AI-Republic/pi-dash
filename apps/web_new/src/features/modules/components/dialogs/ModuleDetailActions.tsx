@@ -18,12 +18,12 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { IconButton, Menu, type MenuEntry } from "@pidash/kit";
+import { IconButton, Menu, type MenuEntry } from "@open-dash/kit";
 import { Ellipsis } from "lucide-react";
 import * as React from "react";
 
 import { getAppClient } from "../../../../core/api/client.js";
-import type { ModuleStatus } from "@pidash/api-client";
+import type { ModuleStatus } from "@open-dash/api-client";
 import { moduleDeleteLanding } from "../../lib/moduleForm.js";
 import { moduleArchiveMenuEntry } from "../menus/moduleArchiveEntry.js";
 import { moduleProjectFactsQueryOptions, moduleProjectIdentifier } from "../../api/projectFacts.js";

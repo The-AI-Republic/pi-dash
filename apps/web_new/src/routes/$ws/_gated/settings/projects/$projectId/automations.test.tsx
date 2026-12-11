@@ -18,7 +18,7 @@ import {
   projectRolesQueryOptions,
 } from "../../../../../../features/auth/index.js";
 import { automationStatesQueryOptions } from "../../../../../../features/automations/index.js";
-import type { ProjectDetails } from "@pidash/api-client";
+import type { ProjectDetails } from "@open-dash/api-client";
 
 import { projectDetailsQueryOptions } from "../../../../../../features/projects/index.js";
 import { Route } from "./automations.js";

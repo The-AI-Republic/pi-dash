@@ -17,7 +17,7 @@ import {
   type AnalyticsXAxis,
   type AnalyticsYAxis,
   type ApiClient,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { normalizeAnalyticsScope } from "../lib/scope.js";

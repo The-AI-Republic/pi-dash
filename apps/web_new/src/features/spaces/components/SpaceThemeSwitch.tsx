@@ -5,7 +5,7 @@
 // control showing the theme a click will move to: moon while light,
 // sun while dark. The accessible name and the tooltip name the same
 // move, and the gate driver finds the control by its test id.
-import { IconButton, Tooltip } from "@pidash/kit";
+import { IconButton, Tooltip } from "@open-dash/kit";
 import { Moon, Sun } from "lucide-react";
 import * as React from "react";
 

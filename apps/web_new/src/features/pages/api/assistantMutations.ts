@@ -8,7 +8,7 @@
 // unrouted grammar endpoint and the unused summary endpoint stay
 // uncalled (spec §16).
 
-import { runWorkspaceEditorTask, type ApiClient } from "@pidash/api-client";
+import { runWorkspaceEditorTask, type ApiClient } from "@open-dash/api-client";
 import { useMutation } from "@tanstack/react-query";
 
 import { getAppClient } from "../../../core/api/client.js";

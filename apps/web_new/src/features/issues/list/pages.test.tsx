@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider, type QueryFunctionContext } from "@tanstack/react-query";
-import type { IssueListItem } from "@pidash/api-client";
-import { createClient } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
+import { createClient } from "@open-dash/api-client";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it } from "vitest";

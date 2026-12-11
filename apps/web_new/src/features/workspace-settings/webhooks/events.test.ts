@@ -5,7 +5,7 @@
 // WSET-020/022): the default, the mode round trip, toggles and submit.
 import { describe, expect, it } from "vitest";
 
-import type { WorkspaceWebhook } from "@pidash/api-client";
+import type { WorkspaceWebhook } from "@open-dash/api-client";
 import {
   ALL_EVENTS,
   eventSelectionFor,

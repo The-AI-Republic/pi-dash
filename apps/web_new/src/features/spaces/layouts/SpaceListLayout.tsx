@@ -10,7 +10,7 @@
 
 import * as React from "react";
 
-import type { SpaceBoardIssue, SpaceBoardLabel } from "@pidash/api-client";
+import type { SpaceBoardIssue, SpaceBoardLabel } from "@open-dash/api-client";
 
 import type { SpaceIssueGroup } from "./model.js";
 import { groupHasNextPage } from "./model.js";

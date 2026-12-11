@@ -10,8 +10,8 @@
 // reference read behind state axes; a failed or empty read shows
 // the guidance panel with no chart. Picker state is local to the
 // panel.
-import type { AnalyticsXAxis, AnalyticsYAxis } from "@pidash/api-client";
-import { Skeleton } from "@pidash/kit";
+import type { AnalyticsXAxis, AnalyticsYAxis } from "@open-dash/api-client";
+import { Skeleton } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

@@ -26,7 +26,7 @@ import {
   type AdminWorkspaceListResponse,
   type ApiClient,
   type InstanceConfigurationList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 export const adminKeys = {
   root: ["admin"],

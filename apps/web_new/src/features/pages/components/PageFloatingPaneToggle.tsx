@@ -7,7 +7,7 @@
 // press away at the canvas edge. It is never mounted beside the bar, so
 // its name marks the hidden-bar state.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { PanelRight } from "lucide-react";
 import * as React from "react";
 

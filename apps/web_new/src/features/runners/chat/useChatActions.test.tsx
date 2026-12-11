@@ -7,7 +7,7 @@
 // the failure once; stop cancels with the user's reason and re-reads
 // sessions; close shuts the conversation and re-reads sessions.
 import { QueryClientProvider } from "@tanstack/react-query";
-import type { ChatMessage, ChatSession } from "@pidash/api-client";
+import type { ChatMessage, ChatSession } from "@open-dash/api-client";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,8 +16,8 @@ const contracts = vi.hoisted(() => ({ createChatSession: vi.fn() }));
 const notify = vi.hoisted(() => ({ notifyError: vi.fn() }));
 const active = vi.hoisted(() => ({ transport: null as unknown as import("./transport.js").ChatTransport }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contracts };
 });
 vi.mock("../../../shared/shell/index.js", () => notify);

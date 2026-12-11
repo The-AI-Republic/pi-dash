@@ -8,7 +8,7 @@
 // records both feed the section, so the row shape is the structural
 // intersection the two link contracts share.
 
-import type { WorkspaceMemberList } from "@pidash/api-client";
+import type { WorkspaceMemberList } from "@open-dash/api-client";
 
 import { timeAgo } from "../../../../shared/lib/timeAgo.js";
 

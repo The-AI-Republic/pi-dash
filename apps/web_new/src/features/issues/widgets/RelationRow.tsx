@@ -10,8 +10,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Copy, Ellipsis, Pencil, Trash2, Unlink } from "lucide-react";
 import * as React from "react";
 
-import { IconButton, Menu } from "@pidash/kit";
-import { updateEpic, updateIssue, type RelatedIssue } from "@pidash/api-client";
+import { IconButton, Menu } from "@open-dash/kit";
+import { updateEpic, updateIssue, type RelatedIssue } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { shareableAddress } from "../../../shared/shell/shareLink.js";

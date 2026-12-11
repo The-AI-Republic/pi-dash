@@ -10,11 +10,11 @@
 // authentication hides when the account never signed in; the joining date
 // is formatted for display only.
 
-import { Avatar, cn } from "@pidash/kit";
+import { Avatar, cn } from "@open-dash/kit";
 import { UserX } from "lucide-react";
 import * as React from "react";
 
-import type { WorkspaceRosterMember } from "@pidash/api-client";
+import type { WorkspaceRosterMember } from "@open-dash/api-client";
 
 import { ROLE_ADMIN } from "../../../core/session/index.js";
 import { MemberActions } from "./MemberActions.js";

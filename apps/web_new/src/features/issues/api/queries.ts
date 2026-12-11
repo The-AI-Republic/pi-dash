@@ -6,7 +6,7 @@
 // revalidates on window focus: detail does not live-update (ISS-221).
 
 import { queryOptions } from "@tanstack/react-query";
-import { getIssue, listIssues, type ApiClient } from "@pidash/api-client";
+import { getIssue, listIssues, type ApiClient } from "@open-dash/api-client";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";
 import type { RichExpression } from "../filters/rich/expression.js";

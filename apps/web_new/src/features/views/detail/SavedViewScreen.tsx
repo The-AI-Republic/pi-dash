@@ -19,8 +19,8 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { Project, SavedView, SavedViewList } from "@pidash/api-client";
-import { Button } from "@pidash/kit";
+import type { Project, SavedView, SavedViewList } from "@open-dash/api-client";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

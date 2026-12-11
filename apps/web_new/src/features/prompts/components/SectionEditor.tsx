@@ -13,7 +13,7 @@
 // Input pulls the field scaffold into the shell's initial chunk and the
 // initial-JS gate overruns (see Notes on NEWFRONT-597).
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import {

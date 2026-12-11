@@ -10,7 +10,7 @@ import {
   type NotificationItem,
   type NotificationListResponse,
   type UnreadNotifications,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { notificationKeys } from "./keys.js";

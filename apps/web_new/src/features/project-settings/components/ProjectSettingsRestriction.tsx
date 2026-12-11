@@ -7,7 +7,7 @@
 // contact-an-admin notice without an action, and the not-found notice an
 // unknown id falls through to.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 export const RESTRICTION_NOT_FOUND_TITLE = "Project not found";

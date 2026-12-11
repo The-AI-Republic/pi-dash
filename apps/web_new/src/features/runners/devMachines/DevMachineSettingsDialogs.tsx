@@ -6,7 +6,7 @@
 // project". While a write is in flight every dismissal path is inert;
 // a failure keeps the dialog open for a retry while the page toasts.
 
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import {

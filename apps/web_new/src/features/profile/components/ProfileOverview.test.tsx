@@ -10,7 +10,7 @@ import { render, screen, within } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { IssueActivity, UserProfileStats } from "@pidash/api-client";
+import type { IssueActivity, UserProfileStats } from "@open-dash/api-client";
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const original = await importOriginal<typeof import("@tanstack/react-router")>();

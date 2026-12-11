@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
 
-import type { NotificationListResponse } from "@pidash/api-client";
+import type { NotificationListResponse } from "@open-dash/api-client";
 
 import { applyBulkRead, isRowInBulkReadScope, markPageRead, type CachedListPage } from "./bulkRead.js";
 import { streamPages } from "./streamData.js";

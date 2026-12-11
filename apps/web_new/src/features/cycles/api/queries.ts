@@ -11,7 +11,7 @@
 // their keys already live in keys.ts.
 
 import { queryOptions } from "@tanstack/react-query";
-import { listArchivedCycles, listCycleRows, type ApiClient } from "@pidash/api-client";
+import { listArchivedCycles, listCycleRows, type ApiClient } from "@open-dash/api-client";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";
 import { cycleKeys } from "./keys.js";

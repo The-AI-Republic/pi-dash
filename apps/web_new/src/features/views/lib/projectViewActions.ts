@@ -7,7 +7,7 @@
 // delete and publish writes apply. The containers own the queries and
 // the writes; this module owns the decisions.
 
-import type { Favorite, SavedView, SavedViewList } from "@pidash/api-client";
+import type { Favorite, SavedView, SavedViewList } from "@open-dash/api-client";
 
 import { ROLE_ADMIN, ROLE_MEMBER } from "../../../core/session/permissions.js";
 

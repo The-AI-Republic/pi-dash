@@ -6,7 +6,7 @@
 // display refetch is in flight. The layout root mounts it only while the
 // mutation loader is raised.
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 export function MutationSpinner(): React.ReactElement {

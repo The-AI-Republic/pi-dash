@@ -10,7 +10,7 @@
 // capability, and the control renders nothing there.
 
 import { Info } from "lucide-react";
-import { Button, Dialog, IconButton, Spinner, Tooltip } from "@pidash/kit";
+import { Button, Dialog, IconButton, Spinner, Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import { platform, type AboutApi, type AboutInfo, type BundledNotice } from "../../core/platform/index.js";

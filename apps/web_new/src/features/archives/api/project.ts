@@ -6,7 +6,7 @@
 // joined-projects switcher entries beside it.
 
 import { useQuery } from "@tanstack/react-query";
-import type { ProjectDetail } from "@pidash/api-client";
+import type { ProjectDetail } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { useProjectRow } from "../../auth/index.js";

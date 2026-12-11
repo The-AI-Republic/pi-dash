@@ -8,8 +8,8 @@
 // oldest-first below it. While the reads are in flight three skeleton
 // rows stand in; an empty timeline renders no rows and no error.
 
-import { Skeleton } from "@pidash/kit";
-import type { IssueComment } from "@pidash/api-client";
+import { Skeleton } from "@open-dash/kit";
+import type { IssueComment } from "@open-dash/api-client";
 import * as React from "react";
 
 import { useIssueActivities } from "./api.js";

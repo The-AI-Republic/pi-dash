@@ -3,12 +3,12 @@
 // See the LICENSE file for details.
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, getProject: vi.fn() };
 });
 
-import { getProject, type ProjectDetail } from "@pidash/api-client";
+import { getProject, type ProjectDetail } from "@open-dash/api-client";
 
 import { isPidashAgentAvailable, projectAvailabilityQueryOptions, runtimeKeys } from "./queries.js";
 

@@ -4,7 +4,7 @@
 // See the LICENSE file for details.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {

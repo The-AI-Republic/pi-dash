@@ -6,7 +6,7 @@
 // read, the install handoff address, and a refresh that replaces only the
 // workspace it checked — each failure reporting the server's own message.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { Transport, TransportInit } from "@pidash/api-client";
+import type { Transport, TransportInit } from "@open-dash/api-client";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

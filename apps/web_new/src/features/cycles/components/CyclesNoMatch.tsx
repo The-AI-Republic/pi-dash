@@ -8,7 +8,7 @@
 // dimension never clears the other. Never conflated with the zero
 // state.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 export type CyclesNoMatchVariant = "search" | "filters";

@@ -86,11 +86,11 @@ Rust API, from `rust-api/`, for the crates you changed:
 ```bash
 cd rust-api
 cargo fmt --all --check
-cargo clippy -p pidash-api --all-targets -- -D warnings
-cargo test -p pidash-api
+cargo clippy -p opendash-api --all-targets -- -D warnings
+cargo test -p opendash-api
 ```
 
-Replace `pidash-api` with the crate you changed (the crates are in `rust-api/crates/`), and add a test name filter to `cargo test` when you can.
+Replace `opendash-api` with the crate you changed (the crates are in `rust-api/crates/`), and add a test name filter to `cargo test` when you can.
 
 Runner and CLI:
 

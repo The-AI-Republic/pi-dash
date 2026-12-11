@@ -12,7 +12,7 @@
 import { ArrowLeft, Menu } from "lucide-react";
 import * as React from "react";
 
-import type { Workspace } from "@pidash/api-client";
+import type { Workspace } from "@open-dash/api-client";
 import type { ProfileSettingsTabId } from "../../lib/tabNavigation.js";
 import { profileSettingsGroups } from "../../lib/tabs.js";
 import { WorkspaceSettingsRow } from "./WorkspaceSettingsRow.js";

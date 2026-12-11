@@ -6,7 +6,7 @@
 // backends, and the rule that an unloaded config never needs setup.
 import { describe, expect, it } from "vitest";
 
-import type { LlmConfig } from "@pidash/api-client";
+import type { LlmConfig } from "@open-dash/api-client";
 
 import { laneHasCredential, resolveLaneState } from "./lane.js";
 

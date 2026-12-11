@@ -8,7 +8,7 @@
 // The overflow menu is a sibling of the anchor: a button inside a link is
 // not reachable by keyboard on its own.
 
-import type { SavedView } from "@pidash/api-client";
+import type { SavedView } from "@open-dash/api-client";
 import { Link } from "@tanstack/react-router";
 import { Layers } from "lucide-react";
 import * as React from "react";

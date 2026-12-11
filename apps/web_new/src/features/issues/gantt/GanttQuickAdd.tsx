@@ -7,7 +7,7 @@
 // the new row arrives already dated and draws a bar. The entry is absent
 // without create standing and in a completed cycle.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { Plus } from "lucide-react";
 import * as React from "react";
 

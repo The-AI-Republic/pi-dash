@@ -7,7 +7,7 @@
 // cache, so only what the server holds carries over, as in a browser.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { Pod, Project, Workspace } from "@pidash/api-client";
+import type { Pod, Project, Workspace } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -54,8 +54,8 @@ function addDefaultPod(fake: FakeServer, row: Project): void {
   });
 }
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@open-dash/api-client")>();
   const lost = (): Error => new Error("network: answer lost");
   return {
     ...actual,
@@ -311,7 +311,7 @@ describe("AdminSetupChecklistPage", () => {
   it("shows the taken message when the workspace address belongs to someone else", async () => {
     const fake = state();
     // Another account's workspace: the slug is taken but not listed for us.
-    const { checkInstanceWorkspaceSlug } = await import("@pidash/api-client");
+    const { checkInstanceWorkspaceSlug } = await import("@open-dash/api-client");
     vi.mocked(checkInstanceWorkspaceSlug).mockResolvedValueOnce({ status: false });
     load();
     await waitForCurrent("workspace");

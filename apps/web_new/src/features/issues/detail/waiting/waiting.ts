@@ -5,7 +5,7 @@
 // §10.3 and §14.3). Pure: which active run waits for its runner, the
 // banner sentence that names the runner and the reason, and the
 // compact badge the execution-target trigger carries while waiting.
-import type { AgentRunSummary, DispatchWait, Issue } from "@pidash/api-client";
+import type { AgentRunSummary, DispatchWait, Issue } from "@open-dash/api-client";
 
 import { formatRunnerSeenAgo } from "../../../../shared/pickers/index.js";
 import { formatCountdown } from "../agent/agentStatus.js";

@@ -5,8 +5,8 @@
 // share one tone map across the table badge, the rail dot, the detail
 // screen and the chat header.
 
-import type { BadgeTone } from "@pidash/kit";
-import type { Runner } from "@pidash/api-client";
+import type { BadgeTone } from "@open-dash/kit";
+import type { Runner } from "@open-dash/api-client";
 
 export const RUNNER_STATUSES = ["online", "busy", "offline", "revoked"] as const;
 export type RunnerStatus = (typeof RUNNER_STATUSES)[number];

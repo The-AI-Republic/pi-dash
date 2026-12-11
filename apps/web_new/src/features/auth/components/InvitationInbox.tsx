@@ -11,8 +11,8 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Avatar, Button, Spinner } from "@pidash/kit";
-import type { WorkspaceInvitationList } from "@pidash/api-client";
+import { Avatar, Button, Spinner } from "@open-dash/kit";
+import type { WorkspaceInvitationList } from "@open-dash/api-client";
 import * as React from "react";
 
 import { notifyError, useDocumentHead } from "../../../shared/shell/index.js";

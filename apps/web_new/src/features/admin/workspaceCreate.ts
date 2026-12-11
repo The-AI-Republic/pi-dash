@@ -7,7 +7,7 @@
 // parity-pinned notice and submit copy, and the probe/taken error
 // signals the save mutation raises. Pure for tests; hooks.ts wires
 // them to the slug-check probe and the create POST.
-import type { InstanceWorkspaceCreateInput } from "@pidash/api-client";
+import type { InstanceWorkspaceCreateInput } from "@open-dash/api-client";
 
 /** Submit label at rest (parity-pinned). */
 export const WORKSPACE_CREATE_SUBMIT_LABEL = "Create workspace";

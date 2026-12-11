@@ -8,7 +8,7 @@
 // for a blur or a long-enough guess, and server failures map to a field
 // error or a toast.
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import { Eye, EyeOff } from "lucide-react";
 import * as React from "react";
 

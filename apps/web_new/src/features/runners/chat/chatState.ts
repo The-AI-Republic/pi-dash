@@ -7,7 +7,7 @@
 // Keeping these pure makes the page a thin composition and lets every
 // branch be pinned by a unit test.
 
-import type { ChatSession, Runner } from "@pidash/api-client";
+import type { ChatSession, Runner } from "@open-dash/api-client";
 
 import type { RunnerStatus } from "../status.js";
 import { runnerDisplayStatus } from "../status.js";

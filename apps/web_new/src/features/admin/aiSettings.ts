@@ -8,7 +8,7 @@
 // mutation — always enabled, success notice on save, log-only on
 // failure (accepted OSS quirk).
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateInstanceConfigurations, type InstanceConfigurationList } from "@pidash/api-client";
+import { updateInstanceConfigurations, type InstanceConfigurationList } from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 import { notifySuccess } from "../../shared/shell/index.js";

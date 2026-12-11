@@ -6,7 +6,7 @@
 // and the snooze countdown in whole days. A lapsed snooze keeps the
 // chip with the passed tone instead of vanishing (NEWFRONT-272).
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import * as React from "react";
 
 import { todayIsoDay } from "../../issues/index.js";

@@ -8,7 +8,7 @@
 // (numeric codes, client copy); the mapped link returns to the entry
 // (NEWFRONT-458 intent).
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import { Eye, EyeOff } from "lucide-react";
 import * as React from "react";
 

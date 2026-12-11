@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
-import type { StateList } from "@pidash/api-client";
+import type { StateList } from "@open-dash/api-client";
 import { selectIntakeFallback } from "./intakeStates.js";
 
 const TRIAGE = {

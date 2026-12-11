@@ -6,8 +6,8 @@
 // compact face selects the day and renders no blocks at all, so touch
 // layouts cannot drag or hover one.
 
-import { Menu } from "@pidash/kit";
-import type { IssueListItem } from "@pidash/api-client";
+import { Menu } from "@open-dash/kit";
+import type { IssueListItem } from "@open-dash/api-client";
 import { Plus } from "lucide-react";
 import * as React from "react";
 

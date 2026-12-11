@@ -7,7 +7,7 @@
 // hands the card to the delete confirmation instead of moving it. The
 // zone stays mounted while idle so its geometry never shifts the board.
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import { Trash2 } from "lucide-react";
 import * as React from "react";
 

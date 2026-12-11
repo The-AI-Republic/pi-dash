@@ -20,7 +20,7 @@ import {
   type ApiClient,
   type GitProviderAccount,
   type GithubIntegrationStatus,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient, getProviderWriteClient } from "../../../core/api/client.js";
 import { workspaceScope } from "../../../core/query/index.js";

@@ -8,7 +8,7 @@
 // is reachable: searching a character not in the alphabet lets the
 // operator use it directly. There is no cover, gallery or provider search.
 
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { ProjectMark, projectMark } from "../../../../shared/pickers/index.js";

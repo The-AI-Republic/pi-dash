@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { QuickLinkList } from "@pidash/api-client";
+import type { QuickLinkList } from "@open-dash/api-client";
 
 import {
   createQuickLinkMutationOptions,

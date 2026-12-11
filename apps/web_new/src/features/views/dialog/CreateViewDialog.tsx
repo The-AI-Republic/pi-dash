@@ -22,8 +22,8 @@ import {
   type SavedViewCreate,
   type SavedViewList,
   type SavedViewPatch,
-} from "@pidash/api-client";
-import { Button, Dialog, Input, Textarea } from "@pidash/kit";
+} from "@open-dash/api-client";
+import { Button, Dialog, Input, Textarea } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

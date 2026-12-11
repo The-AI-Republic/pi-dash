@@ -6,7 +6,7 @@
 // a short explanation and a way to create one; the creation form is the
 // shared project dialog owned by its lifecycle slice.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { ArrowUpRight, FolderPlus } from "lucide-react";
 import * as React from "react";
 

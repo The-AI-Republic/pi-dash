@@ -8,11 +8,11 @@
 // shared portal overlay — so the pane carries the selected content, the
 // notification's own change and the close control (NTF-008, NTF-009).
 import { useQuery } from "@tanstack/react-query";
-import type { Issue } from "@pidash/api-client";
+import type { Issue } from "@open-dash/api-client";
 import { FileSearch, X } from "lucide-react";
 import * as React from "react";
 
-import { Avatar, IconButton, Spinner } from "@pidash/kit";
+import { Avatar, IconButton, Spinner } from "@open-dash/kit";
 import { getAppClient } from "../../../core/api/client.js";
 import { ROLE_MEMBER, useMe, useWorkspace } from "../../../core/session/index.js";
 import { CopyWorkItemLinkButton } from "../../../shared/shell/CopyWorkItemLinkButton.js";

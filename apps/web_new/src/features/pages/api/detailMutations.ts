@@ -12,7 +12,7 @@
 // behind it, so a burst of keystrokes cannot leave an older PATCH
 // arriving last (NEWFRONT-358).
 
-import { updatePage, type PageDetail, type PageMark, type PageRow } from "@pidash/api-client";
+import { updatePage, type PageDetail, type PageMark, type PageRow } from "@open-dash/api-client";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import * as React from "react";

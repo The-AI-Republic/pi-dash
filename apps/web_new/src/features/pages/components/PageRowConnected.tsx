@@ -9,7 +9,7 @@
 // pending flag.
 
 import { useQuery, queryOptions } from "@tanstack/react-query";
-import { listPages, type PageRow as PageRowData } from "@pidash/api-client";
+import { listPages, type PageRow as PageRowData } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";
@@ -37,7 +37,7 @@ export interface PageRowConnectedProps {
   canDuplicate: boolean;
   /** The caller owns the page or is a project admin. */
   canManage: boolean;
-  /** The edition serves the cross-project move. */
+  /** The viewer is a project member or admin: the cross-project move (PAGE-017). */
   canMove: boolean;
   /** Creates a child page from this row (PAGE-084); absent for guests. */
   onAddSubPage?: (() => void) | undefined;
@@ -158,8 +158,9 @@ export function PageRowConnected({
         pageName={page.name}
         pending={move.pending}
         onConfirm={(newProjectId) => {
-          move.move(newProjectId);
-          setMoveOpen(false);
+          // The dialog holds its busy state until the server answers; a
+          // refusal keeps it open beside the notice naming the reason.
+          move.move(newProjectId, { onMoved: () => setMoveOpen(false) });
         }}
       />
     </>

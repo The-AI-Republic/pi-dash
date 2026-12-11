@@ -8,7 +8,7 @@
 // timezone section share the same cache and mutation.
 
 import { useQuery } from "@tanstack/react-query";
-import type { TimezoneEntry } from "@pidash/api-client";
+import type { TimezoneEntry } from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 import { timezonesQueryOptions, useUpdateTimezone } from "../shell/preferences.js";

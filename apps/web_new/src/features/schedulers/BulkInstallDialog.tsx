@@ -9,8 +9,8 @@
 // and a failure notice, failures stay selected for a retry and successes
 // lock as installed.
 
-import { createSchedulerBinding, listSchedulerBindings, type ProjectDetails, type Scheduler } from "@pidash/api-client";
-import { Button, Dialog, Input } from "@pidash/kit";
+import { createSchedulerBinding, listSchedulerBindings, type ProjectDetails, type Scheduler } from "@open-dash/api-client";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 

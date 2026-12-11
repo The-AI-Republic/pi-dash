@@ -7,8 +7,8 @@ import { createMemoryHistory, createRouter, isRedirect, RouterProvider } from "@
 import { render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ApiClient, Transport, TransportInit } from "@pidash/api-client";
-import { ApiError } from "@pidash/api-client";
+import type { ApiClient, Transport, TransportInit } from "@open-dash/api-client";
+import { ApiError } from "@open-dash/api-client";
 
 // Stand-in for the auth card: its internals belong to the auth area.
 // What this suite owns is the search schema, the signed-out-only gate,

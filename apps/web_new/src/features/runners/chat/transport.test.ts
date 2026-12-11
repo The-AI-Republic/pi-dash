@@ -5,7 +5,7 @@
 // session's SSE feed through the platform stream, parses `chat.event`
 // frames against the contract, and reports unreadable frames and broken
 // channels without duplicating frames.
-import type { ApiClient, ChatEvent } from "@pidash/api-client";
+import type { ApiClient, ChatEvent } from "@open-dash/api-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { platform, type EventStream, type StreamInit, type StreamMessage } from "../../../core/platform/index.js";

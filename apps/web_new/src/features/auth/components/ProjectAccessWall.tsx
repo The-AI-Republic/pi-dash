@@ -11,7 +11,7 @@
 // action; the copy and the focus handling stay here so the wall cannot
 // drift into two shapes.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { authStepInputProps } from "../focus.js";

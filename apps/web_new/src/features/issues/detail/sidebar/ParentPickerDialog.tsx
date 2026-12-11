@@ -8,8 +8,8 @@
 // the name. Picking reports the id and closes; an empty answer names the
 // query. Results settle behind a short debounce.
 
-import { Dialog, Input, Skeleton } from "@pidash/kit";
-import { searchIssues, type IssueSearchHit } from "@pidash/api-client";
+import { Dialog, Input, Skeleton } from "@open-dash/kit";
+import { searchIssues, type IssueSearchHit } from "@open-dash/api-client";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

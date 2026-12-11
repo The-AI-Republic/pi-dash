@@ -8,7 +8,7 @@
 // nothing when no update waits, which is also the web bundle's whole story.
 
 import { ArrowUpCircle } from "lucide-react";
-import { Button, IconButton, Spinner, Tooltip } from "@pidash/kit";
+import { Button, IconButton, Spinner, Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import { platform } from "../../core/platform/index.js";

@@ -7,7 +7,7 @@
 // a static re-export of the controls would pull the dispatch code into
 // every eager barrel importer's closure, including the initial chain
 // (NEWFRONT-867).
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import type { IssueReTickActionProps, IssueRunRowProps } from "./IssueAgentActions.js";

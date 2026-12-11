@@ -8,7 +8,7 @@
 // archived list stays out of every automatic refetch (see queries.ts).
 
 import type { QueryClient } from "@tanstack/react-query";
-import { CYCLE_ANALYTICS_TYPES } from "@pidash/api-client";
+import { CYCLE_ANALYTICS_TYPES } from "@open-dash/api-client";
 
 import { cycleKeys } from "./keys.js";
 

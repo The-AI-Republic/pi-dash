@@ -10,9 +10,9 @@
 // (NEWFRONT-283, defaults to the card shell), `renderCreateDialog`
 // (NEWFRONT-284, mounted when the creation buttons open it), and the
 // header control slots passed straight through.
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
-import type { ProjectDetails } from "@pidash/api-client";
+import type { ProjectDetails } from "@open-dash/api-client";
 
 import { ProjectCard } from "./ProjectCard.js";
 import { ProjectsEmptyState } from "./ProjectsEmptyState.js";

@@ -12,7 +12,7 @@
 // create/createApi.ts, the description panel in ModalDescription.tsx,
 // and the parent search and draft prompt in their own modules.
 
-import { Button, Dialog, Input, Switch } from "@pidash/kit";
+import { Button, Dialog, Input, Switch } from "@open-dash/kit";
 import * as React from "react";
 
 import {
@@ -20,7 +20,7 @@ import {
   ISSUE_DESCRIPTION_ENTITY_TYPE,
   type DraftIssueCreateInput,
   type IssueSearchHit,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { edition } from "../../../core/edition/index.js";
 import {

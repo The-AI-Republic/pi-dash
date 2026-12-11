@@ -8,7 +8,7 @@
 // Writes go through the thin page contracts; full page ownership
 // stays in the pages area.
 
-import { PAGE_ACCESS_PRIVATE, PAGE_ACCESS_PUBLIC } from "@pidash/api-client";
+import { PAGE_ACCESS_PRIVATE, PAGE_ACCESS_PUBLIC } from "@open-dash/api-client";
 
 import type { PidashCommand } from "../../commands/registry.js";
 import { CONTEXT_INDICATORS, CONTEXT_SECTIONS } from "./types.js";

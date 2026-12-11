@@ -6,7 +6,7 @@
 // with icon plus label and a checkmark on the selected entry; an
 // exclusion list hides options. Labels reuse the layout kinds so the
 // picker and the header switcher name layouts identically.
-import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@pidash/kit";
+import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@open-dash/kit";
 import * as React from "react";
 
 import { LayoutIcon } from "../components/LayoutIcon.js";

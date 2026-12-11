@@ -11,7 +11,7 @@
 import { Star } from "lucide-react";
 import * as React from "react";
 
-import type { PageRow as PageRowData } from "@pidash/api-client";
+import type { PageRow as PageRowData } from "@open-dash/api-client";
 
 import { usePageFavorite } from "../api/mutations.js";
 import { pageDisplayTitle } from "../lib/pageList.js";

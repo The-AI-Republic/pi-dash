@@ -12,7 +12,7 @@
 // favourite star and the shared row menu, and every write re-reads the one
 // collection.
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
@@ -61,11 +61,10 @@ import { PageRowConnected } from "./PageRowConnected.js";
 import { PageNestedMoveDialog } from "./PageNestedMoveDialog.js";
 import { PageTree } from "./PageTree.js";
 import { pageDeleteKnownCount, pageDiscoveryRows, pageTreeRoots, type PageNestedRow } from "../lib/pageNested.js";
-import { edition, isPageMoveEnabled } from "../../../core/edition/index.js";
 import { registerCommands, registerPalettePages } from "../../../shared/commands/index.js";
 import { buildPageJumpCommand } from "../palette/pageJumpCommands.js";
 import { projectPagesJumpPage } from "../palette/pageJumpPage.js";
-import type { PageRow as PageRowData } from "@pidash/api-client";
+import type { PageRow as PageRowData } from "@open-dash/api-client";
 
 export interface PagesListScreenProps {
   workspaceSlug: string;
@@ -201,7 +200,10 @@ export function PagesListScreen({ workspaceSlug, projectId, tab }: PagesListScre
   const role = roles.data?.[projectId] ?? null;
   const viewerIsAdmin = isProjectAdmin(role);
   const canCreate = isProjectAuthorized(role);
-  const canMovePages = isPageMoveEnabled(edition);
+  // A member or admin of this project may move pages to another project
+  // where they are also a member (PDASHOSS01-347); the row builder still
+  // hides the entry on a locked page (PAGE-017).
+  const canMovePages = canCreate;
   const canStar = isProjectAuthorized(role);
   const canManageFeatures = isProjectAdmin(role);
   const refreshing = pages.isFetching && !pages.isPending && rows.length > 0;

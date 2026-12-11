@@ -7,7 +7,7 @@
 // view). The Options popover switches mode and weekend columns and
 // closes itself after a pick on narrow screens.
 
-import { Button, IconButton, Popover } from "@pidash/kit";
+import { Button, IconButton, Popover } from "@open-dash/kit";
 import { Check, ChevronLeft, ChevronRight, SlidersHorizontal } from "lucide-react";
 import * as React from "react";
 

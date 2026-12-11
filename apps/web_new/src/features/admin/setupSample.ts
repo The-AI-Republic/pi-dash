@@ -11,8 +11,8 @@
 // verified only when both hold: the run completed with a result, and
 // the sample issue sits in a completed state. setupSampleApi.ts reads
 // those facts.
-import { RunnerSampleResult } from "@pidash/api-client";
-import type { AgentRun, Runner, RunnerList, RunStatus } from "@pidash/api-client";
+import { RunnerSampleResult } from "@open-dash/api-client";
+import type { AgentRun, Runner, RunnerList, RunStatus } from "@open-dash/api-client";
 
 /** Run statuses after which the run never changes again (the server's terminal set). */
 const FINAL_RUN_STATUSES: ReadonlySet<RunStatus> = new Set(["completed", "failed", "cancelled", "refused", "blocked"]);

@@ -10,7 +10,7 @@
 // without a date on the filtered side never matches, so drafts drop out
 // of every dated filter. Nothing here issues a request.
 
-import type { CycleRow as CycleRowData } from "@pidash/api-client";
+import type { CycleRow as CycleRowData } from "@open-dash/api-client";
 
 import { instantToProjectDate, projectToday } from "./cycleDates.js";
 

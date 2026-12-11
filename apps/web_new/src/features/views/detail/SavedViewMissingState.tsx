@@ -7,7 +7,7 @@
 // the detail never tries to guess which failure it saw. The header chrome
 // is absent here; the only exit is back to the project's views list.
 
-import { Button, emptyStateImagePath } from "@pidash/kit";
+import { Button, emptyStateImagePath } from "@open-dash/kit";
 import * as React from "react";
 
 import { MISSING_VIEW_BACK_LABEL, MISSING_VIEW_DESCRIPTION, MISSING_VIEW_TITLE } from "./model.js";

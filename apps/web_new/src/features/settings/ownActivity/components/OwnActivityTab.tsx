@@ -7,7 +7,7 @@
 // further page exists; a member with no history sees an illustration
 // that follows the light or dark mode currently applied.
 
-import { Button, EmptyState, Spinner } from "@pidash/kit";
+import { Button, EmptyState, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { useMe } from "../../../../core/session/index.js";

@@ -8,7 +8,7 @@
 // stays out of the eager route chain: both issue routes request it through
 // the lazy leaves module, and the skeleton shows while its chunk lands.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import * as React from "react";
 
 import { ListSkeleton } from "../loaders/ListSkeleton.js";

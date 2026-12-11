@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
-import type { HomePreferenceList } from "@pidash/api-client";
+import type { HomePreferenceList } from "@open-dash/api-client";
 
 import { planWidgetReorder, surfacedWidgetPrefs, widgetDisplayName } from "./manageWidgets.js";
 

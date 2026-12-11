@@ -8,7 +8,7 @@
 // invalidation, and failures remove the temp row again.
 
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 interface ListCacheData {
   results: IssueListItem[];

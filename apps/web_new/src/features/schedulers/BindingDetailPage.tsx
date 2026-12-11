@@ -9,7 +9,7 @@
 // through the binding's own runs endpoint. A definition or install the API
 // no longer answers with lands on a not-available notice with a way back.
 
-import { Button, Skeleton, Switch } from "@pidash/kit";
+import { Button, Skeleton, Switch } from "@open-dash/kit";
 import { Link, useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 
@@ -39,7 +39,7 @@ import { EditInstallDialog } from "./EditInstallDialog.js";
 import { useSchedulerBindingDetail, useSchedulerBindingRuns, useToggleSchedulerBinding } from "./installData.js";
 import type { RunTone } from "./bindingDetail.js";
 import { UninstallInstallDialog } from "./UninstallInstallDialog.js";
-import type { SchedulerBinding } from "@pidash/api-client";
+import type { SchedulerBinding } from "@open-dash/api-client";
 
 export const NOT_AVAILABLE_TEXT = "This scheduler install is not available. It may have been uninstalled.";
 export const BACK_TO_LIST_LABEL = "Back to schedulers";

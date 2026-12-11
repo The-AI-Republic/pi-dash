@@ -7,7 +7,7 @@
 // becomes the draft mark. A refused upload keeps the dialog open with the
 // reason; nothing is persisted until the form saves.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import { Upload } from "lucide-react";
 import * as React from "react";
 

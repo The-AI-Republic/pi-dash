@@ -11,8 +11,8 @@
 // pagination or refresh, and an empty instance shows a zero count
 // with no rows and no illustration.
 import { Link } from "@tanstack/react-router";
-import type { AdminWorkspace } from "@pidash/api-client";
-import { Badge, Button, Skeleton, Spinner, Tooltip } from "@pidash/kit";
+import type { AdminWorkspace } from "@open-dash/api-client";
+import { Badge, Button, Skeleton, Spinner, Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import { CrossAppLink } from "../../../shared/coexistence/index.js";

@@ -10,10 +10,10 @@
 // a project admin. Copy and open act on the canonical view address
 // `/{ws}/projects/{p}/views/{id}`, never the current pathname+search.
 
-import { IconButton, Menu, type MenuEntry } from "@pidash/kit";
+import { IconButton, Menu, type MenuEntry } from "@open-dash/kit";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { deleteProjectView, type SavedView, type SavedViewList } from "@pidash/api-client";
+import { deleteProjectView, type SavedView, type SavedViewList } from "@open-dash/api-client";
 import { Ellipsis, ExternalLink, Globe, Link2, Pencil, Trash2 } from "lucide-react";
 import * as React from "react";
 

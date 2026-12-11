@@ -7,7 +7,7 @@
 // issue-read inputs (a default's static condition or a custom's stored
 // expression), and decides which stored layout the body renders.
 
-import type { SavedView, SavedViewPatch } from "@pidash/api-client";
+import type { SavedView, SavedViewPatch } from "@open-dash/api-client";
 
 import type { Edition } from "../../../core/edition/index.js";
 import { isLayoutKind, type LayoutKind } from "../../issues/index.js";

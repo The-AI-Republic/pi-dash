@@ -3,12 +3,12 @@
 // See the LICENSE file for details.
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@pidash/api-client", () => ({
+vi.mock("@open-dash/api-client", () => ({
   listProjectDetails: vi.fn(),
   listProjects: vi.fn(),
 }));
 
-import { listProjectDetails, listProjects } from "@pidash/api-client";
+import { listProjectDetails, listProjects } from "@open-dash/api-client";
 
 import { projectKeys } from "./keys.js";
 import { projectDetailsQueryOptions, projectsQueryOptions } from "./queries.js";

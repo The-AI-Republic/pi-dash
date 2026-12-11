@@ -5,7 +5,7 @@
 // once, warms the active tab's list only while the feature is on, and
 // never turns a refused row read into a navigation failure.
 import { QueryClient } from "@tanstack/react-query";
-import { createClient } from "@pidash/api-client";
+import { createClient } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { preloadIntakeRoute } from "./preload.js";

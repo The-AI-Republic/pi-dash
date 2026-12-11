@@ -18,7 +18,7 @@ import {
   type ProjectRepositoryStatus,
   type ProjectSettingsDetail,
   type ProjectUpdateInput,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient, getProviderWriteClient } from "../../../../core/api/client.js";
 import { notifyError, notifySuccess } from "../../../../shared/shell/index.js";

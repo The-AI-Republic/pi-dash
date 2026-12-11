@@ -6,7 +6,7 @@
 // its action opens the external pricing or sales page in a new tab and
 // leaves the page untouched. Presentational: the page holds the state.
 
-import { Badge } from "@pidash/kit";
+import { Badge } from "@open-dash/kit";
 import { ArrowUpRight } from "lucide-react";
 import * as React from "react";
 

@@ -12,17 +12,17 @@ import { act, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { UserActivityPage, UserProfileSegregation, UserProfileStats } from "@pidash/api-client";
+import type { UserActivityPage, UserProfileSegregation, UserProfileStats } from "@open-dash/api-client";
 import {
   getUserProfileActivity,
   getUserProfileSegregation,
   getUserProfileStats,
   listProjects,
   listUserProfileIssues,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return {
     ...original,
     getUserProfileActivity: vi.fn(),

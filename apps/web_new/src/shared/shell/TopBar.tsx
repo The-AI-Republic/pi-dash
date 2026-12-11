@@ -13,7 +13,7 @@
 // On desktop the shell keeps a standard native title bar (which provides
 // dragging and the macOS traffic lights); this header mirrors the location
 // in the native window title, like TitleBar.
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { Inbox, PanelLeft, Star } from "lucide-react";
 import * as React from "react";
 

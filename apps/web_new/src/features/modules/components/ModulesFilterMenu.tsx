@@ -13,8 +13,8 @@
 // archived screen mounts this menu with favorites and status hidden, so
 // those are props, never a second copy.
 
-import { Avatar, Button, Popover } from "@pidash/kit";
-import type { ModuleStatus, WorkspaceMember } from "@pidash/api-client";
+import { Avatar, Button, Popover } from "@open-dash/kit";
+import type { ModuleStatus, WorkspaceMember } from "@open-dash/api-client";
 import { ListFilter, Search, X } from "lucide-react";
 import * as React from "react";
 

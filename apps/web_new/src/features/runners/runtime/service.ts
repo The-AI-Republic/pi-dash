@@ -31,7 +31,7 @@ import {
   getProject,
   startDeviceGrant,
   type ApiClient,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import type {
   AgentRuntimeApi,

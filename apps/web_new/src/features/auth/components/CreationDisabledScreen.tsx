@@ -8,7 +8,7 @@
 // prefilled subject and a body template signed by the requester. Written
 // from parity/specs/auth.md.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { buildAdminRequestMailto } from "../workspace.js";

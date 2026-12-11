@@ -11,7 +11,7 @@
 
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { ChatSession, Runner } from "@pidash/api-client";
+import type { ChatSession, Runner } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { chatKeys } from "./keys.js";

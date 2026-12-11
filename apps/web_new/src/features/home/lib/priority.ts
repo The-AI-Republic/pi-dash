@@ -6,7 +6,7 @@
 // the display label, never the raw lowercase enum value. Unknown values
 // resolve to null so the marker is omitted instead of guessed.
 
-import type { BadgeTone } from "@pidash/kit";
+import type { BadgeTone } from "@open-dash/kit";
 
 const LABELS: Record<string, string> = {
   urgent: "Urgent",

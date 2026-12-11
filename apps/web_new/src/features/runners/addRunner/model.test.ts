@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 // Form rules (RUN-006/007/009): validation text, the project/pod cascade,
 // machine auto-selection and snap-back, agent gating and the failure copy.
-import type { Pod } from "@pidash/api-client";
+import type { Pod } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

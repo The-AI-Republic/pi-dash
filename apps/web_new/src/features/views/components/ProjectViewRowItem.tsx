@@ -8,7 +8,7 @@
 // dialog. The marker click exists on cloud builds only (the publish
 // slot); OSS rows never wire it.
 
-import type { SavedView } from "@pidash/api-client";
+import type { SavedView } from "@open-dash/api-client";
 import * as React from "react";
 
 import { edition } from "../../../core/edition/index.js";

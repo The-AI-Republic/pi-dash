@@ -6,7 +6,7 @@
 // middleware: a 401 here means "anonymous", never "session expired".
 
 import { QueryClient } from "@tanstack/react-query";
-import { createClient, type ApiClient, type Transport } from "@pidash/api-client";
+import { createClient, type ApiClient, type Transport } from "@open-dash/api-client";
 
 import { platform, toApiTransport } from "../../../core/platform/index.js";
 

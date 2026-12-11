@@ -12,8 +12,8 @@
 // own slices' slots. Guests read the same action row with every write
 // entry disabled.
 
-import { Button, Menu, type MenuEntry } from "@pidash/kit";
-import type { Issue, ProjectDetails, SubIssueItem } from "@pidash/api-client";
+import { Button, Menu, type MenuEntry } from "@open-dash/kit";
+import type { Issue, ProjectDetails, SubIssueItem } from "@open-dash/api-client";
 import { Link2, Paperclip, Plus, Split, Workflow } from "lucide-react";
 import * as React from "react";
 

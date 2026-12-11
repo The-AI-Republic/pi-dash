@@ -9,7 +9,7 @@
 // first paint never pays for tab rules it never calls (NEWFRONT-870,
 // size gate). Pure: the screen, the reads and the tests share it.
 
-import { INTAKE_STATUS, type IntakeStatus } from "@pidash/api-client";
+import { INTAKE_STATUS, type IntakeStatus } from "@open-dash/api-client";
 
 import { INTAKE_TABS, type IntakeTab } from "./tabs.js";
 

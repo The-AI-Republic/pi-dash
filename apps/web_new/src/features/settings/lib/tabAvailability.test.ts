@@ -4,7 +4,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 
-import { createClient } from "@pidash/api-client";
+import { createClient } from "@open-dash/api-client";
 import { isTabAddressServed, loadSelfManagedMarker, tabHasInstanceGate } from "./tabAvailability.js";
 
 function clientReturning(config: unknown): { queryClient: QueryClient; apiClient: ReturnType<typeof createClient> } {

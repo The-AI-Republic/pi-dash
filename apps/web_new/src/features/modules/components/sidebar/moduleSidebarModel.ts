@@ -8,7 +8,7 @@
 // when the project's active estimate system is the points family; a time
 // or categories system is not a points system and renders no row.
 
-import type { EstimateList, ModuleStatus } from "@pidash/api-client";
+import type { EstimateList, ModuleStatus } from "@open-dash/api-client";
 
 export const MODULE_STATUS_LABELS: Record<ModuleStatus, string> = {
   backlog: "Backlog",

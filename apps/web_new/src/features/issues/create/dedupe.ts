@@ -8,7 +8,7 @@
 // supplies the debounced search; the dialog consumes only this shape.
 
 import { useQuery } from "@tanstack/react-query";
-import { searchIssues, type IssueSearchHit, type IssueSearchResults } from "@pidash/api-client";
+import { searchIssues, type IssueSearchHit, type IssueSearchResults } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

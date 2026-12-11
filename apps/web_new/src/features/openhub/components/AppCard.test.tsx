@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { OpenhubApp } from "@pidash/api-client";
+import type { OpenhubApp } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 

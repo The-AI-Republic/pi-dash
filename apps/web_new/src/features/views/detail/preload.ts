@@ -12,7 +12,7 @@
 // quietly and the screen renders the empty state from the settled cache.
 // Only the layout chunk's own failure is left to throw.
 
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import type { QueryClient } from "@tanstack/react-query";
 
 import {

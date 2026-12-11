@@ -7,7 +7,7 @@
 // title search, the structured filters and their chip labels. Pure, so
 // the route, the components and the tests share exactly one reading.
 
-import type { PageRow } from "@pidash/api-client";
+import type { PageRow } from "@open-dash/api-client";
 import { PAGE_LIST_TABS, parsePageListSearch, type PageListSearch, type PageListTab } from "./pageListSearch.js";
 
 export { PAGE_LIST_TABS, parsePageListSearch };

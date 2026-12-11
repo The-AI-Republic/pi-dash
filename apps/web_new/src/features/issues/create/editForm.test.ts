@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { IssuePatch } from "@pidash/api-client";
+import type { IssuePatch } from "@open-dash/api-client";
 
 import { emptyCreateForm, type CreateFormState } from "./createForm.js";
 import {

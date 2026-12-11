@@ -10,7 +10,7 @@
 // a refused row stays listed, greyed, with the rule's sentence under its
 // name, so the reader sees where the workflow leads without being able to
 // take it. Without a gate every row is open, which is the community case.
-import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@pidash/kit";
+import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@open-dash/kit";
 import * as React from "react";
 
 import { describeChip, PropertyChip } from "./PropertyChip.js";

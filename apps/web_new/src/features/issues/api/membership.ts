@@ -9,7 +9,7 @@
 // flag so the control locks while the request is in flight.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { addIssueToCycle, removeIssueFromCycle, setIssueModules } from "@pidash/api-client";
+import { addIssueToCycle, removeIssueFromCycle, setIssueModules } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { rollbackSnapshots, snapshotQueries } from "../../../core/query/optimistic.js";

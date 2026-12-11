@@ -8,7 +8,7 @@
 
 import { Check } from "lucide-react";
 import * as React from "react";
-import type { MenuEntry } from "@pidash/kit";
+import type { MenuEntry } from "@open-dash/kit";
 
 import { LAYOUT_LABELS, type LayoutKind } from "../layouts/kinds.js";
 import { LayoutIcon } from "./LayoutIcon.js";
