@@ -41,16 +41,16 @@ Catalogue record states: `inventoried` → `covered` → `operation-built` →
 Each stage ends at a gate. Work in a later stage is blocked in the tracker by the gate
 issue of the stage before it.
 
-| Stage | Purpose                                                                                          | Issues (est.)      | Parallel | Gate                                                           |
-| ----- | ------------------------------------------------------------------------------------------------ | ------------------ | -------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| 0     | Enablement: project branch, runner, baseline, catalogue, ratchet, journey suite                  | 10                 | mostly   | Maintainer approves the design decisions (design §11)          |
-| 1     | Foundation kernel: actor, authz, errors, fields, loaders                                         | 10                 | partly   | Kernel compiles and is unit-tested; nothing rewired yet        |
-| 2     | Pilot: issue update on web, v1 and MCP                                                           | 9                  | no       | Maintainer reviews the pilot and approves the rewritten recipe |
-| 3     | Work-item family                                                                                 | ~55                | by lane  | Spot-check per wave                                            |
-| 4     | Projects, planning, assets, schedulers                                                           | ~80                | by lane  | Spot-check per wave                                            |
-| 5     | Read operations for the in-scope actions, plumbing, domain forks, `crates/db`, removal of legacy | ~40 plus the reads | by lane  | Every done criterion in design §10 except the merge itself     | Every in-scope action is `migrated` and `cleaned`; the design §10 criteria about the code hold on `new_bk_dev` |
-| 6     | Validation of the branch as a whole (design D20)                                                 | 5                  | partly   | Maintainer signs the exit checklist                            | Maintainer signs the exit checklist (UOP-88)                                                                   |
-| 7     | Final merge of `new_bk_dev` to `main`                                                            | 3                  | no       | Maintainer approves the merge                                  | Maintainer approves the merge (UOP-98)                                                                         |
+| Stage | Purpose                                                                                          | Issues (est.)      | Parallel | Gate                                                                                                           |
+| ----- | ------------------------------------------------------------------------------------------------ | ------------------ | -------- | -------------------------------------------------------------------------------------------------------------- |
+| 0     | Enablement: project branch, runner, baseline, catalogue, ratchet, journey suite                  | 10                 | mostly   | Maintainer approves the design decisions (design §11)                                                          |
+| 1     | Foundation kernel: actor, authz, errors, fields, loaders                                         | 10                 | partly   | Kernel compiles and is unit-tested; no handler calls a typed operation yet                                     |
+| 2     | Pilot: issue update on web, v1 and MCP                                                           | 9                  | no       | Maintainer reviews the pilot and approves the rewritten recipe                                                 |
+| 3     | Work-item family                                                                                 | ~55                | by lane  | Spot-check per wave                                                                                            |
+| 4     | Projects, planning, assets, schedulers                                                           | ~80                | by lane  | Spot-check per wave                                                                                            |
+| 5     | Read operations for the in-scope actions, plumbing, domain forks, `crates/db`, removal of legacy | ~40 plus the reads | by lane  | Every in-scope action is `migrated` and `cleaned`; the design §10 criteria about the code hold on `new_bk_dev` |
+| 6     | Validation of the branch as a whole (design D20)                                                 | 5                  | partly   | Maintainer signs the exit checklist (UOP-88)                                                                   |
+| 7     | Final merge of `new_bk_dev` to `main`                                                            | 3                  | no       | Maintainer approves the merge (UOP-98)                                                                         |
 
 Catching up with `main` (UOP-80, UOP-81) runs beside every stage and is not counted here.
 
@@ -70,23 +70,40 @@ UOP-08 counts the read actions that two or more frontends reach, and the read pi
 
 Design D18: the whole project is developed on `new_bk_dev` and merged to `main` once.
 
-**The branch.** `new_bk_dev` is cut from `main` in the OSS repository when the project
-starts (UOP-09). The private repository gets a branch of the same name, and its
-`OSS_PIN` points at commits of the OSS `new_bk_dev`. Both are protected: changes arrive
-only through PRs, and nobody pushes to them directly.
+**The branch.** `new_bk_dev` already exists in both repositories. UOP-09 does not cut
+it again: it brings each branch level with its `main` and protects it. The private
+`OSS_PIN` points at commits of the OSS `new_bk_dev`. Changes arrive only through PRs, and
+nobody pushes to either branch directly.
+
+`main` has renamed the Cargo packages since the branch was cut (`opendash-services`,
+`opendash-api`, `opendash-sdk`); the library names are unchanged (`pidash_services`,
+`pidash_api`, `pidash_sdk`). The commands in this file use the new package names. The
+rename also breaks the overlay compile check as it stands: the workflow rewrites the
+private dependency on the SDK to a local path and drops its `package` field, so Cargo
+looks in that path for a package under the old name. UOP-09 fixes the rewrite, and is
+not done until one `cargo test -p opendash-services` run and one overlay compile have
+passed on the caught-up branches. No other issue is generated before that.
 
 **CI.** At the research basis 49 of the 55 OSS workflows are restricted to `main` by a
 branch filter, and scheduled workflows run only on the default branch. UOP-09 extends
-the PR and push triggers of the workflows a `rust-api/` change needs to `new_bk_dev`, and
-adds a nightly job that checks out `new_bk_dev` and runs the contract matrix.
+the PR and push triggers of the workflows a `rust-api/` change needs to `new_bk_dev`.
+
+The nightly contract matrix needs something to start it, because a schedule on a
+non-default branch never fires. UOP-09 adds a small scheduled workflow on `main` that
+checks out `new_bk_dev`, runs the matrix and records the commit it tested. It is the
+second CI-only file on `main` (design D18). UOP-09 is not done until one scheduled run,
+not a manual one, has passed against a recorded commit of `new_bk_dev`.
 
 The overlay compile check (`rust-api-private-overlay.yml`) checks out the private `main`
 by name. Extending its trigger is not enough: it would compile the private `main`, whose
 callers still use the legacy SDK paths, against a branch that is removing them. UOP-09
-makes the checkout follow the PR's target: a PR into `new_bk_dev` compiles the private
-`new_bk_dev`, and a PR into `main` keeps compiling the private `main`. UOP-97 runs the
-same check for the pair that will be merged: the private `new_bk_dev` against the result
-of merging the OSS `new_bk_dev` into `main`.
+makes the checkout follow the PR: a PR whose target or source branch is `new_bk_dev`
+compiles the private `new_bk_dev`, and any other PR into `main` keeps compiling the
+private `main`. The source-branch case is the final merge PR. It targets `main`, and
+without this rule it would compile the private `main`, whose callers still use the SDK
+paths that UOP-94 removed. UOP-97 runs the check for the pair that will be merged, the
+private `new_bk_dev` against the result of merging the OSS `new_bk_dev` into `main`, and
+records the private commit it used. UOP-98 merges that commit and no other.
 
 **Test deployment.** The head of `new_bk_dev`, with the private branch, is deployed to
 the test host continuously. It is the only place the project runs as a whole before the
@@ -117,9 +134,10 @@ operation, adds or updates the contract case that `main` added for it, and cites
 concerns.
 
 **What does not change on `main`.** No backend code of the project reaches `main` before
-stage 7. The one thing that lands there early is the layering guard with its allowlist
-(UOP-04, design D18): it runs on `main` with the handler-side rules only, seeded from
-`main`, so that handler files there cannot gain new violations while the project runs.
+stage 7. Two CI files land there early (design D18). The layering guard with its
+allowlist (UOP-04) runs on `main` with the handler-side rules only, seeded from `main`,
+so that handler files there cannot gain new violations while the project runs. The
+scheduled workflow that starts the nightly matrix (UOP-09) is the other.
 
 ## 4. Units
 
@@ -127,17 +145,17 @@ Unit ids are stable and appear in issue titles, PR titles and code comments.
 
 ### Stage 0: enablement
 
-| Unit   | Repo | Summary                                                                                                                                                                                                                                                                                                                                                                                                           | Blocked by      |
-| ------ | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| UOP-01 | OSS  | `rust-api/scripts/contract-run.sh <suite>…`: create or reuse a scratch database, migrate, boot `pidash-api serve` (and `worker` for worker suites) with the CI flag set, run the suites with `PIDASH_CONTRACT_BACKEND=rust`, tear down. Document it in `contract-tests/README.md`.                                                                                                                                |                 |
-| UOP-02 | OSS  | Baseline: make the contract matrix green on `new_bk_dev`, or list each failing suite in `KNOWN_RUST_FAILURES.md` with its issue. Record per-suite pass counts in `rust-api/docs/operations/baseline.md`.                                                                                                                                                                                                          | UOP-01, UOP-09  |
-| UOP-03 | OSS  | `rust-api/scripts/action_catalogue.py`: parse every `.route(...)` in `crates/api/src`, emit `catalogue.json` and `catalogue.md`; `--check` fails when a route has no record. Seed action ids and frontend pairing from `current-state.md` §8.                                                                                                                                                                     |                 |
-| UOP-04 | OSS  | `rust-api/scripts/layering_guard.py` with a seeded allowlist and `rust-api-layering-guard.yml` (design §7). Lands on `main` and on `new_bk_dev`: the PR targets `main` and reaches the branch by the next catch-up. On `main` only the handler-side rules run.                                                                                                                                                    |                 |
-| UOP-05 | OSS  | `rust-api/docs/operations/recipe.md` (first draft from design §4–§5), `drift.md` (seeded from design §5.3 and `current-state.md` §6–§7), and pointers from `AGENTS.md` and `rust-api/README.md`, including the waiver of the foundation-crates rule. The waiver itself is already in `rust-api/README.md` (PR #3703).                                                                                             | design approved |
-| UOP-06 | OSS  | `rust-api-contract-affected.yml`: on a PR labelled `contract`, or on dispatch with a suite list, run those suites against the PR build using UOP-01.                                                                                                                                                                                                                                                              | UOP-01          |
-| UOP-07 | OSS  | CI rule: a PR whose title carries a `UOP-` migrate unit fails if it changes `contract-tests/` or `fixtures/` without citing a `DIFF-n` row added in the same PR.                                                                                                                                                                                                                                                  | UOP-04          |
-| UOP-08 | OSS  | Complete the catalogue: every write and read action of each module, one inventory issue per `app_*` module. Mark every action as in scope or out of scope by the test in design D21 (reachable from two or more of web, v1 and MCP), and enumerate the read actions that are in scope.                                                                                                                            | UOP-03          |
-| UOP-09 | both | Project branch (§3.1): cut `new_bk_dev` from `main` in both repositories and protect it; point the private `OSS_PIN` at it; extend the workflows a `rust-api/` change needs to PRs and pushes on `new_bk_dev`; make the overlay compile check use the private `new_bk_dev` for PRs into `new_bk_dev` (§3.1); add the nightly contract matrix on the branch; deploy the branch head to the test host. Filed first. | design approved |
+| Unit   | Repo | Summary                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Blocked by      |
+| ------ | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| UOP-01 | OSS  | `rust-api/scripts/contract-run.sh <suite>…`: create or reuse a scratch database, migrate, boot `pidash-api serve` (and `worker` for worker suites) with the CI flag set, run the suites with `PIDASH_CONTRACT_BACKEND=rust`, tear down. Document it in `contract-tests/README.md`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |                 |
+| UOP-02 | OSS  | Baseline: make the contract matrix green on `new_bk_dev`, or list each failing suite in `KNOWN_RUST_FAILURES.md` with its issue. Record per-suite pass counts in `rust-api/docs/operations/baseline.md`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | UOP-01, UOP-09  |
+| UOP-03 | OSS  | `rust-api/scripts/action_catalogue.py`: parse every `.route(...)` in `crates/api/src`, emit `catalogue.json` and `catalogue.md`; `--check` fails when a route has no record. Seed action ids and frontend pairing from `current-state.md` §8.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |                 |
+| UOP-04 | OSS  | `rust-api/scripts/layering_guard.py` with a seeded allowlist and `rust-api-layering-guard.yml` (design §7). Lands on `main` and on `new_bk_dev`: the PR targets `main` and reaches the branch by the next catch-up. It ships the handler-side rules only, on both branches; the two rules on `operations/` are switched on by UOP-10.                                                                                                                                                                                                                                                                                                                                                                                                                                       |                 |
+| UOP-05 | OSS  | `rust-api/docs/operations/recipe.md` (first draft from design §4–§5), `drift.md` (seeded from design §5.3 and `current-state.md` §6–§7), and pointers from `AGENTS.md` and `rust-api/README.md`, including the waiver of the foundation-crates rule. The waiver itself is already in `rust-api/README.md` (PR #3703).                                                                                                                                                                                                                                                                                                                                                                                                                                                       | design approved |
+| UOP-06 | OSS  | `rust-api-contract-affected.yml`: on a PR labelled `contract`, or on dispatch with a suite list, run those suites against the PR build using UOP-01.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | UOP-01          |
+| UOP-07 | OSS  | CI rule: a PR whose title carries a `UOP-` migrate unit fails if it changes `contract-tests/` or `fixtures/` without citing a `DIFF-n` row added in the same PR.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | UOP-04          |
+| UOP-08 | OSS  | Complete the catalogue: every write and read action of each module, one inventory issue per `app_*` module. Mark every action as in scope or out of scope by the test in design D21 (reachable from two or more of web, v1 and MCP), and enumerate the read actions that are in scope.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | UOP-03          |
+| UOP-09 | both | Project branch (§3.1). `new_bk_dev` already exists in both repositories: bring each level with its `main` and protect it; point the private `OSS_PIN` at it; extend the workflows a `rust-api/` change needs to PRs and pushes on `new_bk_dev`; make the overlay compile check select the private `new_bk_dev` when a PR's target or source is `new_bk_dev`, and fix its dependency rewrite for the renamed SDK package; add the scheduled workflow on `main` that runs the nightly contract matrix against `new_bk_dev`; deploy the branch head to the test host. Done when one `cargo test -p opendash-services` run, one overlay compile and one scheduled nightly run have passed on the caught-up branches. Filed first; no other issue is generated before it closes. | design approved |
 
 Every other unit in this file is blocked by UOP-09 and targets `new_bk_dev`.
 
@@ -150,34 +168,38 @@ Every other unit in this file is blocked by UOP-09 and targets `new_bk_dev`.
 
 ### Stage 1: foundation kernel
 
-None of these changes behaviour. Each adds code and tests; rewiring starts in stage 2.
+None of these is meant to change behaviour, and no handler calls a typed operation
+before stage 2. Two units do touch code that runs in production: UOP-16 and UOP-17 move
+the two existing field passes onto the shared kernel. They wait for the pilot's coverage
+units (UOP-20, UOP-21), so that the behaviour they must keep is pinned against the
+original validators first.
 
-| Unit   | Repo | Summary                                                                                                                                                                                                                                                                                                    | Blocked by     |
-| ------ | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| UOP-10 | OSS  | Move today's `operations/*.rs` under `operations/legacy/`; keep every SDK path and `SURFACE.txt` unchanged.                                                                                                                                                                                                | stage 0        |
-| UOP-11 | OSS  | `operations/actor.rs`: `Actor`, `Credential`, `Surface`, `RunContext`. `WriteCtx` gains `From<&Actor>`.                                                                                                                                                                                                    | UOP-10         |
-| UOP-12 | OSS  | `operations/authz.rs`: `Action`, `Rule`, `MemberFacts` loader, `ProjectGrant`/`WorkspaceGrant`, `authorize_*`. Transcribe the rules for the issue actions, reads included, from `GATE_*` and `V1WorkItemsRoute`. Add the list scope that the list loaders require (design D5). Generate `authz-matrix.md`. | UOP-11         |
-| UOP-13 | OSS  | `operations/error.rs`: `OpError` and its parts, with unit tests.                                                                                                                                                                                                                                           | UOP-10         |
-| UOP-14 | OSS  | `crates/api/src/surface/web.rs`: one session-to-`Actor` extractor, one `OpError` → web response renderer, one body-negotiation entry. Not yet used.                                                                                                                                                        | UOP-11, UOP-13 |
-| UOP-15 | OSS  | `crates/api/src/surface/v1.rs`: one API-key and machine-token → `Actor` extractor including the run header, one `OpError` → v1 renderer. Not yet used.                                                                                                                                                     | UOP-11, UOP-13 |
-| UOP-16 | OSS  | `operations/fields.rs`: the shared scalar parsing kernel. Port `operations/legacy/issues.rs` field parsing onto it with no behaviour change.                                                                                                                                                               | UOP-10         |
-| UOP-17 | OSS  | Port the web field pass (`app_issues/handlers_core.rs:686-1460`) onto `operations/fields.rs` with no behaviour change. Record every difference between the two former copies in `drift.md`.                                                                                                                | UOP-16         |
-| UOP-18 | OSS  | `read/issue.rs`: `LoadedIssue`, `IssueScope`, one loader; `DecodedIssue::from_loaded`. `read/project.rs`: `LoadedProject` and one resolver by id or identifier.                                                                                                                                            | UOP-10         |
-| UOP-19 | OSS  | `operations/deps.rs`: `Deps` with an effect policy (inline or queued drains, settings source), one constructor per frontend in `AppState` and exported for the overlay.                                                                                                                                    | UOP-10         |
+| Unit   | Repo | Summary                                                                                                                                                                                                                                                                                                    | Blocked by             |
+| ------ | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| UOP-10 | OSS  | Move today's `operations/*.rs` under `operations/legacy/`; keep every SDK path and `SURFACE.txt` unchanged. In the same PR, switch on the layering guard's two rules for `operations/` outside `legacy/` (design §7).                                                                                      | stage 0                |
+| UOP-11 | OSS  | `operations/actor.rs`: `Actor`, `Credential`, `Surface`, `RunContext`. `WriteCtx` gains `From<&Actor>`.                                                                                                                                                                                                    | UOP-10                 |
+| UOP-12 | OSS  | `operations/authz.rs`: `Action`, `Rule`, `MemberFacts` loader, `ProjectGrant`/`WorkspaceGrant`, `authorize_*`. Transcribe the rules for the issue actions, reads included, from `GATE_*` and `V1WorkItemsRoute`. Add the list scope that the list loaders require (design D5). Generate `authz-matrix.md`. | UOP-11                 |
+| UOP-13 | OSS  | `operations/error.rs`: `OpError` and its parts, with unit tests.                                                                                                                                                                                                                                           | UOP-10                 |
+| UOP-14 | OSS  | `crates/api/src/surface/web.rs`: one session-to-`Actor` extractor, one `OpError` → web response renderer, one body-negotiation entry. Not yet used.                                                                                                                                                        | UOP-11, UOP-13         |
+| UOP-15 | OSS  | `crates/api/src/surface/v1.rs`: one API-key and machine-token → `Actor` extractor including the run header, one `OpError` → v1 renderer. Not yet used.                                                                                                                                                     | UOP-11, UOP-13         |
+| UOP-16 | OSS  | `operations/fields.rs`: the shared scalar parsing kernel. Port `operations/legacy/issues.rs` field parsing onto it with no behaviour change.                                                                                                                                                               | UOP-10, UOP-20, UOP-21 |
+| UOP-17 | OSS  | Port the web field pass (`app_issues/handlers_core.rs:686-1460`) onto `operations/fields.rs` with no behaviour change. Record every difference between the two former copies in `drift.md`.                                                                                                                | UOP-16                 |
+| UOP-18 | OSS  | `read/issue.rs`: `LoadedIssue`, `IssueScope`, one loader; `DecodedIssue::from_loaded`. `read/project.rs`: `LoadedProject` and one resolver by id or identifier.                                                                                                                                            | UOP-10                 |
+| UOP-19 | OSS  | `operations/deps.rs`: `Deps` with an effect policy (inline or queued drains, settings source), one constructor per frontend in `AppState` and exported for the overlay.                                                                                                                                    | UOP-10                 |
 
 ### Stage 2: pilot (issue update)
 
-| Unit   | Repo    | Summary                                                                                                                                                                                                                                                                                                                                                                                                                     | Blocked by                     |
-| ------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| UOP-20 | OSS     | Coverage: add contract cases for issue PATCH on web and v1 for every row of design §5.3 and every `PB-` row citing the two handlers. Include: the order of the run rules against field validation on web and v1, for an explicit, an inferred and an absent run; a missing issue sent with an unreadable body; and the activity job emitted for a form body and for a JSON body with the same labels. No production change. | UOP-02                         |
-| UOP-21 | private | Coverage: pin `pidash_update_issue` behaviour in `mcp_suite`, and add `mcp_suite` to a private workflow.                                                                                                                                                                                                                                                                                                                    | UOP-02                         |
-| UOP-22 | OSS     | `operations/issue/change.rs` and wire adapters: `app_issues::wire::issue_change`, `v1_work_items::wire::issue_change`. Unit-tested against the existing field passes.                                                                                                                                                                                                                                                       | UOP-17                         |
-| UOP-23 | OSS     | `operations/issue/validate.rs`: one object-level validator with the web kernel's injected, lazy probes; both former rule sets expressed as policy until decided.                                                                                                                                                                                                                                                            | UOP-22                         |
-| UOP-24 | OSS     | `operations/issue/update.rs`: `open` and `apply` (design §5.2), exported through the SDK. `apply` takes its actor from the grant and builds the write from the row it locks in its own transaction. Includes a test that sends two concurrent updates to different fields of one issue and finds both stored. Not yet called.                                                                                               | UOP-12, UOP-18, UOP-19, UOP-23 |
-| UOP-25 | OSS     | Repoint the v1 PATCH handler and `finish` onto UOP-24. Delete the handler-side gates it replaces.                                                                                                                                                                                                                                                                                                                           | UOP-15, UOP-20, UOP-24         |
-| UOP-26 | OSS     | Repoint the web PATCH and PUT handlers onto UOP-24. Delete `validate_issue_body`, `run_validate`, `gate_web_state_change` and the rest that become unused.                                                                                                                                                                                                                                                                  | UOP-14, UOP-20, UOP-24         |
-| UOP-27 | private | Bump `OSS_PIN`; repoint `pidash_update_issue` onto the typed operation; delete its JSON round-trip and string error matching.                                                                                                                                                                                                                                                                                               | UOP-21, UOP-25                 |
-| UOP-28 | OSS     | Rewrite `recipe.md` from what the pilot actually required; record measured cost per step; update the stage 3–5 estimates and the issue templates.                                                                                                                                                                                                                                                                           | UOP-26, UOP-27                 |
+| Unit   | Repo    | Summary                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Blocked by                     |
+| ------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| UOP-20 | OSS     | Coverage: add contract cases for issue PATCH on web and v1 and for web PUT (its full validation, its response and its activity differ from PATCH) for every row of design §5.3 and every `PB-` row citing the two handlers. Include: the order of the run rules against field validation on web and v1, for an explicit, an inferred and an absent run; a missing issue sent with an unreadable body; and the activity job emitted for a form body and for a JSON body with the same labels. Also: a runner or pod reassignment, where the response agrees with a GET that follows it; and an issue moved to another project. Runs against the original validators: it is filed with stage 0 and is not held by the stage 1 gate. No production change. | UOP-02                         |
+| UOP-21 | private | Coverage: pin `pidash_update_issue` behaviour in `mcp_suite`, and add `mcp_suite` to a private workflow. Filed with stage 0, like UOP-20.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | UOP-02                         |
+| UOP-22 | OSS     | `operations/issue/change.rs` and wire adapters: `app_issues::wire::issue_change`, `v1_work_items::wire::issue_change`. Unit-tested against the existing field passes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | UOP-17                         |
+| UOP-23 | OSS     | `operations/issue/validate.rs`: one object-level validator with the web kernel's injected, lazy probes; both former rule sets expressed as policy until decided.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | UOP-22                         |
+| UOP-24 | OSS     | `operations/issue/update.rs`: `open` and `apply` (design §5.2), exported through the SDK. `apply` takes its actor from the grant and builds the write from the row it locks in its own transaction. Includes a test that sends two concurrent updates to different fields of one issue and finds both stored. Every statement from the lock to the commit runs on the transaction's connection (design §5.2). Further tests: concurrent updates that change labels or assignees of one issue, with a pool of two connections, all complete; an issue moved to another project after `open` is not written. Not yet called.                                                                                                                              | UOP-12, UOP-18, UOP-19, UOP-23 |
+| UOP-25 | OSS     | Repoint the v1 PATCH handler and `finish` onto UOP-24. Delete the handler-side gates it replaces.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | UOP-15, UOP-20, UOP-24         |
+| UOP-26 | OSS     | Repoint the web PATCH and PUT handlers onto UOP-24. Delete `validate_issue_body`, `run_validate`, `gate_web_state_change` and the rest that become unused.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | UOP-14, UOP-20, UOP-24         |
+| UOP-27 | private | Bump `OSS_PIN`; repoint `pidash_update_issue` onto the typed operation; delete its JSON round-trip and string error matching.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | UOP-21, UOP-25                 |
+| UOP-28 | OSS     | Rewrite `recipe.md` from what the pilot actually required; record measured cost per step; update the stage 3–5 estimates and the issue templates.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | UOP-26, UOP-27                 |
 
 ### Stages 3–4: one family at a time
 
@@ -232,11 +254,11 @@ Design D20. Migration tests prove each action; this stage proves the system.
 
 ### Stage 7: final merge
 
-| Unit   | Repo | Summary                                                                                                                                                                                                                                                                                                                           | Blocked by      |
-| ------ | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| UOP-96 | both | Freeze: a last catch-up (UOP-80) with every porting issue (UOP-81) closed. From here until UOP-98, a change to `main` under `rust-api/` needs the maintainer's approval.                                                                                                                                                          | stage 5, UOP-88 |
-| UOP-97 | both | Verify the merge result: build `new_bk_dev` merged with `main`; compile the private `new_bk_dev` against it; run the full contract matrix, the `mcp_suite` and the journey suite (UOP-83) against it; compare the layering and catalogue totals with design §10.                                                                  | UOP-96          |
-| UOP-98 | both | Merge `new_bk_dev` to `main` in the OSS repository; set the private `OSS_PIN` to the merge commit and merge the private branch. Restore the workflow triggers UOP-09 changed, and delete both branches. The maintainer performs or approves this step; it is not assigned to an agent. The merge is a merge commit, not a squash. | UOP-97          |
+| Unit   | Repo | Summary                                                                                                                                                                                                                                                                                                                                                         | Blocked by      |
+| ------ | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| UOP-96 | both | Freeze: a last catch-up (UOP-80) with every porting issue (UOP-81) closed. From here until UOP-98, a change to `main` under `rust-api/` needs the maintainer's approval.                                                                                                                                                                                        | stage 5, UOP-88 |
+| UOP-97 | both | Verify the merge result: build `new_bk_dev` merged with `main`; compile the private `new_bk_dev` against it; run the full contract matrix, the `mcp_suite` and the journey suite (UOP-83) against it; compare the layering and catalogue totals with design §10.                                                                                                | UOP-96          |
+| UOP-98 | both | Merge `new_bk_dev` to `main` in the OSS repository; set the private `OSS_PIN` to the merge commit and merge the private branch at the commit UOP-97 recorded. Restore the workflow triggers UOP-09 changed, and delete both branches. The maintainer performs or approves this step; it is not assigned to an agent. The merge is a merge commit, not a squash. | UOP-97          |
 
 Rollback after UOP-98 is a revert of the merge commit in each repository. It undoes the
 whole project, so stage 6 is the place to find faults, not production.
@@ -278,8 +300,16 @@ Issues are generated, not hand-written, so they stay uniform and complete.
    body per child unit of the family, filled from the templates in §7 with the real
    function names, file paths, line ranges, suites and test files.
 2. The planning agent creates the family epic and its children in the tracker with
-   `blocked_by` relations: coverage → operation → repoint per frontend → cleanup, and
-   each migration issue blocked by the previous issue in its lane.
+   `blocked_by` relations: coverage → permissions → operation → repoint per frontend →
+   cleanup, and each migration issue blocked by the previous issue in its lane.
+
+   The permission unit is one issue per family. It adds the rule for every action of
+   the family to `operations/authz.rs`, transcribed from the existing gate tables, and
+   regenerates `authz-matrix.md`. UOP-12 does this for the issue actions only. The
+   operation issues of the family are blocked by it and do not edit `authz.rs`.
+   `authz.rs` is a lane of its own: one permission issue is open at a time, across all
+   families, so two agents never edit the table together.
+
 3. Each issue body is HTML (`description_html`), carries its unit id in the title, and
    links `recipe.md`, `drift.md` and the family's catalogue records.
 4. Overlay issues are created in the same project, tagged for the private repository,
@@ -309,7 +339,8 @@ to `drift.md`, anything left undone).
 
 > **Goal.** Pin today's behaviour of `<action>` on `<frontends>` so a later change is
 > detected.
-> **Scope.** `rust-api/contract-tests/<suite>/` only. No production code.
+> **Scope.** `rust-api/contract-tests/<suite>/`, and the action's rows in
+> `rust-api/docs/operations/drift.md` and `catalogue.json`. No production code.
 > **Cases required.** Success shape; each permission outcome in the catalogue record
 > (role by role, creator, workspace admin, non-member, archived project); each validation
 > rule in the handlers named below; each `PB-` row that cites those handlers, pinned or
@@ -324,7 +355,9 @@ to `drift.md`, anything left undone).
 > action, implement `operations::<aggregate>::{get, list}` with its typed query and
 > `include` option; there is no `apply`.
 > **Scope.** `crates/services/src/operations/<aggregate>/`, `crates/services/src/read/`,
-> `crates/sdk/`. No handler changes.
+> `crates/sdk/`, new variants in `operations/error.rs`, and the action's rows in
+> `drift.md` and `catalogue.json`. No handler changes. Not `operations/authz.rs`: the
+> family's permission unit (§6) has already added this action's rule.
 > **Source of the rules.** The functions listed below, with file and line range, on each
 > frontend. Every rule in them appears exactly once in the operation, or is recorded in
 > `drift.md` as wire or caller context.
@@ -332,15 +365,16 @@ to `drift.md`, anything left undone).
 > stop, file a decision issue with both behaviours and the evidence, block this issue on
 > it, and say so in the report.
 > **Done when.** Unit tests cover every rule and every `OpError` the operation can
-> return; `cargo clippy -p pidash-services --all-targets -- -D warnings` and
-> `cargo test -p pidash-services operations::<aggregate>` pass; `layering_guard.py
+> return; `cargo clippy -p opendash-services --all-targets -- -D warnings` and
+> `cargo test -p opendash-services operations::<aggregate>` pass; `layering_guard.py
 --check` passes.
 
 ### 7.4 Repoint a handler
 
 > **Goal.** Make `<frontend>` `<action>` call the typed operation.
 > **Scope.** `<handler file>`, lines `<range>`, function `<fn>`; that frontend's wire
-> adapter and renderer.
+> adapter and renderer; the layering allowlist entry for the file; the action's rows in
+> `drift.md`, `differences.md` and `catalogue.json`.
 > **Steps.** Follow `recipe.md`. The handler becomes: build the actor, `open`, parse,
 > adapt, `apply`, render. Delete every private function this leaves unused. Move doc
 > comments with the code they describe.
@@ -348,7 +382,7 @@ to `drift.md`, anything left undone).
 > coverage issue; no file under `contract-tests/` or `fixtures/` changed, or each change
 > cites a `DIFF-n` row added in this PR; the layering allowlist entry for the file went
 > down; `write_guard.py`, `raw_sql_guard.py`, `layering_guard.py`, `cargo fmt --check`,
-> clippy and `cargo test -p pidash-api <module>` pass; the catalogue record's state is
+> clippy and `cargo test -p opendash-api <module>` pass; the catalogue record's state is
 > updated.
 
 ### 7.5 Cleanup
@@ -393,7 +427,9 @@ These go verbatim into each issue.
 7. Writes to covered tables go in `crates/services/src/domain/`. Do not add raw SQL.
 8. Change no URL, wire shape or stored value.
 9. Stay inside the files the issue names. If the work needs a file in another lane, stop
-   and report it.
+   and report it. The ledger and catalogue files a template lists (`drift.md`,
+   `differences.md`, `catalogue.json`, the layering allowlist) are in scope for every
+   issue that lists them: change only the rows of your own action or file.
 10. Run the acceptance commands and paste their summary lines in the report. Print the
     `DATABASE_URL` target before any migrate or seed. Use a scratch database only.
 11. If `scripts/contract-run.sh` fails on unchanged `new_bk_dev` for the suites you

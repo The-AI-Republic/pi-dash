@@ -269,11 +269,16 @@ The branch is tested until the done criteria (§10) hold, and then merged to `ma
 by a merge commit and not a squash, so that each migration PR stays visible to
 `git bisect`.
 
-One part of the project lands on `main` early: the layering guard and its allowlist
-(UOP-04). It is a CI check, not backend code, and it stops handler files on `main` from
-gaining new queries and rules while the project runs. On `main` it enforces only the
-handler-side rules of §7; logic a new endpoint needs goes in `crates/services` until
-the typed operations arrive with the final merge.
+Two CI files land on `main` early. Neither is backend code.
+
+- The layering guard and its allowlist (UOP-04). It stops handler files on `main` from
+  gaining new queries and rules while the project runs. On `main` it enforces only the
+  handler-side rules of §7; logic a new endpoint needs goes in `crates/services` until
+  the typed operations arrive with the final merge.
+- A scheduled workflow that starts the nightly contract matrix for `new_bk_dev`
+  (UOP-09). GitHub starts scheduled workflows only from the default branch, so a
+  schedule that exists only on the project branch never runs. This second file needs
+  the maintainer's confirmation (§11).
 
 The reason is isolation: a faulty migration cannot reach `main`, or anything deployed
 from it, before the whole project has been verified together.
@@ -638,10 +643,13 @@ check the archived rule, load the `LoadedIssue` in the right scope.
 
 Inside `apply`, in one fixed order:
 
-1. Open the transaction and read the issue row again under a row lock. A row that has
-   gone since `open` is `NotFound`. Every later step reads this row, not the grant's
-   snapshot. The lock is `FOR NO KEY UPDATE`: the assignee and label rows are written
-   on a separate connection, and their foreign-key checks must not wait on it.
+1. Open the transaction and read the issue row again under a row lock. The lookup uses
+   the grant's workspace, project and visibility scope as well as the issue id. A row
+   that has been deleted, or moved to another project, since `open` is `NotFound`: a
+   grant for one project cannot write an issue that now sits in another. Every later
+   step reads this row, not the grant's snapshot. The lock is `FOR NO KEY UPDATE`, the
+   one the update itself takes, so other requests can still add comments and other
+   child rows to the issue.
 2. Run rules, from the grant's actor:
    - the work-type lock, only when the run is explicit (`RunContext.explicit`);
    - the run-policy gate on a state change, skipped when the run is explicit;
@@ -651,11 +659,26 @@ Inside `apply`, in one fixed order:
 4. Object-level rules (dates, pod, runner, executor, work type, HTML, assignees, labels,
    state, parent, estimate).
 5. The duplicate guard for a changed external id.
-6. Build the field set from the locked row, overlay the change, call
-   `domain::issues::partial_update`, and commit.
+6. Build the field set from the locked row, overlay the change, write the assignee and
+   label rows and the issue row through `domain::issues::partial_update`, and commit.
 7. After the commit: re-point or clear the dedicated runner; drain the pod through
    `Deps`.
-8. Return `IssueUpdated`: the locked row as `before`, the saved row as `after`.
+8. Read the issue once more and return `IssueUpdated`: the locked row as `before`, the
+   row as it is now stored as `after`. Step 7 can itself change the issue's runner and
+   pod, so the row saved in step 6 is not always the final one. A v1 response built
+   from `after` must agree with a GET that follows it.
+
+**One connection from lock to commit.** Steps 1 to 6 run every statement on the
+transaction's own connection: the validation probes, and the assignee and label writes
+too. Nothing in those steps takes a second connection from the pool. If it did, a burst
+of updates to one issue could hang: each waiting request holds a connection while it
+waits for the row lock, and once they fill the pool, the request holding the lock can
+never get the second connection it needs to finish.
+
+This changes one behaviour. Today the assignee and label rows are written on a separate
+connection before the issue row, so they stay written when the issue save then fails.
+After the change they are rolled back with it. That is a `DIFF-n` row (§5.3), and a
+test that pins the old outcome changes under that row.
 
 The run rules come before the field rules because that is v1's order, and contract tests
 pin it: an explicit run that changes the work type of an issue being worked on is
@@ -684,6 +707,8 @@ today. In a race it can be one write behind the locked row. The stored row canno
 | Web: the run-policy gate now runs before field validation, so a request that fails both answers 403, not 400 | Drift            | default rule (the operation's order)      |
 | Web: a missing issue sent with an unreadable body answers 404, not 415 or 400 (D3)                           | Drift            | default rule (the operation's order)      |
 | Two concurrent updates to different fields of one issue both take effect (D3)                                | Fix              | no                                        |
+| Assignee and label changes are rolled back when the issue save fails; today they stay written (§5.2)         | Fix              | confirm                                   |
+| An issue moved to another project between `open` and `apply` is not written; the request answers not found   | Fix              | no                                        |
 | Field names, 204 vs 200, error text                                                                          | Wire             | no                                        |
 
 ### 5.4 A read: list issues
@@ -755,10 +780,15 @@ standard-library Python, `--check` and `--seed`, a step-summary count).
 | No direct `pidash_services::domain::` call                                                     | same                                                                                                                             | per-file count; may only fall |
 | No direct call to a `pidash_services::read::` loader (its types may be named)                  | same                                                                                                                             | per-file count; may only fall |
 | No `pidash_storage::`, `pidash_db::redis::` or task-enqueue call (D19)                         | same; `surface/` and middleware are exempt for throttling and sessions                                                           | per-file count; may only fall |
-| No `axum`, `http::`, `StatusCode`, `HeaderMap`                                                 | `crates/services/src/operations/` except `legacy/`                                                                               | zero from the start           |
-| No `crate::app_*` or `crate::v1_*` import                                                      | `crates/services/src/operations/` except `legacy/`                                                                               | zero from the start           |
+| No `axum`, `http::`, `StatusCode`, `HeaderMap`                                                 | `crates/services/src/operations/` except `legacy/`                                                                               | zero, from UOP-10 on          |
+| No `crate::app_*` or `crate::v1_*` import                                                      | `crates/services/src/operations/` except `legacy/`                                                                               | zero, from UOP-10 on          |
 | No new `struct Denial`, `fn pool_of`, `fn actor`, `fn preamble`, role-constant definition      | `crates/api/src`                                                                                                                 | total count; may only fall    |
 | A handler file not on the allowlist has zero of the above                                      | same                                                                                                                             | hard                          |
+
+The two rules on `operations/` cannot be met before the existing modules move: today
+`operations/issues.rs` alone imports from `crate::app_issues` and `crate::v1_work_items`.
+UOP-04 therefore ships the handler-side rules only, on both branches. The PR that moves
+the existing modules under `legacy/` (UOP-10) switches the two `operations/` rules on.
 
 The allowlist is the second progress measure next to the catalogue. `write_guard.py` and
 `raw_sql_guard.py` keep applying unchanged: a covered-table write moved out of a handler
@@ -837,7 +867,10 @@ and the agent rules.
 9. **Branch model (D18):** decided 2026-12-10. All work lands on `new_bk_dev` and reaches
    `main` in one merge.
 10. **Ratchet on `main` during the project:** approved 2026-12-10. UOP-04 (the guard and
-    its allowlist) lands on `main` as well as on the branch, as the one exception to D18.
+    its allowlist) lands on `main` as well as on the branch, as an exception to D18.
+    **To confirm:** a second CI-only exception, the scheduled workflow on `main` that
+    starts the nightly contract matrix for `new_bk_dev` (D18). Without it the nightly
+    run cannot start.
 11. **How the final merge is made:** a merge commit, decided 2026-12-10. The repository
     allows merge commits.
 12. **Reads go through operations (D14):** decided 2026-12-10. No handler calls the
