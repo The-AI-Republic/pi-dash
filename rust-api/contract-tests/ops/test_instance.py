@@ -692,12 +692,15 @@ def test_register_create_fallback_update_and_traces(scratch_pair):
         "latest_version",
         "is_test",
         "edition",
-        "is_telemetry_enabled",
         "is_setup_done",
     ):
         assert django_row[key] == rust_row[key], key
-    # A fresh, unclaimed instance starts with telemetry off (opt-in).
+    # A fresh, unclaimed instance starts with telemetry off (opt-in) on the
+    # new system. DIFF-78: the frozen Django keeps the model's old `True`
+    # default (the old-system fix, #3546, was closed unmerged), so each leg
+    # is pinned to its own value rather than compared.
     assert rust_row["is_setup_done"] is False
+    assert django_row["is_telemetry_enabled"] is True
     assert rust_row["is_telemetry_enabled"] is False
     assert django_row["latest_version"] == django_row["current_version"]  # fallback
     assert len(rust_row["instance_id"]) == 24  # token_hex(12)
