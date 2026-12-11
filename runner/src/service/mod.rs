@@ -17,6 +17,7 @@ pub mod systemd {
         None
     }
 }
+pub mod task_xml;
 #[cfg(windows)]
 pub mod windows;
 
