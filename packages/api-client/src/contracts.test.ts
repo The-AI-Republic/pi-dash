@@ -896,8 +896,6 @@ describe("users contracts", () => {
     display_name: "Ada Lovelace",
     avatar: "",
     avatar_url: null,
-    cover_image: null,
-    cover_image_url: null,
     date_joined: "2024-01-02T03:04:05Z",
     user_timezone: "UTC",
     is_active: true,
@@ -2584,9 +2582,6 @@ describe("project lifecycle contracts", () => {
     is_default: false,
     guest_view_all_features: false,
     members_can_edit_states: true,
-    cover_image: null,
-    cover_image_asset: null,
-    cover_image_url: null,
     estimate: null,
     archive_in: 0,
     close_in: 0,
@@ -2876,8 +2871,6 @@ describe("project lifecycle contracts", () => {
         id: UUID2,
         identifier: "CT",
         name: "Contract",
-        cover_image: null,
-        cover_image_url: null,
         logo_props: {},
         description: "",
         is_default: false,
@@ -3586,7 +3579,6 @@ const ADMIN_ME = {
   id: UUID,
   avatar: "",
   avatar_url: null,
-  cover_image: null,
   date_joined: "2025-01-02T03:04:05.000Z",
   display_name: "Ada Admin",
   email: "ada@example.com",
@@ -6201,20 +6193,20 @@ describe("project asset contracts", () => {
     const client = createClient({ baseUrl: "https://api.test", transport });
     const file = new File(["bytes"], "emblem.png", { type: "image/png" });
     const uploads: Array<{ url: string; body: FormData }> = [];
-    const url = await uploadProjectAsset(client, "acme", UUID2, "PROJECT_COVER", file, async (target, body) => {
+    const url = await uploadProjectAsset(client, "acme", UUID2, "PROJECT_LOGO", file, async (target, body) => {
       uploads.push({ url: target, body });
       return { ok: true, status: 204 };
     });
     expect(url).toBe("/api/assets/v2/static/asset-9/");
     // WorkspaceFileAssetEndpoint.post reads `entity_identifier` and assigns
-    // project_id once from the PROJECT_COVER lookup; the project-scoped
+    // project_id once from the PROJECT_LOGO spread; the project-scoped
     // ProjectAssetEndpoint passes project_id twice and cannot answer.
     const grantCall = transport.calls.find((call) => call.init.method === "POST");
     expect(grantCall?.url).toBe("https://api.test/api/assets/v2/workspaces/acme/");
     expect(grantCall?.init.body).toBe(
       JSON.stringify({
         entity_identifier: UUID2,
-        entity_type: "PROJECT_COVER",
+        entity_type: "PROJECT_LOGO",
         name: "emblem.png",
         size: file.size,
         type: "image/png",
@@ -6229,7 +6221,7 @@ describe("project asset contracts", () => {
   it("rejects when the signed upload refuses the bytes", async () => {
     const client = createClient({ baseUrl: "https://api.test", transport: grantTransport() });
     const file = new File(["bytes"], "emblem.png", { type: "image/png" });
-    const failure = await uploadProjectAsset(client, "acme", UUID2, "PROJECT_COVER", file, async () => ({
+    const failure = await uploadProjectAsset(client, "acme", UUID2, "PROJECT_LOGO", file, async () => ({
       ok: false,
       status: 413,
     })).then(
@@ -6246,7 +6238,7 @@ describe("project asset contracts", () => {
     try {
       const client = createClient({ baseUrl: "https://api.test", transport: grantTransport() });
       const file = new File(["bytes"], "emblem.png", { type: "image/png" });
-      await expect(uploadProjectAsset(client, "acme", UUID2, "PROJECT_COVER", file)).resolves.toBe(
+      await expect(uploadProjectAsset(client, "acme", UUID2, "PROJECT_LOGO", file)).resolves.toBe(
         "/api/assets/v2/static/asset-9/"
       );
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -6269,7 +6261,7 @@ describe("project asset contracts", () => {
     try {
       const client = createClient({ baseUrl: "https://api.test", transport: grantTransport() });
       const file = new File(["bytes"], "emblem.png", { type: "image/png" });
-      const failure = await uploadProjectAsset(client, "acme", UUID2, "PROJECT_COVER", file).then(
+      const failure = await uploadProjectAsset(client, "acme", UUID2, "PROJECT_LOGO", file).then(
         () => null,
         (error: unknown) => error
       );
@@ -8137,7 +8129,6 @@ describe("profile area contracts", () => {
             last_name: "Lovelace",
             display_name: "ada",
             avatar_url: null,
-            cover_image_url: null,
             date_joined: "2024-01-02T03:04:05Z",
             user_timezone: "UTC",
           },
@@ -8328,8 +8319,6 @@ describe("profile area contracts", () => {
       display_name: "ada",
       avatar: "",
       avatar_url: null,
-      cover_image: null,
-      cover_image_url: null,
       date_joined: "2024-01-02T03:04:05Z",
       user_timezone: "UTC",
       is_active: true,

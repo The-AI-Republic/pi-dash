@@ -15,7 +15,6 @@ describe("buildSpaceBoardHead", () => {
     const claim = buildSpaceBoardHead({
       name: "Public board",
       description: "Team roadmap",
-      cover_image: "https://cdn.test/cover.png",
     });
     expect(claim.title).toBe("Public board");
     expect(claim.robots).toBe(SPACE_HEAD_ROBOTS);
@@ -35,7 +34,7 @@ describe("buildSpaceBoardHead", () => {
   });
 
   it("falls back per field when the payload is missing, blank or partial", () => {
-    for (const meta of [null, undefined, {}, { cover_image: "https://cdn.test/cover.png" }]) {
+    for (const meta of [null, undefined, {}]) {
       const claim = buildSpaceBoardHead(meta);
       expect(claim.title).toBe(SPACE_HEAD_TITLE_FALLBACK);
       expect(claim.tags[0]?.attributes["content"]).toBe(SPACE_HEAD_DESCRIPTION_FALLBACK);

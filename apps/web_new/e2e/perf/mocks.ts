@@ -96,8 +96,6 @@ export function mockMe(): Me {
     display_name: "Perf Tester",
     avatar: "",
     avatar_url: null,
-    cover_image: null,
-    cover_image_url: null,
     date_joined: NOW,
     user_timezone: "UTC",
     is_active: true,

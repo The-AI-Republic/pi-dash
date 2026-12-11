@@ -186,8 +186,6 @@ const BOARD_ROW = {
     id: UUID2,
     identifier: "CT",
     name: "Contract",
-    cover_image: null,
-    cover_image_url: null,
     logo_props: {},
     description: "",
     is_default: true,
@@ -296,14 +294,14 @@ describe("generic user-asset upload", () => {
     const transport = grantTransport();
     const file = new File(["bytes"], "emblem.png", { type: "image/png" });
     const uploads: Array<{ url: string; body: FormData }> = [];
-    const url = await uploadUserAsset(client(transport), "USER_COVER", file, async (target, body) => {
+    const url = await uploadUserAsset(client(transport), "USER_AVATAR", file, async (target, body) => {
       uploads.push({ url: target, body });
       return { ok: true, status: 204 };
     });
     expect(url).toBe("/api/assets/v2/static/asset-9/");
     const grantCall = transport.calls.find((call) => call.method === "POST");
     expect(grantCall?.url).toBe("https://api.test/api/assets/v2/user-assets/");
-    expect(JSON.parse(grantCall?.body ?? "{}")).toMatchObject({ entity_type: "USER_COVER", name: "emblem.png" });
+    expect(JSON.parse(grantCall?.body ?? "{}")).toMatchObject({ entity_type: "USER_AVATAR", name: "emblem.png" });
     expect(uploads[0]?.url).toBe("https://uploads.test/signed");
     expect(uploads[0]?.body.get("file")).toBe(file);
     expect(transport.calls.find((call) => call.method === "PATCH")?.url).toBe(

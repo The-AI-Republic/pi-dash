@@ -38,8 +38,6 @@ function board(overrides: Record<string, unknown> = {}) {
       id: PROJECT_ID,
       identifier: "WEB",
       name: "Web",
-      cover_image: null,
-      cover_image_url: null,
       logo_props: {},
       description: "",
       is_default: false,

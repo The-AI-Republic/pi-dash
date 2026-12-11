@@ -223,7 +223,6 @@ describe("useAdminSession", () => {
     id: "22222222-2222-4222-8222-222222222222",
     avatar: "https://cdn.test/avatar.png",
     avatar_url: null,
-    cover_image: null,
     date_joined: "2026-01-01T00:00:00Z",
     display_name: "Admin",
     email: "admin@example.com",

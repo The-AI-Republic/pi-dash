@@ -19473,8 +19473,6 @@ export class WebNewDriver implements ParityDriver {
             id: "00000000-0000-4000-8000-000000000001",
             identifier: "PAR",
             name: "Parity project",
-            cover_image: null,
-            cover_image_url: null,
             logo_props: {},
             description: "",
             is_default: false,

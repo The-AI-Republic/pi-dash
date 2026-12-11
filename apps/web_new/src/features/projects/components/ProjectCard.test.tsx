@@ -80,9 +80,6 @@ function project(overrides: Partial<ProjectDetails> = {}): ProjectDetails {
     is_default: false,
     guest_view_all_features: false,
     members_can_edit_states: false,
-    cover_image: null,
-    cover_image_asset: null,
-    cover_image_url: null,
     estimate: null,
     archive_in: 0,
     close_in: 0,
@@ -234,10 +231,7 @@ describe("ProjectCard identity", () => {
   });
 
   it("renders no cover imagery", () => {
-    renderCard(
-      {},
-      project({ name: "Website relaunch", cover_image_url: "https://img.test/cover.png", cover_image: "cover.png" })
-    );
+    renderCard({}, project({ name: "Website relaunch" }));
 
     expect(screen.queryByRole("img", { name: "Website relaunch" })).toBeNull();
   });

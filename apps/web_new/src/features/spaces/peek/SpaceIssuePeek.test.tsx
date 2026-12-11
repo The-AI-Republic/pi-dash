@@ -104,8 +104,6 @@ function setup(options: SetupOptions = {}) {
             display_name: "Ada Lovelace",
             avatar: "",
             avatar_url: null,
-            cover_image: null,
-            cover_image_url: null,
             date_joined: "2026-01-01T00:00:00Z",
             user_timezone: "UTC",
             is_active: true,

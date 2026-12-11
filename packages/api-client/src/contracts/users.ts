@@ -18,8 +18,6 @@ export const Me = z.object({
   display_name: z.string(),
   avatar: z.string(),
   avatar_url: z.nullable(z.string()),
-  cover_image: z.nullable(z.string()),
-  cover_image_url: z.nullable(z.string()),
   date_joined: dateTime(),
   user_timezone: z.string(),
   is_active: z.boolean(),

@@ -13,12 +13,12 @@
 // and its save stays enabled even when both are empty; success toasts,
 // while a failed save lands in the console only with no notice. A static
 // callout invites admins preferring another vendor to make contact. A
-// header/grid/button skeleton shows until configurations load. The Image
-// page is still served on this checkout (bug: NEWFRONT-493): the sidebar
+// header/grid/button skeleton shows until configurations load. The legacy
+// admin still serves its Image page (frozen; bug: NEWFRONT-493): the sidebar
 // keeps its Images entry, the route renders the Unsplash-key form with a
-// save action, and a skeleton shows while loading. Intended per
-// main#523: no Image page, route, sidebar entry, Unsplash key, or
-// skeleton anywhere.
+// save action, and a skeleton shows while loading. The new system has no
+// Image page, route, sidebar entry, Unsplash key, or skeleton anywhere
+// (PDASHOSS01-237).
 import { test, expect } from "../fixtures";
 import { serverAdminGetConfigurations, serverAdminSession, serverAdminUpdateConfigurations } from "../helpers/api";
 import { specTags, specTitle } from "../helpers/tags";

@@ -81,9 +81,6 @@ function projectRow(overrides: Record<string, unknown> = {}) {
     is_default: false,
     guest_view_all_features: false,
     members_can_edit_states: false,
-    cover_image: null,
-    cover_image_asset: null,
-    cover_image_url: null,
     estimate: null,
     archive_in: 0,
     close_in: 0,
@@ -381,7 +378,7 @@ describe("useUploadEmblem", () => {
     // The workspace route assigns project_id once from entity_identifier;
     // the project-scoped route is not a shape the server accepts.
     expect(calls.find((call) => call.url === `https://api.test${WORKSPACE_ASSET_PATH}`)?.body).toMatchObject({
-      entity_type: "PROJECT_COVER",
+      entity_type: "PROJECT_LOGO",
       entity_identifier: UUID,
       name: "emblem.png",
       type: "image/png",

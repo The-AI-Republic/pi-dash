@@ -39,8 +39,6 @@ const settings: SpaceBoardSettings = {
     id: PROJECT_ID,
     identifier: "SPC",
     name: "Public board",
-    cover_image: null,
-    cover_image_url: null,
     logo_props: {},
     description: "",
     is_default: false,

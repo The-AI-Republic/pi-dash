@@ -1108,7 +1108,7 @@ mod tests {
     }
 
     #[test]
-    fn profile_for_user_covers_every_arm() {
+    fn profile_for_user_handles_every_arm() {
         let profile = |available| crate::extensions::PidashAgentProfile {
             available,
             lane: "byok".to_owned(),

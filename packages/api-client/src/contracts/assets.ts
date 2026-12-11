@@ -40,11 +40,12 @@ async function defaultByteUpload(url: string, body: FormData): Promise<ByteUploa
 }
 
 /**
- * One user-owned image the upload endpoint accepts: the profile avatar and
- * cover today. The project emblem control shares this route; see the note
- * on `uploadUserAsset`.
+ * One user-owned image the upload endpoint accepts: the profile avatar
+ * (covers were removed with PDASHOSS01-237). The project emblem control
+ * does not share this route; it mints `PROJECT_LOGO` through the
+ * workspace route — see `uploadProjectAsset`.
  */
-export const USER_ASSET_TYPES = ["USER_AVATAR", "USER_COVER"] as const;
+export const USER_ASSET_TYPES = ["USER_AVATAR"] as const;
 export type UserAssetType = (typeof USER_ASSET_TYPES)[number];
 
 /**
@@ -53,10 +54,7 @@ export type UserAssetType = (typeof USER_ASSET_TYPES)[number];
  * metadata), bytes (a signed POST of the grant fields plus the file), and
  * confirm (`PATCH .../{asset_id}/`, which wires the asset onto the user).
  *
- * The project emblem control (PSET-007) is specified as a user-asset
- * upload; the backend's user-asset route accepts the avatar and cover
- * entity types, so the control picks the one that matches its stored
- * artwork. Any failed leg rejects with ApiError.
+ * Any failed leg rejects with ApiError.
  */
 export async function uploadUserAsset(
   client: ApiClient,

@@ -20,8 +20,6 @@ const ME = {
   display_name: "ada",
   avatar: "",
   avatar_url: null,
-  cover_image: null,
-  cover_image_url: null,
   date_joined: "2024-01-01T00:00:00Z",
   user_timezone: "UTC",
   is_active: true,

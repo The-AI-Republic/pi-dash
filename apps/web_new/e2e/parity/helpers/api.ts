@@ -6784,37 +6784,6 @@ export async function serverFirstWorkItemKey(
   return { key: `${identifier}-${first.sequence_id}`, name: first.name };
 }
 
-/** The project's stored cover image reference, or null when unset. */
-export async function serverProjectCover(
-  workspaceSlug: string,
-  projectId: string,
-  sessionCookie: string,
-  apiBase: string = apiBaseFromEnv()
-): Promise<string | null> {
-  const res = await fetch(`${apiBase}/api/workspaces/${workspaceSlug}/projects/${projectId}/`, {
-    headers: { cookie: sessionCookie },
-  });
-  if (!res.ok) throw new Error(`[parity] project read failed with HTTP ${res.status}.`);
-  const payload = (await res.json()) as { cover_image?: unknown };
-  return typeof payload.cover_image === "string" ? payload.cover_image : null;
-}
-
-/** Set (or clear, with null) the project's cover image reference. */
-export async function serverUpdateProjectCover(
-  workspaceSlug: string,
-  projectId: string,
-  sessionCookie: string,
-  coverImage: string | null,
-  apiBase: string = apiBaseFromEnv()
-): Promise<void> {
-  const res = await fetch(`${apiBase}/api/workspaces/${workspaceSlug}/projects/${projectId}/`, {
-    method: "PATCH",
-    headers: { cookie: sessionCookie, "content-type": "application/json" },
-    body: JSON.stringify({ cover_image: coverImage }),
-  });
-  if (!res.ok) throw new Error(`[parity] project cover update failed with HTTP ${res.status}.`);
-}
-
 /** The signed-in user's account record (user_timezone, …). */
 export async function serverUserAccount(
   sessionCookie: string,
