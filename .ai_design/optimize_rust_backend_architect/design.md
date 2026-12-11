@@ -659,16 +659,24 @@ Inside `apply`, in one fixed order:
 4. Object-level rules (dates, pod, runner, executor, work type, HTML, assignees, labels,
    state, parent, estimate).
 5. The duplicate guard for a changed external id.
-6. Build the field set from the locked row, overlay the change, write the assignee and
-   label rows and the issue row through `domain::issues::partial_update`, and commit.
-7. After the commit: re-point or clear the dedicated runner; drain the pod through
-   `Deps`.
-8. Read the issue once more and return `IssueUpdated`: the locked row as `before`, the
-   row as it is now stored as `after`. Step 7 can itself change the issue's runner and
-   pod, so the row saved in step 6 is not always the final one. A v1 response built
-   from `after` must agree with a GET that follows it.
+6. Build the field set from the locked row, overlay the change, and write the assignee
+   and label rows and the issue row through the transactional issue writer (below).
+7. Still in the transaction: re-point or clear the dedicated runner, with
+   `apply_execution_target_in`, the existing form of that step for a caller that
+   already holds a transaction. It can change the issue's runner and pod and the queued
+   run. Then commit.
+8. After the commit: drain the pod through `Deps`.
+9. Return `IssueUpdated`: the locked row as `before`, the row as written by steps 6 and
+   7 as `after`. A v1 response built from `after` must agree with a GET that follows
+   it.
 
-**One connection from lock to commit.** Steps 1 to 6 run every statement on the
+The runner step is inside the transaction because it writes the issue row. Run after
+the commit, as it is today, it would write with the lock already released: of two
+requests assigning different runners, the older one's follow-up could land last and
+overwrite the newer assignment. Only the pod drain, which calls outside the database,
+stays after the commit.
+
+**One connection from lock to commit.** Steps 1 to 7 run every statement on the
 transaction's own connection: the validation probes, and the assignee and label writes
 too. Nothing in those steps takes a second connection from the pool. If it did, a burst
 of updates to one issue could hang: each waiting request holds a connection while it
@@ -678,7 +686,16 @@ never get the second connection it needs to finish.
 This changes one behaviour. Today the assignee and label rows are written on a separate
 connection before the issue row, so they stay written when the issue save then fails.
 After the change they are rolled back with it. That is a `DIFF-n` row (§5.3), and a
-test that pins the old outcome changes under that row.
+test that pins the old outcome changes under that row. The maintainer approves the row
+before the pilot's operation is built (UOP-24 is blocked on it).
+
+**A writer of its own, for now.** `domain::issues::partial_update` is not changed in
+place. It also serves the intake updates on web, v1 and the public space, which pass
+real assignee and label values, and changing it would change those endpoints before
+their own coverage exists. The typed operation gets a transactional entry beside it
+that takes the caller's transaction for every write. The existing function keeps its
+behaviour until each of its callers migrates or is declared out of scope, and UOP-92
+then merges the two.
 
 The run rules come before the field rules because that is v1's order, and contract tests
 pin it: an explicit run that changes the work type of an issue being worked on is
@@ -814,7 +831,7 @@ the same PR.
 | The recipe is wrong in ways the pilot does not expose                              | Waves: five issues, review, fix the recipe, then widen.                                                                                                                                                               |
 | The work stalls half-way, leaving two patterns                                     | The branch works after every PR, so it can be merged to `main` in a partial state; the ratchet prevents backsliding; the catalogue shows exactly what remains.                                                        |
 | Handler shrinkage breaks 19,800 Python-citation comments and module docs           | Comments move with the code they describe; a citation on deleted parity behaviour is deleted with it.                                                                                                                 |
-| Feature work continues in the old shape                                            | The ratchet blocks new violations on the branch and on `main` (UOP-04 lands on both); `AGENTS.md` points new endpoints at the recipe.                                                                                 |
+| Feature work continues in the old shape                                            | The ratchet blocks new violations on the branch and on `main` (UOP-04 lands on both); `rust-api/README.md` points new endpoints at the recipe.                                                                        |
 | `lint-staged` reformats goldens in an unrelated commit                             | Migration PRs do not stage fixtures; the rule above catches it.                                                                                                                                                       |
 
 ## 9. Units
