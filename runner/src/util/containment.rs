@@ -61,6 +61,11 @@ use crate::util::group_ownership::{GroupOwner, GroupSignal, Proof};
 
 /// Grace between SIGTERM and SIGKILL at run end (issue default).
 pub const CLEANUP_GRACE: Duration = Duration::from_secs(10);
+/// Upper bound the daemon-shutdown barrier waits for spawned cleanups.
+/// Past it the daemon exits anyway (a service manager SIGKILL is next);
+/// stragglers are reaped by the manager (systemd `KillMode=control-group`)
+/// or by the next daemon's sweep (cgroup backend).
+pub const SHUTDOWN_CLEANUP_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long a run-end hook may run before the runner stops it.
 pub const HOOK_TIMEOUT: Duration = Duration::from_secs(120);
 /// Prefix of the cgroups the sweep looks for under the daemon's cgroup.
@@ -349,6 +354,116 @@ fn send_signal(pid: u32, sig: Signal) {
 #[cfg(unix)]
 fn lock_owner(owner: &Mutex<GroupOwner>) -> std::sync::MutexGuard<'_, GroupOwner> {
     owner.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Daemon-shutdown barrier for containment cleanups (PIDESKAPP-31).
+///
+/// [`RunGroup::drop`] cannot await: when the task driving a run is aborted
+/// (daemon shutdown, `RemoveRunner`) the guard's async cleanup is spawned
+/// detached, and the daemon used to exit without waiting for it — the
+/// process died mid-grace, so the SIGKILL half of the TERM → grace → KILL
+/// sequence never ran and SIGTERM-ignoring leftovers survived. Every
+/// detached cleanup registers here; supervisor shutdown awaits
+/// [`await_shutdown_cleanups`] (bounded) before exiting.
+static SHUTDOWN_CLEANUPS_IN_FLIGHT: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+
+fn note_shutdown_cleanup_started() {
+    *SHUTDOWN_CLEANUPS_IN_FLIGHT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) += 1;
+}
+
+fn note_shutdown_cleanup_finished() {
+    let mut n = SHUTDOWN_CLEANUPS_IN_FLIGHT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    *n = n.saturating_sub(1);
+}
+
+/// Wait until every counted containment cleanup has finished, or the
+/// timeout elapses. Returns the number still in flight (0 on a clean wait).
+pub async fn await_shutdown_cleanups(timeout: Duration) -> usize {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        let n = *SHUTDOWN_CLEANUPS_IN_FLIGHT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if n == 0 {
+            return 0;
+        }
+        if std::time::Instant::now() >= deadline {
+            tracing::warn!(
+                in_flight = n,
+                "shutdown containment cleanups did not finish in time"
+            );
+            return n;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Token pairing one counted cleanup with the shutdown barrier. Created
+/// synchronously wherever a cleanup is registered and owned by the future
+/// (or thread) that runs it from creation, so the count is released however
+/// that future ends: completion, panic, abort, or dropped before its first
+/// poll (a runtime dying under test teardown kills spawned tasks before
+/// they run). Without this, such a task leaked its count and the barrier
+/// waited out its whole timeout for nothing.
+struct InFlightCleanup;
+
+impl InFlightCleanup {
+    fn new() -> Self {
+        note_shutdown_cleanup_started();
+        InFlightCleanup
+    }
+}
+
+impl Drop for InFlightCleanup {
+    fn drop(&mut self) {
+        note_shutdown_cleanup_finished();
+    }
+}
+
+/// Run a containment cleanup to completion (the token's `Drop` releases
+/// the barrier count however this ends).
+async fn counted_cleanup(mut guard: RunGroup, _counted: InFlightCleanup) {
+    guard.cleanup().await;
+    guard.mark_cleaned();
+}
+
+/// Run a containment cleanup inline, counted for the shutdown barrier so a
+/// concurrent [`await_shutdown_cleanups`] waits for it as well. For the
+/// paths that own the guard past an await point (daemon shutdown); the
+/// [`Drop`] fallback covers the abort paths via [`spawn_shutdown_cleanup`].
+pub async fn cleanup_counted(guard: RunGroup) {
+    counted_cleanup(guard, InFlightCleanup::new()).await;
+}
+
+/// Spawn a detached containment cleanup, counted for the shutdown barrier.
+/// The [`Drop`] fallback for aborted runs and chat children.
+fn spawn_shutdown_cleanup(guard: RunGroup) {
+    let counted = InFlightCleanup::new();
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) => {
+            handle.spawn(counted_cleanup(guard, counted));
+        }
+        Err(_) => {
+            // The runtime is already gone: the detached cleanup runs on
+            // its own thread with its own minimal runtime. The token moves
+            // into the thread, so even a runtime that never builds
+            // releases the count when the closure is dropped.
+            std::thread::spawn(move || {
+                let counted = counted;
+                match tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    Ok(rt) => rt.block_on(counted_cleanup(guard, counted)),
+                    Err(_) => drop(counted),
+                }
+            });
+        }
+    }
 }
 
 /// One relist of the TERM → KILL grace poll for a claimed group: the live
@@ -769,6 +884,11 @@ impl RunGroup {
 /// is deliberately NOT run here: a hook file left behind is consumed by
 /// the sweep at the next daemon start (or discarded, if that never
 /// happens, when a fresh run starts in the same workspace).
+///
+/// The detached cleanup is counted for the shutdown barrier
+/// ([`await_shutdown_cleanups`]), which supervisor shutdown awaits before
+/// exiting — without it the daemon died mid-grace and the SIGKILL half
+/// never ran (PIDESKAPP-31).
 impl Drop for RunGroup {
     fn drop(&mut self) {
         if self.cleaned || self.backend == BackendKind::None {
@@ -784,23 +904,7 @@ impl Drop for RunGroup {
             workspace: None,
             cleaned: true,
         };
-        match tokio::runtime::Handle::try_current() {
-            Ok(handle) => {
-                handle.spawn(async move { detached.cleanup().await });
-            }
-            Err(_) => {
-                // The runtime is already gone: the detached cleanup runs
-                // on its own thread with its own minimal runtime.
-                std::thread::spawn(move || {
-                    let rt = tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build();
-                    if let Ok(rt) = rt {
-                        rt.block_on(detached.cleanup());
-                    }
-                });
-            }
-        }
+        spawn_shutdown_cleanup(detached);
     }
 }
 
@@ -1015,5 +1119,78 @@ mod tests {
         assert!(group.owner.is_none());
         assert!(group.stop_all().await.is_empty());
         group.mark_cleaned();
+    }
+
+    /// PIDESKAPP-31: aborting the task that drives a run (daemon shutdown)
+    /// must still empty the run's unit. The guard's `Drop` spawns the
+    /// cleanup detached; supervisor shutdown awaits the barrier before
+    /// exiting, so the SIGKILL half runs even for processes that ignore
+    /// SIGTERM. Without the barrier the daemon died mid-grace and the
+    /// engine survived it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn shutdown_barrier_empties_a_dropped_run_group() {
+        use std::os::unix::process::CommandExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let pidfile = tmp.path().join("tool.pid");
+        let mut group = process_group_unit(Uuid::new_v4());
+        group.grace = Duration::from_millis(300);
+        let pgid = group.agent_pgid().expect("anchored group");
+        // TERM-ignoring engine stand-in plus a tool child, both in the group.
+        let engine = std::process::Command::new("sh")
+            .args([
+                "-c",
+                &format!(
+                    "trap '' TERM; sleep 300 & echo $! > {}; wait",
+                    pidfile.display()
+                ),
+            ])
+            .process_group(pgid)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let engine_pid = engine.id() as i32;
+        // Hold the guard across an await that never resolves; aborting the
+        // task is what daemon shutdown does to the task driving a run.
+        let task = tokio::spawn(async move {
+            let _guard = group;
+            let _engine = engine;
+            std::future::pending::<()>().await;
+        });
+        // Wait for the tool child to exist, then abort (drops the guard).
+        let tool_pid = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Ok(text) = std::fs::read_to_string(&pidfile)
+                    && let Ok(pid) = text.trim().parse::<i32>()
+                    && alive(pid)
+                {
+                    break pid;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the engine must fork its tool child");
+        assert!(alive(engine_pid));
+        task.abort();
+        let _ = task.await;
+        // Supervisor shutdown waits here before exiting.
+        let left = await_shutdown_cleanups(Duration::from_secs(15)).await;
+        assert_eq!(left, 0, "shutdown cleanups must finish");
+        for pid in [engine_pid, tool_pid] {
+            if alive(pid) {
+                let _ = nix::sys::signal::kill(
+                    nix::unistd::Pid::from_raw(pid),
+                    nix::sys::signal::Signal::SIGKILL,
+                );
+            }
+        }
+        assert!(
+            !alive(engine_pid),
+            "TERM-ignoring engine {engine_pid} survived the abort"
+        );
+        assert!(!alive(tool_pid), "tool child {tool_pid} survived the abort");
     }
 }
