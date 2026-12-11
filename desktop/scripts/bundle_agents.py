@@ -13,6 +13,10 @@ are taken from that release only after its signed manifest verifies
 (release/verify/release_manifest.py, cosign pinned to release.yml on main),
 and the staged `pidash` comes from exactly the bytes that were checked. Any
 failure stages nothing.
+
+The staged directory also gains `pidash.version`: the bundled CLI's bare
+semver (the tag without its `pidash-v` prefix), so the app can compare the
+installed CLI against the bundled one at runtime without running a binary.
 """
 
 import argparse
@@ -169,6 +173,18 @@ def executable_bytes(payload, archive, member):
             return executable.read()
 
 
+def runner_version(runner_tag):
+    """The bare semver a runner release tag names (`pidash-v0.1.30` -> `0.1.30`).
+
+    The tag shape is enforced by the signed-manifest verifier before anything
+    is staged; this only strips the prefix for the version record.
+    """
+    prefix = "pidash-v"
+    if not runner_tag.startswith(prefix) or runner_tag == prefix:
+        raise ValueError(f"{runner_tag!r} is not a runner release tag (pidash-vX.Y.Z)")
+    return runner_tag[len(prefix):]
+
+
 def stage(target, runner_tag, output, cosign="cosign"):
     output = Path(output)
     wanted = [
@@ -205,6 +221,10 @@ def stage(target, runner_tag, output, cosign="cosign"):
             else:
                 destination.write_bytes(paths[0].read_bytes())
             destination.chmod(0o755)
+    # Last: the version record, so a failed stage never leaves a version file
+    # pointing at binaries that did not verify.
+    (output / "pidash.version").write_text(runner_version(runner_tag) + "\n")
+    print(f"[bundle-agents] bundled {runner_tag} for {target} -> {output}")
 
 
 def main():
