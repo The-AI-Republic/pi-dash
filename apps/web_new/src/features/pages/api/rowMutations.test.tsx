@@ -33,7 +33,7 @@ vi.mock("../../../shared/shell/toaster.js", () => shell);
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { createRealtimeHub, getRealtimeHub, resetRealtimeHub } from "../../../core/query/realtime.js";
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import { sidebarKeys } from "../../sidebar/index.js";
 import { PAGE_RESTORE_TO_TOP_TITLE } from "../lib/pageNested.js";
 import { pageKeys } from "./keys.js";
