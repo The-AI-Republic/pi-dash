@@ -310,18 +310,26 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
+/// Schemes `open_in_browser` hands to the OS: web pages open in the default
+/// browser, while `mailto:`/`tel:` go to the OS mail/phone handler instead
+/// of embedded navigation. Every other scheme stays refused.
+fn open_in_browser_scheme_allowed(scheme: &str) -> bool {
+    matches!(scheme, "http" | "https" | "mailto" | "tel")
+}
+
 /// Open a URL in the user's default browser. Invoked from the web UI when a
 /// sign-in provider must run in the real browser rather than the embedded
-/// webview (an OIDC flow, for instance).
+/// webview (an OIDC flow, for instance), and for contact links (Help contact,
+/// What's new support) the OS routes to the mail/phone handler.
 ///
 /// `withGlobalTauri` exposes this command to any JS running in the webview.
 /// We trust the loaded origin, but a future XSS there would otherwise be
 /// able to coerce the OS into opening `file://` or `javascript:` URLs.
-/// Restrict to http/https.
+/// Restrict to http/https plus the contact schemes.
 #[tauri::command]
 async fn open_in_browser(app: tauri::AppHandle, url: String) -> Result<(), String> {
     let parsed = Url::parse(&url).map_err(|e| format!("invalid URL: {e}"))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
+    if !open_in_browser_scheme_allowed(parsed.scheme()) {
         return Err(format!("scheme not allowed: {}", parsed.scheme()));
     }
     app.opener()
@@ -1123,6 +1131,29 @@ mod tests {
             "about:blank",
         ] {
             assert_eq!(new_window(u, "tauri://localhost"), None, "{u}");
+        }
+    }
+
+    #[test]
+    fn open_in_browser_allows_web_and_contact_schemes() {
+        for scheme in ["http", "https", "mailto", "tel"] {
+            assert!(open_in_browser_scheme_allowed(scheme), "{scheme}");
+        }
+    }
+
+    #[test]
+    fn open_in_browser_refuses_everything_else() {
+        for scheme in [
+            "file",
+            "javascript",
+            "data",
+            "pidash",
+            "tauri",
+            "about",
+            "blob",
+            "",
+        ] {
+            assert!(!open_in_browser_scheme_allowed(scheme), "{scheme}");
         }
     }
 
