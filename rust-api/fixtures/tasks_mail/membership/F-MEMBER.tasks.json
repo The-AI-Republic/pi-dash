@@ -25,7 +25,7 @@
         "project_member.project.name/.workspace.name/.member.email via FK (lazy SELECTs)",
         "inviter_first_name = invitor.first_name (no fallback chain, unlike invite tasks)"
       ],
-      "subject": "You have been invited to a Pi Dash project (fixed string)",
+      "subject": "You have been invited to an Open Dash project (fixed string)",
       "template": "emails/notifications/project_addition.html"
     },
     "user_activation_email(current_site, user_id)": {
@@ -34,7 +34,7 @@
         "profile_url": "current_site + '/profile'"
       },
       "read": "User.objects.get(id=user_id)",
-      "subject": "{first_name or display_name or email} has been activated on Pi Dash",
+      "subject": "{first_name or display_name or email} has been activated on Open Dash",
       "template": "emails/user/user_activation.html",
       "to": "[user.email]"
     },
@@ -44,7 +44,7 @@
         "login_url": "current_site + '/login'"
       },
       "read": "User.objects.get(id=user_id)",
-      "subject": "{first_name or display_name or email} has been deactivated on Pi Dash",
+      "subject": "{first_name or display_name or email} has been deactivated on Open Dash",
       "template": "emails/user/user_deactivation.html",
       "to": "[user.email]"
     },
@@ -63,7 +63,7 @@
         "WorkspaceMemberInvite.objects.get(token=token, email=email)"
       ],
       "relative_link": "/workspace-invitations/?invitation_id={invite.id}&slug={workspace.slug}&token={token}",
-      "subject": "{first_name or display_name or email} has invited you to join them in {workspace.name} on Pi Dash",
+      "subject": "{first_name or display_name or email} has invited you to join them in {workspace.name} on Open Dash",
       "template": "emails/invitations/workspace_invitation.html",
       "write": "workspace_member_invite.message = text_content; .save() (plain-text body stored on the invite)"
     },
@@ -75,7 +75,7 @@
       ],
       "relative_link": "/project-invitations/?invitation_id={invite.id}&email={email}&slug={project.workspace.slug}&project_id={str(project_id arg verbatim)}",
       "abs_url": "current_site + relative_link",
-      "subject": "{first_name or display_name or email} invited you to join {project.name} on Pi Dash",
+      "subject": "{first_name or display_name or email} invited you to join {project.name} on Open Dash",
       "context": {
         "email": "email",
         "first_name": "user.first_name BARE (no or-chain, unlike the workspace task)",

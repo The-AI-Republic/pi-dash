@@ -3,7 +3,7 @@
 //! Worker loop: claim jobs, dispatch, settle.
 //!
 //! Dispatch is ownership-based: a task name with a registered handler runs
-//! locally. The Rust worker owns every Pi Dash task (the standalone rule),
+//! locally. The Rust worker owns every Open Dash task (the standalone rule),
 //! so an unknown name is a loud error — the row parks as `failed` with
 //! `unknown task <name>` and a log line is emitted. Nothing is forwarded to
 //! a Python worker.
@@ -68,7 +68,7 @@ pub type Handler = Arc<
         + Sync,
 >;
 
-/// The local handler table. Every Pi Dash task name has a registered
+/// The local handler table. Every Open Dash task name has a registered
 /// handler; an unregistered name is a bug the worker parks loudly.
 #[derive(Clone, Default)]
 pub struct Registry {
@@ -217,7 +217,7 @@ fn panic_error(payload: &Box<dyn Any + Send>) -> HandlerError {
 ///
 /// An unknown task name is a loud error: no handler owns it, so the row is
 /// parked as `failed` with `unknown task <name>` (and a log line). The Rust
-/// worker owns every Pi Dash task, so this only fires on a bug (an enqueue
+/// worker owns every Open Dash task, so this only fires on a bug (an enqueue
 /// of a name with no registered handler).
 ///
 /// A panicking handler is settled, never stranded: both the synchronous

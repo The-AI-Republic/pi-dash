@@ -298,7 +298,7 @@ fn auth_header(detail: &str) -> String {
     }
 }
 
-/// Who failed: the spawned agent, or Pi Dash itself
+/// Who failed: the spawned agent, or Open Dash itself
 /// (`classify_run_error`, `diagnostics.py:173-245`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -452,7 +452,7 @@ pub fn classify_run_error(error: Option<&str>) -> Option<RunErrorDiagnostic> {
             source_label: source_label.to_string(),
             kind: RunErrorKind::AgentAuthentication,
             summary,
-            action: format!("Re-authenticate {action_agent} on the runner machine, then restart the Pi Dash runner."),
+            action: format!("Re-authenticate {action_agent} on the runner machine, then restart the Open Dash runner."),
             failure_reason: None,
             quota: None,
         });
@@ -476,7 +476,7 @@ pub fn classify_run_error(error: Option<&str>) -> Option<RunErrorDiagnostic> {
     {
         return Some(RunErrorDiagnostic {
             source: RunErrorSource::PidashCloud,
-            source_label: "Pi Dash cloud".to_string(),
+            source_label: "Open Dash cloud".to_string(),
             kind: RunErrorKind::RunnerRegistration,
             summary,
             action: "Remove or re-add the stale local runner registration.".to_string(),
@@ -490,7 +490,7 @@ pub fn classify_run_error(error: Option<&str>) -> Option<RunErrorDiagnostic> {
     {
         return Some(RunErrorDiagnostic {
             source: RunErrorSource::PidashRunner,
-            source_label: "Pi Dash runner".to_string(),
+            source_label: "Open Dash runner".to_string(),
             kind: RunErrorKind::RunnerLifecycle,
             summary,
             action:
@@ -536,43 +536,43 @@ fn reason_display(
         "workspace_setup" => (
             K::WorkspaceSetup,
             S::PidashRunner,
-            "Pi Dash runner",
+            "Open Dash runner",
             "Fix the runner machine's workspace / repository clone configuration, then re-run.",
         ),
         "git_auth" => (
             K::GitAuth,
             S::PidashRunner,
-            "Pi Dash runner",
+            "Open Dash runner",
             "Fix the runner machine's git credentials for this repository, then re-run.",
         ),
         "network" => (
             K::RunnerNetwork,
             S::PidashRunner,
-            "Pi Dash runner",
+            "Open Dash runner",
             "Retried automatically — check the runner machine's network if it persists.",
         ),
         "runner_offline" => (
             K::RunnerLifecycle,
             S::PidashRunner,
-            "Pi Dash runner",
+            "Open Dash runner",
             "Check runner service status and restart the runner if it should still accept work.",
         ),
         "daemon_restart" => (
             K::RunnerLifecycle,
             S::PidashRunner,
-            "Pi Dash runner",
+            "Open Dash runner",
             "The runner daemon restarted; the next run picks the work back up.",
         ),
         "assign_rejected_busy" => (
             K::RunnerLifecycle,
             S::PidashRunner,
-            "Pi Dash runner",
+            "Open Dash runner",
             "Retried automatically — the runner was still finishing its previous run.",
         ),
         "agent_start_timeout" => (
             K::RunnerLifecycle,
             S::PidashRunner,
-            "Pi Dash runner",
+            "Open Dash runner",
             "Retried automatically — the engine did not start in time; check the runner machine if it persists.",
         ),
         "timeout" => (
@@ -587,7 +587,7 @@ fn reason_display(
             "Agent CLI",
             "The agent hit its turn budget; re-run to continue, or split the task.",
         ),
-        "internal" => (K::Internal, S::PidashCloud, "Pi Dash cloud", ""),
+        "internal" => (K::Internal, S::PidashCloud, "Open Dash cloud", ""),
         "agent_error.provider_auth_or_access" => {
             (K::AgentAuthentication, S::Agent, "Agent CLI", "")
         }
@@ -631,7 +631,7 @@ fn reason_display(
             K::AgentMissingExecutable,
             S::Agent,
             "Agent CLI",
-            "Install the agent CLI on the runner machine (or fix its PATH), then restart the Pi Dash runner.",
+            "Install the agent CLI on the runner machine (or fix its PATH), then restart the Open Dash runner.",
         ),
         "agent_error.missing_config" => (
             K::AgentMissingConfig,
@@ -903,7 +903,7 @@ fn diagnostic_from_reason(reason: &str, detail: &str) -> Option<RunErrorDiagnost
         } else {
             agent_label.as_str()
         };
-        format!("Re-authenticate {action_agent} on the runner machine, then restart the Pi Dash runner.")
+        format!("Re-authenticate {action_agent} on the runner machine, then restart the Open Dash runner.")
     } else {
         action.to_string()
     };
@@ -1009,7 +1009,7 @@ pub fn enrich_run_error_for_reason(
         agent_label
     };
     format!(
-        "{}\nAI agent: {auth_subject} appears expired or invalid. Go to the {} and re-authenticate {agent_command}, then restart the Pi Dash runner.\n\n{ENRICHED_RAW_ERROR_MARKER}\n{detail}",
+        "{}\nAI agent: {auth_subject} appears expired or invalid. Go to the {} and re-authenticate {agent_command}, then restart the Open Dash runner.\n\n{ENRICHED_RAW_ERROR_MARKER}\n{detail}",
         auth_header(detail),
         runner_location(runner),
     )

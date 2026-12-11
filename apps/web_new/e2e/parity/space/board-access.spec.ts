@@ -30,6 +30,7 @@
 // renders the board name and, when a cover is set, cover image tags that
 // the SPC-007 target (main#523) removes.
 import { test, expect } from "../fixtures";
+import { PRODUCT_NAME } from "../../../src/features/instance/brand";
 import {
   browserSessionCookies,
   ownerSession,
@@ -351,7 +352,7 @@ test(
       const head = await driver.spaceAccessHeadFacts();
       // Intended on web_new: the dedicated not-found title (no board tags),
       // never the generic product title and never a cover image.
-      expect(head.title).toBe(driver.target === "web_new" ? "Pi Dash — Board not found" : "Pi Dash");
+      expect(head.title).toBe(driver.target === "web_new" ? `${PRODUCT_NAME} — Board not found` : "Pi Dash");
       expect(head.ogImage).toBeNull();
       expect(head.twitterImage).toBeNull();
     });

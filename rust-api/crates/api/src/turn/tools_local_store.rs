@@ -3224,7 +3224,7 @@ impl ToolStore for PgToolStore {
             desc_stripped: desc_stripped.as_deref(),
             access: "INTERNAL",
             speaker_type: "agent",
-            speaker_label: "Pi Dash AI",
+            speaker_label: "Open Dash AI",
             speaker_agent_run_id: None,
             external_id: None,
             external_source: None,

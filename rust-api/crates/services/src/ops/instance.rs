@@ -52,8 +52,8 @@ pub fn created_line(created: usize) -> String {
 // test_email
 // ---------------------------------------------------------------------------
 
-/// `subject = "Test email from Pi Dash"` (`test_email.py:47`).
-pub const TEST_SUBJECT: &str = "Test email from Pi Dash";
+/// `subject = "Test email from Open Dash"` (`test_email.py:47`).
+pub const TEST_SUBJECT: &str = "Test email from Open Dash";
 
 /// `render_to_string("emails/test_email.html")` with no context: the
 /// template carries no tags, so it renders byte-verbatim. Mirrors the
@@ -62,9 +62,9 @@ pub const TEST_SUBJECT: &str = "Test email from Pi Dash";
 pub const TEST_TEMPLATE_HTML: &str = concat!(
     "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Strict//EN\" \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd\"> \n",
     "<html>\n",
-    "    <p>This is a test email sent to verify if email configuration is working as expected in your Pi Dash instance.</p>\n",
+    "    <p>This is a test email sent to verify if email configuration is working as expected in your Open Dash instance.</p>\n",
     "\n",
-    "<p>Regards,</br> Team Pi Dash </p>\n",
+    "<p>Regards,</br> Team Open Dash </p>\n",
     "</html>",
 );
 

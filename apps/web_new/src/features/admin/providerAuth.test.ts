@@ -8,6 +8,7 @@ import type { InstanceConfigurationList } from "@open-dash/api-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ConfigMap } from "./authMethods.js";
+import { PRODUCT_NAME } from "../instance/index.js";
 import {
   AUTH_PROVIDER_BY_SLUG,
   AUTH_PROVIDER_LANDING_HREF,
@@ -77,7 +78,7 @@ describe("provider registry", () => {
     expect(AUTH_PROVIDERS.map((provider) => provider.name)).toEqual(["GitHub", "GitLab", "Gitea", "Google"]);
     for (const provider of AUTH_PROVIDERS) {
       expect(provider.description).toBe(
-        `Allow members to login or sign up to pi dash with their ${provider.name} accounts.`
+        `Allow members to login or sign up to ${PRODUCT_NAME} with their ${provider.name} accounts.`
       );
       expect(provider.title).toBe(`${provider.name} Authentication - God Mode`);
       expect(provider.syncLabel).toBe(`Refresh user attributes from ${provider.name} during sign in`);

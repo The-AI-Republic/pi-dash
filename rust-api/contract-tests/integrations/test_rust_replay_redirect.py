@@ -153,5 +153,5 @@ def test_rust_post_completion_comment_follows_307(
         database_url, sync_id, table="git_issue_syncs", expect_id=str(oracle.COMMENT_ID)
     )
     oracle.assert_post_reached_stub(
-        redirect_stub.snapshot(), body_marker="completed in Pi Dash"
+        redirect_stub.snapshot(), body_marker="completed in Open Dash"
     )

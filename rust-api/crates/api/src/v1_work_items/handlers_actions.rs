@@ -998,7 +998,7 @@ async fn fetch_presence(
 /// installed-seam consult per user over the pre-fetched key bits
 /// (`user_has_llm_config`, `agent_execution.py:69-80`). The CE default
 /// answers the key bit; the overlay routes OpenHub/Codex/BYOK through
-/// the same single switch point Pi Dash AI uses (PIDASHCONV-1051).
+/// the same single switch point Open Dash AI uses (PIDASHCONV-1051).
 async fn gate_verdicts(state: &AppState, presence: &HashMap<Uuid, bool>) -> HashMap<Uuid, bool> {
     let mut verdicts = HashMap::with_capacity(presence.len());
     for (uid, has_key) in presence {

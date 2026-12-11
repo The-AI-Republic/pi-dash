@@ -9,6 +9,7 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 import type { MergedPromptSection, PromptEditorScope, PromptViewerGates } from "../lib/sections.js";
 import { SectionCard, STALE_OVERRIDE_WARNING } from "./SectionCard.js";
 
@@ -92,7 +93,7 @@ describe("SectionCard", () => {
     );
     expect(screen.getByRole("heading", { name: "Autonomy" })).toBeInTheDocument();
     expect(screen.getByText("autonomy")).toBeInTheDocument();
-    expect(screen.getByText("Pi Dash default")).toBeInTheDocument();
+    expect(screen.getByText(`${PRODUCT_NAME} default`)).toBeInTheDocument();
     expect(screen.getByText("Coding task")).toBeInTheDocument();
     expect(screen.getByText("Review")).toBeInTheDocument();
     expect(container.querySelector("article#prompt-section-autonomy")).not.toBeNull();
@@ -206,7 +207,7 @@ describe("SectionCard", () => {
   it("renders a badgeless empty card without an effective row", () => {
     renderCard({ section: section({ user: null }) });
     expect(screen.getByRole("heading", { name: "Autonomy" })).toBeInTheDocument();
-    expect(screen.queryByText("Pi Dash default")).not.toBeInTheDocument();
+    expect(screen.queryByText(`${PRODUCT_NAME} default`)).not.toBeInTheDocument();
     expect(screen.queryByText(STALE_OVERRIDE_WARNING)).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });

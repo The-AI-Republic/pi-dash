@@ -40,10 +40,10 @@ pub const CONTENT_TYPE_JSON: &str = "application/vnd.oai.openapi+json";
 
 /// `Content-Disposition` on the YAML 200 (`_get_schema_response`:
 /// `inline; filename="<TITLE>.yaml"`).
-pub const DISPOSITION_YAML: &str = "inline; filename=\"The Pi Dash REST API.yaml\"";
+pub const DISPOSITION_YAML: &str = "inline; filename=\"The Open Dash REST API.yaml\"";
 /// `Content-Disposition` on the JSON 200 (`_get_schema_response`:
 /// `inline; filename="<TITLE>.json"`).
-pub const DISPOSITION_JSON: &str = "inline; filename=\"The Pi Dash REST API.json\"";
+pub const DISPOSITION_JSON: &str = "inline; filename=\"The Open Dash REST API.json\"";
 
 /// Exact bytes of the `?format=xml` 404 (FX-OPENAPI-05 `unknown_format`):
 /// DRF's `NotFound` through the YAML renderer.
@@ -254,7 +254,7 @@ fn doc_response(content_type: String, disposition: String, body: Vec<u8>) -> Res
 /// `_get_schema_response`'s `Content-Disposition` filename suffix is the
 /// negotiated renderer's `format` (`views.py:96-101`).
 fn disposition(format: &str) -> String {
-    format!("inline; filename=\"The Pi Dash REST API.{format}\"")
+    format!("inline; filename=\"The Open Dash REST API.{format}\"")
 }
 
 #[cfg(test)]
@@ -360,7 +360,7 @@ mod tests {
             doc["paths"].as_object().expect("paths").len(),
             pidash_services::v1_openapi::routes::ROUTE_COUNT
         );
-        assert_eq!(doc["info"]["title"], "The Pi Dash REST API");
+        assert_eq!(doc["info"]["title"], "The Open Dash REST API");
     }
 
     /// `?format=` dispatch: `yaml` and empty select the YAML renderer like

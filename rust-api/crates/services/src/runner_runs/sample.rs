@@ -53,12 +53,12 @@ pub fn runner_applies_sample_policy(dev_metadata: &Value) -> bool {
 /// What the sample run must produce: one plain file name (the runner
 /// rejects anything else) and one short line of text.
 pub const SAMPLE_FILE_NAME: &str = "hello-pidash.txt";
-pub const SAMPLE_EXPECTED_CONTENT: &str = "Hello from Pi Dash!";
+pub const SAMPLE_EXPECTED_CONTENT: &str = "Hello from Open Dash!";
 
 pub const SAMPLE_ISSUE_TITLE: &str = "Sample ticket: write hello-pidash.txt";
 
 pub const SAMPLE_ISSUE_DESCRIPTION_HTML: &str = concat!(
-    "<p>This is the Pi Dash sample ticket. It checks that your runner can take",
+    "<p>This is the Open Dash sample ticket. It checks that your runner can take",
     " work: the agent writes one file, <code>hello-pidash.txt</code>, into the",
     " runner's working directory, and the runner checks the file itself.</p>",
     "<p>The working directory is where the run happens. It is not a security",
@@ -67,13 +67,13 @@ pub const SAMPLE_ISSUE_DESCRIPTION_HTML: &str = concat!(
     " ticket moves to Done.</p>",
 );
 
-/// Plain prompt: no Pi Dash CLI and no git steps. The runner's sample
+/// Plain prompt: no Open Dash CLI and no git steps. The runner's sample
 /// policy, not this text, is what limits the agent.
 pub const SAMPLE_PROMPT: &str = concat!(
-    "This is the Pi Dash sample ticket.\n\n",
+    "This is the Open Dash sample ticket.\n\n",
     "Create a file named hello-pidash.txt in the current working directory.",
     " It must contain exactly this one line:\n\n",
-    "Hello from Pi Dash!\n\n",
+    "Hello from Open Dash!\n\n",
     "Do not create, change or delete any other file, do not run commands and",
     " do not use the network. When the file is written, you are done.",
 );
@@ -120,7 +120,7 @@ pub struct VerifiedSample {
 }
 
 pub const WHY_NO_RESULT: &str = concat!(
-    "The runner did not report a checked result. Update the Pi Dash CLI on",
+    "The runner did not report a checked result. Update the Open Dash CLI on",
     " the runner's machine and run the sample again."
 );
 pub const WHY_NOT_CONFIRMED: &str = "The runner did not confirm the output file.";
@@ -605,8 +605,8 @@ mod tests {
     fn good() -> Value {
         json!({
             "file_name": SAMPLE_FILE_NAME,
-            "content": "Hello from Pi Dash!\n",
-            "sha256": sha256_hex("Hello from Pi Dash!\n"),
+            "content": "Hello from Open Dash!\n",
+            "sha256": sha256_hex("Hello from Open Dash!\n"),
             "verified": true,
         })
     }
@@ -635,7 +635,7 @@ mod tests {
     fn spec_and_run_config_match_django() {
         assert_eq!(
             serde_json::to_string(&sample_run_config()).expect("json"),
-            r#"{"sample":{"file_name":"hello-pidash.txt","expected_content":"Hello from Pi Dash!"}}"#
+            r#"{"sample":{"file_name":"hello-pidash.txt","expected_content":"Hello from Open Dash!"}}"#
         );
         assert!(is_sample_run(&sample_run_config()));
         assert!(!is_sample_run(&json!({})));
@@ -662,8 +662,8 @@ mod tests {
     fn a_matching_result_verifies() {
         let result = verified_result(&sample_run_config(), Some(&done(good()))).expect("ok");
         assert_eq!(result.file_name, SAMPLE_FILE_NAME);
-        assert_eq!(result.content, "Hello from Pi Dash!\n");
-        assert_eq!(result.sha256, sha256_hex("Hello from Pi Dash!\n"));
+        assert_eq!(result.content, "Hello from Open Dash!\n");
+        assert_eq!(result.sha256, sha256_hex("Hello from Open Dash!\n"));
     }
 
     #[test]
@@ -723,7 +723,7 @@ mod tests {
         assert_eq!(
             unconfirmed_comment_html(WHY_NO_RESULT),
             "<p>The sample run finished, but its result could not be confirmed. The runner \
-             did not report a checked result. Update the Pi Dash CLI on the runner&#x27;s \
+             did not report a checked result. Update the Open Dash CLI on the runner&#x27;s \
              machine and run the sample again.</p>"
         );
     }

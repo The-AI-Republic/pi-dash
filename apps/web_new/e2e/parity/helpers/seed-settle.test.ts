@@ -49,10 +49,10 @@ describe("isWorkspaceSeedProject", () => {
   });
 
   it("does not match the seed file's demo title", () => {
-    // The seed file calls its project "Pi Dash Demo Project", but the seed
+    // The seed file calls its project "Open Dash Demo Project", but the seed
     // task discards that title and names the created project after the
     // workspace instead: matching the demo title would never drain.
-    expect(isWorkspaceSeedProject("Pi Dash Demo Project", "Empty WS abc123")).toBe(false);
+    expect(isWorkspaceSeedProject("Open Dash Demo Project", "Empty WS abc123")).toBe(false);
   });
 
   it("does not match scenario projects", () => {

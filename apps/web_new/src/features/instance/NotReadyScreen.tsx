@@ -11,7 +11,7 @@ import * as React from "react";
 import { useDocumentHead } from "../../shared/shell/index.js";
 import { ADMIN_ENTRY_HREF, PRODUCT_MARK_SRC, PRODUCT_NAME } from "./brand.js";
 
-export const NOT_READY_HEADING = "Welcome to Pi Dash";
+export const NOT_READY_HEADING = `Welcome to ${PRODUCT_NAME}`;
 export const NOT_READY_BODY =
   "This instance is online but still needs its first administrator and workspace. Open the administrator console to finish setup.";
 

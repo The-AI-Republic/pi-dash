@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import type { Transport, TransportInit } from "@open-dash/api-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 import { authKeys, isValidEmail, SignInCard } from "../index.js";
 import type { SignInCardProps } from "../index.js";
 
@@ -163,7 +164,7 @@ describe("SignInCard", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByLabelText("Password")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Sign in to Pi Dash" })).toBeInTheDocument();
-    expect(screen.getByText(/Welcome back to Pi Dash/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`Welcome back to ${PRODUCT_NAME}`))).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /with google/i })).toBeNull();
   });
 

@@ -596,7 +596,7 @@ pub fn completion_error_text(label: &str, message: &str) -> String {
     format!("{label}: {}", truncate_chars(message, 500))
 }
 
-/// Absolute deep-link to an issue in the Pi Dash UI
+/// Absolute deep-link to an issue in the Open Dash UI
 /// (`github_sync_task.py:98-105`): `{base}/{workspace_slug}/projects/
 /// {project_id}/issues/{issue_id}` with a trailing slash stripped off the
 /// base. `base` is `WEB_URL` or `APP_BASE_URL` (resolution is the caller's;
@@ -624,7 +624,7 @@ pub fn completion_base_url(web_url: Option<&str>, app_base_url: Option<&str>) ->
 
 /// The completion comment body (`git_sync_task.py:300`).
 pub fn completion_body(issue_url: &str) -> String {
-    format!("This issue has been completed in Pi Dash: {issue_url}")
+    format!("This issue has been completed in Open Dash: {issue_url}")
 }
 
 /// `convert_uuid_to_integer` (`db/../utils/uuid.py:19-26`): the
@@ -3491,7 +3491,7 @@ mod tests {
         assert_eq!(completion_base_url(None, None), None);
         assert_eq!(
             completion_body("https://app.test/ws/projects/1/issues/2"),
-            "This issue has been completed in Pi Dash: https://app.test/ws/projects/1/issues/2"
+            "This issue has been completed in Open Dash: https://app.test/ws/projects/1/issues/2"
         );
     }
 

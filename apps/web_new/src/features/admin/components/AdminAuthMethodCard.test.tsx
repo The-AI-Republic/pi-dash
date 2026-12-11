@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_METHODS, type AuthMethodDef } from "../authMethods.js";
 import { resetAdminStores } from "../stores.js";
 import { useAdminThemeStore } from "../theme.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 import { AdminAuthMethodCard } from "./AdminAuthMethodCard.js";
 
 function method(key: string): AuthMethodDef {
@@ -55,7 +56,7 @@ describe("AdminAuthMethodCard", () => {
     const card = screen.getByTestId("admin-auth-card-unique-codes");
     expect(card).toHaveTextContent("Unique codes");
     expect(card).toHaveTextContent(
-      "Log in or sign up for Pi Dash using codes sent via email. You need to have set up SMTP to use this method."
+      `Log in or sign up for ${PRODUCT_NAME} using codes sent via email. You need to have set up SMTP to use this method.`
     );
     expect(card.querySelector("svg")).not.toBeNull();
   });

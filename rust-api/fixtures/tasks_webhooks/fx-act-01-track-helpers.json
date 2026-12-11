@@ -26,7 +26,7 @@
   "lookup": "State.objects.get(pk=closed_to, project_id=project_id) \u2014 args recorded as call(pk='state-uuid-1', project_id='proj-1')",
   "none_input": "closed_to None (or key absent) -> NO activity, NO lookup",
   "row": {
-   "comment": "Pi Dash updated the state to ",
+   "comment": "Open Dash updated the state to ",
    "field": "state",
    "new_identifier": "state-uuid-1",
    "new_value": "Done",
@@ -161,7 +161,7 @@
    "verb": "updated"
   },
   "with_automation_flag": {
-   "comment": "Pi Dash has archived the issue",
+   "comment": "Open Dash has archived the issue",
    "field": "archived_at",
    "new_value": "archive",
    "old_value": null,

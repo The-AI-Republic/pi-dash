@@ -135,7 +135,7 @@ def test_rust_activation_delivers_and_writes_no_rows(db_conn, smtp_sink):
     _publish_and_observe_local_args(ACTIVATION, [SITE, str(user["id"])])
     delivered = _only_delivery_to(smtp_sink, user["email"], "rust activation mail")
 
-    assert _subject(delivered) == "Ada has been activated on Pi Dash"
+    assert _subject(delivered) == "Ada has been activated on Open Dash"
     assert f"{SITE}/profile" in _html_part(delivered["raw"])
     assert _row(db_conn, "users", user["id"]) == before
 
@@ -149,7 +149,7 @@ def test_rust_deactivation_delivers_and_writes_no_rows(db_conn, smtp_sink):
     _publish_and_observe_local_args(DEACTIVATION, [SITE, str(user["id"])])
     delivered = _only_delivery_to(smtp_sink, user["email"], "rust deactivation mail")
 
-    assert _subject(delivered) == "Ada has been deactivated on Pi Dash"
+    assert _subject(delivered) == "Ada has been deactivated on Open Dash"
     assert f"{SITE}/login" in _html_part(delivered["raw"])
     assert _row(db_conn, "users", user["id"]) == before
 
@@ -164,7 +164,7 @@ def test_rust_activation_falls_through_to_display_name(db_conn, smtp_sink):
     delivered = _only_delivery_to(smtp_sink, user["email"], "rust activation fallback")
 
     assert _subject(delivered) == (
-        f"{user['display_name']} has been activated on Pi Dash"
+        f"{user['display_name']} has been activated on Open Dash"
     )
 
 
@@ -192,7 +192,7 @@ def test_rust_project_add_user_delivers_and_writes_no_rows(db_conn, smtp_sink):
         smtp_sink, member_user["email"], "rust project_add_user mail"
     )
 
-    assert _subject(delivered) == "You have been invited to a Pi Dash project"
+    assert _subject(delivered) == "You have been invited to an Open Dash project"
     expected_url = f"{SITE}/{workspace['slug']}/projects/{project['id']}/issues"
     assert expected_url in _text_part(delivered["raw"])
     after = (
@@ -225,7 +225,7 @@ def test_rust_workspace_invitation_stores_message_and_mails(db_conn, smtp_sink):
 
     assert _subject(delivered) == (
         f"{inviter['display_name']} has invited you to join them in "
-        f"{workspace['name']} on Pi Dash"
+        f"{workspace['name']} on Open Dash"
     )
     after = _row(db_conn, "workspace_member_invites", invite["id"])
     assert after["message"] is not None
@@ -266,7 +266,7 @@ def test_rust_project_invitation_stores_message_and_mails(db_conn, smtp_sink):
 
     assert _subject(delivered) == (
         f"{inviter['display_name']} invited you to join "
-        f"{project['name']} on Pi Dash"
+        f"{project['name']} on Open Dash"
     )
     assert _part_ctes(delivered["raw"]) == {
         "text/plain": "8bit",

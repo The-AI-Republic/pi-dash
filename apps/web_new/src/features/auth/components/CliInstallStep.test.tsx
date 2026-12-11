@@ -8,6 +8,7 @@ import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CLI_INSTALL_TABS } from "../onboarding.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 import { CLI_COPY_FAILED_TITLE, CliInstallStep } from "./CliInstallStep.js";
 
 vi.mock("../../../shared/shell/index.js", async (importOriginal) => {
@@ -29,7 +30,7 @@ describe("CliInstallStep", () => {
     const onAdvance = vi.fn();
     render(<CliInstallStep onAdvance={onAdvance} />);
 
-    expect(screen.getByRole("heading", { name: "Connect your AI agents with Pi Dash" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: `Connect your AI agents with ${PRODUCT_NAME}` })).toBeInTheDocument();
     expect(screen.getByText(/hand tasks to those agents/)).toBeInTheDocument();
     expect(screen.getByText(/whichever machine hosts your coding agent/)).toBeInTheDocument();
     expect(screen.getByText(CLI_INSTALL_TABS.unix.commands[0]?.command ?? "")).toBeInTheDocument();

@@ -32,7 +32,7 @@ pub const EMPTY_BODY_MESSAGE: &str = "Comment body cannot be empty.";
 /// Speaker marker written on agent-created comments (`comments.py:63-64`).
 pub const SPEAKER_TYPE: &str = "agent";
 /// Speaker label written on agent-created comments (`comments.py:63-64`).
-pub const SPEAKER_LABEL: &str = "Pi Dash AI";
+pub const SPEAKER_LABEL: &str = "Open Dash AI";
 
 /// Guest comment gate (`comments.py:39-46`, mirroring
 /// `app/views/issue/comment.py`): a guest (`workspace_role <= ROLE_GUEST`)
@@ -177,7 +177,7 @@ mod tests {
         assert_eq!(comment_labels(true), vec!["fold".to_string()]);
         assert!(comment_labels(false).is_empty());
         assert_eq!(SPEAKER_TYPE, "agent");
-        assert_eq!(SPEAKER_LABEL, "Pi Dash AI");
+        assert_eq!(SPEAKER_LABEL, "Open Dash AI");
         assert_eq!(comment_summary("ABC", 42), "Commented on issue ABC-42");
         assert_eq!(
             comment_result("c1", "i1", true),

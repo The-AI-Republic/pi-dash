@@ -11,6 +11,7 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 import { ADMIN_SIDEBAR_COLLAPSED_KEY } from "../adminShell.js";
 import { adminKeys } from "../queries.js";
 import { resetAdminStores, useAdminSidebarStore } from "../stores.js";
@@ -57,7 +58,7 @@ describe("help footer layout", () => {
     expect(footer.className).not.toContain("flex-col");
     const redirect = screen.getByTestId("admin-help-redirect");
     expect(redirect).toHaveAttribute("href", "/");
-    expect(redirect).toHaveTextContent("Redirect to Pi Dash");
+    expect(redirect).toHaveTextContent(`Redirect to ${PRODUCT_NAME}`);
     expect(screen.getByRole("button", { name: "Help" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Toggle sidebar" }).querySelector("svg")).toBeInTheDocument();
   });

@@ -129,8 +129,8 @@
           "is_overridable": false,
           "allows_workspace_override": false,
           "allows_personal_override": false,
-          "body_len": 1452,
-          "body_sha256": "1f715988ed40e98bee2304f59983b93b55e4f166b78f4f8e5340540b21c1b62a"
+          "body_len": 1456,
+          "body_sha256": "c6394b6578dbdcb3ae0c01e8b6beefce1b8c37b5aaa68d087ef789b3a0e7af52"
         },
         {
           "key": "lifecycle",
@@ -145,14 +145,14 @@
         },
         {
           "key": "pidash-cli",
-          "title": "Pi Dash CLI usage",
+          "title": "Open Dash CLI usage",
           "customizable": "locked",
           "is_locked": true,
           "is_overridable": false,
           "allows_workspace_override": false,
           "allows_personal_override": false,
-          "body_len": 6364,
-          "body_sha256": "e64c8b5c3467e13629565163c29d0ce5c63a7207f46d125ebe224b028586c1aa"
+          "body_len": 6371,
+          "body_sha256": "4029ed4b31fb620e4965bf483c6bd4effb34a487d0f97b4181b706f24682d08a"
         },
         {
           "key": "relationships",
@@ -184,8 +184,8 @@
           "is_overridable": false,
           "allows_workspace_override": false,
           "allows_personal_override": false,
-          "body_len": 869,
-          "body_sha256": "a7cfecb708321c51fc8a15dd2733c374947eac6eb1d251939f3621124911499a"
+          "body_len": 871,
+          "body_sha256": "3367ea1fe215b184edf781373b56cb96e918e0824628270e67feb6f34b26c7a8"
         },
         {
           "key": "run-framing",
@@ -195,8 +195,8 @@
           "is_overridable": false,
           "allows_workspace_override": false,
           "allows_personal_override": false,
-          "body_len": 1514,
-          "body_sha256": "a512f17c727e245f1618d7a1b54f0bf48d2e10c229ddd1f483f89e8445041d2c"
+          "body_len": 1516,
+          "body_sha256": "b891fd569b703f018c502b5ec0376f1051a169e67f962f5913ac093888e87c0c"
         },
         {
           "key": "scheduler-ending",
@@ -206,8 +206,8 @@
           "is_overridable": false,
           "allows_workspace_override": false,
           "allows_personal_override": false,
-          "body_len": 994,
-          "body_sha256": "dba3182d696ecf862faeb8ec745bae561ca4996cde3ab70f2c9535c8ee314ef7"
+          "body_len": 1002,
+          "body_sha256": "4370a81a9aba1f109189a034bf4315bf6b175c2901e41dca39d85c6c6ed042e4"
         },
         {
           "key": "scheduler-intro",
@@ -217,8 +217,8 @@
           "is_overridable": false,
           "allows_workspace_override": false,
           "allows_personal_override": false,
-          "body_len": 1507,
-          "body_sha256": "4edf7e8d37e1e87771f95b429a7e33af41b0353210043ed405201f7438325538"
+          "body_len": 1513,
+          "body_sha256": "79af71ff6b29f0c18df6ffd4ad6ab5d338e026504736e8ca1a12b67ade9f56b9"
         },
         {
           "key": "scheduler-task",
@@ -239,8 +239,8 @@
           "is_overridable": false,
           "allows_workspace_override": false,
           "allows_personal_override": false,
-          "body_len": 1057,
-          "body_sha256": "68eb69af87aa6bd2a7a6d5616ee3fa4661e5b0b1bcb53e4f0e85145badc69f93"
+          "body_len": 1068,
+          "body_sha256": "ac169187f7aa76c493f39584ddf7e869d29307a8ef04149eeccdc70dcd54da15"
         },
         {
           "key": "software.context",
@@ -305,8 +305,8 @@
           "is_overridable": false,
           "allows_workspace_override": false,
           "allows_personal_override": false,
-          "body_len": 863,
-          "body_sha256": "479ea57ddf12feb02e66dd698148e90c55b71179dc95d4b66e3267317852fc47"
+          "body_len": 865,
+          "body_sha256": "61999c22657bbf941c9c7d95ae696a9e81a9bb9d54377038c29c0813e95376d2"
         },
         {
           "key": "this-run",
@@ -316,8 +316,8 @@
           "is_overridable": false,
           "allows_workspace_override": false,
           "allows_personal_override": false,
-          "body_len": 413,
-          "body_sha256": "097a4b80a04a572ded7bfd1ab1fbc877d444798144b2ce4801caa3eba0025905"
+          "body_len": 415,
+          "body_sha256": "21dc22c1723f7683b28c6af8d8a7b4ae0ab60929a62d698a766c8e738f869d35"
         },
         {
           "key": "workpad",

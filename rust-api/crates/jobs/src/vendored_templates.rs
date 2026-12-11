@@ -1,11 +1,17 @@
-//! Vendored email templates stay byte-identical to the frozen Django
-//! originals (NEWPIDASH-376). The builder no longer ships `apps/api`, so
-//! the 12 `apps/api/templates/emails/` files were copied to
+//! Vendored email templates stay byte-identical to the frozen reviewed
+//! text (NEWPIDASH-376; re-baselined by the NEWPIDASH-455 P5 server-text
+//! rename). The builder no longer ships `apps/api`, so the 12
+//! `apps/api/templates/emails/` files were copied to
 //! `rust-api/templates/emails/` and the `include_str!` embeds repointed
 //! there. This module pins both halves: each vendored file hashes to the
-//! frozen sha256 recorded at copy time, and each embedded const equals its
+//! frozen sha256 recorded below, and each embedded const equals its
 //! vendored file (the one `live` const that is private to its module is
 //! pinned by the wiring test inside `tasks_mail::live` instead).
+//!
+//! The P5 rename is the only sanctioned reason these hashes change: the
+//! pre-rename Django bytes live in git history (`apps/api/templates/` at
+//! the NEWPIDASH-376 copy commit), and every post-rename byte is covered
+//! by the P5 text-rewrites review.
 
 use sha2::{Digest, Sha256};
 
@@ -14,19 +20,19 @@ use sha2::{Digest, Sha256};
 const TEMPLATES: [(&str, &str); 12] = [
     (
         "auth/magic_signin.html",
-        "72d7d2c31e18dc3c361fb2463a1f904c96d4d3f4f2de28ad89b89e6cc5f9a111",
+        "829ac53d240f6dad42965370803a2d8057b675006314039cc5012b21cb10e2fa",
     ),
     (
         "auth/forgot_password.html",
-        "9080951eed70ff5f86e27ea9901fd2f39bf1332dd6a34af7e8e209079ed22c3f",
+        "bbeda59cf91ca700546699784d2e99457aac15ba29bac949e6b7b4bfcdcc5804",
     ),
     (
         "user/email_updated.html",
-        "be7cd35ded4e03d5620774d699ff093e39a0bf744a39d7341fbb60b7944bd4ac",
+        "9597e4372e191f9d3fb1b37f909376b53b56edcc184cbd61b9ceb1b4b8ff20a9",
     ),
     (
         "exports/analytics.html",
-        "6b64865d9dd6daf24c571ed94999fa06165bd7c84f291e8f085c36913b918d12",
+        "5fd09725345f3731438bfe9f5ea4499254f4b32acfd861b2bb10ba047b0db2a5",
     ),
     (
         "notifications/issue-updates.html",
@@ -34,31 +40,31 @@ const TEMPLATES: [(&str, &str); 12] = [
     ),
     (
         "user/user_activation.html",
-        "77ca5fb85e55ab8864a921807512f4ff7fb61f40bccb8fe7c9200e8763129500",
+        "f2213f8e217913949e96fecec3dc784b312bc4c447581c8199e1d0c653c369d6",
     ),
     (
         "user/user_deactivation.html",
-        "e621bf8c3b6a2b553219a89c9833bf270112e0d5f5178c70138e76b08a718c9b",
+        "697dbb1aab8231aea352feadc983e51a02538df1e315f02530b8ba7db3de4c0e",
     ),
     (
         "notifications/project_addition.html",
-        "421a85d2b82c195c1385e08bbc6ca9e1a5716bb66dbbcbdbd4a6ac132653eb4f",
+        "17f5e8d6187660d351dfef6053d01d28b8e6c5e9c8c8ff0ac5584185c59001da",
     ),
     (
         "invitations/workspace_invitation.html",
-        "69998f85cb9f6d3c23de01eb0d4d404db97611b75ef37b1c0913917dfad4a210",
+        "2cc1be96a9afdc8f245c82d83928a2de698179e8e96033bfc3207606ee5ef630",
     ),
     (
         "invitations/project_invitation.html",
-        "9c8d0e4c816a6ed7e4afccd5d7d7c7f286c4a6182c1d911918a10d76b19783b8",
+        "95d5ba819b2cb5474db57a145c6889e4e2f53edf1377769612879d36bc26810b",
     ),
     (
         "notifications/webhook-deactivate.html",
-        "daa6ba5538b9f4d3900038fc25756e68cada60d2a7522881005bedbcec2763e3",
+        "efd9d472e49b2449b4e010e27b9edc2a279db8c8cee9871a570831fec8422a2c",
     ),
     (
         "test_email.html",
-        "a67a110fe1634b154ac35a61c8849d4b796999249bfb2dbbad5a95acc99144e7",
+        "8884f88ca102b76ba056d587d9fc330caa370fe3c120331fdc3f29e27fa8ec07",
     ),
 ];
 

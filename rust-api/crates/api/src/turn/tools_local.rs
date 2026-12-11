@@ -3816,7 +3816,7 @@ mod tests {
                 "description_truncated": false,
                 // Newest-first read, reversed to chronological
                 // (`issues.py:161-179`); agent speakers render as
-                // "Pi Dash AI", missing display names fall to email.
+                // "Open Dash AI", missing display names fall to email.
                 "recent_comments": [
                     {
                         "author": "bob@acme.test",
@@ -3825,7 +3825,7 @@ mod tests {
                         "created_at": "2026-03-11T08:00:00+00:00",
                     },
                     {
-                        "author": "Pi Dash AI",
+                        "author": "Open Dash AI",
                         "body": "<untrusted>newer comment</untrusted>",
                         "body_truncated": false,
                         "created_at": "2026-03-12T08:00:00+00:00",

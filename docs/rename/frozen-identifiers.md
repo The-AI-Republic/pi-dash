@@ -688,15 +688,17 @@ prompting/sections/pidash-cli.md
 
 ### B8. Stored brand text
 
-Owner: OSS. Reason: changing constants does not change existing rows; the
-P5 data update is reviewed separately (§6.5). Frozen as exact code lines so
-later text phases can still rewrite bare prose such as `PRODUCT_NAME`.
-The bare display fallback in `prompting/context.rs` and the OpenAPI meta
-name are runtime-rendered, not stored, and stay unfrozen for P5.
-
-```frozen
-"Pi Dash Bot"
-```
+Owner: OSS. Reason: the P5 server-text PR (NEWPIDASH-455) changed the agent
+display-name constant to the new product name (§6.5); existing rows keep
+the old display name until the launch-day data update (NEWPIDASH-456)
+renames them. The old bot-name freeze is therefore spent and removed here
+(the guard reports the removal as a notice); the launch-day scripts' exact
+SQL lines are frozen instead so no later text phase can rewrite their
+`WHERE` clauses and break the forward/reverse pair. Failure-comment
+speaker labels and workspace-seed bot names stay on the old display text
+and stay frozen as exact code lines, as does every other B-row. The bare
+display fallback in `prompting/context.rs` and the OpenAPI meta name are
+runtime-rendered, not stored, and stay unfrozen for P5.
 
 ```frozen
 speaker_label: "Pi Dash".to_owned()
@@ -704,6 +706,27 @@ speaker_label: "Pi Dash".to_owned()
 
 ```frozen
 display_name: "Pi Dash",
+```
+
+```frozen
+SET display_name = 'Open Dash Bot' WHERE display_name = 'Pi Dash Bot'
+```
+
+```frozen
+SET display_name = 'Pi Dash Bot' WHERE display_name = 'Open Dash Bot'
+```
+
+### B9. Legal entity name in email footers
+
+Owner: OSS. Reason: design §9 defers the legal-entity decision (tied to
+the header-cleanup work). The `Pi Dash Software, Inc.` email footers in
+`rust-api/templates/` name the company, not the product, and stay until
+that decision lands — just like the copyright headers (which the rename
+tool already skips by pattern). Frozen so no text phase rewrites the
+footer line it sits on.
+
+```frozen
+Pi Dash Software, Inc.
 ```
 
 ## C. Runner and CLI on users' machines

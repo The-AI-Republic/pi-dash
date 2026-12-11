@@ -13,6 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GithubAppStatus } from "@open-dash/api-client";
 
+import { PRODUCT_NAME } from "../../instance/index.js";
+
 const harness = vi.hoisted(() => ({
   location: { searchStr: "" as string, pathname: "/settings/profile/integrations" },
   status: {} as { data: GithubAppStatus | undefined; refetch: ReturnType<typeof vi.fn> },
@@ -149,7 +151,7 @@ describe("IntegrationsSettingsPage", () => {
     await waitFor(() =>
       expect(harness.notifyError).toHaveBeenCalledWith(
         "GitHub connection failed",
-        "Sign in to Pi Dash and start the GitHub App install again."
+        `Sign in to ${PRODUCT_NAME} and start the GitHub App install again.`
       )
     );
     expect(harness.status.refetch).not.toHaveBeenCalled();

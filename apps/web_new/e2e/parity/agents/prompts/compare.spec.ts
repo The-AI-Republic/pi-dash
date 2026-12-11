@@ -7,6 +7,7 @@
 // scope (a workspace override never arms the personal editor's revert).
 // Row: AGT-026.
 import { test, expect } from "../../fixtures";
+import { PRODUCT_NAME } from "../../../../src/features/instance/brand";
 import { serverPromptSections, serverPromptSectionUpsert } from "../../helpers/api";
 import { specTags, specTitle } from "../../helpers/tags";
 import { schedulerHarness } from "../support";
@@ -59,7 +60,7 @@ test(
       expect(await driver.promptsEditorState()).toBeNull();
       const card = await expectCard(driver, EDITABLE_SECTION, (candidate) => candidate.body !== "");
       expect(card.body).toBe(baseline);
-      expect(card.sourceBadge).toBe("Pi Dash default");
+      expect(card.sourceBadge).toBe(driver.target === "web_new" ? `${PRODUCT_NAME} default` : "Pi Dash default");
       const rows = await serverPromptSections(workspaceSlug, "coding-task", "user", ownerSession);
       expect(rows.find((row) => row.key === EDITABLE_SECTION)?.source).toBe("default");
     });

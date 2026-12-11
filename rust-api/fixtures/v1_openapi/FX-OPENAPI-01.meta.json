@@ -4,10 +4,10 @@
   "openapi_version": "3.0.3",
   "openapi_version_provenance": "live-doc capture (FX-OPENAPI-04); drf-spectacular 0.28.0 renders OpenAPI 3.0.3 for every document",
   "spectacular_settings": {
-    "TITLE": "The Pi Dash REST API",
-    "DESCRIPTION": "The Pi Dash REST API\n\nVisit our quick start guide and full API documentation at [github.com/The-AI-Republic/pi-dash](https://github.com/The-AI-Republic/pi-dash#readme).",
+    "TITLE": "The Open Dash REST API",
+    "DESCRIPTION": "The Open Dash REST API\n\nVisit our quick start guide and full API documentation at [github.com/The-AI-Republic/pi-dash](https://github.com/The-AI-Republic/pi-dash#readme).",
     "CONTACT": {
-      "name": "Pi Dash",
+      "name": "Open Dash",
       "url": "https://airepublic.com",
       "email": "support@airepublic.com"
     },
@@ -104,11 +104,11 @@
     }
   },
   "pinned": {
-    "TITLE": "The Pi Dash REST API",
+    "TITLE": "The Open Dash REST API",
     "VERSION": "0.0.1",
-    "DESCRIPTION": "The Pi Dash REST API\n\nVisit our quick start guide and full API documentation at [github.com/The-AI-Republic/pi-dash](https://github.com/The-AI-Republic/pi-dash#readme).",
+    "DESCRIPTION": "The Open Dash REST API\n\nVisit our quick start guide and full API documentation at [github.com/The-AI-Republic/pi-dash](https://github.com/The-AI-Republic/pi-dash#readme).",
     "CONTACT": {
-      "name": "Pi Dash",
+      "name": "Open Dash",
       "url": "https://airepublic.com",
       "email": "support@airepublic.com"
     },

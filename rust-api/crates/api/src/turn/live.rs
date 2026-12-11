@@ -961,7 +961,7 @@ impl LiveTurnSeam {
         Ok(())
     }
 
-    /// Attach a prepared turn's toolset: the local Pi Dash tools plus one
+    /// Attach a prepared turn's toolset: the local Open Dash tools plus one
     /// MCP leg per session. Returns the handles `runtime_failures` reads
     /// (`<turn id>|<server name>`), or none when the turn has no prepared
     /// record (its model was never resolved).
@@ -2394,7 +2394,7 @@ mod tests {
     // without server text (no hooks, approval, or deferral here).
 
     /// A third-party server's output arrived with *less* delimiting than
-    /// a Pi Dash issue body. Same channel, same frame.
+    /// an Open Dash issue body. Same channel, same frame.
     #[test]
     fn mcp_text_result_reaches_the_model_framed() {
         let outcome = mcp_call_outcome(CallResult::Value(McpValue::Single(McpContent::Text(

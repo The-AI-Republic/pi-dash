@@ -10,6 +10,7 @@ import type { Page, Route } from "@playwright/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WebNewDriver } from "./web-new";
+import { PRODUCT_NAME } from "../../../src/features/instance/brand";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -275,11 +276,11 @@ describe("WebNewDriver prompt navigation and cards", () => {
   });
 
   it("reads sparse cards without inventing badges or edit controls", async () => {
-    const sparse = card({ badges: ["Pi Dash default", "Scheduler"], buttons: [], stale: false, body: "" });
+    const sparse = card({ badges: [`${PRODUCT_NAME} default`, "Scheduler"], buttons: [], stale: false, body: "" });
     const driver = new WebNewDriver(navigationPage({ cardByKey: { alpha: sparse } }).page);
 
     await expect(driver.promptsSectionCard("alpha")).resolves.toMatchObject({
-      sourceBadge: "Pi Dash default",
+      sourceBadge: `${PRODUCT_NAME} default`,
       badges: ["Scheduler"],
       kinds: ["Scheduler"],
       staleWarning: false,
@@ -804,7 +805,7 @@ describe("WebNewDriver receipt composition", () => {
       kind: "coding-task",
       count: "2 sections",
       items: [
-        { num: "01", title: "Intro", key: "intro", badge: "Pi Dash default" },
+        { num: "01", title: "Intro", key: "intro", badge: `${PRODUCT_NAME} default` },
         { num: "02", title: "Autonomy", key: "autonomy", badge: "Your override" },
       ],
     });
@@ -820,7 +821,7 @@ describe("WebNewDriver receipt composition", () => {
         kind: "coding-task",
         countBadge: "2 sections",
         sections: [
-          { num: "01", title: "Intro", key: "intro", sourceBadge: "Pi Dash default" },
+          { num: "01", title: "Intro", key: "intro", sourceBadge: `${PRODUCT_NAME} default` },
           { num: "02", title: "Autonomy", key: "autonomy", sourceBadge: "Your override" },
         ],
       },

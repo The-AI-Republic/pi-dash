@@ -13,6 +13,7 @@ import * as React from "react";
 import { IconButton, Popover, Tooltip } from "@open-dash/kit";
 
 import { CrossAppLink } from "../../../shared/coexistence/index.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 import { useInstanceBootstrap } from "../hooks.js";
 import { useAdminSidebarStore } from "../stores.js";
 
@@ -41,7 +42,7 @@ export function AdminHelpSection(): React.ReactElement {
       className="text-caption flex items-center gap-(--space-1) rounded-(--radius-control) bg-(--subtle) px-(--space-2) py-(--space-1) whitespace-nowrap text-(--text-muted) hover:text-(--text)"
     >
       <ExternalLink size={14} aria-hidden="true" />
-      {collapsed ? null : "Redirect to Pi Dash"}
+      {collapsed ? null : `Redirect to ${PRODUCT_NAME}`}
     </CrossAppLink>
   );
   return (
@@ -54,7 +55,7 @@ export function AdminHelpSection(): React.ReactElement {
       }
     >
       {collapsed ? (
-        <Tooltip content="Redirect to Pi Dash">
+        <Tooltip content={`Redirect to ${PRODUCT_NAME}`}>
           <span className="flex items-center">{redirect}</span>
         </Tooltip>
       ) : (

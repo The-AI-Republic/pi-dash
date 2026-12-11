@@ -39,7 +39,7 @@ describe("account entries", () => {
       ["shell.copy-page-url", "Copy current page URL", "Miscellaneous", "mod+shift+c"],
       ["shell.focus-search", "Focus search input", "Miscellaneous", "mod+f"],
       ["shell.open-shortcuts", "Open keyboard shortcuts", "Help", "mod+/"],
-      ["shell.docs", "Open Pi Dash documentation", "Help", undefined],
+      ["shell.docs", "Open documentation", "Help", undefined],
       ["shell.forum", "Join our Forum", "Help", undefined],
       ["shell.report-bug", "Report a bug", "Help", undefined],
     ]);
