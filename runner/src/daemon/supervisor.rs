@@ -5422,6 +5422,7 @@ impl AssignWorker {
                 issue_identifier: context.issue_identifier.clone(),
                 project_identifier: context.project_identifier.clone(),
                 agent_name: Some(agent_name),
+                mark_pr_ready_on_finish: self.runner_config.pull_requests.mark_ready_on_finish,
             },
             self.handle_assign_inner(
                 run_id,
@@ -6835,6 +6836,7 @@ mod tests {
             antigravity: AntigravitySection::default(),
             muse_code: MuseCodeSection::default(),
             approval_policy: ApprovalPolicySection::default(),
+            pull_requests: Default::default(),
         }
     }
 
