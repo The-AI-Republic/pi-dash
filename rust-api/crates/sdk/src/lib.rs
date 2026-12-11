@@ -197,6 +197,9 @@ pub mod read {
     pub use pidash_services::auth_session::shapes::HostSettings; // also imported by the overlay as `pidash_services::auth_session::HostSettings`.
     pub use pidash_services::read::comment_is_synced;
     pub use pidash_services::read::comment_url;
+    pub use pidash_services::read::count_comment_list;
+    pub use pidash_services::read::count_pr_link_list;
+    pub use pidash_services::read::count_search_issues;
     pub use pidash_services::read::decode_issue;
     pub use pidash_services::read::expand_estimate_point;
     pub use pidash_services::read::expand_parent;
