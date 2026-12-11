@@ -41,28 +41,24 @@ Catalogue record states: `inventoried` → `covered` → `operation-built` →
 Each stage ends at a gate. Work in a later stage is blocked in the tracker by the gate
 issue of the stage before it.
 
-| Stage | Purpose                                                                                                                        | Issues (est.) | Parallel | Gate                                                           |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------ | ------------- | -------- | -------------------------------------------------------------- |
-| 0     | Enablement: project branch, runner, baseline, catalogue, ratchet, journey suite                                                | 10            | mostly   | Maintainer approves the design decisions (design §11)          |
-| 1     | Foundation kernel: actor, authz, errors, fields, loaders                                                                       | 10            | partly   | Kernel compiles and is unit-tested; nothing rewired yet        |
-| 2     | Pilot: issue update on web, v1 and MCP                                                                                         | 9             | no       | Maintainer reviews the pilot and approves the rewritten recipe |
-| 3     | Work-item family                                                                                                               | ~55           | by lane  | Spot-check per wave                                            |
-| 4     | Projects, planning, assets, schedulers                                                                                         | ~80           | by lane  | Spot-check per wave                                            |
-| 5     | Single-frontend writes: in the migrated modules, then the runner, license, loop, prompting, assistant and authentication areas | ~220          | by lane  | Spot-check per wave                                            |
-| 6     | Read operations, plumbing, domain forks, `crates/db`, removal of legacy                                                        | ~140          | by lane  | Every done criterion in design §10 except the merge itself     |
-| 7     | Validation of the branch as a whole (design D20)                                                                               | 5             | partly   | Maintainer signs the exit checklist                            |
-| 8     | Final merge of `new_bk_dev` to `main`                                                                                          | 3             | no       | Maintainer approves the merge                                  |
+| Stage | Purpose                                                                                          | Issues (est.)      | Parallel | Gate                                                           |
+| ----- | ------------------------------------------------------------------------------------------------ | ------------------ | -------- | -------------------------------------------------------------- |
+| 0     | Enablement: project branch, runner, baseline, catalogue, ratchet, journey suite                  | 10                 | mostly   | Maintainer approves the design decisions (design §11)          |
+| 1     | Foundation kernel: actor, authz, errors, fields, loaders                                         | 10                 | partly   | Kernel compiles and is unit-tested; nothing rewired yet        |
+| 2     | Pilot: issue update on web, v1 and MCP                                                           | 9                  | no       | Maintainer reviews the pilot and approves the rewritten recipe |
+| 3     | Work-item family                                                                                 | ~55                | by lane  | Spot-check per wave                                            |
+| 4     | Projects, planning, assets, schedulers                                                           | ~80                | by lane  | Spot-check per wave                                            |
+| 5     | Read operations for the in-scope actions, plumbing, domain forks, `crates/db`, removal of legacy | ~40 plus the reads | by lane  | Every done criterion in design §10 except the merge itself     |
+| 6     | Validation of the branch as a whole (design D20)                                                 | 5                  | partly   | Maintainer signs the exit checklist                            |
+| 7     | Final merge of `new_bk_dev` to `main`                                                            | 3                  | no       | Maintainer approves the merge                                  |
 
 Catching up with `main` (UOP-80, UOP-81) runs beside every stage and is not counted here.
 
 The totals are estimates from the action counts in `current-state.md` §8 at roughly four
-issues per multi-frontend entity family action group and one to two per single-frontend
-action. The pilot replaces them with measured numbers. Stage 6 includes about 100 issues
-for read operations (design D14), a rough figure from the roughly 250 read handlers in
-`current-state.md` §2; the read pilot (UOP-89) replaces it. Stage 5 includes about 100
-issues for the areas added by design D21 (runner, license, loop, prompting, assistant,
-authentication), a rough figure from their size (about 126,000 lines of handler code,
-tests included); UOP-08 counts their actions.
+issues per multi-frontend entity family action group. The pilot replaces them with
+measured numbers. The number of read operations in scope (design D14, D21) is not known:
+UOP-08 counts the read actions that two or more frontends reach, and the read pilot
+(UOP-89) measures what one costs.
 
 ### 3.1 Project branch
 
@@ -107,7 +103,7 @@ operation, adds or updates the contract case that `main` added for it, and cites
 concerns.
 
 **What does not change on `main`.** No backend code of the project reaches `main` before
-stage 8. The one thing that lands there early is the layering guard with its allowlist
+stage 7. The one thing that lands there early is the layering guard with its allowlist
 (UOP-04, design D18): it runs on `main` with the handler-side rules only, seeded from
 `main`, so that handler files there cannot gain new violations while the project runs.
 
@@ -126,7 +122,7 @@ Unit ids are stable and appear in issue titles, PR titles and code comments.
 | UOP-05 | OSS  | `rust-api/docs/operations/recipe.md` (first draft from design §4–§5), `drift.md` (seeded from design §5.3 and `current-state.md` §6–§7), and pointers from `AGENTS.md` and `rust-api/README.md`, including the waiver of the foundation-crates rule. The waiver itself is already in `rust-api/README.md` (PR #3703). | design approved |
 | UOP-06 | OSS  | `rust-api-contract-affected.yml`: on a PR labelled `contract`, or on dispatch with a suite list, run those suites against the PR build using UOP-01.                                                                                                                                                                  | UOP-01          |
 | UOP-07 | OSS  | CI rule: a PR whose title carries a `UOP-` migrate unit fails if it changes `contract-tests/` or `fixtures/` without citing a `DIFF-n` row added in the same PR.                                                                                                                                                      | UOP-04          |
-| UOP-08 | OSS  | Enumerate the web-only and v1-only write actions, and every read action, into the catalogue (replacing the subtraction estimate), one inventory issue per handler module, the runner, license, loop, prompting, assistant and authentication modules included (design D21).                                           | UOP-03          |
+| UOP-08 | OSS  | Complete the catalogue: every write and read action of each module, one inventory issue per `app_*` module. Mark every action as in scope or out of scope by the test in design D21 (reachable from two or more of web, v1 and MCP), and enumerate the read actions that are in scope.                                | UOP-03          |
 | UOP-09 | both | Project branch (§3.1): cut `new_bk_dev` from `main` in both repositories and protect it; point the private `OSS_PIN` at it; extend the workflows a `rust-api/` change needs to PRs and pushes on `new_bk_dev`; add the nightly contract matrix on the branch; deploy the branch head to the test host. Filed first.   | design approved |
 
 Every other unit in this file is blocked by UOP-09 and targets `new_bk_dev`.
@@ -169,75 +165,67 @@ None of these changes behaviour. Each adds code and tests; rewiring starts in st
 | UOP-27 | private | Bump `OSS_PIN`; repoint `pidash_update_issue` onto the typed operation; delete its JSON round-trip and string error matching.                                         | UOP-21, UOP-25                 |
 | UOP-28 | OSS     | Rewrite `recipe.md` from what the pilot actually required; record measured cost per step; update the stage 3–5 estimates and the issue templates.                     | UOP-26, UOP-27                 |
 
-### Stages 3–5: one family at a time
+### Stages 3–4: one family at a time
 
 Each family is an epic with the same child units, generated from the catalogue (§6).
 Order within stage 3 follows how much is already shared; within stage 4, how often drift
 has caused bugs.
 
-| Stage | Family                               | Actions                                                                                                                                               | Frontends          |
-| ----- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| 3     | Issue                                | create, delete, move to project                                                                                                                       | web, v1, MCP       |
-| 3     | Comment                              | create, update, delete                                                                                                                                | web, v1, MCP       |
-| 3     | Relation                             | add, remove (and the legacy v1 `POST relations/`)                                                                                                     | web, v1, MCP       |
-| 3     | Workpad                              | update                                                                                                                                                | v1, MCP            |
-| 3     | PR link, code-review link            | attach, detach, create, delete                                                                                                                        | web, v1, MCP       |
-| 3     | Issue link                           | create, update, delete                                                                                                                                | web, v1            |
-| 3     | Label                                | create, update, delete                                                                                                                                | web, v1            |
-| 3     | Attachment                           | create, patch, delete                                                                                                                                 | web, v1            |
-| 4     | Scheduler                            | definition create/patch/delete; binding install/patch/uninstall; run-now                                                                              | web, v1, MCP       |
-| 4     | Project                              | create, update, delete, archive, unarchive                                                                                                            | web, v1            |
-| 4     | State                                | create, update, delete                                                                                                                                | web, v1            |
-| 4     | Project member, workspace invitation | add, update, remove; create, update, delete                                                                                                           | web, v1            |
-| 4     | Cycle                                | create, update, delete, archive, unarchive, add/remove issues, transfer                                                                               | web, v1            |
-| 4     | Module                               | create, update, delete, archive, unarchive, add/remove issues                                                                                         | web, v1            |
-| 4     | Page                                 | create, update, archive, unarchive, move                                                                                                              | web, v1            |
-| 4     | Asset, sticky                        | create, patch, delete                                                                                                                                 | web, v1            |
-| 4     | Intake issue                         | create, update, delete                                                                                                                                | web, v1            |
-| 4     | Runner delete, issue re-tick         | one each                                                                                                                                              | web, v1            |
-| 5     | Web-only writes, per `app_*` module  | from UOP-08                                                                                                                                           | web                |
-| 5     | v1-only writes                       | wait, run-ai, yield, finish, server asset                                                                                                             | v1                 |
-| 5     | Runner                               | runs, enrolment, sessions, models, agent state (`runner_*`, `pidash_agent`)                                                                           | runner client, web |
-| 5     | License                              | every write in `license`                                                                                                                              | web                |
-| 5     | Loop, prompting                      | every write in `loop` and `prompting`                                                                                                                 | web                |
-| 5     | Assistant                            | every write in `assistant` and `turn` that is not a tool call (tool calls are UOP-95)                                                                 | web                |
-| 5     | Authentication                       | move queries and writes out of the handlers in `auth_oauth`, `auth_session`, `v1_cli_auth`; no permission-table rows (design D21). Last in the stage. | web, v1            |
+| Stage | Family                               | Actions                                                                  | Frontends    |
+| ----- | ------------------------------------ | ------------------------------------------------------------------------ | ------------ |
+| 3     | Issue                                | create, delete, move to project                                          | web, v1, MCP |
+| 3     | Comment                              | create, update, delete                                                   | web, v1, MCP |
+| 3     | Relation                             | add, remove (and the legacy v1 `POST relations/`)                        | web, v1, MCP |
+| 3     | Workpad                              | update                                                                   | v1, MCP      |
+| 3     | PR link, code-review link            | attach, detach, create, delete                                           | web, v1, MCP |
+| 3     | Issue link                           | create, update, delete                                                   | web, v1      |
+| 3     | Label                                | create, update, delete                                                   | web, v1      |
+| 3     | Attachment                           | create, patch, delete                                                    | web, v1      |
+| 4     | Scheduler                            | definition create/patch/delete; binding install/patch/uninstall; run-now | web, v1, MCP |
+| 4     | Project                              | create, update, delete, archive, unarchive                               | web, v1      |
+| 4     | State                                | create, update, delete                                                   | web, v1      |
+| 4     | Project member, workspace invitation | add, update, remove; create, update, delete                              | web, v1      |
+| 4     | Cycle                                | create, update, delete, archive, unarchive, add/remove issues, transfer  | web, v1      |
+| 4     | Module                               | create, update, delete, archive, unarchive, add/remove issues            | web, v1      |
+| 4     | Page                                 | create, update, archive, unarchive, move                                 | web, v1      |
+| 4     | Asset, sticky                        | create, patch, delete                                                    | web, v1      |
+| 4     | Intake issue                         | create, update, delete                                                   | web, v1      |
+| 4     | Runner delete, issue re-tick         | one each                                                                 | web, v1      |
 
-### Stage 6: consolidation
+### Stage 5: reads and consolidation
 
 | Unit   | Summary                                                                                                                                                                                                                                       |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | UOP-89 | Read pilot: `issue::get` and `issue::list` on web, v1 and MCP (design §5.4). Pin today's responses, permission outcomes, query count and timing first; then build the operations and repoint the handlers. Add the read steps to `recipe.md`. |
-| UOP-90 | Read operations for every other read action, per family, in the same four steps as a write: coverage, build the operation, repoint each frontend, clean up. Serializers stay per frontend. Blocked by UOP-89.                                 |
-| UOP-91 | Plumbing: replace remaining per-file `pool_of`, `actor`, `preamble`, `Denial`, timezone and project-resolve copies with `surface/`.                                                                                                           |
+| UOP-90 | Read operations for every other in-scope read action (design D21), per family, in the same four steps as a write: coverage, build the operation, repoint each frontend, clean up. Serializers stay per frontend. Blocked by UOP-89.           |
+| UOP-91 | Plumbing: in the handler files of in-scope actions, replace the remaining per-file `pool_of`, `actor`, `preamble`, `Denial`, timezone and project-resolve copies with `surface/`.                                                             |
 | UOP-92 | Domain: merge the per-frontend writer forks listed in `current-state.md` §4.2; remove unused transactional twins or adopt them.                                                                                                               |
-| UOP-93 | `crates/db`: regroup per-surface directories by entity; delete duplicate hand-written models.                                                                                                                                                 |
+| UOP-93 | `crates/db`: for the in-scope entities, regroup the per-surface directories by entity and delete duplicate hand-written models.                                                                                                               |
 | UOP-94 | Remove `operations/legacy/` and its SDK paths (paired with a private issue).                                                                                                                                                                  |
-| UOP-95 | Fold the in-app assistant tools (`crates/api/src/turn`) and `space` writes onto the typed operations.                                                                                                                                         |
 
-### Stage 7: validation
+### Stage 6: validation
 
 Design D20. Migration tests prove each action; this stage proves the system.
 
 | Unit   | Repo | Summary                                                                                                                                                                                                                                                                                                                                                                            | Blocked by     |
 | ------ | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
 | UOP-83 | both | Journey suite: automated user journeys for the core flows (create, edit, comment, change state, assign, relate, attach, delete; project, cycle, module and page basics) on the web app (extending `apps/web_new/e2e`), the CLI and an MCP client. It runs against a `main` build and a `new_bk_dev` build and expects the same results. Filed in stage 0 and run after every wave. | UOP-09         |
-| UOP-84 | both | Old-versus-new replay: send one recorded set of requests to a `main` build and a `new_bk_dev` build on copies of the same database; compare the responses and the rows written (activity, notifications and queued jobs included). Every difference is traced to a `DIFF-n` row or filed as a bug.                                                                                 | stage 6        |
-| UOP-85 | OSS  | Performance comparison: query count and response time, old build against new, for the list and write endpoints with the most traffic. The maintainer sets the tolerance.                                                                                                                                                                                                           | stage 6        |
-| UOP-86 | both | Review: the generated `authz-matrix.md` for every action, before and after; and the full `DIFF-n` list, with release notes for CLI and MCP users. Assigned to the maintainer.                                                                                                                                                                                                      | stage 6        |
+| UOP-84 | both | Old-versus-new replay: send one recorded set of requests to a `main` build and a `new_bk_dev` build on copies of the same database; compare the responses and the rows written (activity, notifications and queued jobs included). Every difference is traced to a `DIFF-n` row or filed as a bug.                                                                                 | stage 5        |
+| UOP-85 | OSS  | Performance comparison: query count and response time, old build against new, for the list and write endpoints with the most traffic. The maintainer sets the tolerance.                                                                                                                                                                                                           | stage 5        |
+| UOP-86 | both | Review: the generated `authz-matrix.md` for every action, before and after; and the full `DIFF-n` list, with release notes for CLI and MCP users. Assigned to the maintainer.                                                                                                                                                                                                      | stage 5        |
 | UOP-87 | both | Daily use: the team works on the branch deployment for a fixed period (two weeks proposed). Bugs found are filed and fixed on the branch. It ends when the period has passed with no open severity 1 or 2 bug.                                                                                                                                                                     | UOP-84, UOP-85 |
 | UOP-88 | both | Rollback rehearsal and exit checklist: merge and revert on a copy of both repositories and a copy of the database; write the steps; the maintainer signs the checklist (UOP-83 to UOP-87 passed, contract matrix green, no open porting issue).                                                                                                                                    | UOP-86, UOP-87 |
 
-### Stage 8: final merge
+### Stage 7: final merge
 
 | Unit   | Repo | Summary                                                                                                                                                                                                                                                                                                                           | Blocked by |
 | ------ | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| UOP-96 | both | Freeze: a last catch-up (UOP-80) with every porting issue (UOP-81) closed. From here until UOP-98, a change to `main` under `rust-api/` needs the maintainer's approval.                                                                                                                                                          | stage 6    |
+| UOP-96 | both | Freeze: a last catch-up (UOP-80) with every porting issue (UOP-81) closed. From here until UOP-98, a change to `main` under `rust-api/` needs the maintainer's approval.                                                                                                                                                          | stage 5    |
 | UOP-97 | both | Verify the merge result: build `new_bk_dev` merged with `main`; run the full contract matrix, the `mcp_suite` and the journey suite (UOP-83) against it; compare the layering and catalogue totals with design §10.                                                                                                               | UOP-96     |
 | UOP-98 | both | Merge `new_bk_dev` to `main` in the OSS repository; set the private `OSS_PIN` to the merge commit and merge the private branch. Restore the workflow triggers UOP-09 changed, and delete both branches. The maintainer performs or approves this step; it is not assigned to an agent. The merge is a merge commit, not a squash. | UOP-97     |
 
 Rollback after UOP-98 is a revert of the merge commit in each repository. It undoes the
-whole project, so stage 7 is the place to find faults, not production.
+whole project, so stage 6 is the place to find faults, not production.
 
 ## 5. Lanes and waves
 
@@ -293,7 +281,8 @@ to `drift.md`, anything left undone).
 
 ### 7.1 Inventory
 
-> **Goal.** Enumerate every action in `<module>`, read or write, into `catalogue.json`.
+> **Goal.** Enumerate every action in `<module>`, read or write, into `catalogue.json`,
+> and mark each as in scope or out of scope (design D21).
 > **Scope.** `rust-api/docs/operations/catalogue.json` only.
 > **Steps.** Run `action_catalogue.py --module <module>`. For each route, set the action
 > id, the aggregate and whether it reads or writes, and pair it with the same action on
@@ -411,8 +400,7 @@ These go verbatim into each issue.
   operation has every rule from every frontend, once; no test or fixture changed outside
   the rule; `drift.md` has a row for each difference; the allowlist went down.
 - **Human spot-check.** One PR in five during the first two waves, one in twenty after.
-  Every decision issue, the pilot, every change to `authz.rs` rules, and every PR in the
-  authentication and license areas.
+  Every decision issue, the pilot, and every change to `authz.rs` rules.
 - **After merge.** The nightly contract matrix on `new_bk_dev` is the backstop. A red
   suite that a migration PR caused reverts that PR on the branch; the issue is reopened.
 - **Staging.** The head of `new_bk_dev` is deployed to the test host continuously. Each
@@ -420,41 +408,38 @@ These go verbatim into each issue.
   wave is released.
 - **Catch-up.** Every catch-up PR (UOP-80) is reviewed for one thing above all: no change
   from `main` was dropped without a porting issue.
-- **Validation.** Stage 7. The journey suite (UOP-83) also runs after every wave, so a
+- **Validation.** Stage 6. The journey suite (UOP-83) also runs after every wave, so a
   fault is found near the change that caused it.
-- **Final merge.** Stage 8. The maintainer approves it.
+- **Final merge.** Stage 7. The maintainer approves it.
 
 ## 10. Measures
 
-| Measure                                              | Source                      | Start                         | Target                              |
-| ---------------------------------------------------- | --------------------------- | ----------------------------- | ----------------------------------- |
-| Multi-frontend write actions migrated                | `catalogue.json`            | 0 of 77                       | 77                                  |
-| Single-frontend write actions migrated               | `catalogue.json`            | 0 of ~165, plus the D21 areas | all in scope                        |
-| Read actions migrated                                | `catalogue.json`            | 0 of ~250                     | all in scope                        |
-| Layering violations in `crates/api/src/{app_*,v1_*}` | `layering_guard.py` summary | seeded by UOP-04              | 0                                   |
-| Permission tables outside `authz.rs`                 | `layering_guard.py` summary | ~20                           | 0                                   |
-| `Denial` definitions                                 | `layering_guard.py` summary | 62                            | 2 (one per frontend renderer)       |
-| Open decision issues                                 | tracker                     |                               | 0                                   |
-| Contract matrix on `new_bk_dev`                      | nightly run on the branch   | red                           | green throughout                    |
-| Commits on `main` not yet in `new_bk_dev`            | `git rev-list --count`      | 0                             | under one day's worth               |
-| Open porting issues (UOP-81)                         | tracker                     | 0                             | 0 at the final merge                |
-| Storage, Redis and enqueue calls in handler files    | `layering_guard.py` summary | seeded by UOP-04              | 0 outside `surface/` and middleware |
-| Journey suite, old build against new                 | UOP-83 run                  |                               | same results on both                |
+| Measure                                              | Source                      | Start                            | Target                                                    |
+| ---------------------------------------------------- | --------------------------- | -------------------------------- | --------------------------------------------------------- |
+| Multi-frontend write actions migrated                | `catalogue.json`            | 0 of 77                          | 77                                                        |
+| Read actions migrated                                | `catalogue.json`            | 0 of the in-scope count (UOP-08) | all in scope                                              |
+| Layering violations in `crates/api/src/{app_*,v1_*}` | `layering_guard.py` summary | seeded by UOP-04                 | 0 in handlers of in-scope actions                         |
+| Permission tables outside `authz.rs`                 | `layering_guard.py` summary | ~20                              | 0 in in-scope modules                                     |
+| `Denial` definitions                                 | `layering_guard.py` summary | 62                               | none in in-scope modules beyond one per frontend renderer |
+| Open decision issues                                 | tracker                     |                                  | 0                                                         |
+| Contract matrix on `new_bk_dev`                      | nightly run on the branch   | red                              | green throughout                                          |
+| Commits on `main` not yet in `new_bk_dev`            | `git rev-list --count`      | 0                                | under one day's worth                                     |
+| Open porting issues (UOP-81)                         | tracker                     | 0                                | 0 at the final merge                                      |
+| Storage, Redis and enqueue calls in handler files    | `layering_guard.py` summary | seeded by UOP-04                 | 0 outside `surface/` and middleware                       |
+| Journey suite, old build against new                 | UOP-83 run                  |                                  | same results on both                                      |
 
 ## 11. What is not known yet
 
 - The real cost per action. The pilot measures it.
 - How many actions lack contract coverage. UOP-03 and UOP-08 measure it.
-- How many actions the areas added by design D21 hold, and how well the contract suites
-  cover them. UOP-08 counts them.
 - How strictly suites pin query count and error order. The pilot measures it on the
   hardest case.
 - Whether the dev machines, as provisioned, run every contract suite (design §11,
   item 8). UOP-01 is tried on one machine first.
 - Whether merging the two issue validators surfaces differences beyond those in
   `current-state.md` §6. UOP-17 and UOP-23 record them.
-- How many read actions there are and what each costs. The roughly 250 is a count of
-  read handlers, not of actions; UOP-08 counts the actions and UOP-89 measures the cost.
+- How many read actions are in scope and what each costs. UOP-08 counts them and UOP-89
+  measures the cost.
 - Whether the shared read path keeps today's query count and timing for list endpoints.
   UOP-89 measures it on issues.
 - How much work catching up with `main` costs. It grows with the number of migrated

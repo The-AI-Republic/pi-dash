@@ -107,11 +107,24 @@ operation. It carries the user, the credential kind, the frontend, and the agent
 there is one. The actor is always a user account: Pi Dash cannot tell today whether a
 person or an AI agent is driving a request, on any frontend, and the actor model does
 not pretend to (D17). It replaces `WriteActor`, the 24 `Actor` structs, the 9 `Preamble` pairs
-and `MCPPrincipal`'s role in operations.
+and `MCPPrincipal`'s role in operations. Each frontend has one resolver that turns its
+credentials (session, API token, machine token, session JWT) into an `Actor`, and every
+resolver refuses a deactivated user. The actor keeps the credential kind instead of
+discarding it, so a further kind of caller can be added later as a new variant without
+changing any operation's signature.
 
 **D5. One permission table, keyed by action.** `operations::authz` holds one `Action`
 enum and one rule per action: the level (workspace or project), the roles allowed, the
-creator and workspace-admin bypasses, and the archived-project rule. One loader builds
+creator and workspace-admin bypasses, and the archived-project rule. The rule format is
+wide enough to hold the rules that exist today: a level for "any signed-in user" where
+an action has no workspace or project; an owner-only option ("my comment"); project
+settings as inputs (`members_can_edit_states`, `guest_view_all_features`, a secret
+project); and, for the few rules that do not reduce to fields (the page owner, private
+and locked rules), a custom check function that the entry names. Existing rules are
+transcribed as they are, into a field or into a custom check. They are never
+redesigned; the only changes are drift convergences under D10. Because the table is
+keyed by action, a gate whose roles depend on the HTTP method becomes separate entries
+for the read, the update and the delete. One loader builds
 the membership facts. The pure deciders in `crates/auth/src/permissions/` remain the
 kernel. The route-keyed `GATES` tables, the per-file `require_gate` copies and the MCP
 guards are deleted as their actions migrate. Read actions (`IssueView`, `IssueList`, …)
@@ -288,11 +301,17 @@ entry) runs in the domain's after-commit step, so a rolled-back write leaves not
 behind. A cached read is keyed by the caller's read scope (D5), so one user is never
 served another user's view.
 
+Any other outside service an in-scope action calls (the GitHub API, a mail that a queued
+job sends) follows the same two rules. Its mechanism does not change: a shared module
+stays a shared module and an injected interface stays injected; only the place it is
+called from moves, to the operation or to the after-commit step. And no outside call is
+made while a database transaction is open.
+
 Approved by the maintainer on 2026-12-10.
 
 **D20. The branch is validated as a whole before it is merged.** Per-action tests prove
 each migration; they do not prove the system. Before the final merge the project passes
-a dedicated validation stage (`execution.md` stage 7): automated user journeys on the
+a dedicated validation stage (`execution.md` stage 6): automated user journeys on the
 web app, the CLI and MCP; a replay of the same requests against the old and the new
 build with every difference traced to a `DIFF-n` row; a performance comparison; a review
 of the permission matrix for every action; a period in which the team uses the branch
@@ -301,18 +320,17 @@ checklist that the maintainer signs.
 
 Approved by the maintainer on 2026-12-10.
 
-**D21. The whole backend is in scope.** No area is left in the old shape. Besides the
-work-item, project and planning areas, the project migrates the runner, license, loop,
-prompting and assistant areas, although each is reached by one frontend only: they get
-typed operations, rows in the permission table and thin handlers like every other area.
-Otherwise a quarter of the handler crate would keep its own queries and permission
-checks, and "one permission table" would not be true.
+**D21. The scope is the actions that more than one frontend reaches.** The test for an
+action is: can a user reach it from two or more of the web app, the CLI (v1 API) and
+MCP? If yes, it is in scope, for its write and for its read. Those are the actions
+whose rules exist in several copies today. In practice this is the work-item, project
+and planning areas: issues, comments, relations, links, labels, attachments, workpad,
+pull-request links, projects, states, members and invitations, cycles, modules, pages,
+assets, intake and schedulers. The catalogue (D15) marks each action as in or out.
 
-Authentication (`auth_oauth`, `auth_session`, `v1_cli_auth`) is treated differently in
-one respect. Signing in, OAuth and sessions establish who the caller is; that happens
-before any operation and belongs at the edge. These modules do not go through the
-permission table. Their queries and writes still move out of the handlers into data
-access and the domain, and the ratchet applies to them.
+An action that only one frontend reaches is out of scope, and so is everything that is
+not a user action on one of those three frontends. The layering guard (§7) still
+counts every handler file, so out-of-scope code cannot gain new violations.
 
 Decided by the maintainer on 2026-12-10.
 
@@ -352,9 +370,8 @@ case.
 - **No human-versus-agent distinction.** Identifying which operations an AI performed
   and which a person performed, and giving agents their own identity or permissions, is
   future work. Until then an agent acts as the user whose credential it holds.
-- **No area is skipped** (D21), but the single-frontend areas (runner, license, loop,
-  prompting, assistant, authentication) come after the work-item, project and planning
-  areas, where the duplication is.
+- **No change to actions that only one frontend reaches** (D21), or to the runner, auth,
+  license, loop, prompting and assistant-turn surfaces and the background jobs.
 - **No deletion of Django-parity machinery** (`crates/compat`, `edge.rs`,
   `PORTED_BUGS.md`) as part of this work. Removing the inert edge proxy is its own
   decision.
@@ -392,7 +409,6 @@ rust-api/crates/
       project/  member/  state/  invitation/
       cycle/  module/  page/
       asset/  sticky/  intake/  scheduler/
-      runner/  license/  agent_loop/  prompting/  assistant/
       legacy/                   # today's operations, unchanged, until their callers are gone
     domain/                     # unchanged role; forks merged as actions migrate
     read/                       # loaders by entity: LoadedIssue, LoadedProject, LoadedComment, ...
@@ -430,12 +446,15 @@ pub struct RunContext { pub run_id: Uuid, pub explicit: bool }
 pub enum Action { IssueCreate, IssueUpdate, IssueDelete, IssueMove, CommentCreate, /* ... */ }
 
 pub struct Rule {
-    pub level: Level,                    // Workspace | Project
+    pub level: Level,                    // Workspace | Project | SignedIn
     pub roles: RoleSet,                  // {Admin, Member, Guest}
     pub creator_bypass: bool,
+    pub owner_only: bool,                // only the row's own author or owner
     pub workspace_admin_bypass: bool,
     pub archived: ArchivedRule,          // Refuse | Allow
     pub require_active_user: bool,
+    pub settings: &'static [Setting],    // project settings the decision reads
+    pub custom: Option<CustomCheck>,     // for rules that do not reduce to the fields above
 }
 pub const fn rule(action: Action) -> Rule { /* the one table */ }
 
@@ -678,7 +697,7 @@ the same PR.
 | The contract matrix does not run on PRs, and `main` is often red                   | UOP-01 and UOP-02: a one-command local runner and a green baseline on the project branch. UOP-06: an on-demand PR job for the affected suites.                                              |
 | `main` changes code the branch has already moved, and the change is lost           | UOP-80: `main` is merged into the branch at least daily, never rebased. UOP-81: each such change is ported into the operation under its own issue (`execution.md` §3.1).                    |
 | `main` gains endpoints in the old shape while the project runs                     | The layering guard also runs on `main` (UOP-04), so new handlers there stay thin. The catalogue check on every catch-up merge turns each new route into an inventory and a migration issue. |
-| The final merge is one large change to `main`                                      | Stage 7 validates the branch as a whole (D20). Stage 8: a last catch-up, the contract matrix and the journeys green on the merge result, and a rehearsed rollback.                          |
+| The final merge is one large change to `main`                                      | Stage 6 validates the branch as a whole (D20). Stage 7: a last catch-up, the contract matrix and the journeys green on the merge result, and a rehearsed rollback.                          |
 | The branch gets no production traffic before the final merge                       | The branch is deployed to the test host continuously (UOP-09), exercised after every wave, and used by the team for its daily work during validation (UOP-87).                              |
 | An agent edits a test or fixture to make it pass                                   | D12 as a CI rule: a migration PR that touches `contract-tests/` or `fixtures/` without a `DIFF-n` reference fails.                                                                          |
 | Two agents edit the same 9,000-line handler file                                   | Lanes: one open migration issue per handler file (`execution.md` §5).                                                                                                                       |
@@ -686,7 +705,6 @@ the same PR.
 | The permission merge widens or narrows access by accident                          | Rules are transcribed per action from the existing tables, with a generated before-and-after matrix reviewed in the PR; bypass differences are decision issues, never defaults.             |
 | Overlay breaks on an OSS change                                                    | Legacy signatures are frozen until the overlay moves; the overlay compile check already runs on OSS PRs.                                                                                    |
 | A shared read path makes list endpoints slower or adds queries                     | `IssueInclude` lets each frontend load only what it renders. UOP-89 pilots list and get on issues and compares query count and timing with today before other reads start.                  |
-| A mistake in authentication or license code locks users out or opens access        | Every PR in those two areas is reviewed by a person, not sampled. They migrate last among the areas, when the recipe is most settled.                                                       |
 | The recipe is wrong in ways the pilot does not expose                              | Waves: five issues, review, fix the recipe, then widen.                                                                                                                                     |
 | The work stalls half-way, leaving two patterns                                     | The branch works after every PR, so it can be merged to `main` in a partial state; the ratchet prevents backsliding; the catalogue shows exactly what remains.                              |
 | Handler shrinkage breaks 19,800 Python-citation comments and module docs           | Comments move with the code they describe; a citation on deleted parity behaviour is deleted with it.                                                                                       |
@@ -700,10 +718,11 @@ and the agent rules.
 
 ## 10. Done
 
-- Every action in the catalogue, read or write, is `migrated`: each frontend's handler
+- Every action in scope (D21), read or write, is `migrated`: each frontend's handler
   calls the same typed operation.
 - `operations/legacy/` is empty and removed; the SDK exports only typed operations.
-- The layering allowlist is empty: no handler module of `crates/api/src` has an entry.
+- No handler of an in-scope action has a layering violation. What remains on the
+  allowlist belongs to out-of-scope handlers only.
 - One `Actor`, one `OpError`, one `authz` table. No `GATES` slice, `require_gate`, or
   per-file `Denial` remains in migrated areas.
 - `services/src/domain` has no function named after a frontend.
@@ -712,9 +731,9 @@ and the agent rules.
   migration PR.
 - `new_bk_dev` contains the current `main`, and no porting issue (UOP-81) is open.
 - The contract matrix and the browser, CLI and MCP journeys are green on the result of
-  merging `new_bk_dev` into `main` (`execution.md` stage 8).
+  merging `new_bk_dev` into `main` (`execution.md` stage 7).
 - The validation stage has passed and the maintainer has signed its exit checklist
-  (D20, `execution.md` stage 7).
+  (D20, `execution.md` stage 6).
 - `new_bk_dev` is merged to `main`, and the private branch of the same name is merged to
   the private `main` with `OSS_PIN` on the merge commit.
 
@@ -731,8 +750,8 @@ and the agent rules.
 6. **Waive the README rule** that foundation crates are read-only for agents, for issues
    in this project: approved 2026-12-10. The waiver is written into `rust-api/README.md`
    by PR #3703.
-7. **Scope:** decided 2026-12-10 (D21). The whole backend is in scope, the runner,
-   license, loop, prompting, assistant and authentication areas included.
+7. **Scope:** decided 2026-12-10 (D21). The scope is the actions that two or more of the
+   web app, the CLI and MCP reach, writes and reads.
 8. **Agent runner environment:** confirmed 2026-12-10. The dev machines assigned to this
    project will provide what the contract suites need: Postgres with the right to create
    and drop scratch databases, Redis with a database index per parallel run, a Rust
