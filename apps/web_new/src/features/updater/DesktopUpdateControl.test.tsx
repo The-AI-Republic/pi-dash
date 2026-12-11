@@ -92,6 +92,27 @@ describe("DesktopUpdateControlView", () => {
     expect(screen.getByRole("button", { name: "Update to Pi Dash 2.0.0" })).toBeDisabled();
   });
 
+  it("keeps the installing tooltip reachable when the shell reports a download", async () => {
+    // A disabled button is no hover target, so the tooltip anchors to a
+    // wrapper around it; otherwise "Installing …" never opens (PIDESKAPP-67).
+    const user = userEvent.setup();
+    render(view(state({ update: { ...WAITING, installing: true } })));
+    const control = screen.getByRole("button", { name: "Update to Pi Dash 2.0.0" });
+    expect(control).toBeDisabled();
+    await user.hover(control);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(updateInstallingHint("2.0.0"));
+  });
+
+  it("keeps the installing tooltip reachable while this page's install runs", async () => {
+    // Same busy branch through page memory instead of the shell flag.
+    const user = userEvent.setup();
+    render(view(state({ requesting: true })));
+    const control = screen.getByRole("button", { name: "Update to Pi Dash 2.0.0" });
+    expect(control).toBeDisabled();
+    await user.hover(control);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(updateInstallingHint("2.0.0"));
+  });
+
   it("reports a failure in place with a retry that installs again", async () => {
     const user = userEvent.setup();
     const value = state({ failure: "signature mismatch" });
