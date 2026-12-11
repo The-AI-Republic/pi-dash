@@ -30,7 +30,7 @@ vi.mock("../api.js", async (importOriginal) => ({
   useOwnActivityPages: () => harness.pages,
 }));
 
-import type { IssueActivity } from "@pidash/api-client";
+import type { IssueActivity } from "@open-dash/api-client";
 
 import {
   ACTIVITY_EMPTY_TITLE,

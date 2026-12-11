@@ -8,7 +8,7 @@
 // this module's imports to the profile contract and the session keys:
 // anything else it pulls lands on the first paint.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateProfile, type ProfilePatch } from "@pidash/api-client";
+import { updateProfile, type ProfilePatch } from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 import { sessionKeys } from "../../core/session/queries.js";

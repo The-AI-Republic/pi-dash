@@ -29,7 +29,7 @@ import type {
   SidebarPreferences,
   UnreadNotifications,
   Workspace,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 export const PERF_WORKSPACE_SLUG = "perf-ws";
 export const PERF_PROJECT_ID = "123e4567-e89b-42d3-a456-426614174001";

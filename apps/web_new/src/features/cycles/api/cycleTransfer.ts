@@ -10,7 +10,7 @@
 // moves nothing, leaving the dialog's state intact.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { transferCycleIssues } from "@pidash/api-client";
+import { transferCycleIssues } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { entityListsKeyPart, issueKeys, type IssuesEntity } from "../../issues/index.js";

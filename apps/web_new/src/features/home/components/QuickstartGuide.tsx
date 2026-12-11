@@ -9,8 +9,8 @@
 // so the route composes the cross-feature read). Dismissal and settings
 // and profile visits persist per workspace in local storage.
 
-import { Badge, Button } from "@pidash/kit";
-import type { ProjectList } from "@pidash/api-client";
+import { Badge, Button } from "@open-dash/kit";
+import type { ProjectList } from "@open-dash/api-client";
 import { Check, CircleUserRound, FolderPlus, SlidersHorizontal, UserPlus, X } from "lucide-react";
 import * as React from "react";
 

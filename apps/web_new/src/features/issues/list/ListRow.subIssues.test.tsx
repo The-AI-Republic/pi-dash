@@ -6,7 +6,7 @@
 // the first child list, but the row must keep observing its sub-issues query
 // so a lifecycle invalidation refetches it (parity/specs/issues.md §2).
 import { QueryClientProvider } from "@tanstack/react-query";
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

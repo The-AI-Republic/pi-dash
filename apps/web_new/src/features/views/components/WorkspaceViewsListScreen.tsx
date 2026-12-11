@@ -11,7 +11,7 @@
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
-import type { SavedView } from "@pidash/api-client";
+import type { SavedView } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { useWorkspace } from "../../../core/session/index.js";

@@ -8,7 +8,7 @@
 // labels. The active entry is pressed; choosing it again does nothing.
 // Switching is pure display state: no read, no write to the server.
 
-import { IconButton, Menu } from "@pidash/kit";
+import { IconButton, Menu } from "@open-dash/kit";
 import * as React from "react";
 
 import { useNarrowViewport } from "../../../shared/shell/index.js";

@@ -8,11 +8,11 @@
 // plus the pods section above it (NEWFRONT-542) and its three dialogs. The
 // add-runner entry arrives with its own slice.
 
-import { Badge, Button } from "@pidash/kit";
+import { Badge, Button } from "@open-dash/kit";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 
-import type { Pod, Runner, RunnerPatch } from "@pidash/api-client";
+import type { Pod, Runner, RunnerPatch } from "@open-dash/api-client";
 import {
   PIDASH_AGENT_BADGE,
   isPidashAgentRunner,

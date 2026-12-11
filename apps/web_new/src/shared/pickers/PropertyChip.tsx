@@ -7,7 +7,7 @@
 // properties share a height and treatment. Pickers opt in through
 // their `chip` flag; their popups, search and keyboard handling stay
 // untouched.
-import { Button, Tooltip, cn, type ButtonProps } from "@pidash/kit";
+import { Button, Tooltip, cn, type ButtonProps } from "@open-dash/kit";
 import * as React from "react";
 
 /** Value text the tooltip names when the property has nothing set. */

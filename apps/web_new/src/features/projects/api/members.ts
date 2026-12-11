@@ -6,7 +6,7 @@
 // options; the signed-in caller renders as "You".
 
 import { queryOptions } from "@tanstack/react-query";
-import { listWorkspaceMembers, type ApiClient } from "@pidash/api-client";
+import { listWorkspaceMembers, type ApiClient } from "@open-dash/api-client";
 
 import { REFERENCE_STALE_TIME_MS } from "../../../core/query/client.js";
 import { projectKeys } from "./keys.js";

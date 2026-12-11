@@ -16,7 +16,7 @@ import {
   bulkUpdateIssues,
   isApiError,
   type BulkIssueProperties,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { archivesKeys } from "../../archives/index.js";

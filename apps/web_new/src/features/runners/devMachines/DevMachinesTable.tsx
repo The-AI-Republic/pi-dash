@@ -9,8 +9,8 @@
 // failure and empty each occupy a full-width row inside the same table,
 // so the page chrome never collapses while the list is unsettled.
 
-import { Badge, Button, IconButton, Switch } from "@pidash/kit";
-import type { DevMachine, Runner } from "@pidash/api-client";
+import { Badge, Button, IconButton, Switch } from "@open-dash/kit";
+import type { DevMachine, Runner } from "@open-dash/api-client";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import * as React from "react";
 

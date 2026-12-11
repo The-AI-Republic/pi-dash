@@ -12,7 +12,7 @@
 // suspends into the same skeleton. Grouping, paging, skeletons, row actions
 // and creation inside each layout stay issues-owned behavior.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import * as React from "react";
 
 import type { RichExpression } from "../filters/rich/expression.js";

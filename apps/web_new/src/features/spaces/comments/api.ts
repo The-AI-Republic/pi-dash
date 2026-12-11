@@ -23,7 +23,7 @@ import {
   type ApiClient,
   type SpaceAssetByteUpload,
   type SpaceComment,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import * as React from "react";
 
 import { rollbackSnapshots, snapshotQueries, type QuerySnapshot } from "../../../core/query/optimistic.js";

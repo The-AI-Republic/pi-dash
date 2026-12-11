@@ -6,7 +6,7 @@
 // view — never a generic 404, never the layout chrome, never an
 // auto-redirect — with a working route back to the modules list.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface ModuleGoneAwayProps {

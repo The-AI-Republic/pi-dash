@@ -8,7 +8,7 @@
 // role cell, and which members a defaults picker lists. Nothing here touches
 // React or the network.
 
-import type { ProjectMemberList, WorkspaceMember, WorkspaceMemberList } from "@pidash/api-client";
+import type { ProjectMemberList, WorkspaceMember, WorkspaceMemberList } from "@open-dash/api-client";
 
 import { ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER } from "../../../core/session/permissions.js";
 import { MEMBER_ROLE_OPTIONS, type MemberRoleOption, type MemberRosterRow } from "./roster.js";

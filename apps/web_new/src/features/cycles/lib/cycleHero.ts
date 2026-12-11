@@ -6,7 +6,7 @@
 // series per measure, and the breakdown entries the hero tabs list.
 // Pure so the cards and the sidebar share the arithmetic.
 
-import type { CycleDistribution, CycleProgress, IssueListItem } from "@pidash/api-client";
+import type { CycleDistribution, CycleProgress, IssueListItem } from "@open-dash/api-client";
 
 import { instantToProjectDate, projectToday } from "./cycleDates.js";
 

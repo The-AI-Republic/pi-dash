@@ -61,7 +61,7 @@ ENV VITE_SPACE_BASE_PATH=$VITE_SPACE_BASE_PATH
 # Workspace libraries first (the kit CSS entries resolve to the built
 # package), then the web bundle only. `build` would also build the desktop
 # bundle, which this image never serves.
-RUN pnpm --filter @pidash/kit --filter @pidash/api-client build
+RUN pnpm --filter @open-dash/kit --filter @open-dash/api-client build
 RUN pnpm --filter web_new build:web
 
 # *****************************************************************************

@@ -7,7 +7,7 @@
 // the stored value while pressing it opens no menu. The card renders the
 // real strip here, so this pins the shared read-only clause end to end.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import { fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";

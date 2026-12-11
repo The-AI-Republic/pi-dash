@@ -6,7 +6,7 @@
 // sibling-switcher rows, the read/edit matrix and the loading/panel
 // decision; the route and components stay thin over it.
 
-import { PAGE_ACCESS_PRIVATE, type PageRow } from "@pidash/api-client";
+import { PAGE_ACCESS_PRIVATE, type PageRow } from "@open-dash/api-client";
 
 import { ROLE_ADMIN, ROLE_MEMBER } from "../../../core/session/permissions.js";
 import { pageDetailHref, pageDisplayTitle } from "./pageList.js";

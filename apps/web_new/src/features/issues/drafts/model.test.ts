@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { DraftIssue } from "@pidash/api-client";
+import type { DraftIssue } from "@open-dash/api-client";
 
 import {
   asPriority,

@@ -15,7 +15,7 @@
 // - rows stay in server order inside two groups, active first, suspended
 //   last; a chosen column order applies inside the same rule.
 
-import type { WorkspaceInvitation, WorkspaceRosterMember, WorkspaceRosterUser } from "@pidash/api-client";
+import type { WorkspaceInvitation, WorkspaceRosterMember, WorkspaceRosterUser } from "@open-dash/api-client";
 
 import { ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER } from "../../../core/session/index.js";
 

@@ -5,7 +5,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Transport, TransportInit } from "@pidash/api-client";
+import type { Transport, TransportInit } from "@open-dash/api-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { PRODUCT_NAME } from "../../instance/index.js";

@@ -14,7 +14,7 @@ import {
   type IntakeIssueDetailItem,
   type IssueSearchHit,
   type TransportResponse,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";

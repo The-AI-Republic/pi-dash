@@ -4,7 +4,7 @@
 // Inline cycles-read failure. Every list read renders an error with a
 // retry; the cycles list is no exception.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import { CloudOff } from "lucide-react";
 import * as React from "react";
 

@@ -9,7 +9,7 @@
 // (HTTP or transport alike) renders an error panel with a retry. A
 // bounced connect outcome reports once and cleans its own address no
 // matter which state the gate lands in.
-import { Button, Spinner } from "@pidash/kit";
+import { Button, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { notifyError } from "../../../shared/shell/index.js";

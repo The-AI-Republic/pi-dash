@@ -7,7 +7,7 @@
 // per-project key under the automations subtree.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
-import type { ProjectDetails } from "@pidash/api-client";
+import type { ProjectDetails } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it } from "vitest";
 

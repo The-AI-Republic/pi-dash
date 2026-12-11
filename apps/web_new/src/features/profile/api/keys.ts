@@ -7,7 +7,7 @@
 // apart.
 
 import { workspaceScope } from "../../../core/query/client.js";
-import type { ProfileOwnership } from "@pidash/api-client";
+import type { ProfileOwnership } from "@open-dash/api-client";
 
 export const profileKeys = {
   all: (workspaceSlug: string) => [...workspaceScope(workspaceSlug), "profile"] as const,

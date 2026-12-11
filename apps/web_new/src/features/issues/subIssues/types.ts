@@ -5,7 +5,7 @@
 // row and the section speak through this one handle: what a row write
 // looks like, which row is busy, and the row actions the menu offers.
 
-import type { IssuePatch, SubIssueItem } from "@pidash/api-client";
+import type { IssuePatch, SubIssueItem } from "@open-dash/api-client";
 
 import type { FilterSectionOption } from "../filters/shared/FilterSection.js";
 

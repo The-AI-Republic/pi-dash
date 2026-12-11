@@ -4,7 +4,7 @@
 // See the LICENSE file for details.
 // Side rail (NEWFRONT-540, RUN-004). Header, overview link and one chat
 // contact per runner with a status dot; a per-scope empty sentence.
-import type { Runner } from "@pidash/api-client";
+import type { Runner } from "@open-dash/api-client";
 import { render, screen } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";

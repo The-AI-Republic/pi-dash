@@ -7,7 +7,7 @@
 // back to the list. Only the creator or a project admin may delete —
 // anyone else gets the permission message and stays put.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export interface DeleteWorkItemDialogProps {

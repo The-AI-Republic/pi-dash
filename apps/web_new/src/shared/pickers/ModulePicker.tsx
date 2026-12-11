@@ -6,7 +6,7 @@
 // picks with a counted trigger; callers wanting chips render
 // ModuleChips. Search, selected-first sorting, no inline module
 // creation. Reads resolve lazily on open.
-import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@pidash/kit";
+import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@open-dash/kit";
 import { Package, X } from "lucide-react";
 import * as React from "react";
 

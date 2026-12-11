@@ -5,7 +5,7 @@
 // MOD-029). The loaded list total with the pinned explanatory
 // tooltip; absent while the module holds no work items.
 
-import { Badge, Tooltip } from "@pidash/kit";
+import { Badge, Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import { moduleBadgeTooltip } from "../lib/moduleDetail.js";

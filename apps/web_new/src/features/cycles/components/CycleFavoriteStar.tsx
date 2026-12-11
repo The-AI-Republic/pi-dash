@@ -7,7 +7,7 @@
 // pins its progress state while the write is in flight. Guests and
 // archived rows never mount this — the caller gates it.
 
-import type { CycleRow as CycleRowData } from "@pidash/api-client";
+import type { CycleRow as CycleRowData } from "@open-dash/api-client";
 import { Star } from "lucide-react";
 import * as React from "react";
 

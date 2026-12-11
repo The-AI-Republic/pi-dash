@@ -6,7 +6,7 @@
 // types land on their target; anything unrecognized (or missing its
 // identifiers) falls back to the workspace root without crashing.
 
-import type { Favorite } from "@pidash/api-client";
+import type { Favorite } from "@open-dash/api-client";
 
 /** Row glyph per favorite kind; the component maps these to icons. */
 export type FavoriteIconKind = "project" | "page" | "view" | "module" | "cycle" | "folder" | "fallback";

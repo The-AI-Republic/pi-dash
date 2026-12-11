@@ -6,7 +6,7 @@
 // stores a provider key. The destination is the account settings page of
 // the workspace the viewer is in (main#670), so the card takes its slug.
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import { Settings2 } from "lucide-react";
 import * as React from "react";
 

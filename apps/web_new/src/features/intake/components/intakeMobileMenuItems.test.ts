@@ -1,7 +1,7 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import type { MenuEntry } from "@pidash/kit";
+import type { MenuEntry } from "@open-dash/kit";
 import { describe, expect, it } from "vitest";
 
 import { COPY_WORK_ITEM_LINK_LABEL } from "../../../shared/shell/CopyWorkItemLinkButton.js";

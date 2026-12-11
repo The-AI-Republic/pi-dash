@@ -7,7 +7,7 @@
 // extra-entries seam, so every role copies and opens from the header;
 // slice G appends the Archive entry beside these (MOD-026).
 
-import type { MenuEntry } from "@pidash/kit";
+import type { MenuEntry } from "@open-dash/kit";
 
 import { copyModuleLink, openModuleInNewTab } from "../../lib/moduleShare.js";
 import { MODULE_MENU_COPY, MODULE_MENU_OPEN } from "./moduleMenuModel.js";

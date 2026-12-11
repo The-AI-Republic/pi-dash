@@ -9,7 +9,7 @@
 // without navigating.
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { SchedulerBinding } from "@pidash/api-client";
+import type { SchedulerBinding } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

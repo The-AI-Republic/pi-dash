@@ -1,5 +1,10 @@
 # Parity suite
 
+> **Paused.** The old frontends (`apps/web`, the oracle) and the Django backend
+> are officially deprecated, so this suite is paused. CI does not run it, and
+> changes should not run it or name it in acceptance criteria. The files stay
+> for reference.
+
 The same scenarios run against both frontends: first `apps/web` (the
 oracle, proving the scenario is correct), then `apps/web_new` (proving
 parity). The UI may differ; the scenario text does not.

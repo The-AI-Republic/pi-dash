@@ -10,7 +10,7 @@
 // untouched.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { addIssuesToModule } from "@pidash/api-client";
+import { addIssuesToModule } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

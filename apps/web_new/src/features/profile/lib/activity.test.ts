@@ -4,8 +4,8 @@
 // Activity row presentation (parity/specs/profile.md §1 and §3).
 import { describe, expect, it } from "vitest";
 
-import { IssueActivity } from "@pidash/api-client";
-import type { IssueActivity as ActivityRow } from "@pidash/api-client";
+import { IssueActivity } from "@open-dash/api-client";
+import type { IssueActivity as ActivityRow } from "@open-dash/api-client";
 
 import {
   activityActorName,

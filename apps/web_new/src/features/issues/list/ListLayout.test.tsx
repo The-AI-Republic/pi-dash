@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
@@ -278,8 +278,8 @@ vi.mock("../../../core/session/index.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../core/session/index.js")>()),
   usePermissions: () => mocks.permissions,
 }));
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   addIssueToCycle: mocks.addToCycle,
   addIssuesToModule: mocks.addToModule,
 }));

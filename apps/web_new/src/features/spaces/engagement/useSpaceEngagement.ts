@@ -16,7 +16,7 @@ import {
   type ApiClient,
   type Me,
   type SpaceEngagementActor,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 

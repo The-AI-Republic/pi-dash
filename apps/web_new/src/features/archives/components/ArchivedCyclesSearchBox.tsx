@@ -10,7 +10,7 @@
 // query is remembered in the archived slot, so navigating away and
 // back restores it into an open box.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { Search, X } from "lucide-react";
 import * as React from "react";
 

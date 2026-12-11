@@ -9,7 +9,7 @@
 // unpublishing has its own progress state. Written from the spec; the
 // public board itself belongs to the spaces area.
 
-import { Button, Dialog, Input, Skeleton, Switch } from "@pidash/kit";
+import { Button, Dialog, Input, Skeleton, Switch } from "@open-dash/kit";
 import { Copy, ExternalLink } from "lucide-react";
 import * as React from "react";
 

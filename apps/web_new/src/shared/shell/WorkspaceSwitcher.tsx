@@ -8,7 +8,7 @@
 // invite shortcuts it unlocks; the footer offers creation (unless the
 // instance disables it), the invites inbox and sign-out. Mounted in
 // the top bar only (NEWFRONT-1040).
-import { Button, Menu, type MenuEntry } from "@pidash/kit";
+import { Button, Menu, type MenuEntry } from "@open-dash/kit";
 import { Check, ChevronsUpDown, CirclePlus, LogOut, Mails, Settings, UserPlus } from "lucide-react";
 import * as React from "react";
 

@@ -10,7 +10,7 @@
 // `ProjectAccessWall`, shared with areas that meet a refusal below the
 // project shell (the modules detail gate).
 
-import { isApiError } from "@pidash/api-client";
+import { isApiError } from "@open-dash/api-client";
 import * as React from "react";
 
 import { ROLE_ADMIN } from "../../../core/session/permissions.js";

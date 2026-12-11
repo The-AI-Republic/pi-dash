@@ -9,8 +9,8 @@
 
 import * as React from "react";
 
-import type { ChatMessage } from "@pidash/api-client";
-import { cn, Markdown } from "@pidash/kit";
+import type { ChatMessage } from "@open-dash/api-client";
+import { cn, Markdown } from "@open-dash/kit";
 
 import type { ActivityRow } from "./events.js";
 

@@ -10,7 +10,7 @@
 import type { LucideIcon } from "lucide-react";
 import { AlertCircle, Ban, SignalHigh, SignalLow, SignalMedium } from "lucide-react";
 
-import { ISSUE_PRIORITIES } from "@pidash/api-client";
+import { ISSUE_PRIORITIES } from "@open-dash/api-client";
 
 export type PriorityLevel = (typeof ISSUE_PRIORITIES)[number];
 

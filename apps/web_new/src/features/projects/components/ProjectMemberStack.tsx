@@ -4,7 +4,7 @@
 // Project member stack (SHELL-032). Overlapping avatars with an
 // overflow count: small teams render whole, larger ones collapse past
 // the second avatar into a "+N" bubble.
-import { Avatar } from "@pidash/kit";
+import { Avatar } from "@open-dash/kit";
 import * as React from "react";
 
 export interface MemberStackEntry {

@@ -7,7 +7,7 @@
 // multi-module toggle becomes the bridge's add/remove pair. Keeping them
 // here lets the row components stay thin and every branch testable.
 
-import type { Issue, ProjectDetail } from "@pidash/api-client";
+import type { Issue, ProjectDetail } from "@open-dash/api-client";
 
 import { hasEstimateLink } from "../../../../shared/lib/estimateLink.js";
 

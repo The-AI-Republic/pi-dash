@@ -10,7 +10,7 @@
 import { X } from "lucide-react";
 import * as React from "react";
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 
 import { RunnerStatusBadge } from "../components/RunnerStatusBadge.js";
 import type { ChatHeaderSummary } from "./chatState.js";

@@ -11,7 +11,7 @@
 // Bulk builds add sidebar selection with the shared bulk toolbar, and a
 // sentinel trails the sidebar while the server holds more rows.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import * as React from "react";
 
 import { useCreateWorkItem } from "../api/create.js";

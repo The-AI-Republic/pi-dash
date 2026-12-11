@@ -9,8 +9,8 @@
 // creates, then a PATCH of every id — and removing a saved value first
 // asks whether affected work items move to another value or are cleared.
 
-import type { Estimate } from "@pidash/api-client";
-import { Button, Dialog, IconButton, Input } from "@pidash/kit";
+import type { Estimate } from "@open-dash/api-client";
+import { Button, Dialog, IconButton, Input } from "@open-dash/kit";
 import { ChevronDown, ChevronUp, GripVertical, Pencil, Plus, Trash2 } from "lucide-react";
 import * as React from "react";
 

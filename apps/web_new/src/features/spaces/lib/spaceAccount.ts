@@ -6,7 +6,7 @@
 // a neutral translated label. The old trigger repeated the first name
 // when no display name existed; that duplication is a bug the new app
 // does not rebuild.
-import type { Me } from "@pidash/api-client";
+import type { Me } from "@open-dash/api-client";
 
 import { spaceMessage } from "./spaceMessages.js";
 

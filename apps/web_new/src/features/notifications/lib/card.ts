@@ -10,7 +10,7 @@
 // description) resolve to null and the list skips them. Summary
 // sentences are fresh wording over the change vocabulary; kinds outside
 // it fall back to a verb-based sentence with the raw new value.
-import type { NotificationItem } from "@pidash/api-client";
+import type { NotificationItem } from "@open-dash/api-client";
 
 /** The narrowed activity payload behind one card's summary. */
 export interface NotificationChange {

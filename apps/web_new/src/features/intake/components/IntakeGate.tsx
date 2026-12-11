@@ -7,7 +7,7 @@
 // renders for everyone and stays disabled for anyone who is not a
 // project admin. No list, detail or reference read exists on this path.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 import { INTAKE_AREA_LABEL } from "../lib/title.js";

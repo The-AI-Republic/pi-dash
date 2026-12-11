@@ -10,7 +10,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 
-import type { AgentRun } from "@pidash/api-client";
+import type { AgentRun } from "@open-dash/api-client";
 import { useRunnersArea } from "../area.js";
 import { useRunners } from "../api/queries.js";
 import { useCancelRun, useRun, useRuns } from "../api/runs.js";

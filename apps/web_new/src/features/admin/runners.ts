@@ -7,7 +7,7 @@
 // (bug: NEWFRONT-494 — no sidebar entry, no page, endpoint 404), so
 // no string here is oracle-pinned: the copy is fresh, and the
 // NEWFRONT-521 gate pins it against the new app.
-import { RUNNER_PROVISIONINGS } from "@pidash/api-client";
+import { RUNNER_PROVISIONINGS } from "@open-dash/api-client";
 
 /** Rows per runners page, fixed by the endpoint (spec §11.1). */
 export const RUNNERS_PAGE_SIZE = 50;

@@ -11,7 +11,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
-import type { State } from "@pidash/api-client";
+import type { State } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { useProjectRoles, useProjectRow } from "../../auth/index.js";
@@ -29,7 +29,7 @@ export function ganttStatesKey(workspaceSlug: string, projectId: string): readon
 export function useGanttStates(workspaceSlug: string, projectId: string): State[] {
   const query = useQuery({
     queryKey: ganttStatesKey(workspaceSlug, projectId),
-    queryFn: async () => (await import("@pidash/api-client")).listStates(getAppClient(), workspaceSlug, projectId),
+    queryFn: async () => (await import("@open-dash/api-client")).listStates(getAppClient(), workspaceSlug, projectId),
     staleTime: 5 * 60_000,
   });
   return query.data ?? [];

@@ -12,8 +12,8 @@
 // its own grid area so narrow stacking can order main → Properties →
 // activity without duplicating the stateful sidebar.
 
-import { IconButton } from "@pidash/kit";
-import type { Issue } from "@pidash/api-client";
+import { IconButton } from "@open-dash/kit";
+import type { Issue } from "@open-dash/api-client";
 import { PanelRightClose, PanelRightOpen } from "lucide-react";
 import * as React from "react";
 

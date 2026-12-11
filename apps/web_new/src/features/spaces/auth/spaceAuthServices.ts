@@ -15,7 +15,7 @@ import {
   getCsrfToken,
   isApiError,
   type ApiClient,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import * as React from "react";
 
 import type { SpaceAuthCheckAnswer } from "./spaceAuthMachine.js";

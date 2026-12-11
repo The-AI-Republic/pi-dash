@@ -19,7 +19,7 @@ import {
   type LabelList,
   type StateList,
   type ModuleList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import type { PalettePage, PalettePageOption, PalettePageState, PidashCommand } from "../../commands/registry.js";
 import type { NamedProjectMember } from "./api.js";

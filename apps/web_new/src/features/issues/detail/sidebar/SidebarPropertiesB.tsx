@@ -12,8 +12,8 @@
 // the shared issue PATCH, so guests and archived items stay disabled;
 // synced items keep their workflow rows editable.
 
-import { Button, cn, type ButtonVariant } from "@pidash/kit";
-import type { Issue } from "@pidash/api-client";
+import { Button, cn, type ButtonVariant } from "@open-dash/kit";
+import type { Issue } from "@open-dash/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { Link2, Pencil, X } from "lucide-react";
 import * as React from "react";

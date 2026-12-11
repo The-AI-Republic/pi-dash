@@ -7,7 +7,7 @@
 // supplies. Callers own the write, so a refused update leaves the row
 // exactly as the server last stored it.
 
-import { Switch } from "@pidash/kit";
+import { Switch } from "@open-dash/kit";
 import * as React from "react";
 
 export interface AutomationRowProps {

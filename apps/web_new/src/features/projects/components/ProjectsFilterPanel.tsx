@@ -7,10 +7,10 @@
 // badge while panel values apply. Written from parity/specs/shell.md
 // §3; the area gate drives it by visible labels.
 
-import { Avatar, Button, Popover, Skeleton } from "@pidash/kit";
+import { Avatar, Button, Popover, Skeleton } from "@open-dash/kit";
 import { ChevronDown, Globe, ListFilter, Lock, Search, X } from "lucide-react";
 import * as React from "react";
-import type { WorkspaceMember } from "@pidash/api-client";
+import type { WorkspaceMember } from "@open-dash/api-client";
 
 import {
   ACCESS_OPTIONS,

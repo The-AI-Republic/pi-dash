@@ -9,7 +9,7 @@
 // compact time cell marks an overdue child.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import type { SubIssueItem } from "@pidash/api-client";
+import type { SubIssueItem } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

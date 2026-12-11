@@ -9,7 +9,7 @@
 // and failure render inline; closing unmounts the panel, which resets
 // the task state.
 
-import { Button, Textarea } from "@pidash/kit";
+import { Button, Textarea } from "@open-dash/kit";
 import { Sparkle } from "lucide-react";
 import * as React from "react";
 

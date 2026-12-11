@@ -10,7 +10,7 @@
 // register nothing; guests keep copy-URL only.
 
 import { useQueryClient } from "@tanstack/react-query";
-import type { CycleRow as CycleRowData } from "@pidash/api-client";
+import type { CycleRow as CycleRowData } from "@open-dash/api-client";
 import * as React from "react";
 
 import { ROLE_GUEST } from "../../../core/session/permissions.js";

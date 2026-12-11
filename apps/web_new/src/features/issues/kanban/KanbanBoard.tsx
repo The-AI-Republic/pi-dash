@@ -15,8 +15,8 @@
 // every column pages past its first window on its own.
 
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import type { IssueListItem } from "@pidash/api-client";
-import { Skeleton } from "@pidash/kit";
+import type { IssueListItem } from "@open-dash/api-client";
+import { Skeleton } from "@open-dash/kit";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 

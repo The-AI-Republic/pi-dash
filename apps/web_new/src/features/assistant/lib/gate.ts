@@ -7,7 +7,7 @@
 // is not a verdict either way. The lane-aware check (CLOUD-037) lives
 // beside it and is what every assistant entry asks.
 
-import type { LlmConfig } from "@pidash/api-client";
+import type { LlmConfig } from "@open-dash/api-client";
 
 import { resolveLaneState } from "./lane.js";
 

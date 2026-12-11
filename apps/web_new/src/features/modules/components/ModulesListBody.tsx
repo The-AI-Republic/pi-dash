@@ -18,7 +18,7 @@
 // behind it stays readable (§5). Slices E–H fill the accessory slots the
 // row and card hand them; the timeline chart belongs to slice I (MOD-021).
 
-import type { ModuleRow, WorkspaceMember } from "@pidash/api-client";
+import type { ModuleRow, WorkspaceMember } from "@open-dash/api-client";
 import * as React from "react";
 
 import type { ModulesLayout } from "../lib/moduleLayouts.js";

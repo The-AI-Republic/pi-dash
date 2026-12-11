@@ -7,8 +7,8 @@
 // from blank defaults) exactly once; a save with invalid minutes or no
 // day explains itself inline instead of submitting.
 
-import { Button, Dialog, Input } from "@pidash/kit";
-import type { WorklogEntryCreate } from "@pidash/api-client";
+import { Button, Dialog, Input } from "@open-dash/kit";
+import type { WorklogEntryCreate } from "@open-dash/api-client";
 import * as React from "react";
 
 import { WORKLOG_DIALOG_TITLE_EDIT, WORKLOG_DIALOG_TITLE_LOG } from "./format.js";

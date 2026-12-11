@@ -6,8 +6,8 @@
 // its own interval, so the relative age and the badge age visibly between
 // server polls.
 
-import { Badge } from "@pidash/kit";
-import type { RunnerLiveState } from "@pidash/api-client";
+import { Badge } from "@open-dash/kit";
+import type { RunnerLiveState } from "@open-dash/api-client";
 import * as React from "react";
 
 import {

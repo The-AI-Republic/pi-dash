@@ -7,7 +7,7 @@
 // subtree.
 
 import { QueryClient } from "@tanstack/react-query";
-import { isRetryable } from "@pidash/api-client";
+import { isRetryable } from "@open-dash/api-client";
 
 /** Default freshness for lists. Reference data uses REFERENCE_STALE_TIME_MS. */
 export const LIST_STALE_TIME_MS = 30_000;

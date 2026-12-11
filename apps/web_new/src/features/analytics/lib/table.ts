@@ -6,7 +6,7 @@
 // first-column live filter, fixed-noun count labels, and the two
 // table column builders. Components render these; nothing here touches
 // React, the router, or the network.
-import type { AnalyticsCustomChartRow, AnalyticsStatsRow, AnalyticsXAxis, Project } from "@pidash/api-client";
+import type { AnalyticsCustomChartRow, AnalyticsStatsRow, AnalyticsXAxis, Project } from "@open-dash/api-client";
 
 import { customAxisLabel } from "./customAxes.js";
 import { selectCustomBarLabel, selectCustomSegmentLabel } from "./customChart.js";

@@ -10,7 +10,7 @@
 // the sidebar never diverge into two detail reads.
 
 import { queryOptions } from "@tanstack/react-query";
-import { listArchivedModules, type ApiClient } from "@pidash/api-client";
+import { listArchivedModules, type ApiClient } from "@open-dash/api-client";
 
 import { fetchOnMountOptions } from "../../issues/index.js";
 import { moduleKeys } from "./keys.js";

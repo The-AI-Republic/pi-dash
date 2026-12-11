@@ -6,7 +6,7 @@
 // applied rows on top, then the signed-in member, then display-name
 // order; labels, cycles, modules and projects keep applied rows on top
 // and sort the rest by name.
-import type { Label } from "@pidash/api-client";
+import type { Label } from "@open-dash/api-client";
 
 import type { MemberOption } from "../../../../shared/pickers/index.js";
 

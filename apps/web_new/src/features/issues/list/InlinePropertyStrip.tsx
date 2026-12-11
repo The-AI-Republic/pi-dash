@@ -9,8 +9,8 @@
 // items and completed cycles render the whole strip disabled. The list
 // and board cards reuse this component.
 
-import type { IssueListItem, State } from "@pidash/api-client";
-import { cn } from "@pidash/kit";
+import type { IssueListItem, State } from "@open-dash/api-client";
+import { cn } from "@open-dash/kit";
 import { CalendarDays, Hash, Link2, MessageSquare, Paperclip, Users } from "lucide-react";
 import * as React from "react";
 

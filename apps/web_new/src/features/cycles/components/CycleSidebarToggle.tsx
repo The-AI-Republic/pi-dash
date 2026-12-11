@@ -6,7 +6,7 @@
 // the trail row on narrow ones. The label and the expanded state follow
 // the panel so assistive tech announces the current side.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { PanelRight } from "lucide-react";
 import * as React from "react";
 

@@ -10,7 +10,7 @@
 // both the workspace gate and the public space gate need the same answer,
 // and a feature may only reach another feature through its barrel.
 
-import type { InstanceBootstrapState } from "@pidash/api-client";
+import type { InstanceBootstrapState } from "@open-dash/api-client";
 
 export type AppInstanceBranch = "loading" | "maintenance" | "not-ready" | "ready";
 

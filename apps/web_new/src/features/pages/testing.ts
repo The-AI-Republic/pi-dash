@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 // Pages test fixtures. Tests only; never imported by production code.
 
-import type { PageRow, ProjectDetails, TransportResponse } from "@pidash/api-client";
+import type { PageRow, ProjectDetails, TransportResponse } from "@open-dash/api-client";
 
 export const PAGES_WS_ID = "123e4567-e89b-12d3-a456-426614174000";
 export const PAGES_PROJECT_ID = "223e4567-e89b-12d3-a456-426614174001";

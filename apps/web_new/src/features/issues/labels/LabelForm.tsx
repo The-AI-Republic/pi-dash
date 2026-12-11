@@ -6,7 +6,7 @@
 // Creates seed a random swatch; edits prefill both fields. Failures
 // surface through the caller's mutation notices; the form stays open.
 
-import { Button, Input, Popover } from "@pidash/kit";
+import { Button, Input, Popover } from "@open-dash/kit";
 import * as React from "react";
 
 import { LABEL_PALETTE, randomLabelColor } from "./palette.js";

@@ -20,7 +20,7 @@
 // button named "Clear context (Backspace)".
 
 import { useQuery } from "@tanstack/react-query";
-import { Dialog, Input, Spinner } from "@pidash/kit";
+import { Dialog, Input, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../core/api/index.js";

@@ -13,7 +13,7 @@
 // run detail. A "reload" mounts the page again with an empty query cache.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { AgentRun, Pod, Project, Runner, Workspace } from "@pidash/api-client";
+import type { AgentRun, Pod, Project, Runner, Workspace } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -111,8 +111,8 @@ function settle(fake: FakeServer, row: FakeRun): void {
   }
 }
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@open-dash/api-client")>();
   const workspace: Workspace = {
     id: WORKSPACE_ID,
     name: "Acme",
@@ -269,7 +269,7 @@ describe("AdminSetupChecklistPage sample step", () => {
     const button = await runButton();
     fireEvent.click(button);
     fireEvent.click(button);
-    const { startRunnerSample } = await import("@pidash/api-client");
+    const { startRunnerSample } = await import("@open-dash/api-client");
     expect(vi.mocked(startRunnerSample)).toHaveBeenCalledTimes(1);
 
     const verified = await within(sampleStep()).findByTestId("setup-sample-verified");
@@ -289,7 +289,7 @@ describe("AdminSetupChecklistPage sample step", () => {
     load();
     await within(await findSampleStep()).findByTestId("setup-sample-verified");
     await waitFor(() => expect(sampleStep().dataset.status).toBe("done"));
-    const { startRunnerSample } = await import("@pidash/api-client");
+    const { startRunnerSample } = await import("@open-dash/api-client");
     expect(vi.mocked(startRunnerSample)).toHaveBeenCalledTimes(1);
     expect(state().starts).toBe(1);
   });
@@ -326,7 +326,7 @@ describe("AdminSetupChecklistPage sample step", () => {
     load();
     fireEvent.click(await runButton());
     await within(sampleStep()).findByText(/DEMO-1 is running/);
-    const { getRun } = await import("@pidash/api-client");
+    const { getRun } = await import("@open-dash/api-client");
     const reads = vi.mocked(getRun).mock.calls.length;
 
     const row = state().runs[0];
@@ -450,7 +450,7 @@ describe("AdminSetupChecklistPage sample step", () => {
     const select = await within(await findSampleStep()).findByLabelText("Runner");
     expect((select as HTMLSelectElement).value).toBe("runner-alpha");
     fireEvent.change(select, { target: { value: "runner-beta" } });
-    const { startRunnerSample } = await import("@pidash/api-client");
+    const { startRunnerSample } = await import("@open-dash/api-client");
     fireEvent.click(await runButton());
     await within(sampleStep()).findByTestId("setup-sample-verified");
     expect(vi.mocked(startRunnerSample)).toHaveBeenLastCalledWith(expect.anything(), "runner-beta");

@@ -5,7 +5,7 @@
 // the same tone map so the table column and the side rail can never
 // disagree about a runner's state.
 
-import { Badge, type BadgeTone } from "@pidash/kit";
+import { Badge, type BadgeTone } from "@open-dash/kit";
 import * as React from "react";
 
 import { RUNNER_STATUS_LABELS, RUNNER_STATUS_TONES, runnerDisplayStatus, type RunnerStatus } from "../status.js";

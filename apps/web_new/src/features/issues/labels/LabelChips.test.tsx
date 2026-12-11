@@ -4,7 +4,7 @@
 // See the LICENSE file for details.
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Label } from "@pidash/api-client";
+import type { Label } from "@open-dash/api-client";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { LabelChips } from "./LabelChips.js";

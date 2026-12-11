@@ -11,7 +11,7 @@
 // target for the top level.
 
 import { useQueries } from "@tanstack/react-query";
-import type { PageRow as PageRowData } from "@pidash/api-client";
+import type { PageRow as PageRowData } from "@open-dash/api-client";
 import { ChevronRight, GripVertical, Loader2 } from "lucide-react";
 import * as React from "react";
 

@@ -10,7 +10,7 @@
 // arrive through the actions slot and the triage menu entries split
 // around the copy-link item.
 
-import { IconButton, Menu, type MenuEntry } from "@pidash/kit";
+import { IconButton, Menu, type MenuEntry } from "@open-dash/kit";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronUp, ExternalLink, MoreHorizontal } from "lucide-react";
 import * as React from "react";

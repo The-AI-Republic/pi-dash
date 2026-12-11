@@ -8,8 +8,8 @@
 // stops its click from reaching the row link. A member edits; a guest
 // reads the same values through disabled triggers.
 
-import { Button } from "@pidash/kit";
-import type { SubIssueItem } from "@pidash/api-client";
+import { Button } from "@open-dash/kit";
+import type { SubIssueItem } from "@open-dash/api-client";
 import { Flag, Minus } from "lucide-react";
 import * as React from "react";
 

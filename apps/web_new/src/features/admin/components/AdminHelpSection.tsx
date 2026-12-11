@@ -10,7 +10,7 @@
 import { BookOpen, Bug, CircleHelp, ExternalLink, MessagesSquare, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import * as React from "react";
 
-import { IconButton, Popover, Tooltip } from "@pidash/kit";
+import { IconButton, Popover, Tooltip } from "@open-dash/kit";
 
 import { CrossAppLink } from "../../../shared/coexistence/index.js";
 import { PRODUCT_NAME } from "../../instance/index.js";

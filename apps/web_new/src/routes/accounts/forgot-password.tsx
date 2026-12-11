@@ -6,7 +6,7 @@
 // owns the full funnel; this keeps the signed-out-only rule per the spec).
 // Written from parity/specs/auth.md AUTH-012.
 
-import { ToastHost } from "@pidash/kit";
+import { ToastHost } from "@open-dash/kit";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import * as React from "react";
 

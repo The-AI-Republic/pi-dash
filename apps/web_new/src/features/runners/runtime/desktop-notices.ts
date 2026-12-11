@@ -16,7 +16,7 @@
 // so a retried migration that records it again shows nothing. The same store
 // remembers each declined "Is this <label>? Replace it" prompt (§4.10).
 
-import { getRunner, updateRunner, type ApiClient, type Runner } from "@pidash/api-client";
+import { getRunner, updateRunner, type ApiClient, type Runner } from "@open-dash/api-client";
 
 import type {
   AgentRuntimeApi,

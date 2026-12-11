@@ -6,7 +6,7 @@
 // code, the visibility caption and the creation stamp. There is no cover
 // banner anywhere on the tab (target main#523) and no cover control.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { Image as ImageIcon, Smile } from "lucide-react";
 import * as React from "react";
 

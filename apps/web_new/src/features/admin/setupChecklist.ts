@@ -8,7 +8,7 @@
 // oldest joined project, and that project's default pod (which the
 // server creates with the project). setupChecklistApi.ts reads that
 // state and runs the reuse-first writes.
-import type { Pod, PodList, Project, ProjectList, Workspace, WorkspaceList } from "@pidash/api-client";
+import type { Pod, PodList, Project, ProjectList, Workspace, WorkspaceList } from "@open-dash/api-client";
 
 export type SetupStepId = "workspace" | "project" | "pod";
 

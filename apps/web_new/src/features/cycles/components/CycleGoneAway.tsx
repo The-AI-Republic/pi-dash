@@ -7,7 +7,7 @@
 // an auto-redirect — with a working route back to the cycles list.
 // Slice F mounts the detail gate inside the full detail host.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface CycleGoneAwayProps {

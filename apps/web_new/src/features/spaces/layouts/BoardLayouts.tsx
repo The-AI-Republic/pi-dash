@@ -7,14 +7,14 @@
 // navbar above stays live, so the visitor can still switch layouts or undo a
 // filter that emptied the board.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import type {
   ApiClient,
   SpaceBoardIssue,
   SpaceBoardIssuePage,
   SpaceBoardLabel,
   SpaceBoardState,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import * as React from "react";
 
 import { SPACE_LANDING_HREF, type SpaceBoardFilters, type SpaceLayout } from "../lib/address.js";

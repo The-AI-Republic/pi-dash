@@ -6,8 +6,8 @@
 // fetched customs in list order. It searches by name, marks the open
 // view, and navigates in the same tab on pick; nothing here writes.
 
-import type { SavedView } from "@pidash/api-client";
-import { Button, Combobox, type ComboboxOption } from "@pidash/kit";
+import type { SavedView } from "@open-dash/api-client";
+import { Button, Combobox, type ComboboxOption } from "@open-dash/kit";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

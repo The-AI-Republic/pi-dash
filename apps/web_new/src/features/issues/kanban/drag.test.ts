@@ -6,7 +6,7 @@
 // and bridge changes per dimension, and the refusal overlay plus notice.
 import { describe, expect, it } from "vitest";
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 import {
   BOARD_DRAG_THRESHOLD_PX,

@@ -7,7 +7,7 @@
 // outside-tap collapse, and the off-canvas mobile rail.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { AdminSession, Transport } from "@pidash/api-client";
+import type { AdminSession, Transport } from "@open-dash/api-client";
 import {
   createMemoryHistory,
   createRootRoute,

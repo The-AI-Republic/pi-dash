@@ -1,7 +1,7 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import type { Project } from "@pidash/api-client";
+import type { Project } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { filterOverflowProjects, hasOverflow } from "./overflow.js";

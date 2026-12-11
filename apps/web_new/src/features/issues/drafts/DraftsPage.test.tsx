@@ -7,7 +7,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { DraftIssue, DraftIssueListResponse, ProjectDetails } from "@pidash/api-client";
+import type { DraftIssue, DraftIssueListResponse, ProjectDetails } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

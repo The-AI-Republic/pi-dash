@@ -7,7 +7,7 @@
 // settles it, and a blank send never reaches the server.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { AssistantMessage } from "@pidash/api-client";
+import type { AssistantMessage } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

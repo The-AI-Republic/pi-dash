@@ -7,7 +7,7 @@
 // Narrow stacking matches the live layout (NEWPIDASH-233): the sidebar
 // bars sit between the main column and the activity placeholder.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import { useNarrowViewport } from "../../../shared/shell/narrowViewport.js";

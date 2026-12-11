@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { UserProfileSegregation } from "@pidash/api-client";
+import type { UserProfileSegregation } from "@open-dash/api-client";
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const original = await importOriginal<typeof import("@tanstack/react-router")>();

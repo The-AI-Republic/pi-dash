@@ -63,8 +63,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter web_new exec playwright install --with-deps chromium
-      - run: pnpm --filter @pidash/kit build
-      - run: pnpm --filter @pidash/api-client build
+      - run: pnpm --filter @open-dash/kit build
+      - run: pnpm --filter @open-dash/api-client build
       - run: pnpm --filter web_new build
       - run: pnpm --filter web_new test:perf
         env:

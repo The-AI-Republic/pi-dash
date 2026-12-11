@@ -12,8 +12,8 @@
 // the no-results card with clear-all from then on.
 
 import { keepPreviousData, useQuery, useSuspenseQuery, type QueryClient } from "@tanstack/react-query";
-import type { ApiClient } from "@pidash/api-client";
-import { Button } from "@pidash/kit";
+import type { ApiClient } from "@open-dash/api-client";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { invalidateWorkspace } from "../../../../../../core/query/optimistic.js";

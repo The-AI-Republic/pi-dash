@@ -30,7 +30,7 @@
 // where it stopped (the merge is idempotent for the same target, and a project
 // the daemon already runs the engine for is not added twice).
 
-import { getRunner, mergeDevMachineInto, type ApiClient } from "@pidash/api-client";
+import { getRunner, mergeDevMachineInto, type ApiClient } from "@open-dash/api-client";
 
 import type {
   AgentRuntimeApi,

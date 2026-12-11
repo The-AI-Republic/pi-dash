@@ -14,7 +14,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { SpaceBoardIssue, SpaceBoardIssuePage, SpaceBoardSettings } from "@pidash/api-client";
+import type { SpaceBoardIssue, SpaceBoardIssuePage, SpaceBoardSettings } from "@open-dash/api-client";
 import * as React from "react";
 
 import { spaceRuntime } from "../api/client.js";

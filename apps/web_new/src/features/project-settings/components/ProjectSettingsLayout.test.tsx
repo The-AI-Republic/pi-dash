@@ -5,7 +5,7 @@
 // Settings shell and gates (PSET-001/PSET-003/PSET-004). Auth reads and
 // router state are mocked so each case pins one gate outcome: pending,
 // denial kind, role, narrow drawer, page gate.
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";

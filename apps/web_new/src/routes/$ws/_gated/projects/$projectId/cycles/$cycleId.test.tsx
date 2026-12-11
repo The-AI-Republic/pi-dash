@@ -333,7 +333,7 @@ vi.mock("../../../../../../features/issues/list/AddExistingModal.js", () => ({
 }));
 vi.mock("../../../../../../features/issues/list/attach.js", () => ({ useAttachExisting: mocks.useAttachExisting }));
 
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 
 import { parseIssueSearch } from "../../../../../../features/issues/filters/search.js";
 import { Route } from "./$cycleId.js";

@@ -9,8 +9,8 @@
 // header and swaps the body for an expand toggle; the deep link target
 // (the card id) is what the page scrolls to and highlights.
 
-import { Avatar, IconButton, Menu, Tooltip, type MenuEntry } from "@pidash/kit";
-import type { IssueComment } from "@pidash/api-client";
+import { Avatar, IconButton, Menu, Tooltip, type MenuEntry } from "@open-dash/kit";
+import type { IssueComment } from "@open-dash/api-client";
 import {
   Copy,
   Globe,

@@ -10,11 +10,11 @@
 // memory), regeneration with its fresh backup, and the collapsed danger
 // zone whose confirmation deletes the webhook and returns to the list.
 
-import { Button, Dialog, Input, Spinner, Switch } from "@pidash/kit";
+import { Button, Dialog, Input, Spinner, Switch } from "@open-dash/kit";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 
-import type { WorkspaceWebhook } from "@pidash/api-client";
+import type { WorkspaceWebhook } from "@open-dash/api-client";
 
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";
 import { nextWorkspaceSettingsDialogOpen } from "../lib/dialog.js";

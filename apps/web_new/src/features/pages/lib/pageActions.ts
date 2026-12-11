@@ -8,10 +8,10 @@
 // switches (lock, visibility, shelve) and the destructive entries close the
 // menu for the page's owner or a project admin. Visibility is absent while
 // the page is shelved; delete appears only on a shelved page; the
-// cross-project move is cloud-only. Everything later slices add goes here
+// cross-project move is for project admins and never on a locked page. Everything later slices add goes here
 // instead of forking a second menu, so the order stays pinned in one place.
 
-import type { MenuAction } from "@pidash/kit";
+import type { MenuAction } from "@open-dash/kit";
 
 import { PAGE_ACTION_ADD_SUB_PAGE, PAGE_ACTION_MOVE_TO } from "./pageNested.js";
 
@@ -62,7 +62,7 @@ export interface PageRowCapabilities {
   locked: boolean;
   /** The record's current access chooses Make public or Make private. */
   restricted: boolean;
-  /** Cross-project move is an edition flag; community builds carry none. */
+  /** The viewer is a project admin and may move the page to another project. */
   move: boolean;
   /** Member and above may create a child page (PAGE-084). */
   addSubPage?: boolean;
@@ -110,9 +110,11 @@ export function pageRowActions(capabilities: PageRowCapabilities, handlers: Page
     if (capabilities.archived) {
       entries.push({ label: PAGE_ACTION_DELETE, onSelect: handlers.requestDelete });
     }
-    if (capabilities.move) {
-      entries.push({ label: PAGE_ACTION_MOVE, onSelect: handlers.requestMove });
-    }
+  }
+  // The cross-project move is a membership right, not an ownership one: any
+  // member or admin of the project may move a page (PDASHOSS01-347).
+  if (capabilities.move && !capabilities.locked) {
+    entries.push({ label: PAGE_ACTION_MOVE, onSelect: handlers.requestMove });
   }
   // Nested pages (D17) append after the pinned prefix so the oracle-backed
   // order above never shifts. A member creates children; only an owner or

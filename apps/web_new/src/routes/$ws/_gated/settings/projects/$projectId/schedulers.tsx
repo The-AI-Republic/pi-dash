@@ -22,7 +22,7 @@ import { InstallsList } from "../../../../../../features/schedulers/InstallsList
 import { InstallDialog } from "../../../../../../features/schedulers/InstallDialog.js";
 import { UninstallInstallDialog } from "../../../../../../features/schedulers/UninstallInstallDialog.js";
 import { useSchedulerBindings } from "../../../../../../features/schedulers/installData.js";
-import type { SchedulerBinding } from "@pidash/api-client";
+import type { SchedulerBinding } from "@open-dash/api-client";
 
 export const Route = createFileRoute("/$ws/_gated/settings/projects/$projectId/schedulers")({
   component: ProjectSchedulersSettingsComponent,

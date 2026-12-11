@@ -5,7 +5,7 @@
 // quick-add overlays a pulsing temp block on its day until the create
 // settles, then the overlay is removed and the normal refetch takes over.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 export type PendingRowsByDay = Record<string, IssueListItem[]>;
 

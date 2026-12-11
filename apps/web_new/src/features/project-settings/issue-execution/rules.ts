@@ -9,7 +9,7 @@
 // default pod decides who runs the work (Pi Dash Agent design §6), so the
 // tab neither shows nor writes `default_agent_executor`.
 
-import { type ProjectSettingsDetail, type ProjectUpdateInput } from "@pidash/api-client";
+import { type ProjectSettingsDetail, type ProjectUpdateInput } from "@open-dash/api-client";
 
 /** Field-level messages the form renders inline. */
 export const BUDGET_REQUIRED_MESSAGE = "Enter a run budget, or tick no cap";

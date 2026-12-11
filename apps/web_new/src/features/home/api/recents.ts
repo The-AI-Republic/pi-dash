@@ -8,7 +8,7 @@
 // no retry affordance. Components read through the hook, never the client.
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { listRecentVisits, type ApiClient } from "@pidash/api-client";
+import { listRecentVisits, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { LIST_STALE_TIME_MS, workspaceScope } from "../../../core/query/client.js";

@@ -6,7 +6,7 @@
 // swapped from project to assignee, and the identity rule for each row's
 // cell. The server decides row order and which assignees appear; nothing
 // here re-sorts or invents rows.
-import type { AnalyticsProjectStatsRow } from "@pidash/api-client";
+import type { AnalyticsProjectStatsRow } from "@open-dash/api-client";
 
 import { BREAKDOWN_STAGES, type AnalyticsColumn } from "./table.js";
 

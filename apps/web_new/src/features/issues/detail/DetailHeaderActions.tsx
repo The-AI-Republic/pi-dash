@@ -6,7 +6,7 @@
 // subscribe toggle, and the detail quick-action menu the peek reuses.
 // The menu state arrives from the mounting route, which owns the
 // quick-action side effects and their navigation.
-import type { Issue } from "@pidash/api-client";
+import type { Issue } from "@open-dash/api-client";
 import * as React from "react";
 
 import { CopyWorkItemLinkButton } from "../../../shared/shell/CopyWorkItemLinkButton.js";

@@ -7,13 +7,13 @@
 // MOD-039): a change another member makes appears on the next load.
 
 import { QueryClient } from "@tanstack/react-query";
-import type { ModuleRow } from "@pidash/api-client";
+import type { ModuleRow } from "@open-dash/api-client";
 import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ listProjectModules: vi.fn() }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, listProjectModules: mocks.listProjectModules };
 });
 

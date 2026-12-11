@@ -15,7 +15,7 @@ import {
   type ApiClient,
   type Workspace,
   type WorkspaceList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { REFERENCE_STALE_TIME_MS } from "../query/client.js";
 

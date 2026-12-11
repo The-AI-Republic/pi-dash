@@ -9,7 +9,7 @@
 // list reads an empty note instead. The target list comes from the
 // caller so the dialog stays usable where projects are already loaded.
 
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";

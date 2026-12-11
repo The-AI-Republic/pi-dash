@@ -7,7 +7,7 @@
 // occurrences read stays the same, and narrow screens drop the rail
 // entirely because the grid needs the width.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 export interface RailCalendar {

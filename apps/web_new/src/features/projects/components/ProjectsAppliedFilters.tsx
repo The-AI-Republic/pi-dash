@@ -5,10 +5,10 @@
 // a match count, and one-click clearing that leaves the archive view
 // alone. Written from parity/specs/shell.md §3.
 
-import { Avatar } from "@pidash/kit";
+import { Avatar } from "@open-dash/kit";
 import { X } from "lucide-react";
 import * as React from "react";
-import type { WorkspaceMember } from "@pidash/api-client";
+import type { WorkspaceMember } from "@open-dash/api-client";
 
 import {
   ACCESS_OPTIONS,

@@ -8,8 +8,8 @@
 
 import * as React from "react";
 
-import { Button, Dialog, Input } from "@pidash/kit";
-import type { IssueLink } from "@pidash/api-client";
+import { Button, Dialog, Input } from "@open-dash/kit";
+import type { IssueLink } from "@open-dash/api-client";
 
 import { normalizeLinkUrl } from "./api.js";
 

@@ -5,7 +5,7 @@
 // trigger reads the current label; the list offers every option and marks
 // the stored one. Picking reports the value and closes; the caller saves.
 
-import { Combobox, type ComboboxOption } from "@pidash/kit";
+import { Combobox, type ComboboxOption } from "@open-dash/kit";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

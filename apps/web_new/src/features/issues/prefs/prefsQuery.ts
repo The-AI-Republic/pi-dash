@@ -16,7 +16,7 @@ import {
   getProjectUserProperties,
   getWorkspaceUserProperties,
   type ApiClient,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { issueKeys } from "../api/keys.js";
 import type { IssuesEntity, PrefsRecord } from "./entities.js";

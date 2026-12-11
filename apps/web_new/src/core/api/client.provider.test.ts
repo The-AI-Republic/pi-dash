@@ -6,7 +6,7 @@
 // the provider client leave the session alone, while every other request
 // still expires it through the app client's middleware.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Transport, TransportResponse } from "@pidash/api-client";
+import type { Transport, TransportResponse } from "@open-dash/api-client";
 
 import type { Platform } from "../platform/index.js";
 import { useSessionStore } from "../session/store.js";

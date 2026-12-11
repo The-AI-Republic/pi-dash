@@ -4,7 +4,7 @@
 // Panel model (parity/specs/profile.md §11, PROF-025): which workspace is
 // shown, how the installation's flags become the badge/banners, and the
 // identifier grid a connected panel renders.
-import type { GithubAppInstallation, GithubAppStatus } from "@pidash/api-client";
+import type { GithubAppInstallation, GithubAppStatus } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

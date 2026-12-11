@@ -8,10 +8,10 @@
 // sentence here so the reason reads like an instruction. While the delete is
 // in flight the dialog cannot be dismissed.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
-import type { Pod } from "@pidash/api-client";
+import type { Pod } from "@open-dash/api-client";
 import { notifyError } from "../../../shared/shell/index.js";
 import { useDeletePod } from "../api/pods.js";
 import { POD_ERROR_TITLE, podDeleteErrorMessage } from "../pods.js";

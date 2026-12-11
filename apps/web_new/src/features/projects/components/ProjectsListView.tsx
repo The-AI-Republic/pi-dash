@@ -16,7 +16,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
-import type { ProjectDetails } from "@pidash/api-client";
+import type { ProjectDetails } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { useMe, usePermissions } from "../../../core/session/index.js";

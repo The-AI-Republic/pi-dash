@@ -7,7 +7,7 @@
 // actions return to the project list; delete uses its own double-typed
 // confirmation. Restore stays card-wired, as the oracle pins.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 

@@ -10,7 +10,7 @@
 // section at once instead of trailing the debounce.
 
 import { useQuery } from "@tanstack/react-query";
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../core/api/index.js";

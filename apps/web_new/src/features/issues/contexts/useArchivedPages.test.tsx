@@ -9,7 +9,7 @@
 // expression, grouping or order changes.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { GroupedIssueListResponse, IssueListResponse } from "@pidash/api-client";
+import type { GroupedIssueListResponse, IssueListResponse } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 

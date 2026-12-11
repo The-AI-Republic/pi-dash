@@ -12,7 +12,7 @@
 // today even when a filter excludes the current cycle.
 
 import { useQuery } from "@tanstack/react-query";
-import { selectActiveEstimate } from "@pidash/api-client";
+import { selectActiveEstimate } from "@open-dash/api-client";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

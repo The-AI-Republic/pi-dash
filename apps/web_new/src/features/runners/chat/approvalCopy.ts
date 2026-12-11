@@ -5,7 +5,7 @@
 // (NEWFRONT-553, RUN-033-035). Kept in one pure module so the prompt, the
 // mode control and the contact entry all speak with the same voice.
 
-import type { ChatApprovalKind } from "@pidash/api-client";
+import type { ChatApprovalKind } from "@open-dash/api-client";
 
 /** The three modes, most cautious first. */
 export const APPROVAL_MODES = ["ask", "workspace", "full_access"] as const;

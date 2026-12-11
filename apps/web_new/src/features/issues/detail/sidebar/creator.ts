@@ -7,7 +7,7 @@
 // with no person attached; every other member, bot or not, keeps its
 // own name.
 
-import type { WorkspaceMemberList } from "@pidash/api-client";
+import type { WorkspaceMemberList } from "@open-dash/api-client";
 
 /** Product name that masks intake-bot creators. */
 export const PRODUCT_CREATOR_NAME = "Pi Dash";

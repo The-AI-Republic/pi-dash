@@ -5,7 +5,7 @@
 // button names the current project, truncates long names with the full
 // text on hover, and opens the joined-projects dropdown.
 
-import { Avatar, Menu, Tooltip } from "@pidash/kit";
+import { Avatar, Menu, Tooltip } from "@open-dash/kit";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

@@ -1,7 +1,7 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import { STATE_GROUPS } from "@pidash/api-client";
+import { STATE_GROUPS } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { selectStateOptions, STATE_GROUP_ICONS } from "./states.js";

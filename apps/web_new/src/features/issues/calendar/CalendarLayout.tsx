@@ -7,7 +7,7 @@
 // quick-add, drag drops, per-day paging and the compact day detail.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import * as React from "react";
 
 import { DeleteWorkItemDialog } from "../../../shared/shell/contextual/index.js";

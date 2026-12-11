@@ -32,8 +32,8 @@ describe("assistantTranscriptQueryOptions", () => {
 
   it("reads one short page through the contract with the caller's limit", async () => {
     const listAssistantMessages = vi.fn(async () => [ROW]);
-    vi.doMock("@pidash/api-client", async (importOriginal) => ({
-      ...(await importOriginal<typeof import("@pidash/api-client")>()),
+    vi.doMock("@open-dash/api-client", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("@open-dash/api-client")>()),
       listAssistantMessages,
     }));
     vi.resetModules();
@@ -42,7 +42,7 @@ describe("assistantTranscriptQueryOptions", () => {
     await expect(options.queryFn?.({} as never)).resolves.toEqual([ROW]);
     expect(listAssistantMessages).toHaveBeenCalledTimes(1);
     expect(listAssistantMessages).toHaveBeenCalledWith({}, "acme", "t1", { after: 0, limit: 50 });
-    vi.doUnmock("@pidash/api-client");
+    vi.doUnmock("@open-dash/api-client");
   });
 
   it("walks the cursor while pages come back full", async () => {
@@ -53,8 +53,8 @@ describe("assistantTranscriptQueryOptions", () => {
       async (_client: unknown, _slug: string, _thread: string, query: { after?: number }) =>
         query.after === 0 ? [first, second] : [third]
     );
-    vi.doMock("@pidash/api-client", async (importOriginal) => ({
-      ...(await importOriginal<typeof import("@pidash/api-client")>()),
+    vi.doMock("@open-dash/api-client", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("@open-dash/api-client")>()),
       listAssistantMessages,
     }));
     vi.resetModules();
@@ -64,13 +64,13 @@ describe("assistantTranscriptQueryOptions", () => {
     expect(listAssistantMessages).toHaveBeenCalledTimes(2);
     expect(listAssistantMessages).toHaveBeenNthCalledWith(1, {}, "acme", "t1", { after: 0, limit: 2 });
     expect(listAssistantMessages).toHaveBeenNthCalledWith(2, {}, "acme", "t1", { after: 2, limit: 2 });
-    vi.doUnmock("@pidash/api-client");
+    vi.doUnmock("@open-dash/api-client");
   });
 
   it("resolves an empty transcript without another page", async () => {
     const listAssistantMessages = vi.fn(async () => []);
-    vi.doMock("@pidash/api-client", async (importOriginal) => ({
-      ...(await importOriginal<typeof import("@pidash/api-client")>()),
+    vi.doMock("@open-dash/api-client", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("@open-dash/api-client")>()),
       listAssistantMessages,
     }));
     vi.resetModules();
@@ -78,6 +78,6 @@ describe("assistantTranscriptQueryOptions", () => {
     const options = fresh({} as never, "acme", "t1", 2);
     await expect(options.queryFn?.({} as never)).resolves.toEqual([]);
     expect(listAssistantMessages).toHaveBeenCalledTimes(1);
-    vi.doUnmock("@pidash/api-client");
+    vi.doUnmock("@open-dash/api-client");
   });
 });

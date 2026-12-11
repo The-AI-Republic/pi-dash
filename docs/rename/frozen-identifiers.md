@@ -508,13 +508,16 @@ variants would change the serialization; variant renames are forbidden.
 Slugs are a verbatim copy of the Django constants (parity-tested), kept
 including the bare `enterprise` entry, which is too generic to freeze as a
 substring.
+`pidash_cloud` is frozen as the exact value (not followed by `_`), so the
+`pidash_cloud_*` crate and lib names the code phase pins stay countable
+separately (they are not wire values).
 
 ```frozen
 pidash_runner
 ```
 
-```frozen
-pidash_cloud
+```frozen-re
+pidash_cloud[^_]
 ```
 
 ```frozen

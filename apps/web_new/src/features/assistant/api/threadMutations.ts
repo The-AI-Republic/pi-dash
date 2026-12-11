@@ -13,7 +13,7 @@ import {
   cancelAssistantTurn,
   sendAssistantMessage,
   type AssistantSendResponse,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { assistantKeys } from "./keys.js";

@@ -10,7 +10,7 @@
 // server sees for each combination. Every state change derives a new
 // query, which is also the restart signal: each query is its own first
 // page (continuations belong to the pagination slice).
-import type { NotificationItem, NotificationListQuery } from "@pidash/api-client";
+import type { NotificationItem, NotificationListQuery } from "@open-dash/api-client";
 
 /** The two tabs: the full stream and the mentions-only stream. */
 export type NotificationTab = "all" | "mentions";

@@ -6,7 +6,7 @@
 // runs, so it stands alone — the remaining per-layout skeletons stay in
 // the lazy skeletons module (NEWFRONT-287).
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 const PLACEHOLDER_ROWS = 8;

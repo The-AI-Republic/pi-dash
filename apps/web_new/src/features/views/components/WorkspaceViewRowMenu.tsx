@@ -7,7 +7,7 @@
 // workspace admin). Edit and Delete act on the row's record through the
 // handlers the workspace CRUD slice supplies.
 
-import { IconButton, Menu, type MenuEntry } from "@pidash/kit";
+import { IconButton, Menu, type MenuEntry } from "@open-dash/kit";
 import { Ellipsis } from "lucide-react";
 import * as React from "react";
 

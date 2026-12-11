@@ -7,8 +7,8 @@
 // the "State" placeholder while staying closed. The trigger is a
 // button named by its label so the row reads as text in parity probes.
 
-import type { State } from "@pidash/api-client";
-import { cn } from "@pidash/kit";
+import type { State } from "@open-dash/api-client";
+import { cn } from "@open-dash/kit";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

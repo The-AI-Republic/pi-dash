@@ -11,8 +11,8 @@
 // slide-over once the cap leaves rows out. Drafts ride the personal
 // entries above.
 
-import { Skeleton } from "@pidash/kit";
-import type { Project } from "@pidash/api-client";
+import { Skeleton } from "@open-dash/kit";
+import type { Project } from "@open-dash/api-client";
 import { ChevronRight, Ellipsis, List, Plus } from "lucide-react";
 import * as React from "react";
 

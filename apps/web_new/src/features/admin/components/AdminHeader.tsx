@@ -10,7 +10,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { ChevronRight, PanelLeft } from "lucide-react";
 import * as React from "react";
 
-import { IconButton, Tooltip } from "@pidash/kit";
+import { IconButton, Tooltip } from "@open-dash/kit";
 
 import { buildAdminCrumbs } from "../adminShell.js";
 import { useAdminSidebarStore } from "../stores.js";

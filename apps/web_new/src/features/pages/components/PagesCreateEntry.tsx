@@ -8,7 +8,7 @@
 // appear only for members and admins; a failed quick create only reports
 // and leaves the operator on the list.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { FilePlus2 } from "lucide-react";
 import * as React from "react";
 

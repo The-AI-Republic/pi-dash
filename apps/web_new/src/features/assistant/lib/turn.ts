@@ -11,7 +11,7 @@
 // so replay is idempotent and the settle rules never read them as replies.
 // Pure functions only; the hook owns timing.
 
-import type { AssistantEvent, AssistantMessage, AssistantSkippedServer } from "@pidash/api-client";
+import type { AssistantEvent, AssistantMessage, AssistantSkippedServer } from "@open-dash/api-client";
 
 import { noticeAnchorSeq, noticeId, type ThreadNotice } from "./notices.js";
 

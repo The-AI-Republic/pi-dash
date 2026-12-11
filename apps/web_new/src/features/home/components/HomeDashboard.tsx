@@ -8,7 +8,7 @@
 // sibling home slices (NEWFRONT-279, NEWFRONT-280) fill; the dashboard
 // never forks their composition, it only hosts it.
 
-import type { ProjectList } from "@pidash/api-client";
+import type { ProjectList } from "@open-dash/api-client";
 import * as React from "react";
 
 import { useWorkspace } from "../../../core/session/index.js";

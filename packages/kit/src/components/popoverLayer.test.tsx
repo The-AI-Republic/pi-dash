@@ -114,7 +114,7 @@ describe("popover layer", () => {
 
   it("wires the tier class through the shipped utility to the token", () => {
     // The suite runs with the package directory as cwd
-    // (pnpm --filter @pidash/kit test), so the shipped files are read
+    // (pnpm --filter @open-dash/kit test), so the shipped files are read
     // directly: the constant names a utility kit.css defines, and the
     // utility reads the token tokens.css ships.
     expect(POPOVER_LAYER_CLASS).toBe("layer-popover");

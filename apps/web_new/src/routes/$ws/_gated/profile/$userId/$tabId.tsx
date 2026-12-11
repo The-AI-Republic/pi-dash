@@ -23,7 +23,7 @@ import { ProfileActivityTab } from "../../../../../features/profile/components/P
 import { ProfileIssuesTab } from "../../../../../features/profile/components/ProfileIssuesTab.js";
 import { PROFILE_DENIED_TABS, profileTabBySegment } from "../../../../../features/profile/lib/tabs.js";
 
-import type { UserActivityPage } from "@pidash/api-client";
+import type { UserActivityPage } from "@open-dash/api-client";
 
 export const Route = createFileRoute("/$ws/_gated/profile/$userId/$tabId")({
   loader: async ({ context, params }) => {

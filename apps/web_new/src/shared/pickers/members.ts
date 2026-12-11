@@ -7,7 +7,7 @@
 // scope the directory itself is the option source. Guests are never
 // offered. Deactivated directory entries render suspended. Sorting puts
 // the signed-in member first, then the selected members.
-import type { ProjectMemberList, WorkspaceMemberList } from "@pidash/api-client";
+import type { ProjectMemberList, WorkspaceMemberList } from "@open-dash/api-client";
 
 import { ROLE_GUEST } from "../../core/session/permissions.js";
 

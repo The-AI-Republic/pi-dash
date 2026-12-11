@@ -10,7 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor, type RenderHookOptions } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProjectDeployBoardStatus } from "@pidash/api-client";
+import type { ProjectDeployBoardStatus } from "@open-dash/api-client";
 
 vi.mock("../../../shared/shell/index.js", async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();

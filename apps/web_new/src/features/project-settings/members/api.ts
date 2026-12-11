@@ -28,7 +28,7 @@ import {
   type ProjectMemberRoleList,
   type ProjectUpdateInput,
   type WorkspaceMemberList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { REFERENCE_STALE_TIME_MS, workspaceScope } from "../../../core/query/client.js";

@@ -5,7 +5,7 @@
 // Custom-insights picker tests (parity/specs/analytics.md §10, ANL-010).
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { AnalyticsXAxis, AnalyticsYAxis } from "@pidash/api-client";
+import type { AnalyticsXAxis, AnalyticsYAxis } from "@open-dash/api-client";
 import { describe, expect, it, vi } from "vitest";
 
 import { CustomInsightPickers } from "./CustomInsightPickers.js";

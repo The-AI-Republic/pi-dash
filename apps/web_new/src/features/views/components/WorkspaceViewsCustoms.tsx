@@ -8,7 +8,7 @@
 // empty illustration or call to action. A non-empty collection the search
 // excluded renders a quiet no-match line instead of an empty gap.
 
-import type { SavedView } from "@pidash/api-client";
+import type { SavedView } from "@open-dash/api-client";
 import { Search } from "lucide-react";
 import * as React from "react";
 

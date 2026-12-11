@@ -4,7 +4,7 @@
 // See the LICENSE file for details.
 import { QueryClient } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
-import { createClient, type ApiClient } from "@pidash/api-client";
+import { createClient, type ApiClient } from "@open-dash/api-client";
 import { isRedirect } from "@tanstack/react-router";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";

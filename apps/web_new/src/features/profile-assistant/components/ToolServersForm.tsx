@@ -9,8 +9,8 @@
 // server keeps the list authoritative, so a refusal leaves every row in
 // place and only reports.
 
-import type { McpServer } from "@pidash/api-client";
-import { Button, Input } from "@pidash/kit";
+import type { McpServer } from "@open-dash/api-client";
+import { Button, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import {

@@ -8,11 +8,11 @@
 // a colleague paints its own message and blocks the send; one submit sends
 // every row in a single bulk-add.
 
-import { Avatar, Button, Combobox, Dialog, IconButton, cn, type ComboboxOption } from "@pidash/kit";
+import { Avatar, Button, Combobox, Dialog, IconButton, cn, type ComboboxOption } from "@open-dash/kit";
 import { Plus, Trash2 } from "lucide-react";
 import * as React from "react";
 
-import type { ProjectMemberList, WorkspaceMemberList } from "@pidash/api-client";
+import type { ProjectMemberList, WorkspaceMemberList } from "@open-dash/api-client";
 
 import {
   appendInviteDraftRow,

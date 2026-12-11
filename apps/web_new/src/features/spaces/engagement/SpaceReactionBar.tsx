@@ -9,7 +9,7 @@
 // Read-only callers (framed comment rows, SPC-057) render the pills as
 // static counts instead of toggles.
 
-import { Tooltip } from "@pidash/kit";
+import { Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import { spaceMessage } from "../lib/spaceMessages.js";

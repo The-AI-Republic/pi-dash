@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Optimistic upkeep rules (parity/specs/profile.md §11, PROF-024).
-import type { UpkeepSettings } from "@pidash/api-client";
+import type { UpkeepSettings } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { UPKEEP_FAILED_FALLBACK } from "./copy.js";

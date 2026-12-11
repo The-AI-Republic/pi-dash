@@ -9,7 +9,7 @@
 // save, and a refused patch reports itself and retries on the next tick.
 
 import { act, renderHook } from "@testing-library/react";
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const contracts = vi.hoisted(() => ({
@@ -22,8 +22,8 @@ const shell = vi.hoisted(() => ({
   notifyError: vi.fn(),
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   getPageDescriptionBinary: contracts.getPageDescriptionBinary,
   convertDocument: contracts.convertDocument,
   updatePageDescription: contracts.updatePageDescription,

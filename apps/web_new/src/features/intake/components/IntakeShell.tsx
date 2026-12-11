@@ -11,7 +11,7 @@
 // toggles (INT-030). The frame owns layout only; the screen owns reads
 // and the address.
 
-import { Button, Spinner } from "@pidash/kit";
+import { Button, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { intakeHref } from "../lib/paths.js";

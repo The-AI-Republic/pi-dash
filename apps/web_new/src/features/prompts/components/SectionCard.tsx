@@ -7,7 +7,7 @@
 // controls the viewer's tier and role allow. Opening the editor swaps
 // the body for the editor at that scope.
 
-import { Badge, Button } from "@pidash/kit";
+import { Badge, Button } from "@open-dash/kit";
 import * as React from "react";
 
 import {

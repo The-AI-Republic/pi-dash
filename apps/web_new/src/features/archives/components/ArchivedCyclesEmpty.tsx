@@ -9,7 +9,7 @@
 // the copy must keep the heading exact and the line must keep naming
 // archiving.
 
-import { emptyStateImagePath } from "@pidash/kit";
+import { emptyStateImagePath } from "@open-dash/kit";
 import * as React from "react";
 
 /** Pinned heading; the parity driver matches the archived card on it. */

@@ -12,7 +12,7 @@
 // above content and collapses on outside presses and on content taps
 // (SHELL-062). Collapse, peek and width persist per panel through the
 // chrome store.
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { SlidersHorizontal } from "lucide-react";
 import * as React from "react";
 

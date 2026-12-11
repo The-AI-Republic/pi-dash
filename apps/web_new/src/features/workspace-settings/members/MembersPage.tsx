@@ -13,11 +13,11 @@
 // New-FRONT-538 owns the manage half: invitations, the pending group, role
 // changes, removal/leave and the absence of a billing entry (§14).
 
-import { Badge, Button, cn } from "@pidash/kit";
+import { Badge, Button, cn } from "@open-dash/kit";
 import { Plus, Search } from "lucide-react";
 import * as React from "react";
 
-import type { WorkspaceInvitation } from "@pidash/api-client";
+import type { WorkspaceInvitation } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { useMe, usePermissions, useWorkspaces } from "../../../core/session/index.js";

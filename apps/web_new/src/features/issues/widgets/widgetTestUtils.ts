@@ -5,7 +5,7 @@
 // file itself: the vitest include only picks *.test.ts(x).
 
 import { QueryClient } from "@tanstack/react-query";
-import type { IssueLink, IssueRelations, RelatedIssue } from "@pidash/api-client";
+import type { IssueLink, IssueRelations, RelatedIssue } from "@open-dash/api-client";
 
 export const WS = "acme";
 export const PROJECT = "223e4567-e89b-12d3-a456-426614174001";

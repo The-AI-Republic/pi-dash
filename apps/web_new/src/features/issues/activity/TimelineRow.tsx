@@ -7,7 +7,7 @@
 // and last rows drop their outer padding so the rail stops at the end
 // badges instead of running past them.
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import * as React from "react";
 
 /** Where a row sits in the timeline, for trimming the rail. */

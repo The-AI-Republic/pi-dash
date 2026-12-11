@@ -6,7 +6,7 @@
 // same reference reads the pickers use; the strip resolves a row's
 // assignees, labels, modules and cycle without extra per-row fetches.
 
-import type { CycleList, LabelList, ModuleList, ProjectList, State } from "@pidash/api-client";
+import type { CycleList, LabelList, ModuleList, ProjectList, State } from "@open-dash/api-client";
 import * as React from "react";
 
 import { useMe } from "../../../core/session/index.js";

@@ -5,7 +5,7 @@
 // AI-assistant settings hooks (parity/specs/profile.md §10): each request,
 // its cached answer, its notice and the failure wording.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { Transport, TransportInit } from "@pidash/api-client";
+import type { Transport, TransportInit } from "@open-dash/api-client";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

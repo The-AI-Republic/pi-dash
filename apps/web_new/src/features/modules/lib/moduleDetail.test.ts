@@ -6,7 +6,7 @@
 // the switcher pick target, the gone-away predicate, the one
 // wall/missing/content split and the pinned badge tooltip in both numbers.
 
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

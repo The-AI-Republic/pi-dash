@@ -28,21 +28,52 @@ python3 -I tools/rename/rename.py --phase code
 python3 -I tools/rename/rename.py --phase text --list <phase>/text-rewrites.toml
 ```
 
-`--phase code` rewrites only the §6.1 slots: `Cargo.toml` `[package] name`
-and dependency `package =` keys (dependency keys stay, so
+`--phase code` rewrites only the §6.1 slots: `Cargo.toml` `[package] name`,
+dependency `package =` keys, and `[profile.*.package.<name>]` override
+headers (dependency keys stay, so
 `use pidash_db::…` lines are untouched; `[[bin]]` names are never touched),
-`package.json` names/deps, `tsconfig*.json` `paths`, `vite.config.*`
-aliases, `import … from "@pidash/…"` specifiers (incl. dynamic `import()`
-and `require()`), and `cargo -p` / `--filter` arguments in CI, Dockerfiles
-and scripts. Anything else it finds is reported, not changed. Lock files
-are never edited (regenerated per design §6.4).
+`package.json` names/deps, `tsconfig*.json` `paths`, `vite.config.*` and
+`vitest.config.*` aliases (quoted or bare `alias:` keys; `find: "…"` and
+`find: /…/` regex forms), `import … from "@pidash/…"` specifiers (incl.
+bare side-effect imports, dynamic `import()`, `require()`, `vi.mock` /
+`vi.doMock` / `vi.doUnmock` specifiers, and CSS `@import`), and `cargo -p` /
+`--filter` arguments in CI, Dockerfiles and scripts (including negated and
+quoted filter forms such as `--filter='!@pidash/kit'`, which name the same
+package and must follow the rename or the exclusion silently stops
+matching). Anything else it finds is reported, not changed. Lock files are
+never edited (regenerated per design §6.4).
+
+Two more slots keep the gates green without touching code. Renaming
+`[package] name` pins `[lib] name` to the old crate name when the manifest
+has a library target (no explicit `[lib]` yet, `src/lib.rs` present):
+dependency keys stay old by design, so with the pin every
+`use pidash_*::…` path — other crates', the crate's own bins, tests and
+doctests — keeps resolving, and no `.rs` file has to change. Bin-only
+manifests (no `src/lib.rs`) never get a `[lib]` section.
+`CONTRIBUTING.md` example commands (`cargo -p`) and the "Replace … with
+the crate you changed" prose follow the rename (the docs check requires
+every command there to name real crates). The `desktop/tests/*.py` shell
+fakes assert exact `pnpm --filter` argv, so `@`-scoped npm tokens follow
+the rename there (bare `pi-dash` repo slugs and `pidash-*` fixtures are
+frozen and never match). The `test-impact` check tables follow too:
+`apps/web_new/checks/test-impact.mjs` keeps its old alias keys and gains
+`@open-dash/*` twins (both names resolve during the window, except
+`@pidash/platform-target`, which has no new alias and stays single), and
+parse expectations (`from: "@…"`) in its test assert what the renamed
+sources contain. Resolver behavior cases (`resolveSpecifier("x",
+"@pidash/…")`) prove the old names still resolve and are left alone; the
+P4b pass drops them with the aliases.
 
 `--phase code --compat-aliases` (or `enabled = true` under
 `[compat_aliases]` in `code-map.toml`) keeps the old npm names as aliases
-pointing at the new ones — the P4a -> P4b window. Steady state is off; the
-P4a PR turns it on and the P4b PR turns it back off. The guard re-runs the
-tool with the repo's own `code-map.toml`, so both sides of the window check
-out exactly.
+pointing at the new ones — the P4a -> P4b window. That covers
+`package.json` (old names as `workspace:` aliases) and the resolver twins:
+`tsconfig` `paths` entries and Vite `alias` entries (string and regex
+`find:` forms) keep an old-name twin beside the rewritten entry, so both
+names resolve to the same target during the window. Steady state is off;
+the P4a PR turns it on and the P4b PR turns it back off (twins and alias
+lines are removed again). The guard re-runs the tool with the repo's own
+`code-map.toml`, so both sides of the window check out exactly.
 
 `--phase text` applies a reviewed list:
 
@@ -76,7 +107,7 @@ fails when, between base and head:
    `tools/rename --phase code` output (plus lock files). Extra tool flags
    come from a `rename-flags:` body line (only `--compat-aliases`).
    Preparatory edits that are not tool output (e.g. switching a Dockerfile
-   to path filters) must land in a separate PR *without* the `rename`
+   to path filters) must land in a separate PR _without_ the `rename`
    label;
 4. a file under `.github/workflows/` other than `rename-guard.yml` itself
    is added, deleted or renamed, or its job-ID set changes (G2: workflow

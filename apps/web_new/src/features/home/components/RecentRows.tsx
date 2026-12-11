@@ -12,7 +12,7 @@
 import * as React from "react";
 import { FileText, Folder, SquareKanban, User } from "lucide-react";
 
-import { Avatar, Badge } from "@pidash/kit";
+import { Avatar, Badge } from "@open-dash/kit";
 import { formatRelativeVisitTime } from "../lib/relativeTime.js";
 import { priorityDisplayLabel, priorityTone } from "../lib/priority.js";
 import {

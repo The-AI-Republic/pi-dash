@@ -24,7 +24,7 @@ import {
   type IssueListQuery,
   type IssueListResponse,
   type SubGroupedIssueListResponse,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import * as React from "react";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";

@@ -7,7 +7,7 @@
 // superseded, how list rows read, and the starter sets the creation
 // dialog offers. No React, router or network here.
 
-import type { Estimate, EstimateList } from "@pidash/api-client";
+import type { Estimate, EstimateList } from "@open-dash/api-client";
 
 import { formatEstimatePoint } from "../../shared/shell/contextual/workItems.js";
 

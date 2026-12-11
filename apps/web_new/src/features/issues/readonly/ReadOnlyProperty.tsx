@@ -6,7 +6,7 @@
 // use these where the layout wants a value with no affordance; rows
 // keeping their control for accessibility use a disabled picker.
 
-import { Avatar, Tooltip } from "@pidash/kit";
+import { Avatar, Tooltip } from "@open-dash/kit";
 import { Calendar, Circle, CircleCheck, CircleDot, Flag, Gauge, Hash, Tags, UserCircle2, Users } from "lucide-react";
 import * as React from "react";
 

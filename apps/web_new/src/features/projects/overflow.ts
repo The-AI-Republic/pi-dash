@@ -7,7 +7,7 @@
 // the main sidebar; search narrows by project name or short code. The
 // component builds on this; nothing here touches React or the router.
 
-import type { Project } from "@pidash/api-client";
+import type { Project } from "@open-dash/api-client";
 
 /**
  * True once the cap leaves joined rows out of the main sidebar: a null

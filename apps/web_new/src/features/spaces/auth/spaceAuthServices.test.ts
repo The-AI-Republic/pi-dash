@@ -1,7 +1,7 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import { ApiError, createClient, type Transport, type TransportResponse } from "@pidash/api-client";
+import { ApiError, createClient, type Transport, type TransportResponse } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { createDefaultSpaceAuthServices, createSpaceAuthServices, spaceAuthFailureCode } from "./spaceAuthServices.js";

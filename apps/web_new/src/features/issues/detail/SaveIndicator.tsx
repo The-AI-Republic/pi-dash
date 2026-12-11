@@ -7,7 +7,7 @@
 // stays mounted (transparent, ignored by assistive tech) so drivers
 // and tests read a stable node.
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import type { SaveStatus } from "./savePipeline.js";

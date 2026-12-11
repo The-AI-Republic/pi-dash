@@ -7,7 +7,7 @@
 // option set is tab-dependent: Open offers Pending and Snoozed, Closed
 // the three resolved statuses in the tab's own wire order.
 
-import { INTAKE_STATUS, type IntakeStatus } from "@pidash/api-client";
+import { INTAKE_STATUS, type IntakeStatus } from "@open-dash/api-client";
 
 import type { IntakeTab } from "./tabs.js";
 

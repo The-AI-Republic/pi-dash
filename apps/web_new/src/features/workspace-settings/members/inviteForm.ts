@@ -8,7 +8,7 @@
 // An empty list gets one fresh row back, never a dialog with nothing to
 // fill in.
 
-import type { WorkspaceInvitee } from "@pidash/api-client";
+import type { WorkspaceInvitee } from "@open-dash/api-client";
 
 import { DEFAULT_INVITE_ROLE } from "./roles.js";
 

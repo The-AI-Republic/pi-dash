@@ -5,7 +5,7 @@
 // PROF-026; main#670): the reader's current workspace for the
 // workspace-less families, the query string and fragment kept, and the
 // creation flow when the reader belongs nowhere.
-import type { WorkspaceList } from "@pidash/api-client";
+import type { WorkspaceList } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { CREATE_WORKSPACE_PATH } from "../../../core/session/index.js";

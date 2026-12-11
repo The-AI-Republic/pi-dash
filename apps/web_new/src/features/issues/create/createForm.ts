@@ -8,7 +8,7 @@
 // discard guard still counts as work, and how the form looks after a
 // create-with-more reset.
 
-import type { DraftIssueCreateInput, IssueCreateInput, Pod } from "@pidash/api-client";
+import type { DraftIssueCreateInput, IssueCreateInput, Pod } from "@open-dash/api-client";
 
 import { hasStoredDescriptionContent, storedTextContent } from "../../../shared/editor/index.js";
 import { executionSelectionId, executionTargetPatch, type ExecutionSelection } from "../../../shared/pickers/index.js";

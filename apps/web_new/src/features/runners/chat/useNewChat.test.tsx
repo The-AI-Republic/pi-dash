@@ -11,8 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const contracts = vi.hoisted(() => ({ createChatSession: vi.fn() }));
 const toasts = vi.hoisted(() => ({ notifyError: vi.fn() }));
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contracts };
 });
 vi.mock("../../../shared/shell/index.js", async (importOriginal) => {
@@ -20,7 +20,7 @@ vi.mock("../../../shared/shell/index.js", async (importOriginal) => {
   return { ...original, ...toasts };
 });
 
-const { ApiError } = await import("@pidash/api-client");
+const { ApiError } = await import("@open-dash/api-client");
 const { createAppClient, resetAppClient } = await import("../../../core/api/client.js");
 const { chatKeys } = await import("./keys.js");
 const { makeSession, testClient, wrapper } = await import("./harness.js");

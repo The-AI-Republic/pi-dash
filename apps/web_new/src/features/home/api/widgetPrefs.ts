@@ -9,7 +9,7 @@
 // this read.
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { listHomePreferences, type ApiClient } from "@pidash/api-client";
+import { listHomePreferences, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { LIST_STALE_TIME_MS, workspaceScope } from "../../../core/query/client.js";

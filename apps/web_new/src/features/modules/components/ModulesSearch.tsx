@@ -8,7 +8,7 @@
 // press outside collapses only an empty field — a filled query stays open
 // so its narrowed list remains visible. Search never leaves the browser.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { Search, X } from "lucide-react";
 import * as React from "react";
 

@@ -40,8 +40,12 @@ Unit tests: Vitest. Contract tests (against local Django) land in NEWFRONT-14:
 pnpm --filter web_new test:contracts
 ```
 
-Parity scenarios (Playwright, `e2e/parity`, NEWFRONT-19) run against the
-seeded stack from `e2e/parity/stack/README.md`:
+**Paused.** The old frontends and the Django backend are deprecated, so the
+parity scenarios (Playwright, `e2e/parity`, NEWFRONT-19) are paused: CI does
+not run them, and changes should not run them or depend on them. Test
+web_new changes with the unit tests and the `check:*` gates. The commands
+below are kept for reference only. They run against the seeded stack from
+`e2e/parity/stack/README.md`:
 
 ```sh
 export PARITY_SEED_FILE="$PWD/apps/web_new/e2e/parity/.seed.json"

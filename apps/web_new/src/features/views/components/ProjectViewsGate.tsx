@@ -6,7 +6,7 @@
 // switch is off. The shortcut targets the rendered views feature leaf,
 // never the bare features index, which has no page (bug NEWFRONT-247).
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface ProjectViewsGateProps {

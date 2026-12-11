@@ -8,7 +8,7 @@
 // core/query/query.test.ts); these pins hold the views-owned options.
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@pidash/api-client", () => ({
+vi.mock("@open-dash/api-client", () => ({
   getProjectView: vi.fn(),
   getWorkspaceView: vi.fn(),
   listProjectViews: vi.fn(),
@@ -43,7 +43,7 @@ describe("views reads never go live (VIEW-043)", () => {
   });
 
   it("reads the detail records through the same one-shot options", async () => {
-    const { getProjectView, getWorkspaceView } = await import("@pidash/api-client");
+    const { getProjectView, getWorkspaceView } = await import("@open-dash/api-client");
     vi.mocked(getProjectView).mockResolvedValue({} as never);
     vi.mocked(getWorkspaceView).mockResolvedValue({} as never);
     const project = projectViewDetailQueryOptions(CLIENT, "acme", "project-1", "view-9");

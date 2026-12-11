@@ -9,7 +9,7 @@
 // Swimlane mode draws the same header across the top row of the board
 // and leaves the folding to the lane headers instead.
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import { ChevronDown, ChevronRight, ListTodo } from "lucide-react";
 import * as React from "react";
 

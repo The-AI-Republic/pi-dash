@@ -2,8 +2,8 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import type { Me, SpaceComment, SpaceCommentReaction, Transport, TransportInit } from "@pidash/api-client";
-import { createClient } from "@pidash/api-client";
+import type { Me, SpaceComment, SpaceCommentReaction, Transport, TransportInit } from "@open-dash/api-client";
+import { createClient } from "@open-dash/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";

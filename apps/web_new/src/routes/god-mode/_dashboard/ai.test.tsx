@@ -9,7 +9,7 @@
 // screen with no skeleton — and the sidebar exposes no image entry.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
-import type { AdminSession, ApiClient, Transport } from "@pidash/api-client";
+import type { AdminSession, ApiClient, Transport } from "@open-dash/api-client";
 import {
   createMemoryHistory,
   createRootRoute,

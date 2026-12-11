@@ -6,7 +6,7 @@
 // report a live percentage; the contract's default fetch upload cannot
 // observe progress.
 
-import type { AttachmentByteUpload, AttachmentByteUploadResponse } from "@pidash/api-client";
+import type { AttachmentByteUpload, AttachmentByteUploadResponse } from "@open-dash/api-client";
 
 /** Live percentage of the bytes leg, 0–100. */
 export type UploadProgress = (percent: number) => void;

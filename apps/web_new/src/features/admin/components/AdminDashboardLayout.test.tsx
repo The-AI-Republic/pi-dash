@@ -6,7 +6,7 @@
 // plus header chrome, page outlet, and the first-workspace popup.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
-import type { AdminSession, Transport } from "@pidash/api-client";
+import type { AdminSession, Transport } from "@open-dash/api-client";
 import {
   createMemoryHistory,
   createRootRoute,

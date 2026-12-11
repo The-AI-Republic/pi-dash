@@ -6,8 +6,8 @@
 // view with no undo. Confirming deletes; a refused delete notices
 // through the mutation and keeps the dialog open.
 
-import type { Label } from "@pidash/api-client";
-import { Button, Dialog } from "@pidash/kit";
+import type { Label } from "@open-dash/api-client";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { useDeleteLabel } from "./api.js";

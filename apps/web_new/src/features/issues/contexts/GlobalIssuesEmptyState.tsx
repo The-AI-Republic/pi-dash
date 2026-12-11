@@ -8,7 +8,7 @@
 // read returned rows. Guests see the same copy with the entries dead,
 // because creating a project or a work item is a member power.
 
-import type { Project } from "@pidash/api-client";
+import type { Project } from "@open-dash/api-client";
 import * as React from "react";
 
 import { usePermissions } from "../../../core/session/hooks.js";

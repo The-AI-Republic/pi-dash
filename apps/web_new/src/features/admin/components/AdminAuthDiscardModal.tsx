@@ -6,7 +6,7 @@
 // leave link round-trips to the authentication landing page. Any
 // dialog dismiss (Escape, backdrop) keeps the edits. Wording is pinned
 // by the parity scenario.
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import {

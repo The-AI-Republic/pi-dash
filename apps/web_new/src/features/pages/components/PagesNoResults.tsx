@@ -5,7 +5,7 @@
 // §3.7, PAGE-003 and PAGE-005). Clear the dimension that can restore
 // rows; no create action appears here.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface PagesNoResultsProps {

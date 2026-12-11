@@ -34,9 +34,12 @@
       // this affects tsc only.
       "react": ["./node_modules/@types/react"],
       "react/*": ["./node_modules/@types/react/*"],
+      "@open-dash/edition": ["./src/core/edition/oss.ts"],
       "@pidash/edition": ["./src/core/edition/oss.ts"],
       "@pidash/platform-target": ["./src/core/platform/web.ts"],
+      "@open-dash/api-client": ["../../packages/api-client/src/index.ts"],
       "@pidash/api-client": ["../../packages/api-client/src/index.ts"],
+      "@open-dash/kit": ["../../packages/kit/src/index.ts"],
       "@pidash/kit": ["../../packages/kit/src/index.ts"]
     }
   },

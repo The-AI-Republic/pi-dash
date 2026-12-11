@@ -7,7 +7,7 @@
 // (the detail). Renders nothing without matches, so the OSS build —
 // where the seam never searches — shows no trace of the feature.
 
-import type { IssueSearchHit } from "@pidash/api-client";
+import type { IssueSearchHit } from "@open-dash/api-client";
 import * as React from "react";
 
 import { DuplicatePanel } from "../../issues/index.js";

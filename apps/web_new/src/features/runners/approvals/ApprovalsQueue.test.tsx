@@ -6,7 +6,7 @@
 // server order, the empty marker exists only after loading, and the
 // pending id loads exactly the acted card.
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { ApprovalRequest } from "@pidash/api-client";
+import type { ApprovalRequest } from "@open-dash/api-client";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 

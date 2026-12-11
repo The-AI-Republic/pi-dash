@@ -5,7 +5,7 @@
 // sees the guidance; only a project admin gets an enabled management
 // shortcut. The control stays rendered but disabled for everyone else.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface PagesFeatureGateProps {

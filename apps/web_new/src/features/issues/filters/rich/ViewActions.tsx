@@ -16,8 +16,8 @@ import {
   updateProjectView,
   updateWorkspaceView,
   type SavedView,
-} from "@pidash/api-client";
-import { Button, Dialog, Input } from "@pidash/kit";
+} from "@open-dash/api-client";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../../core/api/client.js";

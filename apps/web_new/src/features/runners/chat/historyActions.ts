@@ -6,7 +6,7 @@
 // conversation on screen and a "nothing left" answer all resolve the same
 // way, in one place, with no DOM involved.
 
-import type { ChatSession } from "@pidash/api-client";
+import type { ChatSession } from "@open-dash/api-client";
 
 import { sortSessionsByActivity } from "./chatState.js";
 

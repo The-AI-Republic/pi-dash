@@ -10,7 +10,7 @@
 
 import * as React from "react";
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 
 import { useAssistantConfig } from "../api/queries.js";
 import { needsLaneSetup } from "../lib/gate.js";

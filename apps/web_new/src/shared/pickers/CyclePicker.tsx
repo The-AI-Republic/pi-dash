@@ -7,7 +7,7 @@
 // listed unless the caller excludes it. There is no inline cycle
 // creation. Reads resolve lazily on open; a caller that has to name an
 // existing value before the popup opens preloads the list instead.
-import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@pidash/kit";
+import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@open-dash/kit";
 import { Repeat } from "lucide-react";
 import * as React from "react";
 

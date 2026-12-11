@@ -7,7 +7,7 @@
 // start dependency. The layer component and its read hook consume these;
 // nothing here touches React, the network or the DOM.
 
-import type { IssueRelations, RelatedIssue } from "@pidash/api-client";
+import type { IssueRelations, RelatedIssue } from "@open-dash/api-client";
 
 import { barBox, type GanttBarBox, type GanttRow } from "./rows.js";
 import type { GanttRange, GanttZoom } from "./scale.js";

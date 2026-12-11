@@ -6,7 +6,7 @@
 // state options; the trigger falls back to the first listed state,
 // never the default flag. The intake epic owns the triage screens
 // and actions; this only reads.
-import type { StateList } from "@pidash/api-client";
+import type { StateList } from "@open-dash/api-client";
 
 import { selectStateOptions, type StateOption } from "./states.js";
 

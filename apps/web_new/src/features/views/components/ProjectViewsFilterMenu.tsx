@@ -10,8 +10,8 @@
 // rhythm (cap, "View all", "No matches found"); its custom window is the
 // shared date-range picker and means exactly the window picked.
 
-import { Button, Popover } from "@pidash/kit";
-import type { WorkspaceMember } from "@pidash/api-client";
+import { Button, Popover } from "@open-dash/kit";
+import type { WorkspaceMember } from "@open-dash/api-client";
 import { ListFilter, Search, X } from "lucide-react";
 import * as React from "react";
 

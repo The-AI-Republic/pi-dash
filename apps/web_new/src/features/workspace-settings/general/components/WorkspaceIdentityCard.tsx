@@ -7,7 +7,7 @@
 // dimmed with the copy control still live and no logo action. The dialog
 // itself is owned by the caller so the file picker mounts only on open.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { Copy, ImageUp, PencilLine } from "lucide-react";
 import * as React from "react";
 

@@ -5,7 +5,7 @@
 // icon tile matching the core twelve; pressing it drops a new table at
 // the caret. It advertises no shortcut, so its tooltip is the name alone.
 
-import { Tooltip } from "@pidash/kit";
+import { Tooltip } from "@open-dash/kit";
 import { Table } from "lucide-react";
 import * as React from "react";
 

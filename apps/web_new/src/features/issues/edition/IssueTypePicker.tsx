@@ -7,7 +7,7 @@
 // parity scope (owner decision 2026-10-30, NEWFRONT-1038) and stay
 // absent in every edition. Options come from the project type list, so
 // a project without types offers "No type" only.
-import { Combobox, type ComboboxOption } from "@pidash/kit";
+import { Combobox, type ComboboxOption } from "@open-dash/kit";
 import { Tags } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";

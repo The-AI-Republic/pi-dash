@@ -17,7 +17,7 @@ import { createAppClient, resetAppClient } from "../../core/api/client.js";
 
 // A cloud-shaped edition: extra routes, sidebar entries and slots that a
 // gate-happy implementation might have used to hide export behavior.
-vi.mock("@pidash/edition", () => ({
+vi.mock("@open-dash/edition", () => ({
   edition: {
     id: "cloud",
     flags: { "app-rail": true, "sidebar-toggle": true },

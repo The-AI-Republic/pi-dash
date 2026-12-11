@@ -5,10 +5,10 @@
 // tiles themselves live with the pods section; this is the clear-filter
 // control the overview shows above the table while a pod is selected.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
-import type { Pod } from "@pidash/api-client";
+import type { Pod } from "@open-dash/api-client";
 
 export interface PodFilterBarProps {
   selectedPod: Pod;

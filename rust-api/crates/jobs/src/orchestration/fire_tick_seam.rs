@@ -887,6 +887,7 @@ pub async fn bounce_issue_no_eligible_runner<H, P>(
     triggered_by: &str,
     reason: &str,
     reason_name: &str,
+    preserve_state: bool,
 ) -> Result<DispatchOutcome<BounceOutcome>, DispatchJobsError>
 where
     H: Fn(Uuid) -> bool + Clone + Send + Sync,
@@ -902,6 +903,7 @@ where
         reason_name,
         now,
         jitter_secs,
+        preserve_state,
     )
     .await?;
     let (tx, pool, dispatches, terminal_effects) = store.into_parts();
@@ -916,16 +918,54 @@ where
     })
 }
 
-dispatch_driver!(
-    preflight_eligibility_or_bounce,
-    pidash_services::orchestration::dispatch::preflight_eligibility_or_bounce,
-    PreflightOutcome,
-    |_: &PreflightOutcome| false,
+/// Open the insertion transaction, run
+/// [`preflight_eligibility_or_bounce`][pidash_services::orchestration::dispatch::preflight_eligibility_or_bounce],
+/// commit, then drain post-commit dispatch. (Explicit rather than
+/// macro-generated: `preserve_state` follows `jitter_secs` in the
+/// service signature, PDASHOSS01-366.)
+#[allow(clippy::too_many_arguments)]
+pub async fn preflight_eligibility_or_bounce<H, P>(
+    pool: &PgPool,
+    deps: StoreDeps<H, P>,
+    matcher: &dyn PodRunnerMatcher,
+    now: DateTime<Utc>,
+    jitter_secs: f64,
     issue_id: Uuid,
     run_creator: Option<Uuid>,
     pod_id: Uuid,
     triggered_by: &str,
-);
+    preserve_state: bool,
+) -> Result<DispatchOutcome<PreflightOutcome>, DispatchJobsError>
+where
+    H: Fn(Uuid) -> bool + Clone + Send + Sync,
+    P: Fn(Option<Uuid>) -> LlmProfile + Clone + Send + Sync,
+{
+    let tx = Transaction::begin(pool).await?;
+    let mut store = LiveCreationStore::new(tx, pool, deps);
+    let outcome: PreflightOutcome =
+        pidash_services::orchestration::dispatch::preflight_eligibility_or_bounce(
+            &mut store,
+            issue_id,
+            run_creator,
+            pod_id,
+            triggered_by,
+            matcher,
+            now,
+            jitter_secs,
+            preserve_state,
+        )
+        .await?;
+    let (tx, pool, dispatches, terminal_effects) = store.into_parts();
+    tx.commit().await?;
+    let dispatch_decisions = drain_dispatch(pool, dispatches, now).await?;
+    let dispatched = dispatch_decisions.iter().map(|(id, _)| *id).collect();
+    Ok(DispatchOutcome {
+        outcome,
+        dispatched,
+        dispatch_decisions,
+        terminal_effects,
+    })
+}
 
 dispatch_driver!(
     re_tick_ticker,
@@ -2611,6 +2651,7 @@ mod tests {
             "tick",
             "no-eligible-runner",
             "",
+            false,
         )
         .await
         .expect("bounce");
@@ -2649,6 +2690,7 @@ mod tests {
             "tick",
             "no-eligible-runner",
             "",
+            false,
         )
         .await
         .expect("bounce");
@@ -2680,6 +2722,7 @@ mod tests {
             "tick",
             "no-eligible-runner",
             "",
+            false,
         )
         .await
         .unwrap_err();
@@ -2724,6 +2767,7 @@ mod tests {
             "tick",
             "no-eligible-runner",
             "",
+            false,
         )
         .await
         .expect("bounce");
@@ -2913,6 +2957,7 @@ mod tests {
             "tick",
             "no-eligible-runner",
             "",
+            false,
         )
         .await
         .expect("bounce");
@@ -3153,6 +3198,7 @@ mod tests {
             Some(graph.user),
             graph.pod,
             "run_ai",
+            false,
         )
         .await
         .expect("preflight");

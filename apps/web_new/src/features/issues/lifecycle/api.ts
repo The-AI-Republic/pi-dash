@@ -8,7 +8,7 @@
 // owned by the server. Dialogs render the notices from rules.ts.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { archiveIssue, deleteIssue, moveIssueToProject, type ApiClient } from "@pidash/api-client";
+import { archiveIssue, deleteIssue, moveIssueToProject, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { archivesKeys } from "../../archives/index.js";

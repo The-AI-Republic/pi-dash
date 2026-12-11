@@ -8,7 +8,7 @@
 // leaving the skeleton up.
 
 import { QueryClient } from "@tanstack/react-query";
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import { describe, expect, it, vi } from "vitest";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/index.js";

@@ -5,7 +5,7 @@
 // single bar with the layout menu (list, board, calendar) plus the Display
 // and analytics controls their slices provide. Shown under md only.
 
-import { Button, Menu } from "@pidash/kit";
+import { Button, Menu } from "@open-dash/kit";
 import * as React from "react";
 
 import { LAYOUT_LABELS, mobileOfferedLayouts, type LayoutKind } from "../layouts/kinds.js";

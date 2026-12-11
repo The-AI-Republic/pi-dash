@@ -11,8 +11,8 @@
 // (NEWFRONT-264 intended). Clearing both dates saves without a check.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { checkCycleDates, updateCycle, type CycleRow } from "@pidash/api-client";
-import { Tooltip } from "@pidash/kit";
+import { checkCycleDates, updateCycle, type CycleRow } from "@open-dash/api-client";
+import { Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

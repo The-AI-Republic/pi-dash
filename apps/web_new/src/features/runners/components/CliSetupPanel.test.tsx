@@ -6,13 +6,13 @@
 // installed version in the summary line, install output as plain text in
 // order, the success state, and a failure that keeps the panel usable.
 
-import { ToastHost } from "@pidash/kit";
+import { ToastHost } from "@open-dash/kit";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 
 import type { CliInstallProgress, CliSetupApi, Platform } from "../../../core/platform/index.js";
 import { getToastManager } from "../../../shared/shell/toaster.js";

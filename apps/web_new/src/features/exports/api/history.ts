@@ -9,7 +9,7 @@
 // once none is (EXP-009). Failures surface inline next to the manual
 // refresh, which doubles as the retry.
 import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
-import { listWorkspaceExports, type ApiClient } from "@pidash/api-client";
+import { listWorkspaceExports, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { EXPORT_HISTORY_FIRST_CURSOR, EXPORT_HISTORY_PAGE_SIZE, historyQuery } from "../exportHistory.js";

@@ -8,7 +8,7 @@
 // description helpers (AI task, mentions, upload/link). The dialog
 // tests cover the hooks end to end.
 
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import { describe, expect, it, vi } from "vitest";
 
 import {

@@ -11,11 +11,11 @@
 // read-only mounts keep the rows with open and copy.
 
 import { useQuery } from "@tanstack/react-query";
-import type { ApiClient, WorkspaceMemberList } from "@pidash/api-client";
+import type { ApiClient, WorkspaceMemberList } from "@open-dash/api-client";
 import { ChevronDown, Copy, ExternalLink, Globe, Pencil, Plus, Trash2 } from "lucide-react";
 import * as React from "react";
 
-import { IconButton, Tooltip } from "@pidash/kit";
+import { IconButton, Tooltip } from "@open-dash/kit";
 
 import { getAppClient } from "../../../../core/api/client.js";
 import { workspaceMembersQueryOptions } from "../../../projects/index.js";

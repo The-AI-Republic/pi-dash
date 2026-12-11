@@ -8,7 +8,7 @@
 // (credential lane), so an admin-added model appears after reload with
 // no deploy.
 
-import { resolveCredentialLane, type AssistantConnectionList, type LlmConfig } from "@pidash/api-client";
+import { resolveCredentialLane, type AssistantConnectionList, type LlmConfig } from "@open-dash/api-client";
 
 import type { ModelChoice } from "../../cloud-assistant/index.js";
 

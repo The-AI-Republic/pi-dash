@@ -9,7 +9,7 @@
 // choices persist in the browser. The component layer only renders what
 // these return.
 
-import { isEstimateActivityField, type IssueActivity, type IssueComment } from "@pidash/api-client";
+import { isEstimateActivityField, type IssueActivity, type IssueComment } from "@open-dash/api-client";
 
 import { formatMinutes } from "../../../shared/lib/formatDuration.js";
 

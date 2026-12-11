@@ -12,7 +12,7 @@ import {
   type SpaceBoardMember,
   type SpaceComment,
   type SpaceCommentReaction,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { isStoredHtmlEmptyIgnoring, MENTION_CONTENT_TAGS } from "../../../shared/editor/index.js";
 import { spaceReactionEmoji, type SpaceReactionGroup, type SpaceReactionWrite } from "../engagement/model.js";

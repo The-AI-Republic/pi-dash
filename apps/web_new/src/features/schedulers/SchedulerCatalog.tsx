@@ -3,8 +3,8 @@
 // See the LICENSE file for details.
 // Workspace scheduler catalog from parity/specs/agents.md §1 (AGT-001–005).
 
-import type { Scheduler } from "@pidash/api-client";
-import { Badge, Button, Skeleton } from "@pidash/kit";
+import type { Scheduler } from "@open-dash/api-client";
+import { Badge, Button, Skeleton } from "@open-dash/kit";
 import { Download, Pencil, Plus, Trash2 } from "lucide-react";
 import * as React from "react";
 

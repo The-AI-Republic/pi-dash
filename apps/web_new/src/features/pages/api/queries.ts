@@ -8,7 +8,7 @@
 // the default modification-descending sort.
 
 import { queryOptions } from "@tanstack/react-query";
-import { listPages, type ApiClient } from "@pidash/api-client";
+import { listPages, type ApiClient } from "@open-dash/api-client";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";
 import { pageKeys } from "./keys.js";

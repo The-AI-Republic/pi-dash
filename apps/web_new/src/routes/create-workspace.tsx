@@ -9,7 +9,7 @@
 // with no invite step. When the instance config disables creation, the
 // admin-only screen replaces the form. Written from parity/specs/auth.md.
 
-import { Spinner, ToastHost } from "@pidash/kit";
+import { Spinner, ToastHost } from "@open-dash/kit";
 import { createFileRoute, Link, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import * as React from "react";
 

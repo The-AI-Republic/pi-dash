@@ -6,8 +6,8 @@
 // a control into the runner's chat. Loading and failure replace the body;
 // the page is a plain deep-linkable address.
 
-import { Badge } from "@pidash/kit";
-import type { Runner } from "@pidash/api-client";
+import { Badge } from "@open-dash/kit";
+import type { Runner } from "@open-dash/api-client";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, MessageSquare } from "lucide-react";
 import * as React from "react";

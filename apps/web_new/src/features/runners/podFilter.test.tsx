@@ -6,7 +6,7 @@
 // the client-side filter state; this suite pins the row selection, the tile
 // toggle and the self-healing clear.
 import { act, renderHook } from "@testing-library/react";
-import type { Pod, Runner } from "@pidash/api-client";
+import type { Pod, Runner } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { filterRunnersByPod, selectPod, useRunnerPodFilter } from "./podFilter.js";

@@ -47,7 +47,7 @@ import {
   type WorkspaceCreateInput,
   type WorkspaceInvitee,
   type WorkspaceList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 import { platform } from "../../core/platform/index.js";

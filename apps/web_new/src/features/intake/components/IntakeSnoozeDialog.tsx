@@ -7,7 +7,7 @@
 // request's current snooze day when there is one, otherwise on today.
 // The caller owns the write and closes on settle.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { DateCalendar, todayIsoDay, useWeekStart } from "../../issues/index.js";

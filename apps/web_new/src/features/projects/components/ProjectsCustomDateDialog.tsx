@@ -5,7 +5,7 @@
 // day-granular range; every pick replaces the prior date filter.
 // Written from parity/specs/shell.md §3.
 
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 export type CustomDateMode = "before" | "after" | "range";

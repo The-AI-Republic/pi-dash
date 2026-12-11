@@ -9,7 +9,7 @@
 // order. Search, the fixed-noun count label and the CSV export come from
 // the slice-D table and the shared builder; there is no second table or
 // serializer here.
-import { Avatar } from "@pidash/kit";
+import { Avatar } from "@open-dash/kit";
 import { UserRound } from "lucide-react";
 import * as React from "react";
 

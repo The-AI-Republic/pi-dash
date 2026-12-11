@@ -10,7 +10,7 @@
 // to the clicked day. There is no per-side clear on this surface. Guests
 // and archived rows get the same control disabled.
 
-import type { ModuleRow } from "@pidash/api-client";
+import type { ModuleRow } from "@open-dash/api-client";
 import { ArrowRight, CalendarDays } from "lucide-react";
 import * as React from "react";
 

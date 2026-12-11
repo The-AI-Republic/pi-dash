@@ -6,7 +6,7 @@
 // anchor, the identifier, the clamped name with its tooltip, the hover
 // quick actions, the property strip, the inert unconfirmed row, and the
 // drag press that hands a travelled card to the board.
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";

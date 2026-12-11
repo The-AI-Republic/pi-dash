@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 // The apply-and-poll loop: refusal, the daemon's answer, transient read
 // failures, timeout and cancellation.
-import { ApiError, type RunnerReconfigureStatus } from "@pidash/api-client";
+import { ApiError, type RunnerReconfigureStatus } from "@open-dash/api-client";
 import { describe, expect, it, vi } from "vitest";
 
 import { refusalReason, runReconfigure, type ReconfigureDeps } from "./reconfigure.js";

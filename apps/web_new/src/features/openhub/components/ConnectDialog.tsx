@@ -7,8 +7,8 @@
 // plain text, the issuance link only for safely absolute HTTPS, and
 // inline blocking. Submit posts trimmed values and clears secrets;
 // success closes, failure stays open with the rejection.
-import type { OpenhubApp, OpenhubAuthStatus } from "@pidash/api-client";
-import { Button, Dialog, Input } from "@pidash/kit";
+import type { OpenhubApp, OpenhubAuthStatus } from "@open-dash/api-client";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import {

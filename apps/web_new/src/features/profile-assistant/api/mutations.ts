@@ -27,7 +27,7 @@ import {
   type SttConfig,
   type SttConfigInput,
   type SttConfigTestResult,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { sttConfigKeys } from "../../../shared/dictation/index.js";

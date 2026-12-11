@@ -9,7 +9,7 @@
 // receiver together with the SMTP values the form shows, so the server
 // grades the entered settings even when they are not saved yet
 // (NEWFRONT-477).
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import type { EmailFormValues } from "../emailConfig.js";

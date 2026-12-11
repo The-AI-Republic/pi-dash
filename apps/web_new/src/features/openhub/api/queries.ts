@@ -6,7 +6,7 @@
 // marketplace window per settled query plus cursor. Both stay disabled
 // without a workspace so no request fires.
 import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
-import { getOpenhubStatus, listMarketplaceApps, type ApiClient } from "@pidash/api-client";
+import { getOpenhubStatus, listMarketplaceApps, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";

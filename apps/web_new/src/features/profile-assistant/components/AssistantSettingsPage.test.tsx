@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { LlmConfig, McpServer, SttConfig } from "@pidash/api-client";
+import type { LlmConfig, McpServer, SttConfig } from "@open-dash/api-client";
 
 const harness = vi.hoisted(() => ({
   llm: { data: undefined as LlmConfig | undefined },

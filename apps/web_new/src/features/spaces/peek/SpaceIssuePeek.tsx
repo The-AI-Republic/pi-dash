@@ -13,9 +13,9 @@
 // or a 404/403 is reported through onInvalid so the board can drop the
 // parameter instead of crashing. Closing is the host's address rewrite.
 
-import { isApiError, spaceAssetReadPath } from "@pidash/api-client";
-import type { SpaceBoardIssue, SpaceBoardIssueDetail, SpaceBoardState } from "@pidash/api-client";
-import { Button, Skeleton } from "@pidash/kit";
+import { isApiError, spaceAssetReadPath } from "@open-dash/api-client";
+import type { SpaceBoardIssue, SpaceBoardIssueDetail, SpaceBoardState } from "@open-dash/api-client";
+import { Button, Skeleton } from "@open-dash/kit";
 import { Link2 } from "lucide-react";
 import * as React from "react";
 

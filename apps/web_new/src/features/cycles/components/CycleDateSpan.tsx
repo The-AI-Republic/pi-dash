@@ -7,7 +7,7 @@
 // later slices call it, they do not re-implement it. A cycle with
 // neither date renders nothing.
 
-import { Tooltip } from "@pidash/kit";
+import { Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import { useMe } from "../../../core/session/index.js";

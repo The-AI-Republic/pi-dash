@@ -31,7 +31,7 @@
 // workspace" at rest and "Creating workspace" while the probe plus
 // create are in flight; toasts ride the dashboard ToastHost ("Success!"
 // / "Workspace created successfully." on create, "Error!" on failure).
-import { Button, FieldScaffold, Input } from "@pidash/kit";
+import { Button, FieldScaffold, Input } from "@open-dash/kit";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 

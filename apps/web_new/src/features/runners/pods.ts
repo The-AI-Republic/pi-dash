@@ -7,7 +7,7 @@
 // is the difference between the form and the stored row — an unchanged
 // form sends nothing at all.
 
-import { isApiError, type ApiError, type Pod, type PodPatch } from "@pidash/api-client";
+import { isApiError, type ApiError, type Pod, type PodPatch } from "@open-dash/api-client";
 
 /** Separator the server inserts between the project identifier and the suffix. */
 export const POD_NAME_SEPARATOR = "_";

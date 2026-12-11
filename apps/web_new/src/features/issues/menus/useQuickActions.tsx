@@ -9,7 +9,7 @@
 // dialogs that must mount beside the trigger.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { restoreIssue, removeIssueFromCycle, setIssueModules, type IssueListItem } from "@pidash/api-client";
+import { restoreIssue, removeIssueFromCycle, setIssueModules, type IssueListItem } from "@open-dash/api-client";
 import { Archive, ArrowUpRight, Copy, FolderInput, Link2, Pencil, RotateCcw, Trash2, XCircle } from "lucide-react";
 import * as React from "react";
 

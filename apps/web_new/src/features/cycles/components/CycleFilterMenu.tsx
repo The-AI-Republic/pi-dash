@@ -9,7 +9,7 @@
 // open while they toggle, and every change narrows the loaded rows
 // without a request. The archived list offers the date windows only.
 
-import { Button, Popover } from "@pidash/kit";
+import { Button, Popover } from "@open-dash/kit";
 import { Check, ListFilter } from "lucide-react";
 import * as React from "react";
 

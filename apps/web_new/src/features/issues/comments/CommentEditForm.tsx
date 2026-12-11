@@ -10,8 +10,8 @@
 // the images the edit keeps into the new revision. Typing @ opens the
 // mention picker; Enter picks its first row and Escape dismisses it.
 
-import { Button, IconButton } from "@pidash/kit";
-import type { IssueComment } from "@pidash/api-client";
+import { Button, IconButton } from "@open-dash/kit";
+import type { IssueComment } from "@open-dash/api-client";
 import { Check, ImagePlus, X } from "lucide-react";
 import * as React from "react";
 

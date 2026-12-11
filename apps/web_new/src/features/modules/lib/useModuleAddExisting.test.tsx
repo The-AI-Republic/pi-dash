@@ -23,8 +23,8 @@ vi.mock("../../../shared/shell/index.js", () => ({
   notifyError: mocks.notifyError,
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   addIssuesToModule: mocks.addToModule,
 }));
 

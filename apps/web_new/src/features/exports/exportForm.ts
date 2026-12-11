@@ -5,7 +5,7 @@
 // Provider options, form parsing, the submit wire shape, and the project
 // scoping behind the picker trigger. Labels pinned by the oracle scenario
 // (exports/workspace-exports.spec.ts) are behavior, not old-app copy.
-import { isKnownExportProvider, type ExportProvider, type Project } from "@pidash/api-client";
+import { isKnownExportProvider, type ExportProvider, type Project } from "@open-dash/api-client";
 
 import { selectCreatableProjects } from "../issues/index.js";
 

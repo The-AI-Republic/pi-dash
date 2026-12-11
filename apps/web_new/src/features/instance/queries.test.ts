@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient } from "@tanstack/react-query";
-import type { ApiClient, Transport } from "@pidash/api-client";
+import type { ApiClient, Transport } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { createAppClient } from "../../core/api/client.js";

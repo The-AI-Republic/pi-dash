@@ -9,8 +9,8 @@
 // click action. Undated cycles show the empty notice and future-start
 // cycles hide the chart while keeping the breakdowns.
 
-import type { CycleDistribution, CycleProgress, CycleRow } from "@pidash/api-client";
-import { Combobox, Skeleton } from "@pidash/kit";
+import type { CycleDistribution, CycleProgress, CycleRow } from "@open-dash/api-client";
+import { Combobox, Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import { useResolvedScheme } from "../../../core/theme/index.js";

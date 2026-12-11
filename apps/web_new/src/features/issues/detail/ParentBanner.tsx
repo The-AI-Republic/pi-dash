@@ -9,7 +9,7 @@
 // parent removal that clears `parent_id`. Nothing renders without a
 // parent, and the parent's own project supplies the identifier.
 
-import { IconButton, Menu, Skeleton, type MenuEntry } from "@pidash/kit";
+import { IconButton, Menu, Skeleton, type MenuEntry } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import { MoreHorizontal } from "lucide-react";
 import * as React from "react";
@@ -17,7 +17,7 @@ import * as React from "react";
 import { getAppClient } from "../../../core/api/client.js";
 import { pickerProjectQueryOptions, pickerStatesQueryOptions } from "../../../shared/pickers/index.js";
 import { parentIssueQueryOptions, parentSiblingsQueryOptions, siblingRows, useParentWrite } from "../api/parent.js";
-import type { Issue } from "@pidash/api-client";
+import type { Issue } from "@open-dash/api-client";
 
 /** Sibling menu copy. */
 export const SIBLINGS_LOADING_TEXT = "Loading sibling work items";

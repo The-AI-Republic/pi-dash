@@ -6,7 +6,7 @@
 // per-user visibility gate off the profile flag, and the step order the
 // overlay walks. Written from parity/specs/auth.md.
 
-import type { Profile } from "@pidash/api-client";
+import type { Profile } from "@open-dash/api-client";
 
 /** The product's public core-concept video, embedded on the welcome stop. */
 export const TOUR_VIDEO_EMBED_URL = "https://www.youtube.com/embed/-sitbwrwjno";

@@ -4,8 +4,8 @@
 // See the LICENSE file for details.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return {
     ...original,
     startDeviceGrant: vi.fn(),
@@ -27,7 +27,7 @@ import {
   type DeviceStartResponse,
   type Issue,
   type ProjectDetail,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import type {
   AgentRuntimeApi,

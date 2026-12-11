@@ -6,7 +6,7 @@
 // filing issues is the default. The same field serves the install, edit
 // and bulk dialogs.
 
-import type { SchedulerBinding } from "@pidash/api-client";
+import type { SchedulerBinding } from "@open-dash/api-client";
 import * as React from "react";
 
 export type OutcomeMode = SchedulerBinding["outcome_mode"];

@@ -7,7 +7,7 @@
 // chunk with its module and awaits the same request in `beforeLoad`, so
 // the first commit is the screen with its data (NEWFRONT-869).
 
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { projectQueryOptions } from "../../auth/index.js";

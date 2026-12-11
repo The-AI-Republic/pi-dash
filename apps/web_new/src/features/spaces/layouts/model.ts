@@ -6,7 +6,7 @@
 // how each group's first page becomes renderable groups, and how a later
 // page appends to one group without touching the others.
 
-import type { SpaceBoardIssue, SpaceBoardIssuePage, SpaceBoardIssueQuery, SpaceBoardState } from "@pidash/api-client";
+import type { SpaceBoardIssue, SpaceBoardIssuePage, SpaceBoardIssueQuery, SpaceBoardState } from "@open-dash/api-client";
 
 import type { SpaceBoardFilters, SpaceLayout } from "../lib/address.js";
 import { SPACE_LAYOUTS, facetValuesOf } from "../lib/address.js";

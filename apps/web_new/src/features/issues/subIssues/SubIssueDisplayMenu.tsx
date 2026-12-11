@@ -7,7 +7,7 @@
 // and the six property columns (pressed pills). Choices stay per parent;
 // the trigger marks how many settings differ from the defaults.
 
-import { Button, Popover } from "@pidash/kit";
+import { Button, Popover } from "@open-dash/kit";
 import { SlidersHorizontal } from "lucide-react";
 import * as React from "react";
 

@@ -33,7 +33,7 @@ import {
   type ApiClient,
   type MergeResult,
   type ReplaceCandidate,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import type { AgentRuntimeApi, CliSetupApi, DaemonDiscovery, DaemonLocalRunner } from "../../../core/platform/index.js";
 import { dismissNotices, loadNotices, replaceKey } from "./desktop-notices.js";

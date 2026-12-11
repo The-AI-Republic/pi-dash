@@ -5,7 +5,7 @@
 // workspace projects in server order with selected-first sorting; the
 // current project stays listed unless the caller excludes it. Search
 // matches names and short codes.
-import type { ProjectList } from "@pidash/api-client";
+import type { ProjectList } from "@open-dash/api-client";
 
 import { projectMark, projectMarkText } from "./projectIcon.js";
 

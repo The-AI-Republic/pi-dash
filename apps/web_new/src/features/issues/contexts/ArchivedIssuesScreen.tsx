@@ -12,8 +12,8 @@
 
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Skeleton } from "@pidash/kit";
-import type { IssueListItem, ProjectDetail } from "@pidash/api-client";
+import { Skeleton } from "@open-dash/kit";
+import type { IssueListItem, ProjectDetail } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

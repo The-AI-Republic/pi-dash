@@ -14,8 +14,8 @@ import { FileText, Folder, History, SquareKanban } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import * as React from "react";
 
-import { Button, Skeleton } from "@pidash/kit";
-import type { ProjectList } from "@pidash/api-client";
+import { Button, Skeleton } from "@open-dash/kit";
+import type { ProjectList } from "@open-dash/api-client";
 import { getAppClient } from "../../../core/api/client.js";
 import { PeekPanel } from "../../../shared/shell/index.js";
 import { usePreviewRename } from "../api/previewRename.js";

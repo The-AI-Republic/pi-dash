@@ -22,8 +22,8 @@ vi.mock("../../../shared/pickers/reference.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../shared/pickers/reference.js")>()),
   usePickerCycles: mocks.cycles,
 }));
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, transferCycleIssues: mocks.transfer };
 });
 vi.mock("../../../shared/shell/index.js", () => ({

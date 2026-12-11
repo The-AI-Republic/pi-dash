@@ -8,7 +8,7 @@
 // the clipboard. The masked placeholder is a row of dots rather than the
 // key with a CSS filter, so the DOM never carries the value while hidden.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { Copy, Eye, EyeOff } from "lucide-react";
 import * as React from "react";
 

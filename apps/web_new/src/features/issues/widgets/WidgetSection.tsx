@@ -9,7 +9,7 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import * as React from "react";
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 
 import { loadPreference, storePreference } from "../../../shared/shell/index.js";
 

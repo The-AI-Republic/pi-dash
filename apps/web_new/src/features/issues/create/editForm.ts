@@ -7,7 +7,7 @@
 // reconciled against what the modal opened with. The create rules live in
 // createForm.ts; this module only shapes an edit.
 
-import type { DraftIssue, DraftIssueCreateInput, Issue, IssuePatch } from "@pidash/api-client";
+import type { DraftIssue, DraftIssueCreateInput, Issue, IssuePatch } from "@open-dash/api-client";
 
 import { executionTargetPatch, type ExecutionSelection } from "../../../shared/pickers/index.js";
 import { NO_ESTIMATE_ID } from "../../../shared/pickers/estimates.js";

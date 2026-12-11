@@ -6,7 +6,7 @@
 // and admins only and stays disabled for guests and viewers, without
 // error.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface CyclesZeroStateProps {

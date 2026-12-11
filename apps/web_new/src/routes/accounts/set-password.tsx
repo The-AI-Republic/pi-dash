@@ -9,7 +9,7 @@
 // rule per the spec until then. Written from parity/specs/auth.md
 // AUTH-014.
 
-import { ToastHost } from "@pidash/kit";
+import { ToastHost } from "@open-dash/kit";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import * as React from "react";
 
