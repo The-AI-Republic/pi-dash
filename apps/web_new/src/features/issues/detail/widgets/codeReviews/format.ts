@@ -6,7 +6,7 @@
 // into the four labels the section renders; the section stays hidden
 // until a review exists, so an empty collection adds no chrome.
 
-import type { CodeReviewLink } from "@pidash/api-client";
+import type { CodeReviewLink } from "@open-dash/api-client";
 
 export type ReviewBadge = "Merged" | "Draft" | "Open" | "Closed";
 

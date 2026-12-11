@@ -7,7 +7,7 @@
 // the illustrated not-found surface. Area epics add their subtrees under
 // $ws/, god-mode/ and spaces/.
 
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRootRouteWithContext, Outlet, useLocation } from "@tanstack/react-router";
 import * as React from "react";

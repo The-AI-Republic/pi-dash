@@ -8,7 +8,7 @@
 // line covers the resolving lists, a banner the failed member lists, and
 // an admin-only warning the failed baseline.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { usePermissions } from "../../../core/session/index.js";

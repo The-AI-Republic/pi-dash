@@ -7,7 +7,7 @@
 // component imports so the home card does not pull the assistant views
 // into the first paint.
 
-import type { AssistantThread } from "@pidash/api-client";
+import type { AssistantThread } from "@open-dash/api-client";
 
 import { UNTITLED_CONVERSATION } from "./copy.js";
 

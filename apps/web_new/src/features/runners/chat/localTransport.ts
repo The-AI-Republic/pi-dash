@@ -11,7 +11,7 @@
 // Registered only when the platform exposes the local chat capability:
 // the web and cloud bundles never construct this transport.
 
-import type { ChatEvent, ChatMessage, ChatSession, Runner, RunnerStatus } from "@pidash/api-client";
+import type { ChatEvent, ChatMessage, ChatSession, Runner, RunnerStatus } from "@open-dash/api-client";
 
 import type { LocalChatApi, LocalChatDecision, LocalChatFrame } from "../../../core/platform/index.js";
 import type { ChatSubscriptionHandlers, ChatTransport } from "./transport.js";

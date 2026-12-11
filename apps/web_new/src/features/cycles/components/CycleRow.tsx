@@ -13,8 +13,8 @@
 // renders as a card inside the narrow-screen gallery.
 
 import { Link } from "@tanstack/react-router";
-import { Avatar, Badge, IconButton } from "@pidash/kit";
-import type { CycleRow as CycleRowData } from "@pidash/api-client";
+import { Avatar, Badge, IconButton } from "@open-dash/kit";
+import type { CycleRow as CycleRowData } from "@open-dash/api-client";
 import { Eye, Layers, Users } from "lucide-react";
 import * as React from "react";
 

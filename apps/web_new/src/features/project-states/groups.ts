@@ -8,7 +8,7 @@
 // group and groups by the fixed list below. Pure: no React, router or
 // network.
 
-import type { State } from "@pidash/api-client";
+import type { State } from "@open-dash/api-client";
 
 /**
  * The seven workflow groups in display order. Triage is deliberately

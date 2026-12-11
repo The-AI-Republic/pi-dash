@@ -7,7 +7,7 @@
 // that fall inside the scope with every row read. The unread totals are
 // not computed here — the mutation refetches them so the tab badges agree
 // with the server totals.
-import type { MarkAllReadScope, NotificationListQuery, NotificationListResponse } from "@pidash/api-client";
+import type { MarkAllReadScope, NotificationListQuery, NotificationListResponse } from "@open-dash/api-client";
 
 import { mapStreamPages, type StreamData } from "./streamData.js";
 

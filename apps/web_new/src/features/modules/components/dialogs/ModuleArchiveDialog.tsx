@@ -12,8 +12,8 @@
 // host can stay put if it ever opens this dialog.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog } from "@pidash/kit";
-import { archiveModule, type ModuleRow } from "@pidash/api-client";
+import { Button, Dialog } from "@open-dash/kit";
+import { archiveModule, type ModuleRow } from "@open-dash/api-client";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 

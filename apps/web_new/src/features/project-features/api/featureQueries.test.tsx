@@ -8,7 +8,7 @@
 // disappear from navigation without a reload.
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { render, renderHook, screen, waitFor } from "@testing-library/react";
-import type { ProjectDetails } from "@pidash/api-client";
+import type { ProjectDetails } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it } from "vitest";
 

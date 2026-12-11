@@ -19,7 +19,7 @@ import {
 } from "@tanstack/react-router";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { CycleRow as CycleRowData } from "@pidash/api-client";
+import type { CycleRow as CycleRowData } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

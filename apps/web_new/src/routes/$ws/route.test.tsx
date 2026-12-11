@@ -5,7 +5,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createClient, type ApiClient, type Transport } from "@pidash/api-client";
+import { createClient, type ApiClient, type Transport } from "@open-dash/api-client";
 import {
   createMemoryHistory,
   createRootRouteWithContext,

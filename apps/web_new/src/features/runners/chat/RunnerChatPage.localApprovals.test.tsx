@@ -23,8 +23,8 @@ const platformState = vi.hoisted(() => ({
   refresh: vi.fn(async () => undefined),
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contracts };
 });
 vi.mock("../../../core/platform/index.js", () => ({

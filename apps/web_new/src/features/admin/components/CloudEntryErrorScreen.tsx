@@ -7,7 +7,7 @@
 // Retry re-runs the admin check. The heading and the retry label are
 // pinned by the parity scenario; the surrounding copy is fresh. Cloud
 // only: the OSS build never renders this screen.
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { useDocumentHead } from "../../../shared/shell/index.js";

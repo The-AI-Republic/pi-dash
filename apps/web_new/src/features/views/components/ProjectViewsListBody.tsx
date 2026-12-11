@@ -5,7 +5,7 @@
 // exactly one state for the resolved body: skeleton, error, zero-views,
 // no-match, or one row per visible view.
 
-import type { SavedView, WorkspaceMember } from "@pidash/api-client";
+import type { SavedView, WorkspaceMember } from "@open-dash/api-client";
 import * as React from "react";
 
 import { findViewOwner, type ProjectViewsBodyState } from "../lib/projectViews.js";

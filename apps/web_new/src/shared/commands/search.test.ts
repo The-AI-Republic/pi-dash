@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { renderHook, waitFor } from "@testing-library/react";
-import type { ApiClient, SearchResults } from "@pidash/api-client";
+import type { ApiClient, SearchResults } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

@@ -11,7 +11,7 @@
 // refusal surfaces as a notice, exactly as the backend-driven exclusion
 // describes (AGT-041).
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import { Sparkles } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";

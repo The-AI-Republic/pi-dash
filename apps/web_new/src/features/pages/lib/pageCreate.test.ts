@@ -5,7 +5,7 @@
 // the 255 cap on a trimmed title, the tab's inherited visibility and the
 // mark the picker's draft narrows to.
 
-import { PAGE_ACCESS_PRIVATE, PAGE_ACCESS_PUBLIC } from "@pidash/api-client";
+import { PAGE_ACCESS_PRIVATE, PAGE_ACCESS_PUBLIC } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

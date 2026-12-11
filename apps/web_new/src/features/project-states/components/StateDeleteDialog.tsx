@@ -7,7 +7,7 @@
 // that still holds work items is refused by the server with guidance to
 // move them first, and the row survives.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export interface StateDeleteDialogProps {

@@ -25,8 +25,8 @@ vi.mock("../../../shared/shell/toaster.js", () => ({
   notifyError: shell.notifyError,
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   getPageDescriptionBinary: contracts.getPageDescriptionBinary,
 }));
 

@@ -9,7 +9,7 @@
 // like every other in-memory UI state.
 
 import * as React from "react";
-import type { CycleRow as CycleRowData } from "@pidash/api-client";
+import type { CycleRow as CycleRowData } from "@open-dash/api-client";
 import { create } from "zustand";
 
 import { registerStoreReset } from "../../../core/session/index.js";

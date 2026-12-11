@@ -12,7 +12,7 @@
 // favourite star and the shared row menu, and every write re-reads the one
 // collection.
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
@@ -64,7 +64,7 @@ import { pageDeleteKnownCount, pageDiscoveryRows, pageTreeRoots, type PageNested
 import { registerCommands, registerPalettePages } from "../../../shared/commands/index.js";
 import { buildPageJumpCommand } from "../palette/pageJumpCommands.js";
 import { projectPagesJumpPage } from "../palette/pageJumpPage.js";
-import type { PageRow as PageRowData } from "@pidash/api-client";
+import type { PageRow as PageRowData } from "@open-dash/api-client";
 
 export interface PagesListScreenProps {
   workspaceSlug: string;

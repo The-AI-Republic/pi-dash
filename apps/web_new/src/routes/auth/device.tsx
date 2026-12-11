@@ -5,7 +5,7 @@
 // terminal flow, optionally carrying ?code=; the card prefills and tries
 // once, then stays editable for retries.
 
-import { ToastHost } from "@pidash/kit";
+import { ToastHost } from "@open-dash/kit";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import * as React from "react";
 

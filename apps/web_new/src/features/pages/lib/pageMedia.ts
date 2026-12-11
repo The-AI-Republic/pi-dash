@@ -15,9 +15,9 @@ import {
   pageAssetUrl,
   uploadPageAsset,
   type PageAssetByteUpload,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 
 /** What the editor needs after a successful upload. */
 export interface UploadedPageImage {

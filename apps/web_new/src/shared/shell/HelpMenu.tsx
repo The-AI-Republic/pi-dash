@@ -5,7 +5,7 @@
 // the gated route passes the app version and every opener. External
 // entries leave the app in a new tab through the route's opener; the
 // shortcut list and the product-updates dialog open in place.
-import { IconButton, Menu } from "@pidash/kit";
+import { IconButton, Menu } from "@open-dash/kit";
 import { BookOpen, CircleHelp, Keyboard, Mail, MessagesSquare, Newspaper } from "lucide-react";
 import * as React from "react";
 

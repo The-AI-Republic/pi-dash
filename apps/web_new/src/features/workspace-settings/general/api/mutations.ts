@@ -18,7 +18,7 @@ import {
   type ByteUpload,
   type WorkspaceDetails,
   type WorkspaceUpdateInput,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../../core/api/client.js";
 import { sessionKeys } from "../../../../core/session/index.js";

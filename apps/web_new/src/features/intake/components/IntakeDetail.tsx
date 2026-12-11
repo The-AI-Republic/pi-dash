@@ -14,7 +14,7 @@
 // desktop one, and the shared duplicate seam feeds the detail-time
 // indicator (both cloud-gated; OSS renders neither).
 
-import { INTAKE_STATUS, type IntakeIssueDetail } from "@pidash/api-client";
+import { INTAKE_STATUS, type IntakeIssueDetail } from "@open-dash/api-client";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 

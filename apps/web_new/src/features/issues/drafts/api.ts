@@ -20,7 +20,7 @@ import {
   type DraftIssueCreateInput,
   type DraftIssueListResponse,
   type PromotedIssue,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { LIST_STALE_TIME_MS, workspaceScope } from "../../../core/query/client.js";

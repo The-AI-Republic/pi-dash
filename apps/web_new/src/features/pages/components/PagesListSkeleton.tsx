@@ -5,7 +5,7 @@
 // §3.7, PAGE-019): a header line plus row placeholders that mirror the
 // mark, title, owner and menu anatomy.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 export function PagesListSkeleton(): React.ReactElement {

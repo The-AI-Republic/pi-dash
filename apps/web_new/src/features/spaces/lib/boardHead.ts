@@ -7,7 +7,7 @@
 // images are never emitted — not even when the payload carries one —
 // and crawlers are always told to stay out (SPC-008).
 
-import type { SpaceBoardMeta } from "@pidash/api-client";
+import type { SpaceBoardMeta } from "@open-dash/api-client";
 
 import type { HeadTag } from "../../../shared/shell/document.js";
 

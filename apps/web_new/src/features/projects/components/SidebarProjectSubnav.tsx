@@ -8,7 +8,7 @@
 // badge. Link targets belong to their own areas; the shell proves hrefs
 // plus gating only.
 
-import type { Project } from "@pidash/api-client";
+import type { Project } from "@open-dash/api-client";
 import { ChevronRight } from "lucide-react";
 import * as React from "react";
 

@@ -6,7 +6,7 @@
 // the full-screen portal. The mode stays component-local: reopening
 // always lands back on the side dock, and the URL never names it.
 
-import { IconButton, Menu, type MenuEntry } from "@pidash/kit";
+import { IconButton, Menu, type MenuEntry } from "@open-dash/kit";
 import { Check, Maximize2, PanelRight, Square } from "lucide-react";
 import * as React from "react";
 

@@ -17,7 +17,7 @@ import {
   listAssistantConnections,
   type ApiClient,
   type FreeQuota,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 
 import { getAppClient } from "../../../core/api/client.js";

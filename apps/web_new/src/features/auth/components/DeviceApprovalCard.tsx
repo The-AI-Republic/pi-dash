@@ -7,7 +7,7 @@
 // form for a confirmation naming the account and workspace, while a
 // failure keeps the form editable with the server detail.
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { useApproveDeviceCode } from "../api.js";

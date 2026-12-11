@@ -4,7 +4,7 @@
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, waitFor } from "@testing-library/react";
-import type { Issue, SubIssuesResponse, TransportInit } from "@pidash/api-client";
+import type { Issue, SubIssuesResponse, TransportInit } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it } from "vitest";
 

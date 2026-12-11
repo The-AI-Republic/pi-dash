@@ -8,11 +8,11 @@
 // small menu with its edit and delete entries, and the last tile creates a
 // new pod. A failed pod read replaces the tiles with one message.
 
-import { Button, IconButton, Menu } from "@pidash/kit";
+import { Button, IconButton, Menu } from "@open-dash/kit";
 import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import * as React from "react";
 
-import type { Pod } from "@pidash/api-client";
+import type { Pod } from "@open-dash/api-client";
 
 export const PODS_SECTION_TITLE = "Pods";
 export const PODS_SECTION_HINT =

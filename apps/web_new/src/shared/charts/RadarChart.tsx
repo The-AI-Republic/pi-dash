@@ -7,7 +7,7 @@
 // tooltip. Colors resolve from kit tokens for the active scheme;
 // callers pass display-ready labels. The library is only ever
 // reached through the loader's dynamic import.
-import { chartSchemeColors } from "@pidash/kit";
+import { chartSchemeColors } from "@open-dash/kit";
 import * as React from "react";
 
 import { useResolvedScheme } from "../../core/theme/index.js";

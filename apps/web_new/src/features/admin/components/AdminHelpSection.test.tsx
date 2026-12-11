@@ -6,7 +6,7 @@
 // the instance version, and the collapse toggle.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { Transport } from "@pidash/api-client";
+import type { Transport } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 

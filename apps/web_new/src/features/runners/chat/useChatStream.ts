@@ -11,7 +11,7 @@
 
 import * as React from "react";
 
-import type { ChatEvent, ChatMessage } from "@pidash/api-client";
+import type { ChatEvent, ChatMessage } from "@open-dash/api-client";
 
 import {
   activityRows,

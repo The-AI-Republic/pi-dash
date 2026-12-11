@@ -6,7 +6,7 @@
 // Pi Dash Agent now takes pod work (PO-11), each with a switch to turn
 // that off. "Got it" dismisses what was shown, for good.
 
-import { Button, Dialog, Switch } from "@pidash/kit";
+import { Button, Dialog, Switch } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

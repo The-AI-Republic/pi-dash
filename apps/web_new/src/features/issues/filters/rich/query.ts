@@ -16,7 +16,7 @@
 // parameters have no negated form, and silently reading one as its opposite
 // would flip the condition.
 
-import type { IssueListQuery } from "@pidash/api-client";
+import type { IssueListQuery } from "@open-dash/api-client";
 
 import { customDateMode, customRange, dateValueParts } from "./dateValue.js";
 import type { RichExpression } from "./expression.js";

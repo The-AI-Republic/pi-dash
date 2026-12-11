@@ -16,8 +16,8 @@ import type {
   IssueActivity,
   IssueComment,
   TransportInit,
-} from "@pidash/api-client";
-import { ToastHost } from "@pidash/kit";
+} from "@open-dash/api-client";
+import { ToastHost } from "@open-dash/kit";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

@@ -5,7 +5,7 @@
 // creation shortcut renders enabled for every role that reached the
 // list, guests included; the dialog it opens lands with NEWFRONT-721.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface ProjectViewsZeroStateProps {

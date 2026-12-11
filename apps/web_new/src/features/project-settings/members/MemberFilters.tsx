@@ -6,7 +6,7 @@
 // role; checks narrow the table together, the panel stays open across
 // picks, and a dot marks the button while any role is checked.
 
-import { Button, Popover, cn } from "@pidash/kit";
+import { Button, Popover, cn } from "@open-dash/kit";
 import { Check, Filter } from "lucide-react";
 import * as React from "react";
 

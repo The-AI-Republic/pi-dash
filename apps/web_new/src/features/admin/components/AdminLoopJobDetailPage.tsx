@@ -30,8 +30,8 @@
 // failure toasts "Delete failed" / "Could not delete the job." and
 // stays.
 import { useNavigate } from "@tanstack/react-router";
-import { Button, FieldScaffold, Skeleton } from "@pidash/kit";
-import type { LoopJobDetail, LoopJobStats, LoopTargetsPage } from "@pidash/api-client";
+import { Button, FieldScaffold, Skeleton } from "@open-dash/kit";
+import type { LoopJobDetail, LoopJobStats, LoopTargetsPage } from "@open-dash/api-client";
 import * as React from "react";
 
 import { notifySuccess } from "../../../shared/shell/index.js";

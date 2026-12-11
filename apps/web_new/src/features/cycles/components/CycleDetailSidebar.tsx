@@ -11,8 +11,8 @@
 // arrive. On narrow viewports the panel floats over the content.
 
 import { useQuery } from "@tanstack/react-query";
-import { selectActiveEstimate, type CycleRow } from "@pidash/api-client";
-import { Avatar, Badge, IconButton } from "@pidash/kit";
+import { selectActiveEstimate, type CycleRow } from "@open-dash/api-client";
+import { Avatar, Badge, IconButton } from "@open-dash/kit";
 import { X } from "lucide-react";
 import * as React from "react";
 

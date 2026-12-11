@@ -8,7 +8,7 @@
 // narrowing it accepts. Nothing here touches React, the router or the
 // network.
 
-import { MODULE_STATUSES, type ArchivedModuleListItem, type ModuleRow, type ModuleStatus } from "@pidash/api-client";
+import { MODULE_STATUSES, type ArchivedModuleListItem, type ModuleRow, type ModuleStatus } from "@open-dash/api-client";
 
 import {
   emptyModuleFilters,

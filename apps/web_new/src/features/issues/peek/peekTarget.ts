@@ -9,7 +9,7 @@
 // peeked (or route) project, while an unmatched key needs the lite lookup
 // before the detail read.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 /** A peeked issue pinned to the project its detail reads from. */
 export interface PeekTarget {

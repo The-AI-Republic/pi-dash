@@ -6,7 +6,7 @@
 // users leave for the landing route, and unfinished signed-in users render
 // the single-URL flow. Written from parity/specs/auth.md.
 
-import { ToastHost } from "@pidash/kit";
+import { ToastHost } from "@open-dash/kit";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import * as React from "react";
 

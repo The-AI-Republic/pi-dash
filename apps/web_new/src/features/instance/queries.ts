@@ -15,7 +15,7 @@
 // validating every provisioned answer against the shared contract.
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { getInstanceBootstrapForStartup, type ApiClient, type InstanceBootstrapState } from "@pidash/api-client";
+import { getInstanceBootstrapForStartup, type ApiClient, type InstanceBootstrapState } from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 

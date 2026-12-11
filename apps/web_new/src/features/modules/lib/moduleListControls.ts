@@ -7,7 +7,7 @@
 // predicates, the applied-chip groups, the member option shaping and the
 // no-match decision. Nothing here touches React, the router or storage.
 
-import type { ModuleRow, ModuleStatus, WorkspaceMember } from "@pidash/api-client";
+import type { ModuleRow, ModuleStatus, WorkspaceMember } from "@open-dash/api-client";
 
 import type { RangeValue } from "../../issues/index.js";
 

@@ -11,7 +11,7 @@
 // failure.
 
 import { useMutation, useQueryClient, queryOptions } from "@tanstack/react-query";
-import { listTimezones, updateMyTimezone, updateProfile, type ApiClient, type Me } from "@pidash/api-client";
+import { listTimezones, updateMyTimezone, updateProfile, type ApiClient, type Me } from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 import { REFERENCE_STALE_TIME_MS } from "../../core/query/client.js";

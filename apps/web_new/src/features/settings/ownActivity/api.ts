@@ -7,7 +7,7 @@
 // for more, and the server's own flag decides whether "Load more" shows.
 
 import { infiniteQueryOptions, useInfiniteQuery } from "@tanstack/react-query";
-import { listMyActivities, type ApiClient, type UserActivityPage } from "@pidash/api-client";
+import { listMyActivities, type ApiClient, type UserActivityPage } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";

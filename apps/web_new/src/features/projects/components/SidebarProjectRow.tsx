@@ -13,7 +13,7 @@
 // link targets belong to their own areas.
 
 import { useQuery } from "@tanstack/react-query";
-import type { Project } from "@pidash/api-client";
+import type { Project } from "@open-dash/api-client";
 import { GripVertical } from "lucide-react";
 import * as React from "react";
 

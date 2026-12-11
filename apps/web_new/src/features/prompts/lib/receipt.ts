@@ -7,7 +7,7 @@
 // numbered composition, the automatic-run contrast and the target the
 // preview form collects. Pure: no queries or components.
 
-import type { CompiledPrompt, PromptPreviewInput, ResolvedPromptSection } from "@pidash/api-client";
+import type { CompiledPrompt, PromptPreviewInput, ResolvedPromptSection } from "@open-dash/api-client";
 
 import type { PromptKind } from "./sections.js";
 

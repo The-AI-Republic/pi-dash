@@ -1,7 +1,7 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import { isMenuCustom, isMenuSeparator } from "@pidash/kit";
+import { isMenuCustom, isMenuSeparator } from "@open-dash/kit";
 import { describe, expect, it, vi } from "vitest";
 import { LAYOUT_LABELS, LAYOUT_ORDER } from "../layouts/kinds.js";
 import { layoutMenuItems } from "./layoutMenuItems.js";

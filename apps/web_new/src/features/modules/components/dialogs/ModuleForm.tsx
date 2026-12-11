@@ -18,8 +18,8 @@ import {
   type ModuleRow,
   type ModuleStatus,
   type ProjectList,
-} from "@pidash/api-client";
-import { Badge, Button, Combobox, Input, Textarea, type ComboboxOption } from "@pidash/kit";
+} from "@open-dash/api-client";
+import { Badge, Button, Combobox, Input, Textarea, type ComboboxOption } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../../core/api/client.js";

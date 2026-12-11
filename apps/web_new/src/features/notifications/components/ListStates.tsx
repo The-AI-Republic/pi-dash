@@ -7,7 +7,7 @@
 import { Bell, MessageCircle } from "lucide-react";
 import * as React from "react";
 
-import { Button, EmptyState, Skeleton } from "@pidash/kit";
+import { Button, EmptyState, Skeleton } from "@open-dash/kit";
 import type { NotificationTab } from "../lib/stream.js";
 
 export function NotificationListSkeleton(): React.ReactElement {

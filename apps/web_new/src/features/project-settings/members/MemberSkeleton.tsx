@@ -5,7 +5,7 @@
 // failure states"; PSET-027). Stands in until the membership and directory
 // reads settle; it carries a status role so assistive tech hears the wait.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 /** Placeholder rows while the roster is unfetched. */

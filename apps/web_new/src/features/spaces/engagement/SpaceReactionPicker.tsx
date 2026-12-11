@@ -7,7 +7,7 @@
 // sit in the overlay or a card footer without shifting layout. The shelf
 // is this subtree's own selection; the API accepts any code-point key.
 
-import { Popover } from "@pidash/kit";
+import { Popover } from "@open-dash/kit";
 import { SmilePlus } from "lucide-react";
 import * as React from "react";
 

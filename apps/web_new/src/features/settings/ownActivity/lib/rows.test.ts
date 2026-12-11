@@ -4,7 +4,7 @@
 // Own-history row model (parity/specs/profile.md §7, PROF-019): every
 // server change shape resolves to one sentence, a reference, a workspace
 // and a link — or drops the link when the item is gone.
-import type { IssueActivity } from "@pidash/api-client";
+import type { IssueActivity } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { describeOwnActivity, MISSING_ITEM_TITLE, ownActivityRow, ownActivityRows } from "./rows.js";

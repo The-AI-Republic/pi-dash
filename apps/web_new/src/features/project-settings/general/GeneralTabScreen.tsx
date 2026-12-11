@@ -10,11 +10,11 @@
 // row is hidden until binding works (NEWPIDASH-413 follow-up); the list is
 // the only repository surface here. Written from the spec; no old code reused.
 
-import { Button, Skeleton } from "@pidash/kit";
+import { Button, Skeleton } from "@open-dash/kit";
 import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
-import type { ProjectSettingsDetail } from "@pidash/api-client";
+import type { ProjectSettingsDetail } from "@open-dash/api-client";
 import { getAppClient } from "../../../core/api/client.js";
 import { notifyError } from "../../../shared/shell/index.js";
 import { useTimezones, filterTimezoneOptions, selectTimezoneOptions } from "../../../shared/pickers/index.js";

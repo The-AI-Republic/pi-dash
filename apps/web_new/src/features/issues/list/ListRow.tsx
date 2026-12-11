@@ -10,7 +10,7 @@
 // menu (ISS-060); children inherit the parent's menu context.
 
 import { useQuery } from "@tanstack/react-query";
-import type { IssueListItem, State } from "@pidash/api-client";
+import type { IssueListItem, State } from "@open-dash/api-client";
 import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import * as React from "react";
 

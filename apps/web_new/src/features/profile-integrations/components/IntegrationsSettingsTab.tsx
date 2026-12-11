@@ -5,7 +5,7 @@
 // seam, §11). The lazy split keeps the status read and the panel out of
 // the shell chunk.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 const LazyIntegrationsSettingsPage = React.lazy(() =>

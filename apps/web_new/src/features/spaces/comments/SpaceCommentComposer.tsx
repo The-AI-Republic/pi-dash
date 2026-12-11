@@ -11,7 +11,7 @@
 // retry; a refused upload drops only its own node. Typing @ opens the
 // board-member picker; Enter picks its first row, Escape dismisses it.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { ImagePlus } from "lucide-react";
 import * as React from "react";
 

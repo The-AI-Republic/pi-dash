@@ -6,7 +6,7 @@
 // answer through toasts only — the tab has no error panel or retry
 // control — so every failure the operator can see is one of these.
 
-import { isApiError } from "@pidash/api-client";
+import { isApiError } from "@open-dash/api-client";
 
 export const STATE_CREATED_TITLE = "State created successfully";
 export const STATE_CREATE_FAILED_TITLE = "State could not be created";

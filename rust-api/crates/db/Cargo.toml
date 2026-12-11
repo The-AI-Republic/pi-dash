@@ -1,14 +1,17 @@
 [package]
-name = "pidash-db"
+name = "opendash-db"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
 authors.workspace = true
 
+[lib]
+name = "pidash_db"
+
 [dependencies]
-pidash-types = { path = "../types" }
+pidash-types = { path = "../types", package = "opendash-types" }
 # OVL-04 (PIDASHCONV-1542): canonical parity plumbing. Leaf crate, no cycle.
-pidash-compat = { path = "../compat" }
+pidash-compat = { path = "../compat", package = "opendash-compat" }
 base64 = "0.22"
 fernet = "0.2"
 pbkdf2 = "0.13"

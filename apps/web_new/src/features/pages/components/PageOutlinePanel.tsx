@@ -6,7 +6,7 @@
 // reads at a glance; selecting one scrolls the canvas to it. A document
 // without headings gets a themed prompt instead of an empty list.
 
-import { EmptyState, emptyStateImagePath } from "@pidash/kit";
+import { EmptyState, emptyStateImagePath } from "@open-dash/kit";
 import * as React from "react";
 
 import { useResolvedScheme } from "../../../core/theme/index.js";

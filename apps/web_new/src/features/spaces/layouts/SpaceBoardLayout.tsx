@@ -9,7 +9,7 @@
 // once per gesture, thanks to the debounce, and placeholder cards hold the
 // place while the page is in flight.
 
-import type { SpaceBoardIssue, SpaceBoardLabel } from "@pidash/api-client";
+import type { SpaceBoardIssue, SpaceBoardLabel } from "@open-dash/api-client";
 import * as React from "react";
 
 import type { SpaceGroupsState } from "./useSpaceGroups.js";

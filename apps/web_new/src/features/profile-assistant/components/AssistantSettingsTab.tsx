@@ -6,7 +6,7 @@
 // tab's code only when the member opens it, so the shell's own chunk never
 // carries the assistant forms.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 const LazyAssistantSettingsPage = React.lazy(() =>

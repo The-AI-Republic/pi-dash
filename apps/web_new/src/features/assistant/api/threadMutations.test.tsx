@@ -10,7 +10,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { assistantKeys } from "./keys.js";

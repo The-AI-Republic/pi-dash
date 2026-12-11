@@ -8,7 +8,7 @@
 // both; submitting with either side empty keeps the dialog open. Slots
 // that have already passed on today's date are not offered, and a day
 // with nothing left says so instead of showing an empty grid.
-import { Button, Dialog, Popover } from "@pidash/kit";
+import { Button, Dialog, Popover } from "@open-dash/kit";
 import { CalendarDays, ChevronDown } from "lucide-react";
 import * as React from "react";
 

@@ -8,7 +8,7 @@
 // leave for sign-in through the board's handler, defaulting to a full
 // page navigation that keeps the whole board position (SPC-013).
 
-import type { SpaceBoardIssueDetail } from "@pidash/api-client";
+import type { SpaceBoardIssueDetail } from "@open-dash/api-client";
 import * as React from "react";
 
 import { spaceRuntime } from "../api/client.js";

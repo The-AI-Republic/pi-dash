@@ -7,7 +7,7 @@
 // The heading names the action, the body names the cycle and states
 // that deletion is permanent; both are parity reads.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export interface CycleDeleteDialogProps {

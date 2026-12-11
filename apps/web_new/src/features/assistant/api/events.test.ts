@@ -4,7 +4,7 @@
 // Event channel (AGT-042): payloads parse onto the union, unknown kinds
 // fall through, heartbeats and other event names are ignored, and a corrupt
 // frame is reported without killing the subscription.
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import { describe, expect, it, vi } from "vitest";
 
 import type { EventStream, StreamMessage } from "../../../core/platform/index.js";

@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
 
-import type { NotificationItem } from "@pidash/api-client";
+import type { NotificationItem } from "@open-dash/api-client";
 
 import { selectUnreadBadgeCount } from "./badgeCount.js";
 import {

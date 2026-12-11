@@ -388,7 +388,7 @@ describe("view row wiring", () => {
   function ViewHarness(props: {
     richFilters: Record<string, unknown>;
     view?: RichFilterBuilderProps["view"];
-    onViewUpdated?: (view: import("@pidash/api-client").SavedView) => void;
+    onViewUpdated?: (view: import("@open-dash/api-client").SavedView) => void;
     onSavePress?: RichFilterBuilderProps["onSavePress"];
   }): React.ReactElement {
     const { control, row } = useRichFilterBuilder({

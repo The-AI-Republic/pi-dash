@@ -6,7 +6,7 @@
 // screen whose retry is a full page reload. No silent auto-retry, no
 // retry counter.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { useDocumentHead } from "../../../shared/shell/index.js";

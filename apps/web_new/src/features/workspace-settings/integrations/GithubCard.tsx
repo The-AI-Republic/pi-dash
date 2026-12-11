@@ -8,7 +8,7 @@
 // A verified rejection keeps the typed token and shows the failure inline
 // rather than expiring the session (NEWFRONT-421).
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { canDisconnectGithub, canSubmitToken, githubIdentity } from "./integrationQueries.js";

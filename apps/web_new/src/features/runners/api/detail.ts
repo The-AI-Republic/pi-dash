@@ -6,7 +6,7 @@
 // without navigation; the list cache is untouched by this read.
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { getRunner, type ApiClient } from "@pidash/api-client";
+import { getRunner, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { runnersKeys } from "./keys.js";

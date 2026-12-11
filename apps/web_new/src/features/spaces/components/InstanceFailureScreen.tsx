@@ -5,7 +5,7 @@
 // attempt, so a failed read lands here instead of retrying behind a spinner.
 // Retry is a hard reload, which re-issues that one probe.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { useDocumentHead } from "../../../shared/shell/document.js";

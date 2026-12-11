@@ -10,11 +10,11 @@
 // Admins get the add control; a role cell opens an editor where the rule
 // allows it; every row's name cell reveals the remove-or-leave menu.
 
-import { Button, cn } from "@pidash/kit";
+import { Button, cn } from "@open-dash/kit";
 import { Search } from "lucide-react";
 import * as React from "react";
 
-import type { WorkspaceMemberList } from "@pidash/api-client";
+import type { WorkspaceMemberList } from "@open-dash/api-client";
 
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Receipt presentation model (parity/specs/agents.md §7, AGT-028-031).
-import type { CompiledPrompt, ResolvedPromptSection } from "@pidash/api-client";
+import type { CompiledPrompt, ResolvedPromptSection } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

@@ -6,7 +6,7 @@
 // and which edges the timeline can actually draw.
 import { describe, expect, it } from "vitest";
 
-import type { IssueRelations } from "@pidash/api-client";
+import type { IssueRelations } from "@open-dash/api-client";
 
 import {
   ARROW_MARKER_ID,

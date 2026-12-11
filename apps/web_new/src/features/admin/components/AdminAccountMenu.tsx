@@ -10,7 +10,7 @@
 import { Moon, Sun } from "lucide-react";
 import * as React from "react";
 
-import { Avatar, Menu, resolveTheme } from "@pidash/kit";
+import { Avatar, Menu, resolveTheme } from "@open-dash/kit";
 
 import { useAdminSession } from "../hooks.js";
 import { useAdminSidebarStore } from "../stores.js";

@@ -6,7 +6,7 @@
 // mounts this wrapper, which loads the upkeep body and its hooks on demand.
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { Transport } from "@pidash/api-client";
+import type { Transport } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 

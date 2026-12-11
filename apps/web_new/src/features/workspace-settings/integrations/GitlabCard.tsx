@@ -7,10 +7,10 @@
 // optional self-hosted host) server-side; disconnecting removes that one
 // account, keeps its project bindings and stops their sync.
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import * as React from "react";
 
-import type { GitProviderAccount } from "@pidash/api-client";
+import type { GitProviderAccount } from "@open-dash/api-client";
 
 import { accountIdentity, GITLAB_PROVIDER_NAME, selectActiveGitlabAccount } from "./integrationQueries.js";
 import { ProviderCard } from "./ProviderCard.js";

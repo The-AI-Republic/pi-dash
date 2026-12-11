@@ -6,7 +6,7 @@
 // address gains its scheme automatically, and only web addresses are
 // accepted. Validation reports one inline message at a time.
 
-import type { QuickLink } from "@pidash/api-client";
+import type { QuickLink } from "@open-dash/api-client";
 
 export interface QuickLinkForm {
   address: string;

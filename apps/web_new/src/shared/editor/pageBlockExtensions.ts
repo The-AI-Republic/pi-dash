@@ -7,7 +7,7 @@
 // in their own dynamic loader so Tiptap and ProseMirror stay out of the
 // eager closure; each node changes only parse/render, never app data.
 
-import { UpgradePill } from "@pidash/kit";
+import { UpgradePill } from "@open-dash/kit";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 

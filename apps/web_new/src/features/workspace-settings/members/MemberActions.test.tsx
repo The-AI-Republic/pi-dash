@@ -5,7 +5,7 @@
 // Row menu (WSET-013, spec §13): admins get Remove on another active row,
 // everyone gets Leave on their own, and suspended rows and non-admin
 // others' rows render no trigger at all.
-import type { WorkspaceRosterMember } from "@pidash/api-client";
+import type { WorkspaceRosterMember } from "@open-dash/api-client";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";

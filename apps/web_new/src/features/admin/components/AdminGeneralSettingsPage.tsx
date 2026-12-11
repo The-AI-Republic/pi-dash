@@ -6,7 +6,7 @@
 // the instance ID, and the telemetry flag; the admins list carries
 // the read-only email. A loader covers the pending reads and an error
 // block with a retry covers failed ones.
-import { Button, Spinner } from "@pidash/kit";
+import { Button, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { useDocumentHead } from "../../../shared/shell/index.js";

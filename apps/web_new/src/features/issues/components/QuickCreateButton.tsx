@@ -7,7 +7,7 @@
 // The dialog rides a lazy chunk so the sidebar stays out of the
 // initial-JS chain (size budget).
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { Plus } from "lucide-react";
 import * as React from "react";
 

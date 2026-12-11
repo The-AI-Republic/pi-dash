@@ -7,7 +7,7 @@
 // row, the admin-only workspace baseline beside it, and the edit
 // affordances each tier and role allows. Pure: no queries or components.
 
-import type { ResolvedPromptSection } from "@pidash/api-client";
+import type { ResolvedPromptSection } from "@open-dash/api-client";
 
 /** Browsed prompt kinds, in page order. */
 export const PROMPT_KINDS = ["coding-task", "review", "scheduler"] as const;

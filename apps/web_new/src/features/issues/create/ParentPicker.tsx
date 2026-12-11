@@ -9,8 +9,8 @@
 // search read lives in createApi.ts; this module owns only the popover
 // and the chosen row.
 
-import type { IssueSearchHit } from "@pidash/api-client";
-import { IconButton, Popover, Tooltip, cn } from "@pidash/kit";
+import type { IssueSearchHit } from "@open-dash/api-client";
+import { IconButton, Popover, Tooltip, cn } from "@open-dash/kit";
 import { ExternalLink, Loader2, Search, X } from "lucide-react";
 import * as React from "react";
 

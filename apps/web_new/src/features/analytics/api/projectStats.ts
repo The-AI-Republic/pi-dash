@@ -8,7 +8,7 @@
 // §7) and requests only the two valid fields the list consumes.
 import { useQuery } from "@tanstack/react-query";
 import { queryOptions } from "@tanstack/react-query";
-import { getProjectStats, type ApiClient, type ProjectStatField, type ProjectStats } from "@pidash/api-client";
+import { getProjectStats, type ApiClient, type ProjectStatField, type ProjectStats } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { normalizeAnalyticsScope } from "../lib/scope.js";

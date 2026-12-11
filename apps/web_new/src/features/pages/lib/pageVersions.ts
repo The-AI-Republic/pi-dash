@@ -9,7 +9,7 @@
 // address names none — so the reader always knows which document the
 // overlay is showing.
 
-import type { PageVersion } from "@pidash/api-client";
+import type { PageVersion } from "@open-dash/api-client";
 
 import { PAGE_DEACTIVATED_USER, type PageActorMember } from "./pagePane.js";
 

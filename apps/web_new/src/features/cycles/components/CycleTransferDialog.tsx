@@ -7,7 +7,7 @@
 // destination moves the remainder at once; success closes, a refusal
 // reports and leaves the dialog's state intact for another pick.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { usePickerCycles } from "../../../shared/pickers/reference.js";

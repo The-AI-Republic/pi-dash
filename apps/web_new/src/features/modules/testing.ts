@@ -10,7 +10,7 @@ import type {
   ProjectDetails,
   TransportResponse,
   WorkspaceMember,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 export const MODULES_WS_ID = "123e4567-e89b-12d3-a456-426614174000";
 export const MODULES_PROJECT_ID = "223e4567-e89b-12d3-a456-426614174001";

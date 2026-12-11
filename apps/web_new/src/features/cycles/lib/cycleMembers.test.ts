@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { WorkspaceMemberList } from "@pidash/api-client";
+import type { WorkspaceMemberList } from "@open-dash/api-client";
 
 import { selectCycleMemberDirectory, UNKNOWN_CYCLE_MEMBER } from "./cycleMembers.js";
 

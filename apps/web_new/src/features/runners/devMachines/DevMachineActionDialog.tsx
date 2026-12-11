@@ -6,7 +6,7 @@
 // path is inert and the confirm shows its working state; a failure keeps the
 // dialog open for a retry while the page toasts the reason.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { MACHINE_ACTION_COPY, type MachineAction } from "./model.js";

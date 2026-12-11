@@ -7,7 +7,7 @@
 // The pick is held by the screen only — a reload restores the default — and
 // re-picking the current key or direction changes nothing.
 
-import { Button, Menu } from "@pidash/kit";
+import { Button, Menu } from "@open-dash/kit";
 import { ArrowDownWideNarrow, Check } from "lucide-react";
 import * as React from "react";
 

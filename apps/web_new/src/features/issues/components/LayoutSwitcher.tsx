@@ -7,7 +7,7 @@
 // shows) and offer the registered layouts in canonical order; clicking
 // the active layout is a no-op.
 
-import { IconButton, Menu } from "@pidash/kit";
+import { IconButton, Menu } from "@open-dash/kit";
 import * as React from "react";
 
 import { LAYOUT_LABELS, LAYOUT_ORDER, type LayoutKind } from "../layouts/kinds.js";

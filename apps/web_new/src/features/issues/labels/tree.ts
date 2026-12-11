@@ -7,7 +7,7 @@
 // or itself a child render at top level so a bad link never strands a
 // row. The settings list and the shared picker both read this tree.
 
-import type { Label } from "@pidash/api-client";
+import type { Label } from "@open-dash/api-client";
 
 /** One top-level label with its children, both sorted by sort_order. */
 export interface LabelGroup {

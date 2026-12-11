@@ -8,7 +8,7 @@
 // warmed reads, and the committed screen. The screen itself (header,
 // controls, scoped body) is covered in its own tests.
 import { QueryClient } from "@tanstack/react-query";
-import { createClient } from "@pidash/api-client";
+import { createClient } from "@open-dash/api-client";
 import { fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";

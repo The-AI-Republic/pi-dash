@@ -9,7 +9,7 @@
 // keep showing the server's stored values, because they render from the
 // project cache and only a successful write folds the answered row back.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

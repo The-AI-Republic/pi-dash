@@ -10,11 +10,11 @@
 // mutation answers through a toast, and the mutations that paint
 // optimistically restore their row when the server refuses.
 
-import { Button, Skeleton } from "@pidash/kit";
+import { Button, Skeleton } from "@open-dash/kit";
 import { RefreshCw } from "lucide-react";
 import * as React from "react";
 
-import type { State } from "@pidash/api-client";
+import type { State } from "@open-dash/api-client";
 import { useProjectRow } from "../../auth/index.js";
 import { useProjectSettings } from "../../project-settings/index.js";
 import {

@@ -5,10 +5,10 @@
 // prefill, the short-code shaper, client validation, the write payload,
 // conflict parsing, emblem values and the repository/bound states.
 
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
-import type { ProjectSettingsDetail } from "@pidash/api-client";
+import type { ProjectSettingsDetail } from "@open-dash/api-client";
 import {
   BASE_BRANCH_CHARS_MESSAGE,
   buildGeneralPayload,

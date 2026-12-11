@@ -14,7 +14,7 @@
 import { Mic, Send, Square } from "lucide-react";
 import * as React from "react";
 
-import { Button, cn } from "@pidash/kit";
+import { Button, cn } from "@open-dash/kit";
 
 import { appendDictation, useDictation } from "../../../shared/dictation/index.js";
 

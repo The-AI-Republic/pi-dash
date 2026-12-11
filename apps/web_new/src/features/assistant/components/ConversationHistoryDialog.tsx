@@ -18,7 +18,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import * as React from "react";
 
-import { Dialog } from "@pidash/kit";
+import { Dialog } from "@open-dash/kit";
 
 import { useAssistantThreads } from "../api/queries.js";
 import { CHAT_HISTORY_TITLE, NO_CONVERSATIONS } from "../lib/copy.js";

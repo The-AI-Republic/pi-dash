@@ -8,7 +8,7 @@
 // rows are permanent. A hosted row a stale session cannot reach keeps its
 // place but says how to fix the session (CLOUD-034).
 
-import { Button, Spinner } from "@pidash/kit";
+import { Button, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import {

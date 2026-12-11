@@ -13,12 +13,12 @@
 // State precedence (loading, error, empty, rows-with-guidance) follows
 // parity/specs/drafts.md §2.3/§5 (DRAFT-022/023, NEWFRONT-305).
 
-import { Button, Skeleton } from "@pidash/kit";
+import { Button, Skeleton } from "@open-dash/kit";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, RefreshCw } from "lucide-react";
 import * as React from "react";
 
-import type { DraftIssue, DraftIssueCreateInput, ProjectDetails } from "@pidash/api-client";
+import type { DraftIssue, DraftIssueCreateInput, ProjectDetails } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { useMe, usePermissions } from "../../../core/session/index.js";

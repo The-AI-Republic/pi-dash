@@ -8,7 +8,7 @@
 // the empty-card and filter chunks. Every miss settles into the screen's
 // own states (missing, error, skeleton); data never rejects navigation.
 
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import type { QueryClient } from "@tanstack/react-query";
 
 import {

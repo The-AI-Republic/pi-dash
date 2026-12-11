@@ -8,7 +8,7 @@
 // hooks (shared/ never imports features/) and render the returned
 // delete dialog beside their content.
 
-import type { IssuePatch, ModuleStatus } from "@pidash/api-client";
+import type { IssuePatch, ModuleStatus } from "@open-dash/api-client";
 import * as React from "react";
 
 import { registerCommands, registerPalettePages } from "../../commands/registry.js";

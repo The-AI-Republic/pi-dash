@@ -8,11 +8,11 @@
 // a menu with Copy link (only when the row carries a link) and Remove.
 // The group renders only while at least one invitation matches the search.
 
-import { Avatar, IconButton, Menu } from "@pidash/kit";
+import { Avatar, IconButton, Menu } from "@open-dash/kit";
 import { ChevronDown, ChevronRight, Link2, MoreHorizontal, Trash2 } from "lucide-react";
 import * as React from "react";
 
-import type { WorkspaceInvitation } from "@pidash/api-client";
+import type { WorkspaceInvitation } from "@open-dash/api-client";
 
 import { invitationInitial, PENDING_GROUP_LABEL, selectPendingInvitations } from "./invitations.js";
 import { InvitationRoleControl } from "./InvitationRoleControl.js";

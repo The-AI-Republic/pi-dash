@@ -5,7 +5,7 @@
 // Pure: the screen owns the queries, this module owns the state choice,
 // the default order, the tab title, the row hrefs and the owner lookup.
 
-import type { SavedView, WorkspaceMember } from "@pidash/api-client";
+import type { SavedView, WorkspaceMember } from "@open-dash/api-client";
 
 /** Breadcrumb label for the project views tab (VIEW-001 pins it). */
 export const PROJECT_VIEWS_CRUMB = "Views";

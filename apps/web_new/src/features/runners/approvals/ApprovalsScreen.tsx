@@ -8,7 +8,7 @@
 
 import * as React from "react";
 
-import type { ApprovalDecision } from "@pidash/api-client";
+import type { ApprovalDecision } from "@open-dash/api-client";
 import { notifyError } from "../../../shared/shell/index.js";
 import { useDecideApproval, useApprovals } from "../api/approvals.js";
 import { useRunnersArea } from "../area.js";

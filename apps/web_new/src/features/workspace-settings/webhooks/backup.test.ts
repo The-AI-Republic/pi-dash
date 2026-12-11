@@ -7,7 +7,7 @@
 // download hand-off through an object URL.
 import { describe, expect, it, vi } from "vitest";
 
-import type { CreatedWorkspaceWebhook } from "@pidash/api-client";
+import type { CreatedWorkspaceWebhook } from "@open-dash/api-client";
 import {
   BACKUP_COLUMNS,
   backupFileName,

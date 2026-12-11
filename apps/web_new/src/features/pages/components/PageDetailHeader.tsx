@@ -12,14 +12,14 @@
 // duplication, shelve/restore, visibility, delete, the cross-project move
 // and hosted export.
 
-import { Breadcrumbs, IconButton, Menu } from "@pidash/kit";
+import { Breadcrumbs, IconButton, Menu } from "@open-dash/kit";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Ellipsis, Link2, PanelRight } from "lucide-react";
 import * as React from "react";
 
 import { ProjectMark } from "../../../shared/pickers/ProjectMark.js";
 import { edition } from "../../../core/edition/index.js";
-import { PAGE_ACCESS_PRIVATE, type PageRow as PageRowData } from "@pidash/api-client";
+import { PAGE_ACCESS_PRIVATE, type PageRow as PageRowData } from "@open-dash/api-client";
 import { pageDetailHref, pageTabHref } from "../lib/pageList.js";
 import type { PageSiblingOption } from "../lib/pageDetail.js";
 import type { PageAncestor } from "../lib/pageNested.js";

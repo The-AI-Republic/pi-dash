@@ -7,8 +7,8 @@
 // loads with its own chunk (size gate).
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { isApiError } from "@pidash/api-client";
-import { Button } from "@pidash/kit";
+import { isApiError } from "@open-dash/api-client";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { CycleDetailGate } from "../../../../../../features/cycles/components/CycleDetailGate.js";

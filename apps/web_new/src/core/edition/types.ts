@@ -5,7 +5,7 @@
 // its own module through the single @pidash/edition alias; everything else
 // programs against this interface.
 
-import type { Middleware } from "@pidash/api-client";
+import type { Middleware } from "@open-dash/api-client";
 import type { ComponentType } from "react";
 
 /**

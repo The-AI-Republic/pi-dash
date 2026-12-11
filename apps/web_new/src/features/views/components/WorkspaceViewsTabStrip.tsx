@@ -12,8 +12,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { SavedView } from "@pidash/api-client";
-import { IconButton } from "@pidash/kit";
+import type { SavedView } from "@open-dash/api-client";
+import { IconButton } from "@open-dash/kit";
 import { Plus } from "lucide-react";
 import * as React from "react";
 

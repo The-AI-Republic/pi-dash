@@ -6,7 +6,7 @@
 // sentence, the age, the null return for unknown fields and the product's
 // own actions credited without a member link.
 import { render, screen } from "@testing-library/react";
-import type { IssueActivity } from "@pidash/api-client";
+import type { IssueActivity } from "@open-dash/api-client";
 import * as React from "react";
 import { describe, expect, it } from "vitest";
 

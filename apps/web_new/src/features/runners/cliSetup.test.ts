@@ -6,7 +6,7 @@
 // passed through in order, and the device code (never the typed user code)
 // handed to the tool.
 
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import { describe, expect, it, vi } from "vitest";
 
 import type { CliInstallProgress, CliStatus } from "../../core/platform/index.js";

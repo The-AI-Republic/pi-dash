@@ -9,8 +9,8 @@
 // switch is off the section narrows: no form at all, and the remove
 // control only while a key is still stored.
 
-import type { SttConfig } from "@pidash/api-client";
-import { Button } from "@pidash/kit";
+import type { SttConfig } from "@open-dash/api-client";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import {

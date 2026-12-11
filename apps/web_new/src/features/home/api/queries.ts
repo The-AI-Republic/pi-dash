@@ -7,7 +7,7 @@
 // roles that never see it.
 
 import { useQuery } from "@tanstack/react-query";
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { assistantConfigQueryOptions, assistantThreadsQueryOptions } from "../../assistant/index.js";

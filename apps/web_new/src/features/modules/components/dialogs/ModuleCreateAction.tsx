@@ -7,7 +7,7 @@
 // admins and members, so a guest never sees it. Activating it opens the
 // shared create dialog through the provider's opener.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 export const MODULE_ADD_LABEL = "Add Module";

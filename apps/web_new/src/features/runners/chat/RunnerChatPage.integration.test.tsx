@@ -12,7 +12,7 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ChatSession } from "@pidash/api-client";
+import type { ChatSession } from "@open-dash/api-client";
 
 const contracts = vi.hoisted(() => ({
   createChatSession: vi.fn(),
@@ -39,8 +39,8 @@ vi.mock("./transport.js", async (importOriginal) => {
   };
 });
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contracts };
 });
 

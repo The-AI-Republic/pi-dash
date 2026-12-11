@@ -11,8 +11,8 @@
 import { Ellipsis, Link2, Plus } from "lucide-react";
 import * as React from "react";
 
-import type { QuickLink } from "@pidash/api-client";
-import { Button, IconButton, Menu, Skeleton } from "@pidash/kit";
+import type { QuickLink } from "@open-dash/api-client";
+import { Button, IconButton, Menu, Skeleton } from "@open-dash/kit";
 
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";
 import { useDeleteQuickLink, useQuickLinks } from "../api/quicklinks.js";

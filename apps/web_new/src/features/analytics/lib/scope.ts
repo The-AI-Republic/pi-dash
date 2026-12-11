@@ -7,7 +7,7 @@
 // route imports directly so this module's users stay off its chunk
 // (NEWFRONT-871). Nothing here touches React, the router, or the network.
 
-import type { Project } from "@pidash/api-client";
+import type { Project } from "@open-dash/api-client";
 
 import { normalizeAnalyticsScope } from "./search.js";
 

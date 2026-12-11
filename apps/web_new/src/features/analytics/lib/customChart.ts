@@ -9,8 +9,8 @@
 // year-aware labels, and stacked segments the kit categorical
 // slots in schema order. Components pass the result to the
 // shared bar wrapper; nothing here touches React or the network.
-import type { ChartScheme } from "@pidash/kit";
-import type { AnalyticsCustomChartRow, AnalyticsXAxis, StateList } from "@pidash/api-client";
+import type { ChartScheme } from "@open-dash/kit";
+import type { AnalyticsCustomChartRow, AnalyticsXAxis, StateList } from "@open-dash/api-client";
 
 import { chartSlotColor } from "../../../shared/charts/colors.js";
 

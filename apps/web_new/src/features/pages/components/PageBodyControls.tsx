@@ -7,7 +7,7 @@
 // bubble. They render beside the editor and only call the command handle,
 // so the editor itself stays about the document.
 
-import { Avatar } from "@pidash/kit";
+import { Avatar } from "@open-dash/kit";
 import {
   AlignCenter,
   AlignLeft,

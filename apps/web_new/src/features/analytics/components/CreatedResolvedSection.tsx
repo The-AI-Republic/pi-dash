@@ -7,7 +7,7 @@
 // labels, a bottom legend, and a hover tooltip. A skeleton covers
 // the fetch; a failed or empty read shows the guidance panel with
 // no plot, legend, or axis labels.
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

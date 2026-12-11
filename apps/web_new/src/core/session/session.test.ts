@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient } from "@tanstack/react-query";
-import type { TransportResponse } from "@pidash/api-client";
+import type { TransportResponse } from "@open-dash/api-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createSessionMiddleware, sessionExpiredMiddleware } from "./middleware.js";

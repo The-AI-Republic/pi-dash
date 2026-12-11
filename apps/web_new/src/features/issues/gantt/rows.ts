@@ -7,7 +7,7 @@
 // an undated row keeps its row so the add-block affordance can live
 // there. Bars are day-snapped: both ends cover their whole column.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 import { isTempRowId } from "../freshness/fresh.js";
 

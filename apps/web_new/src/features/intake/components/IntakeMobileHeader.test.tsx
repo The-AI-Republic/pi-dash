@@ -6,8 +6,8 @@
 // expanded state, the neighbour chevrons, the status chip, and the
 // always-present overflow menu.
 
-import { INTAKE_STATUS } from "@pidash/api-client";
-import type { MenuEntry } from "@pidash/kit";
+import { INTAKE_STATUS } from "@open-dash/api-client";
+import type { MenuEntry } from "@open-dash/kit";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";

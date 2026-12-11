@@ -8,7 +8,7 @@
 // and self plus parent-onto-own-child drops refuse. Pure: the settings
 // list measures rows and commits the resolved move.
 
-import type { Label } from "@pidash/api-client";
+import type { Label } from "@open-dash/api-client";
 import { compareLabelOrder } from "./tree.js";
 
 /** Ordering step appended past the tail (and into a nested group). */

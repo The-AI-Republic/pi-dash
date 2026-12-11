@@ -6,7 +6,7 @@
 // own-record endpoint, caches under the assistant subtree, and never
 // refetches on focus (PROF-027).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { Transport, TransportInit } from "@pidash/api-client";
+import type { Transport, TransportInit } from "@open-dash/api-client";
 import { renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it } from "vitest";

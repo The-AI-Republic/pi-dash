@@ -5,7 +5,7 @@
 // over the five fixed levels with per-level glyphs; urgent renders
 // outlined. None is a real value rather than a clear action. Static:
 // no reads, no loading state.
-import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@pidash/kit";
+import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@open-dash/kit";
 import * as React from "react";
 
 import { describeChip, PropertyChip } from "./PropertyChip.js";

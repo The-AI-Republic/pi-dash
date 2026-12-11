@@ -8,7 +8,7 @@
 // must not refetch the list.
 
 import { workspaceScope } from "../../../core/query/client.js";
-import type { IntakeStatus } from "@pidash/api-client";
+import type { IntakeStatus } from "@open-dash/api-client";
 
 import type { IntakeTab } from "../lib/tabs.js";
 

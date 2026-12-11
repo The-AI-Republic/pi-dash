@@ -9,12 +9,12 @@
 // deeper opens peek), and arrow-key cell navigation. A row title opens the
 // peek; the sub-issue count keeps its own full-page link.
 
-import { Button, Menu, Spinner } from "@pidash/kit";
+import { Button, Menu, Spinner } from "@open-dash/kit";
 import { useInfiniteQuery, useQueries } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Eraser, Plus } from "lucide-react";
 import * as React from "react";
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { useUpdateDisplayPrefs, type DisplayPrefs } from "../prefs/displayPrefs.js";

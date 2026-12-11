@@ -8,7 +8,7 @@
 // and keeps the typed values (§3, the oracle pins it). The address field
 // echoes the same host-and-slug text as the copy control and is read-only.
 
-import { Button, Combobox, Input } from "@pidash/kit";
+import { Button, Combobox, Input } from "@open-dash/kit";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

@@ -8,7 +8,7 @@
 // redirects.
 
 import type { FetchQueryOptions, QueryClient, QueryKey } from "@tanstack/react-query";
-import { isApiError, type ApiClient, type Me, type Profile, type WorkspaceList } from "@pidash/api-client";
+import { isApiError, type ApiClient, type Me, type Profile, type WorkspaceList } from "@open-dash/api-client";
 
 import { isRestoredPreview } from "../query/persistence.js";
 import {

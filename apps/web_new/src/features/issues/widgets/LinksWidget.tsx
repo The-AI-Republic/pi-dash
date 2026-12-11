@@ -10,8 +10,8 @@
 import { Copy, Ellipsis, ExternalLink, Globe, Pencil, Trash2 } from "lucide-react";
 import * as React from "react";
 
-import { IconButton, Menu } from "@pidash/kit";
-import type { IssueLink } from "@pidash/api-client";
+import { IconButton, Menu } from "@open-dash/kit";
+import type { IssueLink } from "@open-dash/api-client";
 
 import { timeAgo } from "../../../shared/lib/timeAgo.js";
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";

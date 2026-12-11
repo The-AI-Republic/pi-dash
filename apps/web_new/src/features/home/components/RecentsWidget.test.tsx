@@ -22,7 +22,7 @@ import type {
   StateList,
   Transport,
   TransportInit,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { FULL_SCREEN_PORTAL_ID } from "../../../shared/shell/index.js";

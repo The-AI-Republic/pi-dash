@@ -7,8 +7,8 @@
 // exposes a hover/focus delete control. Deletion asks for confirmation
 // naming the irreversible loss of access.
 
-import type { PersonalApiToken } from "@pidash/api-client";
-import { Badge, Button, Dialog, IconButton } from "@pidash/kit";
+import type { PersonalApiToken } from "@open-dash/api-client";
+import { Badge, Button, Dialog, IconButton } from "@open-dash/kit";
 import { Trash2 } from "lucide-react";
 import * as React from "react";
 

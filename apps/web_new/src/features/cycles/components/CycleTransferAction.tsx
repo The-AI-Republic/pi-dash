@@ -7,7 +7,7 @@
 // gates the mount (member or admin, transferable work, and for the
 // banner an empty snapshot); the action owns the dialog state.
 
-import { Button, type ButtonSize, type ButtonVariant } from "@pidash/kit";
+import { Button, type ButtonSize, type ButtonVariant } from "@open-dash/kit";
 import * as React from "react";
 
 import { CycleTransferDialog } from "./CycleTransferDialog.js";

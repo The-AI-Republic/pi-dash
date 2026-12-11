@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { GlobalIssueRow } from "@pidash/api-client";
+import type { GlobalIssueRow } from "@open-dash/api-client";
 import {
   createMemoryHistory,
   createRootRouteWithContext,

@@ -11,7 +11,7 @@
 // so listing it in the edition is the only gate (OSS builds never list
 // it). Its button carries the current page through the round trip.
 
-import { cloudSignInHandoffUrl, type InstanceConfig } from "@pidash/api-client";
+import { cloudSignInHandoffUrl, type InstanceConfig } from "@open-dash/api-client";
 
 import type { AuthProviderExtension } from "../../core/edition/types.js";
 import type { AuthMode } from "./authErrors.js";

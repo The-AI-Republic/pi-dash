@@ -7,7 +7,7 @@
 // without it gets the permission notice and no request. The server's own
 // 403 maps to the same notice, and a landed delete toasts the noun.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";

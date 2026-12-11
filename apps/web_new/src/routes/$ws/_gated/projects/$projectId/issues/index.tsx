@@ -8,7 +8,7 @@
 // while the measured initial closure keeps only the route definition.
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { isProjectGateError } from "../../../../../../features/auth/denials.js";

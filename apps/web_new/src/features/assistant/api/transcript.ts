@@ -9,7 +9,7 @@
 // once no matter how far the transcript runs.
 
 import { queryOptions } from "@tanstack/react-query";
-import { listAssistantMessages, type ApiClient, type AssistantMessageList } from "@pidash/api-client";
+import { listAssistantMessages, type ApiClient, type AssistantMessageList } from "@open-dash/api-client";
 
 import { transcriptKey } from "./threadKeys.js";
 

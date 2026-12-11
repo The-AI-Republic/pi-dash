@@ -6,7 +6,7 @@
 // active key and carries a direction glyph. Every pick re-sorts the
 // already-loaded rows, and re-picking the current direction is inert.
 
-import { Button, Menu } from "@pidash/kit";
+import { Button, Menu } from "@open-dash/kit";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide } from "lucide-react";
 import * as React from "react";
 

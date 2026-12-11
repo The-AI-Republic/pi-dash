@@ -9,7 +9,7 @@
 // ignoring always lands home.
 
 import { useNavigate } from "@tanstack/react-router";
-import { Button, Spinner } from "@pidash/kit";
+import { Button, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { useDocumentHead } from "../../../shared/shell/index.js";

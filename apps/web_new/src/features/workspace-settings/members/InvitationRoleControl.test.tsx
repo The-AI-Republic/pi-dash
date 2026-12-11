@@ -5,7 +5,7 @@
 // Pending-row role control (WSET-010, spec §11): the trigger reads the
 // invitation's role, the options stop at the actor's own role, and a pick
 // reports the invitation id with the chosen number.
-import type { WorkspaceInvitation } from "@pidash/api-client";
+import type { WorkspaceInvitation } from "@open-dash/api-client";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";

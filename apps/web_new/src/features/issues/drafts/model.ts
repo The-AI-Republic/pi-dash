@@ -7,7 +7,7 @@
 // starts from, who may delete a row, and when a due day reads overdue.
 // The network stays in api.ts and the page owns the React state.
 
-import type { DraftIssue, DraftIssueCreateInput, ProjectDetails } from "@pidash/api-client";
+import type { DraftIssue, DraftIssueCreateInput, ProjectDetails } from "@open-dash/api-client";
 
 import { PRIORITY_LEVELS, type PriorityLevel } from "../../../shared/pickers/priorities.js";
 import { visibleDescriptionHtml } from "../create/createForm.js";

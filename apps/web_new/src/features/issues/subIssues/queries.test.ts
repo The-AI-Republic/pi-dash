@@ -5,10 +5,10 @@
 // page per request at the fifty-row cap, the next page only when the
 // envelope carries a cursor, the loaded rows in page order, and the
 // add-existing search's project-scoped parameters.
-import { ApiError, type ApiClient, type SubIssuesResponse } from "@pidash/api-client";
+import { ApiError, type ApiClient, type SubIssuesResponse } from "@open-dash/api-client";
 import { describe, expect, it, vi } from "vitest";
 
-import * as api from "@pidash/api-client";
+import * as api from "@open-dash/api-client";
 import { issueKeys } from "../api/keys.js";
 import {
   failureDetail,
@@ -22,8 +22,8 @@ import {
 } from "./queries.js";
 import { SUB_ISSUE_PAGE_SIZE } from "./rules.js";
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, listSubIssues: vi.fn(), listEpicWorkItems: vi.fn(), searchIssues: vi.fn() };
 });
 

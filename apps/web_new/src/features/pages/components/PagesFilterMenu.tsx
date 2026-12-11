@@ -6,7 +6,7 @@
 // the creator picker searches the workspace directory and narrows to the
 // picked owner. All predicates run against the one loaded collection.
 
-import { Avatar, Button, Popover } from "@pidash/kit";
+import { Avatar, Button, Popover } from "@open-dash/kit";
 import { ListFilter, Search } from "lucide-react";
 import * as React from "react";
 

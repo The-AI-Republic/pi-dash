@@ -9,7 +9,7 @@
 // wording. This never stands in for the no-match state, which appears only
 // when modules exist but the search or filters hide them.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export const MODULES_ZERO_TITLE = "Group work into modules";

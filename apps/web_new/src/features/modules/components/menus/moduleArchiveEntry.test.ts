@@ -7,7 +7,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import type { MenuEntry } from "@pidash/kit";
+import type { MenuEntry } from "@open-dash/kit";
 
 import { moduleArchiveMenuEntry } from "./moduleArchiveEntry.js";
 import { MODULE_ARCHIVE_GATE_HINT } from "./moduleMenuModel.js";

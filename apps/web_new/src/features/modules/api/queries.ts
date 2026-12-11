@@ -9,7 +9,7 @@
 // render them; their keys already live in keys.ts.
 
 import { queryOptions } from "@tanstack/react-query";
-import { listProjectModules, type ApiClient } from "@pidash/api-client";
+import { listProjectModules, type ApiClient } from "@open-dash/api-client";
 
 import { fetchOnMountOptions } from "../../issues/index.js";
 import { moduleKeys } from "./keys.js";

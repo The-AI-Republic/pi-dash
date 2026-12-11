@@ -7,7 +7,7 @@
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
 
-import { listTimezones, type ApiClient, type TimezoneList } from "@pidash/api-client";
+import { listTimezones, type ApiClient, type TimezoneList } from "@open-dash/api-client";
 import { REFERENCE_STALE_TIME_MS } from "../../../../core/query/index.js";
 import { getAppClient } from "../../../../core/api/client.js";
 

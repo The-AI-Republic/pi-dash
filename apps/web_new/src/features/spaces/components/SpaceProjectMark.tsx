@@ -16,7 +16,7 @@
 // the glyph set does not know, where the shared wrapper shows the
 // identifier initial.
 import { Layers } from "lucide-react";
-import type { SpaceBoardProject } from "@pidash/api-client";
+import type { SpaceBoardProject } from "@open-dash/api-client";
 import * as React from "react";
 
 import { projectMark } from "../../../shared/pickers/projectIcon.js";

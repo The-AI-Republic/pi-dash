@@ -8,7 +8,7 @@
 // and a strength indicator while the secret is weak. Written from
 // parity/specs/auth.md AUTH-010 and AUTH-013-014.
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { canSubmitNewPassword, passwordMismatchError, weakSecretHint } from "../recovery.js";

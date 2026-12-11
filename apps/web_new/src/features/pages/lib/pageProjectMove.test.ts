@@ -5,7 +5,7 @@
 // gate, the writable-target filter, the server reason reader and the
 // subtree walk the cache drop relies on.
 
-import { ApiError, type ProjectList } from "@pidash/api-client";
+import { ApiError, type ProjectList } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { makePageRow } from "../testing.js";

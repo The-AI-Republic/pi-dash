@@ -9,7 +9,7 @@
 // (from the version history) closes the editor and shows the version
 // at once; the server confirms it on re-read.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import { isStoredHtmlEmpty, RichTextEditor, RichTextView, storedTextContent } from "../../../shared/editor/index.js";

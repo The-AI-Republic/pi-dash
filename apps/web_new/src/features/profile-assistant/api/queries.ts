@@ -7,7 +7,7 @@
 // timer (PROF-027): the tab re-reads when it mounts, never while idle.
 
 import { useQuery } from "@tanstack/react-query";
-import { getLlmConfig, getSttConfig, listMcpServers } from "@pidash/api-client";
+import { getLlmConfig, getSttConfig, listMcpServers } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { REFERENCE_STALE_TIME_MS } from "../../../core/query/client.js";

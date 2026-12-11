@@ -7,7 +7,7 @@
 // through the seam. The menu reads the address from the router at click
 // time so a filtered view copies the filters it is showing.
 
-import { IconButton, Menu, type MenuEntry } from "@pidash/kit";
+import { IconButton, Menu, type MenuEntry } from "@open-dash/kit";
 import { Ellipsis, Link2, ArrowUpRight } from "lucide-react";
 import * as React from "react";
 

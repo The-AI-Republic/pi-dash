@@ -8,7 +8,7 @@
 // settings PATCH and the section re-reads it, so the list always matches
 // the server after a write. The Repository tab (git_repository_bindings)
 // is independent of this list and untouched.
-import { Button, Combobox, Input } from "@pidash/kit";
+import { Button, Combobox, Input } from "@open-dash/kit";
 import { ChevronDown, Pencil, Plus, Trash2, X } from "lucide-react";
 import * as React from "react";
 

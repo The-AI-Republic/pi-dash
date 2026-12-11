@@ -5,7 +5,7 @@
 // §11). Loading the page on demand keeps the shell's chunk free of the
 // upkeep queries and their optimistic helpers.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 const LazyUpkeepSettingsPage = React.lazy(() =>

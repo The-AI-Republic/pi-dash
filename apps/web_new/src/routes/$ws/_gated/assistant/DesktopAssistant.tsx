@@ -19,8 +19,8 @@
 // (size gate). Anything importing this file must stay inside the
 // assistant route chunks.
 
-import { getPidashAgentProfile } from "@pidash/api-client";
-import { Spinner } from "@pidash/kit";
+import { getPidashAgentProfile } from "@open-dash/api-client";
+import { Spinner } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import { Bot } from "lucide-react";
 import * as React from "react";

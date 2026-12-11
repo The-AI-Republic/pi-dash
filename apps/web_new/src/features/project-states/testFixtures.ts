@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Row factory shared by the States tab suites.
-import type { State } from "@pidash/api-client";
+import type { State } from "@open-dash/api-client";
 
 export const TEST_PROJECT = "11111111-1111-4111-8111-111111111111";
 export const TEST_WORKSPACE = "22222222-2222-4222-8222-222222222222";

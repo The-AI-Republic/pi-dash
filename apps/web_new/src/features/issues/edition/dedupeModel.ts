@@ -5,7 +5,7 @@
 // detail excludes the viewed item and caps the list, and the address is
 // built from the hit's own project and sequence.
 
-import type { IssueSearchHit } from "@pidash/api-client";
+import type { IssueSearchHit } from "@open-dash/api-client";
 
 /** Most rows the popover lists; the rest stay behind the count. */
 export const DUPLICATE_ROW_CAP = 5;

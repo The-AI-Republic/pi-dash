@@ -9,7 +9,7 @@
 // back control returning to the cycles list.
 
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Badge } from "@pidash/kit";
+import { Badge } from "@open-dash/kit";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import * as React from "react";
 

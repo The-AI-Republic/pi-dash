@@ -8,7 +8,7 @@
 // editions ask for it. A failed save toasts but still advances. Written
 // from parity/specs/auth.md.
 
-import { Avatar, Button, Dialog, Input } from "@pidash/kit";
+import { Avatar, Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { useInstanceConfig, useMe } from "../../../core/session/index.js";

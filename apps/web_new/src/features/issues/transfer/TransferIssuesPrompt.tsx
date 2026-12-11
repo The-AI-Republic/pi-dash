@@ -6,7 +6,7 @@
 // holds work that could move, the row also offers handing that work to
 // a cycle that is still running.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { CircleAlert } from "lucide-react";
 import * as React from "react";
 

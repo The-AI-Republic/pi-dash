@@ -6,7 +6,7 @@
 // static defaults, the name match, the row order, the display cap, the
 // hrefs and the tab title.
 
-import type { SavedView } from "@pidash/api-client";
+import type { SavedView } from "@open-dash/api-client";
 
 /** One of the four workspace views that exist without a stored record. */
 export interface WorkspaceDefaultView {

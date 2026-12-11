@@ -11,7 +11,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import * as React from "react";
 
 import { Link } from "@tanstack/react-router";
-import { deleteEpic, deleteIssue, removeIssueRelation, type RelatedIssue } from "@pidash/api-client";
+import { deleteEpic, deleteIssue, removeIssueRelation, type RelatedIssue } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { notifyError, notifySuccess, PeekPanel } from "../../../shared/shell/index.js";

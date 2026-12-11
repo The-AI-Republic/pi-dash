@@ -1,7 +1,7 @@
 // Copyright (c) Pi Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import type { ProjectMemberList, WorkspaceMemberList } from "@pidash/api-client";
+import type { ProjectMemberList, WorkspaceMemberList } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { selectIntakeMemberOptions } from "./members.js";

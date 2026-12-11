@@ -5,7 +5,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { WorkspaceMember } from "@pidash/api-client";
+import type { WorkspaceMember } from "@open-dash/api-client";
 
 import { freshListFilters, type ListFilters } from "../lib/list-display.js";
 import { ProjectsFilterPanel } from "./ProjectsFilterPanel.js";

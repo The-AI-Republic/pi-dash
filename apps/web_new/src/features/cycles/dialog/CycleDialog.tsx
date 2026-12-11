@@ -13,8 +13,8 @@
 // request; any other failure shows inline with the input intact.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { checkCycleDates, createCycle, updateCycle, type CycleRow, type ProjectDetails } from "@pidash/api-client";
-import { Button, Dialog, Input, Spinner, Textarea } from "@pidash/kit";
+import { checkCycleDates, createCycle, updateCycle, type CycleRow, type ProjectDetails } from "@open-dash/api-client";
+import { Button, Dialog, Input, Spinner, Textarea } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

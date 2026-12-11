@@ -4,7 +4,7 @@
 // See the LICENSE file for details.
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { WorkspaceMember } from "@pidash/api-client";
+import type { WorkspaceMember } from "@open-dash/api-client";
 
 import { freshListFilters, type ListFilters } from "../lib/list-display.js";
 import { ProjectsAppliedFilters } from "./ProjectsAppliedFilters.js";

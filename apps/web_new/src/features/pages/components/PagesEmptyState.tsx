@@ -6,7 +6,7 @@
 // when the collection read failed: that always falls through to the
 // ordinary empty state (§2.7), and a guest's action stays disabled (§2.5).
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface PagesEmptyStateProps {

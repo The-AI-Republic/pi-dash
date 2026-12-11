@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
 
-import type { IssueRelations, RelatedIssue } from "@pidash/api-client";
+import type { IssueRelations, RelatedIssue } from "@open-dash/api-client";
 import {
   HIDDEN_RELATION_TYPES,
   INVERSE_RELATION,

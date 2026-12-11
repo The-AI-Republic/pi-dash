@@ -21,7 +21,7 @@ import {
   type ModuleDetail,
   type ModuleLink,
   type ModuleLinkInput,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { notifyError, notifySuccess } from "../../../../shared/shell/index.js";
 import { moduleKeys } from "../../api/keys.js";

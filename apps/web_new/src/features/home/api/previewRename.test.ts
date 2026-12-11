@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RecentVisitList } from "@pidash/api-client";
+import type { RecentVisitList } from "@open-dash/api-client";
 
 import { previewRenameMutationOptions } from "./previewRename.js";
 import { recentsKeys, recentsQueryOptions } from "./recents.js";

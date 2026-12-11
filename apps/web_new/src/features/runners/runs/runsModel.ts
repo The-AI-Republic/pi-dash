@@ -5,10 +5,10 @@
 // view code small and give the diagnostics, executor labels, transcript
 // narration and page parsing one tested definition each.
 
-import type { BadgeTone } from "@pidash/kit";
+import type { BadgeTone } from "@open-dash/kit";
 
 export { parseRunsPage, runsHref, runsPageSearch } from "./runsPage.js";
-import type { AgentRun, RunErrorDiagnostic, RunEvent, Runner } from "@pidash/api-client";
+import type { AgentRun, RunErrorDiagnostic, RunEvent, Runner } from "@open-dash/api-client";
 
 import { PIDASH_AGENT_NAME, isPidashAgentRunner, runnerDisplayName } from "../../../shared/lib/runnerIdentity.js";
 

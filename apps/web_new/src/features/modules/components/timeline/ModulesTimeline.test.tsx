@@ -20,7 +20,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
   useNavigate: () => routerHarness.navigate,
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
+vi.mock("@open-dash/api-client", async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();
   return { ...original, updateModule: mocks.updateModule };
 });

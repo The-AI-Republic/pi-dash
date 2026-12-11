@@ -64,4 +64,4 @@ export {
   signedOutRootTarget,
   type PublicMarketingPath,
 } from "./routes.js";
-export { edition } from "@pidash/edition";
+export { edition } from "@open-dash/edition";

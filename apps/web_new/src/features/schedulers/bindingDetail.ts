@@ -8,7 +8,7 @@
 // the page component stays layout only. Two labels are read back by the
 // parity driver; they are constants so both stay one string.
 
-import type { AgentRun, SchedulerBindingDetail, WorkspaceMember } from "@pidash/api-client";
+import type { AgentRun, SchedulerBindingDetail, WorkspaceMember } from "@open-dash/api-client";
 
 import { describeStoredRrule } from "./schedule.js";
 

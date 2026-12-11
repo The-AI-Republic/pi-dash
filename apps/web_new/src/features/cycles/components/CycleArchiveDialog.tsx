@@ -7,7 +7,7 @@
 // closes. The heading names the cycle and the body notes it can be
 // restored later; both are parity reads.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export interface CycleArchiveDialogProps {

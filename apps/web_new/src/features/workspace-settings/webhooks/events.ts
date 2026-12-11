@@ -8,7 +8,7 @@
 // detail form derives the mode from the row instead of trusting extra
 // state.
 
-import type { WorkspaceWebhook } from "@pidash/api-client";
+import type { WorkspaceWebhook } from "@open-dash/api-client";
 
 export type WebhookEventFlag = "project" | "cycle" | "module" | "issue" | "issue_comment";
 export type WebhookEventMode = "all" | "individual";

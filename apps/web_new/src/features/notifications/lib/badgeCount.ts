@@ -6,7 +6,7 @@
 // this rule as a unit-tested data function; the shell renders its
 // presence dot off the same unread source, and a future count badge in
 // chrome consumes this function with no new seam.
-import type { UnreadNotifications } from "@pidash/api-client";
+import type { UnreadNotifications } from "@open-dash/api-client";
 
 /**
  * The at-a-glance unread count: the mention total while any mention is

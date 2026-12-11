@@ -8,7 +8,7 @@
 // dialog, not two. With no entries at all the triggers stay out of the
 // tree, which is also what keeps a read-only row from growing controls.
 
-import { ContextMenu, IconButton, Menu, type MenuEntry } from "@pidash/kit";
+import { ContextMenu, IconButton, Menu, type MenuEntry } from "@open-dash/kit";
 import { Ellipsis } from "lucide-react";
 import * as React from "react";
 import { createPortal } from "react-dom";

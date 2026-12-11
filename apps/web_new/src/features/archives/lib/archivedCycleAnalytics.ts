@@ -12,7 +12,7 @@
 // points measure would need per-group estimate points the archived
 // record does not carry, so the peek never offers one.
 
-import type { ArchivedCycleDetail, CycleCompletionChart, CycleProgress } from "@pidash/api-client";
+import type { ArchivedCycleDetail, CycleCompletionChart, CycleProgress } from "@open-dash/api-client";
 
 import { progressShare, selectStateGroupRows, type CycleDistributionRow } from "../../cycles/index.js";
 

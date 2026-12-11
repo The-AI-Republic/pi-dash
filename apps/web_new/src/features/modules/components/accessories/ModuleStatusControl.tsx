@@ -12,8 +12,8 @@
 // (later) the analytics sidebar mount this same control; only the test
 // handle differs.
 
-import { Menu } from "@pidash/kit";
-import type { ModuleRow, ModuleStatus } from "@pidash/api-client";
+import { Menu } from "@open-dash/kit";
+import type { ModuleRow, ModuleStatus } from "@open-dash/api-client";
 import * as React from "react";
 
 import { MODULE_STATUS_OPTIONS, moduleStatusColor, moduleStatusLabel } from "../../lib/moduleListControls.js";

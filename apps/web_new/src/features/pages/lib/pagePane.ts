@@ -9,7 +9,7 @@
 // serves the read-only body and every live editor, so the pane can never
 // disagree with what is on the canvas.
 
-import type { WorkspaceMemberList } from "@pidash/api-client";
+import type { WorkspaceMemberList } from "@open-dash/api-client";
 
 import { PAGE_PANE_TABS, type PagePaneTab } from "./pageDetail.js";
 

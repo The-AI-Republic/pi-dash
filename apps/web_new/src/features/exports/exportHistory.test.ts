@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
-import type { WorkspaceExport } from "@pidash/api-client";
+import type { WorkspaceExport } from "@open-dash/api-client";
 
 import {
   EXPORT_HISTORY_EXPIRY_MS,

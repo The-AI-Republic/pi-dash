@@ -6,7 +6,7 @@
 // route feeds already-loaded rows in, so the pages stay pure given data
 // and never reach into features for queries.
 
-import type { Project, Workspace } from "@pidash/api-client";
+import type { Project, Workspace } from "@open-dash/api-client";
 
 import { filterPageOptions, useCommandPalette, type PalettePage, type PalettePageState } from "../../commands/index.js";
 import { PROJECT_PICKER_PAGE_ID, WORKSPACE_PICKER_PAGE_ID } from "./navigation.js";

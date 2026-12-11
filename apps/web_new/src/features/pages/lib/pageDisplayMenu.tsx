@@ -7,7 +7,7 @@
 // writes one preference and leaves the other three untouched. Size and
 // face deliberately have no entry here (spec §9.1).
 
-import type { MenuAction } from "@pidash/kit";
+import type { MenuAction } from "@open-dash/kit";
 import { Check } from "lucide-react";
 import * as React from "react";
 

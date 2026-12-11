@@ -7,7 +7,7 @@
 // The field is the page's only list control — this surface has no sort,
 // filter or creation affordance.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { Search, X } from "lucide-react";
 import * as React from "react";
 

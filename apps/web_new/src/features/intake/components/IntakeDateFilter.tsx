@@ -9,7 +9,7 @@
 // calendars; its title names the section it was opened from, and Apply
 // stays disabled while a range pair is incomplete or out of order.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { DateCalendar, DateRangeCalendar, FilterSection, type RangeValue } from "../../issues/index.js";

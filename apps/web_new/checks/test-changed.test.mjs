@@ -196,8 +196,8 @@ describe("main", () => {
     "packages/kit/src/index.ts": 'export { Button } from "./Button";\nexport { Avatar } from "./Avatar";',
     "packages/kit/src/Button.tsx": "export const Button = 1;",
     "packages/kit/src/Avatar.tsx": "export const Avatar = 1;",
-    "apps/web_new/src/uses-button.test.tsx": 'import { Button } from "@pidash/kit";',
-    "apps/web_new/src/uses-avatar.test.tsx": 'import { Avatar } from "@pidash/kit";',
+    "apps/web_new/src/uses-button.test.tsx": 'import { Button } from "@open-dash/kit";',
+    "apps/web_new/src/uses-avatar.test.tsx": 'import { Avatar } from "@open-dash/kit";',
   };
   const tracked = Object.keys(tree).join("\n");
   const read = (file) => tree[file] ?? null;
@@ -275,7 +275,7 @@ describe("main", () => {
     const many = Object.fromEntries(
       Array.from({ length: 1001 }, (_, i) => [
         `apps/web_new/src/t${i}.test.ts`,
-        'import { Button } from "@pidash/kit";',
+        'import { Button } from "@open-dash/kit";',
       ])
     );
     const big = { ...tree, ...many };
@@ -296,7 +296,7 @@ describe("main", () => {
   });
 
   it("says when the change reaches the test setup file", () => {
-    const setup = { ...tree, "apps/web_new/src/test-setup.ts": 'import { Button } from "@pidash/kit";' };
+    const setup = { ...tree, "apps/web_new/src/test-setup.ts": 'import { Button } from "@open-dash/kit";' };
     const logs = [];
     main([], {
       git: fakeGit({ diff: "packages/kit/src/Button.tsx", tracked: Object.keys(setup).join("\n") }).git,
@@ -317,7 +317,7 @@ describe("main", () => {
     const edition = {
       ...tree,
       "apps/web_new/src/core/edition/cloud.ts": "export const edition = 2;",
-      "apps/web_new/src/edition.test.ts": 'import { edition } from "@pidash/edition";',
+      "apps/web_new/src/edition.test.ts": 'import { edition } from "@open-dash/edition";',
     };
     const runs = [];
     main([], {

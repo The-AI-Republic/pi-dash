@@ -15,7 +15,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { render, screen, waitFor } from "@testing-library/react";
-import type { AssistantMessage, AssistantSendResponse, LlmConfig } from "@pidash/api-client";
+import type { AssistantMessage, AssistantSendResponse, LlmConfig } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

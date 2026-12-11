@@ -9,8 +9,8 @@
 // neither. Each row manages its own write controls (owner menu, inline
 // edit, reactions) through the item below.
 
-import { Button, Skeleton } from "@pidash/kit";
-import type { SpaceComment } from "@pidash/api-client";
+import { Button, Skeleton } from "@open-dash/kit";
+import type { SpaceComment } from "@open-dash/api-client";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

@@ -7,7 +7,7 @@
 // it. It opens the shared creation dialog scoped
 // to the module, the same dialog the empty card's first action opens.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { Plus } from "lucide-react";
 import * as React from "react";
 

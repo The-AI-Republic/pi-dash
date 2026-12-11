@@ -8,7 +8,7 @@
 // one field. A refused write restores the cache and toasts the failure.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
-import type { IssuePatch, SubIssueItem, SubIssuesResponse, TransportResponse } from "@pidash/api-client";
+import type { IssuePatch, SubIssueItem, SubIssuesResponse, TransportResponse } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

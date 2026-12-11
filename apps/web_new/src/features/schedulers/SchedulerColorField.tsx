@@ -5,7 +5,7 @@
 // that opens the native custom-color picker. Shared by the workspace
 // catalog dialog and the project install dialog's author path.
 
-import { Tooltip } from "@pidash/kit";
+import { Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import { DEFAULT_SCHEDULER_COLOR, isSchedulerSwatchColor, SCHEDULER_COLOR_SWATCHES } from "./definition.js";

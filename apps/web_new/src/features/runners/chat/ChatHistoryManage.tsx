@@ -8,7 +8,7 @@
 // a removal — the page reads `selectionAfterDelete` for that.
 
 import * as React from "react";
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 
 import {
   CLEAR_HISTORY_TITLE,

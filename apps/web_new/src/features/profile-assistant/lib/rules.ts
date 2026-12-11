@@ -6,7 +6,7 @@
 // enable, how a fresh config seeds the form, how a refused save is
 // worded, and how the voice section reacts to the instance kill switch.
 
-import type { LlmConfig, McpServer, SttConfig } from "@pidash/api-client";
+import type { LlmConfig, McpServer, SttConfig } from "@open-dash/api-client";
 
 import {
   DEFAULT_PROVIDER_KIND,

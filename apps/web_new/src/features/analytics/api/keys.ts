@@ -6,7 +6,7 @@
 // clears one subtree; the picker selection is part of every key so
 // each scope caches separately.
 
-import type { AnalyticsChartQuery, AnalyticsXAxis, AnalyticsYAxis } from "@pidash/api-client";
+import type { AnalyticsChartQuery, AnalyticsXAxis, AnalyticsYAxis } from "@open-dash/api-client";
 
 import { workspaceScope } from "../../../core/query/client.js";
 

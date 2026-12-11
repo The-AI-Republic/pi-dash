@@ -7,7 +7,7 @@
 // at a time, so a scroll burst or a double click cannot fetch a page twice.
 
 import { useQueryClient } from "@tanstack/react-query";
-import type { ApiClient, SpaceBoardIssuePage, SpaceBoardState } from "@pidash/api-client";
+import type { ApiClient, SpaceBoardIssuePage, SpaceBoardState } from "@open-dash/api-client";
 import * as React from "react";
 
 import { spaceGroupQueryOptions } from "../api/queries.js";

@@ -7,7 +7,7 @@
 // "Add relation" menu or "Add link" button in the row open the matching
 // dialog without either component reaching into the other's state.
 
-import { Button, Menu } from "@pidash/kit";
+import { Button, Menu } from "@open-dash/kit";
 import { Link2, Plus, Split } from "lucide-react";
 import * as React from "react";
 

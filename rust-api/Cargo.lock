@@ -2676,6 +2676,328 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
+name = "opendash-api"
+version = "0.1.0"
+dependencies = [
+ "ammonia",
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "chrono-tz",
+ "ego-tree",
+ "encoding_rs",
+ "flate2",
+ "futures-core",
+ "futures-util",
+ "hmac 0.12.1",
+ "html5ever 0.39.0",
+ "http",
+ "http-body",
+ "http-body-util",
+ "idna",
+ "jsonschema",
+ "jsonwebtoken",
+ "markup5ever_rcdom",
+ "md-5 0.10.6",
+ "opendash-auth",
+ "opendash-compat",
+ "opendash-db",
+ "opendash-jobs",
+ "opendash-services",
+ "opendash-storage",
+ "opendash-types",
+ "pidash-migration",
+ "pulldown-cmark",
+ "rand 0.8.8",
+ "rand 0.9.5",
+ "redis",
+ "reqwest",
+ "rust_decimal",
+ "rustls",
+ "scraper",
+ "sea-orm",
+ "sea-query",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "sha2 0.10.9",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "unicode-general-category",
+ "uuid",
+ "webpki-roots",
+ "zxcvbn",
+]
+
+[[package]]
+name = "opendash-api-bin"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "clap",
+ "futures-util",
+ "jsonschema",
+ "jsonwebtoken",
+ "opendash-api",
+ "opendash-auth",
+ "opendash-db",
+ "opendash-jobs",
+ "opendash-ops",
+ "opendash-services",
+ "opendash-types",
+ "pidash-migration",
+ "redis",
+ "regex",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "opendash-auth"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "hex",
+ "hmac 0.13.0",
+ "jsonwebtoken",
+ "opendash-types",
+ "pbkdf2",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "subtle",
+ "thiserror",
+]
+
+[[package]]
+name = "opendash-compat"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "chrono-tz",
+ "hmac 0.12.1",
+ "http",
+ "icu_properties",
+ "sea-query",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "sha2 0.10.9",
+ "sqlx",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "opendash-db"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "chrono",
+ "chrono-tz",
+ "fernet",
+ "futures-util",
+ "mongodb",
+ "opendash-compat",
+ "opendash-types",
+ "pbkdf2",
+ "rand 0.8.8",
+ "redis",
+ "sea-orm",
+ "sea-query",
+ "sea-query-binder",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "unicode-normalization",
+ "uuid",
+]
+
+[[package]]
+name = "opendash-jobs"
+version = "0.1.0"
+dependencies = [
+ "ammonia",
+ "axum",
+ "base64 0.22.1",
+ "bson",
+ "chrono",
+ "crc32fast",
+ "flate2",
+ "futures-util",
+ "hmac 0.12.1",
+ "idna",
+ "jsonwebtoken",
+ "md-5 0.10.6",
+ "minijinja",
+ "opendash-compat",
+ "opendash-db",
+ "opendash-services",
+ "opendash-storage",
+ "opendash-types",
+ "pidash-migration",
+ "rand 0.8.8",
+ "rand 0.9.5",
+ "redis",
+ "regex",
+ "reqwest",
+ "rrule",
+ "rustls",
+ "sea-orm",
+ "sea-query",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlparser",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "uuid",
+ "webpki-roots",
+]
+
+[[package]]
+name = "opendash-ops"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "clap",
+ "opendash-db",
+ "opendash-jobs",
+ "opendash-services",
+ "opendash-types",
+ "redis",
+ "reqwest",
+ "rpassword",
+ "sea-orm",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "opendash-sdk"
+version = "0.1.0"
+dependencies = [
+ "opendash-api",
+ "opendash-auth",
+ "opendash-compat",
+ "opendash-db",
+ "opendash-jobs",
+ "opendash-ops",
+ "opendash-services",
+ "opendash-types",
+ "pidash-migration",
+]
+
+[[package]]
+name = "opendash-services"
+version = "0.1.0"
+dependencies = [
+ "ammonia",
+ "async-trait",
+ "base64 0.22.1",
+ "chrono",
+ "chrono-tz",
+ "crc32fast",
+ "encoding_rs",
+ "flate2",
+ "hmac 0.13.0",
+ "html5ever 0.39.0",
+ "idna",
+ "jsonwebtoken",
+ "markup5ever_rcdom",
+ "md-5 0.10.6",
+ "minijinja",
+ "opendash-auth",
+ "opendash-compat",
+ "opendash-db",
+ "opendash-storage",
+ "opendash-types",
+ "pulldown-cmark",
+ "rand 0.9.5",
+ "redis",
+ "regex",
+ "reqwest",
+ "rustls",
+ "rustls-pki-types",
+ "scraper",
+ "sea-orm",
+ "sea-query",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "sqlx",
+ "subtle",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "unicode-general-category",
+ "uuid",
+ "zxcvbn",
+]
+
+[[package]]
+name = "opendash-storage"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "hmac 0.12.1",
+ "opendash-db",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "opendash-types"
+version = "0.1.0"
+dependencies = [
+ "ammonia",
+ "base64 0.22.1",
+ "chrono",
+ "opendash-compat",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
 name = "openssl"
 version = "0.10.81"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2979,218 +3301,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "pidash-api"
-version = "0.1.0"
-dependencies = [
- "ammonia",
- "axum",
- "base64 0.22.1",
- "bytes",
- "chrono",
- "chrono-tz",
- "ego-tree",
- "encoding_rs",
- "flate2",
- "futures-core",
- "futures-util",
- "hmac 0.12.1",
- "html5ever 0.39.0",
- "http",
- "http-body",
- "http-body-util",
- "idna",
- "jsonschema",
- "jsonwebtoken",
- "markup5ever_rcdom",
- "md-5 0.10.6",
- "pidash-auth",
- "pidash-compat",
- "pidash-db",
- "pidash-jobs",
- "pidash-migration",
- "pidash-services",
- "pidash-storage",
- "pidash-types",
- "pulldown-cmark",
- "rand 0.8.8",
- "rand 0.9.5",
- "redis",
- "reqwest",
- "rust_decimal",
- "rustls",
- "scraper",
- "sea-orm",
- "sea-query",
- "serde",
- "serde_json",
- "serde_urlencoded",
- "sha2 0.10.9",
- "sqlx",
- "thiserror",
- "tokio",
- "tokio-rustls",
- "tower",
- "tracing",
- "tracing-subscriber",
- "unicode-general-category",
- "uuid",
- "webpki-roots",
- "zxcvbn",
-]
-
-[[package]]
-name = "pidash-api-bin"
-version = "0.1.0"
-dependencies = [
- "axum",
- "base64 0.22.1",
- "chrono",
- "clap",
- "futures-util",
- "jsonschema",
- "jsonwebtoken",
- "pidash-api",
- "pidash-auth",
- "pidash-db",
- "pidash-jobs",
- "pidash-migration",
- "pidash-ops",
- "pidash-services",
- "pidash-types",
- "redis",
- "regex",
- "reqwest",
- "rustls",
- "serde",
- "serde_json",
- "sqlx",
- "tokio",
- "tower",
- "tracing",
- "tracing-subscriber",
- "uuid",
-]
-
-[[package]]
-name = "pidash-auth"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "flate2",
- "hex",
- "hmac 0.13.0",
- "jsonwebtoken",
- "pbkdf2",
- "pidash-types",
- "rand 0.9.5",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "subtle",
- "thiserror",
-]
-
-[[package]]
-name = "pidash-compat"
-version = "0.1.0"
-dependencies = [
- "axum",
- "chrono",
- "chrono-tz",
- "hmac 0.12.1",
- "http",
- "icu_properties",
- "sea-query",
- "serde",
- "serde_json",
- "serde_urlencoded",
- "sha2 0.10.9",
- "sqlx",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "pidash-db"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "base64 0.22.1",
- "chrono",
- "chrono-tz",
- "fernet",
- "futures-util",
- "mongodb",
- "pbkdf2",
- "pidash-compat",
- "pidash-types",
- "rand 0.8.8",
- "redis",
- "sea-orm",
- "sea-query",
- "sea-query-binder",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "sqlx",
- "thiserror",
- "tokio",
- "tracing",
- "unicode-normalization",
- "uuid",
-]
-
-[[package]]
-name = "pidash-jobs"
-version = "0.1.0"
-dependencies = [
- "ammonia",
- "axum",
- "base64 0.22.1",
- "bson",
- "chrono",
- "crc32fast",
- "flate2",
- "futures-util",
- "hmac 0.12.1",
- "idna",
- "jsonwebtoken",
- "md-5 0.10.6",
- "minijinja",
- "pidash-compat",
- "pidash-db",
- "pidash-migration",
- "pidash-services",
- "pidash-storage",
- "pidash-types",
- "rand 0.8.8",
- "rand 0.9.5",
- "redis",
- "regex",
- "reqwest",
- "rrule",
- "rustls",
- "sea-orm",
- "sea-query",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sqlparser",
- "sqlx",
- "thiserror",
- "tokio",
- "tokio-rustls",
- "tracing",
- "uuid",
- "webpki-roots",
-]
-
-[[package]]
 name = "pidash-migration"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "pidash-db",
+ "opendash-db",
  "sea-orm",
  "sea-orm-migration",
  "serde",
@@ -3198,121 +3313,6 @@ dependencies = [
  "sqlx",
  "tokio",
  "url",
- "uuid",
-]
-
-[[package]]
-name = "pidash-ops"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "clap",
- "pidash-db",
- "pidash-jobs",
- "pidash-services",
- "pidash-types",
- "redis",
- "reqwest",
- "rpassword",
- "sea-orm",
- "serde_json",
- "sqlx",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "pidash-sdk"
-version = "0.1.0"
-dependencies = [
- "pidash-api",
- "pidash-auth",
- "pidash-compat",
- "pidash-db",
- "pidash-jobs",
- "pidash-migration",
- "pidash-ops",
- "pidash-services",
- "pidash-types",
-]
-
-[[package]]
-name = "pidash-services"
-version = "0.1.0"
-dependencies = [
- "ammonia",
- "async-trait",
- "base64 0.22.1",
- "chrono",
- "chrono-tz",
- "crc32fast",
- "encoding_rs",
- "flate2",
- "hmac 0.13.0",
- "html5ever 0.39.0",
- "idna",
- "jsonwebtoken",
- "markup5ever_rcdom",
- "md-5 0.10.6",
- "minijinja",
- "pidash-auth",
- "pidash-compat",
- "pidash-db",
- "pidash-storage",
- "pidash-types",
- "pulldown-cmark",
- "rand 0.9.5",
- "redis",
- "regex",
- "reqwest",
- "rustls",
- "rustls-pki-types",
- "scraper",
- "sea-orm",
- "sea-query",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "sqlx",
- "subtle",
- "thiserror",
- "tokio",
- "tokio-rustls",
- "tracing",
- "unicode-general-category",
- "uuid",
- "zxcvbn",
-]
-
-[[package]]
-name = "pidash-storage"
-version = "0.1.0"
-dependencies = [
- "axum",
- "chrono",
- "hmac 0.12.1",
- "pidash-db",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "pidash-types"
-version = "0.1.0"
-dependencies = [
- "ammonia",
- "base64 0.22.1",
- "chrono",
- "pidash-compat",
- "regex",
- "serde",
- "serde_json",
- "thiserror",
  "uuid",
 ]
 

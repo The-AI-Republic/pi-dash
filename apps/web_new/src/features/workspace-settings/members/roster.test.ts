@@ -4,7 +4,7 @@
 // Pure roster rules (parity/specs/workspace-settings.md §7–§9, WSET-008/011).
 import { describe, expect, it } from "vitest";
 
-import type { WorkspaceInvitation, WorkspaceRosterMember } from "@pidash/api-client";
+import type { WorkspaceInvitation, WorkspaceRosterMember } from "@open-dash/api-client";
 
 import {
   applyRosterFilters,

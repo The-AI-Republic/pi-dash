@@ -8,7 +8,7 @@
 // error path (404 missing, 403/409 access refusal).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

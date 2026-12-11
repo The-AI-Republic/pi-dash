@@ -7,7 +7,7 @@
 // cancel write refreshes the run and every list page.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { AgentRun, AgentRunPage, ApiClient } from "@pidash/api-client";
+import type { AgentRun, AgentRunPage, ApiClient } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -15,8 +15,8 @@ const { contractMocks } = vi.hoisted(() => ({
   contractMocks: { listRuns: vi.fn(), getRun: vi.fn(), cancelRun: vi.fn() },
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contractMocks };
 });
 

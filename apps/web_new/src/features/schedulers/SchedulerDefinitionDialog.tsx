@@ -4,8 +4,8 @@
 // Shared create/edit dialog for scheduler definitions (AGT-002/003/005).
 // The project-side author flow reuses this public component in NEWFRONT-584.
 
-import type { Scheduler } from "@pidash/api-client";
-import { Button, Dialog, Input, Switch, Textarea } from "@pidash/kit";
+import type { Scheduler } from "@open-dash/api-client";
+import { Button, Dialog, Input, Switch, Textarea } from "@open-dash/kit";
 import * as React from "react";
 
 import { schedulerFieldError, useCreateScheduler, useUpdateScheduler } from "./api.js";

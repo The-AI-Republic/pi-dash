@@ -10,7 +10,7 @@
 // edits. Workspace defaults never update. The views area owns full view
 // management; this module only carries the row's two entries.
 
-import type { SavedView, SavedViewCreate, SavedViewPatch } from "@pidash/api-client";
+import type { SavedView, SavedViewCreate, SavedViewPatch } from "@open-dash/api-client";
 import { issueKeys } from "../../api/keys.js";
 import { parseDisplayPrefs, type DisplayPrefs } from "../../prefs/displayPrefs.js";
 import { normalizeRichExpression, type RichExpression } from "./expression.js";

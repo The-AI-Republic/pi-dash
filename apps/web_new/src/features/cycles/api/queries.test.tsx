@@ -7,13 +7,13 @@
 // focus (CYC-045).
 
 import { QueryClient } from "@tanstack/react-query";
-import type { ArchivedCycleList, CycleRows } from "@pidash/api-client";
+import type { ArchivedCycleList, CycleRows } from "@open-dash/api-client";
 import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ listCycleRows: vi.fn(), listArchivedCycles: vi.fn() }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, listCycleRows: mocks.listCycleRows, listArchivedCycles: mocks.listArchivedCycles };
 });
 

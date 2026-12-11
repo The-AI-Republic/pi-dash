@@ -1,12 +1,15 @@
 [package]
-name = "pidash-types"
+name = "opendash-types"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
 authors.workspace = true
 
+[lib]
+name = "pidash_types"
+
 [dependencies]
-pidash-compat = { path = "../compat" }
+pidash-compat = { path = "../compat", package = "opendash-compat" }
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: correctly-rounded float parsing (CPython parity) in every
 # build graph; pidash-types sits at the bottom of the dep stack (PIDASHCONV-705).

@@ -6,7 +6,7 @@
 // underlying list is untouched. The search and filters that produce the
 // empty set land with NEWFRONT-720.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import { Search } from "lucide-react";
 import * as React from "react";
 

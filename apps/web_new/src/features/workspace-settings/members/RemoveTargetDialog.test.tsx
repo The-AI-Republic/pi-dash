@@ -5,7 +5,7 @@
 // Shared remove/leave confirmation (WSET-010/013, spec §13): title and
 // body name the target, Cancel and Escape close it untouched, the confirm
 // button carries the verb, and a write in flight keeps it unescapable.
-import type { WorkspaceInvitation, WorkspaceRosterMember } from "@pidash/api-client";
+import type { WorkspaceInvitation, WorkspaceRosterMember } from "@open-dash/api-client";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";

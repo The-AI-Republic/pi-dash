@@ -6,7 +6,7 @@
 // offline one with the same hostname. Closing without choosing decides
 // nothing: the app asks again on its next launch.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

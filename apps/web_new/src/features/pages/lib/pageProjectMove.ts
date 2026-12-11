@@ -7,7 +7,7 @@
 // the notice shows verbatim. These helpers only keep the affordance and the
 // picker honest so the common refusals never need a round trip.
 
-import { isApiError, type PageRow, type ProjectList } from "@pidash/api-client";
+import { isApiError, type PageRow, type ProjectList } from "@open-dash/api-client";
 
 import { ROLE_MEMBER } from "../../../core/session/permissions.js";
 import { pageParentId } from "./pageNested.js";

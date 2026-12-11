@@ -7,7 +7,7 @@
 // its working state, every dismissal path is inert, and a failure leaves the
 // dialog open for a retry while the caller toasts the reason.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export interface RunnerConfirmDialogProps {

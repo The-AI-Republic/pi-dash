@@ -8,7 +8,7 @@
 // clear action followed by the eight named swatches, so a colour can be
 // applied to the current range or removed back to plain styling.
 
-import { Popover, Tooltip } from "@pidash/kit";
+import { Popover, Tooltip } from "@open-dash/kit";
 import { ALargeSmall, Ban } from "lucide-react";
 import * as React from "react";
 

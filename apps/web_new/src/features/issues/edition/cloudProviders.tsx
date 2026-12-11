@@ -66,7 +66,7 @@ export async function listTeamProjectOptions(input: {
   workspaceSlug: string;
   projectId: string;
 }): Promise<TeamProjectOption[]> {
-  const { listProjects } = await import("@pidash/api-client");
+  const { listProjects } = await import("@open-dash/api-client");
   const projects = await listProjects(getAppClient(), input.workspaceSlug);
   return projects.map((project) => ({ id: project.id, name: project.name, identifier: project.identifier }));
 }
@@ -80,7 +80,7 @@ export async function listWorkItemTypeOptions(input: {
   workspaceSlug: string;
   projectId: string;
 }): Promise<WorkItemTypeOption[]> {
-  const { listIssueTypes } = await import("@pidash/api-client");
+  const { listIssueTypes } = await import("@open-dash/api-client");
   const rows = await listIssueTypes(getAppClient(), input.workspaceSlug, input.projectId);
   return rows.map((row) => ({ id: row.id, name: row.name, isDefault: row.is_default }));
 }

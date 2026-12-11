@@ -7,7 +7,7 @@
 // value so it reads back immediately, and a refusal leaves it where it
 // was with a notice.
 
-import { Switch } from "@pidash/kit";
+import { Switch } from "@open-dash/kit";
 import * as React from "react";
 
 export interface MemberEditingToggleProps {

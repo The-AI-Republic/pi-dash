@@ -6,7 +6,7 @@
 // row-count label, an expanding first-column search that clears on close,
 // an optional export action, and loading/empty branches. The table never
 // sorts or paginates; callers supply display order.
-import { Button, IconButton, Input, Skeleton } from "@pidash/kit";
+import { Button, IconButton, Input, Skeleton } from "@open-dash/kit";
 import { Search, X } from "lucide-react";
 import * as React from "react";
 

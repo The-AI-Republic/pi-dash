@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient } from "@tanstack/react-query";
-import { createClient, type ApiClient } from "@pidash/api-client";
+import { createClient, type ApiClient } from "@open-dash/api-client";
 import { isRedirect } from "@tanstack/react-router";
 import { render, screen } from "@testing-library/react";
 import * as React from "react";

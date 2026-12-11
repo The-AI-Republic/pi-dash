@@ -23,8 +23,8 @@ import {
   type IntakeIssueDetailItem,
   type IntakeStatus,
   type IssueSearchHit,
-} from "@pidash/api-client";
-import type { MenuEntry } from "@pidash/kit";
+} from "@open-dash/api-client";
+import type { MenuEntry } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

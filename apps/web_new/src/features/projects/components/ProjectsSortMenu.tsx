@@ -6,7 +6,7 @@
 // locks while manual order applies. Written from parity/specs/shell.md
 // §3; the area gate drives it by visible labels.
 
-import { Button, Menu } from "@pidash/kit";
+import { Button, Menu } from "@open-dash/kit";
 import { ArrowDownWideNarrow, Check } from "lucide-react";
 import * as React from "react";
 

@@ -13,7 +13,7 @@
 // to try again, offers another attempt. Only the desktop build reaches
 // this component; on the web the browser already is the hosted app.
 
-import { Button, Spinner } from "@pidash/kit";
+import { Button, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { platform } from "../../core/platform/index.js";

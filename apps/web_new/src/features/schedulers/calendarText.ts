@@ -6,7 +6,7 @@
 // zone its install stores, so the time shown is the time the schedule
 // means, not the viewer's own clock.
 
-import type { SchedulerBinding, SchedulerOccurrence } from "@pidash/api-client";
+import type { SchedulerBinding, SchedulerOccurrence } from "@open-dash/api-client";
 
 import { describeStoredRrule } from "./schedule.js";
 

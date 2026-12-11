@@ -9,8 +9,8 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return {
     ...original,
     listReplaceCandidates: vi.fn(),
@@ -26,7 +26,7 @@ import {
   listWorkspaces,
   mergeDevMachineInto,
   type ApiClient,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import type { AgentRuntimeApi, DaemonDiscovery, DaemonLocalRunner } from "../../../core/platform/index.js";
 import {

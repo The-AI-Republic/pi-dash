@@ -6,7 +6,7 @@
 // render, plus the shared titles and notices. The month names are pinned
 // here so entry dates read identically in every browser locale.
 
-import type { WorklogEntry } from "@pidash/api-client";
+import type { WorklogEntry } from "@open-dash/api-client";
 
 /** Sidebar section heading, shared by the section and its empty check. */
 export const WORKLOG_SECTION_TITLE = "Worklog";

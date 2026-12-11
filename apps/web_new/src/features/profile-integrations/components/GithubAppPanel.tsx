@@ -8,11 +8,11 @@
 // install control hands off to the host (reconnect once connected) and
 // the refresh control re-checks a live installation without leaving.
 
-import { Badge, Button } from "@pidash/kit";
+import { Badge, Button } from "@open-dash/kit";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import * as React from "react";
 
-import type { GithubAppStatus, GithubAppWorkspace } from "@pidash/api-client";
+import type { GithubAppStatus, GithubAppWorkspace } from "@open-dash/api-client";
 
 import {
   CONFIG_MISSING_WARNING,

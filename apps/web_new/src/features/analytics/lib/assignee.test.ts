@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Dialog assignee table model tests (parity/specs/analytics.md §14, ANL-015).
-import type { AnalyticsProjectStatsRow } from "@pidash/api-client";
+import type { AnalyticsProjectStatsRow } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

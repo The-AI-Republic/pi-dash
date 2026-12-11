@@ -6,8 +6,8 @@
 // form: rows with states and download cells, live re-reads while work
 // runs, cursor paging, and skeleton/empty/error treatments.
 import * as React from "react";
-import { Avatar, Badge, Button, EmptyState, Skeleton, cn } from "@pidash/kit";
-import type { WorkspaceExport } from "@pidash/api-client";
+import { Avatar, Badge, Button, EmptyState, Skeleton, cn } from "@open-dash/kit";
+import type { WorkspaceExport } from "@open-dash/api-client";
 
 import { useExportsHistoryPage } from "../api/history.js";
 import {

@@ -4,7 +4,7 @@
 // See the LICENSE file for details.
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import { describe, expect, it, vi } from "vitest";
 
 import { CalendarDay, CALENDAR_ADD_EXISTING_ITEM, CALENDAR_ADD_ITEM } from "./CalendarDay.js";

@@ -12,7 +12,7 @@
 // the panel reports when it is still processing and the dialog refuses
 // to close until it settles (ISS-125).
 
-import { Button, Popover, cn } from "@pidash/kit";
+import { Button, Popover, cn } from "@open-dash/kit";
 import { Sparkle } from "lucide-react";
 import * as React from "react";
 
@@ -42,7 +42,7 @@ import {
   type EditorAnswer,
   type MentionSearchResults,
 } from "./createApi.js";
-import type { DescriptionAssetScope } from "@pidash/api-client";
+import type { DescriptionAssetScope } from "@open-dash/api-client";
 
 /** Accessible name of the description editor and its heading. */
 export const DESCRIPTION_LABEL = "Description";

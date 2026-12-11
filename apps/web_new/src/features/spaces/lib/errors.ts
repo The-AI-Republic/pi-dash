@@ -5,7 +5,7 @@
 // anchor-not-found state; transport failures, 5xx and unparseable payloads
 // are board errors (parity/specs/space.md §3.1, SPC-003/SPC-004).
 
-import { ApiError, isApiError } from "@pidash/api-client";
+import { ApiError, isApiError } from "@open-dash/api-client";
 
 export type SpaceFailureKind = "not-found" | "error";
 

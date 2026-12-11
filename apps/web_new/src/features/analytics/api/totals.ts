@@ -10,7 +10,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { queryOptions } from "@tanstack/react-query";
-import { getAnalyticsTotals, type AnalyticsTotals, type ApiClient } from "@pidash/api-client";
+import { getAnalyticsTotals, type AnalyticsTotals, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { normalizeAnalyticsScope } from "../lib/scope.js";

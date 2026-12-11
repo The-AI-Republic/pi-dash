@@ -6,7 +6,7 @@
 // invitations reads resolve; the old app's loader could never pass its
 // guard (bug NEWFRONT-422), so this is the intended behavior.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 /** Placeholder lines, each a share of the card's width. */

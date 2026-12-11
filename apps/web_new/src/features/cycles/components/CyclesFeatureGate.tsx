@@ -6,7 +6,7 @@
 // is visible to every role; the management shortcut stays rendered but
 // disabled without admin standing.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface CyclesFeatureGateProps {

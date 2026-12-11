@@ -7,7 +7,7 @@
 // and applied to the document on every change. The member theme store
 // is not reused. The dashboard layout applies the stored mode on mount
 // so the choice survives a reload; sign-out resets it to system.
-import { applyTheme, resolveTheme, type ThemeMode } from "@pidash/kit";
+import { applyTheme, resolveTheme, type ThemeMode } from "@open-dash/kit";
 import { create } from "zustand";
 
 import { registerAdminStoreReset } from "./stores.js";

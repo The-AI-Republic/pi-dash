@@ -8,7 +8,7 @@
 // permission helper, never from a role read here: guests and archived
 // rows get the date and status controls disabled and no star at all.
 
-import type { ModuleRow, WorkspaceMember } from "@pidash/api-client";
+import type { ModuleRow, WorkspaceMember } from "@open-dash/api-client";
 import * as React from "react";
 
 import { resolveModuleLead } from "../../lib/moduleIdentity.js";

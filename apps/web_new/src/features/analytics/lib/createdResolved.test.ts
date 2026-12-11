@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Created-vs-resolved shaping tests (parity/specs/analytics.md §9, ANL-009).
-import type { AnalyticsWorkItemsChartPoint } from "@pidash/api-client";
+import type { AnalyticsWorkItemsChartPoint } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

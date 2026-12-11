@@ -12,8 +12,8 @@
 // path with the fresh entry picked so nothing is left orphaned in the
 // catalog.
 
-import { createScheduler, isApiError, type Scheduler } from "@pidash/api-client";
-import { Button, Dialog, Input, Textarea } from "@pidash/kit";
+import { createScheduler, isApiError, type Scheduler } from "@open-dash/api-client";
+import { Button, Dialog, Input, Textarea } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../core/api/client.js";

@@ -16,8 +16,8 @@
 // the saved colors immediately.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateProfile } from "@pidash/api-client";
-import { watchSystemTheme } from "@pidash/kit";
+import { updateProfile } from "@open-dash/api-client";
+import { watchSystemTheme } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../api/client.js";

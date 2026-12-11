@@ -8,8 +8,8 @@
 // plus Enter to create inline (random color) while non-admins see an
 // empty-result note. Selection is controlled: callers PATCH label_ids.
 
-import type { Label } from "@pidash/api-client";
-import { Button, Input, Popover, cn } from "@pidash/kit";
+import type { Label } from "@open-dash/api-client";
+import { Button, Input, Popover, cn } from "@open-dash/kit";
 import { Check, ChevronDown, Tags } from "lucide-react";
 import * as React from "react";
 

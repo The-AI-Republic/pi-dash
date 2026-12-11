@@ -8,7 +8,7 @@
 // detail read lands. The minimum height keeps the layout from jumping
 // when the content replaces it.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 export interface CycleSidebarSkeletonProps {

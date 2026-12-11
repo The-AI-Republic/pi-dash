@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import {
   CYCLES_CRUMB,
   cycleDetailPath,

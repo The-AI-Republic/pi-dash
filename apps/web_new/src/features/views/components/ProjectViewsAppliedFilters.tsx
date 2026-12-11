@@ -9,8 +9,8 @@
 // that value or dimension — sibling filters survive (the old app wiped
 // them, bug NEWFRONT-216). The name search never renders a chip.
 
-import { Avatar } from "@pidash/kit";
-import type { WorkspaceMember } from "@pidash/api-client";
+import { Avatar } from "@open-dash/kit";
+import type { WorkspaceMember } from "@open-dash/api-client";
 import { X } from "lucide-react";
 import * as React from "react";
 

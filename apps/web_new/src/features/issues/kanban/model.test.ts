@@ -4,7 +4,7 @@
 // Board model (parity/specs/issues.md §5, ISS-028–035): column and lane
 // shaping from the three envelope shapes, empty-group filtering, the
 // quick-add prefill merge and the create gate.
-import type { GroupedIssueListResponse, IssueListItem, SubGroupedIssueListResponse } from "@pidash/api-client";
+import type { GroupedIssueListResponse, IssueListItem, SubGroupedIssueListResponse } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

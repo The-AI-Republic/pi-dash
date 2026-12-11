@@ -7,7 +7,7 @@
 // group. Lifecycle markers compare case-insensitively, and a missing
 // marker reads as a draft, matching the list's server annotation.
 
-import type { BadgeTone } from "@pidash/kit";
+import type { BadgeTone } from "@open-dash/kit";
 
 /** The two collapsible row groups on the live list. */
 export type CycleListGroup = "upcoming" | "completed";

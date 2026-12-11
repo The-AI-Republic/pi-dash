@@ -9,8 +9,8 @@
 // beside it. Copy writes the tracking address; archives and settings
 // load outside the client router.
 
-import type { Project } from "@pidash/api-client";
-import { IconButton, Menu } from "@pidash/kit";
+import type { Project } from "@open-dash/api-client";
+import { IconButton, Menu } from "@open-dash/kit";
 import { Ellipsis } from "lucide-react";
 import * as React from "react";
 

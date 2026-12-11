@@ -5,7 +5,7 @@
 // with runs in flight asks before it stops them, and switches only on
 // confirm. Lazy-loaded with the rest of the runtime UI on first use.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export interface SwitchWarningCopy {

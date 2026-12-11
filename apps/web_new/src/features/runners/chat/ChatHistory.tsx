@@ -13,7 +13,7 @@
 import { Eraser, MessageSquare, MoreHorizontal, SquarePen } from "lucide-react";
 import * as React from "react";
 
-import { Button, IconButton, Menu, cn } from "@pidash/kit";
+import { Button, IconButton, Menu, cn } from "@open-dash/kit";
 
 import type { ChatHistoryEntry } from "./chatState.js";
 import { CLEAR_ACTION, DELETE_ACTION, RENAME_ACTION } from "./historyActions.js";

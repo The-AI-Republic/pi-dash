@@ -8,7 +8,7 @@
 // thin module contracts; full module ownership stays in the modules
 // area.
 
-import { MODULE_STATUSES, type ModuleStatus } from "@pidash/api-client";
+import { MODULE_STATUSES, type ModuleStatus } from "@open-dash/api-client";
 
 import type { PalettePage, PalettePageOption, PalettePageState, PidashCommand } from "../../commands/registry.js";
 import type { NamedProjectMember } from "./api.js";

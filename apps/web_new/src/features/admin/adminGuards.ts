@@ -6,7 +6,7 @@
 // admin to general settings, the dashboard tree bounces anyone else to
 // the root. Guards adapt decisions to replace navigations; the loader
 // covers the unresolved check.
-import type { AdminSession } from "@pidash/api-client";
+import type { AdminSession } from "@open-dash/api-client";
 
 import { GOD_MODE_ENTRY } from "./adminErrors.js";
 

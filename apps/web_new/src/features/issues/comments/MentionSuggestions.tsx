@@ -8,7 +8,7 @@
 // inserts the stored mention at the caret; Enter picks the first row
 // and Escape dismisses the popup until the query changes.
 
-import { Avatar } from "@pidash/kit";
+import { Avatar } from "@open-dash/kit";
 import * as React from "react";
 
 import type { RichTextEditorHandle } from "../../../shared/editor/index.js";

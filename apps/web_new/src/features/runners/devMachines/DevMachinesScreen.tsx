@@ -8,7 +8,7 @@
 // own slice mounts the shared modal here without the page having to know
 // how that modal is built.
 
-import { isApiError, type DevMachine, type DevMachinePatch, type Runner } from "@pidash/api-client";
+import { isApiError, type DevMachine, type DevMachinePatch, type Runner } from "@open-dash/api-client";
 import * as React from "react";
 
 import { notifyError, useDocumentHead } from "../../../shared/shell/index.js";

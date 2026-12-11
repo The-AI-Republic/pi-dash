@@ -6,7 +6,7 @@
 
 import * as React from "react";
 
-import type { SpaceBoardState } from "@pidash/api-client";
+import type { SpaceBoardState } from "@open-dash/api-client";
 
 import { StateMarker } from "./StateMarker.js";
 

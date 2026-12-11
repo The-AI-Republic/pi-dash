@@ -8,7 +8,7 @@
 // remove action. The operator menu offers positive and negated forms and
 // locks when the field advertises a single lookup.
 
-import { Button, Combobox, Tooltip, type ComboboxOption } from "@pidash/kit";
+import { Button, Combobox, Tooltip, type ComboboxOption } from "@open-dash/kit";
 import { AlertCircle, ChevronDown, X } from "lucide-react";
 import * as React from "react";
 

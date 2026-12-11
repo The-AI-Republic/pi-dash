@@ -44,8 +44,10 @@
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.2",
     "@hocuspocus/provider": "2.15.2",
-    "@pidash/api-client": "workspace:*",
-    "@pidash/kit": "workspace:*",
+    "@open-dash/api-client": "workspace:*",
+    "@pidash/api-client": "workspace:@open-dash/api-client@*",
+    "@open-dash/kit": "workspace:*",
+    "@pidash/kit": "workspace:@open-dash/kit@*",
     "@react-pdf/renderer": "^4.9.0",
     "@tanstack/react-query": "^5.90.0",
     "@tanstack/react-router": "^1.130.0",

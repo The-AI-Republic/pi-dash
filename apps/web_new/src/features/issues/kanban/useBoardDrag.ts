@@ -11,7 +11,7 @@
 
 import * as React from "react";
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 import { BOARD_AUTOSCROLL_INTERVAL_MS, scrollNodeTowardPoint } from "./autoScroll.js";
 import { boardDropAtPoint, type BoardDropPoint } from "./dropTarget.js";

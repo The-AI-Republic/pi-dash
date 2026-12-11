@@ -11,8 +11,8 @@
 import { Lock, LockOpen } from "lucide-react";
 import * as React from "react";
 
-import { IconButton } from "@pidash/kit";
-import type { PageRow as PageRowData } from "@pidash/api-client";
+import { IconButton } from "@open-dash/kit";
+import type { PageRow as PageRowData } from "@open-dash/api-client";
 
 import { usePageLockWrite } from "../api/rowMutations.js";
 

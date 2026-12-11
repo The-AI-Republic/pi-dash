@@ -9,11 +9,11 @@
 // its input; a successful one closes, resets and toasts. Escape and a
 // backdrop click close it like any sibling settings dialog (§37).
 
-import { Button, Combobox, Dialog, IconButton, Input, cn } from "@pidash/kit";
+import { Button, Combobox, Dialog, IconButton, Input, cn } from "@open-dash/kit";
 import { Plus, Trash2 } from "lucide-react";
 import * as React from "react";
 
-import type { WorkspaceInvitee } from "@pidash/api-client";
+import type { WorkspaceInvitee } from "@open-dash/api-client";
 
 import { assignableRoles, initialInviteRole, roleLabelFor, roleValueForLabel } from "./roles.js";
 import {

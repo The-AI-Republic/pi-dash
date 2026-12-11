@@ -17,12 +17,12 @@ const contractMocks = vi.hoisted(() => ({
   getCreateRunnerStatus: vi.fn(),
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contractMocks };
 });
 
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import {
   addRunnerKeys,

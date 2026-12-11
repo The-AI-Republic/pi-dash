@@ -6,7 +6,7 @@
 // pinned keyboard sequence (bug NEWFRONT-330), the projects a create may
 // target, the failure readings and the notice copy.
 
-import type { ProjectList } from "@pidash/api-client";
+import type { ProjectList } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

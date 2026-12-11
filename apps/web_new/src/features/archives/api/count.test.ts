@@ -3,11 +3,11 @@
 // See the LICENSE file for details.
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@pidash/api-client", () => ({
+vi.mock("@open-dash/api-client", () => ({
   listArchivedIssues: vi.fn(),
 }));
 
-import { listArchivedIssues } from "@pidash/api-client";
+import { listArchivedIssues } from "@open-dash/api-client";
 
 import { archivedCountQueryOptions } from "./count.js";
 import { archivesKeys } from "./keys.js";

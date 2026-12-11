@@ -19,8 +19,8 @@ const mocks = vi.hoisted(() => ({
   useIssueActivities: vi.fn(),
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   listProjects: mocks.listProjects,
   listIssueTypes: mocks.listIssueTypes,
   getIssue: mocks.getIssue,

@@ -17,7 +17,7 @@ import {
   type CycleAnalyticsType,
   type IssueListItem,
   type IssueListResponse,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";
 import { cycleKeys } from "./keys.js";

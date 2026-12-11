@@ -7,7 +7,7 @@
 // window focus, the write posts the target and refreshes only the target
 // plus the cycle picker.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import { renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -16,8 +16,8 @@ import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 
 const mocks = vi.hoisted(() => ({ getCycleProgress: vi.fn(), transfer: vi.fn(), success: vi.fn(), error: vi.fn() }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   getCycleProgress: mocks.getCycleProgress,
   transferCycleIssues: mocks.transfer,
 }));

@@ -10,7 +10,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { PageDetail, PageRow } from "@pidash/api-client";
+import type { PageDetail, PageRow } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
@@ -54,7 +54,7 @@ import { mentionNameFor, resetMentionDirectory } from "../../../shared/editor/me
 import { requestEntityPeek, resetEntityPeek } from "../../../shared/shell/entityPeek.js";
 
 const edition = vi.hoisted(() => ({ flags: {} as Record<string, boolean>, slots: {} as Record<string, unknown> }));
-vi.mock("@pidash/edition", () => ({ edition }));
+vi.mock("@open-dash/edition", () => ({ edition }));
 
 const issuePeek = vi.hoisted(() => vi.fn());
 vi.mock("../../issues/peek/ResolvingIssuePeek.js", () => ({

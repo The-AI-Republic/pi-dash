@@ -9,7 +9,7 @@
 // pending flag.
 
 import { useQuery, queryOptions } from "@tanstack/react-query";
-import { listPages, type PageRow as PageRowData } from "@pidash/api-client";
+import { listPages, type PageRow as PageRowData } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

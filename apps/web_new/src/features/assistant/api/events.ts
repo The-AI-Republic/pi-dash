@@ -10,7 +10,7 @@
 // Frames that do not parse are reported, never dropped as if they were a
 // heartbeat.
 
-import { AssistantEvent, assistantEventsUrl, parseAssistantEventFrames, type ApiClient } from "@pidash/api-client";
+import { AssistantEvent, assistantEventsUrl, parseAssistantEventFrames, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { platform, type EventStream, type StreamInit } from "../../../core/platform/index.js";

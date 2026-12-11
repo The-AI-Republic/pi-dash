@@ -15,7 +15,7 @@ import {
   removeViewFavorite,
   type SavedView,
   type SavedViewList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { applyOptimisticUpdate, type Rollback } from "../../../core/query/optimistic.js";

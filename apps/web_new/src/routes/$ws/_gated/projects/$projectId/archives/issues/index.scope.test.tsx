@@ -6,7 +6,7 @@
 // project when the project changes (parity/specs/archives.md §2.2/§2.5).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
-import type { ProjectDetail } from "@pidash/api-client";
+import type { ProjectDetail } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
