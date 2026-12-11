@@ -152,21 +152,22 @@ describe("install path rules", () => {
   });
 
   it("validates the authored draft against the definition rules", () => {
-    expect(validateDefinitionDraft({ name: "", handle: "", description: "", prompt: "", color: "nope" })).toEqual({
+    expect(validateDefinitionDraft({ name: "", description: "", prompt: "", color: "nope" })).toEqual({
       name: "Enter a scheduler name.",
-      handle: "Enter a handle.",
       prompt: "Enter the base prompt.",
       color: "Choose a six-digit hex color.",
     });
     expect(
       validateDefinitionDraft({
         name: "Weekly",
-        handle: "weekly",
         description: "",
         prompt: "Review",
         color: "#5e6ad2",
       })
     ).toEqual({});
+    expect(
+      validateDefinitionDraft({ name: "!!!", description: "", prompt: "Run", color: "#5e6ad2" })
+    ).toEqual({ name: "Name must contain at least one letter or digit." });
   });
 
   it("falls back for a bare or malformed failure", () => {
@@ -333,20 +334,17 @@ describe("InstallForm install path", () => {
 
 describe("InstallForm author path", { timeout: 30_000 }, () => {
   it("creates and installs in one submit", async () => {
-    contracts.createScheduler.mockResolvedValue(scheduler({ id: "new", slug: "authored" }));
-    contracts.createSchedulerBinding.mockResolvedValue(binding({ scheduler: "new", scheduler_slug: "authored" }));
+    contracts.createScheduler.mockResolvedValue(scheduler({ id: "new", slug: "author-ed" }));
+    contracts.createSchedulerBinding.mockResolvedValue(binding({ scheduler: "new", scheduler_slug: "author-ed" }));
     const { onClose, refreshDefinitions, user } = renderForm({ canAuthor: true });
     await user.click(screen.getByRole("tab", { name: "Create new" }));
     await user.type(screen.getByLabelText("Name"), "Author ed");
-    expect(screen.getByLabelText("Slug")).toHaveValue("author-ed");
-    await user.clear(screen.getByLabelText("Slug"));
-    await user.type(screen.getByLabelText("Slug"), "authored");
+    expect(screen.getByTestId("scheduler-handle-preview").textContent).toContain("author-ed");
     await user.type(screen.getByLabelText("Prompt"), "Audit nightly");
     await user.click(screen.getByRole("button", { name: "Create & install" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(contracts.createScheduler).toHaveBeenCalledWith(expect.anything(), SLUG, {
       name: "Author ed",
-      slug: "authored",
       description: "",
       prompt: "Audit nightly",
       color: "#3b82f6",
@@ -376,13 +374,13 @@ describe("InstallForm author path", { timeout: 30_000 }, () => {
     );
   });
 
-  it("maps a handle conflict inline and stores nothing", async () => {
+  it("maps a duplicate name inline under Name and stores nothing", async () => {
     contracts.createScheduler.mockRejectedValue(
       new ApiError({
         status: 400,
         code: "invalid",
         message: "Bad Request",
-        fields: { slug: ["This slug is already in use in this workspace."] },
+        fields: { name: ["A scheduler with the same name already exists in this workspace."] },
       })
     );
     const { user } = renderForm({ canAuthor: true });
@@ -390,7 +388,9 @@ describe("InstallForm author path", { timeout: 30_000 }, () => {
     await user.type(screen.getByLabelText("Name"), "Clash");
     await user.type(screen.getByLabelText("Prompt"), "Run");
     await user.click(screen.getByRole("button", { name: "Create & install" }));
-    expect(await screen.findByText("This slug is already in use in this workspace.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("A scheduler with the same name already exists in this workspace.")
+    ).toBeInTheDocument();
     expect(contracts.createSchedulerBinding).not.toHaveBeenCalled();
     expect(notifyError).not.toHaveBeenCalled();
   });
@@ -448,13 +448,13 @@ describe("InstallForm author path", { timeout: 30_000 }, () => {
     expect(screen.getByRole("button", { name: "Install" })).toBeDisabled();
   });
 
-  it("stops deriving the handle once the user edits it", async () => {
+  it("previews the derived handle without an editable field", async () => {
     const { user } = renderForm({ canAuthor: true });
     await user.click(screen.getByRole("tab", { name: "Create new" }));
-    await user.clear(screen.getByLabelText("Slug"));
-    await user.type(screen.getByLabelText("Slug"), "my-own-handle");
+    expect(screen.queryByLabelText("Slug")).not.toBeInTheDocument();
+    expect(screen.getByTestId("scheduler-handle-preview").textContent).toContain("—");
     await user.type(screen.getByLabelText("Name"), "Weekly");
-    expect(screen.getByLabelText("Slug")).toHaveValue("my-own-handle");
+    expect(screen.getByTestId("scheduler-handle-preview").textContent).toContain("weekly");
   });
 
   it("shows the working label while the author path is in flight", async () => {

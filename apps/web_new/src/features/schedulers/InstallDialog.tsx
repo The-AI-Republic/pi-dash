@@ -7,10 +7,10 @@
 // install configuration — what the runs do with their findings and which
 // pod they land on (AGT-018, AGT-019; project-settings PSET-058). The
 // create path exists only for workspace admins, opens by itself when
-// nothing is installable, maps handle conflicts onto the handle field, and
-// when the definition saves but its install fails it flips to the install
-// path with the fresh entry picked so nothing is left orphaned in the
-// catalog.
+// nothing is installable, maps name conflicts onto the name field (the
+// handle derives from the name, PDASHOSS01-319), and when the definition
+// saves but its install fails it flips to the install path with the fresh
+// entry picked so nothing is left orphaned in the catalog.
 
 import { createScheduler, isApiError, type Scheduler } from "@pidash/api-client";
 import { Button, Dialog, Input, Textarea } from "@pidash/kit";
@@ -48,7 +48,6 @@ export interface InstallDialogProps {
 
 interface DefinitionDraft {
   name: string;
-  handle: string;
   description: string;
   prompt: string;
   color: string;
@@ -57,7 +56,7 @@ interface DefinitionDraft {
 type DefinitionErrors = Partial<Record<keyof DefinitionDraft, string>>;
 
 function emptyDefinition(): DefinitionDraft {
-  return { name: "", handle: "", description: "", prompt: "", color: DEFAULT_SCHEDULER_COLOR };
+  return { name: "", description: "", prompt: "", color: DEFAULT_SCHEDULER_COLOR };
 }
 
 /** Which path a freshly opened dialog starts on. */
@@ -88,17 +87,15 @@ export function failureMessage(error: unknown): string {
 export function validateDefinitionDraft(draft: DefinitionDraft): DefinitionErrors {
   const errors = validateSchedulerDefinition({
     name: draft.name.trim(),
-    slug: draft.handle,
     description: draft.description,
     prompt: draft.prompt,
     color: draft.color,
     isEnabled: true,
   });
-  // The draft rules only ever name these four fields; description is free
+  // The draft rules only ever name these three fields; description is free
   // text and the color input cannot produce an invalid value.
   const mapped: DefinitionErrors = {};
   if (errors.name !== undefined) mapped.name = errors.name;
-  if (errors.slug !== undefined) mapped.handle = errors.slug;
   if (errors.prompt !== undefined) mapped.prompt = errors.prompt;
   if (errors.color !== undefined) mapped.color = errors.color;
   return mapped;
@@ -154,8 +151,10 @@ export function InstallForm({
   const [chosenId, setChosenId] = React.useState<string | undefined>();
   const [flipped, setFlipped] = React.useState<Scheduler | undefined>();
   const [definition, setDefinition] = React.useState<DefinitionDraft>(emptyDefinition);
-  const [handleTouched, setHandleTouched] = React.useState(false);
   const [definitionErrors, setDefinitionErrors] = React.useState<DefinitionErrors>({});
+  // The handle is server-derived from the name (PDASHOSS01-319); the
+  // preview below follows the name being typed.
+  const derivedHandle = deriveSchedulerHandle(definition.name);
   const schedule = useScheduleDraft(emptySchedule());
   const [outcomeMode, setOutcomeMode] = React.useState<OutcomeMode>(DEFAULT_OUTCOME_MODE);
   const [pod, setPod] = React.useState<string | null>(null);
@@ -207,7 +206,6 @@ export function InstallForm({
     try {
       created = await createScheduler(getAppClient(), workspaceSlug, {
         name: definition.name.trim(),
-        slug: definition.handle,
         description: definition.description,
         prompt: definition.prompt,
         color: definition.color,
@@ -215,9 +213,12 @@ export function InstallForm({
       });
     } catch (error) {
       setAuthoring(false);
-      const handleMessage = definitionFieldError(error, "slug");
-      if (handleMessage !== undefined) {
-        setDefinitionErrors((current) => ({ ...current, handle: handleMessage }));
+      // The server reports duplicates and letter-or-digit rejections on
+      // `name`; a `slug` refusal from an older server is about the name too.
+      const nameMessage =
+        definitionFieldError(error, "name") ?? definitionFieldError(error, "slug");
+      if (nameMessage !== undefined) {
+        setDefinitionErrors((current) => ({ ...current, name: nameMessage }));
         return;
       }
       notifyError("Something went wrong", failureMessage(error));
@@ -367,31 +368,18 @@ export function InstallForm({
             onChange={(event) => {
               const name = event.target.value;
               setDraftStarted(true);
-              setDefinition((current) => ({
-                ...current,
-                name,
-                handle: handleTouched ? current.handle : deriveSchedulerHandle(name),
-              }));
+              setDefinition((current) => ({ ...current, name }));
               setDefinitionErrors((current) => {
                 const next: DefinitionErrors = { ...current };
                 delete next.name;
-                delete next.handle;
                 return next;
               });
             }}
           />
-          <Input
-            label="Slug"
-            value={definition.handle}
-            disabled={pending}
-            autoComplete="off"
-            hint="Used in scheduler links. Lowercase letters, numbers and single dashes."
-            {...(definitionErrors.handle === undefined ? {} : { error: definitionErrors.handle })}
-            onChange={(event) => {
-              setHandleTouched(true);
-              changeDefinition("handle", event.target.value.toLowerCase());
-            }}
-          />
+          <p className="text-meta text-(--text-muted)" data-testid="scheduler-handle-preview">
+            Handle <span className="font-mono">{derivedHandle === "" ? "—" : derivedHandle}</span> is set from
+            the name.
+          </p>
           <Textarea
             label="Description"
             value={definition.description}
