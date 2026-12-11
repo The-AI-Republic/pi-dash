@@ -8,7 +8,9 @@
 // Rows: EST-017–EST-023.
 import { test, expect } from "../fixtures";
 import {
+  getWorkspaceUserProperties,
   parityProjectIdentifier,
+  patchWorkspaceUserProperties,
   serverArchiveIssue,
   serverAttachCycleIssues,
   serverCleanupProject,
@@ -326,6 +328,105 @@ test(
         expect(await sheetHeaders()).toContain("Estimate");
       });
     } finally {
+      await serverCleanupProject(seed.workspaceSlug, projectId, session);
+    }
+  }
+);
+
+test(
+  specTitle(["EST-018"], "toggling estimates off through settings hides the list chips with no reload"),
+  { tag: specTags(["EST-018"]) },
+  async ({ driver, seed }) => {
+    test.setTimeout(600_000);
+    const tag = `NF325 spachip ${Date.now()}`;
+    const session = await signInSession(seed.email, seed.password);
+    // The tab-strip quick actions below only render in tabbed navigation
+    // mode (the sidebar menu loads settings outside the client router,
+    // which would refetch and hide the SPA staleness this scenario pins).
+    const originalProps = await getWorkspaceUserProperties(seed.workspaceSlug, session);
+    const originalMode = originalProps["navigation_control_preference"] as string | undefined;
+    await patchWorkspaceUserProperties(seed.workspaceSlug, session, { navigation_control_preference: "TABBED" });
+    const projectId = await createEstimateProject(seed, `${tag} project`, session);
+    const system = await serverCreateEstimate(seed.workspaceSlug, projectId, "Points", ["1", "2"], session);
+    await serverSetProjectEstimate(seed.workspaceSlug, projectId, system.id, session);
+    const point = system.points.find((row) => row.value === "1");
+    // Assigned points so the list renders one estimate chip per issue
+    // while the project links the system (EST-018).
+    const issueNames = [`${tag} alpha`, `${tag} beta`];
+    const issueIds: string[] = [];
+    for (const name of issueNames) {
+      const issue = await serverCreateIssueFull(seed.workspaceSlug, projectId, name, session);
+      await serverPatchIssue(seed.workspaceSlug, projectId, issue.id, { estimate_point: point?.id }, session);
+      issueIds.push(issue.id);
+    }
+    expect(point?.id).toBeDefined();
+    try {
+      await driver.rulesEnsureSignedIn(seed.email, seed.password, seed.workspaceSlug);
+      await driver.openProjectIssuesSettled(seed.workspaceSlug, projectId);
+      if ((await driver.layoutsActiveLayout()) !== "list") {
+        await driver.layoutsSwitchTo("list");
+      }
+
+      if (driver.target === "web_new") {
+        const chipCount = (): Promise<number> => driver.page.getByTestId("row-estimate-trigger").count();
+        // The chips render before any settings visit (the EST-018 gate).
+        await expect.poll(chipCount, { timeout: 60_000 }).toBe(issueNames.length);
+
+        // To settings and back through in-app links only: no page.goto
+        // between steps, so the run keeps its SPA query caches. A reload
+        // would refetch and hide the staleness this scenario pins.
+        await driver.page.getByTestId("project-actions-trigger").click();
+        await driver.page.getByRole("menuitem", { name: "Settings" }).click();
+        await expect.poll(() => driver.currentPath(), { timeout: 60_000 }).toContain(`/settings/projects/${projectId}`);
+        await driver.page.getByTestId("project-settings-tab-estimates").click();
+        await expect.poll(() => driver.estimatesEnableSwitchVisible(), { timeout: 60_000 }).toBe(true);
+        expect(await driver.estimatesEnableSwitchOn()).toBe(true);
+
+        await test.step("toggling off clears the list chips with no reload", async () => {
+          await driver.estimatesEnableSwitchToggle();
+          await expect.poll(() => driver.lastToast(), { timeout: 20_000 }).toContain("disabled");
+          expect(await driver.estimatesEnableSwitchOn()).toBe(false);
+          await driver.page.getByRole("link", { name: "Back to project" }).click();
+          await expect.poll(() => driver.currentPath(), { timeout: 60_000 }).toContain(`/projects/${projectId}/issues`);
+          // Settle on the rows first: a mid-load zero would pass vacuously.
+          await expect
+            .poll(() => driver.visibleIssueNames(), { timeout: 60_000 })
+            .toEqual(expect.arrayContaining(issueNames));
+          await expect.poll(chipCount, { timeout: 60_000 }).toBe(0);
+        });
+
+        await test.step("toggling back on brings the chips back with no reload", async () => {
+          await driver.page.getByTestId("project-actions-trigger").click();
+          await driver.page.getByRole("menuitem", { name: "Settings" }).click();
+          await expect
+            .poll(() => driver.currentPath(), { timeout: 60_000 })
+            .toContain(`/settings/projects/${projectId}`);
+          await driver.page.getByTestId("project-settings-tab-estimates").click();
+          await expect.poll(() => driver.estimatesEnableSwitchOn(), { timeout: 60_000 }).toBe(false);
+          await driver.estimatesEnableSwitchToggle();
+          await expect.poll(() => driver.lastToast(), { timeout: 20_000 }).toContain("enabled");
+          expect(await driver.estimatesEnableSwitchOn()).toBe(true);
+          await driver.page.getByRole("link", { name: "Back to project" }).click();
+          await expect.poll(() => driver.currentPath(), { timeout: 60_000 }).toContain(`/projects/${projectId}/issues`);
+          await expect.poll(chipCount, { timeout: 60_000 }).toBe(issueNames.length);
+        });
+      } else {
+        // The old client rewrites its shared project store on the link
+        // write, so every surface flips synchronously — no SPA staleness
+        // to pin. The shared sidebar/sheet readers below assert the same
+        // end state the SPA leg asserts through the chips.
+        await driver.estimatesOpenSettings(seed.workspaceSlug, projectId);
+        expect(await driver.estimatesEnableSwitchOn()).toBe(true);
+        await driver.estimatesEnableSwitchToggle();
+        await expect.poll(() => driver.lastToast(), { timeout: 20_000 }).toContain("disabled");
+        expect(await driver.estimatesEnableSwitchOn()).toBe(false);
+        await driver.openIssueDetail(seed.workspaceSlug, projectId, issueIds[0] as string);
+        expect(await driver.propertyRowPresent("Estimate")).toBe(false);
+      }
+    } finally {
+      await patchWorkspaceUserProperties(seed.workspaceSlug, session, {
+        navigation_control_preference: originalMode ?? "ACCORDION",
+      });
       await serverCleanupProject(seed.workspaceSlug, projectId, session);
     }
   }
