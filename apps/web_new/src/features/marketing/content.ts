@@ -278,6 +278,17 @@ export const DOCS_ENROLL_COMMAND = "pidash runner add --project <PROJECT_ID>\npi
 /** Optional agent skill installer: one command installs the skill into the coding agent. */
 export const DOCS_SKILL_COMMAND = "npx @airepublic/pidash-skill-installer";
 
+/**
+ * The one-liners pipe the installer straight into a shell. The installer
+ * checks everything it downloads, but piping trusts the installer itself,
+ * so the page offers checking it first.
+ */
+export const DOCS_VERIFY_NOTE =
+  "Prefer not to pipe a script into your shell? Download the installer and check it against the release's signed manifest first, then run the file you checked.";
+
+/** Link text for the verify-first guide. */
+export const DOCS_VERIFY_LINK_LABEL = "How to verify the installer";
+
 /** Managed Windows deployments can skip the PowerShell one-liner. */
 export const DOCS_MSI_NOTE = "Managed Windows deployments can use the MSI installer instead.";
 
