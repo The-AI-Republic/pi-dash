@@ -121,7 +121,7 @@ def test_bearer_whitespace_double_space_and_tab_accepted(api, seed, tenant_a, se
         assert r.status_code == 409, r.text
         assert r.json()["error"] == "engine_unavailable"
         assert r.json()["reason_code"] in ("profile_unavailable", "engine_disabled")
-        assert r.json()["error_description"] == "This Pi Dash instance cannot serve the built-in engine for this account."
+        assert r.json()["error_description"] == "This Open Dash instance cannot serve the built-in engine for this account."
 
 
 def test_bearer_whitespace_invalid_token_still_resolver_code(api, seed, tenant_a, secret):
@@ -461,7 +461,7 @@ def test_engine_grant_happy_path(api, seed, tenant_a, secret):
     assert body["error"] == "engine_unavailable"
     assert body["reason_code"] in ("profile_unavailable", "engine_disabled")
     assert body["engine_sign_in_state"] == "never"
-    assert body["error_description"] == "This Pi Dash instance cannot serve the built-in engine for this account."
+    assert body["error_description"] == "This Open Dash instance cannot serve the built-in engine for this account."
 
 
 def test_machine_token_issues_engine_cred(api, seed, tenant_a, secret):

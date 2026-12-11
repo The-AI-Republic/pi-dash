@@ -36,7 +36,7 @@ def test_accept_json_returns_json_document():
     assert r.status_code == 200
     assert r.headers["content-type"] == JSON_CT
     assert r.headers["content-disposition"] == (
-        'inline; filename="The Pi Dash REST API.json"'
+        'inline; filename="The Open Dash REST API.json"'
     )
     assert r.text.startswith('{\n    "openapi": "3.0.3",')
     json.loads(r.text)
@@ -48,7 +48,7 @@ def test_accept_vendor_json_returns_json_document():
     assert r.status_code == 200
     assert r.headers["content-type"] == VENDOR_JSON_CT
     assert r.headers["content-disposition"] == (
-        'inline; filename="The Pi Dash REST API.json"'
+        'inline; filename="The Open Dash REST API.json"'
     )
     json.loads(r.text)
 
@@ -59,7 +59,7 @@ def test_accept_yaml_uses_second_yaml_renderer():
     assert r.status_code == 200
     assert r.headers["content-type"] == VENDOR_YAML_CT
     assert r.headers["content-disposition"] == (
-        'inline; filename="The Pi Dash REST API.yaml"'
+        'inline; filename="The Open Dash REST API.yaml"'
     )
     assert yaml.safe_load(r.text)["openapi"].startswith("3.0.")
 

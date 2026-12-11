@@ -368,7 +368,7 @@ def test_engine_unavailable_on_ce(settings, daemon_world, seeder):
     body = response.json()
     assert body["error"] == "engine_unavailable"
     assert body["reason_code"] in ("engine_disabled", "profile_unavailable")
-    assert body["error_description"] == "This Pi Dash instance cannot serve the built-in engine for this account."
+    assert body["error_description"] == "This Open Dash instance cannot serve the built-in engine for this account."
 
 
 def test_engine_byok_profile_reason_code(settings, daemon_world, seeder):
