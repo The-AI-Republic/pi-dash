@@ -5,8 +5,6 @@
     "@hocuspocus/provider",
     "@open-dash/api-client",
     "@open-dash/kit",
-    "@pidash/api-client",
-    "@pidash/kit",
     "@react-pdf/renderer",
     "@tanstack/react-query",
     "@tanstack/react-router",

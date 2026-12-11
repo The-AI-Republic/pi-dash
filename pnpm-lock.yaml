@@ -797,12 +797,6 @@ importers:
       '@open-dash/kit':
         specifier: workspace:*
         version: link:../../packages/kit
-      '@pidash/api-client':
-        specifier: workspace:@open-dash/api-client@*
-        version: link:../../packages/api-client
-      '@pidash/kit':
-        specifier: workspace:@open-dash/kit@*
-        version: link:../../packages/kit
       '@react-pdf/renderer':
         specifier: ^4.9.0
         version: 4.9.0(react@19.3.0)
