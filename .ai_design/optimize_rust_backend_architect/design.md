@@ -98,9 +98,21 @@ construct. `apply` takes the grant and the typed change. A caller cannot write w
 grant, the same way `ScopedIssue` already prevents writing a comment outside the gated
 project.
 
-The split also preserves today's response precedence: a missing or forbidden target is
-answered from `open`, before the handler parses the body, which is the order every
-frontend has now.
+The grant keeps the actor it was issued to, and `apply` has no actor parameter of its
+own. The identity that was authorized is therefore the identity the run rules and the
+audit fields use; a caller cannot authorize as one user and write as another.
+
+The grant proves permission. It is not the state the write is built from: `apply`
+reads the row again inside its transaction, under a row lock, and builds the write from
+that (§5.2). Two requests that change different fields of one issue then both take
+effect, where today the later full-row save can restore the earlier value of a field it
+never touched.
+
+The split keeps most of today's response precedence: a forbidden or archived target is
+answered from `open`, before the handler parses the body, on every frontend. One case
+moves. The web issue handlers read the body before they look the issue up, so a missing
+issue sent with an unreadable body answers 415 or 400 today and answers 404 after the
+change. The coverage unit pins each such case, and each is a `DIFF-n` row (§5.3).
 
 **D4. One actor model.** Every frontend builds the same `Actor` and passes it to every
 operation. It carries the user, the credential kind, the frontend, and the agent run if
@@ -137,6 +149,11 @@ rules (char, int, float, bool, date, datetime, choice, uuid) and their messages.
 frontend has a thin wire adapter that maps its field names (`assignee_ids` or
 `assignees`) onto the typed change and remembers the name the caller used, so an error
 can echo it. The object-level rules run once, in the operation.
+
+An adapter never rejects a field value. A value it cannot turn into the field's type is
+carried as `Patch::Invalid` and reported by the operation with the other field errors.
+The order of the gates and the field errors is then decided in one place, the
+operation, and not by which frontend parsed the body.
 
 **D7. Typed errors; frontends render them.** `OpError` names what went wrong
 (`Forbidden(reason)`, `NotFound(entity)`, `ProjectArchived`, `Invalid(violations)`,
@@ -487,7 +504,11 @@ pub enum OpError {
 
 ```rust
 // operations/issue/change.rs
-pub enum Patch<T> { Absent, Set(T) }          // nullable fields use Patch<Option<T>>
+pub enum Patch<T> {                           // nullable fields use Patch<Option<T>>
+    Absent,
+    Set(T),
+    Invalid(FieldViolation),                  // the adapter could not type the value; `apply` reports it
+}
 
 pub struct IssueChange {
     pub name: Patch<String>,
@@ -510,21 +531,33 @@ pub struct IssueChange {
 ```rust
 // operations/issue/update.rs
 /// Proof that the actor may update this issue, with the state loaded to do it.
-pub struct UpdateGrant { /* private: ProjectGrant, LoadedIssue, LoadedProject */ }
+pub struct UpdateGrant { /* private: Actor, ProjectGrant, LoadedIssue, LoadedProject */ }
+impl UpdateGrant {
+    pub fn issue(&self) -> &LoadedIssue;      // the snapshot `open` loaded, for rendering only
+}
 
 pub async fn open(deps: &Deps, actor: &Actor, target: IssueRef<'_>)
     -> Result<UpdateGrant, OpError>;
 
 pub struct UpdateOptions {
-    pub activity: ActivityMode,               // Standard | Suppressed (caller emits its own)
+    pub activity: ActivityMode,               // Standard(ActivityPayload) | Suppressed
     pub notify: bool,
     pub pod_once: bool,
     pub dispatch_immediately: bool,
 }
 
+/// What the activity jobs store for this request, in the calling frontend's own
+/// encoding. The operation passes it through and never reads it.
+pub struct ActivityPayload {
+    pub requested: String,                    // the request as the frontend records it
+    pub raw_body: serde_json::Value,
+    pub current_instance: String,             // the pre-image, rendered from `grant.issue()`
+}
+
 pub struct IssueUpdated { pub before: LoadedIssue, pub after: LoadedIssue }
 
-pub async fn apply(deps: &Deps, actor: &Actor, grant: UpdateGrant,
+/// The actor is the one the grant was issued to; there is no second actor argument.
+pub async fn apply(deps: &Deps, grant: UpdateGrant,
                    change: IssueChange, options: UpdateOptions)
     -> Result<IssueUpdated, OpError>;
 ```
@@ -583,50 +616,77 @@ pub async fn partial_update_issue(State(state): State<AppState>, path: IssuePath
     let deps  = state.operation_deps();
     let grant = issue::update::open(&deps, &actor, path.issue_ref()).await?;   // 401/403/404/409
     let body  = web::negotiate(req).await?;                       // 400/415: transport only
-    let change = app_issues::wire::issue_change(&body)?;          // field names -> IssueChange
-    issue::update::apply(&deps, &actor, grant, change, UpdateOptions::web(&body)).await?;
+    let change  = app_issues::wire::issue_change(&body);          // field names -> IssueChange
+    let options = UpdateOptions::web(&body, grant.issue());       // activity payload, web encoding
+    issue::update::apply(&deps, grant, change, options).await?;
     Ok(web::no_content())
 }
 ```
 
-The v1 handler is the same four calls with `surface::v1`, `v1_work_items::wire`, and a
-final `v1_work_items::render::issue(&updated.after, tz)`. The MCP tool is the same four
+The v1 handler is the same calls with `surface::v1`, `v1_work_items::wire`, and a
+final `v1_work_items::render::issue(&updated.after, tz)`. The MCP tool is the same
 calls with its own argument adapter and renderer; it no longer builds or parses JSON.
+
+The activity jobs store the request and the pre-image as each frontend encodes them
+today. A form body and a JSON body can give the same typed label list and still be
+recorded differently: a form body's list fields are stored as their last value. The
+typed change cannot reproduce that, so each frontend builds the `ActivityPayload`
+itself and the operation passes it through. Stored activity values do not change (§3).
 
 Inside `open`: resolve the project, load `MemberFacts`, apply `rule(Action::IssueUpdate)`,
 check the archived rule, load the `LoadedIssue` in the right scope.
 
 Inside `apply`, in one fixed order:
 
-1. Field-level rules on `IssueChange` (the shared kernel).
-2. Object-level rules (dates, pod, runner, executor, work type, HTML, assignees, labels,
+1. Open the transaction and read the issue row again under a row lock. A row that has
+   gone since `open` is `NotFound`. Every later step reads this row, not the grant's
+   snapshot. The lock is `FOR NO KEY UPDATE`: the assignee and label rows are written
+   on a separate connection, and their foreign-key checks must not wait on it.
+2. Run rules, from the grant's actor:
+   - the work-type lock, only when the run is explicit (`RunContext.explicit`);
+   - the run-policy gate on a state change, skipped when the run is explicit;
+   - the own-issue-run refusal, for an explicit or an inferred run.
+3. Field-level rules on `IssueChange` (the shared kernel), including every
+   `Patch::Invalid` the adapter carried.
+4. Object-level rules (dates, pod, runner, executor, work type, HTML, assignees, labels,
    state, parent, estimate).
-3. Agent rules, when `actor.run` is set: the work-type lock and the own-issue-run refusal.
-4. The run-policy gate on a state change, skipped for an explicit agent run.
 5. The duplicate guard for a changed external id.
-6. Build the field set from `grant.issue.model`, overlay the change, call
-   `domain::issues::partial_update` inside `domain::run`.
-7. Re-point or clear the dedicated runner; drain the pod through `Deps`.
-8. Load the post-image and return `IssueUpdated`.
+6. Build the field set from the locked row, overlay the change, call
+   `domain::issues::partial_update`, and commit.
+7. After the commit: re-point or clear the dedicated runner; drain the pod through
+   `Deps`.
+8. Return `IssueUpdated`: the locked row as `before`, the saved row as `after`.
 
-The issue is loaded twice (before and after), not three or four times.
+The run rules come before the field rules because that is v1's order, and contract tests
+pin it: an explicit run that changes the work type of an issue being worked on is
+refused with the lock's 403 even when the new value would fail validation, and a
+request with no run header may change the work type while a run is active
+(`contract-tests/v1_work_items/test_work_type.py`). How each gate treats a value it
+cannot read is taken from today's code and pinned by the coverage unit. The web handler
+validates first today, so its order changes (§5.3).
+
+The activity pre-image is rendered from the grant's snapshot, before `apply`, as it is
+today. In a race it can be one write behind the locked row. The stored row cannot.
 
 ### 5.3 What changes for callers of this action
 
-| Change                                                                          | Class (D10)      | Needs a decision                          |
-| ------------------------------------------------------------------------------- | ---------------- | ----------------------------------------- |
-| MCP starts enforcing the run-policy gate on a state change                      | Drift            | no: D17                                   |
-| Web and MCP start enforcing the work-type lock and the own-issue-run refusal    | Caller context   | no: they only apply when a run is present |
-| Creator and workspace-admin bypass: web only today                              | Drift            | no: D17, applies on every frontend        |
-| External-id duplicate guard: v1 and MCP only today                              | Drift            | default rule (stricter wins)              |
-| Git-sync lock on name and description: web only today                           | Drift            | default rule (stricter wins)              |
-| Pod reassign refused on any change (v1) or only when a pod is already set (web) | Drift            | **yes**                                   |
-| Deactivated users served on API-token paths                                     | Drift (security) | no: refused everywhere (approved)         |
-| `PUT .../issues/<pk>/` has no role gate                                         | Drift (security) | default rule; confirm                     |
-| Order of two independent validation errors                                      | Drift            | default rule                              |
-| Field names, 204 vs 200, error text                                             | Wire             | no                                        |
+| Change                                                                                                       | Class (D10)      | Needs a decision                          |
+| ------------------------------------------------------------------------------------------------------------ | ---------------- | ----------------------------------------- |
+| MCP starts enforcing the run-policy gate on a state change                                                   | Drift            | no: D17                                   |
+| Web and MCP start enforcing the work-type lock and the own-issue-run refusal                                 | Caller context   | no: they only apply when a run is present |
+| Creator and workspace-admin bypass: web only today                                                           | Drift            | no: D17, applies on every frontend        |
+| External-id duplicate guard: v1 and MCP only today                                                           | Drift            | default rule (stricter wins)              |
+| Git-sync lock on name and description: web only today                                                        | Drift            | default rule (stricter wins)              |
+| Pod reassign refused on any change (v1) or only when a pod is already set (web)                              | Drift            | **yes**                                   |
+| Deactivated users served on API-token paths                                                                  | Drift (security) | no: refused everywhere (approved)         |
+| `PUT .../issues/<pk>/` has no role gate                                                                      | Drift (security) | default rule; confirm                     |
+| Order of two independent validation errors                                                                   | Drift            | default rule                              |
+| Web: the run-policy gate now runs before field validation, so a request that fails both answers 403, not 400 | Drift            | default rule (the operation's order)      |
+| Web: a missing issue sent with an unreadable body answers 404, not 415 or 400 (D3)                           | Drift            | default rule (the operation's order)      |
+| Two concurrent updates to different fields of one issue both take effect (D3)                                | Fix              | no                                        |
+| Field names, 204 vs 200, error text                                                                          | Wire             | no                                        |
 
-### 5.4 A read: list the issues of a project
+### 5.4 A read: list issues
 
 The web handler:
 
@@ -636,17 +696,33 @@ pub async fn list_issues(State(state): State<AppState>, path: ProjectPath,
     let actor = session.actor();                                  // surface::web
     let deps  = state.operation_deps();
     let query = app_issues::wire::issue_query(&params)?;          // query params -> IssueQuery
-    let page  = issue::list(&deps, &actor, path.project_ref(), query,
-                            IssueInclude::web_list()).await?;     // 401/403/404
+    let page  = issue::list(&deps, &actor, IssueListScope::Project(path.project_ref()),
+                            query, IssueInclude::web_list()).await?;   // 401/403/404
     Ok(app_issues::render::issue_page(&page, actor.timezone.as_deref()))
 }
 ```
 
-Inside `issue::list`: resolve the project, load `MemberFacts`, apply
+```rust
+pub enum IssueListScope<'a> {
+    Project(ProjectRef<'a>),
+    Workspace(WorkspaceRef<'a>),              // every project the actor may read
+}
+```
+
+Inside `issue::list`, for a project: resolve the project, load `MemberFacts`, apply
 `rule(Action::IssueList)` to get the scope (for example, a guest sees only the issues
 they created), compile the filters and ordering from `IssueQuery`, and call the
-`read::issue` list loader with the scope. The v1 handler and the MCP tool call the same
-function with their own query adapter, their own `IssueInclude` and their own renderer.
+`read::issue` list loader with the scope.
+
+For a workspace, the operation does the same across every project the actor may read,
+in one query: the per-project scope, the ordering and the limit are all applied by the
+loader. A frontend never loops over projects, because it would then own authorization,
+ordering and paging across them. The MCP list tool needs this today: its project
+argument is optional, and without one it returns the caller's visible issues across
+the workspace, ordered and limited as one list.
+
+The v1 handler and the MCP tool call the same function with their own query adapter,
+their own `IssueInclude` and their own renderer.
 
 ## 6. Overlay contract
 
@@ -691,25 +767,25 @@ the same PR.
 
 ## 8. Risks
 
-| Risk                                                                               | Mitigation                                                                                                                                                                                  |
-| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A migration silently changes behaviour no test pins (971 ported bugs are unpinned) | D12: coverage first. The coverage unit for an action lists the `PB-` rows in its handler and pins or waives each.                                                                           |
-| The contract matrix does not run on PRs, and `main` is often red                   | UOP-01 and UOP-02: a one-command local runner and a green baseline on the project branch. UOP-06: an on-demand PR job for the affected suites.                                              |
-| `main` changes code the branch has already moved, and the change is lost           | UOP-80: `main` is merged into the branch at least daily, never rebased. UOP-81: each such change is ported into the operation under its own issue (`execution.md` §3.1).                    |
-| `main` gains endpoints in the old shape while the project runs                     | The layering guard also runs on `main` (UOP-04), so new handlers there stay thin. The catalogue check on every catch-up merge turns each new route into an inventory and a migration issue. |
-| The final merge is one large change to `main`                                      | Stage 6 validates the branch as a whole (D20). Stage 7: a last catch-up, the contract matrix and the journeys green on the merge result, and a rehearsed rollback.                          |
-| The branch gets no production traffic before the final merge                       | The branch is deployed to the test host continuously (UOP-09), exercised after every wave, and used by the team for its daily work during validation (UOP-87).                              |
-| An agent edits a test or fixture to make it pass                                   | D12 as a CI rule: a migration PR that touches `contract-tests/` or `fixtures/` without a `DIFF-n` reference fails.                                                                          |
-| Two agents edit the same 9,000-line handler file                                   | Lanes: one open migration issue per handler file (`execution.md` §5).                                                                                                                       |
-| Merging the two validators changes error order or query count that a suite pins    | The kernel keeps lazy, ordered probes; the pilot measures how strictly suites pin them before the rest starts.                                                                              |
-| The permission merge widens or narrows access by accident                          | Rules are transcribed per action from the existing tables, with a generated before-and-after matrix reviewed in the PR; bypass differences are decision issues, never defaults.             |
-| Overlay breaks on an OSS change                                                    | Legacy signatures are frozen until the overlay moves; the overlay compile check already runs on OSS PRs.                                                                                    |
-| A shared read path makes list endpoints slower or adds queries                     | `IssueInclude` lets each frontend load only what it renders. UOP-89 pilots list and get on issues and compares query count and timing with today before other reads start.                  |
-| The recipe is wrong in ways the pilot does not expose                              | Waves: five issues, review, fix the recipe, then widen.                                                                                                                                     |
-| The work stalls half-way, leaving two patterns                                     | The branch works after every PR, so it can be merged to `main` in a partial state; the ratchet prevents backsliding; the catalogue shows exactly what remains.                              |
-| Handler shrinkage breaks 19,800 Python-citation comments and module docs           | Comments move with the code they describe; a citation on deleted parity behaviour is deleted with it.                                                                                       |
-| Feature work continues in the old shape                                            | The ratchet blocks new violations on the branch and on `main` (UOP-04 lands on both); `AGENTS.md` points new endpoints at the recipe.                                                       |
-| `lint-staged` reformats goldens in an unrelated commit                             | Migration PRs do not stage fixtures; the rule above catches it.                                                                                                                             |
+| Risk                                                                               | Mitigation                                                                                                                                                                                                            |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A migration silently changes behaviour no test pins (971 ported bugs are unpinned) | D12: coverage first. The coverage unit for an action lists the `PB-` rows in its handler and pins or waives each.                                                                                                     |
+| The contract matrix does not run on PRs, and `main` is often red                   | UOP-01 and UOP-02: a one-command local runner and a green baseline on the project branch. UOP-06: an on-demand PR job for the affected suites.                                                                        |
+| `main` changes code the branch has already moved, and the change is lost           | UOP-80: `main` is merged into the branch at least daily, never rebased. UOP-81: each such change is ported into the operation under its own issue (`execution.md` §3.1).                                              |
+| `main` gains endpoints in the old shape while the project runs                     | The layering guard also runs on `main` (UOP-04), so new handlers there stay thin. The catalogue check on every catch-up merge turns each new route into an inventory and a migration issue.                           |
+| The final merge is one large change to `main`                                      | Stage 6 validates the branch as a whole (D20). Stage 7: a last catch-up, the contract matrix and the journeys green on the merge result, and a rehearsed rollback.                                                    |
+| The branch gets no production traffic before the final merge                       | The branch is deployed to the test host continuously (UOP-09), exercised after every wave, and used by the team for its daily work during validation (UOP-87).                                                        |
+| An agent edits a test or fixture to make it pass                                   | D12 as a CI rule: a migration PR that touches `contract-tests/` or `fixtures/` without a `DIFF-n` reference fails.                                                                                                    |
+| Two agents edit the same 9,000-line handler file                                   | Lanes: one open migration issue per handler file (`execution.md` §5).                                                                                                                                                 |
+| Merging the two validators changes error order or query count that a suite pins    | The kernel keeps lazy, ordered probes; the pilot measures how strictly suites pin them before the rest starts.                                                                                                        |
+| The permission merge widens or narrows access by accident                          | Rules are transcribed per action from the existing tables, with a generated before-and-after matrix reviewed in the PR; bypass differences are decision issues, never defaults.                                       |
+| Overlay breaks on an OSS change                                                    | Legacy signatures are frozen until the overlay moves. The overlay compile check runs on every project PR against the private `new_bk_dev`, and against the merge result before the final merge (`execution.md` §3.1). |
+| A shared read path makes list endpoints slower or adds queries                     | `IssueInclude` lets each frontend load only what it renders. UOP-89 pilots list and get on issues and compares query count and timing with today before other reads start.                                            |
+| The recipe is wrong in ways the pilot does not expose                              | Waves: five issues, review, fix the recipe, then widen.                                                                                                                                                               |
+| The work stalls half-way, leaving two patterns                                     | The branch works after every PR, so it can be merged to `main` in a partial state; the ratchet prevents backsliding; the catalogue shows exactly what remains.                                                        |
+| Handler shrinkage breaks 19,800 Python-citation comments and module docs           | Comments move with the code they describe; a citation on deleted parity behaviour is deleted with it.                                                                                                                 |
+| Feature work continues in the old shape                                            | The ratchet blocks new violations on the branch and on `main` (UOP-04 lands on both); `AGENTS.md` points new endpoints at the recipe.                                                                                 |
+| `lint-staged` reformats goldens in an unrelated commit                             | Migration PRs do not stage fixtures; the rule above catches it.                                                                                                                                                       |
 
 ## 9. Units
 
@@ -798,5 +874,6 @@ session looks exactly like that person; that is a product and security design of
 own.
 
 The one thing this design does to keep the extension cheap: **every operation takes the
-whole `&Actor`, never a bare user id** (`execution.md` §8, rule 13). A new field on
-`Actor` then reaches every operation without a signature change.
+whole `&Actor`, never a bare user id** (`execution.md` §8, rule 13). `open` receives it
+and the grant carries it into `apply` (D3). A new field on `Actor` then reaches every
+operation without a signature change.
