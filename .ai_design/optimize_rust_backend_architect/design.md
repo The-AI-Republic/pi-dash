@@ -362,20 +362,20 @@ These let an agent resolve most drift without a human. Approved by the maintaine
 2026-12-10. Two copies that give opposite answers still go to the maintainer case by
 case.
 
-| Situation                                                                      | Default                                                                                                  |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| One frontend enforces a permission or policy check and another omits it        | The check applies on every frontend (D17).                                                               |
-| One frontend grants an explicit exception (creator, workspace admin)           | The exception applies on every frontend (D17). The web copy is the reference for user access rules.      |
-| One frontend applies a rule only when a run id is present                      | Caller context: the rule stays keyed on the run id and moves into the operation unchanged.               |
-| Two copies give opposite answers for the same actor and neither is an omission | Decision issue. Do not guess.                                                                            |
-| One frontend validates more strictly                                           | The stricter validation applies everywhere, unless the web frontend demonstrably sends the looser input. |
-| A frontend accepts extra input fields (`description_markdown`, `created_by`)   | Caller context: keep them on that frontend's adapter only.                                               |
-| The same outcome has different status codes                                    | Wire: each frontend keeps its own until a decision says otherwise.                                       |
-| The same outcome has different error text or keys                              | Wire: each frontend keeps its own.                                                                       |
-| Two independent validation errors are reported in a different order            | The operation's order wins. Record a `DIFF-n` row only if a contract test pins the old order.            |
-| A deactivated user is served on a token path but not on a session path         | Refuse the deactivated user on every path (D17; approved 2026-12-09).                                    |
-| A ported Django bug is present in one copy only                                | The fixed behaviour wins; note the `PB-` id.                                                             |
-| Anything else                                                                  | Decision issue.                                                                                          |
+| Situation                                                                      | Default                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One frontend enforces a permission or policy check and another omits it        | The check applies on every frontend (D17).                                                                                                                                                     |
+| One frontend grants an explicit exception (creator, workspace admin)           | The exception applies on every frontend (D17). The web copy is the reference for user access rules. The exception admits the action; it does not reach a field that carries authority (below). |
+| One frontend applies a rule only when a run id is present                      | Caller context: the rule stays keyed on the run id and moves into the operation unchanged.                                                                                                     |
+| Two copies give opposite answers for the same actor and neither is an omission | Decision issue. Do not guess.                                                                                                                                                                  |
+| One frontend validates more strictly                                           | The stricter validation applies everywhere, unless the web frontend demonstrably sends the looser input.                                                                                       |
+| A frontend accepts extra input fields (`description_markdown`, `created_by`)   | Caller context: keep them on that frontend's adapter only. A field that carries authority (`created_by`) keeps the access rule it has today: a widened exception does not reach it (§5.2).     |
+| The same outcome has different status codes                                    | Wire: each frontend keeps its own until a decision says otherwise.                                                                                                                             |
+| The same outcome has different error text or keys                              | Wire: each frontend keeps its own.                                                                                                                                                             |
+| Two independent validation errors are reported in a different order            | The operation's order wins. Record a `DIFF-n` row only if a contract test pins the old order.                                                                                                  |
+| A deactivated user is served on a token path but not on a session path         | Refuse the deactivated user on every path (D17; approved 2026-12-09).                                                                                                                          |
+| A ported Django bug is present in one copy only                                | The fixed behaviour wins; note the `PB-` id.                                                                                                                                                   |
+| Anything else                                                                  | Decision issue.                                                                                                                                                                                |
 
 ## 3. Non-goals
 
@@ -476,6 +476,7 @@ pub struct Rule {
     pub archived: ArchivedRule,          // Refuse | Allow
     pub require_active_user: bool,
     pub settings: &'static [Setting],    // project settings the decision reads
+    pub role_only_fields: &'static [Field], // fields a bypass does not cover (`created_by`)
     pub custom: Option<CustomCheck>,     // for rules that do not reduce to the fields above
 }
 pub const fn rule(action: Action) -> Rule { /* the one table */ }
@@ -484,7 +485,12 @@ pub const fn rule(action: Action) -> Rule { /* the one table */ }
 pub struct MemberFacts { /* private */ }
 
 /// Proof that `authorize` passed for this action on this project.
-pub struct ProjectGrant { /* private: action, project, facts */ }
+pub struct ProjectGrant { /* private: action, project, facts, basis */ }
+
+/// How the grant was earned. A grant earned through an exception is narrower than one
+/// earned by role, and one earned as creator is re-checked on the locked row (§5.2).
+pub enum GrantBasis { Role, Creator, WorkspaceAdmin }
+impl ProjectGrant { pub fn basis(&self) -> GrantBasis; }
 
 pub async fn authorize_project(
     deps: &Deps, actor: &Actor, action: Action, project: ProjectRef<'_>,
@@ -649,7 +655,8 @@ Inside `apply`, in one fixed order:
    grant for one project cannot write an issue that now sits in another. Every later
    step reads this row, not the grant's snapshot. The lock is `FOR NO KEY UPDATE`, the
    one the update itself takes, so other requests can still add comments and other
-   child rows to the issue.
+   child rows to the issue. The two access checks described below then run against
+   this row, before any other rule.
 2. Run rules, from the grant's actor:
    - the work-type lock, only when the run is explicit (`RunContext.explicit`);
    - the run-policy gate on a state change, skipped when the run is explicit;
@@ -665,7 +672,8 @@ Inside `apply`, in one fixed order:
    `apply_execution_target_in`, the existing form of that step for a caller that
    already holds a transaction. It can change the issue's runner and pod and the queued
    run. Then commit.
-8. After the commit: drain the pod through `Deps`.
+8. After the commit, through `Deps`: the activity and transition effects, then the pod
+   drain.
 9. Return `IssueUpdated`: the locked row as `before`, the row as written by steps 6 and
    7 as `after`. A v1 response built from `after` must agree with a GET that follows
    it.
@@ -675,6 +683,45 @@ the commit, as it is today, it would write with the lock already released: of tw
 requests assigning different runners, the older one's follow-up could land last and
 overwrite the newer assignment. Only the pod drain, which calls outside the database,
 stays after the commit.
+
+**An exception admits the action, not every field.** The grant records how it was
+earned: by project role, as the issue's creator, or as a workspace admin
+(`GrantBasis`). Two checks follow from that, both on the locked row.
+
+- _A creator's grant is checked again._ `open` decided "this actor created the issue"
+  from a row read before the lock. If the locked row names a different creator, the
+  request is refused as forbidden.
+- _A field that carries authority needs the role._ `created_by` is the one such field
+  on this action. The web handler ignores it. v1 accepts it, and today requires a
+  project admin or member, with no creator exception. D17 brings the creator and
+  workspace-admin exceptions to v1; without this check they would bring `created_by`
+  with them, and a guest who created an issue could hand it to another user. The
+  creator decides who may update and delete the issue and which runs may work on it
+  (`domain/issue_assignment.rs`). So a change to `created_by` is accepted only on a
+  grant earned by role, which is today's rule. Nobody gains or loses the ability.
+
+The fields are listed per action in the rule table (`role_only_fields`), so the check
+is not written by hand in each operation. Each family's coverage issue lists the
+fields of its action that decide access or run eligibility, and the build issue adds
+them to the table.
+
+**A transition effect that has been overtaken is dropped.** The transition hook runs
+after the commit, with the old and new state the request captured, and the row lock
+is released by then. Take two updates one after the other: A moves the issue from In
+Progress to Backlog, B moves it back. If A's hook runs after B's, it switches the
+issue's scheduler off, and the issue sits in In Progress with nothing scheduled. This
+happens on `main` today (`orchestration/entries.rs`, `fire_state_transition`); the row
+lock in step 1 does not prevent it.
+
+The fix is in the transition handler, not in the operation. Under a lock that orders
+transition effects for one issue, the handler reads the issue's current state. If it
+is not the state the request moved to, a later change has overtaken this one: the
+handler writes nothing and creates no run. The request that committed the current
+state has its own hook. Today's handler takes the issue's scheduler row lock, which
+serves when that row exists; the unit covers the case where it does not. The test
+holds A's hook, lets B finish, releases A, and checks both the issue's state and its
+scheduler. A second test covers three moves that end where the first one went, so two
+hooks carry the same destination: at most one run is created. This is UOP-29.
 
 **One connection from lock to commit.** Steps 1 to 7 run every statement on the
 transaction's own connection: the validation probes, and the assignee and label writes
@@ -710,23 +757,26 @@ today. In a race it can be one write behind the locked row. The stored row canno
 
 ### 5.3 What changes for callers of this action
 
-| Change                                                                                                       | Class (D10)      | Needs a decision                          |
-| ------------------------------------------------------------------------------------------------------------ | ---------------- | ----------------------------------------- |
-| MCP starts enforcing the run-policy gate on a state change                                                   | Drift            | no: D17                                   |
-| Web and MCP start enforcing the work-type lock and the own-issue-run refusal                                 | Caller context   | no: they only apply when a run is present |
-| Creator and workspace-admin bypass: web only today                                                           | Drift            | no: D17, applies on every frontend        |
-| External-id duplicate guard: v1 and MCP only today                                                           | Drift            | default rule (stricter wins)              |
-| Git-sync lock on name and description: web only today                                                        | Drift            | default rule (stricter wins)              |
-| Pod reassign refused on any change (v1) or only when a pod is already set (web)                              | Drift            | **yes**                                   |
-| Deactivated users served on API-token paths                                                                  | Drift (security) | no: refused everywhere (approved)         |
-| `PUT .../issues/<pk>/` has no role gate                                                                      | Drift (security) | default rule; confirm                     |
-| Order of two independent validation errors                                                                   | Drift            | default rule                              |
-| Web: the run-policy gate now runs before field validation, so a request that fails both answers 403, not 400 | Drift            | default rule (the operation's order)      |
-| Web: a missing issue sent with an unreadable body answers 404, not 415 or 400 (D3)                           | Drift            | default rule (the operation's order)      |
-| Two concurrent updates to different fields of one issue both take effect (D3)                                | Fix              | no                                        |
-| Assignee and label changes are rolled back when the issue save fails; today they stay written (§5.2)         | Fix              | confirm                                   |
-| An issue moved to another project between `open` and `apply` is not written; the request answers not found   | Fix              | no                                        |
-| Field names, 204 vs 200, error text                                                                          | Wire             | no                                        |
+| Change                                                                                                                                  | Class (D10)      | Needs a decision                          |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | ----------------------------------------- |
+| MCP starts enforcing the run-policy gate on a state change                                                                              | Drift            | no: D17                                   |
+| Web and MCP start enforcing the work-type lock and the own-issue-run refusal                                                            | Caller context   | no: they only apply when a run is present |
+| Creator and workspace-admin bypass: web only today                                                                                      | Drift            | no: D17, applies on every frontend        |
+| External-id duplicate guard: v1 and MCP only today                                                                                      | Drift            | default rule (stricter wins)              |
+| Git-sync lock on name and description: web only today                                                                                   | Drift            | default rule (stricter wins)              |
+| Pod reassign refused on any change (v1) or only when a pod is already set (web)                                                         | Drift            | **yes**                                   |
+| Deactivated users served on API-token paths                                                                                             | Drift (security) | no: refused everywhere (approved)         |
+| `PUT .../issues/<pk>/` has no role gate                                                                                                 | Drift (security) | default rule; confirm                     |
+| Order of two independent validation errors                                                                                              | Drift            | default rule                              |
+| Web: the run-policy gate now runs before field validation, so a request that fails both answers 403, not 400                            | Drift            | default rule (the operation's order)      |
+| Web: a missing issue sent with an unreadable body answers 404, not 415 or 400 (D3)                                                      | Drift            | default rule (the operation's order)      |
+| Two concurrent updates to different fields of one issue both take effect (D3)                                                           | Fix              | no                                        |
+| Assignee and label changes are rolled back when the issue save fails; today they stay written (§5.2)                                    | Fix              | confirm                                   |
+| An issue moved to another project between `open` and `apply` is not written; the request answers not found                              | Fix              | no                                        |
+| Changing `created_by` (v1) still needs a project admin or member role; the creator and workspace-admin exceptions do not cover it       | Caller context   | no: today's access is kept                |
+| A grant earned as the issue's creator is refused when the locked row names another creator                                              | Fix              | no                                        |
+| A transition effect overtaken by a later state change is dropped; today it can leave an issue in a running stage with its scheduler off | Fix              | no                                        |
+| Field names, 204 vs 200, error text                                                                                                     | Wire             | no                                        |
 
 ### 5.4 A read: list issues
 
@@ -899,6 +949,9 @@ and the agent rules.
 15. **How the merged build reaches production:** whether it can go to a share of traffic
     first, or with the previous build kept ready to switch back to. Not designed here;
     it depends on the deployment setup.
+16. **Where the transition-ordering fix lands (§5.2, UOP-29):** production has the fault
+    today. Default: fixed on `new_bk_dev` with the pilot. **To confirm:** or fix it on
+    `main` now as an ordinary bug, and let the branch receive it by catch-up.
 
 ## 12. Future extension: telling AI operations from human ones
 
