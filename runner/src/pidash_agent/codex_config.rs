@@ -126,7 +126,7 @@ fn render_engine_config_inner(
         None => String::new(),
     };
     format!(
-        r#"# Managed by Pi Dash. Edits are overwritten on launch.
+        r#"# Managed by Open Dash. Edits are overwritten on launch.
 model_provider = "pidash"
 model = "{model}"
 approval_policy = "on-request"
@@ -136,7 +136,7 @@ sandbox_mode = "workspace-write"
 web_search = "disabled"
 {catalog_line}
 [model_providers.pidash]
-name = "Pi Dash"
+name = "Open Dash"
 base_url = "{base_url}"
 wire_api = "responses"
 [model_providers.pidash.auth]

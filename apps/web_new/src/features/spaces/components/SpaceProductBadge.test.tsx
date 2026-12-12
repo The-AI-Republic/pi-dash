@@ -41,7 +41,7 @@ describe("SpaceProductBadge", () => {
     expect(badge).toHaveAttribute("target", "_blank");
     expect(badge.getAttribute("rel")).toContain("noopener");
     expect(badge).toHaveTextContent("Built with");
-    expect(badge).toHaveTextContent("Pi Dash Publish");
+    expect(badge).toHaveTextContent("Open Dash Publish");
     expect(badge.className).toContain("fixed");
   });
 

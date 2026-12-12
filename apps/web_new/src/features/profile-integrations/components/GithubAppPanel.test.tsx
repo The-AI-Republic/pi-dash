@@ -56,7 +56,7 @@ describe("GithubAppPanel", () => {
 
   it("invites an install before anything is connected", () => {
     renderPanel({ workspace: workspace({ connected: false }) });
-    expect(screen.getByText("Install the Pi Dash GitHub App for Acme.")).toBeInTheDocument();
+    expect(screen.getByText("Install the Open Dash GitHub App for Acme.")).toBeInTheDocument();
     expect(screen.getByText(UNCONNECTED_COPY)).toBeInTheDocument();
     expect(screen.queryByText("Live")).not.toBeInTheDocument();
     expect(screen.queryByTestId("github-app-status")).not.toBeInTheDocument();

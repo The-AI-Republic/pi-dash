@@ -77,7 +77,7 @@ afterEach(() => {
 });
 
 describe("DesktopAssistant", () => {
-  it("mounts the local chat for the Pi Dash Agent when the agent is available", async () => {
+  it("mounts the local chat for the Open Dash Agent when the agent is available", async () => {
     render({ requestedSessionId: "s-1", initialMessage: "hello from Home" });
     const slot = await screen.findByTestId("descriptor-chat-slot");
     expect(slot).toHaveAttribute("data-runner", "pidash-builtin");
@@ -89,7 +89,7 @@ describe("DesktopAssistant", () => {
     contracts.getPidashAgentProfile.mockResolvedValue(profile(false, "managed_runner_disabled"));
     render();
     expect(await screen.findByTestId("assistant-desktop-unavailable-reason")).toHaveTextContent(
-      "The Pi Dash Agent is switched off on this server."
+      "The Open Dash Agent is switched off on this server."
     );
     expect(screen.queryByTestId("descriptor-chat-slot")).toBeNull();
   });

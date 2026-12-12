@@ -119,7 +119,7 @@ afterEach(() => {
 describe("UseCaseSetupStep", () => {
   it("lists every shared use case with submit disabled", () => {
     renderStep({});
-    expect(screen.getByRole("heading", { name: "What brings you to Pi Dash?" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "What brings you to Open Dash?" })).toBeInTheDocument();
     for (const useCase of ONBOARDING_USE_CASES) {
       expect(screen.getByRole("checkbox", { name: useCase })).toBeInTheDocument();
     }

@@ -645,8 +645,7 @@ static INSTALL_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 /// running. Phrased to be accurate whether the in-flight install is a
 /// double-click or the silent startup auto-install (which the user never
 /// explicitly triggered), so it doesn't read as "you did something wrong".
-const INSTALL_BUSY_MESSAGE: &str =
-    "Open Dash is already setting up the pidash CLI — please wait for it to finish, then try again.";
+const INSTALL_BUSY_MESSAGE: &str = "Open Dash is already setting up the pidash CLI — please wait for it to finish, then try again.";
 
 /// RAII guard over [`INSTALL_IN_PROGRESS`]. [`acquire`](Self::acquire) returns
 /// `None` when an install is already in flight (the `compare_exchange` failed);

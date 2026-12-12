@@ -39,7 +39,7 @@ const INFO: AboutInfo = {
   notices: [
     {
       file: "pidash-LICENSE.txt",
-      component: "Pi Dash",
+      component: "Open Dash",
       license: "AGPL-3.0-only",
       text: "GNU AFFERO GENERAL PUBLIC LICENSE\nVersion 3",
     },
@@ -91,7 +91,7 @@ describe("DesktopAboutControlView", () => {
     // The engine is no longer bundled (PIDESKAPP-226); the summary must not claim it is.
     expect(ABOUT_LICENSING_SUMMARY).not.toContain("Apache");
 
-    const pidash = within(dialog).getByRole("region", { name: "Pi Dash — AGPL-3.0-only" });
+    const pidash = within(dialog).getByRole("region", { name: "Open Dash — AGPL-3.0-only" });
     // Licence text is shown verbatim and keeps its line breaks.
     expect(pidash.querySelector("pre")?.textContent).toBe("GNU AFFERO GENERAL PUBLIC LICENSE\nVersion 3");
   });

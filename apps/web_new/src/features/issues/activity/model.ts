@@ -308,8 +308,8 @@ function worklogSentence(verb: string, previous: string, value: string): string 
 
 /** Who the row credits: the actor, or the product for its own actions. */
 export function activityActorName(activity: Pick<IssueActivity, "field" | "new_value" | "actor_detail">): string {
-  if (activity.field === "agent_wait" || activity.field === "agent_wake") return "Pi Dash";
-  if (activity.field === "archived_at" && activity.new_value === "archive") return "Pi Dash";
+  if (activity.field === "agent_wait" || activity.field === "agent_wake") return "Open Dash";
+  if (activity.field === "archived_at" && activity.new_value === "archive") return "Open Dash";
   return activity.actor_detail?.display_name ?? "Unknown author";
 }
 

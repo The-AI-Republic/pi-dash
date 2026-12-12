@@ -103,7 +103,7 @@ describe("IntegrationsSettingsPage", () => {
     expect(within(screen.getByTestId("github-app-panel")).getByText("Installed for octo on Acme.")).toBeInTheDocument();
     await user.selectOptions(picker, "beta");
     expect(
-      within(screen.getByTestId("github-app-panel")).getByText("Install the Pi Dash GitHub App for Beta.")
+      within(screen.getByTestId("github-app-panel")).getByText("Install the Open Dash GitHub App for Beta.")
     ).toBeInTheDocument();
   });
 

@@ -162,7 +162,7 @@ async fn drive(
                 "{}",
                 err_json(&format!(
                     "timed out after {}s waiting for the assistant; the turn may still be \
-                     running — check Pi Dash to see the result",
+                     running — check Open Dash to see the result",
                     timeout.as_secs()
                 ))
             );
@@ -184,8 +184,8 @@ fn explain_post_error(err: CliError) -> CliError {
     match code.as_deref() {
         Some("llm_config_missing") => CliError::new(
             EXIT_INVALID,
-            "the Pi Dash AI assistant is not set up yet. It is BYOK (bring your own key): \
-             add your LLM provider and API key under Settings → AI assistant in Pi Dash, \
+            "the Open Dash AI assistant is not set up yet. It is BYOK (bring your own key): \
+             add your LLM provider and API key under Settings → AI assistant in Open Dash, \
              then run `pidash ai` again",
         ),
         Some("turn_active") => CliError::new(

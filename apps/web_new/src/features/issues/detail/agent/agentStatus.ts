@@ -401,7 +401,7 @@ export function agentStatusView(
 /** Executor tile: Pi Dash Agent, a (possibly third-party) local runner,
  * or a retired cloud run (spec §7.1 three-way mapping). */
 export function executorLabel(executorKind: string): string {
-  if (executorKind === "managed_runner") return "Pi Dash Agent";
+  if (executorKind === "managed_runner") return "Open Dash Agent";
   if (executorKind === "cloud_agent") return "Cloud agent run (retired)";
   return "Local runner";
 }

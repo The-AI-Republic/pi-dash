@@ -153,7 +153,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
     let outcome = login_and_bind_workspace(&args, paths).await?;
 
     println!();
-    println!("Start using Pi Dash at {}", outcome.cloud_url);
+    println!("Start using Open Dash at {}", outcome.cloud_url);
     Ok(())
 }
 
@@ -180,7 +180,7 @@ async fn login_and_bind_workspace(args: &Args, paths: &Paths) -> Result<LoginOut
     // this host is already enrolled, repeating the URL back is noise.
     if source == CloudUrlSource::Default {
         println!();
-        println!("Connecting to Pi Dash at {cloud_url}");
+        println!("Connecting to Open Dash at {cloud_url}");
         println!("(Self-hosted? Cancel and run `pidash auth login --url <YOUR-URL>` instead.)");
     }
 

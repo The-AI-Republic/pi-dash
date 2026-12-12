@@ -402,7 +402,7 @@ async fn run_agent_checks(
                 checks.push(Check {
                     name: tag("codex-auth"),
                     ok: true,
-                    detail: "Pi Dash-managed Codex credentials (via desktop host)".to_string(),
+                    detail: "Open Dash-managed Codex credentials (via desktop host)".to_string(),
                     blocker: false,
                 });
             } else {

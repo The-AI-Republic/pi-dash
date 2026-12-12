@@ -44,7 +44,7 @@ export function RuntimeSignOutDialog(): React.ReactElement {
   return (
     <Dialog
       title="Sign out?"
-      description="Signing out removes this account's credentials from this computer. Its chats with the Pi Dash Agent stay on this computer, hidden until the account signs in again."
+      description="Signing out removes this account's credentials from this computer. Its chats with the Open Dash Agent stay on this computer, hidden until the account signs in again."
       open={isOpen}
       onOpenChange={() => settle(null)}
       actions={

@@ -23,7 +23,7 @@ export interface InstallCallback {
 /** Failure codes the host can send, with the wording the member sees. */
 export const INSTALL_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   actor_mismatch: `This install session was started by a different ${PRODUCT_NAME} user.`,
-  github_verification_failed: "Pi Dash could not verify the GitHub installation.",
+  github_verification_failed: "Open Dash could not verify the GitHub installation.",
   login_required: `Sign in to ${PRODUCT_NAME} and start the GitHub App install again.`,
   installation_not_visible_to_user: "Your GitHub account cannot access that installation.",
   missing_installation_id: "GitHub did not return an installation id.",

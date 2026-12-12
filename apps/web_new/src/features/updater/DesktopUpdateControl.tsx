@@ -15,7 +15,7 @@ import { platform } from "../../core/platform/index.js";
 import { useUpdaterState, type UpdaterState } from "./state.js";
 
 /** Accessible name of the install control; the release follows. */
-export const UPDATE_CONTROL_LABEL = "Update to Pi Dash";
+export const UPDATE_CONTROL_LABEL = "Update to Open Dash";
 
 /** Retry action shown after a failed install. */
 export const UPDATE_RETRY_LABEL = "Try again";

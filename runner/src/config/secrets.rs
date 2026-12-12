@@ -93,7 +93,7 @@ impl SecretError {
 fn keyring_error(e: keyring::Error) -> SecretError {
     match e {
         keyring::Error::Ambiguous(_) => {
-            SecretError::permanent("the keychain holds more than one Pi Dash item with this name")
+            SecretError::permanent("the keychain holds more than one Open Dash item with this name")
         }
         keyring::Error::BadEncoding(_) => {
             SecretError::permanent("the keychain item is not valid text")
@@ -724,7 +724,7 @@ pub fn plan_write(
         // keychain, a prompt nobody answered). Writing it would store only
         // the ones that were read and delete the rest.
         anyhow::bail!(
-            "the {} did not return every Pi Dash credential when the config was loaded \
+            "the {} did not return every Open Dash credential when the config was loaded \
              (unread: {}); unlock it (or sign in to the desktop session) and try again",
             backend.name(),
             cfg.auth.unread_keyring_items.join(", ")
@@ -736,7 +736,7 @@ pub fn plan_write(
         // items, a value that is not text). Waiting does not help; signing
         // in or out again replaces or forgets them.
         anyhow::bail!(
-            "the {} holds Pi Dash credential(s) it cannot return ({}): duplicate or \
+            "the {} holds Open Dash credential(s) it cannot return ({}): duplicate or \
              damaged items. Run `pidash auth logout` (add --local-only if the server \
              is unreachable) or `pidash auth login` to forget and replace them, or \
              remove the duplicates with your keychain tool",
@@ -796,7 +796,7 @@ pub fn plan_write(
         // Moving the secrets to the file would have to drop these items,
         // which belong to credentials this command does not own.
         anyhow::bail!(
-            "the {} holds Pi Dash credential(s) it cannot return ({}); sign them out \
+            "the {} holds Open Dash credential(s) it cannot return ({}); sign them out \
              (`pidash auth logout`) before moving the credentials to config.toml",
             backend.name(),
             kept_broken.join(", ")

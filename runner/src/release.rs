@@ -339,7 +339,7 @@ pub async fn stage_from_dir(
     let linux = target.contains("linux");
     let agent_versions = crate::pidash_agent::install::payload_versions(&extracted, windows, linux)
         .with_context(|| {
-            format!("{tag}'s Pi Dash Agent payload is not usable; nothing was installed")
+            format!("{tag}'s Open Dash Agent payload is not usable; nothing was installed")
         })?
         .into_iter()
         .map(|(name, _)| name)

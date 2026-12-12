@@ -211,10 +211,10 @@ async fn swap_to(new_version: &str) -> Result<()> {
                 .await
                 .context("the update task panicked")??;
         for v in &outcome.installed {
-            tracing::info!(version = %v, "installed Pi Dash Agent for update");
+            tracing::info!(version = %v, "installed Open Dash Agent for update");
         }
         for v in &outcome.already_present {
-            tracing::info!(version = %v, "Pi Dash Agent for update already installed");
+            tracing::info!(version = %v, "Open Dash Agent for update already installed");
         }
         Ok(())
     }
@@ -242,7 +242,7 @@ pub(crate) fn apply_update(
     )
     .with_context(|| {
         format!(
-            "installing the Pi Dash Agent of {} into {} (pidash was not updated)",
+            "installing the Open Dash Agent of {} into {} (pidash was not updated)",
             staged.tag,
             root.display()
         )
@@ -523,7 +523,7 @@ mod tests {
         )
         .await
         .expect_err("the update must fail");
-        assert!(format!("{err:#}").contains("Pi Dash Agent"), "{err:#}");
+        assert!(format!("{err:#}").contains("Open Dash Agent"), "{err:#}");
         assert_untouched(&exe, &root);
     }
 

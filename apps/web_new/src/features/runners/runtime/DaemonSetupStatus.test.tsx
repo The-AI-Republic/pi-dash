@@ -19,7 +19,7 @@ describe("DaemonSetupStatus", () => {
   it("shows non-modal progress with no confirmation", () => {
     publishSetupStatus({ kind: "running", step: "engine" });
     render(<DaemonSetupStatus workspaceSlug="ws" />);
-    expect(screen.getByRole("status")).toHaveTextContent("installing the Pi Dash Agent");
+    expect(screen.getByRole("status")).toHaveTextContent("installing the Open Dash Agent");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     act(() => publishSetupStatus(null));

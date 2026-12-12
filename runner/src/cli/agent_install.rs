@@ -54,11 +54,11 @@ pub async fn ensure_agent_installed(
 
     let name = agent.display_name();
     println!();
-    println!("⚠ Pi Dash could not run the {name} CLI (`{binary}`) on this machine.");
+    println!("⚠ Open Dash could not run the {name} CLI (`{binary}`) on this machine.");
     println!("  This runner drives {name}, so its runs will fail until `{binary}` is installed.");
 
     if skip_install {
-        println!("  --skip-agent-install was set, so Pi Dash won't install it for you.");
+        println!("  --skip-agent-install was set, so Open Dash won't install it for you.");
         open_install_page(agent);
         return;
     }
@@ -67,7 +67,7 @@ pub async fn ensure_agent_installed(
     let installer = match agent.official_installer() {
         Some(i) => i,
         None => {
-            println!("  Pi Dash has no verified official installer wired up for {name}.");
+            println!("  Open Dash has no verified official installer wired up for {name}.");
             open_install_page(agent);
             return;
         }

@@ -162,8 +162,8 @@ describe("ActivityEntryRow", () => {
         activity={activity({ field: "agent_wait", verb: "created", old_value: "10", new_value: "1" })}
       />
     );
-    expect(screen.queryByRole("link", { name: "Pi Dash" })).not.toBeInTheDocument();
-    expect(screen.getByText("Pi Dash")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open Dash" })).not.toBeInTheDocument();
+    expect(screen.getByText("Open Dash")).toBeInTheDocument();
     expect(screen.getByText("chose to wait on a blocker (1 of 10).")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Agent wait" })).toBeInTheDocument();
   });
@@ -175,8 +175,8 @@ describe("ActivityEntryRow", () => {
         activity={activity({ field: "agent_wake", verb: "updated", old_value: "done", new_value: "NEWFRONT-1" })}
       />
     );
-    expect(screen.queryByRole("link", { name: "Pi Dash" })).not.toBeInTheDocument();
-    expect(screen.getByText("Pi Dash")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open Dash" })).not.toBeInTheDocument();
+    expect(screen.getByText("Open Dash")).toBeInTheDocument();
   });
 
   it("falls back for an unknown actor", () => {

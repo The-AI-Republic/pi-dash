@@ -9,7 +9,7 @@ export const ASSISTANT_HEADLINE = "How can I help you today?";
 /** Landing caption, matched exactly by the AGT-038 scenario. */
 export const ASSISTANT_CAPTION = "Ask about your issues, create work, or start a coding run.";
 /** Placeholder shared by the landing, thread and dashboard composers. */
-export const ASSISTANT_PLACEHOLDER = "Ask Pi Dash to do something…";
+export const ASSISTANT_PLACEHOLDER = "Ask Open Dash to do something…";
 /** Composer label for assistive technology. */
 export const ASSISTANT_COMPOSER_LABEL = "Message the assistant";
 /** Label of the OpenHub model picker in the composer (NEWPIDASH-303). */
@@ -97,7 +97,7 @@ export const TOOL_LINK_FALLBACK = "View";
  * Heading of the desktop panel shown when the Pi Dash Agent is
  * unavailable (NEWPIDASH-300). The server's reason sentence follows.
  */
-export const DESKTOP_AGENT_UNAVAILABLE_TITLE = "The Pi Dash Agent isn't available";
+export const DESKTOP_AGENT_UNAVAILABLE_TITLE = "The Open Dash Agent isn't available";
 
 /**
  * Dashboard card suggestion chips (AGT-048), in display order. Picking one

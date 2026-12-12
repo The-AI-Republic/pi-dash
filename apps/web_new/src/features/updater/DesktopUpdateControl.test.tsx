@@ -57,7 +57,7 @@ describe("DesktopUpdateControlView", () => {
   it("names the waiting release and exposes the current one", async () => {
     const user = userEvent.setup();
     render(view(state()));
-    const control = screen.getByRole("button", { name: "Update to Pi Dash 2.0.0" });
+    const control = screen.getByRole("button", { name: "Update to Open Dash 2.0.0" });
     expect(control).toBeEnabled();
     expect(control).not.toHaveAttribute("aria-busy");
     // The sidebar action is icon-only so it cannot crowd the account row;
@@ -74,13 +74,13 @@ describe("DesktopUpdateControlView", () => {
     const user = userEvent.setup();
     const value = state();
     render(view(value));
-    await user.click(screen.getByRole("button", { name: "Update to Pi Dash 2.0.0" }));
+    await user.click(screen.getByRole("button", { name: "Update to Open Dash 2.0.0" }));
     expect(value.install).toHaveBeenCalledTimes(1);
   });
 
   it("disables itself while this page's install runs", () => {
     render(view(state({ requesting: true })));
-    const control = screen.getByRole("button", { name: "Update to Pi Dash 2.0.0" });
+    const control = screen.getByRole("button", { name: "Update to Open Dash 2.0.0" });
     expect(control).toBeDisabled();
     expect(control).toHaveAttribute("aria-busy", "true");
     expect(screen.getByText(updateInstallingHint("2.0.0"))).toBeInTheDocument();
@@ -89,7 +89,7 @@ describe("DesktopUpdateControlView", () => {
   it("reads disabled when it mounts mid-download", () => {
     // The shell's installing flag, not page memory, decides this state.
     render(view(state({ update: { ...WAITING, installing: true } })));
-    expect(screen.getByRole("button", { name: "Update to Pi Dash 2.0.0" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Update to Open Dash 2.0.0" })).toBeDisabled();
   });
 
   it("reports a failure in place with a retry that installs again", async () => {
@@ -98,7 +98,7 @@ describe("DesktopUpdateControlView", () => {
     render(view(value));
     expect(screen.getByRole("alert")).toHaveTextContent("signature mismatch");
     // The failed release stays visible and actionable.
-    expect(screen.getByRole("button", { name: "Update to Pi Dash 2.0.0" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Update to Open Dash 2.0.0" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(value.install).toHaveBeenCalledTimes(1);
   });
@@ -113,7 +113,7 @@ describe("DesktopUpdateControlView", () => {
   });
 
   it("builds the accessible name and hints from the versions", () => {
-    expect(updateControlName("3.1.0")).toBe("Update to Pi Dash 3.1.0");
+    expect(updateControlName("3.1.0")).toBe("Update to Open Dash 3.1.0");
     expect(updateReadyHint("3.1.0", "3.0.9")).toContain("3.1.0");
     expect(updateReadyHint("3.1.0", "3.0.9")).toContain("3.0.9");
     expect(updateInstallingHint("3.1.0")).toBe("Installing 3.1.0…");
@@ -122,7 +122,7 @@ describe("DesktopUpdateControlView", () => {
   it("shows release notes in the ready hint when the release carried any", async () => {
     const user = userEvent.setup();
     render(view(state({ update: { ...WAITING, notes: "Fixes the sync race." } })));
-    const control = screen.getByRole("button", { name: "Update to Pi Dash 2.0.0" });
+    const control = screen.getByRole("button", { name: "Update to Open Dash 2.0.0" });
     await user.hover(control);
     // The tooltip normalizes whitespace, so match the notes themselves;
     // the exact hint format is pinned in the test below.
@@ -152,7 +152,7 @@ describe("DesktopUpdateControl", () => {
       onAvailable: () => () => undefined,
     };
     render(<DesktopUpdateControl />);
-    const control = await screen.findByRole("button", { name: "Update to Pi Dash 2.0.0" });
+    const control = await screen.findByRole("button", { name: "Update to Open Dash 2.0.0" });
     await user.click(control);
     expect(screen.getByRole("alert")).toHaveTextContent(UPDATE_NO_RESTART_TEXT);
   });

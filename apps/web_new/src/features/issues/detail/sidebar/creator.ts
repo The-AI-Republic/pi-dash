@@ -10,7 +10,7 @@
 import type { WorkspaceMemberList } from "@open-dash/api-client";
 
 /** Product name that masks intake-bot creators. */
-export const PRODUCT_CREATOR_NAME = "Pi Dash";
+export const PRODUCT_CREATOR_NAME = "Open Dash";
 
 /** Fallback when the creator is no longer in the directory. */
 export const UNKNOWN_CREATOR_NAME = "Unknown member";

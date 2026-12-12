@@ -243,7 +243,7 @@ fn report_leftover_dirs(
         if pool_dir.exists() {
             report.push(format!(
                 "leftover pool worktrees at {:?} were left in place — they may hold \
-                 uncommitted agent work. Pi Dash no longer uses them; move or delete \
+                 uncommitted agent work. Open Dash no longer uses them; move or delete \
                  them yourself once you've saved anything you need.",
                 pool_dir.display()
             ));
@@ -265,7 +265,7 @@ fn report_leftover_dirs(
         if chat.exists() {
             report.push(format!(
                 "leftover chat worktree for runner {:?} at {:?} was left in place — it \
-                 may hold uncommitted work. Pi Dash no longer uses it; move or delete \
+                 may hold uncommitted work. Open Dash no longer uses it; move or delete \
                  it yourself once you've saved anything you need.",
                 r.name,
                 chat.display()

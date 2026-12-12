@@ -1251,7 +1251,7 @@ describe("SidebarProperties", () => {
     );
     // Runner is the only executor: a legacy value never renders an agent.
     await waitFor(() => expect(within(row("Runs on")).getByRole("button")).toHaveTextContent("WEB_pod_a"));
-    expect(screen.queryByText(/Pi Dash Cloud Agent|Pi Dash Agent/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Open Dash Cloud Agent|Open Dash Agent/)).not.toBeInTheDocument();
   });
 
   it("names the current state before the picker opens", async () => {
@@ -1327,7 +1327,7 @@ describe("SidebarProperties", () => {
     fireEvent.click(within(row("Runs on")).getByRole("button"));
     await screen.findByRole("option", { name: /WEB_pod_b/ });
     // No executor rows: Runner is the only executor.
-    expect(screen.queryByRole("option", { name: /Pi Dash Cloud Agent/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Open Dash Cloud Agent/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("option", { name: /WEB_pod_b/ }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]!.body).toEqual({

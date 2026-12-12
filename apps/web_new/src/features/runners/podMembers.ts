@@ -68,7 +68,7 @@ export const RUNNER_UPDATE_FAILED_TITLE = "Couldn't change the runner's pod";
 export const RUNNER_UPDATE_FAILED = "The runner is unchanged. Try again.";
 export const RUNNER_BUSY_MESSAGE =
   "This runner has a run in progress or reserved for it. Wait for it to finish, or cancel it, then move the runner.";
-export const PIDASH_AGENT_PROJECT_FIXED_MESSAGE = "A Pi Dash Agent can only move between pods of its own project.";
+export const PIDASH_AGENT_PROJECT_FIXED_MESSAGE = "An Open Dash Agent can only move between pods of its own project.";
 
 /**
  * What to tell the owner when a pod change is refused. Busy runners and

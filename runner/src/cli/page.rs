@@ -515,7 +515,7 @@ fn markdown_body(resp: &Value) -> Result<&str, CliError> {
         .ok_or_else(|| {
             CliError::new(
                 EXIT_SERVER,
-                "response missing 'description_markdown'; the Pi Dash server may predate page markdown",
+                "response missing 'description_markdown'; the Open Dash server may predate page markdown",
             )
         })
 }

@@ -75,13 +75,13 @@ describe("RunnersRail", () => {
     expect(screen.queryAllByTestId("runners-rail-contact")).toEqual([]);
   });
 
-  it("links an available Pi Dash Agent contact above the runner contacts", () => {
+  it("links an available Open Dash Agent contact above the runner contacts", () => {
     render(
       <RunnersRail
         scope={{ workspaceSlug: "acme" }}
         runners={[runner("r-1", "alpha")]}
         isProjectScope={false}
-        localContacts={[{ id: "pidash-builtin", name: "Pi Dash Agent", label: "Local", unavailableReason: null }]}
+        localContacts={[{ id: "pidash-builtin", name: "Open Dash Agent", label: "Local", unavailableReason: null }]}
       />
     );
     expect(screen.getAllByText(PIDASH_AGENT_SECTION_HEADER)[0]).toBeInTheDocument();
@@ -89,7 +89,7 @@ describe("RunnersRail", () => {
       "href",
       "/acme/runners/chat/pidash-builtin"
     );
-    expect(screen.getAllByText("Pi Dash Agent").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Open Dash Agent").length).toBeGreaterThan(0);
     expect(screen.getAllByTestId("runners-rail-contact")).toHaveLength(1);
     expect(screen.queryByTestId("runners-rail-local-reason")).toBeNull();
     // The Pi Dash Agent section reads before the runner section.
@@ -106,7 +106,7 @@ describe("RunnersRail", () => {
         runners={[]}
         isProjectScope
         localContacts={[
-          { id: "pidash-builtin", name: "Pi Dash Agent", label: "Local", unavailableReason: "Turned off here." },
+          { id: "pidash-builtin", name: "Open Dash Agent", label: "Local", unavailableReason: "Turned off here." },
         ]}
       />
     );
