@@ -8,6 +8,13 @@
 -- is_bot only, like the migration: the reserved username is a frozen
 -- identifier (B2).
 --
+-- Roll back together with the code: a server from NEWPIDASH-455 on still
+-- creates new bots as "Open Dash Bot". To re-apply the rename afterwards,
+-- delete the migration's history row and run the migrator again:
+--   DELETE FROM pidash_schema_migrations
+--     WHERE version = 'm000001_native_000001_rust_0003_agent_display_name_open_dash';
+--   pidash-api migrate up
+--
 -- The statement below is frozen verbatim in
 -- docs/rename/frozen-identifiers.md (B8) so no later text phase can
 -- rewrite its WHERE clause; keep the SET/WHERE fragments byte-identical.

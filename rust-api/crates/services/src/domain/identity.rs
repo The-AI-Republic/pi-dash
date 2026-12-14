@@ -687,23 +687,32 @@ pub const AGENT_DISPLAY_NAME: &str = "Open Dash Bot";
 /// The agent system user's display name before the Open Dash rename
 /// (NEWPIDASH-455). Only [`rename_agent_display_name_to_open_dash`] uses it.
 const AGENT_DISPLAY_NAME_BEFORE_OPEN_DASH: &str = "Pi Dash Bot";
+/// The name [`rename_agent_display_name_to_open_dash`] writes. A fixed
+/// literal, not [`AGENT_DISPLAY_NAME`]: the migration must do the same thing
+/// on every database whenever it runs, even if the create-path name changes
+/// again later.
+const AGENT_DISPLAY_NAME_OPEN_DASH: &str = "Open Dash Bot";
 
 /// Rename the existing agent system user from "Pi Dash Bot" to
-/// [`AGENT_DISPLAY_NAME`] (NEWPIDASH-456). Run once by the native migration
-/// `rust/0003_agent_display_name_open_dash`: the create path already writes
-/// the new name, so only rows created before the rename need it.
+/// "Open Dash Bot" (NEWPIDASH-456). Run once by the native migration
+/// `rust/0003_agent_display_name_open_dash`: the Rust create path already
+/// writes the new name, so only rows created before the rename need it.
 ///
 /// Rows are matched on display name and `is_bot`, not on the reserved
-/// username, because that username is a frozen identifier (B2). The match
-/// is still exact: the agent system-user create path is the only writer of
-/// the old name, and workspace-seed bots are named "Pi Dash", so they never
-/// match. Only `display_name` changes (`updated_at` stays: a display rename,
-/// not a user edit). Idempotent; returns the number of rows renamed.
+/// username, because that username is a frozen identifier (B2).
+/// Workspace-seed bots are named "Pi Dash", so they never match. The
+/// deprecated Django workpad path still creates the bot as "Pi Dash Bot";
+/// a bot it creates after this migration has run keeps that name. Only
+/// `display_name` changes (`updated_at` stays: a display rename, not a user
+/// edit). Idempotent; returns the number of rows renamed.
 pub async fn rename_agent_display_name_to_open_dash(
     db: &impl ConnectionTrait,
 ) -> Result<u64, sqlx::Error> {
     let result = users::Entity::update_many()
-        .col_expr(users::Column::DisplayName, Expr::value(AGENT_DISPLAY_NAME))
+        .col_expr(
+            users::Column::DisplayName,
+            Expr::value(AGENT_DISPLAY_NAME_OPEN_DASH),
+        )
         .filter(users::Column::DisplayName.eq(AGENT_DISPLAY_NAME_BEFORE_OPEN_DASH))
         .filter(users::Column::IsBot.eq(true))
         .exec(db)
