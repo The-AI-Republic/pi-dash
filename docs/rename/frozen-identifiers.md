@@ -690,11 +690,12 @@ prompting/sections/pidash-cli.md
 
 Owner: OSS. Reason: the P5 server-text PR (NEWPIDASH-455) changed the agent
 display-name constant to the new product name (§6.5); existing rows keep
-the old display name until the launch-day data update (NEWPIDASH-456)
-renames them. The old bot-name freeze is therefore spent and removed here
-(the guard reports the removal as a notice); the launch-day scripts' exact
-SQL lines are frozen instead so no later text phase can rewrite their
-`WHERE` clauses and break the forward/reverse pair. Failure-comment
+the old display name until the native migration
+`rust/0003_agent_display_name_open_dash` (NEWPIDASH-456) renames them. The
+old bot-name freeze is therefore spent and removed here (the guard reports
+the removal as a notice). Frozen instead: the old-name constant the
+migration's domain service matches on, and the manual reverse script's
+exact SQL line, so no later text phase can rewrite either match. Failure-comment
 speaker labels and workspace-seed bot names stay on the old display text
 and stay frozen as exact code lines, as does every other B-row. The bare
 display fallback in `prompting/context.rs` and the OpenAPI meta name are
@@ -709,7 +710,7 @@ display_name: "Pi Dash",
 ```
 
 ```frozen
-SET display_name = 'Open Dash Bot' WHERE display_name = 'Pi Dash Bot'
+const AGENT_DISPLAY_NAME_BEFORE_OPEN_DASH: &str = "Pi Dash Bot";
 ```
 
 ```frozen
