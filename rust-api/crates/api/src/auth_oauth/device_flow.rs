@@ -421,13 +421,62 @@ pub fn canonical_user_code(raw: &str) -> Result<String, UserCodeRejection> {
 
 /// `base_host(request=request)` (`authentication/utils/host.py:28-64`)
 /// for the device flow: `settings.WEB_URL or settings.APP_BASE_URL`.
-fn verification_base(state: &AppState) -> String {
+fn configured_verification_base(state: &AppState) -> String {
     let urls = &state.settings().urls;
     urls.web_url
         .clone()
         .filter(|s| !s.is_empty())
         .or_else(|| urls.app_base_url.clone().filter(|s| !s.is_empty()))
         .unwrap_or_else(|| "http://localhost".to_owned())
+}
+
+/// Where the CLI is sent to approve its code. A deployment served on more
+/// than one web host (an old and a new domain on one server) must answer
+/// on the host the CLI asked: the CLI refuses a verification page that is
+/// not on the `--url` it was given (anti-phishing), so a single configured
+/// `WEB_URL` breaks sign-in on every other host. The request's `Host` is
+/// used only when `https?://{host}` (scheme taken from the configured
+/// base) is one of the operator's trusted origins (`CSRF_TRUSTED_ORIGINS`
+/// / `CORS_ALLOWED_ORIGINS`); anything else, or no `Host`, falls back to
+/// the configured base exactly as before.
+fn verification_base(state: &AppState, headers: &HeaderMap) -> String {
+    let configured = configured_verification_base(state);
+    request_trusted_origin(state, headers, &configured).unwrap_or(configured)
+}
+
+/// `{scheme}://{host}` for the request's `Host` when it is a trusted
+/// origin; `None` otherwise.
+fn request_trusted_origin(
+    state: &AppState,
+    headers: &HeaderMap,
+    configured: &str,
+) -> Option<String> {
+    let host = headers
+        .get(header::HOST)?
+        .to_str()
+        .ok()?
+        .trim()
+        .to_ascii_lowercase();
+    if host.is_empty()
+        || host
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '/' | '\\' | '@' | '?' | '#'))
+    {
+        return None;
+    }
+    let scheme = configured
+        .split_once("://")
+        .map(|(scheme, _)| scheme)
+        .filter(|scheme| matches!(*scheme, "http" | "https"))
+        .unwrap_or("https");
+    let origin = format!("{scheme}://{host}");
+    let settings = state.settings();
+    let trusted = settings
+        .csrf_trusted_origins
+        .iter()
+        .chain(settings.cors_allowed_origins.iter())
+        .any(|o| o.trim().trim_end_matches('/').eq_ignore_ascii_case(&origin));
+    trusted.then_some(origin)
 }
 
 // ---------------------------------------------------------------------------
@@ -669,7 +718,7 @@ async fn post_start(
         serde_json::json!({
             "device_code": device_code,
             "user_code": user_code,
-            "verification_uri": verification_uri(&verification_base(&state)),
+            "verification_uri": verification_uri(&verification_base(&state, &headers)),
             "expires_in": DEVICE_CODE_TTL_SECS,
             "interval": DEVICE_CODE_POLL_INTERVAL_SECS,
             "scope": scope_val,
@@ -1627,14 +1676,89 @@ mod tests {
     /// a separate, deliberate-looking deviation — out of scope.)
     #[test]
     fn verification_base_falls_through_empty_strings() {
+        let none = HeaderMap::new();
         let app = "https://app.example.invalid";
         let state = origin_state(Some(app), Some(""));
-        assert_eq!(verification_base(&state), app);
+        assert_eq!(verification_base(&state, &none), app);
         let web = "https://web.example.invalid";
         let state = origin_state(Some(app), Some(web));
-        assert_eq!(verification_base(&state), web);
+        assert_eq!(verification_base(&state, &none), web);
         let state = origin_state(Some(""), Some(""));
-        assert_eq!(verification_base(&state), "http://localhost");
+        assert_eq!(verification_base(&state, &none), "http://localhost");
+    }
+
+    fn host(value: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, value.parse().expect("host header"));
+        headers
+    }
+
+    fn two_host_state() -> AppState {
+        let mut settings = pidash_db::config::Settings::test_defaults();
+        settings.urls.web_url = Some("https://old.example.invalid".to_owned());
+        settings.cors_allowed_origins = vec![
+            "https://old.example.invalid".to_owned(),
+            "https://new.example.invalid/".to_owned(),
+        ];
+        settings.csrf_trusted_origins = settings.cors_allowed_origins.clone();
+        AppState::with_settings("test", settings)
+    }
+
+    /// A deployment on two web hosts sends the CLI to approve on the host
+    /// it asked, so the CLI's same-site check passes on both.
+    #[test]
+    fn verification_base_follows_a_trusted_request_host() {
+        let state = two_host_state();
+        assert_eq!(
+            verification_base(&state, &host("new.example.invalid")),
+            "https://new.example.invalid"
+        );
+        assert_eq!(
+            verification_base(&state, &host("NEW.Example.Invalid")),
+            "https://new.example.invalid"
+        );
+        assert_eq!(
+            verification_base(&state, &host("old.example.invalid")),
+            "https://old.example.invalid"
+        );
+    }
+
+    /// Anything not on the trusted list keeps the configured base: an
+    /// unknown or forged host, a host with a port the list does not name,
+    /// junk in the header, or no list at all.
+    #[test]
+    fn verification_base_ignores_untrusted_hosts() {
+        let state = two_host_state();
+        for value in [
+            "evil.example.invalid",
+            "new.example.invalid:8443",
+            "new.example.invalid@evil.example.invalid",
+            "",
+        ] {
+            assert_eq!(
+                verification_base(&state, &host(value)),
+                "https://old.example.invalid",
+                "{value:?}"
+            );
+        }
+        let state = origin_state(None, Some("https://old.example.invalid"));
+        assert_eq!(
+            verification_base(&state, &host("new.example.invalid")),
+            "https://old.example.invalid"
+        );
+    }
+
+    /// The scheme comes from the configured base, never the request.
+    #[test]
+    fn verification_base_keeps_the_configured_scheme() {
+        let mut settings = pidash_db::config::Settings::test_defaults();
+        settings.urls.web_url = Some("http://localhost:3000".to_owned());
+        settings.csrf_trusted_origins = vec!["http://127.0.0.1:3000".to_owned()];
+        let state = AppState::with_settings("test", settings);
+        assert_eq!(
+            verification_base(&state, &host("127.0.0.1:3000")),
+            "http://127.0.0.1:3000"
+        );
     }
 
     #[test]
