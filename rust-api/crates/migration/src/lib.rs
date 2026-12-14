@@ -752,7 +752,8 @@ mod tests {
                 version(0),
                 version(1),
                 version(2),
-                native_version(0)
+                native_version(0),
+                native_version(1)
             ]
         );
         // Only migrations that also have a Django half land as ports.
@@ -764,7 +765,13 @@ mod tests {
                 ("license", "0007_instance_setup_proof")
             ]
         );
-        assert_eq!(NATIVE, &[("rust", "0002_ensure_schema_tables")]);
+        assert_eq!(
+            NATIVE,
+            &[
+                ("rust", "0002_ensure_schema_tables"),
+                ("rust", "0003_agent_display_name_open_dash")
+            ]
+        );
     }
 
     #[test]
