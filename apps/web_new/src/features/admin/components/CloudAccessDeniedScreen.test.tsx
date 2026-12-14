@@ -21,7 +21,7 @@ describe("CloudAccessDeniedScreen", () => {
     expect(links).toHaveLength(1);
     expect(links[0]?.tagName).toBe("A");
     expect(links[0]).toHaveAttribute("href", "/");
-    expect(links[0]).toHaveTextContent("Return to Pi Dash");
+    expect(links[0]).toHaveTextContent("Return to Open Dash");
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 

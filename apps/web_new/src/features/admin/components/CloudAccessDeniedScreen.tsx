@@ -12,7 +12,7 @@ import * as React from "react";
 
 import { useDocumentHead } from "../../../shared/shell/index.js";
 
-export const CLOUD_ACCESS_DENIED_TITLE = "Access denied — Pi Dash instance admin";
+export const CLOUD_ACCESS_DENIED_TITLE = "Access denied — Open Dash instance admin";
 
 export function CloudAccessDeniedScreen(): React.ReactElement {
   useDocumentHead({ title: CLOUD_ACCESS_DENIED_TITLE, robots: "noindex, nofollow" });
@@ -26,7 +26,7 @@ export function CloudAccessDeniedScreen(): React.ReactElement {
         This account is signed in, but it is not an instance admin, so it cannot open the admin console.
       </p>
       <a href="/" className="text-body font-medium text-(--accent) hover:underline">
-        Return to Pi Dash
+        Return to Open Dash
       </a>
     </main>
   );

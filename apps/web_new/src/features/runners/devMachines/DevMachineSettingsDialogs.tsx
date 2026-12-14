@@ -17,7 +17,7 @@ import {
 
 export const RENAME_MACHINE_TITLE = "Rename computer";
 export const RENAME_MACHINE_DESCRIPTION =
-  "The name shows everywhere this computer appears, including its Pi Dash Agent (“Pi Dash Agent · <name>”).";
+  "The name shows everywhere this computer appears, including its Open Dash Agent (“Open Dash Agent · <name>”).";
 export const RENAME_MACHINE_FIELD = "Computer name";
 export const RENAME_MACHINE_HINT = "Leave empty to use the hostname.";
 export const RENAME_MACHINE_SAVE = "Save";
@@ -100,7 +100,7 @@ export const REMOVE_PIDASH_AGENT_COPY: MachineConfirmCopy = {
 export function replaceMachineCopy(sourceName: string, targetName: string): MachineConfirmCopy {
   return {
     title: `Is ${targetName} the computer that replaced ${sourceName}?`,
-    body: `The runners of ${sourceName} move to ${targetName} with their pods and queued runs, and ${sourceName} is retired. Pi Dash Agent runners are set up again on ${targetName}; own-agent runners need setting up again there. Only confirm if both are the same computer.`,
+    body: `The runners of ${sourceName} move to ${targetName} with their pods and queued runs, and ${sourceName} is retired. Open Dash Agent runners are set up again on ${targetName}; own-agent runners need setting up again there. Only confirm if both are the same computer.`,
     confirm: "Merge",
   };
 }

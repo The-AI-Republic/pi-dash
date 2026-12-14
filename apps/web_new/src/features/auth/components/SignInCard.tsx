@@ -170,7 +170,7 @@ export function SignInCard({
       return (
         <section aria-label={cardLabel} className="flex w-full max-w-90 flex-col gap-(--space-6)">
           <div className="flex flex-col gap-(--space-1)">
-            <h1 className="text-h2 text-(--text)">{signingUpHome ? "Create your account" : "Sign in to Pi Dash"}</h1>
+            <h1 className="text-h2 text-(--text)">{signingUpHome ? "Create your account" : "Sign in to Open Dash"}</h1>
             <p className="text-body text-(--text-muted)">
               {signingUpHome ? "Could not load sign-up." : "Could not load sign-in."} Check your connection and try
               again.
@@ -398,12 +398,12 @@ export function SignInCard({
       ) : mode === "sign-up" ? (
         <div className="flex flex-col gap-(--space-1)">
           <h1 className="text-h2 text-(--text)">Create your account</h1>
-          {/* Parity pin (AUTH-004): the scenario reads "Create your Pi Dash account." */}
-          <p className="text-body text-(--text-muted)">Set a password to create your Pi Dash account.</p>
+          {/* Parity pin (AUTH-004): the scenario reads "Create your Open Dash account." */}
+          <p className="text-body text-(--text-muted)">Set a password to create your Open Dash account.</p>
         </div>
       ) : (
         <div className="flex flex-col gap-(--space-1)">
-          <h1 className="text-h2 text-(--text)">Sign in to Pi Dash</h1>
+          <h1 className="text-h2 text-(--text)">Sign in to Open Dash</h1>
           <p className="text-body text-(--text-muted)">
             Welcome back to {PRODUCT_NAME}. Enter your work address to continue.
           </p>

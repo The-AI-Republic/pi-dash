@@ -27,7 +27,7 @@ test.describe("desktop launch to cached relaunch", () => {
 
   test("signs in, lists issues, relaunches from cache with the API blocked", async ({ page }) => {
     await page.goto(`${DESKTOP_URL}/sign-in`);
-    await expect(page.getByRole("heading", { name: "Sign in to Pi Dash" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign in to Open Dash" })).toBeVisible();
 
     await page.getByLabel("Work email").fill(EMAIL);
     await page.getByRole("button", { name: "Continue" }).click();

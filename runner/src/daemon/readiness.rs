@@ -246,7 +246,7 @@ impl ReadinessTracker {
         if !connected {
             return report(
                 ReadinessState::Expired,
-                Some("the runner is not connected to Pi Dash".to_string()),
+                Some("the runner is not connected to Open Dash".to_string()),
                 Vec::new(),
             );
         }

@@ -68,7 +68,7 @@ describe("pidashAgentContactAvailability", () => {
   it("translates an available answer and a refusal", () => {
     expect(pidashAgentContactAvailability(profile(true))).toEqual({ unavailableReason: null });
     expect(pidashAgentContactAvailability(profile(false, "managed_runner_disabled"))).toEqual({
-      unavailableReason: "The Pi Dash Agent is switched off on this server.",
+      unavailableReason: "The Open Dash Agent is switched off on this server.",
     });
     expect(pidashAgentContactAvailability(profile(false, "odd_code"))).toEqual({ unavailableReason: "odd_code" });
   });
@@ -126,6 +126,6 @@ describe("usePidashAgentContact", () => {
     platformState.localChat = true;
     contracts.getPidashAgentProfile.mockRejectedValue({ code: 500 });
     const { result } = setup();
-    await waitFor(() => expect(result.current[0]?.unavailableReason).toBe("Pi Dash Agent is unavailable."));
+    await waitFor(() => expect(result.current[0]?.unavailableReason).toBe("Open Dash Agent is unavailable."));
   });
 });

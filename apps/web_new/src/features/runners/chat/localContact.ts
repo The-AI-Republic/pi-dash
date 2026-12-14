@@ -46,7 +46,7 @@ export function localChatQueryKey() {
 }
 
 /** Shown when the availability check fails without words of its own. */
-export const LOCAL_AGENT_UNAVAILABLE_FALLBACK = "Pi Dash Agent is unavailable.";
+export const LOCAL_AGENT_UNAVAILABLE_FALLBACK = "Open Dash Agent is unavailable.";
 
 /**
  * The built-in contact, or an empty list when this build has no local

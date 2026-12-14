@@ -40,7 +40,7 @@ pub fn ensure_engine_can_run(status: &EngineStatusInfo) -> Result<()> {
     match status.state {
         EngineState::Available | EngineState::Expiring => Ok(()),
         EngineState::SignedOut => anyhow::bail!(
-            "{reason}: the Pi Dash Agent is not signed in on this computer; run `pidash login --engine` first"
+            "{reason}: the Open Dash Agent is not signed in on this computer; run `pidash login --engine` first"
         ),
         // A transient state (the profile not fetched yet, an empty wallet)
         // does not block turning the engine on: the server decides.
@@ -53,7 +53,7 @@ pub fn ensure_engine_can_run(status: &EngineStatusInfo) -> Result<()> {
             Ok(())
         }
         EngineState::Unavailable => anyhow::bail!(
-            "{reason}: the Pi Dash Agent is not available on this computer{}",
+            "{reason}: the Open Dash Agent is not available on this computer{}",
             if reason == reason::ENGINE_NOT_INSTALLED {
                 " (run `pidash engine install`)"
             } else {
@@ -98,7 +98,7 @@ pub async fn add_engine_runner(
                 .is_some_and(|p| p.eq_ignore_ascii_case(project))
     }) {
         anyhow::bail!(
-            "the Pi Dash Agent is already on for {project} in {workspace} (runner {})",
+            "the Open Dash Agent is already on for {project} in {workspace} (runner {})",
             existing.name
         );
     }

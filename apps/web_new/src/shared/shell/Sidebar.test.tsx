@@ -72,7 +72,7 @@ function sidebarInRouter(overrides: Partial<SidebarProps> = {}) {
 describe("Sidebar", () => {
   it("renders the brand and the account row", () => {
     render(sidebar());
-    expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("Pi Dash");
+    expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("Open Dash");
     expect(screen.getByText("Ada Lovelace")).toBeInTheDocument();
     expect(screen.getByText("ada@example.com")).toBeInTheDocument();
   });

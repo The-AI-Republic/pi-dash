@@ -253,7 +253,7 @@ pub async fn add(args: AddArgs, paths: &Paths) -> Result<RunnerConfig> {
     if let Some(name) = runner_name {
         runner_name::validate(name).with_context(|| {
             format!(
-                "invalid --name {name:?}; use an identifier like `test-runner`, or omit --name to let Pi Dash assign one"
+                "invalid --name {name:?}; use an identifier like `test-runner`, or omit --name to let Open Dash assign one"
             )
         })?;
     }
@@ -461,12 +461,12 @@ async fn add_engine(args: &AddArgs, paths: &Paths) -> Result<RunnerConfig> {
     use crate::ipc::protocol::{Request, Response};
     if args.name.is_some() {
         eprintln!(
-            "note: --name is ignored for the Pi Dash Agent; Pi Dash names Pi Dash Agent runners"
+            "note: --name is ignored for the Open Dash Agent; Open Dash names Open Dash Agent runners"
         );
     }
     if args.model.is_some() || args.reasoning_effort.is_some() {
         eprintln!(
-            "note: --model / --reasoning-effort are ignored for the Pi Dash Agent; its model comes from Pi Dash"
+            "note: --model / --reasoning-effort are ignored for the Open Dash Agent; its model comes from Open Dash"
         );
     }
     if args.pod.is_some() {
@@ -567,7 +567,7 @@ async fn ensure_cli_token(
         Some(slug) => println!(
             "Workspace {slug:?} is not signed in on this computer; starting `pidash auth login --workspace {slug}` first."
         ),
-        None => println!("No Pi Dash auth token found; starting `pidash auth login` first."),
+        None => println!("No Open Dash auth token found; starting `pidash auth login` first."),
     }
     crate::cli::auth::login::run_auth_only(
         crate::cli::auth::login::Args {

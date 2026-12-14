@@ -116,7 +116,7 @@ pub async fn fetch_model_token(paths: &Paths) -> Result<String> {
     use crate::ipc::protocol::{Request, Response};
     let mut client = crate::ipc::client::Client::connect(paths.ipc_socket_path())
         .await
-        .context("the Pi Dash daemon is not running")?;
+        .context("the Open Dash daemon is not running")?;
     let resp = tokio::time::timeout(
         std::time::Duration::from_secs(20),
         client.call(Request::EngineModelToken),
@@ -155,10 +155,10 @@ async fn set_paused(paths: &Paths, paused: bool) -> Result<()> {
     }
     if paused {
         println!(
-            "Paused the Pi Dash Agent on this computer. Its runners take no new work until `pidash engine resume`."
+            "Paused the Open Dash Agent on this computer. Its runners take no new work until `pidash engine resume`."
         );
     } else {
-        println!("Resumed the Pi Dash Agent on this computer.");
+        println!("Resumed the Open Dash Agent on this computer.");
     }
     if let Some(reason) = via_daemon.and_then(|st| st.auto_pause_reason) {
         println!("The server also paused it automatically: {reason}.");
@@ -273,12 +273,12 @@ async fn install(args: InstallArgs) -> Result<()> {
         }
     }
     println!(
-        "installing the Pi Dash Agent of pidash v{release} into {}",
+        "installing the Open Dash Agent of pidash v{release} into {}",
         root.display()
     );
     let outcome = pidash_agent::install::install_release(release, &root)
         .await
-        .context("installing the Pi Dash Agent")?;
+        .context("installing the Open Dash Agent")?;
     for v in &outcome.installed {
         println!("installed engine {v}");
     }
@@ -302,13 +302,13 @@ async fn install_downloaded(
         None => pidash_agent::install::install_root_for_current_exe()?,
     };
     println!(
-        "verifying pidash v{release} from {} and installing its Pi Dash Agent into {}",
+        "verifying pidash v{release} from {} and installing its Open Dash Agent into {}",
         dir.display(),
         root.display()
     );
     let outcome = pidash_agent::install::install_release_dir(dir, release, &root)
         .await
-        .context("installing the Pi Dash Agent")?;
+        .context("installing the Open Dash Agent")?;
     for v in &outcome.installed {
         println!("installed engine {v}");
     }

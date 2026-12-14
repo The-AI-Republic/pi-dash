@@ -28,7 +28,7 @@ export interface RunnerIdentity {
 export const PIDASH_AGENT_PROVISIONING = "desktop_bundled";
 
 /** The product name of the bundled agent (section 6/7). */
-export const PIDASH_AGENT_NAME = "Pi Dash Agent";
+export const PIDASH_AGENT_NAME = "Open Dash Agent";
 
 /** Short badge text shown beside Pi Dash Agent runners. The badge is a
  * descriptor, not a name, so it stays "Built-in" (spec §7.1). */

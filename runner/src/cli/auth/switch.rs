@@ -303,7 +303,7 @@ pub fn confirm_switch(
     let incoming = incoming_email.unwrap_or("this account");
     if active > 0 {
         println!();
-        println!("Pi Dash on this computer is running {active} task(s) for {previous};");
+        println!("Open Dash on this computer is running {active} task(s) for {previous};");
         println!(
             "signing in as {incoming} stops them (they end as failed and can be retried by hand)."
         );

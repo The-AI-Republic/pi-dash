@@ -79,8 +79,8 @@ describe("AdminSetupChecklistPage with the real session split", () => {
   it("sends a God-Mode-only admin to app sign-in and back, and writes nothing", async () => {
     load();
     const panel = await screen.findByTestId("setup-app-sign-in");
-    expect(within(panel).getByText(/sign in to pi dash first/i)).toBeInTheDocument();
-    const link = within(panel).getByRole("link", { name: "Sign in to Pi Dash" });
+    expect(within(panel).getByText(/sign in to open dash first/i)).toBeInTheDocument();
+    const link = within(panel).getByRole("link", { name: "Sign in to Open Dash" });
     expect(link).toHaveAttribute("href", SETUP_APP_SIGN_IN_HREF);
     const target = new URL(SETUP_APP_SIGN_IN_HREF, "https://app.test");
     expect(target.pathname).toBe("/");

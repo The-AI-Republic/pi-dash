@@ -56,9 +56,9 @@ export function UseCaseSetupStep({ onAdvance }: UseCaseSetupStepProps): React.Re
     <section aria-labelledby="use-case-heading" className="flex flex-col gap-(--space-6)">
       <div className="flex flex-col gap-(--space-2)">
         <h1 id="use-case-heading" className="text-h2 text-(--text)">
-          What brings you to Pi Dash?
+          What brings you to Open Dash?
         </h1>
-        <p className="text-body text-(--text-muted)">Choose everything you plan to use Pi Dash for.</p>
+        <p className="text-body text-(--text-muted)">Choose everything you plan to use Open Dash for.</p>
       </div>
 
       <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-(--space-4)">

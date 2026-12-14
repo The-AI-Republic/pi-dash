@@ -341,7 +341,7 @@ test(
       await driver.openEntry();
       await driver.signInWithPassword(email, FRESH_PASSWORD);
       await driver.openOnboarding();
-      await expect.poll(() => driver.pageText(), POLL_60).toContain("Install the Pi Dash CLI");
+      await expect.poll(() => driver.pageText(), POLL_60).toContain("Connect your AI agents with Open Dash");
     });
 
     let total = 0;
@@ -366,7 +366,7 @@ test(
       // on web it returns to the CLI step it came from.
       expect(await driver.isOnboardingBackVisible()).toBe(true);
       await driver.goBackOnboardingStep();
-      await expect.poll(() => driver.pageText(), POLL_60).toContain("Install the Pi Dash CLI");
+      await expect.poll(() => driver.pageText(), POLL_60).toContain("Connect your AI agents with Open Dash");
       expect(parseProgress(await driver.deskSigninOnboardingProgress())).toEqual({ current: 1, total });
     });
 
@@ -587,7 +587,7 @@ async function desk027Positive(driver: ParityDriver): Promise<void> {
   });
 
   await test.step("onboarding opens on profile setup with no CLI step", async () => {
-    for (const heading of ["Connect your AI agents with Pi Dash", "Install the Pi Dash CLI"]) {
+    for (const heading of ["Connect your AI agents with Open Dash", "Install the Pi Dash CLI"]) {
       expect(await driver.pageText()).not.toContain(heading);
     }
     const progress = parseProgress(await driver.deskSigninOnboardingProgress());

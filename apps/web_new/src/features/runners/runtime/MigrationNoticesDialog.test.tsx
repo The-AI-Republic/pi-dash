@@ -83,7 +83,7 @@ beforeEach(() => {
 
 afterEach(() => cleanup());
 
-const HEADING = "This app now uses Pi Dash on this computer";
+const HEADING = "This app now uses Open Dash on this computer";
 
 describe("migration notices", () => {
   it("shows nothing when there is nothing pending", async () => {

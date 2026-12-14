@@ -266,7 +266,7 @@ async fn a_signed_archive_with_an_incomplete_agent_payload_is_refused() {
     write_manifest(tmp.path(), FAMILY, repository(), &tag_for(VERSION));
     assert_refused(
         stage(tmp.path(), Signatures::AcceptAll).await,
-        "Pi Dash Agent",
+        "Open Dash Agent",
     );
 }
 
@@ -283,7 +283,7 @@ async fn a_signed_archive_without_an_agent_payload_is_refused() {
     write_manifest(tmp.path(), FAMILY, repository(), &tag_for(VERSION));
     assert_refused(
         stage(tmp.path(), Signatures::AcceptAll).await,
-        "Pi Dash Agent",
+        "Open Dash Agent",
     );
 }
 

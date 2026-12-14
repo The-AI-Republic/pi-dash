@@ -545,9 +545,9 @@ describe("worklog category", () => {
 
 describe("activity actor", () => {
   it("credits the product for its own actions", () => {
-    expect(activityActorName({ field: "agent_wait", new_value: "PAR-1", actor_detail: null })).toBe("Pi Dash");
-    expect(activityActorName({ field: "agent_wake", new_value: "PAR-1", actor_detail: null })).toBe("Pi Dash");
-    expect(activityActorName({ field: "archived_at", new_value: "archive", actor_detail: null })).toBe("Pi Dash");
+    expect(activityActorName({ field: "agent_wait", new_value: "PAR-1", actor_detail: null })).toBe("Open Dash");
+    expect(activityActorName({ field: "agent_wake", new_value: "PAR-1", actor_detail: null })).toBe("Open Dash");
+    expect(activityActorName({ field: "archived_at", new_value: "archive", actor_detail: null })).toBe("Open Dash");
   });
 
   it("names the member otherwise, even on a restore", () => {

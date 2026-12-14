@@ -30,7 +30,7 @@ function lastSeen(at: string | null): string {
 
 function resultText(outcome: ReplaceOutcome): string {
   const parts: string[] = [];
-  if (outcome.restored.length) parts.push(`The Pi Dash Agent is back on for ${outcome.restored.join(", ")}.`);
+  if (outcome.restored.length) parts.push(`The Open Dash Agent is back on for ${outcome.restored.join(", ")}.`);
   if (outcome.ownAgentRunners) {
     parts.push(
       `${outcome.ownAgentRunners} runner${outcome.ownAgentRunners === 1 ? "" : "s"} with your own agent stay offline until you set them up again on this computer or remove them.`
@@ -80,9 +80,9 @@ export function ReplaceMachineDialog(): React.ReactElement {
     void run(async () => {
       if (!state) return;
       const runtime = platform.agentRuntime;
-      if (!runtime) throw new Error("Pi Dash is not available on this build.");
+      if (!runtime) throw new Error("Open Dash is not available on this build.");
       const hello = compatibleHello(currentDiscovery());
-      if (!hello) throw new Error("Pi Dash on this computer is not connected right now. Try again in a moment.");
+      if (!hello) throw new Error("Open Dash on this computer is not connected right now. Try again in a moment.");
       const client = getAppClient();
       const deps = {
         runtime,
@@ -101,7 +101,7 @@ export function ReplaceMachineDialog(): React.ReactElement {
     void run(async () => {
       if (!state) return;
       const runtime = platform.agentRuntime;
-      if (!runtime) throw new Error("Pi Dash is not available on this build.");
+      if (!runtime) throw new Error("Open Dash is not available on this build.");
       await declineReplace(state.account, state.prompt, { runtime });
       setState(null);
     });
@@ -139,15 +139,16 @@ export function ReplaceMachineDialog(): React.ReactElement {
           </p>
         ) : (
           <p className="text-body text-(--text)">
-            Pi Dash on this computer signed in as a new machine. If this is the same computer as {name}, replace it: its
-            runners, pins and pods move here, and the Pi Dash Agent picks up its projects again. If it is a different
-            computer, keep it.
+            Open Dash on this computer signed in as a new machine. If this is the same computer as {name}, replace it:
+            its runners, pins and pods move here, and the Open Dash Agent picks up its projects again. If it is a
+            different computer, keep it.
           </p>
         )}
         {outcome?.failed.length ? (
           <p className="text-caption text-(--danger)">
-            Could not turn the Pi Dash Agent back on for{" "}
-            {outcome.failed.map((f) => `${f.project} (${f.error})`).join(", ")}. Turn it on from Pi Dash Agent settings.
+            Could not turn the Open Dash Agent back on for{" "}
+            {outcome.failed.map((f) => `${f.project} (${f.error})`).join(", ")}. Turn it on from Open Dash Agent
+            settings.
           </p>
         ) : null}
         {error ? <p className="text-caption text-(--danger)">Replacing it did not finish: {error}</p> : null}

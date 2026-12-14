@@ -82,7 +82,7 @@ export const LAST_VERIFIED_NEVER = "Never";
 
 /** Voice section copy once the instance kill switch is off. */
 export const VOICE_UNAVAILABLE_NOTE =
-  "Voice dictation is turned off on this Pi Dash instance. Remove the saved key to clear it.";
+  "Voice dictation is turned off on this Open Dash instance. Remove the saved key to clear it.";
 
 /** Markers the oracle reads off a tool-server row. */
 export const SERVER_DISABLED_MARKER = "(disabled)";
@@ -94,6 +94,6 @@ export const SERVER_PREFIX_PREFIX = "Tools appear as";
 export const LLM_SECTION_DESCRIPTION =
   "Point the assistant at any OpenAI-compatible endpoint or use Anthropic. The key is stored server-side and never shown again.";
 export const VOICE_SECTION_DESCRIPTION =
-  "Hold the microphone in the chat composer to record; releasing transcribes through the endpoint saved here. Audio goes straight to that endpoint and Pi Dash keeps none of it.";
+  "Hold the microphone in the chat composer to record; releasing transcribes through the endpoint saved here. Audio goes straight to that endpoint and Open Dash keeps none of it.";
 export const TOOLS_SECTION_DESCRIPTION =
   "MCP servers add tools to every assistant turn. An unreachable server is skipped for that run rather than blocking the assistant.";

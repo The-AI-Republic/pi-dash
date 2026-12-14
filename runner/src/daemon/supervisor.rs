@@ -1001,7 +1001,7 @@ impl RunnerSpawnCtx {
     pub(crate) async fn session_handoff(&self, challenge: &str) -> Result<Response> {
         let cloud_url = self.daemon.cloud_url.clone();
         if cloud_url.is_empty() {
-            anyhow::bail!("this computer is not bound to a Pi Dash cloud");
+            anyhow::bail!("this computer is not bound to an Open Dash cloud");
         }
         let (_, token) = self
             .tokens
@@ -1309,7 +1309,7 @@ fn apply_runner_changes(
         let kind = <AgentKind as clap::ValueEnum>::from_str(agent.trim(), false)
             .map_err(|_| anyhow::anyhow!("unknown agent kind {agent:?}"))?;
         if kind == AgentKind::PidashAgent || block.agent.kind == AgentKind::PidashAgent {
-            anyhow::bail!("the Pi Dash Agent cannot be switched to or from another agent");
+            anyhow::bail!("the Open Dash Agent cannot be switched to or from another agent");
         }
         block.agent.kind = kind;
     }
@@ -1317,7 +1317,7 @@ fn apply_runner_changes(
     if kind == AgentKind::PidashAgent
         && (changes.model.is_some() || changes.reasoning_effort.is_some())
     {
-        anyhow::bail!("the Pi Dash Agent's model comes from Pi Dash");
+        anyhow::bail!("the Open Dash Agent's model comes from Open Dash");
     }
     if let Some(model) = &changes.model {
         let model = model.trim();
@@ -7403,7 +7403,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert!(err.contains("Pi Dash Agent"), "{err}");
+        assert!(err.contains("Open Dash Agent"), "{err}");
         let err = refused(
             &mut cfg,
             RunnerChanges {
@@ -7427,7 +7427,7 @@ mod tests {
             )
             .unwrap_err()
         );
-        assert!(err.contains("comes from Pi Dash"), "{err}");
+        assert!(err.contains("comes from Open Dash"), "{err}");
     }
 
     #[tokio::test]
@@ -7956,7 +7956,7 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess_sample","
     }
 
     #[cfg(unix)]
-    const SAMPLE_TEXT: &str = "Hello from Pi Dash! sample-42";
+    const SAMPLE_TEXT: &str = "Hello from Open Dash! sample-42";
 
     /// Written (next to the working directory) by the fake `claude` when it
     /// was allowed to act outside the sample policy.
@@ -8256,11 +8256,11 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess_sample","
             .collect();
         assert_eq!(turns.len(), 2, "two turn/start prompts logged");
         assert!(
-            turns[0].contains("## Pi Dash CLI") && turns[0].contains("list the open issues"),
+            turns[0].contains("## Open Dash CLI") && turns[0].contains("list the open issues"),
             "first turn carries guidance plus user text"
         );
         assert!(
-            !turns[1].contains("## Pi Dash CLI") && turns[1].contains("second question"),
+            !turns[1].contains("## Open Dash CLI") && turns[1].contains("second question"),
             "second turn sends the user's text verbatim"
         );
         // The user-visible history (the cloud chat frames) never shows
@@ -8268,7 +8268,7 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess_sample","
         rx.close();
         let mut leaked = false;
         while let Some(env) = rx.recv().await {
-            if format!("{:?}", env.body).contains("## Pi Dash CLI") {
+            if format!("{:?}", env.body).contains("## Open Dash CLI") {
                 leaked = true;
             }
         }

@@ -33,11 +33,11 @@ export const MACHINE_ACTION_FAILED_BODY: Record<MachineAction, string> = {
 };
 export const MACHINE_SETTING_FAILED_BODY = {
   rename: "Could not rename the computer.",
-  renameUnsupported: "This server cannot rename computers yet. Update Pi Dash on the server and try again.",
-  pause: "Could not change the Pi Dash Agent's pause.",
-  teamRuns: "Could not change who can start runs on this computer's Pi Dash Agent.",
+  renameUnsupported: "This server cannot rename computers yet. Update Open Dash on the server and try again.",
+  pause: "Could not change the Open Dash Agent's pause.",
+  teamRuns: "Could not change who can start runs on this computer's Open Dash Agent.",
   merge: "Could not merge the computers.",
-  removePidashAgent: "Could not remove the Pi Dash Agent from the project.",
+  removePidashAgent: "Could not remove the Open Dash Agent from the project.",
   forbidden: "Only the computer's owner can change this.",
 } as const;
 

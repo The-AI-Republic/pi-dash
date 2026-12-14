@@ -2136,7 +2136,7 @@ describe("settings upkeep and integrations (NEWFRONT-586, PROF-024..025)", () =>
       locator: (selector: string) =>
         selector === "h3"
           ? locator({ first: () => locator({ innerText: async () => "GitHub App" }) })
-          : locator({ first: () => locator({ innerText: async () => "Install the Pi Dash GitHub App for Acme." }) }),
+          : locator({ first: () => locator({ innerText: async () => "Install the Open Dash GitHub App for Acme." }) }),
     });
     const page = pageOf({
       locator: (selector: string) => {

@@ -238,7 +238,7 @@ export function pidashAgentRunnerRow(): Runner {
   const status: RunnerStatus = "online";
   return {
     id: BUILTIN_CHAT_ID,
-    name: "Pi Dash Agent",
+    name: "Open Dash Agent",
     status,
     host_label: "",
     provisioning: "manual",
@@ -327,7 +327,7 @@ export function createLocalChatTransport(deps: LocalTransportDeps): LocalChatTra
 
   const account = (): string => {
     const value = deps.account();
-    if (value === "") throw new Error("Sign in to use the Pi Dash Agent.");
+    if (value === "") throw new Error("Sign in to use the Open Dash Agent.");
     return value;
   };
 
@@ -665,7 +665,7 @@ export function createLocalChatTransport(deps: LocalTransportDeps): LocalChatTra
       // The id, not the route slug: the machine resolved the chat's own
       // directory from it at create time, and the native read creates a
       // different directory for any other value.
-      if (workspaceId === "") throw new Error("Open a workspace to see the Pi Dash Agent's working copy.");
+      if (workspaceId === "") throw new Error("Open a workspace to see the Open Dash Agent's working copy.");
       return api.workingDir(owner, workspaceId, runnerId);
     },
 

@@ -192,7 +192,7 @@ pub async fn outdated_daemon_warning(paths: &Paths) -> Option<String> {
         _ => return None,
     };
     Some(format!(
-        "the running Pi Dash daemon is {running}, but this pidash is {}. \
+        "the running Open Dash daemon is {running}, but this pidash is {}. \
          Restart it with `pidash restart` so it uses this version; until then it may \
          ignore this change or overwrite other workspaces' sign-ins in config.toml.",
         crate::RUNNER_VERSION

@@ -280,7 +280,7 @@ impl PidashAgentManager {
         let Some(credential) = self.tokens.engine_credential() else {
             return Err(ModelTokenError {
                 reason_code: reason::ENGINE_SIGN_IN_REQUIRED.into(),
-                message: "the Pi Dash Agent is not signed in on this computer; run `pidash login --engine`".into(),
+                message: "the Open Dash Agent is not signed in on this computer; run `pidash login --engine`".into(),
             });
         };
         if credential.expires_at.is_some_and(|e| e <= Utc::now()) {

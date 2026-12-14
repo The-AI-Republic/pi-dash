@@ -272,11 +272,11 @@ describe("replace-machine prompt", () => {
     };
     const original = runtime.addPidashAgentRunner.bind(runtime);
     runtime.addPidashAgentRunner = async (input: { workspace: string; project: string }) => {
-      if (input.project === "WEB") throw new Error("Pi Dash Agent unavailable");
+      if (input.project === "WEB") throw new Error("Open Dash Agent unavailable");
       return original(input);
     };
     const outcome = await replaceMachine((await findReplacePrompt("u-1", world.deps))!, world.deps);
-    expect(outcome.failed).toEqual([{ project: "acme/WEB", error: "Pi Dash Agent unavailable" }]);
+    expect(outcome.failed).toEqual([{ project: "acme/WEB", error: "Open Dash Agent unavailable" }]);
     expect(outcome.restored).toEqual(["acme/API"]);
   });
 
@@ -298,7 +298,7 @@ describe("replace-machine prompt", () => {
         working_dir: "/home/u/pidash/acme/WEB",
         agent: "engine",
       });
-      throw new Error("the Pi Dash Agent is already on for WEB in acme");
+      throw new Error("the Open Dash Agent is already on for WEB in acme");
     };
     const outcome = await replaceMachine((await findReplacePrompt("u-1", world.deps))!, world.deps);
     expect(outcome.restored).toEqual(["acme/WEB"]);

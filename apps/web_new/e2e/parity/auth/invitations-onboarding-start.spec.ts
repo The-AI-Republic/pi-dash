@@ -471,7 +471,7 @@ test(
 
     await test.step("the workspace step follows the profile step directly", async () => {
       await expect.poll(() => driver.pageText(), { timeout: 60_000 }).toContain("Create your workspace");
-      expect(await driver.pageText()).not.toContain("What brings you to Pi Dash?");
+      expect(await driver.pageText()).not.toContain(`What brings you to ${PRODUCT_NAME}?`);
     });
 
     await test.step("the server stored no use cases", async () => {

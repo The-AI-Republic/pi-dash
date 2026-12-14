@@ -486,7 +486,7 @@ fn add_speaker_metadata(
         (None, Some(_)) => {
             return Err(CliError::new(
                 EXIT_INVALID,
-                "--agent-run-id requires --as-agent so Pi Dash can mark the comment speaker",
+                "--agent-run-id requires --as-agent so Open Dash can mark the comment speaker",
             ));
         }
         (None, None) => {}

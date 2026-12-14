@@ -154,12 +154,12 @@ describe("DevMachinesContainer", () => {
     mount([workspace]);
     expect(useDevMachineRunners).toHaveBeenCalledWith("acme", "ws-id");
     fireEvent.click(screen.getAllByRole("button", { name: "Show runners and settings" })[0] as HTMLElement);
-    fireEvent.click(screen.getByRole("button", { name: "Pause the Pi Dash Agent" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pause the Open Dash Agent" }));
     await waitFor(() =>
       expect(updateAsync).toHaveBeenCalledWith({ machineId: "old-id", patch: { engine_paused_by_owner: true } })
     );
     // The engine has no sign-in of its own: no button signs it out.
-    expect(screen.queryByRole("button", { name: "Sign out Pi Dash Agent" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign out Open Dash Agent" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Replaced by new box" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Merge" }));
     await waitFor(() => expect(mergeAsync).toHaveBeenCalledWith({ sourceId: "old-id", targetId: "new-id" }));

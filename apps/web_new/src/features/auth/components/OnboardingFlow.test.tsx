@@ -304,7 +304,7 @@ describe("OnboardingFlow", () => {
 
     await user.click(screen.getByRole("radio", { name: "Developer" }));
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByRole("heading", { name: "What brings you to Pi Dash?" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "What brings you to Open Dash?" })).toBeInTheDocument();
     expect(screen.getByText("4/6")).toBeInTheDocument();
 
     await user.click(screen.getByRole("checkbox", { name: "Manage engineering sprints" }));
@@ -333,7 +333,7 @@ describe("OnboardingFlow", () => {
     await screen.findByRole("heading", { name: "What's your role?" });
 
     await user.click(screen.getByRole("button", { name: "Skip" }));
-    expect(await screen.findByRole("heading", { name: "What brings you to Pi Dash?" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "What brings you to Open Dash?" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Skip" }));
 
     await waitFor(() => expect(screen.getByText("5/6")).toBeInTheDocument());
@@ -349,7 +349,7 @@ describe("OnboardingFlow", () => {
     renderFlow({ flags: { profile_complete: true } });
     await waitFor(() => expect(screen.getByText("5/6")).toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: "Back" }));
-    expect(await screen.findByRole("heading", { name: "What brings you to Pi Dash?" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "What brings you to Open Dash?" })).toBeInTheDocument();
   });
 
   it("jumps profile to workspace on self-managed, stepping back to profile", async () => {

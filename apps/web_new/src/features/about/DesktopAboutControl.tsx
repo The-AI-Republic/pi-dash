@@ -16,7 +16,7 @@ import * as React from "react";
 import { platform, type AboutApi, type AboutInfo, type BundledNotice } from "../../core/platform/index.js";
 
 /** Accessible name of the sidebar button, and the dialog title. */
-export const ABOUT_CONTROL_LABEL = "About Pi Dash";
+export const ABOUT_CONTROL_LABEL = "About Open Dash";
 
 /** Retry action shown after the texts failed to load. */
 export const ABOUT_RETRY_LABEL = "Try again";
@@ -27,8 +27,8 @@ export const ABOUT_RETRY_LABEL = "Try again";
  * and notice, so the dialog says where those live instead of showing them.
  */
 export const ABOUT_LICENSING_SUMMARY =
-  "Pi Dash is free software under the GNU Affero General Public License, version 3 only. " +
-  "Pi Dash Agent is not part of this app: the Pi Dash command-line tool installs it " +
+  "Open Dash is free software under the GNU Affero General Public License, version 3 only. " +
+  "Open Dash Agent is not part of this app: the Open Dash command-line tool installs it " +
   "together with its own licence and notice. The full licence texts bundled with this app follow.";
 
 export function aboutVersionText(version: string): string {

@@ -12,7 +12,7 @@ import type { SpaceBoardMeta } from "@open-dash/api-client";
 import type { HeadTag } from "../../../shared/shell/document.js";
 
 /** Generic title when the board carries no usable name. */
-export const SPACE_HEAD_TITLE_FALLBACK = "Pi Dash";
+export const SPACE_HEAD_TITLE_FALLBACK = "Open Dash";
 
 /** Generic description when the board carries no usable summary. */
 export const SPACE_HEAD_DESCRIPTION_FALLBACK = "Projects, issues and agents in one place.";

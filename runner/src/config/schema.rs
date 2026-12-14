@@ -789,7 +789,7 @@ impl AgentKind {
             AgentKind::Grok => "Grok",
             AgentKind::Antigravity => "Antigravity",
             AgentKind::MuseCode => "Muse Code",
-            AgentKind::PidashAgent => "Pi Dash Agent",
+            AgentKind::PidashAgent => "Open Dash Agent",
         }
     }
 
@@ -1449,7 +1449,7 @@ impl std::fmt::Display for ConfigError {
             ),
             ConfigError::IncompleteManagedCodex { runner, missing } => write!(
                 f,
-                "configuration error: runner {runner:?} sets some managed Codex                  fields but is missing {missing}. These are written together by                  the Pi Dash desktop app; a partial set means the config was                  hand-edited or a write was interrupted. Re-open the project in                  Pi Dash Desktop to rewrite it."
+                "configuration error: runner {runner:?} sets some managed Codex                  fields but is missing {missing}. These are written together by                  the Open Dash desktop app; a partial set means the config was                  hand-edited or a write was interrupted. Re-open the project in                  Open Dash Desktop to rewrite it."
             ),
             ConfigError::InvalidAgentWatchdog {
                 unhealthy_after_hours,
@@ -1984,7 +1984,7 @@ mod tests {
             }
             // And the message must tell the operator what to do about it.
             assert!(
-                err.to_string().contains("Pi Dash Desktop"),
+                err.to_string().contains("Open Dash Desktop"),
                 "message should point at the app that owns this config: {err}"
             );
         }

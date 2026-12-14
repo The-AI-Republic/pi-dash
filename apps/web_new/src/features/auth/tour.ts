@@ -34,7 +34,7 @@ export const TOUR_CONTENT_STOPS: readonly TourContentStop[] = [
     key: "runners",
     navLabel: "Runners",
     title: "Put agents to work on your machine",
-    body: "The Pi Dash Runner connects your computer to your workspace. Send it work items and it carries them out in the background with Claude Code or Codex.",
+    body: "The Open Dash Runner connects your computer to your workspace. Send it work items and it carries them out in the background with Claude Code or Codex.",
   },
   {
     key: "chat",

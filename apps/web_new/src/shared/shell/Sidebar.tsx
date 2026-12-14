@@ -133,7 +133,7 @@ export function Sidebar({
     <SidebarShell
       brand={
         <span data-testid="sidebar-brand" className="text-emphasis truncate text-(--text)">
-          Pi Dash
+          Open Dash
         </span>
       }
       onPersonalize={onPersonalize}

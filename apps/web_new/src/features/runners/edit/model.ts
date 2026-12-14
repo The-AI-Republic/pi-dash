@@ -170,7 +170,7 @@ export function canEditRunner(
  */
 export function machineFieldsBlocker(runner: Pick<Runner, "status" | "dev_machine" | "capabilities">): string | null {
   if (runner.dev_machine === null)
-    return "This runner was enrolled without a dev machine, so Pi Dash cannot reach it to change its settings.";
+    return "This runner was enrolled without a dev machine, so Open Dash cannot reach it to change its settings.";
   if (runner.status === "offline") return EDIT_RUNNER_OFFLINE;
   if (runner.status === "busy") return EDIT_RUNNER_BUSY;
   // Without the agent the form would seed a guess and send models for it.
@@ -188,13 +188,13 @@ export function reconfigureErrorText(reason: string | undefined): string {
     case "runner_revoked":
       return "This runner is revoked.";
     case "no_dev_machine":
-      return "This runner was enrolled without a dev machine, so Pi Dash cannot reach it to change its settings.";
+      return "This runner was enrolled without a dev machine, so Open Dash cannot reach it to change its settings.";
     case "pidash_agent_not_editable":
-      return "The Pi Dash Agent's settings come from Pi Dash.";
+      return "The Open Dash Agent's settings come from Open Dash.";
     case "invalid_reasoning_effort":
       return "That reasoning effort is not available for this runner's agent.";
     case "delivery_failed":
-      return "Pi Dash could not deliver the change to the machine. Try again.";
+      return "Open Dash could not deliver the change to the machine. Try again.";
     case undefined:
     case "":
       return "The machine could not apply the change. Try again.";

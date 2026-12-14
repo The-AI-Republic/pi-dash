@@ -1562,7 +1562,7 @@ describe("WorkItemCreateDialog default pod (NEWPIDASH-23)", () => {
       },
     });
     await user.click(await screen.findByRole("button", { name: "Runs on: Local pod" }));
-    expect(screen.queryByRole("option", { name: /Pi Dash Cloud Agent/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Open Dash Cloud Agent/ })).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
     fireEvent.change(titleField(), { target: { value: "Runner project" } });
     save();

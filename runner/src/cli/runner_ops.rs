@@ -931,7 +931,7 @@ pub async fn apply_enroll_response(
             })
         {
             anyhow::bail!(
-                "the Pi Dash Agent is already on for {} in {} (runner {})",
+                "the Open Dash Agent is already on for {} in {} (runner {})",
                 existing.project_slug.as_deref().unwrap_or_default(),
                 existing.workspace_slug.as_deref().unwrap_or_default(),
                 existing.name

@@ -184,7 +184,7 @@ describe("SignUpCard", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByLabelText("Password")).toBeInTheDocument();
     expect(screen.queryByLabelText("Confirm password")).toBeNull();
-    expect(screen.getByRole("heading", { name: "Sign in to Pi Dash" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sign in to Open Dash" })).toBeInTheDocument();
   });
 
   it("refuses a weak secret without posting", async () => {

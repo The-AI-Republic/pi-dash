@@ -122,7 +122,7 @@ pub async fn run(args: ManagedArgs, paths: &Paths) -> Result<()> {
         ManagedCommand::Rebind(a) => set_engine_paths(paths, &a, None),
         ManagedCommand::ModelToken(a) => {
             let token = std::fs::read_to_string(&a.file)
-                .context("managed model credential unavailable; reconnect Pi Dash Desktop")?;
+                .context("managed model credential unavailable; reconnect Open Dash Desktop")?;
             let token = token.trim();
             if token.is_empty() || token.chars().any(|c| c.is_whitespace() || c.is_control()) {
                 anyhow::bail!("managed model credential is empty or malformed");
@@ -205,7 +205,7 @@ async fn enroll(args: EnrollArgs, paths: &Paths) -> Result<()> {
         },
     )
     .await
-    .context("registering the managed runner with Pi Dash")?;
+    .context("registering the managed runner with Open Dash")?;
 
     let applied = runner_ops::apply_enroll_response(
         paths,

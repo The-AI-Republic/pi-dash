@@ -166,7 +166,7 @@ async fn install_release_from(
         let tag = staged.tag.clone();
         blocking(move || install_from_extracted(&staged.extracted, &root, windows, linux))
             .await
-            .with_context(|| format!("installing the Pi Dash Agent from {tag}"))
+            .with_context(|| format!("installing the Open Dash Agent from {tag}"))
     }
     .await;
     // Dropping the staging directory removes it; do that off the runtime too.
@@ -240,7 +240,7 @@ async fn install_from_release_dir(
         let tag = staged.tag.clone();
         blocking(move || install_from_extracted(&staged.extracted, &root, windows, linux))
             .await
-            .with_context(|| format!("installing the Pi Dash Agent from {tag}"))
+            .with_context(|| format!("installing the Open Dash Agent from {tag}"))
     }
     .await;
     let _ = tokio::task::spawn_blocking(move || drop(staging)).await;
@@ -306,7 +306,7 @@ pub(crate) fn payload_versions(
     linux: bool,
 ) -> Result<Vec<(String, PathBuf)>> {
     let engine_dir = find_engine_dir(extracted)
-        .context("the Pi Dash Agent payload is missing from the release archive")?;
+        .context("the Open Dash Agent payload is missing from the release archive")?;
     let binary_name = super::binary_name(windows);
 
     let mut versions: Vec<(String, PathBuf)> = Vec::new();
@@ -1369,7 +1369,7 @@ mod tests {
         .await
         .unwrap_err();
         assert!(
-            format!("{err:#}").contains("Pi Dash Agent payload"),
+            format!("{err:#}").contains("Open Dash Agent payload"),
             "{err:#}"
         );
         let names: Vec<_> = fs::read_dir(&root)

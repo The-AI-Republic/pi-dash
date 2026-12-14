@@ -49,7 +49,7 @@ impl RunnerSpawnCtx {
             .ok_or_else(|| anyhow::anyhow!("no configured runner named {runner:?}"))?;
         if block.agent.kind != AgentKind::PidashAgent {
             anyhow::bail!(
-                "runner {runner:?} is not a Pi Dash Agent runner; use `pidash runner remove {runner}`"
+                "runner {runner:?} is not an Open Dash Agent runner; use `pidash runner remove {runner}`"
             );
         }
         let token = self

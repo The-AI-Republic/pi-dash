@@ -18,16 +18,16 @@ Pi Dash has three kinds of agent and one chat product. Use exactly these names. 
 
 - **Pi Dash Assistant** — the chat product: the UI plus the backend for threads, messages and turns. It has two engines, chosen by where it runs.
 - **Cloud agent** (`cloud_agent`) — the multi-tenant, cloud-based agent engine: model routing, the model loop, provider calls, tool-call handling, usage limits. It only answers the assistant's chat in the cloud (web) version. It is not a runner and never executes an issue run.
-- **Pi Dash Agent** (`pidash_agent` / `PidashAgent`) — the native agent built on the Codex source, installed along with the Pi Dash CLI daemon. It runs issue work, and it answers the assistant's chat in the desktop app.
+- **Open Dash Agent** (formerly Pi Dash Agent) (`pidash_agent` / `PidashAgent`) — the native agent built on the Codex source, installed along with the Pi Dash CLI daemon. It runs issue work, and it answers the assistant's chat in the desktop app.
 - **Third-party agents** — agents the user brings (Claude Code, Codex, Cursor Agent, and so on), run through the daemon for issue work.
 
 ```
  Pi Dash Assistant (chat product)
       |-- cloud version --> cloud agent      (server-side engine)
-      |-- desktop app ----> Pi Dash Agent    (local, through the daemon)
+      |-- desktop app ----> Open Dash Agent  (local, through the daemon)
 
  Issue runs
-      |-- Pi Dash Agent
+      |-- Open Dash Agent
       |-- third-party agents
       (never the cloud agent)
 ```
@@ -36,7 +36,7 @@ Rules for code:
 
 1. `cloud_agent` means the chat engine and nothing else.
 2. The dependency reads "assistant calls cloud agent": assistant code imports the engine; the engine imports nothing from the assistant.
-3. The native agent has one name. "engine", `managed_runner`, "built-in agent", "built-in engine" and "bundled engine" become Pi Dash Agent in everything a developer or user reads.
+3. The native agent has one name. "engine", `managed_runner`, "built-in agent", "built-in engine" and "bundled engine" become Open Dash Agent in everything a developer or user reads.
 4. Stored and wire values do not change: anything a database row, installed daemon, older desktop build, config file or the shared database (which the frozen Django fallback still reads) depends on keeps its exact spelling (design doc section 8). Only the Rust/TypeScript names around those values change.
 5. Do not rename "engine" blindly: it also means "any agent process" and "the chat engine" in places (design doc section 6.4).
 

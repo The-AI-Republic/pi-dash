@@ -158,7 +158,7 @@ export function HomeAssistantCard({ workspaceSlug }: HomeAssistantCardProps): Re
               (Control/Command/Alt) never asks (AGT-049). */}
           <ChatInput
             label="Ask the assistant"
-            placeholder="Ask Pi Dash to do something…"
+            placeholder="Ask Open Dash to do something…"
             value={draft}
             onChange={setDraft}
             onSubmit={ask}

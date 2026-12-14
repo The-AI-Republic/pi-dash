@@ -29,7 +29,7 @@ export const POD_DISPATCH_LABELS = {
   pinned_only: "Off",
 } as const;
 /** Engines are renamed through their machine, never one by one (design §11). */
-export const PIDASH_AGENT_RENAME_HINT = "Rename the computer to rename its Pi Dash Agent.";
+export const PIDASH_AGENT_RENAME_HINT = "Rename the computer to rename its Open Dash Agent.";
 
 /**
  * The work dir the runner reported at session attach (design §10), or

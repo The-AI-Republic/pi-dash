@@ -53,7 +53,7 @@ pub async fn install_missing(config: PidashAgentSection) {
         .unwrap_or(false);
     if !managed {
         tracing::info!(
-            "Pi Dash Agent download skipped: no install receipt; watching for a local installation"
+            "Open Dash Agent download skipped: no install receipt; watching for a local installation"
         );
         return;
     }
@@ -64,7 +64,7 @@ pub async fn install_missing(config: PidashAgentSection) {
             return;
         }
     };
-    tracing::info!(root = %root.display(), "installing the missing Pi Dash Agent");
+    tracing::info!(root = %root.display(), "installing the missing Open Dash Agent");
     install_until_resolved(
         || {
             let root = root.clone();
@@ -73,7 +73,7 @@ pub async fn install_missing(config: PidashAgentSection) {
                 tracing::info!(
                     installed = ?outcome.installed,
                     already_present = ?outcome.already_present,
-                    "Pi Dash Agent installed"
+                    "Open Dash Agent installed"
                 );
                 Ok(())
             }
@@ -107,17 +107,17 @@ where
         match install().await {
             Ok(()) if resolve() => return attempt + 1,
             Ok(()) => {
-                tracing::warn!("the Pi Dash Agent was installed but does not resolve; retrying")
+                tracing::warn!("the Open Dash Agent was installed but does not resolve; retrying")
             }
             Err(err) => tracing::warn!(
                 error = %format!("{err:#}"),
-                "installing the Pi Dash Agent failed; retrying, or run `pidash engine install`"
+                "installing the Open Dash Agent failed; retrying, or run `pidash engine install`"
             ),
         }
         let delay = retry_delay(attempt);
         tracing::info!(
             retry_in_secs = delay.as_secs(),
-            "Pi Dash Agent install retry scheduled"
+            "Open Dash Agent install retry scheduled"
         );
         sleep(delay).await;
         attempt = attempt.saturating_add(1);
