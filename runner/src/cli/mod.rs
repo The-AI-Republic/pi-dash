@@ -833,7 +833,7 @@ mod tests {
         assert_eq!(refusal_for(None, Some("run-1"), false), None);
     }
 
-    /// Bare `opendash help` is the same top-level request as `pidash --help`
+    /// Bare `opendash help` is the same top-level request as `opendash --help`
     /// (NEWPIDASH-320 review): it renders the filtered list in a run, while
     /// per-command `opendash help <cmd>` keeps clap's default rendering.
     #[test]

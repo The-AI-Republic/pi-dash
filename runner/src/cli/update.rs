@@ -56,7 +56,10 @@ pub struct Args {
 pub async fn run(args: Args, paths: &Paths) -> Result<()> {
     match check_or_swap(args.check, paths).await? {
         SwapOutcome::AlreadyLatest => {
-            ensure_installer_alias();
+            // `--check` never touches disk.
+            if !args.check {
+                ensure_installer_alias();
+            }
             println!("pidash is already on the latest version (v{RUNNER_VERSION}).");
         }
         SwapOutcome::UpdateAvailable { new_version } => {
