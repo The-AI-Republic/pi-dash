@@ -104,7 +104,7 @@ describe("document assembly", () => {
   it("strips page metadata from the client-only fallback and marks it no-index", () => {
     const prerendered = injectMarkup(injectHead(SHELL, PAGE, "https://site.test"), "<main>prerendered</main>");
     const fallback = spaFallback(prerendered);
-    expect(fallback).toContain("<title>Pi Dash</title>");
+    expect(fallback).toContain("<title>Open Dash</title>");
     expect(fallback).toContain('<meta name="robots" content="noindex, nofollow" />');
     expect(fallback).not.toContain('rel="canonical"');
     expect(fallback).not.toContain("prerendered");

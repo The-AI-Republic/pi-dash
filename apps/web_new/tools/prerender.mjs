@@ -69,7 +69,7 @@ export function injectHead(shell, page, siteOrigin) {
     `<meta property="og:image" content="${siteOrigin}/social-card.svg" />`,
     `<meta property="og:image:width" content="1200" />`,
     `<meta property="og:image:height" content="630" />`,
-    `<meta property="og:image:alt" content="Pi Dash — projects, issues and agents in one place" />`,
+    `<meta property="og:image:alt" content="Open Dash — projects, issues and agents in one place" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:site" content="@airepublic" />`,
   ].join("\n    ");
@@ -112,7 +112,7 @@ function emptyRoot(html) {
 export function spaFallback(shell) {
   return emptyRoot(
     shell
-      .replace(/<title>[^<]*<\/title>/, "<title>Pi Dash</title>")
+      .replace(/<title>[^<]*<\/title>/, "<title>Open Dash</title>")
       .replace(/\s*<meta name="robots"[^>]*>/g, "")
       .replace(/\s*<link rel="canonical"[^>]*>/g, "")
       .replace(/(\s*)<\/head>/, `\n    <meta name="robots" content="noindex, nofollow" />$1</head>`)
