@@ -69,8 +69,12 @@ pub const FORWARDS: &[(&str, &str)] = &[
 /// (NEWPIDASH-379 decision part 3: Django follows passively; new schema
 /// changes are written as Rust migrations only). Ordered after the forward
 /// ports. First is the `ensure_schema` upgrade (boot-time DDL moved into
-/// the migration set).
-pub const NATIVE: &[(&str, &str)] = &[("rust", "0002_ensure_schema_tables")];
+/// the migration set). Second is the Open Dash rename of the agent system
+/// user's display name (NEWPIDASH-456), a data-only step.
+pub const NATIVE: &[(&str, &str)] = &[
+    ("rust", "0002_ensure_schema_tables"),
+    ("rust", "0003_agent_display_name_open_dash"),
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Status {
@@ -446,7 +450,11 @@ impl MigrationTrait for PortNative {
                     .map_err(|source| DbErr::Custom(format!("rust-owned tables: {source}")))?;
                 Ok(())
             }
-            _ => Err(DbErr::Custom("No native migrations registered yet".into())),
+            1 => rename_agent_display_name(manager.get_connection()).await,
+            _ => Err(DbErr::Custom(format!(
+                "No native migration registered at index {}",
+                self.index
+            ))),
         }
     }
 
@@ -455,6 +463,19 @@ impl MigrationTrait for PortNative {
             "Forward-only migration: applied migrations are never reversed".into(),
         ))
     }
+}
+
+/// Native `rust/0003` (NEWPIDASH-456): rename the reserved agent system
+/// user's display name from "Pi Dash Bot" to "Open Dash Bot". NEWPIDASH-455
+/// changed the name the create path writes; this renames the row existing
+/// databases already have. It ships in the same release as that code, so it
+/// never runs against a server that still writes the old name. The write
+/// lives in the identity domain service (ORM write rule, design D7).
+async fn rename_agent_display_name(db: &impl ConnectionTrait) -> Result<(), DbErr> {
+    pidash_services::domain::identity::rename_agent_display_name_to_open_dash(db)
+        .await
+        .map_err(|source| DbErr::Custom(format!("agent display name: {source}")))?;
+    Ok(())
 }
 
 /// Error type for the `run_*` entry points (and the CLI): configuration

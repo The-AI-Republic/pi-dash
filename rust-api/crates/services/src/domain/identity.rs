@@ -684,6 +684,34 @@ pub const AGENT_USER_LAST_NAME: &str = "Bot";
 /// derivation `User.save()` applies when the field is blank.
 pub const AGENT_DISPLAY_NAME: &str = "Open Dash Bot";
 
+/// The agent system user's display name before the Open Dash rename
+/// (NEWPIDASH-455). Only [`rename_agent_display_name_to_open_dash`] uses it.
+const AGENT_DISPLAY_NAME_BEFORE_OPEN_DASH: &str = "Pi Dash Bot";
+
+/// Rename the existing agent system user from "Pi Dash Bot" to
+/// [`AGENT_DISPLAY_NAME`] (NEWPIDASH-456). Run once by the native migration
+/// `rust/0003_agent_display_name_open_dash`: the create path already writes
+/// the new name, so only rows created before the rename need it.
+///
+/// Rows are matched on display name and `is_bot`, not on the reserved
+/// username, because that username is a frozen identifier (B2). The match
+/// is still exact: the agent system-user create path is the only writer of
+/// the old name, and workspace-seed bots are named "Pi Dash", so they never
+/// match. Only `display_name` changes (`updated_at` stays: a display rename,
+/// not a user edit). Idempotent; returns the number of rows renamed.
+pub async fn rename_agent_display_name_to_open_dash(
+    db: &impl ConnectionTrait,
+) -> Result<u64, sqlx::Error> {
+    let result = users::Entity::update_many()
+        .col_expr(users::Column::DisplayName, Expr::value(AGENT_DISPLAY_NAME))
+        .filter(users::Column::DisplayName.eq(AGENT_DISPLAY_NAME_BEFORE_OPEN_DASH))
+        .filter(users::Column::IsBot.eq(true))
+        .exec(db)
+        .await
+        .map_err(into_sqlx)?;
+    Ok(result.rows_affected)
+}
+
 /// A real human account holds the reserved agent username
 /// (`workpad.py:35-41`). The message is verbatim.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

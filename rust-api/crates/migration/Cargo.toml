@@ -19,5 +19,8 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time"]
 # pidash-jobs / pidash-api, so no lock churn.
 chrono = { version = "0.4", features = ["serde"] }
 pidash-db = { path = "../db", package = "opendash-db" }
+# The Open Dash agent display-name rename (native rust/0003) calls the
+# identity domain service, which owns writes to `users` (design D7).
+pidash-services = { path = "../services", package = "opendash-services" }
 sqlx = { version = "0.8", features = ["postgres", "runtime-tokio"] }
 uuid = { version = "1", features = ["v4"] }

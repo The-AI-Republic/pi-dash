@@ -3306,6 +3306,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "opendash-db",
+ "opendash-services",
  "sea-orm",
  "sea-orm-migration",
  "serde",
