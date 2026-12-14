@@ -233,11 +233,53 @@ pub fn refusal_for(
     }
 }
 
+/// The notice printed when a person types `pidash`: the command is now
+/// `opendash` (`pidash` keeps working for compatibility; design C1/C11).
+pub const PIDASH_DEPRECATION_NOTICE: &str = "warning: `pidash` is now `opendash`. Please use the \
+`opendash` command instead; `pidash` is deprecated and kept only for compatibility. \
+(Set PIDASH_NO_DEPRECATION_WARNING=1 to hide this.)";
+
+/// Whether the `opendash` alias sits beside this binary, so the notice
+/// names a command that exists.
+pub fn opendash_alias_installed() -> bool {
+    use crate::util::self_exe::{alias_bin_name, self_exe};
+    self_exe().with_file_name(alias_bin_name()).exists()
+}
+
+/// Hidden commands services and the desktop app start; never warned.
+const INTERNAL_COMMANDS: [&str; 3] = ["__run", "__managed", "connect"];
+
+/// Whether to print [`PIDASH_DEPRECATION_NOTICE`]. Only for a person at a
+/// terminal who typed `pidash` and has `opendash` available: never for
+/// `opendash`, internal commands, agent runs (`PIDASH_RUN_ID`, whose
+/// prompts use `pidash` by design), output piped to a script or service
+/// log, when the alias is not installed beside this binary, or when
+/// `PIDASH_NO_DEPRECATION_WARNING` is set.
+pub fn should_warn_pidash_deprecated(
+    invoked: &str,
+    argv: &[String],
+    stderr_is_terminal: bool,
+    alias_installed: bool,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> bool {
+    let set = |key: &str| env(key).is_some_and(|v| !v.trim().is_empty());
+    let name = invoked.to_ascii_lowercase();
+    let name = name.strip_suffix(".exe").unwrap_or(&name);
+    name == "pidash"
+        && stderr_is_terminal
+        && alias_installed
+        && !set("PIDASH_RUN_ID")
+        && !set("PIDASH_NO_DEPRECATION_WARNING")
+        && !argv
+            .get(1)
+            .is_some_and(|cmd| INTERNAL_COMMANDS.contains(&cmd.as_str()))
+}
+
 /// Whether this invocation should render the filtered top-level help
 /// (NEWPIDASH-320 §6.5): inside an agent run, `pidash --help`, `pidash -h`
-/// and the equivalent `pidash help` list only agent commands. Pure over
+/// and the equivalent `opendash help` list only agent commands. Pure over
 /// its inputs so the rule is unit-testable; per-command help (`pidash
-/// <cmd> --help`, `pidash help <cmd>`) keeps clap's default rendering.
+/// <cmd> --help`, `opendash help <cmd>`) keeps clap's default rendering.
 pub fn wants_filtered_help_for(argv: &[String], in_run: bool, bypassed: bool) -> bool {
     if !in_run || bypassed || argv.len() != 2 {
         return false;
@@ -302,8 +344,8 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Log this host in to Pi Dash (same as `pidash auth login`; see
-    /// `pidash auth` for status and logout).
+    /// Log this host in to Open Dash (same as `opendash auth login`; see
+    /// `opendash auth` for status and logout).
     Login(auth::login::Args),
 
     /// Authenticate this host as a user (`auth login` / `status` /
@@ -321,10 +363,10 @@ pub enum Command {
     /// Manage runners under the active connection (add / list / remove).
     Runner(runner::RunnerArgs),
 
-    /// Read Pi Dash projects in the active workspace.
+    /// Read Open Dash projects in the active workspace.
     Project(project::ProjectArgs),
 
-    /// Initialize or inspect local Pi Dash workspace context.
+    /// Initialize or inspect local Open Dash workspace context.
     Context(context::ContextArgs),
 
     /// Install the OS service (systemd user unit / launchd agent).
@@ -364,7 +406,7 @@ pub enum Command {
     /// also restart so the new code takes effect immediately.
     Update(update::Args),
 
-    /// The Pi Dash Agent engine shipped with this release (`engine install`
+    /// The Open Dash Agent engine shipped with this release (`engine install`
     /// / `path` / `status` / `pause` / `resume`). Installed next to pidash,
     /// never on PATH.
     Engine(pidash_agent_cmd::PidashAgentArgs),
@@ -372,11 +414,11 @@ pub enum Command {
     /// Deregister with the cloud and delete local credentials.
     Remove(remove::Args),
 
-    /// Send a command to the connected Pi Dash cloud AI assistant and print
-    /// its reply. BYOK: requires an LLM provider + key configured in Pi Dash.
+    /// Send a command to the connected Open Dash cloud AI assistant and print
+    /// its reply. BYOK: requires an LLM provider + key configured in Open Dash.
     Ai(ai::AiArgs),
 
-    /// Read or update a Pi Dash work item (fetch, change state, edit fields).
+    /// Read or update an Open Dash work item (fetch, change state, edit fields).
     Issue(issue::IssueArgs),
 
     /// Show the on-demand CLI reference (`docs <topic>` for the full text
@@ -409,10 +451,10 @@ pub enum Command {
     /// Read or overwrite the coding agent's per-issue workpad.
     Workpad(workpad::WorkpadArgs),
 
-    /// Verify the CLI's Pi Dash credentials end-to-end.
+    /// Verify the CLI's Open Dash credentials end-to-end.
     Workspace(workspace::WorkspaceArgs),
 
-    /// Report this agent run's outcome to Pi Dash (`run yield`). Used by
+    /// Report this agent run's outcome to Open Dash (`run yield`). Used by
     /// the agent from inside a run; reads the run id from `PIDASH_RUN_ID`.
     #[command(name = "run")]
     RunCmd(run_cmd::RunCmdArgs),
@@ -422,13 +464,13 @@ pub enum Command {
     #[command(name = "__run", hide = true)]
     Run(run::Args),
 
-    /// Internal: provisioning verbs driven by the Pi Dash desktop app, which
+    /// Internal: provisioning verbs driven by the Open Dash desktop app, which
     /// owns the config directory these operate on. Not a user-facing verb —
     /// configure a runner with `pidash runner add` instead.
     #[command(name = "__managed", hide = true)]
     Managed(managed::ManagedArgs),
 
-    /// Internal: verbs the Pi Dash Agent runs (its model-token auth
+    /// Internal: verbs the Open Dash Agent runs (its model-token auth
     /// helper). Not a user-facing verb.
     #[command(name = "__engine", hide = true)]
     EngineHelper(pidash_agent_cmd::PidashAgentHelperArgs),
@@ -502,7 +544,7 @@ pub async fn run(cli: Cli) -> Result<()> {
 }
 
 /// No-subcommand entrypoint. Acts as a first-run launcher: if this
-/// host has no config yet, drop straight into `pidash auth login` so
+/// host has no config yet, drop straight into `opendash auth login` so
 /// the user lands in the device-code flow immediately after the
 /// install one-liner. If config already exists, fall through to
 /// clap's help so the bare command behaves like every other CLI.
@@ -545,7 +587,7 @@ fn run_crud(code: i32) -> Result<()> {
 /// Whether `command` gets the broken-pipe hook (see `util::broken_pipe`).
 /// Everything except the long-running daemon (`pidash __run`), whose
 /// behaviour on a broken socket or child pipe must not change. The
-/// short-lived Pi Dash Agent helper (`pidash __engine`) is covered too: if
+/// short-lived Open Dash Agent helper (`pidash __engine`) is covered too: if
 /// the agent stops reading its stdout, it exits 141 instead of panicking.
 fn quiet_on_broken_pipe(command: Option<&Command>) -> bool {
     !matches!(command, Some(Command::Run(_)))
@@ -588,6 +630,51 @@ mod prompt_contract;
 mod tests {
     use super::{COMMAND_CLASSES, CommandClass, agent_help, classify_name, refusal_for};
     use clap::CommandFactory;
+
+    fn warn(invoked: &str, args: &[&str], tty: bool, alias: bool, env: &[(&str, &str)]) -> bool {
+        let argv: Vec<String> = std::iter::once(invoked)
+            .chain(args.iter().copied())
+            .map(str::to_owned)
+            .collect();
+        let env: Vec<(String, String)> =
+            env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+        let lookup = move |key: &str| {
+            env.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+        };
+        super::should_warn_pidash_deprecated(invoked, &argv, tty, alias, &lookup)
+    }
+
+    /// A person typing `pidash` at a terminal, with `opendash` installed,
+    /// is told to use `opendash`.
+    #[test]
+    fn pidash_at_a_terminal_warns() {
+        assert!(warn("pidash", &["status"], true, true, &[]));
+        assert!(warn("pidash", &[], true, true, &[]));
+        assert!(warn("PIDASH.EXE", &["status"], true, true, &[]));
+    }
+
+    /// Never for `opendash`, internal commands, agent runs, scripts and
+    /// service logs, a missing alias, or when switched off.
+    #[test]
+    fn pidash_warning_stays_out_of_machines_and_agents() {
+        assert!(!warn("opendash", &["status"], true, true, &[]));
+        assert!(!warn("opendash.exe", &["status"], true, true, &[]));
+        for internal in ["__run", "__managed", "connect"] {
+            assert!(!warn("pidash", &[internal], true, true, &[]), "{internal}");
+        }
+        assert!(!warn("pidash", &["issue"], true, true, &[("PIDASH_RUN_ID", "r1")]));
+        assert!(!warn("pidash", &["status"], false, true, &[]));
+        assert!(!warn("pidash", &["status"], true, false, &[]));
+        assert!(!warn(
+            "pidash",
+            &["status"],
+            true,
+            true,
+            &[("PIDASH_NO_DEPRECATION_WARNING", "1")]
+        ));
+        // Blank values count as unset.
+        assert!(warn("pidash", &["status"], true, true, &[("PIDASH_RUN_ID", " ")]));
+    }
 
     /// Every name clap serves must appear in [`COMMAND_CLASSES`]. A new
     /// subcommand without a class fails here.
@@ -746,9 +833,9 @@ mod tests {
         assert_eq!(refusal_for(None, Some("run-1"), false), None);
     }
 
-    /// Bare `pidash help` is the same top-level request as `pidash --help`
+    /// Bare `opendash help` is the same top-level request as `pidash --help`
     /// (NEWPIDASH-320 review): it renders the filtered list in a run, while
-    /// per-command `pidash help <cmd>` keeps clap's default rendering.
+    /// per-command `opendash help <cmd>` keeps clap's default rendering.
     #[test]
     fn filtered_help_covers_help_subcommand_form() {
         use super::wants_filtered_help_for;

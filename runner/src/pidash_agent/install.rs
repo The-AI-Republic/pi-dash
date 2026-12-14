@@ -19,7 +19,7 @@
 //!
 //! The archive is fetched from the same GitHub release as `pidash`, at its
 //! immutable tag, and only after the release's signed manifest verified; the
-//! archive must match its signed digest and its Pi Dash Agent payload must be
+//! archive must match its signed digest and its Open Dash Agent payload must be
 //! complete before anything is installed (`crate::release`). Only the
 //! archive's `engine/` tree is used here; `pidash update` also installs the
 //! archive's `pidash` from the same verified bytes.
@@ -134,7 +134,7 @@ pub fn is_installed(root: &Path, version: &str, windows: bool, linux: bool) -> b
 }
 
 /// Download the signed release `cli_version` for this build's target, verify
-/// it (`crate::release`), and install its Pi Dash Agent version directories
+/// it (`crate::release`), and install its Open Dash Agent version directories
 /// under `root`. A release that fails verification installs nothing.
 pub async fn install_release(cli_version: &str, root: &Path) -> Result<InstallOutcome> {
     let downloads = env_or(RELEASE_DOWNLOAD_URL_ENV, DEFAULT_RELEASE_DOWNLOAD_URL);
@@ -177,7 +177,7 @@ async fn install_release_from(
 /// Verify a release the caller already downloaded into `dir` (its signed
 /// manifest, the manifest's Sigstore bundle and this target's archive, by
 /// their asset names) exactly as [`install_release`] verifies a download, and
-/// install its Pi Dash Agent under `root`. `install.sh` and `install.ps1` run
+/// install its Open Dash Agent under `root`. `install.sh` and `install.ps1` run
 /// this from the new `pidash` before they install it, so a release that fails
 /// any check changes nothing. `dir` is only read.
 pub async fn install_release_dir(
@@ -298,7 +298,7 @@ where
 /// Every `engine/<version>/` in an extracted release archive, each checked
 /// to hold a regular engine binary and every sandbox helper for the
 /// platform. An archive with no engine version, or with an incomplete one,
-/// is refused: this is the Pi Dash Agent payload check that runs before
+/// is refused: this is the Open Dash Agent payload check that runs before
 /// anything is installed.
 pub(crate) fn payload_versions(
     extracted: &Path,

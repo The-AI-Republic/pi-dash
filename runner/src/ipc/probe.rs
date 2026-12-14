@@ -53,7 +53,7 @@ pub fn unreachable_detail(
             "\nA daemon is answering at {} instead: it runs a pidash binary older \
              than this CLI (one that isolated the socket when the service unit exports \
              PIDASH_DATA_DIR). Restart the service on the current binary \
-             (`pidash restart`) to move it to the shared socket.",
+             (`opendash restart`) to move it to the shared socket.",
             legacy.display()
         ));
     }
@@ -86,7 +86,7 @@ mod tests {
             Some(legacy),
         );
         assert!(detail.contains(&legacy.display().to_string()));
-        assert!(detail.contains("pidash restart"));
+        assert!(detail.contains("opendash restart"));
     }
 
     #[tokio::test]

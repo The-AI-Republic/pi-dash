@@ -2,7 +2,7 @@
 //!
 //! The engine runs with a private `CODEX_HOME` —
 //! `<daemon data>/engine/<account>/codex-home`, never `~/.codex` — whose
-//! `config.toml` points Codex at the Pi Dash model gateway from the profile
+//! `config.toml` points Codex at the Open Dash model gateway from the profile
 //! (`GET /api/v1/runner/engine/profile/`). Ported from the desktop app's
 //! `render_engine_config` (`desktop/src-tauri/src/managed_runner.rs`); the
 //! file is the same except for the command-backed auth helper, which is now

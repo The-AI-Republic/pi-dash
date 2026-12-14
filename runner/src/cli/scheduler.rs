@@ -54,7 +54,7 @@ pub enum SchedulerCommand {
     /// Read one scheduler's full definition — prompt, enabled flags, and its
     /// install on the project (cadence, outcome mode, pod, last error).
     Get {
-        /// Scheduler UUID or slug (from `pidash scheduler list`).
+        /// Scheduler UUID or slug (from `opendash scheduler list`).
         scheduler_id: String,
         /// Project identifier or UUID. Defaults to the current run's project.
         #[arg(long)]
@@ -63,7 +63,7 @@ pub enum SchedulerCommand {
     /// List recent agent runs fired by a scheduler on a project, newest
     /// first: status, timing, and the issues each run wrote to.
     Runs {
-        /// Scheduler UUID or slug (from `pidash scheduler list`).
+        /// Scheduler UUID or slug (from `opendash scheduler list`).
         scheduler_id: String,
         /// Maximum number of runs to return (server default 30, max 100).
         #[arg(long)]
@@ -88,7 +88,7 @@ pub enum SchedulerCommand {
     /// only. Fails with a 409 when the install is disabled or a run from it
     /// is still active.
     RunNow {
-        /// Scheduler UUID or slug (from `pidash scheduler list`).
+        /// Scheduler UUID or slug (from `opendash scheduler list`).
         scheduler_id: String,
         /// Project identifier or UUID. Defaults to the current run's project.
         #[arg(long)]
@@ -108,7 +108,7 @@ pub enum SchedulerCommand {
     /// every project (a soft delete). Workspace admins only; built-in
     /// schedulers are rejected. Asks for confirmation unless `--yes`.
     Delete {
-        /// Scheduler UUID or slug (from `pidash scheduler list`).
+        /// Scheduler UUID or slug (from `opendash scheduler list`).
         scheduler_id: String,
         /// Delete without asking.
         #[arg(short = 'y', long)]
@@ -126,7 +126,7 @@ pub enum SchedulerCommand {
     /// and its installs on other projects stay. Project admins only. Asks
     /// for confirmation unless `--yes`.
     Uninstall {
-        /// Scheduler UUID or slug (from `pidash scheduler list`).
+        /// Scheduler UUID or slug (from `opendash scheduler list`).
         scheduler_id: String,
         /// Project identifier or UUID. Defaults to the current run's project.
         #[arg(long)]
@@ -178,7 +178,7 @@ pub struct CreateArgs {
 
 #[derive(Debug, Default, Args)]
 pub struct EditArgs {
-    /// Scheduler UUID or slug (from `pidash scheduler list`).
+    /// Scheduler UUID or slug (from `opendash scheduler list`).
     pub scheduler_id: String,
 
     /// Replace the prompt from stdin: the only accepted value is `-`.
@@ -218,7 +218,7 @@ pub struct EditArgs {
 
 #[derive(Debug, Default, Args)]
 pub struct InstallArgs {
-    /// Scheduler UUID or slug (from `pidash scheduler list`).
+    /// Scheduler UUID or slug (from `opendash scheduler list`).
     pub scheduler_id: String,
 
     /// Project identifier or UUID. Defaults to the current run's project.
@@ -273,7 +273,7 @@ pub struct InstallArgs {
 
 #[derive(Debug, Default, Args)]
 pub struct UpdateArgs {
-    /// Scheduler UUID or slug (from `pidash scheduler list`).
+    /// Scheduler UUID or slug (from `opendash scheduler list`).
     pub scheduler_id: String,
 
     /// Project identifier or UUID. Defaults to the current run's project.
@@ -371,7 +371,7 @@ pub struct UpdateArgs {
 
     /// Only write if the install (or, for a definition edit, the scheduler)
     /// is unchanged since you read it: pass its `updated_at` from
-    /// `pidash scheduler get`. A mismatch fails with a 412 naming the
+    /// `opendash scheduler get`. A mismatch fails with a 412 naming the
     /// current value, instead of overwriting someone else's edit.
     #[arg(long, value_name = "UPDATED_AT")]
     pub if_updated_at: Option<String>,

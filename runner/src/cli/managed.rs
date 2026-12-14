@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
-//! `pidash __managed` — provisioning verbs for the Pi Dash desktop app.
+//! `pidash __managed` — provisioning verbs for the Open Dash desktop app.
 //!
 //! The desktop app bundles this binary and needs to do what `pidash auth
 //! login` + `pidash runner add` do, without a terminal. Rather than
@@ -14,7 +14,7 @@
 //! Everything here is ordinary runner machinery: the same `[cli].token` write
 //! `auth login` performs, the same `create_runner` call `runner add` makes, the
 //! same `[[runner]]` block. The only additions are the managed Codex fields,
-//! which point the bundled engine at Pi Dash's own config and credential
+//! which point the bundled engine at Open Dash's own config and credential
 //! instead of the user's.
 //!
 //! Hidden because these are not a supported way to configure a runner by hand:

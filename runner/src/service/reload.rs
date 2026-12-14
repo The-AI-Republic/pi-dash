@@ -137,9 +137,9 @@ pub async fn activate_or_restart(paths: &Paths, name: &str) -> ReloadOutcome {
             summary: format!("the running daemon did not activate runner {name}"),
             detail: Some(match outdated_daemon_warning(paths).await {
                 Some(warning) => format!(
-                    "{why}\n{warning}\nThe runner block was written; `pidash restart` loads it."
+                    "{why}\n{warning}\nThe runner block was written; `opendash restart` loads it."
                 ),
-                None => format!("{why}\nThe runner block was written; `pidash restart` loads it."),
+                None => format!("{why}\nThe runner block was written; `opendash restart` loads it."),
             }),
             service_state: "active".into(),
             warnings: None,
@@ -193,7 +193,7 @@ pub async fn outdated_daemon_warning(paths: &Paths) -> Option<String> {
     };
     Some(format!(
         "the running Open Dash daemon is {running}, but this pidash is {}. \
-         Restart it with `pidash restart` so it uses this version; until then it may \
+         Restart it with `opendash restart` so it uses this version; until then it may \
          ignore this change or overwrite other workspaces' sign-ins in config.toml.",
         crate::RUNNER_VERSION
     ))
@@ -468,15 +468,15 @@ fn render_degraded_warnings(snap: &crate::ipc::protocol::StatusSnapshot) -> Stri
     match connected {
         0 => out.push_str(
             "The daemon is up but no runner has connected yet. \
-             Re-run `pidash status` to recheck.",
+             Re-run `opendash status` to recheck.",
         ),
         1 => out.push_str(
             "The daemon and the other runner are connected. \
-             Re-run `pidash status` to recheck.",
+             Re-run `opendash status` to recheck.",
         ),
         n => out.push_str(&format!(
             "The daemon and the other {n} runners are connected. \
-             Re-run `pidash status` to recheck."
+             Re-run `opendash status` to recheck."
         )),
     }
     out
@@ -763,7 +763,7 @@ mod tests {
         assert!(!w.contains("healthy_a ("));
         // Closing line confirms what did connect and how to recheck.
         assert!(w.contains("the other 2 runners are connected"));
-        assert!(w.contains("`pidash status`"));
+        assert!(w.contains("`opendash status`"));
     }
 
     #[test]

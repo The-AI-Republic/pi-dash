@@ -253,7 +253,7 @@ async fn a_symlinked_archive_is_refused() {
 
 #[tokio::test]
 async fn a_signed_archive_with_an_incomplete_agent_payload_is_refused() {
-    // The runner archive passes its digest check, but the Pi Dash Agent
+    // The runner archive passes its digest check, but the Open Dash Agent
     // payload inside it is missing its sandbox helper.
     let tmp = tempfile::tempdir().unwrap();
     write_archive(

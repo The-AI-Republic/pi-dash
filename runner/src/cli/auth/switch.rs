@@ -43,7 +43,7 @@ pub struct SwitchAccount {
     pub email: Option<String>,
 }
 
-/// The plan for one `pidash auth login`: nothing to do, or a switch.
+/// The plan for one `opendash auth login`: nothing to do, or a switch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SwitchPlan {
     /// Same account (or nothing signed in yet): no parking.

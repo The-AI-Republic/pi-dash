@@ -28,7 +28,7 @@ pub struct RunCmdArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum RunCmdCommand {
-    /// Report this run's outcome to Pi Dash's ticking clock. Call it once,
+    /// Report this run's outcome to Open Dash's ticking clock. Call it once,
     /// as the last `pidash` command of the run, after any state move.
     ///
     /// A scheduled run yields the same way: it has no issue and no clock,

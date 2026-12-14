@@ -265,7 +265,7 @@ pub async fn execute_until(
                 detail: if signed_in {
                     "engine credential present".to_string()
                 } else {
-                    "the engine is not signed in — run `pidash login --engine`".to_string()
+                    "the engine is not signed in — run `opendash login --engine`".to_string()
                 },
                 blocker: false,
             });
@@ -291,7 +291,7 @@ fn runner_timeout_check(name: &str, tagged: bool, blocker: bool) -> Check {
         ok: false,
         detail: format!(
             "this runner's checks did not finish within the daemon's doctor budget; \
-             run `pidash doctor --runner {name}` to check it on its own"
+             run `opendash doctor --runner {name}` to check it on its own"
         ),
         blocker,
     }
@@ -299,9 +299,9 @@ fn runner_timeout_check(name: &str, tagged: bool, blocker: bool) -> Check {
 
 /// The checks that decide one runner's readiness (see
 /// `daemon::readiness`): its agent binary starts, its provider credentials
-/// are present, git works, and for a Pi Dash Agent runner the engine is
+/// are present, git works, and for an Open Dash Agent runner the engine is
 /// installed. Every failing check counts, including the non-blocking auth
-/// check `pidash doctor` only warns about. Run inside the daemon, these see
+/// check `opendash doctor` only warns about. Run inside the daemon, these see
 /// the service's own `PATH` and environment.
 pub async fn readiness_checks(
     cfg: &crate::config::schema::Config,
@@ -396,7 +396,7 @@ async fn run_agent_checks(
             }
             // Codex presence check: OPENAI_API_KEY or ~/.codex/auth.json
             // under the daemon's home. Shared with the pre-pickup gate.
-            // Managed runners carry Pi Dash-managed auth and skip the
+            // Managed runners carry Open Dash-managed auth and skip the
             // presence check, like Engine.
             if codex_managed {
                 checks.push(Check {
@@ -729,7 +729,7 @@ impl ProbeGroup {
 /// interactive login shell (`bash -i`) that can reach the terminal stops
 /// itself with SIGTTIN on job-control setup when it is not in the
 /// foreground. Without a terminal it starts with job control off, as it
-/// does under the daemon. A local `pidash doctor` from a terminal is the
+/// does under the daemon. A local `opendash doctor` from a terminal is the
 /// case this covers; the daemon has no terminal and is unaffected.
 #[cfg(unix)]
 #[allow(unsafe_code)]
@@ -1545,7 +1545,7 @@ const CLAUDE_FILE_SCAN_TIMEOUT: std::time::Duration = std::time::Duration::from_
 /// stuck on a stalled mount then costs one detached thread, not the
 /// daemon's IPC task. It is a plain thread rather than `spawn_blocking`
 /// because runtime shutdown joins blocking tasks: a stalled scan would
-/// keep an in-process `pidash doctor` from ever exiting.
+/// keep an in-process `opendash doctor` from ever exiting.
 async fn blocking_within<T: Send + 'static>(
     limit: std::time::Duration,
     f: impl FnOnce() -> T + Send + 'static,
@@ -1787,7 +1787,7 @@ async fn ask_daemon(
 }
 
 const OUTDATED_DAEMON: &str = "the running daemon is an older build whose doctor does not \
-     check the Claude login; restart it with `pidash restart` and run doctor again";
+     check the Claude login; restart it with `opendash restart` and run doctor again";
 
 /// Ask the running daemon to run doctor (`DoctorRun` over IPC) for
 /// `config_dir`. Only a failed connect means "no daemon"; once connected,
@@ -2190,7 +2190,7 @@ mod tests {
 
     #[tokio::test]
     async fn managed_codex_reports_ok_without_user_credentials() {
-        // Managed runners carry Pi Dash-managed auth; doctor must not
+        // Managed runners carry Open Dash-managed auth; doctor must not
         // fail codex-auth when the user's own credentials are missing.
         let mut checks: Vec<Check> = Vec::new();
         run_agent_checks(
@@ -3177,7 +3177,7 @@ mod tests {
             })),
         );
         match report_from_daemon(&sock, None, dir.path(), DAEMON_DOCTOR_TIMEOUT).await {
-            DaemonReport::Outdated(m) => assert!(m.contains("pidash restart"), "{m}"),
+            DaemonReport::Outdated(m) => assert!(m.contains("opendash restart"), "{m}"),
             other => panic!("expected outdated daemon, got {other:?}"),
         }
         server.await.unwrap();
@@ -3610,7 +3610,7 @@ mod tests {
         claude.claude_code.binary = "/nonexistent/claude-missing".into();
         let cfg = cfg_with(vec![runner("beta", "codex-not-installed-beta"), claude]);
         crate::config::file::write_config(&paths, &cfg).unwrap();
-        let outdated = || DaemonReport::Outdated("restart with `pidash restart`".into());
+        let outdated = || DaemonReport::Outdated("restart with `opendash restart`".into());
 
         // Codex-only request: the older daemon's missing Claude probe does
         // not matter, so the checks still run here.
@@ -3633,7 +3633,7 @@ mod tests {
                 let c = report.checks.iter().find(|c| c.name == row).unwrap();
                 assert!(c.ok && !c.blocker, "{c:?}");
                 assert!(c.detail.contains("could not verify"), "{c:?}");
-                assert!(c.detail.contains("pidash restart"), "{c:?}");
+                assert!(c.detail.contains("opendash restart"), "{c:?}");
             }
         }
     }
@@ -3952,7 +3952,7 @@ mod tests {
         )
         .await
         {
-            DaemonReport::Outdated(m) => assert!(m.contains("pidash restart"), "{m}"),
+            DaemonReport::Outdated(m) => assert!(m.contains("opendash restart"), "{m}"),
             other => panic!("expected outdated daemon, got {other:?}"),
         }
     }

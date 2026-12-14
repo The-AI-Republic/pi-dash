@@ -45,6 +45,16 @@ fn main() -> Result<()> {
         .map(|n| n.to_string_lossy().into_owned())
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| "pidash".to_string());
+    let alias_installed = cli::opendash_alias_installed();
+    if cli::should_warn_pidash_deprecated(
+        &invoked,
+        &argv,
+        std::io::IsTerminal::is_terminal(&std::io::stderr()),
+        alias_installed,
+        &|key| std::env::var(key).ok(),
+    ) {
+        eprintln!("{}", cli::PIDASH_DEPRECATION_NOTICE);
+    }
     let cli = parse_with_invoked_name(&invoked);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

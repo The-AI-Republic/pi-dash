@@ -24,7 +24,7 @@ struct UserMe {
 
 pub async fn run(_args: Args, paths: &Paths) -> Result<()> {
     let token = runner_ops::load_cli_token(paths)?.ok_or_else(|| {
-        anyhow::anyhow!("not logged in — run `pidash auth login` to authenticate this host")
+        anyhow::anyhow!("not logged in — run `opendash auth login` to authenticate this host")
     })?;
 
     let cfg = file::load_config(paths).ok();
@@ -33,7 +33,7 @@ pub async fn run(_args: Args, paths: &Paths) -> Result<()> {
         .map(|c| c.daemon.cloud_url.clone())
         .unwrap_or_default();
     if cloud_url.is_empty() {
-        anyhow::bail!("config.toml is missing [daemon].cloud_url — re-run `pidash auth login`");
+        anyhow::bail!("config.toml is missing [daemon].cloud_url — re-run `opendash auth login`");
     }
 
     let client = reqwest::Client::builder()
@@ -49,7 +49,7 @@ pub async fn run(_args: Args, paths: &Paths) -> Result<()> {
     let status = resp.status();
     if status.as_u16() == 401 || status.as_u16() == 403 {
         anyhow::bail!(
-            "logged in to {cloud_url} but the cloud rejected the token (HTTP {status}) — run `pidash auth login` to re-authenticate"
+            "logged in to {cloud_url} but the cloud rejected the token (HTTP {status}) — run `opendash auth login` to re-authenticate"
         );
     }
     if !status.is_success() {
@@ -106,7 +106,7 @@ pub async fn run(_args: Args, paths: &Paths) -> Result<()> {
 }
 
 /// Both credentials, their expiry and the engine sign-in state (design
-/// §4.3 "`pidash auth status` shows both credentials and their expiry").
+/// §4.3 "`opendash auth status` shows both credentials and their expiry").
 async fn print_credentials(paths: &Paths, cfg: &crate::config::schema::Config) {
     let cli = cfg.cli.clone().unwrap_or_default();
     let workspaces = cli
@@ -125,7 +125,7 @@ async fn print_credentials(paths: &Paths, cfg: &crate::config::schema::Config) {
     {
         Some(c) => match c.expires_at {
             Some(e) if e <= now => println!(
-                "  ✗ Engine credential: expired on {} — run `pidash login --engine`",
+                "  ✗ Engine credential: expired on {} — run `opendash login --engine`",
                 e.format("%Y-%m-%d")
             ),
             Some(e) => {
@@ -142,7 +142,7 @@ async fn print_credentials(paths: &Paths, cfg: &crate::config::schema::Config) {
             }
             None => println!("  ✓ Engine credential: held (expiry unknown)"),
         },
-        None => println!("  - Engine credential: none — run `pidash login --engine`"),
+        None => println!("  - Engine credential: none — run `opendash login --engine`"),
     }
     println!("    Engine sign-in state: {}", state.as_str());
     // What the running daemon makes of it, when one answers.

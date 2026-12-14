@@ -10,7 +10,7 @@ const TASK_NAME: &str = "PiDash";
 ///
 /// This mirrors the user-level systemd/launchd setup used on Unix-like hosts:
 /// it does not require administrator privileges and keeps the daemon scoped to
-/// the interactive user who installed Pi Dash.
+/// the interactive user who installed Open Dash.
 pub async fn write_unit(paths: &Paths) -> Result<()> {
     paths.ensure()?;
     // The alias resolves to its `pidash` sibling, so `opendash install`

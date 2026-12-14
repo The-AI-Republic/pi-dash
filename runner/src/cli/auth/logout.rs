@@ -546,7 +546,7 @@ mod tests {
         keyring.break_item(ITEM_ENGINE_CREDENTIAL);
         // Ordinary writes are refused and name the way out.
         let err = file::mutate_config(&p, |_| Ok(())).unwrap_err();
-        assert!(format!("{err:#}").contains("pidash auth logout"), "{err:#}");
+        assert!(format!("{err:#}").contains("opendash auth logout"), "{err:#}");
 
         run(
             Args {

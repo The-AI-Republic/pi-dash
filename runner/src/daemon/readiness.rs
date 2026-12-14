@@ -217,7 +217,7 @@ impl ReadinessTracker {
             return report(
                 ReadinessState::Unready,
                 Some(
-                    "a run failed on the provider sign-in; sign in again, then run `pidash recheck`"
+                    "a run failed on the provider sign-in; sign in again, then run `opendash recheck`"
                         .to_string(),
                 ),
                 problems,
@@ -446,7 +446,7 @@ mod tests {
         let r = t.report(t0(), Some(FP), true);
         assert_eq!(r.state, ReadinessState::Unready);
         assert!(r.problems.iter().any(|p| p.name == AUTH_FAILED_CHECK));
-        assert!(r.reason.unwrap().contains("pidash recheck"));
+        assert!(r.reason.unwrap().contains("opendash recheck"));
 
         // The daemon does not clear it by itself: the credential file can be
         // present yet rejected, so a presence check would wrongly pass.

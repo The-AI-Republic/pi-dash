@@ -25,7 +25,7 @@ pub struct AuthArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum AuthCommand {
-    /// Authenticate this host with Pi Dash cloud via device-code OAuth.
+    /// Authenticate this host with Open Dash cloud via device-code OAuth.
     /// Stores a user-scoped CLI token in `~/.config/pidash/config.toml`.
     Login(login::Args),
     /// Show who this host is logged in as and which runners are

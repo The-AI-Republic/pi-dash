@@ -229,7 +229,7 @@ pub fn load_cli_token(paths: &Paths) -> Result<Option<String>> {
 }
 
 /// Write `[cli].token` into `config.toml`, creating the file if it
-/// doesn't exist yet. Used by `pidash auth login` after the device-code
+/// doesn't exist yet. Used by `opendash auth login` after the device-code
 /// exchange returns an `APIToken`.
 ///
 /// First-run bootstrap: when no config exists, we seed a minimal
@@ -242,7 +242,7 @@ pub fn load_cli_token(paths: &Paths) -> Result<Option<String>> {
 ///
 /// `force` controls the cloud-URL mismatch guard: normally we refuse to
 /// overwrite `[cli]` when this host is already enrolled with a different
-/// cloud, but `pidash auth login --force` sets this to rebind the host's
+/// cloud, but `opendash auth login --force` sets this to rebind the host's
 /// `[daemon].cloud_url` to the new cloud instead of bailing.
 pub fn write_cli_token(paths: &Paths, cloud_url: &str, token: &str, force: bool) -> Result<()> {
     let mut cfg = if paths.config_path().exists() {
@@ -316,7 +316,7 @@ pub fn store_workspace_token(
     )
 }
 
-/// Everything one `pidash auth login` stores, in one locked config write
+/// Everything one `opendash auth login` stores, in one locked config write
 /// (desktop_unified_signin §6.1): the workspace token, the engine credential
 /// when the server issued one, the account, and the `signed_in` event.
 pub struct SignIn<'a> {
@@ -431,7 +431,7 @@ fn apply_cloud_binding(cfg: &mut Config, cloud_url: &str, force: bool) -> Result
     Ok(())
 }
 
-/// Record the signed-in account (`pidash auth login`), for `Hello`.
+/// Record the signed-in account (`opendash auth login`), for `Hello`.
 pub fn store_account(paths: &Paths, email: Option<&str>, user_id: Option<&str>) -> Result<()> {
     if email.is_none() && user_id.is_none() {
         return Ok(());
@@ -575,7 +575,7 @@ pub fn load_cli_workspace(paths: &Paths) -> Result<Option<String>> {
 }
 
 /// Write `[cli].workspace_slug` into `config.toml`. Called by
-/// `pidash auth login` after the workspace picker resolves which
+/// `opendash auth login` after the workspace picker resolves which
 /// workspace this host is bound to. Requires a pre-existing config
 /// (the token write always happens first).
 ///
@@ -586,7 +586,7 @@ pub fn load_cli_workspace(paths: &Paths) -> Result<Option<String>> {
 pub fn write_cli_workspace(paths: &Paths, workspace_slug: &str) -> Result<()> {
     if !paths.config_path().exists() {
         anyhow::bail!(
-            "no config.toml — `pidash auth login` must write the CLI token before the workspace binding"
+            "no config.toml — `opendash auth login` must write the CLI token before the workspace binding"
         );
     }
     let mut cfg = file::load_config(paths)?;
@@ -607,7 +607,7 @@ pub fn load_cli_default_project(paths: &Paths) -> Result<Option<String>> {
 
 pub fn write_cli_default_project(paths: &Paths, project: &str) -> Result<()> {
     if !paths.config_path().exists() {
-        anyhow::bail!("no config.toml — run `pidash auth login` before setting a default project");
+        anyhow::bail!("no config.toml — run `opendash auth login` before setting a default project");
     }
     let mut cfg = file::load_config(paths)?;
     let mut cli = cfg.cli.unwrap_or_default();
@@ -618,7 +618,7 @@ pub fn write_cli_default_project(paths: &Paths, project: &str) -> Result<()> {
 }
 
 /// Clear every workspace token (`[cli].token` and `[[cli.workspaces]]`) from
-/// `config.toml`. Used by `pidash auth logout`.
+/// `config.toml`. Used by `opendash auth logout`.
 /// Leaves `[[runner]]` blocks untouched so the daemon keeps running
 /// under its own identity. No-op if no config exists. When `event` is
 /// given, the sign-in event is recorded in the same write (design §6.1).
@@ -657,7 +657,7 @@ pub fn store_engine_credential(
     })
 }
 
-/// Forget one workspace's token (`pidash auth logout --workspace <slug>`).
+/// Forget one workspace's token (`opendash auth logout --workspace <slug>`).
 /// Returns whether the workspace had a token. When `event` is given, the
 /// sign-in event is recorded in the same write (the last workspace's
 /// logout, design §6.1).

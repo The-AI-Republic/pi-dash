@@ -12,8 +12,8 @@
 //! The new release is fetched at its immutable tag (`pidash-v<version>`)
 //! and verified before anything is replaced (`crate::release`): its Sigstore
 //! signed manifest, this target's archive against its signed digest, and the
-//! archive's Pi Dash Agent payload. Then, from those same verified bytes, the
-//! release's Pi Dash Agent is installed as a new `engine/<version>/`
+//! archive's Open Dash Agent payload. Then, from those same verified bytes, the
+//! release's Open Dash Agent is installed as a new `engine/<version>/`
 //! directory beside the current one and `pidash` is replaced with one rename.
 //! Nothing is downloaded a second time (the cargo-dist installer is no longer
 //! run), and a release that fails any check leaves the active install as it
@@ -49,19 +49,20 @@ pub struct Args {
 
     /// After a successful swap, also restart the daemon so the new
     /// binary takes effect immediately. Default is to swap only and
-    /// print a "run `pidash restart` to apply" hint.
+    /// print a "run `opendash restart` to apply" hint.
     #[arg(long)]
     pub restart: bool,
 }
 pub async fn run(args: Args, paths: &Paths) -> Result<()> {
     match check_or_swap(args.check, paths).await? {
         SwapOutcome::AlreadyLatest => {
+            ensure_installer_alias();
             println!("pidash is already on the latest version (v{RUNNER_VERSION}).");
         }
         SwapOutcome::UpdateAvailable { new_version } => {
             // --check path: print and exit without touching disk.
             println!(
-                "update available: v{new_version} (running v{RUNNER_VERSION}). run `pidash update --restart` to install and apply now, or `pidash update` to install without restarting."
+                "update available: v{new_version} (running v{RUNNER_VERSION}). run `opendash update --restart` to install and apply now, or `opendash update` to install without restarting."
             );
         }
         SwapOutcome::Swapped {
@@ -87,7 +88,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
                 println!("daemon restarted on the new binary ({}).", outcome.summary);
             } else {
                 println!(
-                    "run `pidash restart` to apply now, or let the next reboot/service restart pick it up (the running daemon is still on v{old})."
+                    "run `opendash restart` to apply now, or let the next reboot/service restart pick it up (the running daemon is still on v{old})."
                 );
             }
         }
@@ -110,6 +111,11 @@ pub enum SwapOutcome {
     },
 }
 
+/// The cargo-dist updater for this install's receipt (app name `pidash`).
+fn receipt_updater() -> AxoUpdater {
+    AxoUpdater::new_for("pidash")
+}
+
 /// Shared swap entry point used by both the manual CLI and the daemon's
 /// auto-update orchestration. Loads the cargo-dist install receipt, asks
 /// GitHub Releases for the newest `pidash` version, and (when `check` is
@@ -125,7 +131,7 @@ pub async fn check_or_swap(check: bool, paths: &Paths) -> Result<SwapOutcome> {
     } else {
         Some(UpdateLock::acquire(paths)?)
     };
-    let mut updater = AxoUpdater::new_for("pidash");
+    let mut updater = receipt_updater();
     updater
         .load_receipt()
         .context(
@@ -179,7 +185,7 @@ pub async fn check_or_swap(check: bool, paths: &Paths) -> Result<SwapOutcome> {
 }
 
 /// Download the signed release `new_version` at its immutable tag, verify
-/// it, and install its Pi Dash Agent and `pidash` from those exact bytes
+/// it, and install its Open Dash Agent and `pidash` from those exact bytes
 /// (no second download by the cargo-dist installer). Any failure before the
 /// final rename leaves the running install as it was.
 async fn swap_to(new_version: &str) -> Result<()> {
@@ -223,7 +229,7 @@ async fn swap_to(new_version: &str) -> Result<()> {
     result
 }
 
-/// Install a staged, verified release: its Pi Dash Agent first, beside the
+/// Install a staged, verified release: its Open Dash Agent first, beside the
 /// one in use, then the `pidash` binary at `exe`, from the same verified
 /// bytes. The engine install only adds a version directory, so if replacing
 /// `exe` fails the old `pidash` still finds its own engine.
@@ -297,6 +303,30 @@ fn replace_binary(new: &std::path::Path, exe: &std::path::Path) -> Result<()> {
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+/// Create the `opendash` alias beside this `pidash` when it is missing, for
+/// installs the cargo-dist installer owns. The update that first brings a
+/// version with the alias is run by the previous `pidash`, which knows
+/// nothing about it, so without this an install updated in place would
+/// only get `opendash` one update later. Called at daemon start and by
+/// `pidash update`. Desktop-bundled, package-manager and source builds have
+/// no receipt and are never touched (writing into a signed app bundle would
+/// break its signature). Best-effort: never fails the caller.
+pub fn ensure_installer_alias() {
+    use crate::util::self_exe::{alias_bin_name, self_exe};
+    let exe = self_exe();
+    if exe.with_file_name(alias_bin_name()).symlink_metadata().is_ok() {
+        return;
+    }
+    let mut updater = receipt_updater();
+    if updater.load_receipt().is_err() {
+        return;
+    }
+    if !matches!(updater.check_receipt_is_for_this_executable(), Ok(true)) {
+        return;
+    }
+    refresh_alias(&exe, &exe);
 }
 
 /// Refresh the `opendash` alias beside `exe` from the same verified bytes.

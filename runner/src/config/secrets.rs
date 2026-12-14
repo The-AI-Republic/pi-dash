@@ -737,8 +737,8 @@ pub fn plan_write(
         // in or out again replaces or forgets them.
         anyhow::bail!(
             "the {} holds Open Dash credential(s) it cannot return ({}): duplicate or \
-             damaged items. Run `pidash auth logout` (add --local-only if the server \
-             is unreachable) or `pidash auth login` to forget and replace them, or \
+             damaged items. Run `opendash auth logout` (add --local-only if the server \
+             is unreachable) or `opendash auth login` to forget and replace them, or \
              remove the duplicates with your keychain tool",
             backend.name(),
             cfg.auth.broken_keyring_items.join(", ")
@@ -797,7 +797,7 @@ pub fn plan_write(
         // which belong to credentials this command does not own.
         anyhow::bail!(
             "the {} holds Open Dash credential(s) it cannot return ({}); sign them out \
-             (`pidash auth logout`) before moving the credentials to config.toml",
+             (`opendash auth logout`) before moving the credentials to config.toml",
             backend.name(),
             kept_broken.join(", ")
         );
@@ -878,7 +878,7 @@ pub fn describe(paths: &Paths, cfg: &Config) -> StoreReport {
                 detail: format!(
                     "credentials_store = {}: in the {}, which holds {} item(s) it cannot \
                      return ({}: duplicate or damaged); config writes are refused. Run \
-                     `pidash auth logout` or `pidash auth login` to forget and replace them, \
+                     `opendash auth logout` or `opendash auth login` to forget and replace them, \
                      or remove the duplicates with your keychain tool",
                     mode.as_str(),
                     backend.name(),
@@ -931,7 +931,7 @@ pub fn describe(paths: &Paths, cfg: &Config) -> StoreReport {
             ok: collect(cfg).is_empty(),
             detail: match backend.probe() {
                 Ok(()) => format!(
-                    "credentials_store = keyring: the {} answers; credentials move there at the next `pidash auth login`",
+                    "credentials_store = keyring: the {} answers; credentials move there at the next `opendash auth login`",
                     backend.name()
                 ),
                 Err(e) => format!(
@@ -945,7 +945,7 @@ pub fn describe(paths: &Paths, cfg: &Config) -> StoreReport {
                 ok: true,
                 detail: format!(
                     "credentials_store = auto: in {file} (0600); the {} answers, so the next \
-                     `pidash auth login` moves them there",
+                     `opendash auth login` moves them there",
                     backend.name()
                 ),
             },
@@ -1248,7 +1248,7 @@ mod tests {
         let report = describe(&p, &cfg);
         assert!(!report.ok);
         assert!(
-            report.detail.contains("pidash auth logout"),
+            report.detail.contains("opendash auth logout"),
             "{}",
             report.detail
         );
@@ -1256,7 +1256,7 @@ mod tests {
         let err = mutate_config(&p, |_| Ok(())).unwrap_err();
         let msg = format!("{err:#}");
         assert!(
-            msg.contains("cannot return") && msg.contains("pidash auth login"),
+            msg.contains("cannot return") && msg.contains("opendash auth login"),
             "{msg}"
         );
         assert!(file_text(&p).contains(ITEM_ENGINE_CREDENTIAL));
