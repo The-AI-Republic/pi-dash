@@ -438,11 +438,12 @@ impl MigrationName for PortNative {
 #[async_trait::async_trait]
 impl MigrationTrait for PortNative {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        // Native-only upgrades: additive, idempotent DDL with no Django
-        // history row. Existing databases adopt what boot-time `ensure_schema`
-        // already created; fresh installs get the tables from the migration.
-        // The manager connection works in any context (pooled connection or
-        // open transaction): the ensure fns are generic over it.
+        // Native-only upgrades with no Django history row, each idempotent:
+        // additive DDL (index 0: existing databases adopt what boot-time
+        // `ensure_schema` already created; fresh installs get the tables
+        // from the migration) or a data update (index 1: the agent bot's
+        // display name). The manager connection works in any context
+        // (pooled connection or open transaction): the fns are generic over it.
         match self.index {
             0 => {
                 crate::ensure::ensure_rust_tables(manager.get_connection())
