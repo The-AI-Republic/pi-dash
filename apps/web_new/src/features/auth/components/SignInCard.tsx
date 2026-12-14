@@ -398,7 +398,7 @@ export function SignInCard({
       ) : mode === "sign-up" ? (
         <div className="flex flex-col gap-(--space-1)">
           <h1 className="text-h2 text-(--text)">Create your account</h1>
-          {/* Parity pin (AUTH-004): the scenario reads "Create your Pi Dash account." */}
+          {/* Parity pin (AUTH-004): the scenario reads "Create your Open Dash account." */}
           <p className="text-body text-(--text-muted)">Set a password to create your Open Dash account.</p>
         </div>
       ) : (

@@ -335,7 +335,7 @@ describe("assistant composer methods", () => {
     await expect(driver.assistantDraftValue()).resolves.toBe("hello");
 
     expect(fill).toHaveBeenCalledWith("hello");
-    expect(selectors[0]).toBe('[role="textbox"][aria-placeholder*="Ask Pi Dash to do something"]');
+    expect(selectors[0]).toBe('[role="textbox"][aria-placeholder*="Ask Open Dash to do something"]');
   });
 
   it("presses the three submit keys on the draft box", async () => {

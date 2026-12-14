@@ -1541,11 +1541,11 @@ export class WebNewDriver implements ParityDriver {
   }
 
   async seesGenericSignInHeader(): Promise<boolean> {
-    return (await this.page.getByText("Welcome back to Pi Dash.").count()) > 0;
+    return (await this.page.getByText(`Welcome back to ${PRODUCT_NAME}.`).count()) > 0;
   }
 
   async seesGenericSignUpHeader(): Promise<boolean> {
-    return (await this.page.getByText("Create your Pi Dash account.").count()) > 0;
+    return (await this.page.getByText(`Create your ${PRODUCT_NAME} account.`).count()) > 0;
   }
 
   async seesConfirmPassword(): Promise<boolean> {
@@ -18480,7 +18480,7 @@ export class WebNewDriver implements ParityDriver {
    * aria-placeholder since it has no native placeholder.
    */
   private assistantComposerBox() {
-    return this.page.locator('[role="textbox"][aria-placeholder*="Ask Pi Dash to do something"]');
+    return this.page.locator('[role="textbox"][aria-placeholder*="Ask Open Dash to do something"]');
   }
 
   /**
@@ -18573,7 +18573,9 @@ export class WebNewDriver implements ParityDriver {
    * single-line input.
    */
   private assistantHomeCardInput() {
-    return this.page.locator('#home-assistant-card [role="textbox"][aria-placeholder*="Ask Pi Dash to do something"]');
+    return this.page.locator(
+      '#home-assistant-card [role="textbox"][aria-placeholder*="Ask Open Dash to do something"]'
+    );
   }
 
   /** The dashboard card root: the card shell around the entry input. */
@@ -18650,7 +18652,7 @@ export class WebNewDriver implements ParityDriver {
   async assistantLandingComposerVisible(): Promise<boolean> {
     return this.isShown(
       this.page.locator(
-        '[data-testid="assistant-landing"] [role="textbox"][aria-placeholder*="Ask Pi Dash to do something"]'
+        '[data-testid="assistant-landing"] [role="textbox"][aria-placeholder*="Ask Open Dash to do something"]'
       )
     );
   }
@@ -27133,7 +27135,7 @@ export class WebNewDriver implements ParityDriver {
   async deskSigninMarketingFrameVisible(): Promise<boolean> {
     // The framed entry card carries the welcome header; the desktop bare
     // screen (DesktopSignInScreen) never renders it on any entry route.
-    return (await this.page.getByText("Welcome back to Pi Dash.").count()) > 0;
+    return (await this.page.getByText(`Welcome back to ${PRODUCT_NAME}.`).count()) > 0;
   }
   async deskSigninOnboardingProgress(): Promise<string | null> {
     // OnboardingShell's progress strip: "current/total" from its values.
@@ -44633,7 +44635,9 @@ export class WebNewDriver implements ParityDriver {
     // The launch prompt and the install-failure dialog are OS-level; the
     // page can only ever show their text if a web surface quotes it.
     const text = await this.pageText();
-    return text.includes("Install now? The app will restart automatically.") || text.includes("Pi Dash update failed");
+    return (
+      text.includes("Install now? The app will restart automatically.") || text.includes("Open Dash update failed")
+    );
   }
   async deskUpdateBeginTrafficWatch(): Promise<void> {
     this.deskTrafficWatchBegin("updater");

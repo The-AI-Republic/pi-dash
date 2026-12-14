@@ -41,10 +41,10 @@ import { desktopConfigure, desktopEmit, desktopInvocations, installDesktopMock }
 const NATIVE_PROMPT_BODY = "Install now? The app will restart automatically.";
 
 /** Title of the native install-failure dialog (updates.rs). Absent on web. */
-const NATIVE_FAILURE_TITLE = "Pi Dash update failed";
+const NATIVE_FAILURE_TITLE = "Open Dash update failed";
 
 /** Accessible-name prefix of the desktop install button. Absent on web. */
-const INSTALL_BUTTON_NAME = "Update to Pi Dash ";
+const INSTALL_BUTTON_NAME = "Update to Open Dash ";
 
 /** Tooltip the desktop install button shows while downloading. Absent on web. */
 const INSTALLING_TOOLTIP = "Installing update…";
@@ -300,21 +300,21 @@ async function desk018Positive(driver: ParityDriver, seed: ParitySeedFacts): Pro
     await desktopEmit(driver.page, "updater://available", WAITING);
     await expect.poll(() => driver.deskUpdateSidebarButtonVisible(), POLL_60).toBe(true);
     const control = driver.page.getByTestId("desktop-update-control");
-    await expect.poll(() => control.getByRole("button", { name: "Update to Pi Dash 9.9.9" }).count()).toBe(1);
+    await expect.poll(() => control.getByRole("button", { name: "Update to Open Dash 9.9.9" }).count()).toBe(1);
     expect(await driver.page.getByText("You are on 9.9.8").count()).toBeGreaterThan(0);
   });
 
   await test.step("an install in flight disables the button", async () => {
     await desktopConfigure(driver.page, { pendingUpdate: { ...WAITING, installing: true } });
     await desktopEmit(driver.page, "updater://available", { ...WAITING, installing: true });
-    const install = driver.page.getByRole("button", { name: "Update to Pi Dash 9.9.9" });
+    const install = driver.page.getByRole("button", { name: "Update to Open Dash 9.9.9" });
     await expect.poll(() => install.isDisabled(), POLL_60).toBe(true);
   });
 
   await test.step("installing reports in place with a working retry", async () => {
     await desktopConfigure(driver.page, { pendingUpdate: WAITING });
     await desktopEmit(driver.page, "updater://available", WAITING);
-    const install = driver.page.getByRole("button", { name: "Update to Pi Dash 9.9.9" });
+    const install = driver.page.getByRole("button", { name: "Update to Open Dash 9.9.9" });
     await expect.poll(() => install.isDisabled(), POLL_60).toBe(false);
     // The mock resolves without restarting, so the control reports the
     // no-restart outcome; a refused install reports its reason instead.

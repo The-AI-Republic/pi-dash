@@ -5,7 +5,7 @@
 // Where the server offers no desktop sign-in hand-off, the desktop entry
 // renders this explanatory card instead of a dead form, with an action
 // that opens the web app in the system browser. The heading deliberately
-// avoids the "Sign in to Pi Dash" wording an edition hand-off card is
+// avoids the "Sign in to Open Dash" wording an edition hand-off card is
 // recognized by, so a misbuilt bundle fails its build check instead of
 // passing silently.
 

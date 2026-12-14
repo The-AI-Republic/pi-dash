@@ -95,7 +95,7 @@ export interface SlotComponents {
    * server implements the desktop hand-off fill this with their
    * browser-opening card; the OSS edition leaves it absent and the desktop
    * entry renders the unavailable card instead. The edition card is
-   * recognized by the "Sign in to Pi Dash" heading; the community card
+   * recognized by the "Sign in to Open Dash" heading; the community card
    * deliberately avoids that wording so a misbuilt bundle fails its build
    * check instead of passing silently.
    */

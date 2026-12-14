@@ -69,7 +69,7 @@ describe("paintedCard", () => {
     const hasNotText = (filters[0] as { hasNotText: RegExp }).hasNotText;
     expect(hasNotText.test("Loading sign-in options")).toBe(true);
     expect(hasNotText.test("Loading sign-up options")).toBe(true);
-    expect(hasNotText.test("Sign in to Pi Dash")).toBe(false);
+    expect(hasNotText.test("Sign in to Open Dash")).toBe(false);
   });
 
   it("reads the filtered section through first()", async () => {
@@ -93,7 +93,7 @@ describe("instanceConfigFailed", () => {
     const pattern = page.getByText.mock.calls[0]?.[0] as RegExp;
     expect(pattern.test("Could not load sign-in.")).toBe(true);
     expect(pattern.test("Could not load sign-up.")).toBe(true);
-    expect(pattern.test("Sign in to Pi Dash")).toBe(false);
+    expect(pattern.test("Sign in to Open Dash")).toBe(false);
   });
 
   it("is false on the painted card", async () => {
