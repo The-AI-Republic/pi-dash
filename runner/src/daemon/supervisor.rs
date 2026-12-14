@@ -109,7 +109,7 @@ impl Supervisor {
         // pre-pickup gate uses, so an operator sees it without waiting for an
         // Assign to be rejected. Presence-only; never validated.
         for runner_cfg in &config.runners {
-            // Managed Codex runners carry Pi Dash-managed auth and skip the
+            // Managed Codex runners carry Open Dash-managed auth and skip the
             // presence check, like Engine.
             if crate::agent::auth::is_managed_codex(&runner_cfg.codex) {
                 continue;
@@ -203,7 +203,7 @@ impl Supervisor {
         // Shared context for bringing a runner's tasks up — used by the
         // startup loop below and by the machine control session's
         // cloud-driven `create_runner` hot-add path.
-        // The machine's Pi Dash Agent (design §4.3): credential, profile,
+        // The machine's Open Dash Agent (design §4.3): credential, profile,
         // in-memory model token and machine-level state.
         let engine = crate::pidash_agent::manager::PidashAgentManager::new(
             transport.as_ref().map(|t| t.cloud_url()),
@@ -540,7 +540,7 @@ async fn build_runner_instance(
                     runner = %runner_cfg.name,
                     workspace = runner_cfg.workspace_slug.as_deref().unwrap_or("(default)"),
                     "workspace signed out on this machine; runner stays offline until \
-                     `pidash auth login --workspace <slug>` ({e:#})"
+                     `opendash auth login --workspace <slug>` ({e:#})"
                 );
                 let mut inst = RunnerInstance::new_offline(runner_cfg, paths, daemon.clone());
                 inst.workspace_signed_out = true;
@@ -562,7 +562,7 @@ async fn build_runner_instance(
 /// All fields are cheap clones of the supervisor's shared state.
 #[derive(Clone)]
 pub(crate) struct RunnerSpawnCtx {
-    /// The machine's Pi Dash Agent (PIDESKAPP-121).
+    /// The machine's Open Dash Agent (PIDESKAPP-121).
     pub(crate) engine: Arc<crate::pidash_agent::manager::PidashAgentManager>,
     /// The machine-level engine profile local chat runs on (design §12.1).
     pub(crate) local_chat: Arc<crate::ipc::pidash_agent_chat::PidashAgentChatProfile>,
@@ -1552,7 +1552,7 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
                         runner = %runner_name,
                         workspace = workspace.as_deref().unwrap_or("(default)"),
                         "workspace token revoked; this workspace's runners are signed out \
-                         until `pidash auth login --workspace <slug>`"
+                         until `opendash auth login --workspace <slug>`"
                     );
                     return;
                 }
@@ -2400,7 +2400,7 @@ struct RunnerLoop {
     /// assign lane consults it so a managed run and a local chat never modify
     /// the same working copy at the same time (issue AC6).
     local_chat_active: Arc<std::sync::atomic::AtomicBool>,
-    /// The machine's Pi Dash Agent, for the current profile lane the
+    /// The machine's Open Dash Agent, for the current profile lane the
     /// free-quota classifier is tied to. Threaded into each `AssignWorker`.
     engine: Arc<crate::pidash_agent::manager::PidashAgentManager>,
     /// Machine FIFO coordinator (NEWPIDASH-241). None only in tests.
@@ -2586,7 +2586,7 @@ impl RunnerLoop {
     /// Pure helper so the Assign-reject decision is unit-testable without
     /// driving the whole loop. The production call site passes
     /// `crate::agent::auth::has_credentials(kind)` and `is_managed_codex`.
-    /// Managed Codex runners carry Pi Dash-managed auth and skip the
+    /// Managed Codex runners carry Open Dash-managed auth and skip the
     /// presence check, like `Engine`.
     fn agent_auth_missing_rejection(
         agent_kind: AgentKind,
@@ -2712,7 +2712,7 @@ impl RunnerLoop {
         tx
     }
 
-    /// True on runners backed by the Pi Dash Agent engine: their cloud chat
+    /// True on runners backed by the Open Dash Agent engine: their cloud chat
     /// runs as threads on the shared app-server in `<data_dir>/engine/chat`
     /// (NEWPIDASH-336, design §4.6), never in the task folder, so it shares
     /// nothing with runs.
@@ -3276,7 +3276,7 @@ impl RunnerLoop {
                     // would burn the issue's tick budget. Reject the Assign
                     // before `Accept` (and before spawning the agent) so the
                     // cloud re-queues it for another runner.
-                    // Managed Codex runners carry Pi Dash-managed auth and
+                    // Managed Codex runners carry Open Dash-managed auth and
                     // skip the presence check, like Engine.
                     if let Some(reason) = Self::agent_auth_missing_rejection(
                         self.runner_config.agent.kind,
@@ -3779,7 +3779,7 @@ impl RunnerLoop {
                             if post.runners.is_empty() {
                                 tracing::warn!(
                                     "config.toml has no remaining runners; \
-                                     run `pidash uninstall` to remove the \
+                                     run `opendash uninstall` to remove the \
                                      pidash.service systemd unit if you \
                                      no longer need the daemon on this host.",
                                 );
@@ -5277,7 +5277,7 @@ struct AssignWorker {
     approvals: ApprovalRouter,
     out: RunnerOut,
     cancel: tokio_util::sync::CancellationToken,
-    /// The machine's Pi Dash Agent, for the current profile lane the
+    /// The machine's Open Dash Agent, for the current profile lane the
     /// free-quota classifier is tied to. Read live per event, so a profile
     /// refresh mid-run still gates correctly.
     engine: Arc<crate::pidash_agent::manager::PidashAgentManager>,
@@ -5322,7 +5322,7 @@ impl AssignWorker {
     /// so the two aren't conflated in telemetry.
     fn crash_reason(&self) -> FailureReason {
         match self.runner_config.agent.kind {
-            // The Pi Dash Agent is Codex, driven by the same driver.
+            // The Open Dash Agent is Codex, driven by the same driver.
             AgentKind::Codex | AgentKind::PidashAgent => FailureReason::CodexCrash,
             AgentKind::ClaudeCode
             | AgentKind::CursorAgent
@@ -7011,7 +7011,7 @@ mod tests {
         );
         assert!(
             !ctx.instances.read().unwrap().contains_key(&inst.runner_id),
-            "no longer listed by `pidash status`"
+            "no longer listed by `opendash status`"
         );
         assert!(!ctx.mailboxes.read().await.contains_key(&inst.runner_id));
     }
@@ -9009,7 +9009,7 @@ done
         let started_at = Utc.with_ymd_and_hms(2026, 5, 29, 5, 25, 53).unwrap();
         let now = Utc.with_ymd_and_hms(2026, 5, 29, 5, 30, 57).unwrap();
         let cmd = ExecCommandSnapshot {
-            command: "pidash workspace me".into(),
+            command: "opendash workspace me".into(),
             cwd: Some("/work".into()),
             tool_call_id: Some("call-1".into()),
             started_at,
@@ -9046,7 +9046,7 @@ done
         assert!(detail.contains("- diagnostic signal: stderr JSON error: GET https://pidash.airepublic.com/api/v1/users/me/: error sending request"));
         assert!(
             detail
-                .contains("- command context: last command frame `pidash workspace me` in `/work`")
+                .contains("- command context: last command frame `opendash workspace me` in `/work`")
         );
         assert!(detail.contains(
             "- stderr context (3 line(s) (plus 42 low-signal line(s) filtered from agent stderr))"
@@ -10374,7 +10374,7 @@ done
             RunnerLoop::agent_auth_missing_rejection(AgentKind::PidashAgent, false, false),
             None
         );
-        // Managed Codex (Pi Dash-managed auth) skips the presence check
+        // Managed Codex (Open Dash-managed auth) skips the presence check
         // even without user credentials, like Engine.
         assert_eq!(
             RunnerLoop::agent_auth_missing_rejection(AgentKind::Codex, false, true),

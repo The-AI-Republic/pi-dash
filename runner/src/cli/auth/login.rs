@@ -36,7 +36,7 @@ use crate::util::paths::Paths;
 
 #[derive(Debug, ClapArgs)]
 pub struct Args {
-    /// Pi Dash cloud base URL (e.g. `https://pidash.example.com`).
+    /// Open Dash cloud base URL (e.g. `https://pidash.example.com`).
     /// Only needed for a self-hosted instance. Omitted, we reuse this
     /// host's existing `[daemon].cloud_url` if it has one, and otherwise
     /// fall back to the hosted cloud (`DEFAULT_CLOUD_URL`).
@@ -63,7 +63,7 @@ pub struct Args {
     /// Internal: finish a device-code grant that has *already* been approved,
     /// rather than starting one and asking the user to type a code.
     ///
-    /// The Pi Dash desktop app uses this. It is signed in already, so it can
+    /// The Open Dash desktop app uses this. It is signed in already, so it can
     /// start the grant and approve it with its own session
     /// (`POST /api/v1/auth/device/approve/`), then hand the device code here.
     /// Everything after the exchange — the machine token, the workspace
@@ -76,7 +76,7 @@ pub struct Args {
     #[arg(long, hide = true)]
     pub device_code_stdin: bool,
 
-    /// Sign in only the Pi Dash Agent (design §4.3): renew its 14-day
+    /// Sign in only the Open Dash Agent (design §4.3): renew its 14-day
     /// credential without touching the daemon's, or add the engine to an
     /// install that signed in before it existed. Needs this computer to be
     /// signed in already (the credential is bound to its machine token).
@@ -101,7 +101,7 @@ struct TokenSuccess {
     #[serde(default)]
     user_email: Option<String>,
     /// Issued with the daemon credential when the instance can serve the
-    /// Pi Dash Agent (design §4.3).
+    /// Open Dash Agent (design §4.3).
     #[serde(default)]
     engine_credential: Option<IssuedPidashAgentCredential>,
     #[serde(
@@ -181,7 +181,7 @@ async fn login_and_bind_workspace(args: &Args, paths: &Paths) -> Result<LoginOut
     if source == CloudUrlSource::Default {
         println!();
         println!("Connecting to Open Dash at {cloud_url}");
-        println!("(Self-hosted? Cancel and run `pidash auth login --url <YOUR-URL>` instead.)");
+        println!("(Self-hosted? Cancel and run `opendash auth login --url <YOUR-URL>` instead.)");
     }
 
     let client = reqwest::Client::builder()
@@ -365,7 +365,7 @@ async fn login_and_bind_workspace(args: &Args, paths: &Paths) -> Result<LoginOut
             until(credential.expires_at)
         ),
         None => println!(
-            "  Built-in engine: not signed in by this server (`pidash login --engine` later)"
+            "  Built-in engine: not signed in by this server (`opendash login --engine` later)"
         ),
     }
     println!("  Workspace: {}", machine_token.workspace_slug);
@@ -482,11 +482,11 @@ fn report_credentials_store(paths: &Paths) {
     }
 }
 
-/// `pidash login --engine`: an engine-only device grant, redeemed with this
+/// `opendash login --engine`: an engine-only device grant, redeemed with this
 /// computer's machine token so the credential is bound to this machine.
 async fn engine_login(args: &Args, paths: &Paths) -> Result<()> {
     let cfg = file::load_config_opt(paths)?.ok_or_else(|| {
-        anyhow::anyhow!("this computer is not signed in; run `pidash auth login` first")
+        anyhow::anyhow!("this computer is not signed in; run `opendash auth login` first")
     })?;
     let cloud_url = match args.url.as_deref() {
         Some(u) if u.trim_end_matches('/') != cfg.daemon.cloud_url => anyhow::bail!(
@@ -506,7 +506,7 @@ async fn engine_login(args: &Args, paths: &Paths) -> Result<()> {
         })
         .ok_or_else(|| {
             anyhow::anyhow!(
-                "this computer holds no daemon credential; run `pidash auth login` first (it signs in the engine too)"
+                "this computer holds no daemon credential; run `opendash auth login` first (it signs in the engine too)"
             )
         })?;
     let api = PidashAgentApi::new(&cloud_url)?;
@@ -572,7 +572,7 @@ pub(crate) async fn poll_engine_grant(
             Err(e) => match e.reason_code() {
                 Some("expired_token") => {
                     anyhow::bail!(
-                        "the engine sign-in code expired — run `pidash login --engine` again"
+                        "the engine sign-in code expired — run `opendash login --engine` again"
                     )
                 }
                 Some("access_denied") => {
@@ -583,7 +583,7 @@ pub(crate) async fn poll_engine_grant(
         }
         if std::time::Instant::now() >= deadline {
             anyhow::bail!(
-                "the engine sign-in code expired before approval — run `pidash login --engine` again"
+                "the engine sign-in code expired before approval — run `opendash login --engine` again"
             );
         }
         print!(".");
@@ -747,7 +747,7 @@ async fn poll_for_token(
     loop {
         if std::time::Instant::now() >= deadline {
             println!();
-            anyhow::bail!("device code expired before approval — run `pidash auth login` again");
+            anyhow::bail!("device code expired before approval — run `opendash auth login` again");
         }
 
         tokio::time::sleep(Duration::from_secs(interval_secs)).await;
@@ -785,7 +785,7 @@ async fn poll_for_token(
             }
             "expired_token" => {
                 println!();
-                anyhow::bail!("device code expired — run `pidash auth login` again");
+                anyhow::bail!("device code expired — run `opendash auth login` again");
             }
             "access_denied" => {
                 println!();
@@ -848,7 +848,7 @@ async fn choose_workspace(
 
     if workspaces.is_empty() {
         anyhow::bail!(
-            "your account isn't a member of any workspace — ask an admin to invite you, then re-run `pidash auth login`"
+            "your account isn't a member of any workspace — ask an admin to invite you, then re-run `opendash auth login`"
         );
     }
 
@@ -1210,7 +1210,7 @@ mod tests {
 
     const USER_CODE: &str = "WXYZ-1234";
 
-    /// A fake Pi Dash whose device-code start answers with `page(server
+    /// A fake Open Dash whose device-code start answers with `page(server
     /// url)` as the verification page, and whose token endpoint denies the
     /// grant, so a sign-in stops right after the browser hand-off.
     async fn device_server(

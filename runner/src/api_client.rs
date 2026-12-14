@@ -211,7 +211,7 @@ impl CliEnv {
                 // rather than the generic "set this field" wording.
                 CliError::new(
                     EXIT_INVALID,
-                    "not logged in: run `pidash auth login` to authenticate this host, \
+                    "not logged in: run `opendash auth login` to authenticate this host, \
                      or export PIDASH_TOKEN for one-off scripted use",
                 )
             })?;
@@ -287,7 +287,7 @@ impl ApiClient {
     }
 
     /// POST a multipart/form-data upload to an **absolute** URL (not under
-    /// `/api/v1/`), sending no Pi Dash credentials.
+    /// `/api/v1/`), sending no Open Dash credentials.
     ///
     /// This is the S3/MinIO presigned-POST step of an asset upload: the
     /// `fields` returned by the asset endpoint are appended first, then the
@@ -425,7 +425,7 @@ fn map_error_status(status: StatusCode, body: String) -> CliError {
         .with_status(status.as_u16())
 }
 
-/// Pull the human-readable reason out of a Pi Dash error body so it lands in
+/// Pull the human-readable reason out of an Open Dash error body so it lands in
 /// the message an operator actually reads, not just the stderr `detail` blob.
 ///
 /// The cloud answers with two shapes: DRF's `{"detail": "..."}` (e.g. the

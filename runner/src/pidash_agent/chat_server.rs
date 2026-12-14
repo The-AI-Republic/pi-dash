@@ -1,4 +1,4 @@
-//! One shared engine app-server for Pi Dash Agent chat (NEWPIDASH-333, part
+//! One shared engine app-server for Open Dash Agent chat (NEWPIDASH-333, part
 //! of NEWPIDASH-328).
 //!
 //! Every desktop "This computer" chat used to spawn its own

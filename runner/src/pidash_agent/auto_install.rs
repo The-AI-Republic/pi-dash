@@ -111,7 +111,7 @@ where
             }
             Err(err) => tracing::warn!(
                 error = %format!("{err:#}"),
-                "installing the Open Dash Agent failed; retrying, or run `pidash engine install`"
+                "installing the Open Dash Agent failed; retrying, or run `opendash engine install`"
             ),
         }
         let delay = retry_delay(attempt);

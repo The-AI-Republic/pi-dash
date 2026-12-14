@@ -70,7 +70,7 @@ fn render_unit(
     };
     format!(
         r#"[Unit]
-Description=Pi Dash Runner
+Description=Open Dash Runner
 After=network-online.target
 Wants=network-online.target
 

@@ -16,7 +16,7 @@
 //!    tag that was asked for, so a platform manifest, another fork's, or an
 //!    older release's never passes.
 //! 3. The archive for this build's target matches its signed digest and size.
-//! 4. The archive's Pi Dash Agent payload (`engine/<version>/`) is complete,
+//! 4. The archive's Open Dash Agent payload (`engine/<version>/`) is complete,
 //!    and the archive holds a regular `pidash` executable.
 //!
 //! [`fetch_and_stage`] does all four into a staging directory and touches
@@ -269,7 +269,7 @@ pub struct StagedRelease {
     pub extracted: PathBuf,
     /// The archive's `pidash` executable.
     pub binary: PathBuf,
-    /// The Pi Dash Agent versions the archive carries, all complete.
+    /// The Open Dash Agent versions the archive carries, all complete.
     pub agent_versions: Vec<String>,
 }
 

@@ -87,9 +87,9 @@ pub fn has_codex_credentials() -> bool {
 pub const CODEX_FIX_HINT: &str =
     "run `codex login` or set OPENAI_API_KEY for the daemon's environment";
 
-/// True when the runner is a Pi Dash-managed Codex runner (desktop host).
+/// True when the runner is an Open Dash-managed Codex runner (desktop host).
 ///
-/// Managed runners carry Pi Dash-managed auth via `codex_home` +
+/// Managed runners carry Open Dash-managed auth via `codex_home` +
 /// `model_token_file` and the user's `~/.codex` is ignored, so the
 /// presence gate and doctor check must not run for them — the same
 /// out-of-scope class as `Engine`. Config validation requires the fields
@@ -455,7 +455,7 @@ pub fn fix_hint(kind: AgentKind) -> &'static str {
         AgentKind::Antigravity => antigravity_fix_hint(antigravity_live_detail()),
         AgentKind::MuseCode => MUSE_FIX_HINT,
         AgentKind::OpenClaw => OPENCLAW_FIX_HINT,
-        AgentKind::PidashAgent => "run `pidash login --engine` for the daemon's environment",
+        AgentKind::PidashAgent => "run `opendash login --engine` for the daemon's environment",
     }
 }
 

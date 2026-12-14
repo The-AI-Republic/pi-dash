@@ -152,8 +152,8 @@ fn use_package(args: UsePackageArgs, paths: &Paths) -> Result<()> {
 
 #[derive(Debug, Clone, ClapArgs)]
 pub struct AddArgs {
-    /// Pi Dash cloud base URL. Used when this host is not logged in yet
-    /// and `runner add` needs to start `pidash auth login` first.
+    /// Open Dash cloud base URL. Used when this host is not logged in yet
+    /// and `runner add` needs to start `opendash auth login` first.
     #[arg(long)]
     pub url: Option<String>,
 
@@ -161,11 +161,11 @@ pub struct AddArgs {
     #[arg(long)]
     pub name: Option<String>,
 
-    /// Pi Dash project this runner serves.
+    /// Open Dash project this runner serves.
     #[arg(long)]
     pub project: String,
 
-    /// Pi Dash workspace slug. Optional in single-workspace setups;
+    /// Open Dash workspace slug. Optional in single-workspace setups;
     /// required if the caller belongs to multiple workspaces.
     #[arg(long)]
     pub workspace: Option<String>,
@@ -202,7 +202,7 @@ pub struct AddArgs {
 
     /// Don't auto-install the selected agent's CLI when it's missing. Use this
     /// if you manage agent installs yourself. The runner is still registered;
-    /// `pidash doctor` reports the agent as missing until you install it.
+    /// `opendash doctor` reports the agent as missing until you install it.
     #[arg(long)]
     pub skip_agent_install: bool,
 }
@@ -238,7 +238,7 @@ pub async fn run(args: RunnerArgs, paths: &Paths) -> Result<()> {
 /// Library entry point: exposed so the TUI's add-runner form can reuse the
 /// same enrollment logic without going through clap.
 ///
-/// Uses the shared dev-machine token written by `pidash auth login` to ask
+/// Uses the shared dev-machine token written by `opendash auth login` to ask
 /// the cloud to create a runner under this host. Older configs with a
 /// user-scoped API token are upgraded when the cloud returns a machine token.
 pub async fn add(args: AddArgs, paths: &Paths) -> Result<RunnerConfig> {
@@ -276,7 +276,7 @@ pub async fn add(args: AddArgs, paths: &Paths) -> Result<RunnerConfig> {
         file::load_config(paths)?.daemon.cloud_url
     } else {
         anyhow::bail!(
-            "no [daemon].cloud_url configured — run `pidash auth login --url <URL>` first"
+            "no [daemon].cloud_url configured — run `opendash auth login --url <URL>` first"
         )
     };
     if let Some(url) = args.url.as_deref() {
@@ -432,7 +432,7 @@ pub async fn add(args: AddArgs, paths: &Paths) -> Result<RunnerConfig> {
             if let Some(warning) = crate::service::reload::outdated_daemon_warning(paths).await {
                 println!("{warning}");
             }
-            println!("The runner block was written; `pidash restart` loads it.");
+            println!("The runner block was written; `opendash restart` loads it.");
         }
     }
 
@@ -454,7 +454,7 @@ pub async fn add(args: AddArgs, paths: &Paths) -> Result<RunnerConfig> {
 }
 
 /// `pidash runner add --agent engine --project <p> [--working-dir <d>]`:
-/// turn the Pi Dash Agent on for a project (design §5). Through the
+/// turn the Open Dash Agent on for a project (design §5). Through the
 /// running daemon (`EngineRunnerAdd`, no restart) when one answers;
 /// otherwise enrolled here and loaded when the service starts.
 async fn add_engine(args: &AddArgs, paths: &Paths) -> Result<RunnerConfig> {
@@ -565,9 +565,9 @@ async fn ensure_cli_token(
 
     match workspace {
         Some(slug) => println!(
-            "Workspace {slug:?} is not signed in on this computer; starting `pidash auth login --workspace {slug}` first."
+            "Workspace {slug:?} is not signed in on this computer; starting `opendash auth login --workspace {slug}` first."
         ),
-        None => println!("No Open Dash auth token found; starting `pidash auth login` first."),
+        None => println!("No Open Dash auth token found; starting `opendash auth login` first."),
     }
     crate::cli::auth::login::run_auth_only(
         crate::cli::auth::login::Args {
@@ -665,7 +665,7 @@ enum FallbackReason {
     /// out within the configured window.
     CloudUnreachable,
     /// `[cli].token` in `config.toml` is absent; the v1 delete endpoint
-    /// requires it. Operator needs to run `pidash auth login` first.
+    /// requires it. Operator needs to run `opendash auth login` first.
     MissingApiToken,
     /// Mode is not `OfflineFallback`; field is meaningless. Used in
     /// place of `Option` to keep the destructuring tuple flat.
@@ -733,7 +733,7 @@ pub async fn remove(args: RemoveArgs, paths: &Paths) -> Result<()> {
                 args.name
             ),
             FallbackReason::MissingApiToken => format!(
-                "No CLI token configured (run `pidash auth login` to authenticate \
+                "No CLI token configured (run `opendash auth login` to authenticate \
                  this host with the cloud); cloud-side deregistration is not \
                  possible from this CLI. Only the local runner instance for '{}' \
                  can be deleted — delete the cloud row from the web UI. Continue?",
@@ -822,7 +822,7 @@ pub async fn remove(args: RemoveArgs, paths: &Paths) -> Result<()> {
             FallbackReason::MissingApiToken => {
                 println!(
                     "Removed runner {} locally. The cloud row remains; \
-                     delete it from the web UI, or run `pidash auth login` \
+                     delete it from the web UI, or run `opendash auth login` \
                      and re-run this command to enable cloud-side delete.",
                     args.name
                 );

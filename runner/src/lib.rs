@@ -33,7 +33,7 @@ pub mod util;
 pub mod workspace;
 
 /// Cloud this CLI talks to when the user hasn't said otherwise — i.e. the
-/// AI Republic-hosted Pi Dash. The released `install.sh` runs straight into
+/// AI Republic-hosted Open Dash. The released `install.sh` runs straight into
 /// `pidash auth login`, and making that first run stop to ask for a URL meant
 /// every hosted user typed our own production hostname in by hand. Self-hosted
 /// installs override it with `--url` (or a pre-seeded `[daemon].cloud_url`).

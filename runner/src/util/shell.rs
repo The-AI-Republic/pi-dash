@@ -18,7 +18,7 @@
 //!
 //! The script we pass to `-c` is:
 //!   `[ -n "${PIDASH_AGENT_CWD-}" ] && builtin cd -- "$PIDASH_AGENT_CWD" >/dev/null; exec "$@"`
-//! (abridged: the real [`SHELL_SCRIPT`] also re-exports Pi Dash's env).
+//! (abridged: the real [`SHELL_SCRIPT`] also re-exports Open Dash's env).
 //!
 //! Two things earn their keep there:
 //!   * `cd -- "$PIDASH_AGENT_CWD"` re-asserts the caller's requested cwd
@@ -210,14 +210,14 @@ fn apply_run_env_windows(cmd: &mut Command, env: &RunEnv) {
     }
 }
 
-/// Re-assert Pi Dash's environment *after* the login shell's rc files have run.
+/// Re-assert Open Dash's environment *after* the login shell's rc files have run.
 ///
 /// `bash -ilc` sources `~/.bash_profile` / `~/.bashrc`, which happens after the
 /// values we set with `Command::env` are applied — so a user with
 /// `export CODEX_HOME=...` or a `PATH` rewrite in their profile would silently
 /// win over the daemon. Passing our values under `PIDASH_*` names and
 /// re-exporting them here is the same trick the working directory has always
-/// used, extended to the Pi Dash Agent's environment and to the per-run
+/// used, extended to the Open Dash Agent's environment and to the per-run
 /// daemon pin (NEWPIDASH-363).
 ///
 /// Every clause is a no-op when its `PIDASH_*` variable is unset, so a
@@ -234,11 +234,11 @@ const SHELL_SCRIPT: &str = r#"[ -n "${PIDASH_AGENT_CWD-}" ] && builtin cd -- "$P
 [ -n "${PIDASH_MODEL_TOKEN_FILE-}" ] && [ -r "$PIDASH_MODEL_TOKEN_FILE" ] &&   export PIDASH_GATEWAY_TOKEN="$(cat "$PIDASH_MODEL_TOKEN_FILE")"
 exec "$@""#;
 
-/// Pi Dash-controlled environment for a spawned agent process.
+/// Open Dash-controlled environment for a spawned agent process.
 ///
 /// All fields are `None` for a user-enrolled runner, which is what keeps that
-/// path byte-identical. The Pi Dash Agent fills them from its `CodexSection`
-/// so the bundled engine reads Pi Dash's own config, finds the bundled CLI,
+/// path byte-identical. The Open Dash Agent fills them from its `CodexSection`
+/// so the bundled engine reads Open Dash's own config, finds the bundled CLI,
 /// and receives a credential that never touches `config.toml` or a command
 /// line.
 #[derive(Debug, Clone, Default)]
@@ -495,7 +495,7 @@ pub fn login_shell_command(program: &str, args: &[&str], cwd: Option<&Path>) -> 
     login_shell_command_with_env(program, args, cwd, &AgentEnv::default())
 }
 
-/// [`login_shell_command`] plus a Pi Dash-controlled environment for the agent.
+/// [`login_shell_command`] plus an Open Dash-controlled environment for the agent.
 ///
 /// The values are passed under `PIDASH_*` names and re-exported by
 /// [`SHELL_SCRIPT`] *after* the login shell's rc files run, so a user profile

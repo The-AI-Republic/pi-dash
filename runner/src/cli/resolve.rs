@@ -180,7 +180,7 @@ pub fn match_label_name(labels: &[ProjectLabel], name: &str) -> Result<String, C
         return Err(
             CliError::new(EXIT_NOT_FOUND, format!("label '{name}' not found")).with_detail(
                 if available.is_empty() {
-                    "the project has no labels yet; create one with `pidash label create`"
+                    "the project has no labels yet; create one with `opendash label create`"
                         .to_string()
                 } else {
                     format!("available: {}", available.join(", "))
@@ -341,7 +341,7 @@ mod tests {
         assert!(
             err.detail
                 .as_deref()
-                .is_some_and(|d| d.contains("pidash label create")),
+                .is_some_and(|d| d.contains("opendash label create")),
             "detail should point at label create, got {:?}",
             err.detail,
         );

@@ -447,7 +447,7 @@ pub struct RunPayload {
     pub model: Option<String>,
 }
 
-/// Build the Pi Dash-controlled environment for this runner's agent.
+/// Build the Open Dash-controlled environment for this runner's agent.
 ///
 /// Empty for a user-enrolled runner, so its agent inherits the operator's
 /// environment exactly as it always has. A managed runner instead gets its own
@@ -607,7 +607,7 @@ impl AgentBridge {
         spec.validate().map_err(SampleLaunchError::Rejected)?;
         // The version is probed with exactly the environment the launch
         // below uses, so it is the same binary: Claude Code launches with no
-        // Pi Dash environment, Codex with the runner's environment under the
+        // Open Dash environment, Codex with the runner's environment under the
         // sample-only `CODEX_HOME`.
         let codex_policy = crate::sample::policy::CodexSamplePolicy::new();
         let (env, codex_home) = match provider {
@@ -712,7 +712,7 @@ impl AgentBridge {
                 Ok(AgentBridge::Codex(b))
             }
             AgentKind::PidashAgent => {
-                // The Pi Dash Agent is Codex: the daemon supplies its
+                // The Open Dash Agent is Codex: the daemon supplies its
                 // binary, CODEX_HOME and auth helper (`engine::agent`).
                 let prepared = crate::pidash_agent::agent::prepare(runner)?;
                 let engine_settings = mode

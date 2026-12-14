@@ -40,7 +40,7 @@ pub struct CommentSpeakerArgs {
     /// Defaults to `PIDASH_AGENT_NAME` inside an agent run.
     #[arg(long = "as-agent", value_name = "NAME")]
     as_agent: Option<String>,
-    /// Pi Dash agent run UUID that produced this comment. Defaults to
+    /// Open Dash agent run UUID that produced this comment. Defaults to
     /// `PIDASH_RUN_ID` inside an agent run.
     #[arg(long = "agent-run-id", value_name = "UUID")]
     agent_run_id: Option<String>,

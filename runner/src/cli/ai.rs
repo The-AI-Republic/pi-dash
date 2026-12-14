@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
-//! `pidash ai <command>` — talk to the connected Pi Dash cloud AI assistant.
+//! `pidash ai <command>` — talk to the connected Open Dash cloud AI assistant.
 //!
 //! Unlike the `issue`/`comment`/`state` CRUD verbs (thin one-shot REST calls
 //! that emit JSON via `run_crud`), this command drives the assistant's
@@ -15,7 +15,7 @@
 //!   4. prints the assistant's reply on stdout.
 //!
 //! The assistant is BYOK-only: if the user has not configured an LLM provider
-//! and key in Pi Dash, the message POST comes back `422 llm_config_missing`.
+//! and key in Open Dash, the message POST comes back `422 llm_config_missing`.
 //! We detect that specific case and print a clear, actionable reason rather
 //! than a raw HTTP error — that requirement is the whole point of PDASHOSS01-35.
 
@@ -32,8 +32,8 @@ use crate::api_client::{ApiClient, CliEnv, CliError, EXIT_INVALID, EXIT_UNKNOWN,
 pub struct AiArgs {
     /// The command / question to send to the cloud AI assistant. Everything
     /// after `ai` is joined into one message, so quoting is optional:
-    /// `pidash ai "create an issue for the login bug"` and
-    /// `pidash ai create an issue for the login bug` are equivalent.
+    /// `opendash ai "create an issue for the login bug"` and
+    /// `opendash ai create an issue for the login bug` are equivalent.
     #[arg(trailing_var_arg = true, required = true, value_name = "COMMAND")]
     pub message: Vec<String>,
 
@@ -186,7 +186,7 @@ fn explain_post_error(err: CliError) -> CliError {
             EXIT_INVALID,
             "the Open Dash AI assistant is not set up yet. It is BYOK (bring your own key): \
              add your LLM provider and API key under Settings → AI assistant in Open Dash, \
-             then run `pidash ai` again",
+             then run `opendash ai` again",
         ),
         Some("turn_active") => CliError::new(
             EXIT_INVALID,

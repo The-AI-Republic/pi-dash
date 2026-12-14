@@ -631,8 +631,8 @@ fn ensure_plist_present(plist: &Path) -> Result<()> {
         return Ok(());
     }
     anyhow::bail!(
-        "launchd plist missing at {}. Run `pidash install` to (re)write it; \
-         `pidash update` only swaps the binary and does not touch the plist.",
+        "launchd plist missing at {}. Run `opendash install` to (re)write it; \
+         `opendash update` only swaps the binary and does not touch the plist.",
         plist.display()
     );
 }
@@ -1021,8 +1021,8 @@ mod tests {
         let err = ensure_plist_present(&missing).expect_err("missing plist must error");
         let msg = format!("{err}");
         assert!(
-            msg.contains("pidash install"),
-            "missing-plist error must point at `pidash install`; got: {msg}"
+            msg.contains("opendash install"),
+            "missing-plist error must point at `opendash install`; got: {msg}"
         );
         assert!(
             msg.contains(&missing.display().to_string()),
