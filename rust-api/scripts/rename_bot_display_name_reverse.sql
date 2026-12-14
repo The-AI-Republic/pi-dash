@@ -1,11 +1,19 @@
--- NEWPIDASH-455 launch-day data update (reverse).
+-- NEWPIDASH-456 rollback (manual).
 --
--- Undoes rename_bot_display_name_forward.sql: renames the reserved agent
--- system user's display name "Open Dash Bot" back to "Pi Dash Bot".
--- Run by a person only if the launch-day forward update must be rolled
--- back (NEWPIDASH-456). Same handling as the forward script: test first,
--- then prod, never from CI. Row selection is display_name + is_bot only,
--- for the same frozen-identifier reason documented in the forward script.
+-- Undoes the native migration rust/0003_agent_display_name_open_dash, which
+-- renames the reserved agent system user's display name "Pi Dash Bot" to
+-- "Open Dash Bot" on deploy. Migrations are forward-only, so this script is
+-- the way back: run by a person only if that rename must be rolled back,
+-- test first, then prod, never from CI. Row selection is display_name +
+-- is_bot only, like the migration: the reserved username is a frozen
+-- identifier (B2).
+--
+-- Roll back together with the code: a server from NEWPIDASH-455 on still
+-- creates new bots as "Open Dash Bot". To re-apply the rename afterwards,
+-- delete the migration's history row and run the migrator again:
+--   DELETE FROM pidash_schema_migrations
+--     WHERE version = 'm000001_native_000001_rust_0003_agent_display_name_open_dash';
+--   pidash-api migrate up
 --
 -- The statement below is frozen verbatim in
 -- docs/rename/frozen-identifiers.md (B8) so no later text phase can
