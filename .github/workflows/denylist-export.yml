@@ -1,0 +1,40 @@
+# One-off (removed right after it runs): copy the PUBLICATION_DENYLIST
+# secret into AWS SSM as a SecureString, so the private marker list has a
+# readable, access-controlled copy outside GitHub (GitHub secrets cannot be
+# read back). It runs only from main, only in the publication-scan
+# environment (the only place the secret exists), and only by hand. AWS
+# access is the short-lived OIDC role pidash-publication-scan, scoped to
+# this one parameter; no AWS keys are used. Nothing derived from the
+# secret is printed.
+name: Export publication denylist (one-off)
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+
+jobs:
+  export:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-22.04
+    environment: publication-scan
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: arn:aws:iam::533267023807:role/pidash-publication-scan
+          aws-region: us-west-2
+      - name: Store the denylist in SSM
+        env:
+          DENYLIST: ${{ secrets.PUBLICATION_DENYLIST }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$DENYLIST" ]; then echo "::error::PUBLICATION_DENYLIST is empty"; exit 1; fi
+          f="$(mktemp)"; trap 'rm -f "$f"' EXIT
+          printf '%s' "$DENYLIST" > "$f"
+          aws ssm put-parameter --name /pidash/secure/PUBLICATION_DENYLIST \
+            --type SecureString --overwrite --value "file://$f" >/dev/null
+          echo "stored /pidash/secure/PUBLICATION_DENYLIST"
