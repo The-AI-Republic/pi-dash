@@ -75,6 +75,14 @@ pub fn section_body() -> &'static str {
     })
 }
 
+/// CLI name the chat guidance teaches (the section's `{{ cli }}`). Chat
+/// keeps `pidash`: chat turns run outside the per-run environment, so the
+/// daemon's `runtime/bin` (which holds `opendash` from 0.1.38) is not on
+/// the chat agent's `PATH`, and only installer-owned installs lay an
+/// `opendash` alias beside `pidash`. Dispatched runs get `opendash` from
+/// the server when their runner has it (`prompting::cli` in rust-api).
+pub const CHAT_CLI: &str = "pidash";
+
 /// Render the chat variant of the section: `run.kind == "chat"` with
 /// no issue or project, so run-only branches stay out. Pure function
 /// over its inputs for testing; production passes
@@ -83,6 +91,7 @@ pub fn render_chat_guidance_for(body: &str, rendered_at: &str) -> Result<String,
     let mut env = minijinja::Environment::new();
     env.set_undefined_behavior(minijinja::UndefinedBehavior::Strict);
     let ctx = serde_json::json!({
+        "cli": CHAT_CLI,
         "run": {
             "kind": "chat",
             "rendered_at": rendered_at,
@@ -145,7 +154,7 @@ mod tests {
     fn body_strips_front_matter() {
         let body = section_body();
         assert!(
-            body.starts_with("## Open Dash CLI (`pidash`)"),
+            body.starts_with("## Open Dash CLI (`{{ cli }}`)"),
             "body starts at the heading: {body:.60}"
         );
         assert!(!body.contains("customizable:"), "no front-matter leaks");
@@ -193,6 +202,9 @@ mod tests {
         ] {
             assert!(!body.contains(dropped), "chat drops {dropped:?}");
         }
+        // Chat names the CLI `pidash` (see [`CHAT_CLI`]).
+        assert!(!body.contains("{{ cli }}"));
+        assert!(!body.contains("opendash"));
         assert!(
             body.len() <= 6_000,
             "chat guidance stays lean ({} bytes)",

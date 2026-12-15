@@ -133,7 +133,8 @@
         "workpad_body",
         "stages",
         "handoff",
-        "stage_history"
+        "stage_history",
+        "cli"
       ],
       "issue_sample_keys_populated": [
         "issue",
@@ -163,7 +164,8 @@
         "workpad_body",
         "stages",
         "handoff",
-        "stage_history"
+        "stage_history",
+        "cli"
       ],
       "kinds_for_cloud_intro": [
         "coding-task",
@@ -190,7 +192,8 @@
         "scheduler",
         "scheduler_task_body",
         "unavailable_capabilities",
-        "workspace"
+        "workspace",
+        "cli"
       ],
       "scheduler_sample_keys_populated": [
         "available_tools",
@@ -202,7 +205,8 @@
         "scheduler",
         "scheduler_task_body",
         "unavailable_capabilities",
-        "workspace"
+        "workspace",
+        "cli"
       ],
       "trace": "prompting/validation.py:42-164 (_issue_sample), 223-275 (_scheduler_sample), 278-282 (sample_contexts), 285-294 (kinds_for_section), 323-363 (validate_override steps), 297-320 (_compose_with_candidate)",
       "validate_accept": "None (returned cleanly) for default body of 'autonomy'",

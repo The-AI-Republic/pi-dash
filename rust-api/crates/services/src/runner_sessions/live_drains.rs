@@ -413,6 +413,7 @@ async fn drain_for_runner(
     let pod_dispatch: String = locked.try_get("", "pod_dispatch")?;
     let machine_id: Option<Uuid> = locked.try_get("", "dev_machine_id")?;
     let visibility: i16 = locked.try_get("", "visibility")?;
+    let runner_version: String = locked.try_get("", "runner_version")?;
     let facts =
         dispatch_facts_of(&txn, runner_id, &provisioning, &pod_dispatch, machine_id).await?;
     // Non-private runners issue no query (the `qs.none()` arm).
@@ -459,6 +460,7 @@ async fn drain_for_runner(
         work_item_id,
         prompt,
         run_config,
+        runner_version,
         assignment_token,
         assignment_protocol,
     });
@@ -522,6 +524,7 @@ async fn drain_pod(
         let pod_dispatch: String = runner_row.try_get("", "pod_dispatch")?;
         let machine_id: Option<Uuid> = runner_row.try_get("", "dev_machine_id")?;
         let visibility: i16 = runner_row.try_get("", "visibility")?;
+        let runner_version: String = runner_row.try_get("", "runner_version")?;
         let facts =
             dispatch_facts_of(&txn, runner_id, &provisioning, &pod_dispatch, machine_id).await?;
         let Some(next_stmt) = drain_kernel::next_for_runner_stmt(
@@ -566,6 +569,7 @@ async fn drain_pod(
                 work_item_id,
                 prompt,
                 run_config,
+                runner_version,
                 assignment_token,
                 assignment_protocol,
             },

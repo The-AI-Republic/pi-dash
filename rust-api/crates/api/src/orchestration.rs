@@ -243,6 +243,7 @@ pub(crate) async fn drain_pod_by_id(
         let pod_dispatch: String = runner_row.try_get("", "pod_dispatch").map_err(map)?;
         let machine_id: Option<Uuid> = runner_row.try_get("", "dev_machine_id").map_err(map)?;
         let visibility: i32 = runner_row.try_get("", "visibility").map_err(map)?;
+        let runner_version: String = runner_row.try_get("", "runner_version").map_err(map)?;
         // §10.2 alternation input: the runner's most recent
         // assigned run (by `assigned_at`) had a dedicated pin.
         let last = agent_run::Entity::find()
@@ -321,6 +322,7 @@ pub(crate) async fn drain_pod_by_id(
             work_item_id,
             prompt,
             run_config,
+            runner_version,
             assignment_token,
             assignment_protocol,
         });

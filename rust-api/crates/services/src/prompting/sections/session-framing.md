@@ -18,6 +18,6 @@ You have access to:
 
 - Shell execution in the provided working directory.
 - Any additional tooling the scheduled task relies on; nothing beyond what the task needs is required for ordinary task execution.
-- The Open Dash CLI `pidash`, documented in the "Open Dash CLI" section below. This is your only way to read and write Open Dash issues, comments, and state.
+- The Open Dash CLI `{{ cli }}`, documented in the "Open Dash CLI" section below. This is your only way to read and write Open Dash issues, comments, and state.
 
 If any required tool is missing, file an Open Dash issue describing what is missing and stop.

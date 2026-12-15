@@ -998,44 +998,34 @@ PIDASH_TOKEN
 PIDASH_WORKSPACE_SLUG
 ```
 
-### C11. `pidash …` CLI text in prompts
+### C11. CLI name in prompts (not frozen; named by runner version)
 
-Owner: OSS (prompts; agents on runners of any version execute it).
-Reason: the CLI name in prompts never switches (rule 4). Frozen as the
-distinct `pidash <verb>` bigrams used in `services/src/prompting/sections/`;
-every longer invocation contains one of these.
+Owner: OSS (prompts; agents on runners of any version execute them).
+Rule (replaces "the CLI name in prompts never switches"): server-composed
+prompts name the CLI by the version of the runner that executes the run.
+Runners >= 0.1.38 get `opendash`; older runners, runners that never
+reported a version, and unparsable versions (including `0.1.38-*`
+pre-releases) get `pidash`. From 0.1.38 the daemon always lays both
+`pidash` and `opendash` in `runtime/bin`, which it prepends to every agent
+run's `PATH` (`runner/src/util/shell.rs` `ensure_daemon_pidash_link`);
+older runners may lack `opendash`.
 
-```frozen
-pidash issue
-```
+How: prompt sections write the CLI as `{{ cli }}`. The composer renders the
+prompt twice at run creation: `agent_run.prompt` keeps the `pidash` render,
+and `run_config.prompt_opendash` holds the `opendash` render paired with a
+hash of the stored prompt. The assign frame (drain or reconnect redelivery)
+picks the render from the assignee's `runner.runner_version`
+(`rust-api/crates/services/src/prompting/cli.rs`). Workspace prompt
+overrides are user text and are never rewritten; they may use `{{ cli }}`.
 
-```frozen
-pidash comment
-```
-
-```frozen
-pidash workpad
-```
-
-```frozen
-pidash run
-```
-
-```frozen
-pidash state
-```
-
-```frozen
-pidash docs
-```
-
-```frozen
-pidash page
-```
-
-```frozen
-pidash config
-```
+So the `pidash <verb>` bigrams (`pidash issue`, `pidash comment`,
+`pidash workpad`, `pidash run`, `pidash state`, `pidash docs`,
+`pidash page`, `pidash config`) are no longer frozen strings: their
+repo-wide counts change whenever prompt text moves between `pidash` and
+`{{ cli }}`. Runner-side agent text (chat guidance, `pidash docs` topics,
+help and refusal messages) still names `pidash`, because chat agents run
+without the per-run `PATH` and may not have `opendash`. Changing that is a
+runner change, not a rename-tool rewrite.
 
 ### C12. Agent working-tree files
 

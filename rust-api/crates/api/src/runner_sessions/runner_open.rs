@@ -1272,6 +1272,7 @@ async fn open_resume_ack(
 async fn open_redeliver(
     pool: &PgPool,
     runner_id: Uuid,
+    runner_version: &str,
     in_flight: Option<&Value>,
 ) -> Result<Option<Value>, Response> {
     let skip = session_kernel::parse_skip_id(in_flight);
@@ -1315,6 +1316,7 @@ async fn open_redeliver(
                         run_config,
                         assignment_token: row.assignment_token,
                         assignment_protocol: row.assignment_protocol,
+                        runner_version: runner_version.to_owned(),
                     }),
                 }
             }
@@ -1516,7 +1518,15 @@ async fn runner_session_open_inner(
         },
         _ => None,
     };
-    let redeliver = match open_redeliver(&pool, runner_id, in_flight).await {
+    // The version this hello reports (just written to the runner row),
+    // else the stored one: it picks the CLI name the redelivered prompt
+    // teaches.
+    let runner_version = body
+        .get("version")
+        .and_then(Value::as_str)
+        .filter(|version| !version.is_empty())
+        .unwrap_or(&runner.runner_version);
+    let redeliver = match open_redeliver(&pool, runner_id, runner_version, in_flight).await {
         Ok(redeliver) => redeliver,
         Err(response) => return response,
     };
