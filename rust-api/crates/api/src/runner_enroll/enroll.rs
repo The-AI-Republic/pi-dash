@@ -1159,10 +1159,10 @@ pub async fn insert_runner(
 pub const HEALTH_BODY: &str = r#"{"ok":true,"protocol_version":3}"#;
 
 /// `POST /api/runners/invites/` 410 (`:217-224`).
-pub const INVITE_GONE_BODY: &str = r#"{"error":"legacy_enrollment_disabled","error_description":"Use `pidash auth login` and `pidash runner add` to register runners."}"#;
+pub const INVITE_GONE_BODY: &str = r#"{"error":"legacy_enrollment_disabled","error_description":"Use `opendash auth login` and `opendash runner add` to register runners."}"#;
 
 /// `POST /api/runners/<rid>/revive/` 410 (`:491-500`).
-pub const REVIVE_GONE_BODY: &str = r#"{"error":"legacy_enrollment_disabled","error_description":"Delete this runner and run `pidash runner add` from the authenticated target machine."}"#;
+pub const REVIVE_GONE_BODY: &str = r#"{"error":"legacy_enrollment_disabled","error_description":"Delete this runner and run `opendash runner add` from the authenticated target machine."}"#;
 
 /// Enroll/create 201 shared envelope fields (`:361-374,771-787`).
 /// The create 201 adds `provisioning` / `pod_dispatch` / `created`
@@ -1625,7 +1625,7 @@ async fn create_attempt(
                         "error": "engine_unavailable",
                         "reason_code": "engine_sign_in_required",
                         "engine_sign_in_state": state,
-                        "error_description": "Sign the built-in engine in on this computer first (`pidash login --engine`).",
+                        "error_description": "Sign the built-in engine in on this computer first (`opendash login --engine`).",
                     })
                     .to_string(),
                 ));
@@ -2624,11 +2624,11 @@ mod tests {
     fn gone_bodies_pin_f7() {
         assert_eq!(
             INVITE_GONE_BODY,
-            r#"{"error":"legacy_enrollment_disabled","error_description":"Use `pidash auth login` and `pidash runner add` to register runners."}"#
+            r#"{"error":"legacy_enrollment_disabled","error_description":"Use `opendash auth login` and `opendash runner add` to register runners."}"#
         );
         assert_eq!(
             REVIVE_GONE_BODY,
-            r#"{"error":"legacy_enrollment_disabled","error_description":"Delete this runner and run `pidash runner add` from the authenticated target machine."}"#
+            r#"{"error":"legacy_enrollment_disabled","error_description":"Delete this runner and run `opendash runner add` from the authenticated target machine."}"#
         );
     }
 

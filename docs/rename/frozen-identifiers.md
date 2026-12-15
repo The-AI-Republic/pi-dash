@@ -1017,8 +1017,14 @@ pidash comment
 pidash workpad
 ```
 
-```frozen
-pidash run
+`pidash run` is frozen as a pattern that stops before `pidash runner`:
+prompts only use the `pidash run …` verb (`run finish`, `run yield`), while
+`pidash runner add` is a command people type. User-facing hints in web_new
+and rust-api now say `opendash runner add` (the CLI's new name; `pidash`
+still works with a deprecation notice). Agent-facing text is unchanged.
+
+```frozen-re
+pidash run([^n]|$)
 ```
 
 ```frozen
