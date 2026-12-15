@@ -467,7 +467,7 @@
     },
     "POST_invites": {
       "auth": "session + IsAuthenticated",
-      "ok": "410 {'error': 'legacy_enrollment_disabled', 'error_description': 'Use `opendash auth login` and `opendash runner add` to register runners.'} — ALWAYS (deprecated mint route)",
+      "ok": "410 {'error': 'legacy_enrollment_disabled', 'error_description': 'Use `pidash auth login` and `pidash runner add` to register runners.'} — ALWAYS (deprecated mint route)",
       "route": "POST /api/runners/invites/",
       "source": "enrollment.py:206-224"
     },
@@ -507,7 +507,7 @@
     },
     "POST_runners_revive": {
       "auth": "session + IsAuthenticated",
-      "ok": "410 {'error': 'legacy_enrollment_disabled', 'error_description': 'Delete this runner and run `opendash runner add` from the authenticated target machine.'} — ALWAYS",
+      "ok": "410 {'error': 'legacy_enrollment_disabled', 'error_description': 'Delete this runner and run `pidash runner add` from the authenticated target machine.'} — ALWAYS",
       "route": "POST /api/runners/<uuid:runner_id>/revive/",
       "source": "enrollment.py:479-500"
     },
