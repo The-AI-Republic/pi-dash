@@ -111,7 +111,7 @@ grouped, fifty per page grouped and one hundred flat. Oracle:
 
 Clicking a section header collapses or expands it (ISS-008). The
 collapsed set is stored per user per view and shared with the board
-layout; a collapsed section hides its rows and quick-add, and dropping
+layout; a collapsed section hides its rows, and dropping
 an issue onto a collapsed section re-expands it. A display flag
 controls whether zero-item sections render at all (ISS-009): when off,
 empty group headers are dropped; when on, they still show. Oracle:
@@ -123,18 +123,13 @@ instead appends skeleton rows and loads the next page automatically
 when they scroll into view, via cursor paging. Oracle:
 `layouts-a-list.spec.ts`.
 
-Each section ends with a sticky single-field quick-add form (ISS-011).
-It opens from a compact new-item button, inherits the section's
-grouping value (state, priority, labels, assignees, cycle, module) plus
-the project's default state, and submits with Enter — staying open for
-rapid repeat entry — while Escape or an outside click closes it. Submit
-posts to `POST BASE/{issues|epics}/` (plus a cycle or module attach
-where the context needs it), shows a confirmation toast with follow-up
-actions, and shows an optimistic row while saving. Guests, completed
-cycles, creator-grouped sections, and states blocked by workflow rules
-get no quick-add. The oracle pins the missing temp row as NEWFRONT-170
-(see ISS-006); slices build the temp row. Oracle:
-`layouts-a-list.spec.ts`.
+The list inline quick-add is removed (ISS-011, retired by
+PDASHOSS01-452): no section renders a sticky quick-add form or a
+disabled variant. Creation goes through the section add control
+(ISS-012), which opens the create modal pre-set with the section's
+grouping value. The former ISS-011 scenarios were deleted from
+`layouts-a-list.spec.ts`; absence is pinned by
+`cross-cutting-permissions.spec.ts` and the list/route unit tests.
 
 In cycle or module context the section add control offers two entries
 (ISS-012): create a new work item through the create modal pre-set with
@@ -201,8 +196,8 @@ the sort, which restores creation-date order. The active sort is
 remembered locally per browser and marked with an arrow on the header.
 Oracle: `layouts-a-spreadsheet.spec.ts`.
 
-A sticky bottom row reveals the same inline title form as list
-quick-add — Enter repeats, Escape closes, optimistic row plus toast
+A sticky bottom row reveals an inline title form
+— Enter repeats, Escape closes, optimistic row plus toast
 (ISS-019). The table footer auto-loads further pages on scroll with
 skeleton rows. Cells are keyboard-focusable: arrow keys move focus
 between cells (ISS-020). Oracle:
@@ -1411,8 +1406,9 @@ read-only — no quick-add, no inline edit, no drag, hidden or disabled
 add controls, read-only property components. Label creation is
 admin-only; deletion is creator-or-admin; comment edit and delete are
 author-only; archived and GitHub-synced items force read-only. The
-oracle notes the list quick-add trigger is absent for guests and that
-fresh members land on onboarding in-browser. Oracle:
+oracle notes the list quick-add trigger is absent for every role
+(removed by PDASHOSS01-452) and that fresh members land on onboarding
+in-browser. Oracle:
 `cross-cutting-permissions.spec.ts`.
 
 The workspace all-issues view (ISS-223) reads arbitrary query params

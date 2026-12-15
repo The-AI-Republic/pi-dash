@@ -100,22 +100,6 @@ vi.mock("../components/WorkItemCreateDialog.js", () => ({
       </div>
     ) : null,
 }));
-vi.mock("./QuickAdd.js", () => ({
-  QuickAdd: (props: {
-    disabled: boolean;
-    disabledReason?: string;
-    prefill: Record<string, unknown>;
-    groupKey?: string;
-  }) => (
-    <div
-      data-testid="quick-add-probe"
-      data-disabled={String(props.disabled)}
-      data-reason={props.disabledReason ?? ""}
-      data-prefill={JSON.stringify(props.prefill)}
-      data-group={props.groupKey ?? ""}
-    />
-  ),
-}));
 vi.mock("./AddExistingModal.js", () => ({
   AddExistingModal: (props: {
     onAttach: (ids: string[]) => Promise<void>;
@@ -542,16 +526,16 @@ afterEach(() => {
 });
 
 describe("ListLayout", () => {
-  it("renders the flat section, row, quick-add and link target", async () => {
+  it("renders the flat section, row, add control and link target", async () => {
     renderLayout();
     expect(screen.getByText("All work items")).toBeInTheDocument();
     expect(screen.getByTestId("row-probe")).toHaveAttribute("data-href", "/acme/browse/WEB-42");
-    const quickAdd = await screen.findByTestId("quick-add-probe");
-    expect(quickAdd).toHaveAttribute("data-disabled", "false");
-    expect(quickAdd).toHaveAttribute("data-prefill", "{}");
+    expect(await screen.findByRole("button", { name: "Add to All work items" })).toBeInTheDocument();
+    expect(screen.queryByTestId("quick-add")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("quick-add-disabled")).not.toBeInTheDocument();
   });
 
-  it("passes grouping, counts and prefill to headers and quick-add", () => {
+  it("passes grouping and counts to headers", () => {
     const sections = groupedSections(
       { results: { [STATE]: { results: [row()], total_results: 1 }, empty: { results: [], total_results: 0 } } },
       new Map([[STATE, "Todo"]]),
@@ -563,11 +547,6 @@ describe("ListLayout", () => {
     renderLayout({ prefs: prefs({ groupBy: "state", showEmptyGroups: true }) });
     expect(screen.getByText("Todo")).toBeInTheDocument();
     expect(screen.getByText("empty")).toBeInTheDocument();
-    expect(screen.getAllByTestId("quick-add-probe")[0]).toHaveAttribute(
-      "data-prefill",
-      JSON.stringify({ state_id: STATE })
-    );
-    expect(screen.getAllByTestId("quick-add-probe")[0]).toHaveAttribute("data-group", STATE);
     expect(screen.getByRole("button", { name: "Load more" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
     expect(mocks.pages.mock.results.at(-1)?.value.loadMoreSection).toHaveBeenCalledWith(sections[0]);
@@ -586,10 +565,9 @@ describe("ListLayout", () => {
     expect(mocks.pages.mock.calls.at(-1)?.[8]).toEqual([]);
   });
 
-  it("hides rows and quick-add for a collapsed section", () => {
+  it("hides rows for a collapsed section", () => {
     renderLayout({}, { kanban_filters: { group_by: ["all"], sub_group_by: [] } });
     expect(screen.queryByTestId("row-probe")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("quick-add-probe")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("list-group-header"));
     expect(mocks.toggle).toHaveBeenCalledWith("group_by", "all");
   });
@@ -628,29 +606,21 @@ describe("ListLayout", () => {
   it("disables creation for guests, completed cycles and creator grouping", () => {
     mocks.permissions = { canEdit: false };
     const guest = renderLayout();
-    expect(screen.getByTestId("quick-add-probe")).toHaveAttribute(
-      "data-reason",
-      "New work items are read-only for you"
-    );
     expect(screen.queryByRole("button", { name: "Add to All work items" })).not.toBeInTheDocument();
     guest.view.unmount();
     mocks.permissions = { canEdit: true };
     const completed = renderLayout({ completedCycle: true });
-    expect(screen.getByTestId("quick-add-probe")).toHaveAttribute("data-reason", "This cycle is complete");
+    expect(screen.queryByRole("button", { name: "Add to All work items" })).not.toBeInTheDocument();
     completed.view.unmount();
     const completedModule = renderLayout({ completedModule: true });
-    expect(screen.getByTestId("quick-add-probe")).toHaveAttribute("data-reason", "This module is complete");
+    expect(screen.queryByRole("button", { name: "Add to All work items" })).not.toBeInTheDocument();
     completedModule.view.unmount();
     renderLayout({ prefs: prefs({ groupBy: "created_by" }) });
-    expect(screen.getByTestId("quick-add-probe")).toHaveAttribute("data-reason", "Creation is off in this grouping");
+    expect(screen.queryByRole("button", { name: "Add to All work items" })).not.toBeInTheDocument();
   });
 
   it("honors the host route's project-aware edit gate", () => {
     renderLayout({ canEdit: false });
-    expect(screen.getByTestId("quick-add-probe")).toHaveAttribute(
-      "data-reason",
-      "New work items are read-only for you"
-    );
     expect(screen.queryByRole("button", { name: "Add to All work items" })).not.toBeInTheDocument();
   });
 
@@ -911,14 +881,9 @@ describe("ListLayout", () => {
     expect(screen.getByRole("region", { name: "Issues" })).toContainElement(sentinel);
   });
 
-  it("disables quick-add when the view flag is off or workflow blocks creation", async () => {
-    const first = renderLayout({ enableQuickAdd: false });
-    expect(await screen.findByTestId("quick-add-probe")).toHaveAttribute("data-disabled", "true");
-    expect(screen.getByTestId("quick-add-probe")).toHaveAttribute("data-reason", "Quick add is off in this view");
-    first.view.unmount();
+  it("hides the add control when workflow blocks creation", () => {
     renderLayout({ creationBlockedReason: "Workflow blocks this state" });
-    expect(await screen.findByTestId("quick-add-probe")).toHaveAttribute("data-disabled", "true");
-    expect(screen.getByTestId("quick-add-probe")).toHaveAttribute("data-reason", "Workflow blocks this state");
+    expect(screen.queryByRole("button", { name: "Add to All work items" })).not.toBeInTheDocument();
   });
 
   it("closes section creation where the workflow gate refuses it, per section (ISS-233)", async () => {
@@ -939,10 +904,8 @@ describe("ListLayout", () => {
       },
     });
     renderLayout({ prefs: prefs({ groupBy: "state", showEmptyGroups: true }) });
-    const [todoProbe, doneProbe] = await screen.findAllByTestId("quick-add-probe");
-    expect(todoProbe).toHaveAttribute("data-disabled", "false");
-    expect(doneProbe).toHaveAttribute("data-disabled", "true");
-    expect(doneProbe).toHaveAttribute("data-reason", "Start items in Todo");
+    expect(screen.getByRole("button", { name: "Add to Todo" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add to Done" })).not.toBeInTheDocument();
   });
 
   it("keeps every section open without the workflow flag (OSS absence)", async () => {
@@ -962,14 +925,13 @@ describe("ListLayout", () => {
       },
     });
     renderLayout({ prefs: prefs({ groupBy: "state", showEmptyGroups: true }) });
-    const probes = await screen.findAllByTestId("quick-add-probe");
-    expect(probes).toHaveLength(2);
-    for (const probe of probes) expect(probe).toHaveAttribute("data-disabled", "false");
+    expect(screen.getByRole("button", { name: "Add to Todo" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add to Done" })).toBeInTheDocument();
   });
 
-  it("keeps quick-add enabled for an ordinary project view", async () => {
+  it("keeps the add control for an ordinary project view", async () => {
     renderLayout();
-    expect(await screen.findByTestId("quick-add-probe")).toHaveAttribute("data-disabled", "false");
+    expect(await screen.findByRole("button", { name: "Add to All work items" })).toBeInTheDocument();
   });
 
   it("registers the create and add-existing entries for the empty card (ISS-069/070)", async () => {

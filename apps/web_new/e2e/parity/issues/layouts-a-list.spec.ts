@@ -3,9 +3,10 @@
 // See the LICENSE file for details.
 // Oracle scenarios (NEWFRONT-117): the list layout — grouping into
 // collapsible sections (ISS-008), empty-group visibility (ISS-009),
-// pagination (ISS-010), inline quick-add (ISS-011), rows (ISS-013), and
-// inline property editing (ISS-014). ISS-007 stays covered by
-// sign-in-and-list.spec.ts.
+// pagination (ISS-010), rows (ISS-013), and inline property editing
+// (ISS-014). ISS-007 stays covered by sign-in-and-list.spec.ts. The
+// inline quick-add (ISS-011) is removed (PDASHOSS01-452); creation goes
+// through the group-header control (ISS-012, layouts-a-row-actions).
 import { test, expect } from "../fixtures";
 import {
   seedProjectUserProperties,
@@ -54,86 +55,6 @@ async function resetPrefs(workspaceSlug: string, projectId: string, session: str
     display_properties: seed.display_properties,
   });
 }
-
-test(
-  specTitle(["ISS-011"], "quick-add an issue from the flat list"),
-  { tag: specTags(["ISS-011"]) },
-  async ({ driver, seed }) => {
-    test.setTimeout(720_000);
-    const session = await signInSession(seed.email, seed.password);
-    await resetPrefs(seed.workspaceSlug, seed.projectId, session);
-    await driver.openAuthenticated(
-      `/${seed.workspaceSlug}/projects/${seed.projectId}/issues`,
-      sessionBrowserCookies(session)
-    );
-
-    const title = `Parity quickadd ${uniqueSuffix()}`;
-    await test.step("create through the quick-add form", async () => {
-      await driver.layoutsListQuickAdd(title);
-      expect(await driver.layoutsListGroupIssueNames("All work items")).toContain(title);
-    });
-
-    let createdId = "";
-    await test.step("the server stored it in the project default state", async () => {
-      const server = await serverIssueNames(seed.workspaceSlug, seed.projectId, session);
-      expect(server).toContain(title);
-      const rows = await serverIssues(seed.workspaceSlug, seed.projectId, session);
-      createdId = rows.find((row) => row.name === title)?.id ?? "";
-      expect(createdId).not.toEqual("");
-      const details = await serverIssueDetails(seed.workspaceSlug, seed.projectId, createdId, session);
-      const first = rows.find((row) => row.name === seed.issueNames[0]);
-      const firstDetails = await serverIssueDetails(seed.workspaceSlug, seed.projectId, first?.id ?? "", session);
-      expect(details.stateId).toEqual(firstDetails.stateId);
-    });
-
-    await test.step("teardown removes the created issue", async () => {
-      await serverDeleteIssue(seed.workspaceSlug, seed.projectId, createdId, session);
-    });
-  }
-);
-
-test(
-  specTitle(["ISS-011"], "quick-add inherits the section grouping value"),
-  { tag: specTags(["ISS-011"]) },
-  async ({ driver, seed }) => {
-    test.setTimeout(720_000);
-    const session = await signInSession(seed.email, seed.password);
-    const stateName = `Parity Doing ${uniqueSuffix()}`;
-    const stateId = await serverCreateState(seed.workspaceSlug, seed.projectId, stateName, "started", session);
-    // Empty sections render headers only (no rows, no quick-add), so the
-    // section holds a seed issue before the quick-add runs; the created
-    // issue inheriting the section's state is what the test proves.
-    const seedTitle = `Parity sectionseed ${uniqueSuffix()}`;
-    const seedId = await serverCreateIssue(seed.workspaceSlug, seed.projectId, session, seedTitle);
-    await serverPatchIssue(seed.workspaceSlug, seed.projectId, seedId, { state_id: stateId }, session);
-    try {
-      await serverPatchProjectUserProperties(seed.workspaceSlug, seed.projectId, session, {
-        display_filters: { layout: "list", group_by: "state", order_by: "sort_order", show_empty_groups: true },
-      });
-      await driver.openAuthenticated(
-        `/${seed.workspaceSlug}/projects/${seed.projectId}/issues`,
-        sessionBrowserCookies(session)
-      );
-      await expect
-        .poll(async () => driver.layoutsListGroups(), { timeout: 300_000 })
-        .toEqual(expect.arrayContaining(["Todo", stateName]));
-
-      const title = `Parity sectionadd ${uniqueSuffix()}`;
-      await driver.layoutsListQuickAdd(title, stateName);
-      const rows = await serverIssues(seed.workspaceSlug, seed.projectId, session);
-      const createdId = rows.find((row) => row.name === title)?.id ?? "";
-      expect(createdId).not.toEqual("");
-      const details = await serverIssueDetails(seed.workspaceSlug, seed.projectId, createdId, session);
-      expect(details.stateId).toEqual(stateId);
-
-      await serverDeleteIssue(seed.workspaceSlug, seed.projectId, createdId, session);
-    } finally {
-      await serverDeleteIssue(seed.workspaceSlug, seed.projectId, seedId, session).catch(() => {});
-      await serverDeleteState(seed.workspaceSlug, seed.projectId, stateId, session);
-      await resetPrefs(seed.workspaceSlug, seed.projectId, session);
-    }
-  }
-);
 
 test(
   specTitle(["ISS-008"], "collapse and expand a list group"),
