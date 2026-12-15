@@ -99,7 +99,12 @@ const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("docs", Agent),
     ("__run", Operator),
     ("__managed", Operator),
-    ("__engine", Operator),
+    // The Open Dash Agent's own model-token helper (`__engine model-token`,
+    // set as the provider auth command in its Codex config). The engine is
+    // the agent of an engine run, so it calls this with `PIDASH_RUN_ID` set:
+    // refusing it fails every engine run on its first model call. Hidden
+    // from help by clap, so allowing it adds nothing to the agent's list.
+    ("__engine", Agent),
 ];
 
 /// The clap command name for a parsed subcommand. Exhaustive on purpose:
@@ -728,7 +733,6 @@ mod tests {
             "workspace",
             "__run",
             "__managed",
-            "__engine",
         ] {
             assert_eq!(classify_name(name), Some(CommandClass::Operator), "{name}");
         }
@@ -745,6 +749,7 @@ mod tests {
             "workpad",
             "run",
             "docs",
+            "__engine",
         ] {
             assert_eq!(classify_name(name), Some(CommandClass::Agent), "{name}");
         }
@@ -876,6 +881,24 @@ mod tests {
             true
         ));
         assert!(!wants_filtered_help_for(&argv(&["pidash"]), true, false));
+    }
+
+    /// The engine fetches its model token with `__engine model-token` from
+    /// inside its own run (`PIDASH_RUN_ID` set): neither refusal may stop
+    /// it, and agent help still does not list the hidden helper.
+    #[test]
+    fn engine_model_token_helper_runs_inside_a_run() {
+        use super::early_refusal_for;
+        let argv: Vec<String> = ["pidash", "__engine", "model-token"]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        assert_eq!(early_refusal_for(&argv, Some("run-1"), false), None);
+        assert_eq!(
+            refusal_for(classify_name("__engine"), Some("run-1"), false),
+            None
+        );
+        assert!(!agent_help().contains("__engine"));
     }
 
     /// `pidash --help` inside a run lists agent commands and no operator
