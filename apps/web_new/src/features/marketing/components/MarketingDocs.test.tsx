@@ -8,6 +8,7 @@ import { render } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it } from "vitest";
 
+import { RUNNER_VERIFY_GUIDE_URL } from "../../../shared/lib/runnerRelease.js";
 import { CLI_MSI_URL, DOCS_CONCEPTS, DOCS_STEPS, REPOSITORY_URL } from "../content.js";
 import { MarketingDocs } from "./MarketingDocs.js";
 
@@ -58,6 +59,15 @@ describe("MarketingDocs", () => {
     expect(container.querySelector('a[href$=".msi"]')?.getAttribute("href")).toBe(CLI_MSI_URL);
     expect(container.textContent).toContain("Managed Windows deployments");
     expect(container.textContent).toContain("only drives agents inside that subsystem");
+  });
+
+  it("offers checking the installer against the signed manifest before running it", () => {
+    const { container } = render(<MarketingDocs />);
+    const install = container.querySelectorAll("ol > li")[1]!;
+    const guide = install.querySelector(`a[href="${RUNNER_VERIFY_GUIDE_URL}"]`);
+    expect(guide).not.toBeNull();
+    expect(guide?.getAttribute("target")).toBe("_blank");
+    expect(guide?.getAttribute("rel")).toContain("noopener");
   });
 
   it("closes with the four-phase loop and three trust notes", () => {

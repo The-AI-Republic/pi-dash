@@ -47,6 +47,7 @@ export default defineConfig({
       "src/**/*.test.tsx",
       "checks/check-similarity.test.mjs",
       "checks/check-headers.test.mjs",
+      "checks/check-runner-release.test.mjs",
       "tools/prerender.test.mjs",
       "tools/edition-module.test.mjs",
       "checks/check-oracle-build.test.mjs",

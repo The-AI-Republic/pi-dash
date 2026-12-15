@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
 
-import { RUNNER_RELEASE_BASE, RUNNER_RELEASE_TAG } from "./runnerRelease.js";
+import { RUNNER_RELEASE_BASE, RUNNER_RELEASE_TAG, RUNNER_VERIFY_GUIDE_URL } from "./runnerRelease.js";
 
 describe("runner release pin", () => {
   it("names one exact runner release tag", () => {
@@ -15,5 +15,11 @@ describe("runner release pin", () => {
       `https://github.com/The-AI-Republic/pi-dash/releases/download/${RUNNER_RELEASE_TAG}`
     );
     expect(RUNNER_RELEASE_BASE).not.toContain("latest");
+  });
+
+  it("points the verify-first guide at the same tag", () => {
+    expect(RUNNER_VERIFY_GUIDE_URL).toBe(
+      `https://github.com/The-AI-Republic/pi-dash/blob/${RUNNER_RELEASE_TAG}/release/verify/README.md`
+    );
   });
 });

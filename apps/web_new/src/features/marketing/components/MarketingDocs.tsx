@@ -9,6 +9,7 @@
 // transcribed from the runner install guide.
 import * as React from "react";
 
+import { RUNNER_VERIFY_GUIDE_URL } from "../../../shared/lib/runnerRelease.js";
 import { MarketingColumn } from "./MarketingFrame.js";
 
 import {
@@ -22,6 +23,8 @@ import {
   DOCS_SKILL_COMMAND,
   DOCS_STEPS,
   DOCS_TRUST_NOTES,
+  DOCS_VERIFY_LINK_LABEL,
+  DOCS_VERIFY_NOTE,
   DOCS_WSL_NOTE,
   metaFor,
   REPOSITORY_URL,
@@ -124,6 +127,17 @@ function StepsSection(): React.ReactElement {
                   {DOCS_INSTALL_COMMANDS.map((entry) => (
                     <CommandBlock key={entry.label} label={entry.label} command={entry.command} />
                   ))}
+                  <p className="text-caption text-(--text-muted)">
+                    {DOCS_VERIFY_NOTE}{" "}
+                    <a
+                      href={RUNNER_VERIFY_GUIDE_URL}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className={`text-(--accent) underline ${FOCUS_RING}`}
+                    >
+                      {DOCS_VERIFY_LINK_LABEL}
+                    </a>
+                  </p>
                   <p className="text-caption text-(--text-muted)">
                     {DOCS_MSI_NOTE}{" "}
                     <a href={CLI_MSI_URL} className={`text-(--accent) underline ${FOCUS_RING}`}>
