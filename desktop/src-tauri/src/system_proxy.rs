@@ -461,11 +461,11 @@ mod tests {
     fn bypassed_hosts_connect_directly_and_the_rest_use_the_proxy() {
         let rules = Rules::resolve(
             &Env::default(),
-            system(&["*.airepublic.com", "172.16.0.0/12"]),
+            system(&["*.corp.example", "172.16.0.0/12"]),
         )
         .unwrap();
         assert_eq!(
-            rules.proxy_for(&url("https://apitestpidash.airepublic.com/api/instances/")),
+            rules.proxy_for(&url("https://api.corp.example/api/instances/")),
             None
         );
         assert_eq!(
