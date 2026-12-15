@@ -20,25 +20,25 @@ idle. Ordinary task folders do not require Git.
 
 Prebuilt binaries for macOS (arm64, x86_64), Linux (arm64, x86_64 — glibc and musl), and Windows (x86_64) are published to GitHub Releases. The one-liners below download one release at its tag, verify it (the archive against the digests stamped into that release's `install.sh` / `install.ps1`, then the release's Sigstore-signed manifest and its Open Dash Agent payload), drop `pidash` into the standard install path, and immediately start the device-code login so the host is registered with your Open Dash cloud before you leave the terminal.
 
-The commands below install `pidash-v0.1.38`. To install a newer release, replace the tag with one from the [releases page](https://github.com/The-AI-Republic/pi-dash/releases?q=pidash-v) (runner tags start with `pidash-v`).
+The commands below install `opendash-v0.1.39`. To install a newer release, replace the tag with one from the [releases page](https://github.com/The-AI-Republic/pi-dash/releases?q=opendash-v) (runner tags start with `opendash-v`; every release is also published as `pidash-v<version>`, with the same binaries, for runners installed before the rename).
 
 **macOS and Linux:**
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/install.sh | sh
+  https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v0.1.39/install.sh | sh
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/install.ps1 | iex
+irm https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v0.1.39/install.ps1 | iex
 ```
 
 **Windows (Command Prompt):**
 
 ```bat
-powershell -c "irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/install.ps1 | iex"
+powershell -c "irm https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v0.1.39/install.ps1 | iex"
 ```
 
 ### Platform notes
@@ -61,13 +61,13 @@ Tell the wrapper your server with `PIDASH_URL`, and pin the release (see below) 
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.0/install.sh \
+  https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v0.1.39/install.sh \
   | PIDASH_URL=https://pidash.example.com sh
 ```
 
 ```powershell
 $env:PIDASH_URL = 'https://pidash.example.com'
-irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.0/install.ps1 | iex
+irm https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v0.1.39/install.ps1 | iex
 ```
 
 The wrappers never choose a server themselves. With `PIDASH_URL` they run `pidash auth login --url <PIDASH_URL>`; without it, `pidash auth login` keeps the server this computer is already bound to, or names the server it is about to use so you can cancel. A computer already bound to a different server is refused unless you run `pidash auth login --url <URL> --force` yourself.
@@ -79,19 +79,19 @@ Each release's `install.sh` / `install.ps1` is pinned to that release: the relea
 ```bash
 # macOS / Linux — wrapper (with auto-auth)
 curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.0/install.sh | sh
+  https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v0.1.39/install.sh | sh
 ```
 
 ```powershell
 # Windows — wrapper
-irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.0/install.ps1 | iex
+irm https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v0.1.39/install.ps1 | iex
 ```
 
 **Prereleases** (tags with a SemVer suffix like `-rc.1`, `-alpha.1`, `-beta.1`) are never what the one-liners above point at. To install a prerelease for testing, use the tag-pinned URL above with the rc tag, e.g.:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.5/install.sh | sh
+  https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v0.1.40-rc.1/install.sh | sh
 ```
 
 **Prerequisite:** the runner shells out to [Codex](https://github.com/openai/codex) — install it and make sure `codex --version` works before running `pidash configure`. `pidash doctor` checks this.
@@ -103,7 +103,7 @@ curl --proto '=https' --tlsv1.2 -LsSf \
 The wrapper checks everything it downloads, but piping it straight into a shell trusts the wrapper itself. To check it first, download it with the release's signed manifest and run the release verifier (this needs only Docker; [release/verify/README.md](../release/verify/README.md) shows how without a container):
 
 ```bash
-TAG=pidash-v0.1.38
+TAG=opendash-v0.1.39
 SCRIPT=install.sh   # or install.ps1
 for f in "$SCRIPT" release-manifest.json release-manifest.json.sigstore.json; do
   curl --proto '=https' --tlsv1.2 -fsSLO "https://github.com/The-AI-Republic/pi-dash/releases/download/$TAG/$f"
@@ -121,7 +121,7 @@ The bare cargo-dist installers (`pidash-installer.sh`, `pidash-installer.ps1`) a
 
 Or on Windows, download and run the MSI installer. The MSI doesn't check the release itself, so verify it first as above, with `SCRIPT=pidash-x86_64-pc-windows-msvc.msi`:
 
-<https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/pidash-x86_64-pc-windows-msvc.msi>
+<https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v0.1.39/pidash-x86_64-pc-windows-msvc.msi>
 
 The MSI is a standard double-click Windows Installer. Its final screen carries a **"Sign in to Open Dash now"** checkbox: leave it ticked and clicking Finish opens a console window running `pidash auth login`, so an interactive install finishes setup in one sitting like every other install path.
 

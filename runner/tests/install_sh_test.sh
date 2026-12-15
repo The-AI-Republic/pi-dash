@@ -27,7 +27,9 @@ set -eu
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RUNNER="$(cd "$HERE/.." && pwd)"
-TAG="pidash-v0.1.40"
+# Every release is published under both tags; the cases run the Open Dash
+# one, and case_legacy_tag_release the legacy one.
+TAG="opendash-v0.1.40"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -325,7 +327,37 @@ case_unstamped_wrapper() {
   if [ "$status" -eq 0 ]; then fail "$name (exit 0)"; return; fi
   assert_untouched "$name" || return
   if [ -s "$WORK/log" ]; then fail "$name: a pidash ran"; return; fi
-  grep -q 'not from a pidash release' "$WORK/out" || { fail "$name: no clear error"; return; }
+  grep -q 'not from an Open Dash runner release' "$WORK/out" || { fail "$name: no clear error"; return; }
+  pass "$name"
+}
+
+# The same release under its legacy tag (pidash-v<version>), with its own
+# stamped wrapper, installs the same way.
+case_legacy_tag_release() {
+  saved_tag="$TAG"
+  TAG="pidash-v0.1.40"
+  make_release
+  make_home
+  run_wrapper "$WORK/releases/$TAG/install.sh"
+  TAG="$saved_tag"
+  name="the release's legacy-tag wrapper (pidash-v<version>) installs from its own tag"
+  if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
+  if [ "$(installed_version)" != "pidash NEW" ]; then fail "$name: the new pidash was not installed"; return; fi
+  grep -q "Downloading pidash pidash-v0.1.40 " "$WORK/out" || { fail "$name: did not download from its tag"; return; }
+  pass "$name"
+}
+
+# A wrapper stamped with a tag that is neither runner tag refuses to run.
+case_foreign_tag() {
+  make_release
+  make_home
+  sed "s/^RELEASE_TAG='$TAG'\$/RELEASE_TAG='v0.1.40'/" "$WORK/releases/$TAG/install.sh" >"$WORK/foreign.sh"
+  grep -q "^RELEASE_TAG='v0.1.40'\$" "$WORK/foreign.sh" || { fail "foreign tag: could not restamp the wrapper"; return; }
+  run_wrapper "$WORK/foreign.sh"
+  name="a wrapper stamped with a platform tag refuses to run"
+  if [ "$status" -eq 0 ]; then fail "$name (exit 0)"; return; fi
+  assert_untouched "$name" || return
+  grep -q 'not from an Open Dash runner release' "$WORK/out" || { fail "$name: no clear error"; return; }
   pass "$name"
 }
 
@@ -474,6 +506,8 @@ case_signature_or_payload_fails
 case_glibc_floor_follows_the_installer
 case_installer_fails_after_the_agent
 case_unstamped_wrapper
+case_legacy_tag_release
+case_foreign_tag
 case_self_host_url_reaches_login
 case_self_host_url_headless_hint
 case_wrappers_never_select_a_server

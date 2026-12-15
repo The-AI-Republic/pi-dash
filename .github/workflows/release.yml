@@ -10,13 +10,22 @@
 # * finishes every transformation (pinned install wrappers, release notes)
 #   so the candidate is byte-for-byte what will be published
 # * scans and smoke-tests that final candidate
-# * hands it to the protected publisher, which creates the release tag and
+# * hands it to the protected publisher, which creates the release tags and
 #   publishes exactly the scanned files
+#
+# Dual tags: every runner release is published twice from one build, as
+# `opendash-vX.Y.Z` (what new installs use) and `pidash-vX.Y.Z` (installed
+# runners up to 0.1.38 only fetch this one). The binaries are built once and
+# shared; each tag gets its own stamped install.sh / install.ps1 and its own
+# release-manifest.json (which names its tag) and Sigstore bundle. The
+# `pidash-v` release is GitHub's "Latest": cargo-dist's updater (axoupdater)
+# asks /releases/latest first and can only parse `pidash-v` tags.
+# docs/wiki/15-releasing.md has the rule.
 #
 # Publication gate (.github/publication-gate/README.md): nothing here runs
 # on a tag push. A release starts from workflow_dispatch with the tag to
 # create and the commit to build; only the `publish` job, in the protected
-# `release-publisher` environment, can create the tag or the GitHub Release.
+# `release-publisher` environment, can create the tags or the GitHub Releases.
 # Creating a release tag by any other means publishes nothing.
 
 name: Release
@@ -28,7 +37,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Runner release tag to create, shaped pidash-vX.Y.Z[-pre]"
+        description: "Runner release to create, pidash-vX.Y.Z[-pre] or opendash-vX.Y.Z[-pre]; both tags are created"
         required: true
         type: string
       sha:
@@ -37,14 +46,17 @@ on:
         type: string
 
 jobs:
-  # Check the request before anything is built: the tag is a runner release
-  # tag that does not exist yet, and the commit is already on main (reviewed
-  # and merged), so the candidate is built from a staged, gated ref.
+  # Check the request before anything is built: neither tag of the runner
+  # release exists yet, and the commit is already on main (reviewed and
+  # merged), so the candidate is built from a staged, gated ref. Either tag
+  # may be given; `tag` is always the pidash-v one (cargo-dist plans and
+  # builds under the package name), `opendash-tag` the other.
   stage:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: "ubuntu-22.04"
     outputs:
       tag: ${{ steps.check.outputs.tag }}
+      opendash-tag: ${{ steps.check.outputs.opendash-tag }}
       sha: ${{ steps.check.outputs.sha }}
     steps:
       # workflow_dispatch runs this file from the ref it was started on, so
@@ -64,9 +76,12 @@ jobs:
           SHA: ${{ inputs.sha }}
         run: |
           set -euo pipefail
-          if [[ ! "$TAG" =~ ^pidash-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::tag must look like pidash-vX.Y.Z[-pre], got '$TAG'"; exit 1
+          if [[ ! "$TAG" =~ ^(pidash|opendash)-v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+            echo "::error::tag must look like pidash-vX.Y.Z[-pre] or opendash-vX.Y.Z[-pre], got '$TAG'"; exit 1
           fi
+          release="${BASH_REMATCH[2]}"
+          pidash_tag="pidash-v$release"
+          opendash_tag="opendash-v$release"
           if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::sha must be a full 40-character commit SHA"; exit 1
           fi
@@ -74,18 +89,21 @@ jobs:
           if ! git merge-base --is-ancestor "$SHA" origin/main; then
             echo "::error::$SHA is not on main; only merged commits can be released"; exit 1
           fi
-          # Exit 2 means the tag is absent; any other failure is not an answer.
-          rc=0; git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null || rc=$?
-          if [ "$rc" -eq 0 ]; then
-            echo "::error::$TAG already exists; release tags are never moved"; exit 1
-          elif [ "$rc" -ne 2 ]; then
-            echo "::error::could not check whether $TAG exists (git exit $rc)"; exit 1
-          fi
+          for t in "$pidash_tag" "$opendash_tag"; do
+            # Exit 2 means the tag is absent; any other failure is not an answer.
+            rc=0; git ls-remote --exit-code --tags origin "refs/tags/$t" >/dev/null || rc=$?
+            if [ "$rc" -eq 0 ]; then
+              echo "::error::$t already exists; release tags are never moved"; exit 1
+            elif [ "$rc" -ne 2 ]; then
+              echo "::error::could not check whether $t exists (git exit $rc)"; exit 1
+            fi
+          done
           version="$(git show "$SHA:runner/Cargo.toml" | sed -n 's/^version *= *"\(.*\)"/\1/p' | head -n1)"
-          if [ "pidash-v$version" != "$TAG" ]; then
+          if [ "$version" != "$release" ]; then
             echo "::error::runner/Cargo.toml at $SHA is version $version, which does not match $TAG"; exit 1
           fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "tag=$pidash_tag" >> "$GITHUB_OUTPUT"
+          echo "opendash-tag=$opendash_tag" >> "$GITHUB_OUTPUT"
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
   # Run 'cargo dist plan' to determine what tasks we need to do. A dispatch
@@ -102,6 +120,7 @@ jobs:
     outputs:
       val: ${{ steps.plan.outputs.manifest }}
       tag: ${{ needs.stage.outputs.tag }}
+      opendash-tag: ${{ needs.stage.outputs.opendash-tag }}
       sha: ${{ needs.stage.outputs.sha }}
       tag-flag: ${{ needs.stage.outputs.tag && format('--tag={0}', needs.stage.outputs.tag) || '' }}
       publishing: ${{ github.event_name == 'workflow_dispatch' }}
@@ -415,6 +434,7 @@ jobs:
       manifest-digest: ${{ steps.record.outputs.digest }}
     env:
       TAG: ${{ needs.plan.outputs.tag }}
+      OPENDASH_TAG: ${{ needs.plan.outputs.opendash-tag }}
       SHA: ${{ needs.plan.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
@@ -431,34 +451,46 @@ jobs:
           # The granular manifests and the plan are build bookkeeping, not
           # release assets.
           rm -f candidate/files/*-dist-manifest.json candidate/files/plan-dist-manifest.json candidate/files/dist-manifest.json
+      # Candidate layout: candidate/files holds the assets both tags share
+      # (archives, checksums, cargo-dist installers, MSI), built once;
+      # candidate/tags/<tag>/ holds what differs per tag (the stamped
+      # wrappers and the release manifest); candidate/release the text.
+      #
       # The install.sh / install.ps1 wrappers ship alongside the cargo-dist
       # artifacts. Each one installs only bytes it verified: it is stamped
-      # here with this tag and the SHA-256 of every archive and cargo-dist
+      # here with its tag and the SHA-256 of every archive and cargo-dist
       # installer it may download, refuses anything else, has the new pidash
       # check the signed manifest and the Pi Dash Agent payload, and only then
       # lets cargo-dist's installer install the verified local copy
       # (runner/install.sh). The step fails if an asset is missing, a
       # placeholder is left over, or a wrapper names `releases/latest`. It
-      # runs before the manifest is written, so the stamped wrappers are
+      # runs before the manifests are written, so the stamped wrappers are
       # among the signed assets.
-      - name: Pin install wrappers to this release
+      - name: Pin install wrappers to each tag of this release
         shell: bash
         run: |
           set -euo pipefail
-          python3 -I runner/scripts/pin_install_wrappers.py --tag "$TAG" \
-            --assets candidate/files runner/install.sh runner/install.ps1
+          for t in "$TAG" "$OPENDASH_TAG"; do
+            python3 -I runner/scripts/pin_install_wrappers.py --tag "$t" \
+              --assets candidate/files --out "candidate/tags/$t" runner/install.sh runner/install.ps1
+          done
       - name: Write the release text
         env:
           PRERELEASE: ${{ fromJson(needs.plan.outputs.val).announcement_is_prerelease }}
-          ANNOUNCEMENT_TITLE: ${{ fromJson(needs.plan.outputs.val).announcement_title }}
           ANNOUNCEMENT_BODY: ${{ fromJson(needs.plan.outputs.val).announcement_github_body }}
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p candidate/release
-          printf '%s\n' "$ANNOUNCEMENT_TITLE" > candidate/release/title.txt
-          printf '%s\n' "$ANNOUNCEMENT_BODY" > candidate/release/notes.md
+          printf 'Open Dash runner v%s\n' "${TAG#pidash-v}" > candidate/release/title.txt
           printf '%s\n' "$PRERELEASE" > candidate/release/prerelease.txt
+          # One set of notes per tag: each release's links point at itself.
+          for t in "$TAG" "$OPENDASH_TAG"; do
+            {
+              printf 'Published as `%s` (new installs) and `%s` (kept so runners installed before the Open Dash rename keep updating), with the same binaries.\n\n' "$OPENDASH_TAG" "$TAG"
+              printf '%s\n' "$ANNOUNCEMENT_BODY" | sed "s#/releases/download/$TAG/#/releases/download/$t/#g"
+            } > "candidate/release/$t.md"
+          done
       # The gate comes from the commit this guarded dispatch runs on (main),
       # not from the staged commit, which may carry an older checker.
       - name: Checkout the gate from main
@@ -467,16 +499,24 @@ jobs:
           ref: ${{ github.sha }}
           path: gate
           persist-credentials: false
-      # The signed release manifest: every asset's digest, for users to verify
-      # a download against (release/verify/README.md). It is written before
-      # the scan, so it is part of the scanned candidate; the publisher signs
-      # these exact bytes.
-      - name: Write the release manifest
+      # The signed release manifests, one per tag: every asset of that tag's
+      # release with its digest, for users to verify a download against
+      # (release/verify/README.md). Each is built over the shared assets plus
+      # that tag's wrappers, assembled by hard link beside the candidate.
+      # They are written before the scan, so they are part of the scanned
+      # candidate; the publisher signs these exact bytes.
+      - name: Write the release manifests
         shell: bash
         run: |
           set -euo pipefail
-          python3 -I release/verify/release_manifest.py build candidate/files \
-            --family runner --tag "$TAG" --commit "$SHA" --repository "$GITHUB_REPOSITORY"
+          for t in "$TAG" "$OPENDASH_TAG"; do
+            dir="manifest-build/$t"
+            mkdir -p "$dir"
+            cp -l candidate/files/* "candidate/tags/$t"/* "$dir/"
+            python3 -I release/verify/release_manifest.py build "$dir" \
+              --family runner --tag "$t" --commit "$SHA" --repository "$GITHUB_REPOSITORY"
+            cp "$dir/release-manifest.json" "candidate/tags/$t/release-manifest.json"
+          done
       - id: record
         name: Record the candidate
         shell: bash
@@ -502,6 +542,7 @@ jobs:
       manifest-digest: ${{ steps.approve.outputs.digest }}
     env:
       TAG: ${{ needs.plan.outputs.tag }}
+      OPENDASH_TAG: ${{ needs.plan.outputs.opendash-tag }}
       SHA: ${{ needs.plan.outputs.sha }}
       CANDIDATE_DIGEST: ${{ needs.candidate.outputs.manifest-digest }}
       PYTHONDONTWRITEBYTECODE: "1"
@@ -558,6 +599,21 @@ jobs:
           esac
           ( cd candidate/files && sha256sum -c --ignore-missing --quiet *.sha256 ) || {
             echo "::error::a published checksum does not match its file"; exit 1; }
+      - name: Each tag has its own wrappers and manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          for t in "$TAG" "$OPENDASH_TAG"; do
+            d="candidate/tags/$t"
+            for f in install.sh install.ps1 release-manifest.json; do
+              test -f "$d/$f" || { echo "::error::$d/$f is missing from the candidate"; exit 1; }
+            done
+            grep -qx "RELEASE_TAG='$t'" "$d/install.sh" || { echo "::error::$d/install.sh is not stamped with $t"; exit 1; }
+            grep -qF "\$releaseTag = '$t'" "$d/install.ps1" || { echo "::error::$d/install.ps1 is not stamped with $t"; exit 1; }
+            got="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag"])' "$d/release-manifest.json")"
+            [ "$got" = "$t" ] || { echo "::error::$d/release-manifest.json names $got, not $t"; exit 1; }
+            test -f "candidate/release/$t.md" || { echo "::error::no release notes for $t"; exit 1; }
+          done
       - id: approve
         name: Approve this exact candidate
         run: |
@@ -587,6 +643,7 @@ jobs:
       id-token: write
     env:
       TAG: ${{ needs.plan.outputs.tag }}
+      OPENDASH_TAG: ${{ needs.plan.outputs.opendash-tag }}
       SHA: ${{ needs.plan.outputs.sha }}
       APPROVED_DIGEST: ${{ needs.scan.outputs.manifest-digest }}
       PUBLISHER_APP_ID: ${{ vars.PUBLISHER_APP_ID }}
@@ -611,22 +668,27 @@ jobs:
           path: candidate
       - name: Publish only what was scanned
         run: python3 -I gate/.github/publication-gate/gate.py verify-manifest candidate --expect-digest "$APPROVED_DIGEST"
-      # Sign the scanned manifest, then check the signature the way a user
-      # will, before anything is public. The bundle is the only file added
-      # after the scan, and it holds nothing but the signature, certificate
-      # and transparency-log proof for the scanned manifest.
+      # Sign each tag's scanned manifest, then check the signature the way a
+      # user will, before anything is public. The bundles are the only files
+      # added after the scan, and they hold nothing but the signature,
+      # certificate and transparency-log proof for a scanned manifest.
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.6
-      - name: Sign the release manifest
+      # Each tag's release is assembled by hard link from the verified
+      # candidate (shared assets plus that tag's own files) and its bundle,
+      # and verified as a whole as a user would download it.
+      - name: Sign the release manifests
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p signed
-          cosign sign-blob --yes --bundle signed/release-manifest.json.sigstore.json candidate/files/release-manifest.json
-          python3 -I source/release/verify/release_manifest.py verify candidate/files \
-            --family runner --tag "$TAG" --repository "$GITHUB_REPOSITORY" \
-            --bundle signed/release-manifest.json.sigstore.json
+          for t in "$TAG" "$OPENDASH_TAG"; do
+            mkdir -p "publish/$t"
+            cp -l candidate/files/* "candidate/tags/$t"/* "publish/$t/"
+            cosign sign-blob --yes --bundle "publish/$t/release-manifest.json.sigstore.json" "candidate/tags/$t/release-manifest.json"
+            python3 -I source/release/verify/release_manifest.py verify "publish/$t" \
+              --family runner --tag "$t" --repository "$GITHUB_REPOSITORY"
+          done
       - id: app-token
         uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
         with:
@@ -636,21 +698,44 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: python3 -I gate/.github/publication-gate/gate.py check-live-ruleset --repo "$GITHUB_REPOSITORY" --app-id "$PUBLISHER_APP_ID"
-      - name: Create the release tag and publish the candidate
+      - name: Create the release tags and publish the candidate
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         shell: bash
         run: |
           set -euo pipefail
-          # The tag is created here, by the publisher, at the scanned commit.
-          # No workflow starts on tag creation, so this does not publish twice.
-          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$SHA" >/dev/null
-          flags=()
-          if [ "$(cat candidate/release/prerelease.txt)" = "true" ]; then flags+=(--prerelease); fi
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" \
-            --title "$(cat candidate/release/title.txt)" \
-            --notes-file candidate/release/notes.md \
-            candidate/files/* signed/release-manifest.json.sigstore.json
+          prerelease="$(cat candidate/release/prerelease.txt)"
+          # Both tags are created here, by the publisher, at the scanned
+          # commit. No workflow starts on tag creation, so this does not
+          # publish twice. pidash-v goes first: installed runners update from
+          # it. A re-run after a partial failure finds a tag it already made
+          # at this commit and keeps it (a tag at any other commit fails),
+          # and skips a release that is already published.
+          for t in "$TAG" "$OPENDASH_TAG"; do
+            if ! gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$t" -f sha="$SHA" >/dev/null; then
+              at="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$t" --jq '.object.sha')"
+              [ "$at" = "$SHA" ] || { echo "::error::could not create $t at $SHA (it points at '$at')"; exit 1; }
+              echo "$t already exists at $SHA (re-run); keeping it"
+            fi
+            if [ "$(gh release view "$t" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null || true)" = "false" ]; then
+              echo "release $t is already published (re-run); skipping it"
+              continue
+            fi
+            flags=()
+            if [ "$prerelease" = "true" ]; then
+              flags+=(--prerelease --latest=false)
+            elif [ "$t" = "$TAG" ]; then
+              # cargo-dist's updater in installed runners reads
+              # /releases/latest first and parses only pidash-v tags.
+              flags+=(--latest)
+            else
+              flags+=(--latest=false)
+            fi
+            gh release create "$t" --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" \
+              --title "$(cat candidate/release/title.txt)" \
+              --notes-file "candidate/release/$t.md" \
+              "publish/$t"/*
+          done
       # Publish the Cloud advisory source of truth only. Do not restart EC2,
       # redeploy the API, or mutate MIN_RUNNER_VERSION from a normal release.
       - name: Configure AWS credentials

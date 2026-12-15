@@ -73,9 +73,10 @@ class PinTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_pin(self, *wrappers, tag="pidash-v0.1.40"):
+    def run_pin(self, *wrappers, tag="pidash-v0.1.40", out=None):
         return subprocess.run(
             [sys.executable, "-I", str(SCRIPT), "--tag", tag, "--assets", str(self.assets)]
+            + (["--out", str(out)] if out else [])
             + [str(w) for w in wrappers],
             capture_output=True,
             text=True,
@@ -147,6 +148,27 @@ class PinTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("releases/latest", result.stderr)
 
+    def test_each_tag_of_a_dual_release_gets_its_own_wrappers(self):
+        # The release is published as opendash-v<version> and pidash-v<version>
+        # from the same assets; each tag's wrappers name that tag and pin the
+        # same digests, and the assets directory is left alone.
+        outs = {}
+        for tag in ("opendash-v0.1.40", "pidash-v0.1.40"):
+            out = self.dir / "tags" / tag
+            result = self.run_pin(RUNNER / "install.sh", RUNNER / "install.ps1", tag=tag, out=out)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            outs[tag] = out
+        self.assertFalse((self.assets / "install.sh").exists())
+        open_sh = (outs["opendash-v0.1.40"] / "install.sh").read_text()
+        legacy_sh = (outs["pidash-v0.1.40"] / "install.sh").read_text()
+        self.assertIn("RELEASE_TAG='opendash-v0.1.40'", open_sh)
+        self.assertIn("RELEASE_TAG='pidash-v0.1.40'", legacy_sh)
+        self.assertEqual(
+            open_sh.replace("opendash-v0.1.40", "TAG"), legacy_sh.replace("pidash-v0.1.40", "TAG")
+        )
+        self.assertIn("'opendash-v0.1.40'", (outs["opendash-v0.1.40"] / "install.ps1").read_text())
+        self.assertTrue(os.access(outs["opendash-v0.1.40"] / "install.sh", os.X_OK))
+
     def test_an_unknown_placeholder_fails(self):
         wrapper = self.dir / "install.sh"
         wrapper.write_text("T='@PIDASH_RELEASE_TAG@'\nX='@PIDASH_OTHER@'\n")
@@ -155,7 +177,16 @@ class PinTests(unittest.TestCase):
         self.assertIn("@PIDASH_OTHER@", result.stderr)
 
     def test_a_tag_that_is_not_a_runner_tag_fails(self):
-        for tag in ("v1.2.3", "latest", "pidash-v1.2", "pidash-v1.2.3;rm"):
+        for tag in (
+            "v1.2.3",
+            "latest",
+            "pidash-v1.2",
+            "pidash-v1.2.3;rm",
+            "opendash-v1.2",
+            "opendash-1.2.3",
+            "xopendash-v1.2.3",
+            "open-dash-v1.2.3",
+        ):
             result = self.run_pin(RUNNER / "install.sh", tag=tag)
             self.assertNotEqual(result.returncode, 0, tag)
 

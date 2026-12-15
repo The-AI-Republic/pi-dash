@@ -30,10 +30,25 @@ Plus shell, PowerShell, and MSI installer scripts.
 
 ```bash
 # Bump runner/Cargo.toml to X.Y.Z and merge that to main, then:
-gh workflow run Release --ref main -f tag=pidash-vX.Y.Z -f sha="$(git rev-parse origin/main)"
+gh workflow run Release --ref main -f tag=opendash-vX.Y.Z -f sha="$(git rev-parse origin/main)"
 ```
 
-The workflow builds, finishes and scans the candidate. After a release owner approves the `release-publisher` environment, the publisher creates the tag and publishes the scanned files to GitHub Releases. Do not push release tags yourself: the tag ruleset refuses them, and no workflow starts on a tag push.
+The workflow builds, finishes and scans the candidate. After a release owner approves the `release-publisher` environment, the publisher creates the tags and publishes the scanned files to GitHub Releases. Do not push release tags yourself: the tag ruleset refuses them, and no workflow starts on a tag push.
+
+### Dual tags (from 0.1.39)
+
+Every runner release is published under **two tags at the same commit**, both titled "Open Dash runner vX.Y.Z":
+
+| Tag               | For                                                                                                                                 |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `opendash-vX.Y.Z` | New installs. Every install link (site, READMEs, docs) points here.                                                                 |
+| `pidash-vX.Y.Z`   | Runners already installed. Up to 0.1.38 their updater only fetches `pidash-v<version>`, so dropping this tag strands them for good. |
+
+The `tag` input may name either one; the workflow derives the other and refuses to run if either already exists. The binaries, checksums, cargo-dist installers and MSI are built once and attached to both releases. What differs per tag: `install.sh` / `install.ps1` (stamped with their own tag) and `release-manifest.json` (which names its tag; a runner refuses a manifest whose tag is not the one it downloaded from) with its own Sigstore bundle. The publication scan covers both sets.
+
+The `pidash-v` release is GitHub's **Latest**. cargo-dist's updater (`axoupdater`, used by `pidash update` and auto-update to find the newest version) asks `/releases/latest` first and parses only `pidash-v` tags; with an `opendash-v` release as Latest it would fall back to paging the whole release list on every check. `/releases/latest/download/...` links keep working for the same reason.
+
+Runners from 0.1.39 download from `opendash-v<version>` and fall back to `pidash-v<version>` only when that tag has no release (404). Keep publishing both tags until no supported runner predates 0.1.39; stopping is a deliberate change to the release workflow and to `docs/rename/frozen-identifiers.md` (C2).
 
 ### Verifying a release
 
@@ -45,7 +60,7 @@ Tags with a SemVer suffix (`-rc.1`, `-alpha.1`, `-beta.1`) are deliberately **ex
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-vX.Y.Z-rc.1/install.sh | sh
+  https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-vX.Y.Z-rc.1/install.sh | sh
 ```
 
 ### Announce the release to runners
@@ -57,7 +72,7 @@ The Rust backend reads two env vars and folds them into every `welcome` session 
 | `LATEST_RUNNER_VERSION` | Drives the yellow "update available" advisory. With auto-update on (default), triggers in-place binary swap. |
 | `MIN_RUNNER_VERSION`    | Drives the red "update required" advisory.                                                                   |
 
-For stable runner releases, `.github/workflows/release.yml` automatically writes the tag version to `/pidash/config/test/LATEST_RUNNER_VERSION` and `/pidash/config/prod/LATEST_RUNNER_VERSION` in SSM. It does **not** restart or redeploy the API; running containers pick up the value on their next normal restart/deploy. Leave `MIN_RUNNER_VERSION` alone unless you're forcing a floor (e.g. shedding an EOL wire version). Runners with auto-update disabled see a `pidash update --restart` hint so they can install and apply the release in one command.
+For stable runner releases, `.github/workflows/release.yml` automatically writes the release version to `/pidash/config/test/LATEST_RUNNER_VERSION` and `/pidash/config/prod/LATEST_RUNNER_VERSION` in SSM. It does **not** restart or redeploy the API; running containers pick up the value on their next normal restart/deploy. Leave `MIN_RUNNER_VERSION` alone unless you're forcing a floor (e.g. shedding an EOL wire version). Runners with auto-update disabled see a `pidash update --restart` hint so they can install and apply the release in one command.
 
 For self-hosted or non-Cloud environments, leave both unset to skip the announcement entirely.
 
@@ -79,12 +94,12 @@ The hosted Cloud overlay lives in a separate repo. Its release tags are **date-b
 
 ## Versioning summary
 
-| Component               | Scheme                                               | Where tag lives                   |
-| ----------------------- | ---------------------------------------------------- | --------------------------------- |
-| Runner (`pidash`)       | SemVer with `pidash-v` prefix (e.g. `pidash-v0.1.4`) | This repo                         |
-| Runner wire protocol    | Integer (currently `4`)                              | `runner/src/cloud/protocol.rs`    |
-| Platform (`web_new` + Rust API) | SemVer, root `package.json`                    | This repo                         |
-| Cloud overlay           | Date tags `vYYYY.M.D`                                | `private-pi-dash` (separate repo) |
+| Component                       | Scheme                                                                                                  | Where tag lives                   |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Runner (`pidash`)               | SemVer, published as both `opendash-vX.Y.Z` and `pidash-vX.Y.Z` (see [Dual tags](#dual-tags-from-0139)) | This repo                         |
+| Runner wire protocol            | Integer (currently `4`)                                                                                 | `runner/src/cloud/protocol.rs`    |
+| Platform (`web_new` + Rust API) | SemVer, root `package.json`                                                                             | This repo                         |
+| Cloud overlay                   | Date tags `vYYYY.M.D`                                                                                   | `private-pi-dash` (separate repo) |
 
 ## Where to read next
 

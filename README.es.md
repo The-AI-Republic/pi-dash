@@ -132,7 +132,7 @@ En Windows, descarga y ejecuta el instalador MSI:
 
 <https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-x86_64-pc-windows-msvc.msi>
 
-Para fijar una versión específica (o instalar una preliberación), reemplaza `latest` por la etiqueta, por ejemplo `.../releases/download/pidash-v0.1.4/pidash-installer.sh`. Las preliberaciones se excluyen de `/latest/`, por lo que los comandos de una sola línea anteriores siempre sirven la última versión estable. Las recetas completas de fijación de versiones (wrapper, instalador básico, variantes de Windows) están en [`runner/README.md`](./runner/README.md#installing-a-specific-version-pinning--prereleases).
+Para fijar una versión específica (o instalar una preliberación), reemplaza `latest` por la etiqueta, por ejemplo `.../releases/download/opendash-v0.1.39/pidash-installer.sh`. Las preliberaciones se excluyen de `/latest/`, por lo que los comandos de una sola línea anteriores siempre sirven la última versión estable. Las recetas completas de fijación de versiones (wrapper, instalador básico, variantes de Windows) están en [`runner/README.md`](./runner/README.md#installing-a-specific-version-pinning--prereleases).
 
 Luego autentica la máquina y registra un runner. El flujo estándar consta de dos comandos:
 

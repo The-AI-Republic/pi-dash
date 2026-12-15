@@ -110,7 +110,13 @@ fn assert_refused(result: Result<StagedRelease>, needle: &str) {
 #[test]
 fn names_and_identity() {
     assert_eq!(repository(), "The-AI-Republic/pi-dash");
-    assert_eq!(tag_for("0.1.31"), "pidash-v0.1.31");
+    assert_eq!(tag_for("0.1.31"), "opendash-v0.1.31");
+    assert_eq!(legacy_tag_for("0.1.31"), "pidash-v0.1.31");
+    // Fetch order: the Open Dash tag, then the legacy tag.
+    assert_eq!(
+        tags_for("0.1.31"),
+        ["opendash-v0.1.31".to_string(), "pidash-v0.1.31".to_string()]
+    );
     assert_eq!(
         signer_identity("The-AI-Republic/pi-dash"),
         "https://github.com/The-AI-Republic/pi-dash/.github/workflows/release.yml@refs/heads/main"
@@ -130,9 +136,43 @@ async fn a_good_release_stages() {
     let tmp = tempfile::tempdir().unwrap();
     good_release(tmp.path());
     let staged = stage(tmp.path(), Signatures::AcceptAll).await.unwrap();
-    assert_eq!(staged.tag, "pidash-v0.1.31");
+    assert_eq!(staged.tag, "opendash-v0.1.31");
     assert_eq!(staged.agent_versions, vec![AGENT.to_string()]);
     assert_eq!(fs::read(&staged.binary).unwrap(), NEW_PIDASH);
+}
+
+#[tokio::test]
+async fn a_good_release_from_the_legacy_tag_stages() {
+    // Every release is also published as `pidash-v<version>`, with its own
+    // manifest naming that tag; install.sh from that release hands its
+    // files to the new pidash, which must accept them.
+    let tmp = tempfile::tempdir().unwrap();
+    write_archive(tmp.path(), Payload::GOOD);
+    write_manifest(tmp.path(), FAMILY, repository(), &legacy_tag_for(VERSION));
+    let staged = stage(tmp.path(), Signatures::AcceptAll).await.unwrap();
+    assert_eq!(staged.tag, "pidash-v0.1.31");
+    assert_eq!(fs::read(&staged.binary).unwrap(), NEW_PIDASH);
+}
+
+#[tokio::test]
+async fn an_older_legacy_manifest_never_passes_for_a_newer_version() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_archive(tmp.path(), Payload::GOOD);
+    write_manifest(tmp.path(), FAMILY, repository(), &legacy_tag_for("0.1.30"));
+    assert_refused(stage(tmp.path(), Signatures::AcceptAll).await, "wrong tag");
+}
+
+#[test]
+fn parse_manifest_wants_one_of_the_accepted_tags() {
+    let tmp = tempfile::tempdir().unwrap();
+    good_release(tmp.path());
+    let blob = fs::read(tmp.path().join(MANIFEST_NAME)).unwrap();
+    // Exactly the tag it was fetched from.
+    assert!(parse_manifest(&blob, &legacy_tag_for(VERSION), repository()).is_err());
+    let manifest = parse_manifest_for(&blob, &tags_for(VERSION), repository()).unwrap();
+    assert_eq!(manifest.tag, tag_for(VERSION));
+    let err = parse_manifest_for(&blob, &tags_for("0.1.30"), repository()).unwrap_err();
+    assert!(format!("{err:#}").contains("wrong tag"), "{err:#}");
 }
 
 #[tokio::test]

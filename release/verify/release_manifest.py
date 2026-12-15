@@ -7,11 +7,13 @@
 
 Pi Dash publishes two release families, each from its own workflow:
 
-  runner    tag pidash-vX.Y.Z   .github/workflows/release.yml
-  platform  tag vX.Y.Z          .github/workflows/build-branch.yml
+  runner    tag opendash-vX.Y.Z   .github/workflows/release.yml
+            (and the legacy pidash-vX.Y.Z, published from the same build)
+  platform  tag vX.Y.Z            .github/workflows/build-branch.yml
 
 Every release carries `release-manifest.json` (each asset's SHA-256 and size;
-for the platform, also each image's digest) and
+for the platform, also each image's digest; each tag of a runner release
+has its own, naming that tag) and
 `release-manifest.json.sigstore.json`, a Sigstore bundle made by that
 family's workflow on main with GitHub's OIDC identity (keyless cosign).
 
@@ -54,7 +56,7 @@ SIGNING_REF = "refs/heads/main"
 FAMILIES = {
     "runner": {
         "workflow": "release.yml",
-        "tag": re.compile(r"^pidash-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$"),
+        "tag": re.compile(r"^(opendash|pidash)-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$"),
         "images": False,
     },
     "platform": {

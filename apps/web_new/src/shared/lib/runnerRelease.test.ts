@@ -7,7 +7,7 @@ import { RUNNER_RELEASE_BASE, RUNNER_RELEASE_TAG } from "./runnerRelease.js";
 
 describe("runner release pin", () => {
   it("names one exact runner release tag", () => {
-    expect(RUNNER_RELEASE_TAG).toMatch(/^pidash-v\d+\.\d+\.\d+$/);
+    expect(RUNNER_RELEASE_TAG).toMatch(/^opendash-v\d+\.\d+\.\d+$/);
   });
 
   it("downloads from that tag, never from the latest channel", () => {
