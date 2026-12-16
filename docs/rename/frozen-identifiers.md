@@ -700,7 +700,9 @@ workspace-seed bot names, the failure-comment speaker label) moved to the
 new name in #3719: new rows get it from the code, and native migration
 `rust/0004_bot_names_open_dash` renames existing bot rows. Their old
 code-line freezes are spent and removed here; frozen instead are that
-migration's old-name constant and its reverse script's SQL lines. Comments
+migration's old-name constant and its reverse script's SQL lines (the
+updates and the verification counts). The migration's test takes the old
+name from that constant, so it needs no freeze of its own. Comments
 already stored keep the old speaker label (§6.5: history). The bare
 display fallback in `prompting/context.rs` and the OpenAPI meta name are
 runtime-rendered, not stored, and stay unfrozen for P5.
@@ -723,6 +725,14 @@ SET first_name = 'Pi Dash' WHERE first_name = 'Open Dash'
 
 ```frozen
 SET display_name = 'Pi Dash' WHERE display_name = 'Open Dash'
+```
+
+```frozen
+FROM users WHERE first_name = 'Pi Dash'
+```
+
+```frozen
+FROM users WHERE display_name = 'Pi Dash'
 ```
 
 ### B9. Legal entity name in email footers
