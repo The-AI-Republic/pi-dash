@@ -695,19 +695,15 @@ the old display name until the native migration
 old bot-name freeze is therefore spent and removed here (the guard reports
 the removal as a notice). Frozen instead: the old-name constant the
 migration's domain service matches on, and the manual reverse script's
-exact SQL line, so no later text phase can rewrite either match. Failure-comment
-speaker labels and workspace-seed bot names stay on the old display text
-and stay frozen as exact code lines, as does every other B-row. The bare
+exact SQL line, so no later text phase can rewrite either match. The remaining bot names (the agent's first name,
+workspace-seed bot names, the failure-comment speaker label) moved to the
+new name in #3719: new rows get it from the code, and native migration
+`rust/0004_bot_names_open_dash` renames existing bot rows. Their old
+code-line freezes are spent and removed here; frozen instead are that
+migration's old-name constant and its reverse script's SQL lines. Comments
+already stored keep the old speaker label (§6.5: history). The bare
 display fallback in `prompting/context.rs` and the OpenAPI meta name are
 runtime-rendered, not stored, and stay unfrozen for P5.
-
-```frozen
-speaker_label: "Pi Dash".to_owned()
-```
-
-```frozen
-display_name: "Pi Dash",
-```
 
 ```frozen
 const AGENT_DISPLAY_NAME_BEFORE_OPEN_DASH: &str = "Pi Dash Bot";
@@ -715,6 +711,18 @@ const AGENT_DISPLAY_NAME_BEFORE_OPEN_DASH: &str = "Pi Dash Bot";
 
 ```frozen
 SET display_name = 'Pi Dash Bot' WHERE display_name = 'Open Dash Bot'
+```
+
+```frozen
+const BOT_NAME_BEFORE_OPEN_DASH: &str = "Pi Dash";
+```
+
+```frozen
+SET first_name = 'Pi Dash' WHERE first_name = 'Open Dash'
+```
+
+```frozen
+SET display_name = 'Pi Dash' WHERE display_name = 'Open Dash'
 ```
 
 ### B9. Legal entity name in email footers
