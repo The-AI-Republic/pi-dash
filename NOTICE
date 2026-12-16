@@ -25,11 +25,11 @@ Public License, version 3 only. Plane publishes this copyright notice:
 Bundled third-party components
 -------------------------------------------------------------------------------
 
-Open Dash Agent
-    The runner release archives and installers bundle the Open Dash Agent: an
-    unmodified, renamed OpenAI Codex release binary
-    (https://github.com/openai/codex), licensed under the Apache License 2.0
-    (Apache-2.0). The Codex LICENSE and NOTICE files ship verbatim next to the
+Open Dash Agent (formerly Pi Dash Agent)
+    The runner release archives and installers bundle the Open Dash Agent,
+    shipped as the pidash-agent-engine binary: an unmodified, renamed OpenAI
+    Codex release binary (https://github.com/openai/codex), licensed under
+    the Apache License 2.0 (Apache-2.0). The Codex LICENSE and NOTICE files ship verbatim next to the
     agent binary, in engine/<version>/; that Codex NOTICE is part of this
     notice.
 

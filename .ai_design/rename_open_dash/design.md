@@ -343,7 +343,7 @@ The owner decided the legal entity: `AI Republic, Inc.` There is no "Pi Dash Sof
 - `Copyright (c) Pi Dash contributors` (~4.8k files: web_new ~4.5k, api-client ~230, kit ~82) → `Copyright (c) Open Dash contributors`.
 - `Copyright (c) 2023-present Pi Dash Software, Inc. and contributors` (~5k lines) → `Copyright (c) 2023-present AI Republic, Inc. and contributors`, together with the email footers (B9 retired), `COPYRIGHT.txt`, `COPYRIGHT_CHECK.md` and the web_new header check.
 
-Done in one mechanical PR outside the `rename` label: it also edits header comments in Django migration files, which `rename-guard` check 1 rejects for any rename-labelled PR. The root `NOTICE` (upstream attribution) is unchanged.
+Done in one mechanical PR outside the `rename` label: it also edits header comments in Django migration files, which `rename-guard` check 1 rejects for any rename-labelled PR. The root `NOTICE` keeps the upstream Plane attribution and the copyright holder; only its product name follows the rename (Open Dash, with the bundled agent named "Open Dash Agent (formerly Pi Dash Agent)", shipped as `pidash-agent-engine`).
 
 ## 10. Open questions
 
