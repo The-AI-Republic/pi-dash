@@ -303,7 +303,7 @@ def test_daemon_run_fail_on_issue_posts_reason_comment_and_notifies(
             what="failure comment",
         )
         assert comment["speaker_type"] == "system"
-        assert comment["speaker_label"] == "Pi Dash"
+        assert comment["speaker_label"] == "Open Dash"
         html = comment["comment_html"]
         assert html.startswith(
             "<p><strong>Run failed — Provider authentication or access failed.</strong> "

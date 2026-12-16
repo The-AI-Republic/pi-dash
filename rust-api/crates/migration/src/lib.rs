@@ -70,10 +70,13 @@ pub const FORWARDS: &[(&str, &str)] = &[
 /// changes are written as Rust migrations only). Ordered after the forward
 /// ports. First is the `ensure_schema` upgrade (boot-time DDL moved into
 /// the migration set). Second is the Open Dash rename of the agent system
-/// user's display name (NEWPIDASH-456), a data-only step.
+/// user's display name (NEWPIDASH-456), a data-only step. Third is the same
+/// rename for the remaining bot names (the agent's first name, workspace-seed
+/// bots), also data-only.
 pub const NATIVE: &[(&str, &str)] = &[
     ("rust", "0002_ensure_schema_tables"),
     ("rust", "0003_agent_display_name_open_dash"),
+    ("rust", "0004_bot_names_open_dash"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -442,7 +445,7 @@ impl MigrationTrait for PortNative {
         // additive DDL (index 0: existing databases adopt what boot-time
         // `ensure_schema` already created; fresh installs get the tables
         // from the migration) or a data update (index 1: the agent bot's
-        // display name). The manager connection works in any context
+        // display name; index 2: the remaining bot names). The manager connection works in any context
         // (pooled connection or open transaction): the fns are generic over it.
         match self.index {
             0 => {
@@ -452,6 +455,7 @@ impl MigrationTrait for PortNative {
                 Ok(())
             }
             1 => rename_agent_display_name(manager.get_connection()).await,
+            2 => rename_bot_names(manager.get_connection()).await,
             _ => Err(DbErr::Custom(format!(
                 "No native migration registered at index {}",
                 self.index
@@ -476,6 +480,20 @@ async fn rename_agent_display_name(db: &impl ConnectionTrait) -> Result<(), DbEr
     pidash_services::domain::identity::rename_agent_display_name_to_open_dash(db)
         .await
         .map_err(|source| DbErr::Custom(format!("agent display name: {source}")))?;
+    Ok(())
+}
+
+/// Native `rust/0004`: rename the bot rows still named "Pi Dash" to
+/// "Open Dash" (the agent system user's first name; workspace-seed bots'
+/// first and display name). It ships in the same release as the create-path
+/// change, but runs once: a bot created under the old name afterwards (a
+/// server from before this change still serving during the rollout, or the
+/// Django path) keeps it until the migration is re-applied. See the domain
+/// function for the procedure.
+async fn rename_bot_names(db: &impl ConnectionTrait) -> Result<(), DbErr> {
+    pidash_services::domain::identity::rename_bot_names_to_open_dash(db)
+        .await
+        .map_err(|source| DbErr::Custom(format!("bot names: {source}")))?;
     Ok(())
 }
 
@@ -754,7 +772,8 @@ mod tests {
                 version(1),
                 version(2),
                 native_version(0),
-                native_version(1)
+                native_version(1),
+                native_version(2)
             ]
         );
         // Only migrations that also have a Django half land as ports.
@@ -770,7 +789,8 @@ mod tests {
             NATIVE,
             &[
                 ("rust", "0002_ensure_schema_tables"),
-                ("rust", "0003_agent_display_name_open_dash")
+                ("rust", "0003_agent_display_name_open_dash"),
+                ("rust", "0004_bot_names_open_dash")
             ]
         );
     }

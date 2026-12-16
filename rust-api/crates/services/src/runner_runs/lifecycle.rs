@@ -403,7 +403,7 @@ impl CommentPlan {
             description_stripped: django_strip_tags(&comment_html),
             comment_html,
             speaker: CommentSpeaker::System,
-            speaker_label: "Pi Dash".to_owned(),
+            speaker_label: "Open Dash".to_owned(),
             speaker_agent_run_id: Some(run_id),
         }
     }
@@ -1934,7 +1934,7 @@ mod tests {
         assert_eq!(failure.comment_stripped, "Run failed.boom detail");
         assert_eq!(failure.description_stripped, "Run failed.boom detail");
         assert_eq!(failure.speaker, CommentSpeaker::System);
-        assert_eq!(failure.speaker_label, "Pi Dash");
+        assert_eq!(failure.speaker_label, "Open Dash");
         assert_eq!(failure.speaker_agent_run_id, Some(Uuid::nil()));
     }
 
