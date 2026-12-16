@@ -23,12 +23,12 @@ concurrency:
 jobs:
   quarantine:
     runs-on: ubuntu-latest
-    # pull-requests: read and checks: read let the push run look up the
-    # merged PR's labels and its Rename guard result.
+    # pull-requests: read and actions: read let the push run look up the
+    # merged PR's labels and its Rename guard run.
     permissions:
       contents: read
       pull-requests: read
-      checks: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -73,9 +73,10 @@ jobs:
             # A rename PR passes the PR run by its label (above), but the push
             # that lands it on main has no PR payload, so every rename merge
             # turned main red (PDASHOSS01-498). Skip only when every pushed
-            # commit is a merged `rename` PR whose latest Rename guard check
-            # on its merged head passed: the label is mutable after merge, the
-            # guard result is tied to the revision that merged. Anything else
+            # commit is a merged `rename` PR whose own latest Rename guard run
+            # (rename-guard.yml, titled with the PR number and base) passed on
+            # its merged head: the label is mutable after merge, the guard run
+            # is tied to that PR and revision. Anything else
             # (API error, unlabelled or guard-less PR, empty range) falls
             # through to the strict diff. Tested by rust-api-rename-skip.test.mjs.
             if bash .github/scripts/rust-api-rename-skip.sh "$BASE" "$SHA" "${{ github.repository }}"; then
