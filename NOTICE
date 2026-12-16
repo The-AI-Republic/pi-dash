@@ -28,10 +28,10 @@ Bundled third-party components
 Open Dash Agent (formerly Pi Dash Agent)
     The runner release archives and installers bundle the Open Dash Agent,
     shipped as the pidash-agent-engine binary: an unmodified, renamed OpenAI
-    Codex release binary (https://github.com/openai/codex), licensed under
-    the Apache License 2.0 (Apache-2.0). The Codex LICENSE and NOTICE files ship verbatim next to the
-    agent binary, in engine/<version>/; that Codex NOTICE is part of this
-    notice.
+    Codex release binary (https://github.com/openai/codex), licensed under the
+    Apache License 2.0 (Apache-2.0). The Codex LICENSE and NOTICE files ship
+    verbatim next to the agent binary, in engine/<version>/; that Codex NOTICE
+    is part of this notice.
 
 Sandbox helpers
     Next to the Open Dash Agent, the runner release archives ship the agent's
