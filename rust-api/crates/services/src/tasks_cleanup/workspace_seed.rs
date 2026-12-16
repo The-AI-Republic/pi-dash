@@ -335,7 +335,7 @@ pub fn description_stripped(description_html: Option<&str>) -> Option<String> {
 
 /// Bot identity (`workspace_seed :522-532`): `username` /
 /// `email = f"bot_user_{workspace.id}[@example.com]"`, display/first name
-/// `"Open Dash"`, `is_bot`, `bot_type = WORKSPACE_SEED`
+/// `"Open Dash"` (Django still writes `"Pi Dash"`), `is_bot`, `bot_type = WORKSPACE_SEED`
 /// (`db/models/user.py:53`), `password = make_password(uuid4hex)`,
 /// `is_password_autoset`.
 pub fn bot_username(workspace_id: &str) -> String {

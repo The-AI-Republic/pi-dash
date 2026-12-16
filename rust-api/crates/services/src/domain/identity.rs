@@ -425,7 +425,8 @@ fn full_user_row(row: &FullUserRow<'_>) -> users::ActiveModel {
 /// (`workpad.py:53-61`: `defaults={email, first_name, last_name,
 /// is_bot=True}`, everything else at model defaults) and the
 /// workspace-seed bot (`workspace_seed.py:522-532`, `is_password_autoset`
-/// true, `bot_type 'WORKSPACE_SEED'`, display `'Open Dash'`) differ only
+/// true, `bot_type 'WORKSPACE_SEED'`, display `'Open Dash'` here, still
+/// `'Pi Dash'` in Django) differ only
 /// in these fields. `id` is `None` where the function generates one.
 pub struct NewBotUser<'a> {
     pub id: Option<Uuid>,
@@ -744,10 +745,18 @@ pub struct BotNamesRenamed {
 /// Two columns, each matched on the exact old value plus `is_bot`:
 /// `first_name` (the agent system user "Pi Dash" / "Bot" and every
 /// workspace-seed bot) and `display_name` (workspace-seed bots; the agent's
-/// "Pi Dash Bot" was renamed by `rust/0003`). Human users are never
-/// touched, and neither is a bot someone renamed to anything else.
-/// `updated_at` stays, as in [`rename_agent_display_name_to_open_dash`].
-/// Idempotent.
+/// "Pi Dash Bot" was renamed by `rust/0003`). The match is not narrowed by
+/// `bot_type`: any bot carrying exactly the old product name is renamed.
+/// Human users are never touched, and neither is a bot named anything
+/// else. `updated_at` stays, as in
+/// [`rename_agent_display_name_to_open_dash`]. Idempotent.
+///
+/// Runs once, so a bot created under the old name afterwards keeps it:
+/// a workspace seeded by a server from before this change that is still
+/// serving during the rollout, or by the deprecated Django path, which
+/// still writes "Pi Dash". To pick those up, delete the migration's
+/// history row and run the migrator again (see
+/// `scripts/rename_bot_names_reverse.sql`).
 pub async fn rename_bot_names_to_open_dash(
     db: &impl ConnectionTrait,
 ) -> Result<BotNamesRenamed, sqlx::Error> {
@@ -3530,7 +3539,7 @@ mod tests {
         assert!(!is_password_usable(&password));
         assert_eq!(password.len(), 41);
         let display: String = row.try_get("display_name").expect("display_name");
-        assert_eq!(display, "agent");
+        assert_eq!(display, AGENT_DISPLAY_NAME);
         let active: bool = row.try_get("is_active").expect("is_active");
         assert!(active);
         let zone: String = row.try_get("user_timezone").expect("user_timezone");

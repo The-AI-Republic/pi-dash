@@ -15,6 +15,10 @@
 --     WHERE version = 'm000001_native_000002_rust_0004_bot_names_open_dash';
 --   pidash-api migrate up
 --
+-- This cannot tell renamed rows from bots created as "Open Dash" after the
+-- deploy: every bot with the new name goes back to "Pi Dash", as does any
+-- other bot that happens to carry exactly that name.
+--
 -- The agent system user's display name ("Open Dash Bot") is a separate
 -- migration with its own script: rename_bot_display_name_reverse.sql.
 -- Idempotent: re-running updates zero rows.
