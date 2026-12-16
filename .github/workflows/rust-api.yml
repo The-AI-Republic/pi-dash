@@ -6,12 +6,14 @@ on:
     paths:
       - "rust-api/**"
       - ".github/workflows/rust-api.yml"
+      - ".github/scripts/rust-api-rename-skip.*"
       - "Cargo.toml"
   pull_request:
     branches: [main]
     paths:
       - "rust-api/**"
       - ".github/workflows/rust-api.yml"
+      - ".github/scripts/rust-api-rename-skip.*"
       - "Cargo.toml"
 
 concurrency:
@@ -21,10 +23,12 @@ concurrency:
 jobs:
   quarantine:
     runs-on: ubuntu-latest
-    # pull-requests: read lets the push run look up the merged PR's labels.
+    # pull-requests: read and checks: read let the push run look up the
+    # merged PR's labels and its Rename guard result.
     permissions:
       contents: read
       pull-requests: read
+      checks: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,26 +72,13 @@ jobs:
             BASE="${{ github.event.before }}"
             # A rename PR passes the PR run by its label (above), but the push
             # that lands it on main has no PR payload, so every rename merge
-            # turned main red (PDASHOSS01-498). Ask GitHub for the merged PR
-            # of each pushed commit and skip only when every one carries the
-            # rename label. An API error, an unlabelled commit or an empty
-            # range falls through to the strict diff (fail closed).
-            ALL_RENAME=0
-            if COMMITS=$(git rev-list "$BASE..$SHA" 2>/dev/null) && [ -n "$COMMITS" ]; then
-              ALL_RENAME=1
-              for C in $COMMITS; do
-                if ! LABELS=$(gh api "repos/${{ github.repository }}/commits/$C/pulls" --jq '.[] | select(.merged_at != null) | .labels[].name'); then
-                  ALL_RENAME=0
-                  break
-                fi
-                if ! printf '%s\n' "$LABELS" | grep -qx 'rename'; then
-                  ALL_RENAME=0
-                  break
-                fi
-              done
-            fi
-            if [ "$ALL_RENAME" = "1" ]; then
-              echo "Every pushed commit is a merged rename-labelled PR; quarantine skips (rename-guard applied on the PR)."
+            # turned main red (PDASHOSS01-498). Skip only when every pushed
+            # commit is a merged `rename` PR whose latest Rename guard check
+            # on its merged head passed: the label is mutable after merge, the
+            # guard result is tied to the revision that merged. Anything else
+            # (API error, unlabelled or guard-less PR, empty range) falls
+            # through to the strict diff. Tested by rust-api-rename-skip.test.mjs.
+            if bash .github/scripts/rust-api-rename-skip.sh "$BASE" "$SHA" "${{ github.repository }}"; then
               exit 0
             fi
           fi
@@ -111,7 +102,7 @@ jobs:
           # rust-api/crates/services/src/prompting/ (registry.rs, recipes.rs,
           # seed.rs cite it); its Appendix A copies those templates, so a
           # prompt PR edits both together (PDASHOSS01-489, after #3693).
-          BAD=$(echo "$CHANGED" | grep -v -e '^rust-api/' -e '^runner/' -e '^pidash-ipc/' -e '^skill/' -e '^apps/web_new/' -e '^apps/proxy/' -e '^packages/api-client/' -e '^packages/kit/' -e '^\.github/workflows/rust-api.*\.yml$' -e '^Cargo\.toml$' -e '^Cargo\.lock$' -e '^\.ai_design/validation/' -e '^\.ai_design/dev_machine_run_queue/' -e '^\.ai_design/new_frontend_implementation/parity/' -e '^\.ai_design/lean_agent_workflow/' -e '^$' || true)
+          BAD=$(echo "$CHANGED" | grep -v -e '^rust-api/' -e '^runner/' -e '^pidash-ipc/' -e '^skill/' -e '^apps/web_new/' -e '^apps/proxy/' -e '^packages/api-client/' -e '^packages/kit/' -e '^\.github/workflows/rust-api.*\.yml$' -e '^\.github/scripts/rust-api-rename-skip\.' -e '^Cargo\.toml$' -e '^Cargo\.lock$' -e '^\.ai_design/validation/' -e '^\.ai_design/dev_machine_run_queue/' -e '^\.ai_design/new_frontend_implementation/parity/' -e '^\.ai_design/lean_agent_workflow/' -e '^$' || true)
           if [ -n "$BAD" ]; then
             echo "::error::Files outside rust-api/ and the allowlist:"
             echo "$BAD"
@@ -125,6 +116,18 @@ jobs:
               exit 1
             fi
           fi
+
+  quarantine-skip-test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test the push-time rename skip
+        run: node --test .github/scripts/rust-api-rename-skip.test.mjs
 
   check:
     runs-on: ubuntu-latest
