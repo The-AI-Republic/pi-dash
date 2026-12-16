@@ -641,11 +641,11 @@ mod tests {
             .chain(args.iter().copied())
             .map(str::to_owned)
             .collect();
-        let env: Vec<(String, String)> = env
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-            .collect();
-        let lookup = move |key: &str| env.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+        let env: Vec<(String, String)> =
+            env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+        let lookup = move |key: &str| {
+            env.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+        };
         super::should_warn_pidash_deprecated(invoked, &argv, tty, alias, &lookup)
     }
 
@@ -667,13 +667,7 @@ mod tests {
         for internal in ["__run", "__managed", "connect"] {
             assert!(!warn("pidash", &[internal], true, true, &[]), "{internal}");
         }
-        assert!(!warn(
-            "pidash",
-            &["issue"],
-            true,
-            true,
-            &[("PIDASH_RUN_ID", "r1")]
-        ));
+        assert!(!warn("pidash", &["issue"], true, true, &[("PIDASH_RUN_ID", "r1")]));
         assert!(!warn("pidash", &["status"], false, true, &[]));
         assert!(!warn("pidash", &["status"], true, false, &[]));
         assert!(!warn(
@@ -684,13 +678,7 @@ mod tests {
             &[("PIDASH_NO_DEPRECATION_WARNING", "1")]
         ));
         // Blank values count as unset.
-        assert!(warn(
-            "pidash",
-            &["status"],
-            true,
-            true,
-            &[("PIDASH_RUN_ID", " ")]
-        ));
+        assert!(warn("pidash", &["status"], true, true, &[("PIDASH_RUN_ID", " ")]));
     }
 
     /// Every name clap serves must appear in [`COMMAND_CLASSES`]. A new

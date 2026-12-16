@@ -35,7 +35,9 @@ pub fn alias_bin_name() -> &'static str {
 pub fn resolve_self_path(path: &Path) -> PathBuf {
     let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let is_alias = match canon.file_name().and_then(|n| n.to_str()) {
-        Some(name) if cfg!(target_os = "windows") => name.eq_ignore_ascii_case(alias_bin_name()),
+        Some(name) if cfg!(target_os = "windows") => {
+            name.eq_ignore_ascii_case(alias_bin_name())
+        }
         Some(name) => name == alias_bin_name(),
         None => false,
     };
@@ -49,7 +51,9 @@ pub fn resolve_self_path(path: &Path) -> PathBuf {
 /// This process's own binary with the alias resolved: the `pidash` path to
 /// record in service units and to swap on update.
 pub fn self_exe() -> PathBuf {
-    resolve_self_path(&std::env::current_exe().unwrap_or_else(|_| PathBuf::from("pidash")))
+    resolve_self_path(
+        &std::env::current_exe().unwrap_or_else(|_| PathBuf::from("pidash")),
+    )
 }
 
 #[cfg(test)]
@@ -83,10 +87,7 @@ mod tests {
         std::fs::write(&direct, b"fake-opendash").unwrap();
         assert_eq!(
             resolve_self_path(&direct),
-            pidash
-                .canonicalize()
-                .unwrap()
-                .with_file_name(pidash_bin_name())
+            pidash.canonicalize().unwrap().with_file_name(pidash_bin_name())
         );
     }
 

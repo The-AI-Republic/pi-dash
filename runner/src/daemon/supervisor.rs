@@ -9045,9 +9045,8 @@ done
         );
         assert!(detail.contains("- diagnostic signal: stderr JSON error: GET https://pidash.airepublic.com/api/v1/users/me/: error sending request"));
         assert!(
-            detail.contains(
-                "- command context: last command frame `opendash workspace me` in `/work`"
-            )
+            detail
+                .contains("- command context: last command frame `opendash workspace me` in `/work`")
         );
         assert!(detail.contains(
             "- stderr context (3 line(s) (plus 42 low-signal line(s) filtered from agent stderr))"

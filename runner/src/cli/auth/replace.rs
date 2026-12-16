@@ -147,8 +147,7 @@ fn merge_error_text(code: &str, status: reqwest::StatusCode) -> String {
         }
         "source_machine_revoked" => "That computer was already removed.".to_string(),
         "target_machine_not_live" => {
-            "This computer's sign-in is no longer valid; run `opendash auth login` again."
-                .to_string()
+            "This computer's sign-in is no longer valid; run `opendash auth login` again.".to_string()
         }
         "dev_machine_not_found" => "That computer was not found on your account.".to_string(),
         "dev_machine_mismatch" | "cannot_merge_into_self" => {
