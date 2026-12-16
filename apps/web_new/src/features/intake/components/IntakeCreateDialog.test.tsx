@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Intake create dialog (parity/specs/intake.md INT-013–017, 033). Reads

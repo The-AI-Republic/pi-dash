@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One group's header: marker, state name and the server's count for that

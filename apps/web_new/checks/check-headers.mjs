@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // License-header check for the new trees (F-01; interim AGPL text in F-11/NEWFRONT-22).
@@ -23,13 +23,13 @@ function check(full, root, failures) {
   const text = readFileSync(full, "utf8");
   const rel = relative(root, full);
   // Built at runtime so this script does not literally contain the string it bans.
-  const oldCopyright = ["Copyright (c) 2023-present", "Pi Dash Software, Inc. and contributors"].join(" ");
+  const oldCopyright = ["Copyright (c) 2023-present", "AI Republic, Inc. and contributors"].join(" ");
   if (text.includes(oldCopyright)) {
     failures.push(`${rel}: carries the old tree's copyright line (copied file?)`);
     return;
   }
   const required = [
-    "Copyright (c) Pi Dash contributors",
+    "Copyright (c) Open Dash contributors",
     "SPDX-License-Identifier: AGPL-3.0-only",
     "See the LICENSE file for details.",
   ];

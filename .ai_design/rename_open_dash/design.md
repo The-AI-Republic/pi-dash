@@ -336,9 +336,14 @@ Testing never runs `pidash runner add`/install/`systemctl` against the live serv
 - Domains: the old hosts are always served, so removing new hosts is safe.
 - Bot display name update (§6.5): reversible with the inverse update.
 
-## 9. Copyright headers (separate decision)
+## 9. Copyright headers (decided 2026-12-15)
 
-Two in-scope variants: `Copyright (c) Pi Dash contributors` (~4.8k files: web_new ~4.5k, api-client ~230, kit ~82) and `Copyright (c) 2023-present Pi Dash Software, Inc. and contributors` (~313 files). The second names a legal entity. Changing either is a legal decision tied to the open header-cleanup work (blocked on confirming the legal entity name), enforced by `COPYRIGHT_CHECK.md`, `.github/workflows/copyright-check.yml` and private `license-headers.toml`. Both variants are excluded from every rename phase; once decided, update the header template and checks and run one `--phase text` list in its own PR.
+The owner decided the legal entity: `AI Republic, Inc.` There is no "Pi Dash Software, Inc." The two header variants (counted below as they were before the change) became:
+
+- `Copyright (c) Pi Dash contributors` (~4.8k files: web_new ~4.5k, api-client ~230, kit ~82) → `Copyright (c) Open Dash contributors`.
+- `Copyright (c) 2023-present Pi Dash Software, Inc. and contributors` (~5k lines) → `Copyright (c) 2023-present AI Republic, Inc. and contributors`, together with the email footers (B9 retired), `COPYRIGHT.txt`, `COPYRIGHT_CHECK.md` and the web_new header check.
+
+Done in one mechanical PR outside the `rename` label: it also edits header comments in Django migration files, which `rename-guard` check 1 rejects for any rename-labelled PR. The root `NOTICE` (upstream attribution) is unchanged.
 
 ## 10. Open questions
 

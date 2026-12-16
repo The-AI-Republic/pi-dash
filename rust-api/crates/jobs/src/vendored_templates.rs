@@ -11,7 +11,8 @@
 //! The P5 rename is the only sanctioned reason these hashes change: the
 //! pre-rename Django bytes live in git history (`apps/api/templates/` at
 //! the NEWPIDASH-376 copy commit), and every post-rename byte is covered
-//! by the P5 text-rewrites review.
+//! by the P5 text-rewrites review. The one later change is the footer's
+//! legal entity, "Pi Dash Software, Inc." → "AI Republic, Inc." (design §9).
 
 use sha2::{Digest, Sha256};
 
@@ -20,11 +21,11 @@ use sha2::{Digest, Sha256};
 const TEMPLATES: [(&str, &str); 12] = [
     (
         "auth/magic_signin.html",
-        "829ac53d240f6dad42965370803a2d8057b675006314039cc5012b21cb10e2fa",
+        "c1fa4dab1a3105dc026e348788a0f82e3aee6d9a9145706cfc5cad85c849c74a",
     ),
     (
         "auth/forgot_password.html",
-        "bbeda59cf91ca700546699784d2e99457aac15ba29bac949e6b7b4bfcdcc5804",
+        "92f16bc5c3374e73c2e8bd3cc28a8507d337eb104faa712c3e1b09749aeb492e",
     ),
     (
         "user/email_updated.html",
@@ -32,7 +33,7 @@ const TEMPLATES: [(&str, &str); 12] = [
     ),
     (
         "exports/analytics.html",
-        "5fd09725345f3731438bfe9f5ea4499254f4b32acfd861b2bb10ba047b0db2a5",
+        "dcd197721da8a0ca5bc45c0fb3ede6cf5461f6707d6f8c645a5730d36768eda3",
     ),
     (
         "notifications/issue-updates.html",
@@ -48,11 +49,11 @@ const TEMPLATES: [(&str, &str); 12] = [
     ),
     (
         "notifications/project_addition.html",
-        "17f5e8d6187660d351dfef6053d01d28b8e6c5e9c8c8ff0ac5584185c59001da",
+        "7e105747ffa23fcb3833ed51370ca14d93e08d38111b48725ebcab878511a8bd",
     ),
     (
         "invitations/workspace_invitation.html",
-        "2cc1be96a9afdc8f245c82d83928a2de698179e8e96033bfc3207606ee5ef630",
+        "79c12954cf5467257dc1391dcaabf4dc8446257077689fe15041558b21075a7c",
     ),
     (
         "invitations/project_invitation.html",

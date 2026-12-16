@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Self-test for the license-header check: generated coverage/ output must not
@@ -16,11 +16,11 @@ import { isCliEntry, main, runHeaderCheck } from "./check-headers.mjs";
 const script = join(dirname(fileURLToPath(import.meta.url)), "check-headers.mjs");
 
 const HEADER = [
-  "Copyright (c) Pi Dash contributors",
+  "Copyright (c) Open Dash contributors",
   "SPDX-License-Identifier: AGPL-3.0-only",
   "See the LICENSE file for details.",
 ].join("\n");
-const OLD_COPYRIGHT = ["Copyright (c) 2023-present", "Pi Dash Software, Inc. and contributors"].join(" ");
+const OLD_COPYRIGHT = ["Copyright (c) 2023-present", "AI Republic, Inc. and contributors"].join(" ");
 const tempRoots = [];
 
 function makeRepo(files) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Static build step for the cloud marketing surface (CLOUD-005). After
