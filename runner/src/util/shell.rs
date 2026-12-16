@@ -235,18 +235,6 @@ const SHELL_SCRIPT: &str = r#"[ -n "${PIDASH_AGENT_CWD-}" ] && builtin cd -- "$P
 [ -n "${PIDASH_MODEL_TOKEN_FILE-}" ] && [ -r "$PIDASH_MODEL_TOKEN_FILE" ] && export OPENDASH_GATEWAY_TOKEN="$PIDASH_GATEWAY_TOKEN"
 exec "$@""#;
 
-/// Variables [`SHELL_SCRIPT`] sets from another one, as `(target, source)`
-/// suffixes (after `PIDASH_`). Keep in step with the script.
-#[cfg(not(target_os = "windows"))]
-const SCRIPT_COPIES: &[(&str, &str)] = &[
-    ("CONFIG_DIR", "AGENT_CONFIG_DIR"),
-    ("DATA_DIR", "AGENT_DATA_DIR"),
-    ("RUNNER_EXE", "AGENT_RUNNER_EXE"),
-];
-/// Variables [`SHELL_SCRIPT`] reads from a file, as `(target, path source)`.
-#[cfg(not(target_os = "windows"))]
-const SCRIPT_FILES: &[(&str, &str)] = &[("GATEWAY_TOKEN", "MODEL_TOKEN_FILE")];
-
 /// Open Dash-controlled environment for a spawned agent process.
 ///
 /// All fields are `None` for a user-enrolled runner, which is what keeps that
@@ -540,9 +528,6 @@ pub fn login_shell_command_with_env(
     // inherits it.
     apply_run_env(&mut cmd);
     super::env_names::mirror_command_env(&mut cmd);
-    // SHELL_SCRIPT sets these after the record is written; keep the record
-    // describing what the agent will actually hold.
-    super::env_names::record_reexports(&mut cmd, SCRIPT_COPIES, SCRIPT_FILES);
     cmd.arg("-ilc").arg(SHELL_SCRIPT).arg("bash").arg(program);
     cmd.args(args);
     cmd
