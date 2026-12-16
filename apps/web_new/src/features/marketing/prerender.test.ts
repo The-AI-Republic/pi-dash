@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Prerender entry (CLOUD-005): each public page renders to a complete
@@ -62,7 +62,7 @@ describe("prerender", () => {
   it("renders the content bodies with their pinned destinations", () => {
     const docs = renderMarketingPage("/docs");
     expect(docs.markup).toContain("opendash auth login");
-    expect(docs.markup).toContain("releases/download/pidash-v");
+    expect(docs.markup).toContain("releases/download/opendash-v");
     expect(docs.markup).not.toContain("releases/latest");
     expect(docs.markup).toContain("pidash-x86_64-pc-windows-msvc.msi");
 

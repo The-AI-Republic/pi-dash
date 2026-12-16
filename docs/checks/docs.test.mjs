@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Link and command checks for the self-host and contributor docs.
@@ -755,7 +755,8 @@ describe("docs content", () => {
       rows.length >= 4,
       "the Supported versions section has no table with rows",
     );
-    for (const tag of ["platform-v", "pidash-v"]) {
+    // Runner releases are published as opendash-v (and the legacy pidash-v).
+    for (const tag of ["platform-v", "opendash-v"]) {
       const row = rows.find((line) => line.includes(tag));
       assert.ok(row !== undefined, `no table row names the ${tag} releases`);
       assert.match(

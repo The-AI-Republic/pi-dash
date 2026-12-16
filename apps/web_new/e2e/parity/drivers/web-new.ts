@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // New-app driver skeleton (NEWFRONT-19). Implements the same interface as
@@ -50311,7 +50311,7 @@ export class WebNewDriver implements ParityDriver {
     let installRefsReleaseDownload = false;
     for (let index = 0; index < codeBlocks; index++) {
       const text = (await blocks.nth(index).innerText()) ?? "";
-      if (text.includes("releases/download/pidash-v")) installRefsReleaseDownload = true;
+      if (text.includes("releases/download/opendash-v")) installRefsReleaseDownload = true;
     }
     const msi = main.locator('a[href$=".msi"]').first();
     const msiHref = (await msi.count()) > 0 ? ((await msi.getAttribute("href")) ?? null) : null;

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Clean up after a previous "Pi Dash" MSI install (Open Dash rename, D1).
+
+  productName changed from "Pi Dash" to "Open Dash" (2026-12). The MSI keeps
+  the pinned UpgradeCode (tauri.conf.json, C9/P1), so installing Open Dash is
+  a major upgrade: Windows Installer removes the old product first
+  (MajorUpgrade Schedule="afterInstallInitialize" in Tauri's template) and
+  the new one installs to a new "Open Dash" folder with natively named
+  "Open Dash" shortcuts.
+
+  One thing the upgrade misses: the previous release's own fragment renamed
+  its Start-menu link "Pi Dash.lnk" to "Open Dash.lnk" inside the old
+  "Pi Dash" Start-menu folder, and that rename is not in its shortcut table,
+  so its removal leaves "Pi Dash\Open Dash.lnk" behind (pointing at the
+  deleted old exe). This custom action deletes those leftovers and the old
+  folder if it is then empty. It never touches the new "Open Dash" folder.
+
+  The old name is derived from ProductName ("Open Dash" -> "Pi Dash",
+  "Open Dash Test" -> "Pi Dash Test"), so the test build only cleans up the
+  old test build.
+
+  No square brackets other than [CustomActionData] in ExeCommand: Windows
+  Installer formats it first, and "[0]"-style text is formatted syntax, so
+  the data is split into named variables rather than indexed.
+
+  Wired in via bundle.windows.wix.fragmentPaths in tauri.conf.json. Deferred +
+  Impersonate="no" (SYSTEM) because this MSI is per-machine: the All-Users
+  start menu is not writable by the installing user. Guarded with Test-Path
+  and always exits 0: nothing to clean up is not an error.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <CustomAction Id="SetRemovePiDashLeftoversData"
+                  Property="RemovePiDashLeftovers"
+                  Value="[ProgramMenuFolder];[DesktopFolder];[ProductName]" />
+    <CustomAction Id="RemovePiDashLeftovers"
+                  Directory="TARGETDIR"
+                  Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="powershell.exe -NoProfile -windowstyle hidden -Command &quot;$pm,$dt,$name = '[CustomActionData]'.Split(';'); $old=$name -replace '^Open Dash','Pi Dash'; if ($old -ne $name) { $f=Join-Path $pm $old; foreach ($n in @('Open Dash.lnk', ($old + '.lnk'))) { $p=Join-Path $f $n; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force } }; if ((Test-Path -LiteralPath $f) -and -not (Get-ChildItem -LiteralPath $f -Force)) { Remove-Item -LiteralPath $f -Force }; $p=Join-Path $dt ($old + '.lnk'); if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force } }; exit 0&quot;" />
+    <InstallExecuteSequence>
+      <Custom Action="SetRemovePiDashLeftoversData" Before="RemovePiDashLeftovers"><![CDATA[NOT REMOVE="ALL"]]></Custom>
+      <Custom Action="RemovePiDashLeftovers" Before="InstallFinalize"><![CDATA[NOT REMOVE="ALL"]]></Custom>
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>

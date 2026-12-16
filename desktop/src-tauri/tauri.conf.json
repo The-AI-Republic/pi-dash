@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Pi Dash",
+  "productName": "Open Dash",
   "version": "0.3.4",
   "identifier": "com.airepublic.pidash.oss",
   "build": {
@@ -42,7 +42,10 @@
     "resources": ["bin/*", "licenses/*"],
     "linux": {
       "deb": {
-        "desktopTemplate": "desktop-template.desktop"
+        "desktopTemplate": "desktop-template.desktop",
+        "provides": ["pi-dash"],
+        "conflicts": ["pi-dash"],
+        "replaces": ["pi-dash"]
       }
     },
     "macOS": {
@@ -50,11 +53,11 @@
     },
     "windows": {
       "nsis": {
-        "installerHooks": "windows-shortcut-name.nsh"
+        "installerHooks": "windows-replace-pi-dash.nsh"
       },
       "wix": {
         "upgradeCode": "c0ff1a95-c156-5632-bbac-108c1634ba84",
-        "fragmentPaths": ["windows-shortcut-name.wxs"]
+        "fragmentPaths": ["windows-replace-pi-dash.wxs"]
       }
     }
   },

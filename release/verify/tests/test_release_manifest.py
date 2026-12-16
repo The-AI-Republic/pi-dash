@@ -1,4 +1,4 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
@@ -166,6 +166,17 @@ class AcceptsAGoodRelease(Base):
         self.assertEqual(code, 0, out)
         self.assertIn("pidash-installer.sh", out)
 
+    def test_runner_release_under_the_opendash_tag_verifies(self):
+        # Every runner release is published under opendash-v<version> and the
+        # legacy pidash-v<version>, each with a manifest naming its own tag.
+        rel = Release(self.root, "runner", "opendash-v0.1.2", {"install.sh": b"#!/bin/sh\n"})
+        code, out = self.verify(rel, "runner", "opendash-v0.1.2")
+        self.assertEqual(code, 0, out)
+        # One tag's manifest never passes for the other tag.
+        code, out = self.verify(rel, "runner", "pidash-v0.1.2")
+        self.assertEqual(code, 1, out)
+        self.assertIn("wrong tag", out)
+
     def test_platform_release_verifies_and_prints_pinned_images(self):
         rel = self.platform_release()
         code, out = self.verify(rel, "platform", "v1.4.0", "--print-images")
@@ -221,6 +232,9 @@ class RejectsWrongFamily(Base):
     def test_family_tag_shape_is_enforced(self):
         with self.assertRaises(ValueError):
             rm.build_manifest(self.root, family="runner", tag="v1.4.0", commit=SHA, repository=REPO)
+        for tag in ("opendash-1.2.3", "open-dash-v1.2.3", "xopendash-v1.2.3"):
+            with self.assertRaises(ValueError):
+                rm.build_manifest(self.root, family="runner", tag=tag, commit=SHA, repository=REPO)
         with self.assertRaises(ValueError):
             rm.build_manifest(self.root, family="platform", tag="pidash-v0.1.2", commit=SHA, repository=REPO)
 

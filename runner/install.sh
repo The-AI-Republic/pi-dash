@@ -8,9 +8,11 @@
 # the user is at the terminal — not the first time they happen to type
 # `pidash` themselves (which may be never).
 #
-# Usage (each release attaches its own copy, pinned to that release):
+# Usage (each release attaches its own copy, pinned to that release; every
+# release is published as opendash-v<version> and, for runners installed
+# before the rename, as pidash-v<version>, each tag with its own copy):
 #   curl --proto '=https' --tlsv1.2 -LsSf \
-#     https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v<version>/install.sh | sh
+#     https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v<version>/install.sh | sh
 #
 # What gets installed is exactly what was verified:
 #
@@ -37,7 +39,7 @@
 #
 # Self-hosted Open Dash: name your server, and sign-in goes there:
 #   curl --proto '=https' --tlsv1.2 -LsSf \
-#     https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v<version>/install.sh \
+#     https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v<version>/install.sh \
 #     | PIDASH_URL=https://pidash.example.com sh
 #
 # The wrapper never picks a server itself. With PIDASH_URL it passes exactly
@@ -82,8 +84,8 @@ fail_after_agent() {
 }
 
 case "$RELEASE_TAG" in
-  pidash-v[0-9]*) ;;
-  *) fail "this install.sh is not from a pidash release. Use the install.sh attached to a pidash-v<version> release on GitHub." ;;
+  opendash-v[0-9]* | pidash-v[0-9]*) ;;
+  *) fail "this install.sh is not from an Open Dash runner release. Use the install.sh attached to an opendash-v<version> release on GitHub." ;;
 esac
 
 # The SHA-256 of each asset this script may install, from this release.

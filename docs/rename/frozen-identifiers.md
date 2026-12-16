@@ -735,18 +735,12 @@ FROM users WHERE first_name = 'Pi Dash'
 FROM users WHERE display_name = 'Pi Dash'
 ```
 
-### B9. Legal entity name in email footers
+### B9. Legal entity name in email footers (retired)
 
-Owner: OSS. Reason: design §9 defers the legal-entity decision (tied to
-the header-cleanup work). The `Pi Dash Software, Inc.` email footers in
-`rust-api/templates/` name the company, not the product, and stay until
-that decision lands — just like the copyright headers (which the rename
-tool already skips by pattern). Frozen so no text phase rewrites the
-footer line it sits on.
-
-```frozen
-Pi Dash Software, Inc.
-```
+Retired 2026-12-15. The owner decided the legal entity is AI Republic, Inc.:
+the email footers in `rust-api/templates/` and the copyright headers now
+name it, and contributor headers read `Open Dash contributors` (design §9).
+Nothing is frozen here any more.
 
 ## C. Runner and CLI on users' machines
 
@@ -779,13 +773,49 @@ Release archives match this shape (frozen as a pattern):
 pidash-(aarch64|x86_64)-[a-z0-9_.-]+\.(tar\.xz|zip)
 ```
 
-### C2. Release tag
+### C2. Release tag (dual: `opendash-v` and legacy `pidash-v`)
 
-Owner: OSS. Reason: installed runners build download URLs from it via
-`tag_for`; the release workflow stamps it into the install wrappers.
+Owner: OSS. Reason: installed runners up to 0.1.38 build download URLs
+from `pidash-v<version>` (`tag_for`) and know no other tag, so every runner
+release from 0.1.39 on is published under BOTH tags at the same commit,
+`opendash-vX.Y.Z` (what new installs and every install link use) and
+`pidash-vX.Y.Z` (what installed runners update from), with the same
+binaries and per-tag install wrappers and signed manifests
+(`docs/wiki/15-releasing.md`, "Dual tags"). Runners from 0.1.39 fetch
+`opendash-v<version>` first and fall back to `pidash-v<version>` on a 404,
+and accept a manifest for either tag of their version from a directory
+(`install.sh` / `install.ps1`).
+
+The bare `pidash-v` string was frozen here until 0.1.39; it is no longer
+listed, so install links and docs may move to `opendash-v`. What keeps
+the legacy tag alive is frozen instead: the legacy prefix in the runner,
+the workflow deriving and publishing both tags, and the wrappers and
+release tooling accepting both. Stopping the `pidash-v` tag is a
+deliberate change to these entries, made only once no supported runner
+predates 0.1.39.
 
 ```frozen
-pidash-v
+pub const LEGACY_TAG_PREFIX: &str = "pidash-v";
+```
+
+```frozen
+pidash_tag="pidash-v$release"
+```
+
+```frozen
+for t in "$TAG" "$OPENDASH_TAG"; do
+```
+
+```frozen
+opendash-v[0-9]* | pidash-v[0-9]*) ;;
+```
+
+```frozen
+-notlike 'pidash-v[0-9]*'
+```
+
+```frozen
+(opendash|pidash)-v
 ```
 
 ### C3. Engine binary and layout
@@ -1089,32 +1119,46 @@ __PIDASH_PATH_END__
 
 ### D1. Tauri product name
 
-Owner: OSS (`desktop`); Private overlays consume it. Reason: Tauri derives
-the Windows MSI upgrade code (pinned from here in P1, see below), the NSIS
-install folder/uninstall key, and Linux deb package names from it; release
-workflows hardcode `"Pi Dash.app"`. Changing it installs a second app on
-Windows/Linux and breaks releases. Frozen with its JSON key for precision;
-the visible name changes elsewhere (titles, Info.plist, shortcuts).
+Owner: OSS (`desktop`); Private overlays consume it. Changed from "Pi Dash"
+to "Open Dash" (2026-12, owner decision, with the store listings under the
+new name). Tauri derives the Windows NSIS install folder and uninstall key,
+the MSI install folder and shortcuts, the Linux deb package name and the
+macOS bundle name from it, so the change ships with a migration:
+
+- NSIS (also how MSI users update): `windows-replace-pi-dash.nsh` removes a
+  previous "Pi Dash" NSIS install (silently, keeping app data) or MSI install
+  (its msiexec uninstall) before installing Open Dash, then recreates the
+  shortcuts the old app had. A failed uninstall leaves the old app intact.
+- MSI: the pinned upgrade code below makes it a major upgrade;
+  `windows-replace-pi-dash.wxs` removes the old Start-menu leftovers.
+- deb: the `open-dash` package `Provides`/`Conflicts`/`Replaces` `pi-dash`.
+- macOS: fresh installs are "Open Dash.app"; in-place updates keep the old
+  bundle file name (the updater swaps the contents), and the Dock/menu show
+  `CFBundleDisplayName` "Open Dash". Release workflows reference
+  `Open Dash.app`.
+
+Frozen at the new values so no text phase rewrites them again:
 
 ```frozen
-"productName": "Pi Dash"
+"productName": "Open Dash"
 ```
 
 ```frozen
-"Pi Dash Test"
+"Open Dash Test"
 ```
 
-Pinned upgrade code (P1 hardening; the value Tauri derives today, so this
-is behavior-neutral). It must never change, even if `productName` ever does:
+Pinned upgrade code (P1 hardening). It is what lets an Open Dash MSI replace
+a Pi Dash one, so it must never change:
 
 ```frozen
 c0ff1a95-c156-5632-bbac-108c1634ba84
 ```
 
-Derived per the Tauri default: UUID v5 in the DNS namespace of the string
-`Pi Dash.exe.app.x64` (verify any time with
-`tauri inspect wix-upgrade-code` from `desktop/`). Frozen as a literal so a
-count change fails the guard.
+It is the Tauri default derived from the old product name (UUID v5 in the
+DNS namespace of `Pi Dash.exe.app.x64`). `tauri inspect wix-upgrade-code`
+now derives a different value from "Open Dash"; the pinned one in
+`tauri.conf.json` wins. Frozen as a literal so a count change fails the
+guard.
 
 ### D2. App identifiers
 

@@ -85,7 +85,7 @@ if (-not (Test-Path $fakeExe)) { throw "could not build $fakeExe" }
 $python = @(Get-Command python.exe, python3.exe -CommandType Application -ErrorAction SilentlyContinue)[0]
 if (-not $python) { throw 'these tests need Python to stamp install.ps1 (runner/scripts/pin_install_wrappers.py)' }
 $pinScript = (Resolve-Path (Join-Path $PSScriptRoot '..\scripts\pin_install_wrappers.py')).Path
-$releaseTag = 'pidash-v0.1.40'
+$releaseTag = 'opendash-v0.1.40'
 $archiveName = 'pidash-x86_64-pc-windows-msvc.zip'
 
 # The archive: pidash.exe at the top, as cargo-dist zips it.
@@ -435,7 +435,7 @@ function Test-OpendashAliasCopy([string] $shell, [string] $installerBody) {
         }
 
         # Verification: each failure installs nothing and replaces nothing.
-        Test-IexCase $shell 'wrapper from the source tree' $installerOk 0 1 @('not from a pidash release') `
+        Test-IexCase $shell 'wrapper from the source tree' $installerOk 0 1 @('not from an Open Dash runner release') `
             -Wrapper $installPs1 -ExpectUntouched -RejectText @('fake-pidash:')
         Test-IexCase $shell 'mixed archive' $installerOk 0 1 @('does not match the digest pinned') -ExpectUntouched -RejectText @('fake-pidash:') `
             -Tamper { param($r) Set-Content -LiteralPath (Join-Path $r.Dir $archiveName) -Value 'another build' -Encoding ASCII }

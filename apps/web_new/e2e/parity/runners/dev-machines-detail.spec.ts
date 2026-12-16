@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Oracle scenarios (NEWFRONT-183): AI dev machines, runner detail, agent
@@ -621,7 +621,7 @@ test(
       expect(byLabel.get("macOS / Linux")?.downloadHref).toBeNull();
       expect(byLabel.get("Windows (PowerShell)")?.downloadHref).toBeNull();
       const msiHref = byLabel.get("Windows (MSI)")?.downloadHref ?? "";
-      expect(msiHref).toContain("releases/download/pidash-v");
+      expect(msiHref).toContain("releases/download/opendash-v");
       expect(msiHref.endsWith(".msi")).toBe(true);
     });
 

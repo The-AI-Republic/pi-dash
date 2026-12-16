@@ -7,8 +7,10 @@
 # right now while the user is at the terminal — not the first time they
 # happen to type `pidash` themselves (which may be never).
 #
-# Usage (each release attaches its own copy, pinned to that release):
-#   irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v<version>/install.ps1 | iex
+# Usage (each release attaches its own copy, pinned to that release; every
+# release is published as opendash-v<version> and, for runners installed
+# before the rename, as pidash-v<version>, each tag with its own copy):
+#   irm https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v<version>/install.ps1 | iex
 #
 # What gets installed is exactly what was verified:
 #
@@ -35,7 +37,7 @@
 #
 # Self-hosted Open Dash: name your server, and sign-in goes there:
 #   $env:PIDASH_URL = 'https://pidash.example.com'
-#   irm https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v<version>/install.ps1 | iex
+#   irm https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v<version>/install.ps1 | iex
 #
 # The wrapper never picks a server itself. With PIDASH_URL it passes exactly
 # that address to `pidash auth login --url`; without it, `pidash auth login`
@@ -103,8 +105,8 @@
         }
     }
 
-    if ($releaseTag -notlike 'pidash-v[0-9]*') {
-        & $fail 'this install.ps1 is not from a pidash release. Use the install.ps1 attached to a pidash-v<version> release on GitHub.'
+    if (($releaseTag -notlike 'opendash-v[0-9]*') -and ($releaseTag -notlike 'pidash-v[0-9]*')) {
+        & $fail 'this install.ps1 is not from an Open Dash runner release. Use the install.ps1 attached to an opendash-v<version> release on GitHub.'
         return
     }
 

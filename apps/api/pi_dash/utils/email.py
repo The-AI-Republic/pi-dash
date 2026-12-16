@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2023-present Pi Dash Software, Inc.
+# SPDX-FileCopyrightText: 2023-present AI Republic, Inc.
 # SPDX-License-Identifier: LicenseRef-Pi Dash-Commercial
 #
 # Licensed under the Pi Dash Commercial License (the "License");

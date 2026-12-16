@@ -2,10 +2,12 @@
 """Stamp the runner install wrappers with their release.
 
 The release workflow runs this on the finished candidate, before the signed
-release manifest is written:
+release manifests are written, once per tag the release is published under
+(``opendash-v<version>`` and the legacy ``pidash-v<version>``):
 
-    python3 -I runner/scripts/pin_install_wrappers.py --tag pidash-v0.1.40 \\
-        --assets candidate/files runner/install.sh runner/install.ps1
+    python3 -I runner/scripts/pin_install_wrappers.py --tag opendash-v0.1.40 \\
+        --assets candidate/files --out candidate/tags/opendash-v0.1.40 \\
+        runner/install.sh runner/install.ps1
 
 Each wrapper in the source tree carries placeholders:
 
@@ -20,8 +22,8 @@ Each wrapper in the source tree carries placeholders:
   chooses between the gnu and musl archives with the same floor, so it
   hands cargo-dist's installer the archive that installer would pick.
 
-The stamped copies are written into the assets directory under the
-wrappers' own names. The step fails, writing nothing, when an asset is
+The stamped copies are written under the wrappers' own names into ``--out``
+(default: the assets directory). The step fails, writing nothing, when an asset is
 missing or not a regular file, a placeholder is unknown or left over, the
 tag is not a runner tag, a wrapper mentions ``releases/latest``, or the
 installer carries no glibc floor for a gnu archive the wrapper names.
@@ -39,7 +41,8 @@ DIGEST_PLACEHOLDER = re.compile(r"@PIDASH_SHA256:([A-Za-z0-9._-]+)@")
 ANY_PLACEHOLDER = re.compile(r"@PIDASH_[A-Za-z0-9_:.-]*@")
 GLIBC_PLACEHOLDER = re.compile(r"@PIDASH_GLIBC_MIN:([A-Za-z0-9._-]+)@")
 INSTALLER = "pidash-installer.sh"
-RUNNER_TAG = re.compile(r"^pidash-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$")
+# Every runner release is published under both tags (docs/wiki/15-releasing.md).
+RUNNER_TAG = re.compile(r"^(opendash|pidash)-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$")
 
 
 class PinError(Exception):
@@ -115,18 +118,21 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--tag", required=True)
     parser.add_argument("--assets", required=True, type=Path)
+    parser.add_argument("--out", type=Path, help="where to write the stamped wrappers (default: --assets)")
     parser.add_argument("wrappers", nargs="+", type=Path)
     args = parser.parse_args(argv)
     try:
         if not RUNNER_TAG.match(args.tag):
-            raise PinError(f"{args.tag!r} is not a runner release tag (pidash-v<version>)")
+            raise PinError(f"{args.tag!r} is not a runner release tag (opendash-v<version> or pidash-v<version>)")
         # Stamp everything first, so a failure writes nothing.
         stamped = [(w.name, pin(w, args.tag, args.assets)) for w in args.wrappers]
     except (PinError, OSError) as err:
         print(f"pin_install_wrappers: {err}", file=sys.stderr)
         return 1
+    out_dir = args.out or args.assets
+    out_dir.mkdir(parents=True, exist_ok=True)
     for name, text in stamped:
-        out = args.assets / name
+        out = out_dir / name
         with out.open("w", encoding="utf-8", newline="") as f:
             f.write(text)
         if name.endswith(".sh"):

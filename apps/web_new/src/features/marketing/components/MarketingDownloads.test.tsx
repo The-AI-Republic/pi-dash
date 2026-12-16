@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Downloads page (CLOUD-007/008). Card order, hrefs, the notice and the
@@ -48,7 +48,7 @@ describe("MarketingDownloads", () => {
     const cli = container.querySelector("#cli-heading")?.closest("section");
     expect(cli?.tagName).toBe("SECTION");
     expect(cli?.querySelector('a[href$=".msi"]')?.getAttribute("href")).toBe(CLI_MSI_URL);
-    expect(CLI_MSI_URL).toContain("releases/download/pidash-v");
+    expect(CLI_MSI_URL).toContain("releases/download/opendash-v");
     expect(cli?.textContent).toContain("opendash auth login");
     expect(cli?.querySelector('a[href="/docs"]')?.getAttribute("href")).toBe("/docs");
   });

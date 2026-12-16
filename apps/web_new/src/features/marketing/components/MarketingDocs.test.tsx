@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Docs page (CLOUD-006). Counts, order and destinations are what the
@@ -44,9 +44,9 @@ describe("MarketingDocs", () => {
     const { container } = render(<MarketingDocs />);
     const blocks = [...container.querySelectorAll("pre")];
     expect(blocks).toHaveLength(5);
-    expect(blocks[0]?.textContent).toContain("releases/download/pidash-v");
+    expect(blocks[0]?.textContent).toContain("releases/download/opendash-v");
     expect(blocks[0]?.textContent).toContain("/install.sh");
-    expect(blocks[1]?.textContent).toContain("releases/download/pidash-v");
+    expect(blocks[1]?.textContent).toContain("releases/download/opendash-v");
     expect(blocks[1]?.textContent).toContain("/install.ps1");
     expect(blocks[2]?.textContent).toContain("opendash auth login");
     expect(blocks[3]?.textContent).toContain("opendash runner add");

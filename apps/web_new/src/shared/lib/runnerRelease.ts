@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The one runner release every install command on the site points at. The
@@ -6,8 +6,10 @@
 // with its tag and archive digests, and they verify the release's signed
 // manifest before installing anything. Never point at releases/latest,
 // which may resolve to a platform release. Bump the tag once a newer
-// signed runner release is published.
+// signed runner release is published. New installs use the opendash-v tag;
+// the same release is also published as pidash-v for installed runners
+// (docs/wiki/15-releasing.md).
 
-export const RUNNER_RELEASE_TAG = "pidash-v0.1.38";
+export const RUNNER_RELEASE_TAG = "opendash-v0.1.39";
 
 export const RUNNER_RELEASE_BASE = `https://github.com/The-AI-Republic/pi-dash/releases/download/${RUNNER_RELEASE_TAG}`;

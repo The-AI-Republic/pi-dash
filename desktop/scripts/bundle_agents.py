@@ -1,4 +1,4 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
@@ -8,7 +8,8 @@ Only `pidash` is staged. The Pi Dash Agent is owned by the CLI release
 (`engine/<version>/` installed by `pidash engine install`) and is never part
 of the desktop bundle.
 
-`--runner-tag` must name one runner release (`pidash-vX.Y.Z`). The archives
+`--runner-tag` must name one runner release (`opendash-vX.Y.Z`, or its legacy
+twin `pidash-vX.Y.Z`). The archives
 are taken from that release only after its signed manifest verifies
 (release/verify/release_manifest.py, cosign pinned to release.yml on main),
 and the staged `pidash` comes from exactly the bytes that were checked. Any
@@ -105,7 +106,7 @@ def verified_runner_archives(tag, archives, cosign="cosign"):
     returns nothing, unless every archive verifies."""
     verifier = release_manifest()
     if not verifier.FAMILIES["runner"]["tag"].match(tag or ""):
-        raise ValueError(f"{tag!r} is not a runner release tag (pidash-vX.Y.Z)")
+        raise ValueError(f"{tag!r} is not a runner release tag (opendash-vX.Y.Z or pidash-vX.Y.Z)")
     if not archives:
         raise ValueError("no archives to verify")
     with tempfile.TemporaryDirectory(prefix="pidash-runner-release-") as directory:
@@ -211,7 +212,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", required=True)
     parser.add_argument(
-        "--runner-tag", required=True, help="the runner release to bundle, pidash-vX.Y.Z"
+        "--runner-tag", required=True, help="the runner release to bundle, opendash-vX.Y.Z (or pidash-vX.Y.Z)"
     )
     parser.add_argument("--output", type=Path, default=Path("bin"))
     parser.add_argument("--cosign", default=os.environ.get("COSIGN", "cosign"))

@@ -2,11 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <!-- Display name shown in Finder, the Dock, the menu bar and Mission
-         Control. The bundle stays Pi Dash.app and productName stays "Pi Dash"
-         (frozen D1/D2: upgrade identity, installer folder, uninstall key);
-         only the visible name changes (P3). Tauri merges this file into the
-         generated Info.plist. -->
+    <!-- Display name shown in the Dock, the menu bar and Mission Control.
+         The bundle is "Open Dash.app" (productName, D1); installs updated
+         in place from a Pi Dash release keep their old "Pi Dash.app" file
+         name, which this key covers. The bundle identifier (D2) is
+         unchanged. Tauri merges this file into the generated Info.plist. -->
     <key>CFBundleDisplayName</key>
     <string>Open Dash</string>
 </dict>
