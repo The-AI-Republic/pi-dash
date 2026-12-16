@@ -1145,14 +1145,14 @@ mod tests {
         let minio = StorageSettings {
             use_minio: true,
             minio_endpoint_ssl: true,
-            endpoint_url: Some("http://pi-dash-minio:9000".to_owned()),
+            endpoint_url: Some("http://open-dash-minio:9000".to_owned()),
             bucket_name: "uploads".to_owned(),
             ..test_storage()
         };
         let server = server_side_storage(&minio, "http", "localhost:8080");
         assert_eq!(
             (server.scheme.as_str(), server.host.as_str()),
-            ("http", "pi-dash-minio:9000")
+            ("http", "open-dash-minio:9000")
         );
         // Credential mode is untouched; only the endpoint moves.
         assert!(server.storage.use_minio);
@@ -1169,7 +1169,7 @@ mod tests {
         .expect("put");
         assert_eq!(
             put.url,
-            "http://pi-dash-minio:9000/uploads/a-user-avatar.png"
+            "http://open-dash-minio:9000/uploads/a-user-avatar.png"
         );
         let delete = sign_delete(
             &server.storage,
@@ -1180,7 +1180,7 @@ mod tests {
             "20260101",
         )
         .expect("delete");
-        assert_eq!(delete.url, "http://pi-dash-minio:9000/uploads/k");
+        assert_eq!(delete.url, "http://open-dash-minio:9000/uploads/k");
         // Outside MinIO mode, or with no endpoint to fall back on, nothing changes.
         let unchanged = |storage: &StorageSettings| ServerSideTarget {
             storage: storage.clone(),
@@ -1210,7 +1210,7 @@ mod tests {
             use_minio: true,
             access_key_id: crate::aws_credentials::PLACEHOLDER_ACCESS_KEY.to_owned(),
             secret_access_key: crate::aws_credentials::PLACEHOLDER_SECRET_KEY.to_owned(),
-            endpoint_url: Some("http://pi-dash-minio:9000".to_owned()),
+            endpoint_url: Some("http://open-dash-minio:9000".to_owned()),
             ..test_storage()
         };
         let server = server_side_storage(&minio, "http", "localhost:8080");
@@ -1370,12 +1370,12 @@ mod tests {
         // Explicit endpoint: trailing slash trimmed, host keeps its port.
         let custom = StorageSettings {
             use_minio: false,
-            endpoint_url: Some("http://pi-dash-minio:9000/".to_owned()),
+            endpoint_url: Some("http://open-dash-minio:9000/".to_owned()),
             ..test_storage()
         };
         let resolved = resolve_server_endpoint(&custom, "https", "public.example").expect("custom");
-        assert_eq!(resolved.url_base, "http://pi-dash-minio:9000");
-        assert_eq!(resolved.signed_host, "pi-dash-minio:9000");
+        assert_eq!(resolved.url_base, "http://open-dash-minio:9000");
+        assert_eq!(resolved.signed_host, "open-dash-minio:9000");
         assert!(resolved.path_style);
         // No endpoint: virtual-hosted AWS default. us-east-1 resolves to
         // the global endpoint (botocore probe A/L), not a regional infix.
@@ -1420,7 +1420,7 @@ mod tests {
         };
         let resolved =
             resolve_server_endpoint(&custom_empty, "https", "public.example").expect("custom");
-        assert_eq!(resolved.url_base, "http://pi-dash-minio:9000");
+        assert_eq!(resolved.url_base, "http://open-dash-minio:9000");
     }
 
     #[test]

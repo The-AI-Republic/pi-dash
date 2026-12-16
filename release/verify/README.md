@@ -4,10 +4,10 @@ Every Pi Dash release is signed with [Sigstore](https://www.sigstore.dev/).
 There are two release families, and each is signed only by its own release
 workflow running on `main`:
 
-| Family   | Tag             | What it ships                                | Signed by                                                                                       |
-| -------- | --------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| runner   | `pidash-vX.Y.Z` | the `pidash` CLI archives, installers, MSI   | `https://github.com/The-AI-Republic/pi-dash/.github/workflows/release.yml@refs/heads/main`      |
-| platform | `vX.Y.Z`        | `setup.sh`, `docker-compose.yml`, the images | `https://github.com/The-AI-Republic/pi-dash/.github/workflows/build-branch.yml@refs/heads/main` |
+| Family   | Tag                                                                      | What it ships                                | Signed by                                                                                       |
+| -------- | ------------------------------------------------------------------------ | -------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| runner   | `opendash-vX.Y.Z` and the legacy `pidash-vX.Y.Z` (each its own manifest) | the `pidash` CLI archives, installers, MSI   | `https://github.com/The-AI-Republic/pi-dash/.github/workflows/release.yml@refs/heads/main`      |
+| platform | `vX.Y.Z`                                                                 | `setup.sh`, `docker-compose.yml`, the images | `https://github.com/The-AI-Republic/pi-dash/.github/workflows/build-branch.yml@refs/heads/main` |
 
 Each GitHub Release has two extra assets:
 
@@ -44,7 +44,7 @@ verifier from the tag you are checking, so the verifier is the code that
 release shipped:
 
 ```bash
-TAG=pidash-v0.1.2   # or v1.4.0 for a platform release
+TAG=opendash-v0.1.39   # or its legacy twin pidash-v0.1.39, or v1.4.0 for a platform release
 docker build -t pidash-release-verify \
   "https://github.com/The-AI-Republic/pi-dash.git#${TAG}:release/verify"
 ```

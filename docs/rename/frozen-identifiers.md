@@ -755,13 +755,49 @@ Release archives match this shape (frozen as a pattern):
 pidash-(aarch64|x86_64)-[a-z0-9_.-]+\.(tar\.xz|zip)
 ```
 
-### C2. Release tag
+### C2. Release tag (dual: `opendash-v` and legacy `pidash-v`)
 
-Owner: OSS. Reason: installed runners build download URLs from it via
-`tag_for`; the release workflow stamps it into the install wrappers.
+Owner: OSS. Reason: installed runners up to 0.1.38 build download URLs
+from `pidash-v<version>` (`tag_for`) and know no other tag, so every runner
+release from 0.1.39 on is published under BOTH tags at the same commit,
+`opendash-vX.Y.Z` (what new installs and every install link use) and
+`pidash-vX.Y.Z` (what installed runners update from), with the same
+binaries and per-tag install wrappers and signed manifests
+(`docs/wiki/15-releasing.md`, "Dual tags"). Runners from 0.1.39 fetch
+`opendash-v<version>` first and fall back to `pidash-v<version>` on a 404,
+and accept a manifest for either tag of their version from a directory
+(`install.sh` / `install.ps1`).
+
+The bare `pidash-v` string was frozen here until 0.1.39; it is no longer
+listed, so install links and docs may move to `opendash-v`. What keeps
+the legacy tag alive is frozen instead: the legacy prefix in the runner,
+the workflow deriving and publishing both tags, and the wrappers and
+release tooling accepting both. Stopping the `pidash-v` tag is a
+deliberate change to these entries, made only once no supported runner
+predates 0.1.39.
 
 ```frozen
-pidash-v
+pub const LEGACY_TAG_PREFIX: &str = "pidash-v";
+```
+
+```frozen
+pidash_tag="pidash-v$release"
+```
+
+```frozen
+for t in "$TAG" "$OPENDASH_TAG"; do
+```
+
+```frozen
+opendash-v[0-9]* | pidash-v[0-9]*) ;;
+```
+
+```frozen
+-notlike 'pidash-v[0-9]*'
+```
+
+```frozen
+(opendash|pidash)-v
 ```
 
 ### C3. Engine binary and layout

@@ -9,7 +9,8 @@
 //!
 //! `--check` reports whether an update is available without performing one.
 //!
-//! The new release is fetched at its immutable tag (`pidash-v<version>`)
+//! The new release is fetched at its immutable tag (`opendash-v<version>`,
+//! or the legacy `pidash-v<version>` when that has no release)
 //! and verified before anything is replaced (`crate::release`): its Sigstore
 //! signed manifest, this target's archive against its signed digest, and the
 //! archive's Open Dash Agent payload. Then, from those same verified bytes, the
