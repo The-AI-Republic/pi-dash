@@ -132,7 +132,7 @@ Windows에서는 MSI 설치 프로그램을 다운로드하여 실행하세요:
 
 <https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-x86_64-pc-windows-msvc.msi>
 
-특정 버전에 고정하려면(또는 프리릴리스를 설치하려면) `latest`를 태그로 바꾸세요. 예: `.../releases/download/pidash-v0.1.4/pidash-installer.sh`. 프리릴리스는 `/latest/`에서 제외되므로, 위의 한 줄 명령은 항상 마지막 안정 릴리스를 제공합니다. 래퍼, 베어 설치 프로그램, Windows 변형을 포함한 전체 버전 고정 방법은 [`runner/README.md`](./runner/README.md#installing-a-specific-version-pinning--prereleases)에 있습니다.
+특정 버전에 고정하려면(또는 프리릴리스를 설치하려면) `latest`를 태그로 바꾸세요. 예: `.../releases/download/opendash-v0.1.39/pidash-installer.sh`. 프리릴리스는 `/latest/`에서 제외되므로, 위의 한 줄 명령은 항상 마지막 안정 릴리스를 제공합니다. 래퍼, 베어 설치 프로그램, Windows 변형을 포함한 전체 버전 고정 방법은 [`runner/README.md`](./runner/README.md#installing-a-specific-version-pinning--prereleases)에 있습니다.
 
 그런 다음 머신을 인증하고 runner를 등록하세요. 표준 흐름은 두 개의 명령으로 이루어집니다:
 

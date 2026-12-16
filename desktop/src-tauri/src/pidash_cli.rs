@@ -4,8 +4,9 @@
 
 //! Detection + installation of the `pidash` CLI (the OSS local runner).
 //!
-//! The OSS team ships `pidash` via cargo-dist; every `pidash-v*.*.*` tag in
-//! github.com/The-AI-Republic/pi-dash is a signed runner release. The
+//! The OSS team ships `pidash` via cargo-dist; every `opendash-v*.*.*` tag in
+//! github.com/The-AI-Republic/pi-dash is a signed runner release (each also
+//! published as the legacy `pidash-v*.*.*` for installed runners). The
 //! desktop release bundles `pidash` from one such tag, staged only after the
 //! release's signed manifest verifies (`desktop/scripts/bundle_agents.py`).
 //!
@@ -450,7 +451,7 @@ fn ensure_on_path(dir: &Path, _home: &Path) -> Vec<String> {
 
 /// What a build with no bundled CLI says instead of downloading one.
 pub(crate) const NO_BUNDLE_MESSAGE: &str = "This build of Open Dash has no bundled pidash CLI to install. \
-Install pidash with the verified installer attached to a pidash-v<version> release \
+Install pidash with the verified installer attached to an opendash-v<version> release \
 (install.sh, or install.ps1 on Windows) at https://github.com/The-AI-Republic/pi-dash/releases, \
 then try again.";
 
@@ -1165,7 +1166,7 @@ mod tests {
         // document that may show a mutable-latest one-liner.
         assert!(
             err.contains("https://github.com/The-AI-Republic/pi-dash/releases")
-                && err.contains("pidash-v"),
+                && err.contains("opendash-v"),
             "{err}"
         );
         assert!(!err.contains("README"), "{err}");

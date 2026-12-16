@@ -34,7 +34,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-/// Base of the release download URLs: `<base>/pidash-v<version>/<asset>`.
+/// Base of the release download URLs: `<base>/<tag>/<asset>`, where the tag
+/// is `opendash-v<version>` or the legacy `pidash-v<version>`
+/// (`crate::release::tags_for`).
 pub const DEFAULT_RELEASE_DOWNLOAD_URL: &str =
     concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/download");
 
@@ -970,6 +972,16 @@ mod tests {
     /// the base URL. Enough of a server for reqwest's GETs.
     #[cfg(unix)]
     async fn serve(files: Vec<(String, Vec<u8>)>) -> String {
+        serve_with_status(files, Vec::new()).await
+    }
+
+    /// [`serve`], but every path in `statuses` answers with that status line
+    /// and an empty body.
+    #[cfg(unix)]
+    async fn serve_with_status(
+        files: Vec<(String, Vec<u8>)>,
+        statuses: Vec<(String, &'static str)>,
+    ) -> String {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -979,15 +991,21 @@ mod tests {
                     return;
                 };
                 let files = files.clone();
+                let statuses = statuses.clone();
                 tokio::spawn(async move {
                     let mut buf = vec![0u8; 8192];
                     let n = sock.read(&mut buf).await.unwrap_or(0);
                     let req = String::from_utf8_lossy(&buf[..n]).to_string();
                     let path = req.split_whitespace().nth(1).unwrap_or("").to_string();
-                    let (status, body) = match files.iter().find(|(p, _)| *p == path) {
-                        Some((_, b)) => ("200 OK", b.clone()),
-                        None => ("404 Not Found", Vec::new()),
-                    };
+                    let (status, body) =
+                        if let Some((_, s)) = statuses.iter().find(|(p, _)| *p == path) {
+                            (*s, Vec::new())
+                        } else {
+                            match files.iter().find(|(p, _)| *p == path) {
+                                Some((_, b)) => ("200 OK", b.clone()),
+                                None => ("404 Not Found", Vec::new()),
+                            }
+                        };
                     let head = format!(
                         "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
                         body.len()
@@ -1001,7 +1019,7 @@ mod tests {
         format!("http://{addr}")
     }
 
-    /// The files of a runner release `pidash-v<cli_version>` carrying
+    /// The files of a runner release `opendash-v<cli_version>` carrying
     /// `body` as this target's archive, served at `/<tag>/<name>`, with a
     /// manifest over `signed` (the archive's bytes as the release signed
     /// them).
@@ -1013,11 +1031,24 @@ mod tests {
         signed: &[u8],
     ) -> Vec<(String, Vec<u8>)> {
         let tag = crate::release::tag_for(cli_version);
+        release_files_at(&tag, &tag, target, body, signed)
+    }
+
+    /// [`release_files`] served at `/<tag>/<name>`, with a manifest that
+    /// names `manifest_tag`.
+    #[cfg(unix)]
+    fn release_files_at(
+        tag: &str,
+        manifest_tag: &str,
+        target: &str,
+        body: Vec<u8>,
+        signed: &[u8],
+    ) -> Vec<(String, Vec<u8>)> {
         let manifest = serde_json::json!({
             "schema": 1,
             "family": "runner",
             "repository": crate::release::repository(),
-            "tag": tag,
+            "tag": manifest_tag,
             "commit": "0123456789abcdef0123456789abcdef01234567",
             "assets": {
                 archive_name(target): {
@@ -1174,6 +1205,148 @@ mod tests {
             "{err:#}"
         );
         assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn install_release_fetches_the_opendash_tag_first() {
+        // Both tags are published; the Open Dash one is used. The legacy
+        // release here would fail its digest check, so using it would fail.
+        let target = "x86_64-unknown-linux-gnu";
+        let body = tarball_with_pidash(target, "0.153.4");
+        let mut files = release_files("0.1.40", target, body.clone(), &body);
+        let legacy = crate::release::legacy_tag_for("0.1.40");
+        files.extend(release_files_at(&legacy, &legacy, target, body, b"other"));
+        let base = serve(files).await;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("engine");
+        let outcome = install_release_from(
+            &base,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome.installed, vec!["0.153.4".to_string()]);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn install_release_falls_back_to_the_legacy_tag_on_404() {
+        // A release published only under `pidash-v<version>`.
+        let target = "x86_64-unknown-linux-gnu";
+        let body = tarball_with_pidash(target, "0.153.4");
+        let legacy = crate::release::legacy_tag_for("0.1.40");
+        let base = serve(release_files_at(
+            &legacy,
+            &legacy,
+            target,
+            body.clone(),
+            &body,
+        ))
+        .await;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("engine");
+        let outcome = install_release_from(
+            &base,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome.installed, vec!["0.153.4".to_string()]);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn install_release_does_not_fall_back_on_other_errors() {
+        // Only a 404 means "no release at this tag". A server error at the
+        // Open Dash tag stops the install, though the legacy tag is good.
+        let target = "x86_64-unknown-linux-gnu";
+        let body = tarball_with_pidash(target, "0.153.4");
+        let legacy = crate::release::legacy_tag_for("0.1.40");
+        let manifest_path = format!(
+            "/{}/{}",
+            crate::release::tag_for("0.1.40"),
+            crate::release::MANIFEST_NAME
+        );
+        let base = serve_with_status(
+            release_files_at(&legacy, &legacy, target, body.clone(), &body),
+            vec![(manifest_path, "500 Internal Server Error")],
+        )
+        .await;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("engine");
+        let err = install_release_from(
+            &base,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("500"), "{err:#}");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn install_release_wants_the_manifest_of_the_tag_it_fetched() {
+        // The legacy release's manifest served under the Open Dash tag: the
+        // signed tag must be the one the files were downloaded from.
+        let target = "x86_64-unknown-linux-gnu";
+        let body = tarball_with_pidash(target, "0.153.4");
+        let base = serve(release_files_at(
+            &crate::release::tag_for("0.1.40"),
+            &crate::release::legacy_tag_for("0.1.40"),
+            target,
+            body.clone(),
+            &body,
+        ))
+        .await;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("engine");
+        let err = install_release_from(
+            &base,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("wrong tag"), "{err:#}");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn install_release_reports_both_tags_when_neither_has_a_release() {
+        let base = serve(Vec::new()).await;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("engine");
+        let err = install_release_from(
+            &base,
+            "0.1.40",
+            "x86_64-unknown-linux-gnu",
+            &root,
+            &crate::release::Signatures::AcceptAll,
+        )
+        .await
+        .unwrap_err();
+        let err = format!("{err:#}");
+        for tag in crate::release::tags_for("0.1.40") {
+            assert!(err.contains(&tag), "{err}");
+        }
     }
 
     #[cfg(unix)]

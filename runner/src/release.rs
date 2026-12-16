@@ -1,10 +1,13 @@
 //! Signed runner releases.
 //!
-//! Every runner release (tag `pidash-vX.Y.Z`) carries `release-manifest.json`
-//! and its Sigstore bundle `release-manifest.json.sigstore.json`, signed
-//! keyless by `.github/workflows/release.yml` on `main`
-//! (`release/verify/README.md`). The manifest lists the SHA-256 and size of
-//! every other asset of that release.
+//! Every runner release is published under two tags at the same commit,
+//! `opendash-vX.Y.Z` and the legacy `pidash-vX.Y.Z` (installed runners up to
+//! 0.1.38 only know the legacy one), with the same binaries. Each tag's
+//! release carries its own `release-manifest.json`, which names that tag, and
+//! its Sigstore bundle `release-manifest.json.sigstore.json`, signed keyless
+//! by `.github/workflows/release.yml` on `main` (`release/verify/README.md`).
+//! The manifest lists the SHA-256 and size of every other asset of that
+//! release.
 //!
 //! Everything `pidash` downloads from a release goes through here, in this
 //! order, and stops at the first failure:
@@ -13,8 +16,9 @@
 //!    for the runner workflow's identity. Nothing in the manifest is read
 //!    before that.
 //! 2. The manifest is a runner manifest for this repository and for the exact
-//!    tag that was asked for, so a platform manifest, another fork's, or an
-//!    older release's never passes.
+//!    tag it was downloaded from (for a directory the caller filled, either
+//!    tag of the exact version asked for), so a platform manifest, another
+//!    fork's, or an older release's never passes.
 //! 3. The archive for this build's target matches its signed digest and size.
 //! 4. The archive's Open Dash Agent payload (`engine/<version>/`) is complete,
 //!    and the archive holds a regular `pidash` executable.
@@ -61,9 +65,27 @@ pub fn repository() -> &'static str {
         .trim_start_matches("https://github.com/")
 }
 
-/// The immutable tag of a runner release version.
+/// Prefix of the tag new installs download from.
+pub const TAG_PREFIX: &str = "opendash-v";
+/// Prefix of the legacy tag every release is also published under: the
+/// updater of installed runners up to 0.1.38 fetches only this one.
+pub const LEGACY_TAG_PREFIX: &str = "pidash-v";
+
+/// The immutable tag of a runner release version (`opendash-v<version>`).
 pub fn tag_for(version: &str) -> String {
-    format!("pidash-v{version}")
+    format!("{TAG_PREFIX}{version}")
+}
+
+/// The legacy tag the same release is also published under
+/// (`pidash-v<version>`).
+pub fn legacy_tag_for(version: &str) -> String {
+    format!("{LEGACY_TAG_PREFIX}{version}")
+}
+
+/// Both tags of `version`, in the order they are fetched: the Open Dash tag
+/// first, then the legacy tag when the first has no release (404).
+pub fn tags_for(version: &str) -> [String; 2] {
+    [tag_for(version), legacy_tag_for(version)]
 }
 
 /// The certificate identity a genuine runner release of `repository` is
@@ -138,23 +160,30 @@ pub struct Manifest {
     pub assets: BTreeMap<String, Asset>,
 }
 
-/// Check the signature over `blob`, then its fields. Nothing in `blob` is
-/// parsed until the signature passed.
+/// Check the signature over `blob`, then its fields; its tag must be one of
+/// `accepted`. Nothing in `blob` is parsed until the signature passed.
 pub async fn verify_manifest(
     blob: &[u8],
     bundle: &[u8],
-    tag: &str,
+    accepted: &[String],
     repository: &str,
     signatures: &Signatures,
 ) -> Result<Manifest> {
     signatures
         .check(blob, bundle, &signer_identity(repository))
         .await?;
-    parse_manifest(blob, tag, repository)
+    parse_manifest_for(blob, accepted, repository)
 }
 
-/// The manifest's own fields, after its signature passed.
+/// The manifest's own fields, after its signature passed; its tag must be
+/// exactly `tag`.
 pub fn parse_manifest(blob: &[u8], tag: &str, repository: &str) -> Result<Manifest> {
+    parse_manifest_for(blob, &[tag.to_string()], repository)
+}
+
+/// The manifest's own fields, after its signature passed; its tag must be
+/// one of `accepted`.
+pub fn parse_manifest_for(blob: &[u8], accepted: &[String], repository: &str) -> Result<Manifest> {
     #[derive(Deserialize)]
     struct Raw {
         schema: Option<u64>,
@@ -185,12 +214,17 @@ pub fn parse_manifest(blob: &[u8], tag: &str, repository: &str) -> Result<Manife
             raw.repository
         );
     }
-    if raw.tag.as_deref() != Some(tag) {
-        bail!(
-            "wrong tag: the manifest is for {:?}, expected {tag:?}",
-            raw.tag
-        );
-    }
+    let tag = match raw.tag {
+        Some(tag) if accepted.contains(&tag) => tag,
+        other => bail!(
+            "wrong tag: the manifest is for {other:?}, expected {}",
+            accepted
+                .iter()
+                .map(|t| format!("{t:?}"))
+                .collect::<Vec<_>>()
+                .join(" or ")
+        ),
+    };
     if raw.images.is_some() {
         bail!("a runner manifest lists no images");
     }
@@ -224,7 +258,7 @@ pub fn parse_manifest(blob: &[u8], tag: &str, repository: &str) -> Result<Manife
         assets.insert(name, asset);
     }
     Ok(Manifest {
-        tag: tag.to_string(),
+        tag,
         commit,
         assets,
     })
@@ -277,6 +311,10 @@ pub struct StagedRelease {
 /// target's archive, check it against the manifest and unpack it into
 /// `staging`. `staging` should be inside the engine root, so the engine can
 /// be moved into place with a rename. Nothing outside `staging` is touched.
+///
+/// The release is fetched from `opendash-v<version>`, or from the legacy
+/// `pidash-v<version>` when the first has no manifest (404). Everything,
+/// the manifest's tag included, then comes from that one tag.
 pub async fn fetch_and_stage(
     base: &str,
     version: &str,
@@ -284,13 +322,17 @@ pub async fn fetch_and_stage(
     staging: &Path,
     signatures: &Signatures,
 ) -> Result<StagedRelease> {
-    let tag = tag_for(version);
     let client = http_client()?;
-    for name in [MANIFEST_NAME, BUNDLE_NAME] {
-        download(&client, &asset_url(base, &tag, name), &staging.join(name)).await?;
-    }
+    let tag = fetch_manifest(&client, base, version, staging).await?;
+    download(
+        &client,
+        &asset_url(base, &tag, BUNDLE_NAME),
+        &staging.join(BUNDLE_NAME),
+    )
+    .await?;
+    let accepted = [tag.clone()];
     // Check the signature before downloading the ~95 MB archive.
-    let manifest = read_verified_manifest(staging, &tag, signatures).await?;
+    let manifest = read_verified_manifest(staging, &accepted, signatures).await?;
     let archive = crate::pidash_agent::install::archive_name(target);
     if !manifest.assets.contains_key(&archive) {
         bail!("{tag}'s signed manifest lists no {archive}; refusing to install");
@@ -301,19 +343,56 @@ pub async fn fetch_and_stage(
         &staging.join(&archive),
     )
     .await?;
-    stage_from_dir(staging, version, target, signatures).await
+    stage_verified(staging, version, target, &accepted, signatures).await
+}
+
+/// Download `version`'s manifest into `staging` from the first of
+/// [`tags_for`] that has one; returns that tag. Only a 404 moves on to the
+/// next tag: any other failure stops here.
+async fn fetch_manifest(
+    client: &reqwest::Client,
+    base: &str,
+    version: &str,
+    staging: &Path,
+) -> Result<String> {
+    let tags = tags_for(version);
+    for tag in &tags {
+        let url = asset_url(base, tag, MANIFEST_NAME);
+        match try_download(client, &url, &staging.join(MANIFEST_NAME)).await? {
+            Fetched::Done => return Ok(tag.clone()),
+            Fetched::NotFound => {
+                tracing::debug!(%url, "no runner release at this tag; trying the next one")
+            }
+        }
+    }
+    bail!(
+        "no {MANIFEST_NAME} for version {version} at {} (404 Not Found)",
+        tags.join(" or ")
+    )
 }
 
 /// Steps 1 to 4 on a directory that already holds the manifest, its bundle
-/// and the archive (what [`fetch_and_stage`] downloads).
+/// and the archive (what [`fetch_and_stage`] downloads). The manifest may
+/// name either tag of `version` ([`tags_for`]), since the caller does not say
+/// which release the files came from; both carry the same binaries.
 pub async fn stage_from_dir(
     dir: &Path,
     version: &str,
     target: &str,
     signatures: &Signatures,
 ) -> Result<StagedRelease> {
-    let tag = tag_for(version);
-    let manifest = read_verified_manifest(dir, &tag, signatures).await?;
+    stage_verified(dir, version, target, &tags_for(version), signatures).await
+}
+
+async fn stage_verified(
+    dir: &Path,
+    version: &str,
+    target: &str,
+    accepted: &[String],
+    signatures: &Signatures,
+) -> Result<StagedRelease> {
+    let manifest = read_verified_manifest(dir, accepted, signatures).await?;
+    let tag = manifest.tag.clone();
     let archive_name = crate::pidash_agent::install::archive_name(target);
     if !manifest.assets.contains_key(&archive_name) {
         bail!("{tag}'s signed manifest lists no {archive_name}; refusing to install");
@@ -383,14 +462,19 @@ fn find_binary(extracted: &Path, windows: bool) -> Result<PathBuf> {
 
 async fn read_verified_manifest(
     dir: &Path,
-    tag: &str,
+    accepted: &[String],
     signatures: &Signatures,
 ) -> Result<Manifest> {
     let blob = read_release_file(dir, MANIFEST_NAME).await?;
     let bundle = read_release_file(dir, BUNDLE_NAME).await?;
-    verify_manifest(&blob, &bundle, tag, repository(), signatures)
+    verify_manifest(&blob, &bundle, accepted, repository(), signatures)
         .await
-        .with_context(|| format!("{tag} does not verify; nothing was installed"))
+        .with_context(|| {
+            format!(
+                "{} does not verify; nothing was installed",
+                accepted.join(" / ")
+            )
+        })
 }
 
 async fn read_release_file(dir: &Path, name: &str) -> Result<Vec<u8>> {
@@ -414,12 +498,32 @@ pub(crate) fn http_client() -> Result<reqwest::Client> {
         .context("building HTTP client")
 }
 
+/// Whether [`try_download`] wrote the file or the server had none.
+enum Fetched {
+    Done,
+    NotFound,
+}
+
 async fn download(client: &reqwest::Client, url: &str, dest: &Path) -> Result<()> {
-    let mut response = client
+    match try_download(client, url, dest).await? {
+        Fetched::Done => Ok(()),
+        Fetched::NotFound => bail!("downloading {url}: 404 Not Found"),
+    }
+}
+
+/// Download `url` into `dest`; [`Fetched::NotFound`] (and nothing written)
+/// on a 404, an error on any other failure.
+async fn try_download(client: &reqwest::Client, url: &str, dest: &Path) -> Result<Fetched> {
+    let response = client
         .get(url)
         .send()
         .await
-        .and_then(reqwest::Response::error_for_status)
+        .with_context(|| format!("downloading {url}"))?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(Fetched::NotFound);
+    }
+    let mut response = response
+        .error_for_status()
         .with_context(|| format!("downloading {url}"))?;
     let mut file = tokio::fs::File::create(dest)
         .await
@@ -432,7 +536,7 @@ async fn download(client: &reqwest::Client, url: &str, dest: &Path) -> Result<()
         file.write_all(&chunk).await?;
     }
     file.flush().await?;
-    Ok(())
+    Ok(Fetched::Done)
 }
 
 /// SHA-256 and size of a regular file, refusing anything else (a symlink

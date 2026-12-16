@@ -36,7 +36,10 @@ installers, the self-host assets and the Docker images.
    unless the downloaded candidate matches the approved manifest digest file
    for file, then checks that the live tag ruleset still enforces the gate,
    then creates the release tag at the scanned SHA and publishes exactly the
-   scanned files and image digests. Images get their version tag first and
+   scanned files and image digests. A runner release gets two tags at that
+   SHA, `opendash-vX.Y.Z` and the legacy `pidash-vX.Y.Z`: the shared assets
+   are scanned once, and each tag's own wrappers and manifest are scanned
+   with them (`docs/wiki/15-releasing.md`). Images get their version tag first and
    `:stable` / `:latest` last. Its `if:` requires the scan job's success and
    never uses `always()`.
 
@@ -80,8 +83,8 @@ workflows must run the checker from the `gate/` checkout of `${{ github.sha }}`.
 non-publishing scopes (checks, pull request comments, code scanning).
 
 The publisher also holds `id-token: write`, which it uses only to sign the
-scanned `release-manifest.json` with Sigstore. The signature bundle is the
-one file it adds after the scan; it verifies that bundle with
+scanned `release-manifest.json` with Sigstore (one per tag for a runner
+release). The signature bundle is the one file it adds after the scan; it verifies that bundle with
 `release/verify/release_manifest.py` before it creates the tag
 (`release/verify/README.md`).
 
