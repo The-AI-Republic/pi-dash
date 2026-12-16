@@ -40,7 +40,10 @@ use super::schema::{
 use crate::util::paths::Paths;
 
 /// Keychain service name of every item.
-pub const KEYRING_SERVICE: &str = "pidash";
+pub const KEYRING_SERVICE: &str = "opendash";
+/// Service name from before the Open Dash rename. Items found under it are
+/// moved to [`KEYRING_SERVICE`] the first time they are read.
+pub const LEGACY_KEYRING_SERVICE: &str = "pidash";
 /// Item of the default workspace's daemon credential.
 pub const ITEM_DEFAULT_MACHINE_TOKEN: &str = "machine-token";
 /// Prefix of the items of the other workspaces' daemon credentials.
@@ -130,11 +133,61 @@ pub trait SecretBackend: Send + Sync {
 /// config directory, so two isolated installs never share a credential.
 struct OsKeyring {
     scope: String,
+    /// The same install's config directory under its other default name
+    /// (legacy `pidash` folder vs `opendash` folder), when `scope` is one
+    /// of the two defaults. Items written before the folder move carry it.
+    legacy_scope: Option<String>,
 }
 
 impl OsKeyring {
+    /// The keychain for the install whose config directory is `config_dir`.
+    /// The two default config directories are one install: the scope is
+    /// always the Open Dash one, and the legacy one is only read from.
+    fn for_config_dir(config_dir: &std::path::Path) -> Self {
+        let (scope, legacy_scope) = scopes_for(
+            config_dir,
+            crate::util::paths::default_config_dirs()
+                .as_ref()
+                .map(|(new, legacy)| (new.as_path(), legacy.as_path())),
+        );
+        Self {
+            scope,
+            legacy_scope,
+        }
+    }
+
     fn user(&self, item: &str) -> String {
         format!("{item}@{}", self.scope)
+    }
+
+    /// Every `(service, user)` an item may be stored under, the current
+    /// one first. The rest are where a version from before the rename, or
+    /// from before the folder move, left it.
+    fn locations(&self, item: &str) -> Vec<(&'static str, String)> {
+        let mut out = vec![(KEYRING_SERVICE, self.user(item))];
+        if let Some(legacy) = &self.legacy_scope {
+            out.push((KEYRING_SERVICE, format!("{item}@{legacy}")));
+        }
+        out.push((LEGACY_KEYRING_SERVICE, self.user(item)));
+        if let Some(legacy) = &self.legacy_scope {
+            out.push((LEGACY_KEYRING_SERVICE, format!("{item}@{legacy}")));
+        }
+        out
+    }
+}
+
+/// The scope to store under and the legacy scope to also read, for an
+/// install at `config_dir`, given the two default config directories.
+fn scopes_for(
+    config_dir: &std::path::Path,
+    defaults: Option<(&std::path::Path, &std::path::Path)>,
+) -> (String, Option<String>) {
+    match defaults {
+        Some((new, legacy)) if config_dir == new || config_dir == legacy => (
+            new.display().to_string(),
+            Some(legacy.display().to_string()),
+        ),
+        _ => (config_dir.display().to_string(), None),
     }
 }
 
@@ -165,14 +218,30 @@ impl SecretBackend for OsKeyring {
     }
 
     fn get(&self, item: &str) -> Result<Option<String>, SecretError> {
-        let user = self.user(item);
+        let locations = self.locations(item);
         bounded(move || {
-            let entry = keyring::Entry::new(KEYRING_SERVICE, &user).map_err(keyring_error)?;
-            match entry.get_password() {
-                Ok(v) => Ok(Some(v)),
-                Err(keyring::Error::NoEntry) => Ok(None),
-                Err(e) => Err(keyring_error(e)),
+            for (index, (service, user)) in locations.iter().enumerate() {
+                let entry = keyring::Entry::new(service, user).map_err(keyring_error)?;
+                let value = match entry.get_password() {
+                    Ok(v) => v,
+                    Err(keyring::Error::NoEntry) => continue,
+                    // An item that cannot be read at an old location must
+                    // not hide a missing one at the current location.
+                    Err(_) if index > 0 => continue,
+                    Err(e) => return Err(keyring_error(e)),
+                };
+                if index > 0 {
+                    // Found where an older version left it: move it. The
+                    // old item goes only once the new one is stored.
+                    let (service, user) = &locations[0];
+                    let current = keyring::Entry::new(service, user).map_err(keyring_error)?;
+                    if current.set_password(&value).is_ok() {
+                        let _ = entry.delete_credential();
+                    }
+                }
+                return Ok(Some(value));
             }
+            Ok(None)
         })
     }
 
@@ -196,38 +265,46 @@ impl SecretBackend for OsKeyring {
     }
 
     fn get_all(&self, item: &str) -> Vec<String> {
-        let user = self.user(item);
+        let locations = self.locations(item);
         bounded(move || {
-            let entry = keyring::Entry::new(KEYRING_SERVICE, &user).map_err(keyring_error)?;
-            Ok(match entry.get_password() {
-                Ok(v) => vec![v],
-                Err(keyring::Error::Ambiguous(dups)) => {
-                    dups.iter().filter_map(|d| d.get_password().ok()).collect()
+            let mut values = Vec::new();
+            for (service, user) in &locations {
+                let entry = keyring::Entry::new(service, user).map_err(keyring_error)?;
+                match entry.get_password() {
+                    Ok(v) => values.push(v),
+                    Err(keyring::Error::Ambiguous(dups)) => {
+                        values.extend(dups.iter().filter_map(|d| d.get_password().ok()));
+                    }
+                    Err(_) => {}
                 }
-                Err(_) => Vec::new(),
-            })
+            }
+            Ok(values)
         })
         .unwrap_or_default()
     }
 
     fn delete(&self, item: &str) -> Result<(), SecretError> {
-        let user = self.user(item);
+        // Every location: an item left where an older version stored it
+        // would otherwise come back on the next read.
+        let locations = self.locations(item);
         bounded(move || {
-            let entry = keyring::Entry::new(KEYRING_SERVICE, &user).map_err(keyring_error)?;
-            match entry.delete_credential() {
-                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-                // Duplicates: delete every one of them.
-                Err(keyring::Error::Ambiguous(dups)) => {
-                    for d in dups {
-                        match d.delete_credential() {
-                            Ok(()) | Err(keyring::Error::NoEntry) => {}
-                            Err(e) => return Err(keyring_error(e)),
+            for (service, user) in &locations {
+                let entry = keyring::Entry::new(service, user).map_err(keyring_error)?;
+                match entry.delete_credential() {
+                    Ok(()) | Err(keyring::Error::NoEntry) => {}
+                    // Duplicates: delete every one of them.
+                    Err(keyring::Error::Ambiguous(dups)) => {
+                        for d in dups {
+                            match d.delete_credential() {
+                                Ok(()) | Err(keyring::Error::NoEntry) => {}
+                                Err(e) => return Err(keyring_error(e)),
+                            }
                         }
                     }
-                    Ok(())
+                    Err(e) => return Err(keyring_error(e)),
                 }
-                Err(e) => Err(keyring_error(e)),
             }
+            Ok(())
         })
     }
 }
@@ -425,9 +502,7 @@ pub fn backend_for(paths: &Paths) -> Arc<dyn SecretBackend> {
     if cfg!(test) || std::env::var(KEYRING_ENV).is_ok_and(|v| v.eq_ignore_ascii_case("off")) {
         return Arc::new(Disabled);
     }
-    Arc::new(OsKeyring {
-        scope: paths.config_dir.display().to_string(),
-    })
+    Arc::new(OsKeyring::for_config_dir(&paths.config_dir))
 }
 
 /// Which keychain items the command holding a [`ForgetUnreadable`] owns.
@@ -1387,6 +1462,7 @@ mod tests {
     fn os_keychain_round_trip() {
         let backend = OsKeyring {
             scope: format!("pidash-test-{}", uuid::Uuid::new_v4()),
+            legacy_scope: None,
         };
         backend
             .probe()
@@ -1400,5 +1476,78 @@ mod tests {
         backend.delete("item").unwrap();
         assert_eq!(backend.get("item").unwrap(), None);
         backend.delete("item").unwrap();
+    }
+
+    /// An item stored by a version from before the rename (old service
+    /// name, old config folder as scope) is found, moved to the current
+    /// location, and gone from the old one. Real keychain; ignored like
+    /// [`os_keychain_round_trip`].
+    #[test]
+    #[ignore]
+    fn os_keychain_moves_a_legacy_item() {
+        let id = uuid::Uuid::new_v4();
+        let backend = OsKeyring {
+            scope: format!("opendash-test-{id}"),
+            legacy_scope: Some(format!("pidash-test-{id}")),
+        };
+        backend
+            .probe()
+            .expect("no OS keychain answers on this host");
+        let old_user = format!("item@pidash-test-{id}");
+        let old = keyring::Entry::new(LEGACY_KEYRING_SERVICE, &old_user).unwrap();
+        old.set_password("legacy-secret").unwrap();
+
+        assert_eq!(
+            backend.get("item").unwrap().as_deref(),
+            Some("legacy-secret")
+        );
+        assert!(matches!(old.get_password(), Err(keyring::Error::NoEntry)));
+        let current = keyring::Entry::new(KEYRING_SERVICE, &backend.user("item")).unwrap();
+        assert_eq!(current.get_password().unwrap(), "legacy-secret");
+
+        backend.delete("item").unwrap();
+        assert_eq!(backend.get("item").unwrap(), None);
+    }
+
+    #[test]
+    fn the_two_default_config_folders_are_one_keychain_scope() {
+        use std::path::Path;
+        let new = Path::new("/home/u/.config/opendash");
+        let legacy = Path::new("/home/u/.config/pidash");
+        let defaults = Some((new, legacy));
+        // Either default folder: stored under the Open Dash one, the
+        // legacy one also read.
+        for dir in [new, legacy] {
+            assert_eq!(
+                scopes_for(dir, defaults),
+                (
+                    "/home/u/.config/opendash".to_owned(),
+                    Some("/home/u/.config/pidash".to_owned())
+                )
+            );
+        }
+        // An install with its own folder keeps its own scope.
+        assert_eq!(
+            scopes_for(Path::new("/opt/app/config"), defaults),
+            ("/opt/app/config".to_owned(), None)
+        );
+        assert_eq!(
+            scopes_for(legacy, None),
+            ("/home/u/.config/pidash".to_owned(), None)
+        );
+
+        let backend = OsKeyring {
+            scope: "new".to_owned(),
+            legacy_scope: Some("old".to_owned()),
+        };
+        assert_eq!(
+            backend.locations("item"),
+            vec![
+                ("opendash", "item@new".to_owned()),
+                ("opendash", "item@old".to_owned()),
+                ("pidash", "item@new".to_owned()),
+                ("pidash", "item@old".to_owned()),
+            ]
+        );
     }
 }

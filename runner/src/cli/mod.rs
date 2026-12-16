@@ -483,6 +483,15 @@ pub enum Command {
 
 pub async fn run(cli: Cli) -> Result<()> {
     crate::util::logging::init(&cli.log)?;
+    // The daemon, before it resolves or opens anything, moves the folders
+    // an install from before the Open Dash rename lives in. Only the
+    // daemon: every other command may run beside a daemon that is still
+    // using them.
+    if matches!(cli.command, Some(Command::Run(_))) {
+        for note in crate::util::paths::migrate_legacy_default_dirs() {
+            tracing::info!("{note}");
+        }
+    }
     let paths = crate::util::paths::Paths::resolve(cli.config_dir.clone(), cli.data_dir.clone())?;
     tracing::debug!(?paths, "resolved runner paths");
 
@@ -641,11 +650,11 @@ mod tests {
             .chain(args.iter().copied())
             .map(str::to_owned)
             .collect();
-        let env: Vec<(String, String)> =
-            env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
-        let lookup = move |key: &str| {
-            env.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
-        };
+        let env: Vec<(String, String)> = env
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        let lookup = move |key: &str| env.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
         super::should_warn_pidash_deprecated(invoked, &argv, tty, alias, &lookup)
     }
 
@@ -667,7 +676,13 @@ mod tests {
         for internal in ["__run", "__managed", "connect"] {
             assert!(!warn("pidash", &[internal], true, true, &[]), "{internal}");
         }
-        assert!(!warn("pidash", &["issue"], true, true, &[("PIDASH_RUN_ID", "r1")]));
+        assert!(!warn(
+            "pidash",
+            &["issue"],
+            true,
+            true,
+            &[("PIDASH_RUN_ID", "r1")]
+        ));
         assert!(!warn("pidash", &["status"], false, true, &[]));
         assert!(!warn("pidash", &["status"], true, false, &[]));
         assert!(!warn(
@@ -678,7 +693,13 @@ mod tests {
             &[("PIDASH_NO_DEPRECATION_WARNING", "1")]
         ));
         // Blank values count as unset.
-        assert!(warn("pidash", &["status"], true, true, &[("PIDASH_RUN_ID", " ")]));
+        assert!(warn(
+            "pidash",
+            &["status"],
+            true,
+            true,
+            &[("PIDASH_RUN_ID", " ")]
+        ));
     }
 
     /// Every name clap serves must appear in [`COMMAND_CLASSES`]. A new

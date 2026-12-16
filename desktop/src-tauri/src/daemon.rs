@@ -56,7 +56,10 @@ const ENROL_TIMEOUT: Duration = Duration::from_secs(90);
 // ---------------------------------------------------------------------------
 
 /// The standard daemon's directories, resolved exactly as the CLI resolves
-/// them with no override: `ProjectDirs("so", "pidash", "pidash")`.
+/// them with no override (`runner/src/util/paths.rs`): the Open Dash
+/// folders `ProjectDirs("so", "opendash", "opendash")` once they exist, the
+/// legacy `ProjectDirs("so", "pidash", "pidash")` while only those exist.
+/// The runtime directory, which holds the socket, keeps its legacy name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DaemonPaths {
     pub config_dir: PathBuf,
@@ -64,17 +67,30 @@ pub struct DaemonPaths {
     pub runtime_dir: PathBuf,
 }
 
+/// The daemon's rule for a default folder: the Open Dash one once it
+/// exists, the legacy one while only that exists, the Open Dash one on a
+/// fresh machine.
+fn prefer_existing(new: &Path, legacy: &Path) -> PathBuf {
+    if new.exists() || !legacy.exists() {
+        new.to_path_buf()
+    } else {
+        legacy.to_path_buf()
+    }
+}
+
 impl DaemonPaths {
     pub fn standard() -> Result<Self, String> {
-        let dirs = directories::ProjectDirs::from("so", "pidash", "pidash")
-            .ok_or("unable to resolve the standard Open Dash directories")?;
-        let data_dir = dirs.data_dir().to_path_buf();
-        let runtime_dir = dirs
+        const UNRESOLVED: &str = "unable to resolve the standard Open Dash directories";
+        let dirs =
+            directories::ProjectDirs::from("so", "opendash", "opendash").ok_or(UNRESOLVED)?;
+        let legacy = directories::ProjectDirs::from("so", "pidash", "pidash").ok_or(UNRESOLVED)?;
+        let data_dir = prefer_existing(dirs.data_dir(), legacy.data_dir());
+        let runtime_dir = legacy
             .runtime_dir()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| data_dir.join("runtime"));
         Ok(Self {
-            config_dir: dirs.config_dir().to_path_buf(),
+            config_dir: prefer_existing(dirs.config_dir(), legacy.config_dir()),
             data_dir,
             runtime_dir,
         })

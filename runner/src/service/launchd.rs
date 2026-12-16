@@ -565,7 +565,7 @@ fn describe_exit_status(status: LaunchdExitStatus, raw_status: i32) -> String {
         } => format!(
             "Daemon aborted (LastExitStatus={raw_status} = SIGABRT{}) shortly after launch. \
              Most likely a Rust panic or a libc assertion. Check the daemon's \
-             stderr log at `~/Library/Application Support/so.pidash.pidash/logs/runner.err.log` \
+             stderr log at `~/Library/Application Support/so.opendash.opendash/logs/runner.err.log` \
              (macOS) for the panic message.",
             if core_dumped { ", core dumped" } else { "" }
         ),
@@ -586,11 +586,11 @@ fn describe_exit_status(status: LaunchdExitStatus, raw_status: i32) -> String {
             "Daemon exited with non-zero status {code} (LastExitStatus={raw_status}) shortly \
              after launch. \
              Usually a config / credential error — check the daemon's stderr \
-             log at `~/Library/Application Support/so.pidash.pidash/logs/runner.err.log`."
+             log at `~/Library/Application Support/so.opendash.opendash/logs/runner.err.log`."
         ),
         LaunchdExitStatus::Other(raw) => format!(
             "Daemon stopped with unrecognized launchd LastExitStatus={raw}. \
-             Check the daemon's stderr log at `~/Library/Application Support/so.pidash.pidash/logs/runner.err.log`."
+             Check the daemon's stderr log at `~/Library/Application Support/so.opendash.opendash/logs/runner.err.log`."
         ),
     }
 }
@@ -804,7 +804,7 @@ mod tests {
         let stdout = r#"{
 	"StandardOutPath" = "/Users/irichard/Library/Application Support/so.pidash.pidash/logs/runner.out.log";
 	"LimitLoadToSessionType" = "Aqua";
-	"StandardErrorPath" = "/Users/irichard/Library/Application Support/so.pidash.pidash/logs/runner.err.log";
+	"StandardErrorPath" = "/Users/irichard/Library/Application Support/so.opendash.opendash/logs/runner.err.log";
 	"Label" = "so.pidash.daemon";
 	"OnDemand" = false;
 	"LastExitStatus" = 0;
