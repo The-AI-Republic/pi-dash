@@ -57,7 +57,7 @@ function restoreData() {
     local BACKUP_FOLDER=${1:-$PWD}
 
     local dockerServiceStatus
-    dockerServiceStatus=$($COMPOSE_CMD ls --filter name=pi-dash-app --format=json | jq -r .[0].Status)
+    dockerServiceStatus=$($COMPOSE_CMD ls --filter name=open-dash-app --format=json | jq -r .[0].Status)
     local dockerServicePrefix
     dockerServicePrefix="running"
 
@@ -69,10 +69,10 @@ function restoreData() {
     local volume_suffix
     volume_suffix="_pgdata|_redisdata|_uploads|_rabbitmq_data"
     local volumes
-    volumes=$(docker volume ls -f "name=pi-dash-app" --format "{{.Name}}" | grep -E "$volume_suffix")
+    volumes=$(docker volume ls -f "name=open-dash-app" --format "{{.Name}}" | grep -E "$volume_suffix")
     # Check if there are any matching volumes
     if [ -z "$volumes" ]; then
-        echo ".....No volumes found starting with 'pi-dash-app'"
+        echo ".....No volumes found starting with 'open-dash-app'"
         exit 1
     fi
     

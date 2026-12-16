@@ -1,7 +1,7 @@
 #!/bin/bash
 
 BRANCH=${BRANCH:-master}
-SERVICE_FOLDER=pi-dash-app
+SERVICE_FOLDER=open-dash-app
 SCRIPT_DIR=$PWD
 PI_DASH_INSTALL_DIR=$PWD/$SERVICE_FOLDER
 export APP_RELEASE="stable"
@@ -15,7 +15,7 @@ OS_NAME=$(uname)
 mkdir -p $PI_DASH_INSTALL_DIR/archive
 
 DOCKER_FILE_PATH=$PI_DASH_INSTALL_DIR/docker-compose.yml
-DOCKER_ENV_PATH=$PI_DASH_INSTALL_DIR/pi_dash.env
+DOCKER_ENV_PATH=$PI_DASH_INSTALL_DIR/open_dash.env
 
 function print_header() {
 clear
@@ -138,8 +138,8 @@ function getStackName() {
 
 function syncEnvFile(){
     echo "Syncing environment variables..." >&2
-    if [ -f "$PI_DASH_INSTALL_DIR/pi_dash.env.bak" ]; then        
-        # READ keys of pi_dash.env and update the values from pi_dash.env.bak
+    if [ -f "$PI_DASH_INSTALL_DIR/open_dash.env.bak" ]; then        
+        # READ keys of open_dash.env and update the values from open_dash.env.bak
         while IFS= read -r line
         do
             # ignore if the line is empty or starts with #
@@ -147,19 +147,19 @@ function syncEnvFile(){
                 continue
             fi
             key=$(echo "$line" | cut -d'=' -f1)
-            value=$(getEnvValue "$key" "$PI_DASH_INSTALL_DIR/pi_dash.env.bak")
+            value=$(getEnvValue "$key" "$PI_DASH_INSTALL_DIR/open_dash.env.bak")
             if [ -n "$value" ]; then
                 updateEnvFile "$key" "$value" "$DOCKER_ENV_PATH"
             fi
         done < "$DOCKER_ENV_PATH"
 
-        value=$(getEnvValue "STACK_NAME" "$PI_DASH_INSTALL_DIR/pi_dash.env.bak")
+        value=$(getEnvValue "STACK_NAME" "$PI_DASH_INSTALL_DIR/open_dash.env.bak")
         if [ -n "$value" ]; then
             updateEnvFile "STACK_NAME" "$value" "$DOCKER_ENV_PATH"
         fi
     fi
     echo "Environment variables synced successfully" >&2
-    rm -f $PI_DASH_INSTALL_DIR/pi_dash.env.bak
+    rm -f $PI_DASH_INSTALL_DIR/open_dash.env.bak
 }
 
 function getEnvValue() {
@@ -316,7 +316,7 @@ function download() {
     if [ -f "$DOCKER_ENV_PATH" ];
     then
         cp "$DOCKER_ENV_PATH" "$PI_DASH_INSTALL_DIR/archive/$TS.env"
-        cp "$DOCKER_ENV_PATH" "$PI_DASH_INSTALL_DIR/pi_dash.env.bak"
+        cp "$DOCKER_ENV_PATH" "$PI_DASH_INSTALL_DIR/open_dash.env.bak"
     fi
 
     mv $PI_DASH_INSTALL_DIR/variables-upgrade.env $DOCKER_ENV_PATH
@@ -639,9 +639,9 @@ function viewLogs(){
                 4) viewSpecificLogs "migrator";;
                 5) viewSpecificLogs "live";;
                 6) viewSpecificLogs "proxy";;
-                7) viewSpecificLogs "pi-dash-redis";;
-                8) viewSpecificLogs "pi-dash-db";;
-                9) viewSpecificLogs "pi-dash-minio";;
+                7) viewSpecificLogs "open-dash-redis";;
+                8) viewSpecificLogs "open-dash-db";;
+                9) viewSpecificLogs "open-dash-minio";;
                 0) askForAction;;
                 *) echo "INVALID SERVICE NAME SUPPLIED";;
             esac
@@ -656,9 +656,9 @@ function viewLogs(){
             migrator) viewSpecificLogs "migrator";;
             live) viewSpecificLogs "live";;
             proxy) viewSpecificLogs "proxy";;
-            redis) viewSpecificLogs "pi-dash-redis";;
-            postgres) viewSpecificLogs "pi-dash-db";;
-            minio) viewSpecificLogs "pi-dash-minio";;
+            redis) viewSpecificLogs "open-dash-redis";;
+            postgres) viewSpecificLogs "open-dash-db";;
+            minio) viewSpecificLogs "open-dash-minio";;
             *) echo "INVALID SERVICE NAME SUPPLIED";;
         esac
     else

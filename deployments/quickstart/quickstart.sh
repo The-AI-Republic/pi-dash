@@ -19,10 +19,10 @@
 #
 # Environment overrides:
 #   PIDASH_QUICKSTART_HOME          install directory
-#                                   (default: $XDG_DATA_HOME/pidash/quickstart)
+#                                   (default: $XDG_DATA_HOME/opendash/quickstart)
 #   PIDASH_QUICKSTART_COMPOSE       compose file to start (a custom file is
 #                                   started as is, without the loopback override)
-#   PIDASH_QUICKSTART_PROJECT       compose project name (default: pidash-quickstart)
+#   PIDASH_QUICKSTART_PROJECT       compose project name (default: opendash-quickstart)
 #   PIDASH_QUICKSTART_MIN_MEM_MB    minimum Docker memory (default: 4096)
 #   PIDASH_QUICKSTART_MIN_DISK_MB   minimum free disk (default: 10240)
 
@@ -33,16 +33,16 @@ umask 077
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
 
-INSTALL_DIR="${PIDASH_QUICKSTART_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/pidash/quickstart}"
+INSTALL_DIR="${PIDASH_QUICKSTART_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/opendash/quickstart}"
 DEFAULT_COMPOSE_FILE="$REPO_DIR/deployments/cli/community/docker-compose.yml"
 COMPOSE_FILE="${PIDASH_QUICKSTART_COMPOSE:-$DEFAULT_COMPOSE_FILE}"
 # Publishes the default stack's proxy on LISTEN_ADDRESS instead of every interface.
 COMPOSE_ARGS=(-f "$COMPOSE_FILE")
 [ "$COMPOSE_FILE" = "$DEFAULT_COMPOSE_FILE" ] && COMPOSE_ARGS+=(-f "$SCRIPT_DIR/loopback.compose.yml")
-PROJECT="${PIDASH_QUICKSTART_PROJECT:-pidash-quickstart}"
+PROJECT="${PIDASH_QUICKSTART_PROJECT:-opendash-quickstart}"
 MIN_MEM_MB="${PIDASH_QUICKSTART_MIN_MEM_MB:-4096}"
 MIN_DISK_MB="${PIDASH_QUICKSTART_MIN_DISK_MB:-10240}"
-ENV_FILE="$INSTALL_DIR/pidash.env"
+ENV_FILE="$INSTALL_DIR/opendash.env"
 LOCK="$INSTALL_DIR/.lock"
 TAKEOVER_DIR="$INSTALL_DIR/.lock.takeover"
 
@@ -302,8 +302,8 @@ project_volumes() {
 # The value written for a key that is missing from the env file.
 default_value() {
   case "$1" in
-    POSTGRES_USER|POSTGRES_DB|PGDATABASE) echo "pi-dash" ;;
-    DATABASE_URL) echo "postgresql://pi-dash:$2@pi-dash-db/pi-dash" ;;
+    POSTGRES_USER|POSTGRES_DB|PGDATABASE) echo "open-dash" ;;
+    DATABASE_URL) echo "postgresql://open-dash:$2@open-dash-db/open-dash" ;;
     USE_MINIO) echo 1 ;;
     APP_DOMAIN) echo localhost ;;
     WEB_URL|CORS_ALLOWED_ORIGINS) echo "http://localhost:$HTTP_PORT" ;;
@@ -342,7 +342,7 @@ write_env_file() {
   fi
   secret+=("$FERNET_KEY=$value")
 
-  TMP_FILE="$(mktemp "$INSTALL_DIR/.pidash.env.XXXXXX")"
+  TMP_FILE="$(mktemp "$INSTALL_DIR/.opendash.env.XXXXXX")"
   {
     if [ -f "$ENV_FILE" ]; then
       while IFS= read -r line || [ -n "$line" ]; do

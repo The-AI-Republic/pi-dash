@@ -39,7 +39,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$1" in
-  config) printf '%s\\n' \${STUB_SERVICES:-pi-dash-db api}; exit 0 ;;
+  config) printf '%s\\n' \${STUB_SERVICES:-open-dash-db api}; exit 0 ;;
   up) [ -n "$STUB_UP_FAIL" ] && exit 1; exit 0 ;;
   run)
     cat > "$STUB_STDIN"
@@ -58,7 +58,7 @@ function runCheck({ probe = OK, extra = {}, fn = "checkBundledCredentials" } = {
   const stub = join(dir, "compose-stub");
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
-  const envFile = join(dir, "pi_dash.env");
+  const envFile = join(dir, "open_dash.env");
   writeFileSync(envFile, "");
   const log = join(dir, "calls.log");
   writeFileSync(log, "");
@@ -110,7 +110,7 @@ describe("install.sh credential preflight", () => {
   });
 
   it("never probes a broker: the active system has none", () => {
-    const { calls } = runCheck({ extra: { STUB_SERVICES: "pi-dash-db pi-dash-mq api" } });
+    const { calls } = runCheck({ extra: { STUB_SERVICES: "open-dash-db open-dash-mq api" } });
     assert.match(calls, /-e CREDENTIAL_CHECK_SERVICES=db -e/);
   });
 
@@ -121,7 +121,7 @@ describe("install.sh credential preflight", () => {
   });
 
   it("does not probe when the compose file has no api service", () => {
-    const { status, out, calls } = runCheck({ extra: { STUB_SERVICES: "pi-dash-db" } });
+    const { status, out, calls } = runCheck({ extra: { STUB_SERVICES: "open-dash-db" } });
     assert.equal(status, 0, out);
     assert.doesNotMatch(calls, / run /);
   });
@@ -168,7 +168,7 @@ describe("install.sh credential preflight", () => {
   });
 
   it("ignores other output from the container", () => {
-    const probe = `Creating pi-dash-api-run ... done\nWARNING: something\n${OK}`;
+    const probe = `Creating open-dash-api-run ... done\nWARNING: something\n${OK}`;
     const { status, out } = runCheck({ probe });
     assert.equal(status, 0, out);
     assert.doesNotMatch(out, /⚠️|❌/);
@@ -176,17 +176,17 @@ describe("install.sh credential preflight", () => {
 });
 
 describe("install.sh env file values", () => {
-  // Upgrades carry every value from the old pi_dash.env into the new one
+  // Upgrades carry every value from the old open_dash.env into the new one
   // (syncEnvFile). A connection URL must survive byte for byte, including
   // characters that are special to cut and sed.
-  const URL_VALUE = "postgresql://pi-dash:a=b&c\\d/e|f@pi-dash-db:5432/pi-dash?sslmode=disable&x=1";
+  const URL_VALUE = "postgresql://pi-dash:a=b&c\\d/e|f@open-dash-db:5432/open-dash?sslmode=disable&x=1";
 
   /** Source install.sh in a scratch dir, run `body`, return the env file. */
   function runEnv(body, { env = "", backup = null, osName = "Linux" } = {}) {
     const dir = mkdtempSync(join(tmpdir(), "pidash-env-"));
-    const envFile = join(dir, "pi_dash.env");
+    const envFile = join(dir, "open_dash.env");
     writeFileSync(envFile, env);
-    if (backup !== null) writeFileSync(join(dir, "pi_dash.env.bak"), backup);
+    if (backup !== null) writeFileSync(join(dir, "open_dash.env.bak"), backup);
     const script = [
       `cd ${JSON.stringify(dir)}`,
       `SETUP_SH_SOURCE_ONLY=1 source ${JSON.stringify(INSTALL_SH)}`,
@@ -203,7 +203,7 @@ describe("install.sh env file values", () => {
       file: readFileSync(envFile, "utf8"),
       mode: statSync(envFile).mode & 0o777,
       // Temporary copies updateEnvFile would leave beside the env file.
-      leftovers: readdirSync(dir).filter((name) => name.startsWith(".pi_dash.env.")),
+      leftovers: readdirSync(dir).filter((name) => name.startsWith(".open_dash.env.")),
     };
   }
 
@@ -300,7 +300,7 @@ updateEnvFile DATABASE_URL new "$DOCKER_ENV_PATH"`,
     const { status, out } = runEnv(
       `updateEnvFile() { return 1; }
 syncEnvFile; echo "status=$?"`,
-      { env: "DATABASE_URL=\n", backup: "DATABASE_URL=postgresql://u:p@pi-dash-db/db\n" }
+      { env: "DATABASE_URL=\n", backup: "DATABASE_URL=postgresql://u:p@open-dash-db/db\n" }
     );
     assert.equal(status, 0, out);
     assert.match(out, /status=[1-9]/);
@@ -309,10 +309,10 @@ syncEnvFile; echo "status=$?"`,
   });
 
   // Upgrade: the downloaded template is merged with the old values while
-  // staged, and becomes the active pi_dash.env only once the merge worked.
+  // staged, and becomes the active open_dash.env only once the merge worked.
   function runUpgradeEnv(body, { env, template, envMode, stagedMode }) {
     const dir = mkdtempSync(join(tmpdir(), "pidash-upgrade-"));
-    const envFile = join(dir, "pi_dash.env");
+    const envFile = join(dir, "open_dash.env");
     writeFileSync(envFile, env);
     if (envMode !== undefined) chmodSync(envFile, envMode);
     const staged = join(dir, "variables-upgrade.env");
@@ -334,19 +334,19 @@ syncEnvFile; echo "status=$?"`,
       status: result.status,
       out: `${result.stdout}${result.stderr}`,
       file: readFileSync(envFile, "utf8"),
-      fileMode: mode("pi_dash.env"),
+      fileMode: mode("open_dash.env"),
       stagedMode: mode("variables-upgrade.env"),
-      backup: read("pi_dash.env.bak"),
+      backup: read("open_dash.env.bak"),
       staged: read("variables-upgrade.env"),
     };
   }
 
-  const OLD_ENV = `APP_RELEASE=v1\nDATABASE_URL=${URL_VALUE}\nAMQP_URL=amqp://u:p@pi-dash-mq:5672/v\n`;
+  const OLD_ENV = `APP_RELEASE=v1\nDATABASE_URL=${URL_VALUE}\nAMQP_URL=amqp://u:p@open-dash-mq:5672/v\n`;
   const TEMPLATE = "APP_RELEASE=stable\nDATABASE_URL=\nAMQP_URL=\nNEW_KEY=x\n";
 
   it("leaves the active env file intact when the upgrade merge fails", () => {
     // Only the second value fails to carry over: a partial merge must not
-    // become pi_dash.env, and a retry must still back up the original.
+    // become open_dash.env, and a retry must still back up the original.
     const { file, backup, out } = runUpgradeEnv(
       `updateCustomVariables() { :; }
 eval "orig_$(declare -f updateEnvFile)"
@@ -406,7 +406,7 @@ installUpgradeEnvFile "$PI_DASH_INSTALL_DIR/variables-upgrade.env"; echo "status
     assert.match(out, /status=0/);
     assert.equal(
       file,
-      `APP_RELEASE=v1\nDATABASE_URL=${URL_VALUE}\nAMQP_URL=amqp://u:p@pi-dash-mq:5672/v\nNEW_KEY=x\n`,
+      `APP_RELEASE=v1\nDATABASE_URL=${URL_VALUE}\nAMQP_URL=amqp://u:p@open-dash-mq:5672/v\nNEW_KEY=x\n`,
       out
     );
     assert.equal(backup, OLD_ENV);
@@ -424,9 +424,9 @@ installUpgradeEnvFile "$PI_DASH_INSTALL_DIR/variables-upgrade.env"; echo "status
   it("carries a connection URL from the backup into the new env file on upgrade", () => {
     const { file, out } = runEnv("syncEnvFile", {
       env: "APP_RELEASE=stable\nDATABASE_URL=\nAMQP_URL=\n",
-      backup: `APP_RELEASE=v1\nDATABASE_URL=${URL_VALUE}\nAMQP_URL=amqp://u:p=q@pi-dash-mq:5672/v\n`,
+      backup: `APP_RELEASE=v1\nDATABASE_URL=${URL_VALUE}\nAMQP_URL=amqp://u:p=q@open-dash-mq:5672/v\n`,
     });
-    assert.equal(file, `APP_RELEASE=v1\nDATABASE_URL=${URL_VALUE}\nAMQP_URL=amqp://u:p=q@pi-dash-mq:5672/v\n`, out);
+    assert.equal(file, `APP_RELEASE=v1\nDATABASE_URL=${URL_VALUE}\nAMQP_URL=amqp://u:p=q@open-dash-mq:5672/v\n`, out);
   });
 });
 

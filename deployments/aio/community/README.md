@@ -33,7 +33,7 @@ umask 077
 docker compose up -d
 ```
 
-`APP_RELEASE` must name an AIO image built with this bundle. The first supported release is the first one cut after the bundle landed; no published release has it yet. Older images force `USE_MINIO=0` and lack the bucket routes, so uploads would fail: the one-shot `pi-dash-aio-check` service refuses any image without `/app/compose-bundle` (written by images built with this bundle) and `aio` does not start (`docker compose logs pi-dash-aio-check` says why).
+`APP_RELEASE` must name an AIO image built with this bundle. The first supported release is the first one cut after the bundle landed; no published release has it yet. Older images force `USE_MINIO=0` and lack the bucket routes, so uploads would fail: the one-shot `open-dash-aio-check` service refuses any image without `/app/compose-bundle` (written by images built with this bundle) and `aio` does not start (`docker compose logs open-dash-aio-check` says why).
 
 `POSTGRES_PASSWORD`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` must be URL-safe (letters, digits, `-`, `_`; hex is): they go unencoded into `DATABASE_URL` and the bucket bootstrap's `mc` URL. There is no message broker: the active system's worker queues in PostgreSQL.
 
@@ -41,7 +41,7 @@ Moving from the all-in-one image on its own (external PostgreSQL, Valkey or Redi
 
 On a remote VM, keep the proxy on loopback and forward the same port: `ssh -L 8080:127.0.0.1:8080 <vm>`, then open `http://localhost:8080`.
 
-Uploads go to the bundled MinIO (`USE_MINIO=1`). A one-shot `pi-dash-bucket` service creates the private bucket and is safe to re-run. The API signs browser upload and download URLs path-style for the canonical origin, the proxy forwards upload POSTs to `/<bucket>` and signed GETs under `/<bucket>/` there to MinIO unchanged (every other path, a workspace named like the bucket included, stays the web app's), and serves objects with a sandboxing `Content-Security-Policy`; server-side calls use MinIO's internal address (`http://pi-dash-minio:9000`). The proxy redirects GET and HEAD on `http://127.0.0.1:<port>` to the canonical origin (`REDIRECT_LOOPBACK_IP=1`), so browsers use that origin and the API signs URLs for it. Checks: `tests/` (`test_bundle.py`, and `e2e.sh` with Docker).
+Uploads go to the bundled MinIO (`USE_MINIO=1`). A one-shot `open-dash-bucket` service creates the private bucket and is safe to re-run. The API signs browser upload and download URLs path-style for the canonical origin, the proxy forwards upload POSTs to `/<bucket>` and signed GETs under `/<bucket>/` there to MinIO unchanged (every other path, a workspace named like the bucket included, stays the web app's), and serves objects with a sandboxing `Content-Security-Policy`; server-side calls use MinIO's internal address (`http://open-dash-minio:9000`). The proxy redirects GET and HEAD on `http://127.0.0.1:<port>` to the canonical origin (`REDIRECT_LOOPBACK_IP=1`), so browsers use that origin and the API signs URLs for it. Checks: `tests/` (`test_bundle.py`, and `e2e.sh` with Docker).
 
 ### Moving to HTTPS
 
@@ -113,7 +113,7 @@ Generate the Fernet key with python3 (the `cryptography` format the API reads):
 ### Basic Usage
 
 ```bash
-docker run --name pi-dash-aio --rm -it \
+docker run --name open-dash-aio --rm -it \
     -p 80:80 \
     -e DOMAIN_NAME=your-domain.com \
     -e DATABASE_URL=postgresql://user:pass@host:port/database \
@@ -125,7 +125,7 @@ docker run --name pi-dash-aio --rm -it \
     -e SECRET_KEY=$(openssl rand -hex 32) \
     -e LIVE_SERVER_SECRET_KEY=$(openssl rand -hex 32) \
     -e ASSISTANT_ENCRYPTION_KEY=$(python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())") \
-    airepublic/pi-dash-aio-community:latest
+    airepublic/open-dash-aio-community:latest
 ```
 
 ### Example with IP Address
@@ -135,18 +135,18 @@ MYIP=192.168.68.169
 docker run --name myaio --rm -it \
     -p 80:80 \
     -e DOMAIN_NAME=${MYIP} \
-    -e DATABASE_URL=postgresql://pi-dash:pi-dash@${MYIP}:15432/pi-dash \
+    -e DATABASE_URL=postgresql://open-dash:open-dash@${MYIP}:15432/open-dash \
     -e REDIS_URL=redis://${MYIP}:16379 \
     -e AWS_REGION=us-east-1 \
     -e AWS_ACCESS_KEY_ID=YOUR_ACCESS_KEY \
     -e AWS_SECRET_ACCESS_KEY=YOUR_SECRET_KEY \
-    -e AWS_S3_BUCKET_NAME=pi-dash-app \
+    -e AWS_S3_BUCKET_NAME=open-dash-app \
     -e AWS_S3_ENDPOINT_URL=http://${MYIP}:19000 \
     -e FILE_SIZE_LIMIT=10485760 \
     -e SECRET_KEY=$(openssl rand -hex 32) \
     -e LIVE_SERVER_SECRET_KEY=$(openssl rand -hex 32) \
     -e ASSISTANT_ENCRYPTION_KEY=$(python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())") \
-    airepublic/pi-dash-aio-community:latest
+    airepublic/open-dash-aio-community:latest
 ```
 
 ### First Admin Setup
@@ -156,7 +156,7 @@ The first person to submit the admin sign-up form becomes the instance admin, so
 1. Issue a setup proof. It is printed once, to an interactive terminal only, and replaces any earlier proof:
 
    ```bash
-   docker exec -it pi-dash-aio pidash-api ops instance rotate-setup-proof
+   docker exec -it open-dash-aio pidash-api ops instance rotate-setup-proof
    ```
 
 2. Open `http://<your-domain>/god-mode/` and enter the proof together with the admin's details. A successful claim uses the proof up, and once an admin exists the form accepts no further claims. If the proof may have been seen by someone else, run the command again: the old proof stops working.
@@ -205,7 +205,7 @@ IMAGE_NAME=mypidash-aio ./build.sh --release=v0.27.1 [--platform=linux/amd64]
 Available build options:
 
 - `--release`: Open Dash version to build (required)
-- `--image-name`: Custom image name (default: `pi-dash-aio-community`)
+- `--image-name`: Custom image name (default: `open-dash-aio-community`)
 
 ## Troubleshooting
 

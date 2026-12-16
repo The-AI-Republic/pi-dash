@@ -14,10 +14,10 @@ starts any workflow.
 | Component                                          | Tag prefix         | Workflow (`workflow_dispatch`)                         | Builds                                                                                                                                                                                                                  |
 | -------------------------------------------------- | ------------------ | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Runner CLI** (the `pidash` command)              | `pidash-v<semver>` | `.github/workflows/release.yml` (cargo-dist)           | Cross-platform binaries (macOS arm64, Linux arm64/x86_64), Homebrew formula, GitHub Release with installer scripts                                                                                                      |
-| **Pi Dash platform** (the 5 service Docker images) | `v<semver>`        | `.github/workflows/build-branch.yml` (Branch Build CE) | Multi-arch Docker images pushed to `airepublic/pi-dash-{web-new,api,live,proxy,backend}` (plus `pi-dash-aio-community` when `aio_build` is set), GitHub Release with `setup.sh` + `docker-compose.yml` for self-hosters |
+| **Pi Dash platform** (the 5 service Docker images) | `v<semver>`        | `.github/workflows/build-branch.yml` (Branch Build CE) | Multi-arch Docker images pushed to `airepublic/pi-dash-{web-new,api,live,proxy,backend}` (plus `open-dash-aio-community` when `aio_build` is set), GitHub Release with `setup.sh` + `docker-compose.yml` for self-hosters |
 
-The active system is `pi-dash-web-new`, `pi-dash-api` (the Rust API, worker
-and migrator, one image) and `pi-dash-live`, behind `pi-dash-proxy`.
+The active system is `open-dash-web-new`, `open-dash-api` (the Rust API, worker
+and migrator, one image) and `open-dash-live`, behind `open-dash-proxy`.
 `pi-dash-backend` is the frozen Django fallback (NEWPIDASH-379): it is still
 released, gated by the `django_schema_gate` job, but no self-host install
 runs it. The old frontends (`pi-dash-frontend`, `pi-dash-space`,
@@ -105,7 +105,7 @@ provides.
      archives, and scans them with the self-host assets
    - After a release owner approves `release-publisher`, pushes the scanned
      images to Docker Hub with three tags each: `:v1.4.0`, `:stable`, `:latest`
-   - Builds the AIO image (if the `airepublic/pi-dash-aio-community` repo
+   - Builds the AIO image (if the `airepublic/open-dash-aio-community` repo
      exists; CI will fail this single job otherwise without affecting the
      other 6)
    - Creates the `v1.4.0` tag and a GitHub Release with the platform `setup.sh` and current
@@ -165,8 +165,8 @@ For platform releases (cargo-dist runner releases already work):
    - Set at: <https://github.com/The-AI-Republic/pi-dash/settings/environments>
 
 2. **The Docker Hub repos must exist** under the `airepublic` namespace:
-   `pi-dash-web-new`, `pi-dash-api`, `pi-dash-live`, `pi-dash-proxy` and
-   `pi-dash-backend`, plus `pi-dash-aio-community` for AIO builds.
+   `open-dash-web-new`, `open-dash-api`, `open-dash-live`, `open-dash-proxy` and
+   `pi-dash-backend`, plus `open-dash-aio-community` for AIO builds.
 
 ## Smoke-testing the platform pipeline before tagging
 
@@ -195,9 +195,9 @@ Docker Hub:
 
 ```bash
 # Re-tag the previous version's manifest as :latest
-docker buildx imagetools create -t airepublic/pi-dash-api:latest \
-  airepublic/pi-dash-api:v1.3.0
-# Repeat for each of the 5 images (and pi-dash-aio-community if released).
+docker buildx imagetools create -t airepublic/open-dash-api:latest \
+  airepublic/open-dash-api:v1.3.0
+# Repeat for each of the 5 images (and open-dash-aio-community if released).
 ```
 
 GitHub Release: edit the release page, mark as draft, or delete entirely.

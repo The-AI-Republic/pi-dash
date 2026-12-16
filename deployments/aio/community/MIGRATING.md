@@ -6,7 +6,7 @@ What moves:
 
 | Data                       | How                                                                        |
 | -------------------------- | -------------------------------------------------------------------------- |
-| PostgreSQL database        | `pg_dump` from the old server, `pg_restore` into the bundle's `pi-dash-db` |
+| PostgreSQL database        | `pg_dump` from the old server, `pg_restore` into the bundle's `open-dash-db` |
 | Uploaded files             | `mc mirror` from the old bucket into the bundle's MinIO                    |
 | `SECRET_KEY`               | copied into the bundle's `.env`, then checked inside the container         |
 | `ASSISTANT_ENCRYPTION_KEY` | copied into the bundle's `.env`, then checked inside the container         |
@@ -32,10 +32,10 @@ From step 3 on, each command block starts from the repository root, with its own
 Stop it so nothing writes while you copy:
 
 ```bash
-docker stop pi-dash-aio
+docker stop open-dash-aio
 ```
 
-Use your container's name if you didn't call it `pi-dash-aio`. Leave the old database and storage running. A container started with `--rm` is deleted here; that is expected, its data is in the old database and storage.
+Use your container's name if you didn't call it `open-dash-aio`. Leave the old database and storage running. A container started with `--rm` is deleted here; that is expected, its data is in the old database and storage.
 
 ## 2. Dump the database
 
@@ -104,8 +104,8 @@ If either key differs, fix its line in `.env` before you go on. Starting with a 
 
 ```bash
 cd deployments/aio/community
-docker compose up -d --wait pi-dash-db pi-dash-minio
-docker compose up pi-dash-bucket
+docker compose up -d --wait open-dash-db open-dash-minio
+docker compose up open-dash-bucket
 ```
 
 Open Dash itself (`aio`) is not started yet, so the database is still empty, and the bucket exists but has no files.
@@ -114,8 +114,8 @@ Open Dash itself (`aio`) is not started yet, so the database is still empty, and
 
 ```bash
 cd deployments/aio/community
-docker compose exec -T pi-dash-db pg_restore --no-owner --no-acl --exit-on-error --single-transaction \
-  -U pi_dash -d pi_dash < /path/to/pidash.dump
+docker compose exec -T open-dash-db pg_restore --no-owner --no-acl --exit-on-error --single-transaction \
+  -U open_dash -d open_dash < /path/to/pidash.dump
 ```
 
 With `--single-transaction`, a failed restore leaves the database empty. To try again from scratch, run `docker compose down` and then `docker volume rm pi-dash-aio_pgdata`. Only do this before step 7: that volume is the bundle's database.
@@ -131,7 +131,7 @@ export OLD_S3_KEY='<old access key>'
 export OLD_S3_SECRET='<old secret key>'
 export OLD_BUCKET='<the old bucket name>'
 docker compose run --rm --no-deps -e OLD_S3_URL -e OLD_S3_KEY -e OLD_S3_SECRET -e OLD_BUCKET \
-  --entrypoint sh pi-dash-bucket \
+  --entrypoint sh open-dash-bucket \
   -c 'mc alias set old "$OLD_S3_URL" "$OLD_S3_KEY" "$OLD_S3_SECRET" > /dev/null && mc mirror --preserve old/"$OLD_BUCKET" local/"$BUCKET"'
 ```
 
