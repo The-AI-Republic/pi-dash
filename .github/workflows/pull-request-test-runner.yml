@@ -112,8 +112,10 @@ jobs:
         with:
           workspaces: runner -> target
 
-      - name: cargo test (util::paths)
-        run: cargo test --lib --locked util::paths
+      # One integration test, not the workspace: the crate's unit tests do
+      # not build on Windows.
+      - name: cargo test (legacy_folder_move)
+        run: cargo test --test legacy_folder_move --locked
 
   install-sh-cargo-dist:
     # install.sh hands the verified archive to cargo-dist's installer through
