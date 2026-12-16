@@ -1,6 +1,6 @@
 # Rename Pi Dash → Open Dash
 
-Status: **draft for review, rev 2** (rev 1 reviewed 2026-12-04: one fact-check pass and one soundness pass against OSS `origin/main` 4ddca9d and private `main`; confirmed issues fixed here, see Appendix B).
+Status: **draft for review, rev 2** (rev 1 reviewed 2026-12-04: one fact-check pass and one soundness pass against OSS `origin/main` 4ddca9d and private `main`; confirmed issues fixed here, see Appendix B). Rev 3 (2026-12-15) amends C11 only: prompts name the CLI by runner version.
 Scope: OSS `The-AI-Republic/pi-dash` and private `The-AI-Republic/private-pi-dash`.
 Analysis and plan only — no code yet.
 
@@ -11,14 +11,14 @@ Rename the product, and the code that will survive, from **Pi Dash** to **Open D
 1. **People read "Open Dash".** UI, docs, store listings, help text, emails.
 2. **Anything another running thing depends on is frozen**: names on the wire, stored in rows or on users' machines, baked into installed clients, or used by prod/self-host infra (§2.3). Where a frozen name is something users type (the CLI), the new name is **added beside it, permanently**.
 3. **The code rename changes identifiers, never string literals.** P4 renames Cargo package names and npm package names only. A string literal changes only in the text phases (P3, P5) and only through a reviewed list. This makes an incomplete frozen list fail safe instead of breaking prod.
-4. **Accept before emit, and never assume a client's version.** Nothing emits a new name until every consumer — including runners and apps installed months ago — accepts it. Names whose only consumers are agents and scripts (CLI command in prompts, `PIDASH_*` env vars) never switch.
+4. **Accept before emit, and never assume a client's version.** Nothing emits a new name until every consumer — including runners and apps installed months ago — accepts it. Names whose only consumers are agents and scripts (`PIDASH_*` env vars) never switch. The CLI name in server-composed prompts is the one exception: it is chosen per executing runner version (C11, rev 3), so it never names a command the runner may lack.
 
 ### Non-goals
 
 - **Code being deleted soon** (§3, excluded): Python backend and the old frontend stay "Pi Dash" until deleted.
 - Renaming prod or self-host infra, stored data, migration history, or historical text (`.ai_design/`, issue identifiers, changelogs).
 - Renaming the OSS GitHub repo (§5 P5, §2.3 R1).
-- Switching the CLI name used in prompts, skills or env vars to `opendash` (rev 1's P6 is dropped).
+- Switching the CLI name used in skills or env vars to `opendash` (rev 1's P6 is dropped). Server-composed prompts do switch, by runner version only (C11, rev 3).
 
 ## 2. Findings
 
@@ -86,7 +86,7 @@ Every row is a string that crosses a process, machine, storage or version bounda
 | C8 | IPC: `pidash.sock`, `\\.\pipe\pidash-<id>` | `pidash-ipc/src/lib.rs:43` | Desktop ↔ bundled runner across versions. |
 | C9 | MSI `Name='pidash'`, `UpgradeCode` | `runner/wix/main.wxs:74-75` | Windows upgrade identity. |
 | C10 | `PIDASH_*` env vars (28 read by the runner; agent-facing `PIDASH_ISSUE_IDENTIFIER`, `PIDASH_RUN_ID`, `PIDASH_PROJECT`, `PIDASH_WORKSPACE_SLUG`, `PIDASH_TOKEN`, `PIDASH_API_URL`, `PIDASH_AGENT_*`, `PIDASH_RUNNER_EXE`) | `runner/src` | Users' env, systemd units (`systemd.rs:60-80`), desktop spawn (`pidash_cli.rs:739`), agents, skills, users' prompt overrides. **No `OPENDASH_*` aliases** (§5 P2). |
-| C11 | `pidash …` CLI text in prompts (sections `*.md`, ~205 mentions) | `rust-api/crates/services/src/prompting/sections/` | Agents on runners of any version execute it. Never switched (rule 4). |
+| C11 | CLI name in prompts | `rust-api/crates/services/src/prompting/sections/` (`{{ cli }}`), `prompting/cli.rs` | Agents on runners of any version execute it. **Rev 3 (2026-12-15): named by runner version**: runners >= 0.1.38 get `opendash`, older or unknown versions get `pidash`. The prompt is rendered twice at creation; the assign frame picks the render once the runner is known. Runner-side text (chat guidance, `pidash docs`, help) keeps `pidash`. |
 | C12 | `.pidash/workpad.md`, `.pidash/context.md` in repos | runner, prompts | Agents' working trees. |
 | C13 | Codex config `model_provider = "pidash"` | `runner/src/pidash_agent/codex_config.rs:130` | Written into users' Codex config. |
 | C14 | Shell profile markers `"Added by Pi Dash Desktop"`, `__PIDASH_PATH_BEGIN__`/`__PIDASH_PATH_END__` | `desktop/src-tauri/src/pidash_cli.rs:306,404`; `setup.rs:44-46` | Written into users' `.profile`/`.zshrc`/`.bashrc` and used to detect an existing block. **Looks like visible text but is a parse marker** — changing it in P3 gives every user a second PATH block. |
@@ -204,7 +204,7 @@ Ships alone; nothing emits `opendash` afterwards except docs. The runner package
 | Self-path resolution | One helper `self_exe()` in `runner/src/util/`: `std::fs::canonicalize(current_exe())`, then if the file name is `opendash[.exe]`, return the sibling `pidash[.exe]`. Use it at every self-path site: `cli/update.rs:188` (`replace_binary`), `service/launchd.rs:36`, `service/windows.rs:16`, systemd `ExecStart`, `util/shell.rs` runtime-bin link and the mismatch warning (`shell.rs:369-390`). Needed because `current_exe()` returns the symlink path on macOS and the invoked path on Windows. |
 | Unix alias | `install.sh` and `pidash update` create `opendash → pidash` symlink in the install dir (`~/.local/bin`). |
 | Windows alias | A real `opendash.exe` **copy**, written by `install.ps1`, by the MSI (extra component in `runner/wix/main.wxs`), and refreshed inside `replace_binary` on every `pidash update`. No `.cmd` shim (cmd.exe rewrites `% ^ & \| < > !` in arguments agents pass). |
-| Agents | `ensure_daemon_pidash_link` also creates `opendash` in `runtime/bin` (the PATH entry agents get, `shell.rs:304-360`). Since it ships with the daemon, it is version-gated automatically. Prompts keep `pidash` (C11). |
+| Agents | `ensure_daemon_pidash_link` also creates `opendash` in `runtime/bin` (the PATH entry agents get, `shell.rs:304-360`). Since it ships with the daemon, it is version-gated automatically. Server-composed prompts name `opendash` only for runners >= 0.1.38 (C11, rev 3). |
 | Desktop-installed CLI | `desktop/src-tauri/src/pidash_cli.rs:337` copies `pidash` into `~/.local/bin`; also create `opendash` there (symlink on unix, copy on Windows). Marker text unchanged (C14). |
 | Homebrew | cargo-dist generates the formula; add `bin.install_symlink "pidash" => "opendash"` via the formula template (or a post-generation patch in the release workflow). |
 | Env vars | **No `OPENDASH_*` aliases.** Aliasing the dir/token vars would let a user's rc file override run-scoped values inside agent runs (the daemon re-exports only `PIDASH_*` after rc files, `shell.rs:225-235`) and break §8 rollback if units ever wrote the new names. |
@@ -255,7 +255,7 @@ Rollback: P4a/P4b are plain reverts; the private switch is reverted together wit
 
 ### P5 — After the old code is deleted: server text; domains; repos
 
-**Server and parity-asserted text** (after Django oracle and old frontend are deleted, §2.4): Rust emails, error messages, prompt prose ("Open Dash" as the product name; **CLI commands stay `pidash …`**, C11), web_new strings that parity tests asserted, regenerated `rust-api/fixtures/*` goldens. Done with the reviewed text list, so A7, A8, B4 and similar stay.
+**Server and parity-asserted text** (after Django oracle and old frontend are deleted, §2.4): Rust emails, error messages, prompt prose ("Open Dash" as the product name; CLI commands come from `{{ cli }}`, C11), web_new strings that parity tests asserted, regenerated `rust-api/fixtures/*` goldens. Done with the reviewed text list, so A7, A8, B4 and similar stay.
 
 **Domains.** Add the new web and API hosts **beside** the old ones: TLS, CORS/CSRF trusted origins (Rust config registry + desktop allowlist), OAuth provider redirect URIs, email sender domain (SPF/DKIM) and From name. Old hosts stay served permanently; the desktop updater keeps `pidash.airepublic.com` (D5). API hosts never redirect. The web host may 301 to the new one after a soak (Q3).
 
@@ -284,7 +284,7 @@ During deploys old and new server processes run together; runners, desktop and m
 
 1. No rename PR changes a wire format, stored value, header, cookie, token prefix, job name, MCP name, env var, path on a user's machine, or service name (§2.3; `rename-guard`).
 2. The only new user-visible name on a client boundary is the `opendash` CLI alias, which is additive.
-3. Nothing ever emits `opendash` to agents (C11), so runner version never matters.
+3. Prompts emit `opendash` to an agent only when its runner reports version >= 0.1.38, which always puts `opendash` on the agent's `PATH`; every other runner gets `pidash` (C11, rev 3).
 
 ### 6.3 `rename-guard`
 
@@ -304,7 +304,7 @@ Regenerate `Cargo.lock` (root, `rust-api/`, `desktop/src-tauri/`, private `rust-
 | Existing comments' `speaker_label "Pi Dash"`, activity history, sent emails | Leave as history. |
 | Bot user display name "Pi Dash Bot" (set at creation, `fire_tick_seam.rs:489-493`) | P5: one reviewed, reversible data update of the display name only (username `pi_dash_agent` stays, B2), shipped separately from rename PRs. New bots get "Open Dash Bot" from the constant changed in the same P5 text PR. |
 | Seed data (`seeds_data/*.json`) | P5 text phase (affects new workspaces only). |
-| Users' prompt overrides containing `pidash …` | Left alone; the CLI name never changes (C11). |
+| Users' prompt overrides containing `pidash …` | Left alone (user text is never rewritten); they may use `{{ cli }}` to follow the runner (C11). |
 
 ## 7. Verification
 
@@ -336,9 +336,14 @@ Testing never runs `pidash runner add`/install/`systemctl` against the live serv
 - Domains: the old hosts are always served, so removing new hosts is safe.
 - Bot display name update (§6.5): reversible with the inverse update.
 
-## 9. Copyright headers (separate decision)
+## 9. Copyright headers (decided 2026-12-15)
 
-Two in-scope variants: `Copyright (c) Pi Dash contributors` (~4.8k files: web_new ~4.5k, api-client ~230, kit ~82) and `Copyright (c) 2023-present Pi Dash Software, Inc. and contributors` (~313 files). The second names a legal entity. Changing either is a legal decision tied to the open header-cleanup work (blocked on confirming the legal entity name), enforced by `COPYRIGHT_CHECK.md`, `.github/workflows/copyright-check.yml` and private `license-headers.toml`. Both variants are excluded from every rename phase; once decided, update the header template and checks and run one `--phase text` list in its own PR.
+The owner decided the legal entity: `AI Republic, Inc.` There is no "Pi Dash Software, Inc." The two header variants (counted below as they were before the change) became:
+
+- `Copyright (c) Pi Dash contributors` (~4.8k files: web_new ~4.5k, api-client ~230, kit ~82) → `Copyright (c) Open Dash contributors`.
+- `Copyright (c) 2023-present Pi Dash Software, Inc. and contributors` (~5k lines) → `Copyright (c) 2023-present AI Republic, Inc. and contributors`, together with the email footers (B9 retired), `COPYRIGHT.txt`, `COPYRIGHT_CHECK.md` and the web_new header check.
+
+Done in one mechanical PR outside the `rename` label: it also edits header comments in Django migration files, which `rename-guard` check 1 rejects for any rename-labelled PR. The root `NOTICE` keeps the upstream Plane attribution and the copyright holder; only its product name follows the rename (Open Dash, with the bundled agent named "Open Dash Agent (formerly Pi Dash Agent)", shipped as `pidash-agent-engine`).
 
 ## 10. Open questions
 

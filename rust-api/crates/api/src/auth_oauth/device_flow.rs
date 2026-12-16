@@ -862,7 +862,7 @@ async fn post_approve(
     if expires_at <= now {
         return Denial::error(
             StatusCode::GONE,
-            "This code has expired. Run `pidash auth login` again.",
+            "This code has expired. Run `opendash auth login` (or `pidash auth login`) again.",
         )
         .into_response();
     }
@@ -1912,7 +1912,7 @@ mod tests {
             (
                 "row.expires_at <= now",
                 StatusCode::GONE,
-                &error_body("This code has expired. Run `pidash auth login` again."),
+                &error_body("This code has expired. Run `opendash auth login` (or `pidash auth login`) again."),
             ),
             (
                 "row.approved and row.user_id set and != requester",

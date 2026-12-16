@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Marketing copy and destinations (CLOUD-003/004/006–009,
@@ -270,10 +270,10 @@ export const DOCS_INSTALL_COMMANDS: readonly DocsCommand[] = [
 ];
 
 /** Device login against the hosted origin. */
-export const DOCS_DEVICE_LOGIN_COMMAND = "pidash auth login";
+export const DOCS_DEVICE_LOGIN_COMMAND = "opendash auth login";
 
 /** Runner enrollment plus the diagnostics check, run on the host. */
-export const DOCS_ENROLL_COMMAND = "pidash runner add --project <PROJECT_ID>\npidash doctor";
+export const DOCS_ENROLL_COMMAND = "opendash runner add --project <PROJECT_ID>\nopendash doctor";
 
 /** Optional agent skill installer: one command installs the skill into the coding agent. */
 export const DOCS_SKILL_COMMAND = "npx @airepublic/pidash-skill-installer";
@@ -362,7 +362,7 @@ export const DOWNLOADS_SIGNING_NOTICE =
   "These installers are not yet publisher-signed, so your operating system may warn about an unverified publisher.";
 
 /** Post-install sign-in hint for the CLI card (CLOUD-008): pinned command, matched by the parity read. */
-export const CLI_SIGNIN_HINT = "Open a fresh terminal after installing, then run pidash auth login to finish setup.";
+export const CLI_SIGNIN_HINT = "Open a fresh terminal after installing, then run opendash auth login to finish setup.";
 
 // --- Pricing page (CLOUD-009, parity/specs/cloud.md §2) ---
 

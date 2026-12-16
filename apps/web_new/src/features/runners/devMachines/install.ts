@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // CLI install catalogue (NEWFRONT-555, RUN-041). The three blocks are plain
@@ -35,11 +35,11 @@ export const INSTALL_BLOCKS: InstallBlock[] = [
   { label: "Windows (MSI)", command: INSTALL_MSI_COMMAND, download: WINDOWS_MSI_URL },
 ];
 
-export const INSTALL_HEADING = "Install the pidash CLI";
+export const INSTALL_HEADING = "Install the opendash CLI";
 export const INSTALL_INTRO =
-  "Run an installer on the machine that will host your AI agent. Each wrapper downloads one signed release, verifies it, drops `pidash` on your PATH, and starts the device-code login.";
+  "Run an installer on the machine that will host your AI agent. Each wrapper downloads one signed release, verifies it, puts `opendash` on your PATH, and starts the device-code login.";
 export const INSTALL_PREREQUISITE =
-  "Prerequisite: the agent CLI you plan to use (`codex` or `claude`) must already be installed and on PATH. Run `pidash doctor` after install to verify.";
+  "Prerequisite: the agent CLI you plan to use (`codex` or `claude`) must already be installed and on PATH. Run `opendash doctor` after install to verify.";
 export const COPY_COMMAND_LABEL = "Copy command";
 export const COPIED_LABEL = "Copied!";
 export const COPY_FAILED_TITLE = "Error!";

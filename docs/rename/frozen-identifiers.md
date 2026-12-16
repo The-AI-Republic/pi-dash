@@ -717,18 +717,12 @@ const AGENT_DISPLAY_NAME_BEFORE_OPEN_DASH: &str = "Pi Dash Bot";
 SET display_name = 'Pi Dash Bot' WHERE display_name = 'Open Dash Bot'
 ```
 
-### B9. Legal entity name in email footers
+### B9. Legal entity name in email footers (retired)
 
-Owner: OSS. Reason: design §9 defers the legal-entity decision (tied to
-the header-cleanup work). The `Pi Dash Software, Inc.` email footers in
-`rust-api/templates/` name the company, not the product, and stay until
-that decision lands — just like the copyright headers (which the rename
-tool already skips by pattern). Frozen so no text phase rewrites the
-footer line it sits on.
-
-```frozen
-Pi Dash Software, Inc.
-```
+Retired 2026-12-15. The owner decided the legal entity is AI Republic, Inc.:
+the email footers in `rust-api/templates/` and the copyright headers now
+name it, and contributor headers read `Open Dash contributors` (design §9).
+Nothing is frozen here any more.
 
 ## C. Runner and CLI on users' machines
 
@@ -1034,44 +1028,36 @@ PIDASH_TOKEN
 PIDASH_WORKSPACE_SLUG
 ```
 
-### C11. `pidash …` CLI text in prompts
+### C11. CLI name in prompts (not frozen; named by runner version)
 
-Owner: OSS (prompts; agents on runners of any version execute it).
-Reason: the CLI name in prompts never switches (rule 4). Frozen as the
-distinct `pidash <verb>` bigrams used in `services/src/prompting/sections/`;
-every longer invocation contains one of these.
+Owner: OSS (prompts; agents on runners of any version execute them).
+Rule (replaces "the CLI name in prompts never switches"): server-composed
+prompts name the CLI by the version of the runner that executes the run.
+Runners >= 0.1.38 get `opendash`; older runners, runners that never
+reported a version, and unparsable versions (including `0.1.38-*`
+pre-releases) get `pidash`. From 0.1.38 the daemon always lays both
+`pidash` and `opendash` in `runtime/bin`, which it prepends to every agent
+run's `PATH` (`runner/src/util/shell.rs` `ensure_daemon_pidash_link`);
+older runners may lack `opendash`.
 
-```frozen
-pidash issue
-```
+How: prompt sections write the CLI as `{{ cli }}`. The composer renders the
+prompt twice at run creation: `agent_run.prompt` keeps the `pidash` render,
+and `run_config.prompt_opendash` holds the `opendash` render paired with a
+hash of the stored prompt. The assign frame (drain or reconnect redelivery)
+picks the render from the assignee's `runner.runner_version`
+(`rust-api/crates/services/src/prompting/cli.rs`). Workspace prompt
+overrides are user text and are never rewritten; they may use `{{ cli }}`.
 
-```frozen
-pidash comment
-```
-
-```frozen
-pidash workpad
-```
-
-```frozen
-pidash run
-```
-
-```frozen
-pidash state
-```
-
-```frozen
-pidash docs
-```
-
-```frozen
-pidash page
-```
-
-```frozen
-pidash config
-```
+So the `pidash <verb>` bigrams (`pidash issue`, `pidash comment`,
+`pidash workpad`, `pidash run`, `pidash state`, `pidash docs`,
+`pidash page`, `pidash config`) are no longer frozen strings: their
+repo-wide counts change whenever prompt text moves between `pidash` and
+`{{ cli }}`. Runner-side agent text (chat guidance, `pidash docs` topics,
+help and refusal messages) still names `pidash`, because chat agents run
+without the per-run `PATH` and may not have `opendash`. Changing that is a
+runner change, not a rename-tool rewrite. User-facing hints in web_new and
+rust-api say `opendash` (the CLI's new name; `pidash` still works with a
+deprecation notice).
 
 ### C12. Agent working-tree files
 
@@ -1115,32 +1101,46 @@ __PIDASH_PATH_END__
 
 ### D1. Tauri product name
 
-Owner: OSS (`desktop`); Private overlays consume it. Reason: Tauri derives
-the Windows MSI upgrade code (pinned from here in P1, see below), the NSIS
-install folder/uninstall key, and Linux deb package names from it; release
-workflows hardcode `"Pi Dash.app"`. Changing it installs a second app on
-Windows/Linux and breaks releases. Frozen with its JSON key for precision;
-the visible name changes elsewhere (titles, Info.plist, shortcuts).
+Owner: OSS (`desktop`); Private overlays consume it. Changed from "Pi Dash"
+to "Open Dash" (2026-12, owner decision, with the store listings under the
+new name). Tauri derives the Windows NSIS install folder and uninstall key,
+the MSI install folder and shortcuts, the Linux deb package name and the
+macOS bundle name from it, so the change ships with a migration:
+
+- NSIS (also how MSI users update): `windows-replace-pi-dash.nsh` removes a
+  previous "Pi Dash" NSIS install (silently, keeping app data) or MSI install
+  (its msiexec uninstall) before installing Open Dash, then recreates the
+  shortcuts the old app had. A failed uninstall leaves the old app intact.
+- MSI: the pinned upgrade code below makes it a major upgrade;
+  `windows-replace-pi-dash.wxs` removes the old Start-menu leftovers.
+- deb: the `open-dash` package `Provides`/`Conflicts`/`Replaces` `pi-dash`.
+- macOS: fresh installs are "Open Dash.app"; in-place updates keep the old
+  bundle file name (the updater swaps the contents), and the Dock/menu show
+  `CFBundleDisplayName` "Open Dash". Release workflows reference
+  `Open Dash.app`.
+
+Frozen at the new values so no text phase rewrites them again:
 
 ```frozen
-"productName": "Pi Dash"
+"productName": "Open Dash"
 ```
 
 ```frozen
-"Pi Dash Test"
+"Open Dash Test"
 ```
 
-Pinned upgrade code (P1 hardening; the value Tauri derives today, so this
-is behavior-neutral). It must never change, even if `productName` ever does:
+Pinned upgrade code (P1 hardening). It is what lets an Open Dash MSI replace
+a Pi Dash one, so it must never change:
 
 ```frozen
 c0ff1a95-c156-5632-bbac-108c1634ba84
 ```
 
-Derived per the Tauri default: UUID v5 in the DNS namespace of the string
-`Pi Dash.exe.app.x64` (verify any time with
-`tauri inspect wix-upgrade-code` from `desktop/`). Frozen as a literal so a
-count change fails the guard.
+It is the Tauri default derived from the old product name (UUID v5 in the
+DNS namespace of `Pi Dash.exe.app.x64`). `tauri inspect wix-upgrade-code`
+now derives a different value from "Open Dash"; the pinned one in
+`tauri.conf.json` wins. Frozen as a literal so a count change fails the
+guard.
 
 ### D2. App identifiers
 

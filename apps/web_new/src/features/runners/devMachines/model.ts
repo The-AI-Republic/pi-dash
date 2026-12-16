@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Dev-machines presentation model (NEWFRONT-555, RUN-037). The server sends
@@ -95,7 +95,7 @@ export interface MachineActionCopy {
 export const MACHINE_ACTION_COPY: Record<MachineAction, MachineActionCopy> = {
   rotate: {
     title: "Rotate dev machine token?",
-    body: "The current auth token for this dev machine is invalidated. Runners hosted here stop connecting until someone runs `pidash auth login` on the machine again.",
+    body: "The current auth token for this dev machine is invalidated. Runners hosted here stop connecting until someone runs `opendash auth login` on the machine again.",
     confirm: "Rotate",
   },
   revoke: {

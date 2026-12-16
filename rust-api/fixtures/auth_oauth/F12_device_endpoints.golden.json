@@ -17,7 +17,10 @@
       { "in": "row.denied", "out": { "body": { "error": "This code has been denied." }, "status": 410 } },
       {
         "in": "row.expires_at <= now",
-        "out": { "body": { "error": "This code has expired. Run `pidash auth login` again." }, "status": 410 }
+        "out": {
+          "body": { "error": "This code has expired. Run `opendash auth login` (or `pidash auth login`) again." },
+          "status": 410
+        }
       },
       {
         "in": "row.approved and row.user_id set and != requester",

@@ -1442,6 +1442,9 @@ pub struct RedeliverAssignFacts {
     pub run_config: Map<String, Value>,
     pub assignment_token: Option<Uuid>,
     pub assignment_protocol: i16,
+    /// The reconnecting runner's version: picks the CLI name the prompt
+    /// teaches ([`crate::prompting::cli::prompt_for_runner`]).
+    pub runner_version: String,
 }
 
 /// Pick the session-open redeliver payload (`:431-451`): the
@@ -1455,10 +1458,15 @@ pub fn plan_redeliver(facts: &RedeliverFacts) -> Option<Map<String, Value>> {
     }
     let assign = facts.assign_run.as_ref()?;
     let work_item_id = assign.work_item_id.map(|id| id.to_string());
+    let prompt = crate::prompting::cli::prompt_for_runner(
+        &assign.prompt,
+        &assign.run_config,
+        &assign.runner_version,
+    );
     let mut msg = envelopes::build_assign_msg(
         &assign.run_id.to_string(),
         work_item_id.as_deref(),
-        &assign.prompt,
+        prompt,
         &assign.run_config,
     );
     // T1: redelivery preserves the attempt token/protocol (never mints).
@@ -3215,6 +3223,7 @@ mod tests {
                     run_config,
                     assignment_token: None,
                     assignment_protocol: 0,
+                    runner_version: String::new(),
                 }),
             })
             .map(Value::Object),
@@ -3228,6 +3237,33 @@ mod tests {
             }),
             None
         );
+        // The redelivered prompt names the CLI by the reconnecting
+        // runner's version (`prompting::cli`).
+        let config = crate::prompting::cli::stamp_opendash_prompt(
+            &Value::Object(Map::new()),
+            "`pidash run finish`",
+            Some("`opendash run finish`"),
+        );
+        for (version, want) in [
+            ("0.1.38", "`opendash run finish`"),
+            ("0.1.37", "`pidash run finish`"),
+            ("", "`pidash run finish`"),
+        ] {
+            let frame = plan_redeliver(&RedeliverFacts {
+                cancel_run_id: None,
+                assign_run: Some(RedeliverAssignFacts {
+                    run_id: Uuid::nil(),
+                    work_item_id: None,
+                    prompt: "`pidash run finish`".to_string(),
+                    run_config: config.as_object().cloned().expect("object"),
+                    assignment_token: None,
+                    assignment_protocol: 1,
+                    runner_version: version.to_string(),
+                }),
+            })
+            .expect("assign frame");
+            assert_eq!(frame["prompt"], want, "{version:?}");
+        }
         // A bad skip id still lands on the cancel branch.
         let bad = fx()["redeliver_bad_skip"].clone();
         assert_eq!(bad["msg_type"], "cancel");
