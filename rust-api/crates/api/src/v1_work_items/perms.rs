@@ -98,11 +98,19 @@ pub const RUN_ID_HEADER: &str = "X-Pi-Dash-Run-Id";
 /// [`RUN_ID_HEADER`].
 pub const RUN_ID_HEADER_OPEN_DASH: &str = "X-Open-Dash-Run-Id";
 
-/// The agent-run header under either name, the Open Dash one first.
+/// The agent-run header under either name. The Open Dash one wins when it
+/// carries a value; a blank or unreadable one never hides a usable
+/// [`RUN_ID_HEADER`], since callers treat a blank header as no header.
 pub fn run_id_header(headers: &axum::http::HeaderMap) -> Option<&axum::http::HeaderValue> {
-    headers
-        .get(RUN_ID_HEADER_OPEN_DASH)
-        .or_else(|| headers.get(RUN_ID_HEADER))
+    let usable = |value: &&axum::http::HeaderValue| {
+        value.to_str().is_ok_and(|text| !text.trim().is_empty())
+    };
+    let new = headers.get(RUN_ID_HEADER_OPEN_DASH);
+    let legacy = headers.get(RUN_ID_HEADER);
+    new.filter(usable)
+        .or(legacy.filter(usable))
+        .or(new)
+        .or(legacy)
 }
 
 /// [`ResolveRunError::NotUuid`] rendered as the move-PATCH 400 body
@@ -1601,5 +1609,11 @@ mod tests {
         assert_eq!(run_id_header(&headers).unwrap(), "old");
         headers.insert(RUN_ID_HEADER_OPEN_DASH, HeaderValue::from_static("new"));
         assert_eq!(run_id_header(&headers).unwrap(), "new");
+        // A blank Open Dash header does not hide the other one.
+        headers.insert(RUN_ID_HEADER_OPEN_DASH, HeaderValue::from_static("  "));
+        assert_eq!(run_id_header(&headers).unwrap(), "old");
+        // Blank and alone, it is still reported as present.
+        headers.remove(RUN_ID_HEADER);
+        assert_eq!(run_id_header(&headers).unwrap(), "  ");
     }
 }

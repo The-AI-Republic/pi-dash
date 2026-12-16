@@ -3450,8 +3450,6 @@ pub async fn retrieve_project_inner(
     Ok(json_ok(text))
 }
 
-/// `RUN_ID_HEADER` (`api/views/issue.py`): the agent run-id header.
-pub const RUN_ID_HEADER: &str = "X-Pi-Dash-Run-Id";
 /// 403 message of the agent-run `default_work_type` lock
 /// (`views/project.py` patch, PDASHOSS01-234).
 pub const DEFAULT_WORK_TYPE_LOCKED_MESSAGE: &str =

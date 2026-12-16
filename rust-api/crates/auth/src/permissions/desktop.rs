@@ -18,12 +18,13 @@ pub const DESKTOP_SESSION_KEY: &str = "pidash_client";
 /// design P6); sessions are still written with [`DESKTOP_SESSION_KEY`].
 pub const DESKTOP_SESSION_KEY_OPEN_DASH: &str = "opendash_client";
 
-/// The stored desktop marker of a session's data, under either key, the
-/// Open Dash one first.
+/// The stored desktop marker of a session's data, under either key. The
+/// Open Dash one wins when it holds a string; anything else there (null, a
+/// number) does not hide [`DESKTOP_SESSION_KEY`].
 pub fn desktop_session_value(data: &serde_json::Value) -> Option<&str> {
-    data.get(DESKTOP_SESSION_KEY_OPEN_DASH)
-        .or_else(|| data.get(DESKTOP_SESSION_KEY))
-        .and_then(serde_json::Value::as_str)
+    [DESKTOP_SESSION_KEY_OPEN_DASH, DESKTOP_SESSION_KEY]
+        .into_iter()
+        .find_map(|key| data.get(key).and_then(serde_json::Value::as_str))
 }
 /// Session value marking the desktop app.
 pub const DESKTOP_CLIENT: &str = "desktop";
@@ -85,6 +86,10 @@ mod tests {
                 &json!({"opendash_client": "browser", "pidash_client": "desktop"})
             ),
             Some("browser")
+        );
+        assert_eq!(
+            desktop_session_value(&json!({"opendash_client": null, "pidash_client": "desktop"})),
+            Some("desktop")
         );
         assert_eq!(desktop_session_value(&json!({"other": "desktop"})), None);
         assert_eq!(desktop_session_value(&json!({"pidash_client": 1})), None);

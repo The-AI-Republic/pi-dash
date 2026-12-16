@@ -2989,10 +2989,9 @@ fn validate_error_response(error: &CreateValidateError) -> Response {
 /// immediate dispatch). Only `partial_update` reads the header; create /
 /// PUT / destroy always dispatch immediately.
 fn skip_immediate_dispatch(headers: &HeaderMap) -> bool {
-    headers
-        .get(SKIP_DISPATCH_HEADER_OPEN_DASH)
-        .or_else(|| headers.get(SKIP_DISPATCH_HEADER))
-        .is_some_and(|value| value.as_bytes() == b"1")
+    [SKIP_DISPATCH_HEADER_OPEN_DASH, SKIP_DISPATCH_HEADER]
+        .into_iter()
+        .any(|name| headers.get(name).is_some_and(|value| value.as_bytes() == b"1"))
 }
 
 // ---------------------------------------------------------------------------
