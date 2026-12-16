@@ -1077,8 +1077,10 @@ new name). Tauri derives the Windows NSIS install folder and uninstall key,
 the MSI install folder and shortcuts, the Linux deb package name and the
 macOS bundle name from it, so the change ships with a migration:
 
-- NSIS: `windows-replace-pi-dash.nsh` silently uninstalls a previous
-  "Pi Dash" install (keeping app data) before installing Open Dash.
+- NSIS (also how MSI users update): `windows-replace-pi-dash.nsh` removes a
+  previous "Pi Dash" NSIS install (silently, keeping app data) or MSI install
+  (its msiexec uninstall) before installing Open Dash, then recreates the
+  shortcuts the old app had. A failed uninstall leaves the old app intact.
 - MSI: the pinned upgrade code below makes it a major upgrade;
   `windows-replace-pi-dash.wxs` removes the old Start-menu leftovers.
 - deb: the `open-dash` package `Provides`/`Conflicts`/`Replaces` `pi-dash`.

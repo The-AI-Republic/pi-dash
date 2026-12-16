@@ -20,6 +20,10 @@
   "Open Dash Test" -> "Pi Dash Test"), so the test build only cleans up the
   old test build.
 
+  No square brackets other than [CustomActionData] in ExeCommand: Windows
+  Installer formats it first, and "[0]"-style text is formatted syntax, so
+  the data is split into named variables rather than indexed.
+
   Wired in via bundle.windows.wix.fragmentPaths in tauri.conf.json. Deferred +
   Impersonate="no" (SYSTEM) because this MSI is per-machine: the All-Users
   start menu is not writable by the installing user. Guarded with Test-Path
@@ -33,7 +37,7 @@
     <CustomAction Id="RemovePiDashLeftovers"
                   Directory="TARGETDIR"
                   Execute="deferred" Impersonate="no" Return="check"
-                  ExeCommand="powershell.exe -NoProfile -windowstyle hidden -Command &quot;$d='[CustomActionData]'.Split(';'); $old=$d[2] -replace '^Open Dash','Pi Dash'; if ($old -ne $d[2]) { $f=Join-Path $d[0] $old; foreach ($n in @('Open Dash.lnk', ($old + '.lnk'))) { $p=Join-Path $f $n; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force } }; if ((Test-Path -LiteralPath $f) -and -not (Get-ChildItem -LiteralPath $f -Force)) { Remove-Item -LiteralPath $f -Force }; $p=Join-Path $d[1] ($old + '.lnk'); if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force } }; exit 0&quot;" />
+                  ExeCommand="powershell.exe -NoProfile -windowstyle hidden -Command &quot;$pm,$dt,$name = '[CustomActionData]'.Split(';'); $old=$name -replace '^Open Dash','Pi Dash'; if ($old -ne $name) { $f=Join-Path $pm $old; foreach ($n in @('Open Dash.lnk', ($old + '.lnk'))) { $p=Join-Path $f $n; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force } }; if ((Test-Path -LiteralPath $f) -and -not (Get-ChildItem -LiteralPath $f -Force)) { Remove-Item -LiteralPath $f -Force }; $p=Join-Path $dt ($old + '.lnk'); if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force } }; exit 0&quot;" />
     <InstallExecuteSequence>
       <Custom Action="SetRemovePiDashLeftoversData" Before="RemovePiDashLeftovers"><![CDATA[NOT REMOVE="ALL"]]></Custom>
       <Custom Action="RemovePiDashLeftovers" Before="InstallFinalize"><![CDATA[NOT REMOVE="ALL"]]></Custom>
