@@ -104,7 +104,7 @@ services:
         condition: service_healthy
 
   migrator:
-    container_name: pi-dash-migrator
+    container_name: open-dash-migrator
     build:
       context: .
       dockerfile: ./rust-api/Dockerfile.api
@@ -121,7 +121,7 @@ services:
     restart: "no"
 
   live:
-    container_name: pi-dash-live
+    container_name: open-dash-live
     build:
       context: .
       dockerfile: ./apps/live/Dockerfile.live

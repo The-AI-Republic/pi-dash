@@ -1049,7 +1049,7 @@ describe("checker", () => {
       "bash deployments/no-such.sh",
       "cd deployments/aio/community",
       "docker compose exec -T no-such-service true",
-      "docker compose exec -T pi-dash-db true",
+      "docker compose exec -T open-dash-db true",
       "```",
       "```bash",
       "git clone https://github.com/The-AI-Republic/pi-dash.git my-checkout",

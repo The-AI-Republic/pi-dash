@@ -2,7 +2,7 @@
 
 Open Dash ships three deploy paths plus a planned Kubernetes one. Pick by how much you want to manage yourself.
 
-Every path runs the active system: the Rust API (`rust-api/`, image `airepublic/pi-dash-api`, which also runs the background worker and the database migrator), the `web_new` frontend and the `live` realtime server, behind a Caddy proxy. It needs **Postgres**, **Redis / Valkey** and **S3-compatible** object storage. There is no RabbitMQ: background jobs queue in Postgres and the Rust worker runs them. The Compose files and the AIO compose bundle start their own Postgres, Valkey and MinIO; the bare AIO image and external-database setups point at yours.
+Every path runs the active system: the Rust API (`rust-api/`, image `airepublic/open-dash-api`, which also runs the background worker and the database migrator), the `web_new` frontend and the `live` realtime server, behind a Caddy proxy. It needs **Postgres**, **Redis / Valkey** and **S3-compatible** object storage. There is no RabbitMQ: background jobs queue in Postgres and the Rust worker runs them. The Compose files and the AIO compose bundle start their own Postgres, Valkey and MinIO; the bare AIO image and external-database setups point at yours.
 
 The database schema is owned by the Rust migrator (`pidash-api migrate up`, NEWPIDASH-379/380). Every install path runs it once, before the API and worker start, and stops if it fails. The API and worker never migrate; they run the read-only `pidash-api migrate check` at startup and exit at once when the schema is not current. The Django backend and the old frontends (web, admin, space) are frozen and not part of any install.
 

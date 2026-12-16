@@ -85,7 +85,7 @@ function restoreData() {
             restoreFileName="${restoreFileName%.tar.gz}"
 
             local restoreVolName
-            restoreVolName="pi-dash-app_${restoreFileName}"
+            restoreVolName="open-dash-app_${restoreFileName}"
             echo "Found $BACKUP_FILE"
 
             local docVol

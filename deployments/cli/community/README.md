@@ -397,7 +397,7 @@ Once done with making changes in `open_dash.env` file, jump on to `Redeploy Stac
 
 #### Database credentials
 
-Older `variables.env` templates set `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` and `PGDATABASE` to `pi dash` (with a space). The current template uses `pi-dash`. That matches the `DATABASE_URL` default in `docker-compose.yml`, which the services use when that variable is blank. (Older installs also ran RabbitMQ; the active system has no message broker, so its `RABBITMQ_*` / `AMQP_URL` values and `rabbitmq_data` volume are no longer used.)
+Older `variables.env` templates set `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` and `PGDATABASE` to `pi dash` (with a space). The current template uses `open-dash`. That matches the `DATABASE_URL` default in `docker-compose.yml`, which the services use when that variable is blank. (Older installs also ran RabbitMQ; the active system has no message broker, so its `RABBITMQ_*` / `AMQP_URL` values and `rabbitmq_data` volume are no longer used.)
 
 - **Upgrades keep your values.** `Upgrade` carries every value from your existing `open_dash.env` into the new one, so an install that already works keeps its credentials. Nothing is renamed inside the database.
 - **PostgreSQL reads these values only when its volume is first created.** Editing them in `open_dash.env` later does not change the user, password or database stored in the `pgdata` volume.
@@ -544,9 +544,9 @@ Action [2]: 7
 In response, you can find the backup folder
 
 ```bash
-Backing Up pi-dash-app_pgdata
-Backing Up pi-dash-app_redisdata
-Backing Up pi-dash-app_uploads
+Backing Up open-dash-app_pgdata
+Backing Up open-dash-app_redisdata
+Backing Up open-dash-app_uploads
 
 Backup completed successfully. Backup files are stored in /....../open-dash-app/backup/20240502-1120
 ```
@@ -591,16 +591,16 @@ When you want to restore the previously backed-up data, follow the instructions 
    Project management tool from the future
    --------------------------------------------
    Found /opt/open-dash-selfhost/open-dash-app/backup/20240722-0914/pgdata.tar.gz
-   .....Restoring pi-dash-app_pgdata
-   .....Successfully restored volume pi-dash-app_pgdata from pgdata.tar.gz
+   .....Restoring open-dash-app_pgdata
+   .....Successfully restored volume open-dash-app_pgdata from pgdata.tar.gz
 
    Found /opt/open-dash-selfhost/open-dash-app/backup/20240722-0914/redisdata.tar.gz
-   .....Restoring pi-dash-app_redisdata
-   .....Successfully restored volume pi-dash-app_redisdata from redisdata.tar.gz
+   .....Restoring open-dash-app_redisdata
+   .....Successfully restored volume open-dash-app_redisdata from redisdata.tar.gz
 
    Found /opt/open-dash-selfhost/open-dash-app/backup/20240722-0914/uploads.tar.gz
-   .....Restoring pi-dash-app_uploads
-   .....Successfully restored volume pi-dash-app_uploads from uploads.tar.gz
+   .....Restoring open-dash-app_uploads
+   .....Successfully restored volume open-dash-app_uploads from uploads.tar.gz
 
 
    Restore completed successfully.
@@ -685,7 +685,7 @@ docker volume ls -q | grep -i "_redisdata"
 
 Given below list of REDIS volumes, identify the prefix of source and destination volumes leaving "_redisdata"
 ---------------------
-pi-dash-app_redisdata
+open-dash-app_redisdata
 v0132_redisdata
 
 Provide the Source Volume Prefix :

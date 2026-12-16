@@ -118,7 +118,7 @@ docker compose exec -T open-dash-db pg_restore --no-owner --no-acl --exit-on-err
   -U open_dash -d open_dash < /path/to/pidash.dump
 ```
 
-With `--single-transaction`, a failed restore leaves the database empty. To try again from scratch, run `docker compose down` and then `docker volume rm pi-dash-aio_pgdata`. Only do this before step 7: that volume is the bundle's database.
+With `--single-transaction`, a failed restore leaves the database empty. To try again from scratch, run `docker compose down` and then `docker volume rm open-dash-aio_pgdata`. Only do this before step 7: that volume is the bundle's database.
 
 ## 6. Copy the uploaded files
 

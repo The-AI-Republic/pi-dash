@@ -127,9 +127,9 @@ function readStackName() {
 
 # Function to get stack name (either from env or user input)
 function getStackName() {
-    read -p "Enter stack name [pi-dash]: " input_stack_name
+    read -p "Enter stack name [open-dash]: " input_stack_name
     if [ -z "$input_stack_name" ]; then
-        input_stack_name="pi_dash"
+        input_stack_name="open_dash"
     fi
     stack_name=$input_stack_name
     updateEnvFile "STACK_NAME" "$stack_name" "$DOCKER_ENV_PATH"
