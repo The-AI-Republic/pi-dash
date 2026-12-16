@@ -341,6 +341,11 @@ impl Paths {
     /// XDG runtime dir). Only for diagnosing a daemon not yet restarted onto
     /// the current binary.
     pub fn legacy_ipc_socket_path(&self) -> Option<PathBuf> {
+        // Windows never had a second location: there is no XDG runtime
+        // dir, and `ipc_socket_path` is not a path to compare with there.
+        if cfg!(windows) {
+            return None;
+        }
         let legacy = self.data_dir.join("runtime").join("pidash.sock");
         (legacy != self.ipc_socket_path()).then_some(legacy)
     }
