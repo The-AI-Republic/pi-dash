@@ -1071,32 +1071,44 @@ __PIDASH_PATH_END__
 
 ### D1. Tauri product name
 
-Owner: OSS (`desktop`); Private overlays consume it. Reason: Tauri derives
-the Windows MSI upgrade code (pinned from here in P1, see below), the NSIS
-install folder/uninstall key, and Linux deb package names from it; release
-workflows hardcode `"Pi Dash.app"`. Changing it installs a second app on
-Windows/Linux and breaks releases. Frozen with its JSON key for precision;
-the visible name changes elsewhere (titles, Info.plist, shortcuts).
+Owner: OSS (`desktop`); Private overlays consume it. Changed from "Pi Dash"
+to "Open Dash" (2026-12, owner decision, with the store listings under the
+new name). Tauri derives the Windows NSIS install folder and uninstall key,
+the MSI install folder and shortcuts, the Linux deb package name and the
+macOS bundle name from it, so the change ships with a migration:
+
+- NSIS: `windows-replace-pi-dash.nsh` silently uninstalls a previous
+  "Pi Dash" install (keeping app data) before installing Open Dash.
+- MSI: the pinned upgrade code below makes it a major upgrade;
+  `windows-replace-pi-dash.wxs` removes the old Start-menu leftovers.
+- deb: the `open-dash` package `Provides`/`Conflicts`/`Replaces` `pi-dash`.
+- macOS: fresh installs are "Open Dash.app"; in-place updates keep the old
+  bundle file name (the updater swaps the contents), and the Dock/menu show
+  `CFBundleDisplayName` "Open Dash". Release workflows reference
+  `Open Dash.app`.
+
+Frozen at the new values so no text phase rewrites them again:
 
 ```frozen
-"productName": "Pi Dash"
+"productName": "Open Dash"
 ```
 
 ```frozen
-"Pi Dash Test"
+"Open Dash Test"
 ```
 
-Pinned upgrade code (P1 hardening; the value Tauri derives today, so this
-is behavior-neutral). It must never change, even if `productName` ever does:
+Pinned upgrade code (P1 hardening). It is what lets an Open Dash MSI replace
+a Pi Dash one, so it must never change:
 
 ```frozen
 c0ff1a95-c156-5632-bbac-108c1634ba84
 ```
 
-Derived per the Tauri default: UUID v5 in the DNS namespace of the string
-`Pi Dash.exe.app.x64` (verify any time with
-`tauri inspect wix-upgrade-code` from `desktop/`). Frozen as a literal so a
-count change fails the guard.
+It is the Tauri default derived from the old product name (UUID v5 in the
+DNS namespace of `Pi Dash.exe.app.x64`). `tauri inspect wix-upgrade-code`
+now derives a different value from "Open Dash"; the pinned one in
+`tauri.conf.json` wins. Frozen as a literal so a count change fails the
+guard.
 
 ### D2. App identifiers
 
