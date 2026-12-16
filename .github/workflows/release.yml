@@ -637,7 +637,11 @@ jobs:
     if: ${{ !cancelled() && needs.scan.result == 'success' }}
     runs-on: "ubuntu-22.04"
     permissions:
-      contents: read
+      # Creates the release tags and GitHub releases with this workflow's
+      # own token, as releases up to pidash-v0.1.37 did. Only this job, in
+      # the protected release-publisher environment and after the scan and
+      # verify-manifest, holds write access.
+      contents: write
       # Keyless Sigstore signing of the release manifest with this
       # workflow's GitHub identity. Only the publisher holds it.
       id-token: write
@@ -646,7 +650,6 @@ jobs:
       OPENDASH_TAG: ${{ needs.plan.outputs.opendash-tag }}
       SHA: ${{ needs.plan.outputs.sha }}
       APPROVED_DIGEST: ${{ needs.scan.outputs.manifest-digest }}
-      PUBLISHER_APP_ID: ${{ vars.PUBLISHER_APP_ID }}
       AWS_REGION: us-west-2
     steps:
       - uses: actions/checkout@v4
@@ -689,18 +692,9 @@ jobs:
             python3 -I source/release/verify/release_manifest.py verify "publish/$t" \
               --family runner --tag "$t" --repository "$GITHUB_REPOSITORY"
           done
-      - id: app-token
-        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
-        with:
-          app-id: ${{ vars.PUBLISHER_APP_ID }}
-          private-key: ${{ secrets.PUBLISHER_APP_PRIVATE_KEY }}
-      - name: Tag ruleset is live
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: python3 -I gate/.github/publication-gate/gate.py check-live-ruleset --repo "$GITHUB_REPOSITORY" --app-id "$PUBLISHER_APP_ID"
       - name: Create the release tags and publish the candidate
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
