@@ -94,7 +94,11 @@ These are repository settings, not code, so this change does not apply them.
 Until they are in place, the publisher job fails closed: it has no
 credentials and the live ruleset check fails.
 
-1. **Publisher GitHub App.** Create an App owned by the organization with
+1. **Publisher GitHub App** (runner releases do not use it: since
+   2026-12-16 `release.yml` publishes with the workflow's own token, with
+   `contents: write` held only by the `publish` job in the protected
+   `release-publisher` environment, after the scan and `verify-manifest`;
+   `build-branch.yml` still expects the App). Create an App owned by the organization with
    repository permissions _Contents: read and write_ and _Administration:
    read_ (to read the ruleset), install it on this repository only, and note
    its App ID.
