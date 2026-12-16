@@ -50,7 +50,7 @@ Every row is a string that crosses a process, machine, storage or version bounda
 | A4 | Cookies `pidash_access`, `pidash_refresh` | Cloud edition (names are configurable) | Live browser sessions. |
 | A5 | Header `X-Pi-Dash-Run-Id` | `runner/src/api_client.rs:112`; `rust-api/.../v1_projects/handlers_project.rs:3454` | Sent by every installed runner; run lock. |
 | A6 | Header `x-pi-dash-skip-immediate-dispatch` | `rust-api/.../app_issues/handlers_core.rs:232` | No in-repo caller; callers may be external. |
-| A7 | Webhook headers `X-Pi Dash-Event`, `X-Pi Dash-Delivery`, `X-Pi Dash-Signature` | `rust-api/crates/jobs/src/tasks_webhooks/webhook_send.rs:264-268` | Users' webhook receivers match and verify them. |
+| A7 | ~~Webhook headers `X-Pi Dash-Event`, `X-Pi Dash-Delivery`, `X-Pi Dash-Signature`~~ (retired 2026-12-16) | `rust-api/crates/jobs/src/tasks_webhooks/webhook_send.rs` | Was: users' webhook receivers match them. The names were invalid HTTP (space), so receivers never got them or the body; replaced by `X-Open-Dash-*`. |
 | A8 | Done-signal fence ```` ```pi-dash-done ```` | `rust-api/crates/types/src/orchestration/done_signal.rs:69` | Server parses it from agent output; prompts and agents emit it. |
 | A9 | MCP tool names `pidash_*` (31), `serverInfo.name "pidash-cloud"` | Cloud edition MCP server | Claude.ai connector and users' MCP configs. |
 | A10 | API-key prefix `pi_dash_api_`; webhook secret prefix `pi_dash_wh_` | minted at `app_integrations/handlers_github_ws.rs:1266`, `auth_oauth/device_flow.rs:1397`, `db/.../models_webhook.rs:90`; **checked** by the cloud edition's MCP OAuth | MCP OAuth userinfo refuses tokens without the prefix; changing the minting side alone breaks MCP sign-in for new keys. |
@@ -323,7 +323,7 @@ In the test environment before prod. "Previous" = the release before the phase.
 | Mobile: update keeps the session (SecureStore keys) | | ✓ | | |
 | Web: existing session survives deploy; saved UI state intact | | ✓ | ✓ | ✓ |
 | MCP: Claude.ai connector sign-in (prefix check) + `pidash_*` tools | | | ✓ | ✓ |
-| Webhook delivery verified by a receiver on `X-Pi Dash-Signature` | | | ✓ | ✓ |
+| Webhook delivery verified by a receiver on `X-Open-Dash-Signature` | | | ✓ | ✓ |
 | Self-host: install previous OSS release with CLI installer and AIO, upgrade to the new one, data persists, images pull | | ✓ | ✓ | ✓ |
 | Login, OAuth and CORS across old and new domains | | | | ✓ |
 
