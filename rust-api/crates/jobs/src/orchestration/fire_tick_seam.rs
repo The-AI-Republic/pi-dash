@@ -3124,7 +3124,7 @@ mod tests {
         assert_eq!(row.0, "pi_dash_agent");
         assert_eq!(row.1.as_deref(), Some("agent@example.com"));
         assert_eq!(row.2, "Open Dash Bot");
-        assert_eq!(row.3, "Pi Dash");
+        assert_eq!(row.3, "Open Dash");
         assert_eq!(row.4, "Bot");
         assert!(row.5);
         assert!(row.6);
