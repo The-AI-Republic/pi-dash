@@ -72,7 +72,9 @@ Install the opendash skill from github.com/The-AI-Republic/pi-dash at skill/open
 ```
 
 It places the folder in `~/.codex/skills/opendash/` (or
-`$CODEX_HOME/skills/opendash`). Restart Codex after installing.
+`$CODEX_HOME/skills/opendash`). This route does not remove an older copy: if
+`~/.codex/skills/pidash` exists, delete it, or Codex will list both. Restart
+Codex after installing.
 
 ## Manual install
 
@@ -81,13 +83,13 @@ From a clone of this repository, copy the skill folder yourself:
 ```bash
 # Claude Code — the Codex-only agents/ manifest is not needed
 mkdir -p ~/.claude/skills
-rm -rf ~/.claude/skills/opendash
+rm -rf ~/.claude/skills/opendash ~/.claude/skills/pidash ~/.claude/skills/pi-dash
 cp -R skill/opendash ~/.claude/skills/opendash
 rm -rf ~/.claude/skills/opendash/agents
 
 # Codex
 mkdir -p ~/.codex/skills
-rm -rf ~/.codex/skills/opendash
+rm -rf ~/.codex/skills/opendash ~/.codex/skills/pidash ~/.codex/skills/pi-dash
 cp -R skill/opendash ~/.codex/skills/opendash
 ```
 
@@ -130,8 +132,6 @@ confirm.
 - `install.mjs` — the installer; published as `@airepublic/pidash-skill-installer`.
 - `opendash/SKILL.md` — frontmatter plus the short behavior guide the agent loads
   when the skill activates.
-- `opendash/references/pidash-workflows.md` — the full command reference that
-  `SKILL.md` tells the agent to read before its first write.
 - `opendash/agents/openai.yaml` — Codex interface manifest. Not copied into
   Claude Code installs.
 - `test/` — installer and skill-content tests (`npm test`).
@@ -139,8 +139,8 @@ confirm.
 ## Maintaining
 
 When a pull request adds, renames, or changes an agent-facing `pidash` command
-in `runner/src/cli/`, update `opendash/SKILL.md` and
-`opendash/references/pidash-workflows.md` in the same pull request. `npm test`
+in `runner/src/cli/`, update `opendash/SKILL.md` in the same pull request (the full command reference
+is `pidash docs`, which ships with the CLI). `npm test`
 checks that every `pidash` command and flag the skill mentions still exists in the CLI
 source.
 

@@ -182,9 +182,18 @@ function installToTarget(key, sourceDir) {
 
     for (const legacyName of LEGACY_SKILL_NAMES) {
       const legacyDir = join(dirname(dir), legacyName);
-      if (legacyDir !== dir && existsSync(legacyDir)) {
+      if (legacyDir === dir || !existsSync(legacyDir)) continue;
+      // The new skill is installed at this point. A legacy folder that
+      // cannot be removed (a file held open on Windows, a read-only
+      // folder) must not fail the install or stop the next target.
+      try {
         rmSync(legacyDir, { recursive: true, force: true });
         stdout.write(`[${label}] removed legacy skill dir at ${legacyDir} (renamed ${legacyName} → ${SKILL_NAME}).\n`);
+      } catch (err) {
+        stderr.write(
+          `[${label}] warning: could not remove the old skill at ${legacyDir} (${err.message}). ` +
+            `Delete that folder yourself, or the old ${legacyName} skill stays beside ${SKILL_NAME}.\n`
+        );
       }
     }
   } catch (err) {
