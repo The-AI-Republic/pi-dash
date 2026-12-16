@@ -1885,7 +1885,16 @@ async fn run_pidash(fake: &Fake, args: &[&str], stdin: &str) -> BinOutput {
     tokio::task::spawn_blocking(move || {
         use std::io::Write;
         use std::process::{Command, Stdio};
-        let mut child = Command::new(env!("CARGO_BIN_EXE_pidash"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_pidash"));
+        // The binary copies each `OPENDASH_*` variable into its `PIDASH_*`
+        // twin at start; drop the inherited ones so the removal below holds
+        // inside an agent run, which carries both spellings.
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("OPENDASH_") {
+                command.env_remove(name);
+            }
+        }
+        let mut child = command
             .env("PIDASH_CONFIG_DIR", config_dir.path())
             .env("PIDASH_DATA_DIR", config_dir.path().join("data"))
             .env("PIDASH_API_URL", api_url)

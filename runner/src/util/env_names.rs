@@ -167,6 +167,84 @@ pub fn mirror_command_env(cmd: &mut tokio::process::Command) {
     cmd.env(SYNC_ENV, render_sync(&record));
 }
 
+/// The value `cmd` sets for `name` explicitly, if any.
+fn explicit_value(cmd: &tokio::process::Command, name: &str) -> Option<OsString> {
+    cmd.as_std()
+        .get_envs()
+        .find(|(key, _)| *key == OsStr::new(name))
+        .and_then(|(_, value)| value.map(OsStr::to_owned))
+}
+
+/// Correct the sync record for variables that a wrapper script sets in the
+/// child *after* the record was written (the Unix login-shell script).
+///
+/// Without this the record keeps the value inherited from the runner, so
+/// inside the agent neither spelling matches it, and an override of only the
+/// `PIDASH_` spelling would lose to the `OPENDASH_` one.
+///
+/// `copies` are `(target, source)` suffix pairs: the script sets `target` to
+/// the value of `source` when that is non-empty. `files` are `(target,
+/// path_source)` pairs: the script sets `target` to the contents of the file
+/// named by `path_source`, as `$(cat …)` reads it (trailing newlines
+/// dropped). Call after [`mirror_command_env`].
+pub fn record_reexports(
+    cmd: &mut tokio::process::Command,
+    copies: &[(&str, &str)],
+    files: &[(&str, &str)],
+) {
+    let mut record = explicit_value(cmd, SYNC_ENV)
+        .and_then(|raw| raw.into_string().ok())
+        .or_else(|| std::env::var(SYNC_ENV).ok())
+        .map(|raw| parse_sync(&raw))
+        .unwrap_or_default();
+    let mut changed = false;
+    for (target, source) in copies {
+        if let Some(value) = explicit_value(cmd, &format!("{LEGACY_PREFIX}{source}"))
+            && !value.is_empty()
+        {
+            record.insert((*target).to_owned(), hash(&value));
+            changed = true;
+        }
+    }
+    for (target, path_source) in files {
+        let Some(path) = explicit_value(cmd, &format!("{LEGACY_PREFIX}{path_source}")) else {
+            continue;
+        };
+        if path.is_empty() {
+            continue;
+        }
+        let Ok(mut bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        while bytes.last() == Some(&b'\n') {
+            bytes.pop();
+        }
+        let value = os_string_from_bytes(bytes);
+        if value.is_empty() {
+            // The script then leaves the other spelling alone; drop the
+            // entry rather than describe a value the child will not hold.
+            changed |= record.remove(*target).is_some();
+        } else {
+            record.insert((*target).to_owned(), hash(&value));
+            changed = true;
+        }
+    }
+    if changed {
+        cmd.env(SYNC_ENV, render_sync(&record));
+    }
+}
+
+#[cfg(unix)]
+fn os_string_from_bytes(bytes: Vec<u8>) -> OsString {
+    use std::os::unix::ffi::OsStringExt;
+    OsString::from_vec(bytes)
+}
+
+#[cfg(not(unix))]
+fn os_string_from_bytes(bytes: Vec<u8>) -> OsString {
+    OsString::from(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,6 +339,62 @@ mod tests {
         // Pinned: the record is read by other versions of the runner.
         assert_eq!(hash(OsStr::new("")), 0xcbf2_9ce4_8422_2325);
         assert_eq!(hash(OsStr::new("a")), 0xaf63_dc4c_8601_ec8c);
+    }
+
+    /// The wrapper script sets CONFIG_DIR and GATEWAY_TOKEN after the
+    /// record is written. The record must describe the values the agent
+    /// holds, or an override of the old spelling inside the agent is lost.
+    #[test]
+    fn reexported_values_are_recorded() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let token = dir.path().join("model.token");
+        std::fs::write(&token, "tok\n\n").expect("write token");
+        let stale = render_sync(&BTreeMap::from([
+            ("CONFIG_DIR".to_owned(), hash(OsStr::new("/runner/cfg"))),
+            ("GATEWAY_TOKEN".to_owned(), hash(OsStr::new("runner-token"))),
+        ]));
+        let mut cmd = tokio::process::Command::new("true");
+        cmd.env("PIDASH_AGENT_CONFIG_DIR", "/agent/cfg")
+            .env("PIDASH_MODEL_TOKEN_FILE", &token)
+            .env(SYNC_ENV, &stale);
+        record_reexports(
+            &mut cmd,
+            &[
+                ("CONFIG_DIR", "AGENT_CONFIG_DIR"),
+                ("DATA_DIR", "AGENT_DATA_DIR"),
+            ],
+            &[("GATEWAY_TOKEN", "MODEL_TOKEN_FILE")],
+        );
+        let record = explicit_value(&cmd, SYNC_ENV)
+            .and_then(|raw| raw.into_string().ok())
+            .expect("record");
+        let parsed = parse_sync(&record);
+        assert_eq!(
+            parsed.get("CONFIG_DIR"),
+            Some(&hash(OsStr::new("/agent/cfg")))
+        );
+        assert_eq!(parsed.get("GATEWAY_TOKEN"), Some(&hash(OsStr::new("tok"))));
+        assert!(!parsed.contains_key("DATA_DIR"));
+
+        // Inside the agent, overriding only the old spelling now wins.
+        let (values, _) = agreed(&vars(&[
+            ("PIDASH_CONFIG_DIR", "/override"),
+            ("OPENDASH_CONFIG_DIR", "/agent/cfg"),
+            (SYNC_ENV, &record),
+        ]));
+        assert_eq!(value(&values, "CONFIG_DIR").as_deref(), Some("/override"));
+    }
+
+    /// Nothing the script sets: the record is left as it was.
+    #[test]
+    fn no_reexport_leaves_the_record_alone() {
+        let mut cmd = tokio::process::Command::new("true");
+        cmd.env(SYNC_ENV, "RUN_ID:0000000000000001");
+        record_reexports(&mut cmd, &[("CONFIG_DIR", "AGENT_CONFIG_DIR")], &[]);
+        assert_eq!(
+            explicit_value(&cmd, SYNC_ENV).as_deref(),
+            Some(OsStr::new("RUN_ID:0000000000000001"))
+        );
     }
 
     #[test]
