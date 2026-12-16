@@ -28,6 +28,13 @@ function check(full, root, failures) {
     failures.push(`${rel}: carries the old tree's copyright line (copied file?)`);
     return;
   }
+  // The retired legal-entity name (design §9): a file from a branch or
+  // commit before the AI Republic, Inc. header change still carries it.
+  const retiredEntity = ["Pi Dash", "Software, Inc."].join(" ");
+  if (text.includes(retiredEntity)) {
+    failures.push(`${rel}: names the retired "${retiredEntity}"; use the header from LICENSE_HEADER.txt`);
+    return;
+  }
   const required = [
     "Copyright (c) Open Dash contributors",
     "SPDX-License-Identifier: AGPL-3.0-only",

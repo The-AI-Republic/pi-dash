@@ -79,6 +79,18 @@ describe("runHeaderCheck", () => {
     expect(failures[0]).toContain("carries the old tree's copyright line");
   });
 
+  it("flags a file naming the retired legal entity", () => {
+    const retired = ["Copyright (c) 2023-present", "Pi Dash", "Software, Inc. and contributors"].join(" ");
+    const root = makeRepo({
+      "apps/web_new/src/stale.ts": `${retired}\n${HEADER}\nexport const stale = 1;\n`,
+    });
+
+    const failures = runHeaderCheck({ root, trees: ["apps/web_new"] });
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain("names the retired");
+  });
+
   it("tolerates a missing tree so an optional package can be absent", () => {
     const root = makeRepo({});
 

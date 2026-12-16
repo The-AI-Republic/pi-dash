@@ -17,7 +17,10 @@
 use sha2::{Digest, Sha256};
 
 /// `(vendored path under rust-api/templates/emails/, frozen sha256)`.
-/// Hashes recorded from `apps/api/templates/emails/` at copy time.
+/// Hashes of the files under `rust-api/templates/emails/`. Recorded from
+/// `apps/api/templates/emails/` at copy time, re-baselined by the P5 rename
+/// and last changed by the footer's legal-entity edit (design §9); the
+/// Django copies no longer match.
 const TEMPLATES: [(&str, &str); 12] = [
     (
         "auth/magic_signin.html",
