@@ -2991,7 +2991,11 @@ fn validate_error_response(error: &CreateValidateError) -> Response {
 fn skip_immediate_dispatch(headers: &HeaderMap) -> bool {
     [SKIP_DISPATCH_HEADER_OPEN_DASH, SKIP_DISPATCH_HEADER]
         .into_iter()
-        .any(|name| headers.get(name).is_some_and(|value| value.as_bytes() == b"1"))
+        .any(|name| {
+            headers
+                .get(name)
+                .is_some_and(|value| value.as_bytes() == b"1")
+        })
 }
 
 // ---------------------------------------------------------------------------

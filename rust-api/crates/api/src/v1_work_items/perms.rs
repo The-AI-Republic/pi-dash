@@ -102,9 +102,8 @@ pub const RUN_ID_HEADER_OPEN_DASH: &str = "X-Open-Dash-Run-Id";
 /// carries a value; a blank or unreadable one never hides a usable
 /// [`RUN_ID_HEADER`], since callers treat a blank header as no header.
 pub fn run_id_header(headers: &axum::http::HeaderMap) -> Option<&axum::http::HeaderValue> {
-    let usable = |value: &&axum::http::HeaderValue| {
-        value.to_str().is_ok_and(|text| !text.trim().is_empty())
-    };
+    let usable =
+        |value: &&axum::http::HeaderValue| value.to_str().is_ok_and(|text| !text.trim().is_empty());
     let new = headers.get(RUN_ID_HEADER_OPEN_DASH);
     let legacy = headers.get(RUN_ID_HEADER);
     new.filter(usable)
