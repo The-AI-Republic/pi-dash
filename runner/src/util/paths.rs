@@ -10,8 +10,8 @@ const ORG: &str = "opendash";
 const APP: &str = "opendash";
 /// Organisation and application names from before the Open Dash rename.
 /// The folders they name are moved to the new names when the daemon starts
-/// ([`migrate_legacy_default_dirs`]); until then, and on Windows, they are
-/// still where an existing install lives.
+/// ([`migrate_legacy_default_dirs`]); until then they are still where an
+/// existing install lives.
 const LEGACY_ORG: &str = "pidash";
 const LEGACY_APP: &str = "pidash";
 
@@ -69,7 +69,9 @@ pub struct LegacyDirMigration {
 /// moment is safe, because a running daemon reopens its files by path. The
 /// link stays because paths into these folders are stored outside them:
 /// the launchd and systemd units, runner working directories in
-/// `config.toml`, git worktrees agents created.
+/// `config.toml`, git worktrees agents created. The link is a symbolic
+/// link on Unix and a directory junction on Windows, which needs no
+/// special rights.
 ///
 /// Only the standard daemon moves them. A daemon given a `--config-dir` or
 /// `--data-dir` of its own (the desktop's bundled runner, a test) is not
@@ -77,7 +79,8 @@ pub struct LegacyDirMigration {
 /// Dash folder is never merged into: the legacy one is then left alone, and
 /// stays the one in use ([`prefer_existing`]).
 ///
-/// Unix only. On Windows existing installs stay in the legacy folders.
+/// A folder that cannot be renamed (on Windows: while any program holds a
+/// file in it open) is left where it is, and the next start tries again.
 pub fn migrate_legacy_default_dirs(
     config_override: Option<&Path>,
     data_override: Option<&Path>,
@@ -127,7 +130,6 @@ pub fn migrate_legacy_default_dirs(
 /// is nothing to move: `from` is missing or already a link. All or nothing:
 /// if the link cannot be made, the folder is renamed back, so an install is
 /// never left at a path its service unit does not name.
-#[cfg(unix)]
 fn move_and_link(from: &Path, to: &Path) -> std::io::Result<bool> {
     let Ok(meta) = std::fs::symlink_metadata(from) else {
         return Ok(false);
@@ -145,7 +147,7 @@ fn move_and_link(from: &Path, to: &Path) -> std::io::Result<bool> {
         std::fs::create_dir_all(parent)?;
     }
     std::fs::rename(from, to)?;
-    if let Err(link_err) = std::os::unix::fs::symlink(to, from) {
+    if let Err(link_err) = link_dir(to, from) {
         return match std::fs::rename(to, from) {
             Ok(()) => Err(link_err),
             Err(undo_err) => Err(std::io::Error::other(format!(
@@ -156,9 +158,19 @@ fn move_and_link(from: &Path, to: &Path) -> std::io::Result<bool> {
     Ok(true)
 }
 
-#[cfg(not(unix))]
-fn move_and_link(_from: &Path, _to: &Path) -> std::io::Result<bool> {
-    Ok(false)
+/// Make `link` a link to the directory `target`.
+#[cfg(unix)]
+fn link_dir(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+/// Make `link` a directory junction to `target`. Not a symbolic link:
+/// creating one needs administrator rights or Developer Mode. Both read as
+/// a link to `symlink_metadata`, which is what [`holds_an_install`] and the
+/// next start's [`move_and_link`] look at.
+#[cfg(windows)]
+fn link_dir(target: &Path, link: &Path) -> std::io::Result<()> {
+    junction::create(target, link)
 }
 
 /// Files the macOS service supervisor (launchd) writes daemon stdout/stderr
@@ -306,6 +318,17 @@ impl Paths {
     }
 
     pub fn ipc_socket_path(&self) -> PathBuf {
+        // Windows has no socket file: the pipe name is a hash of this path
+        // as text (`pidash_ipc::windows_pipe_name`), and no link makes two
+        // spellings of a path hash alike. So the default install keeps the
+        // legacy spelling whichever folder its data is in, or the folder
+        // move would cut the daemon off from clients of another version.
+        #[cfg(windows)]
+        if let (Some(new), Some(legacy)) = (project_dirs(), legacy_project_dirs()) {
+            if self.runtime_dir == new.data_dir().join("runtime") {
+                return legacy.data_dir().join("runtime").join("pidash.sock");
+            }
+        }
         self.runtime_dir.join("pidash.sock")
     }
 
@@ -759,7 +782,6 @@ mod tests {
         assert_eq!(prefer_existing(&new, &legacy), legacy);
     }
 
-    #[cfg(unix)]
     #[test]
     fn after_the_move_the_open_dash_folder_is_used() {
         let tmp = tempfile::tempdir().unwrap();
@@ -787,7 +809,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn legacy_folder_is_moved_and_linked() {
         let tmp = tempfile::tempdir().unwrap();
@@ -817,7 +838,6 @@ mod tests {
         assert!(!move_and_link(&legacy, &new).unwrap());
     }
 
-    #[cfg(unix)]
     #[test]
     fn two_populated_folders_are_never_merged() {
         let tmp = tempfile::tempdir().unwrap();
@@ -832,6 +852,62 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(legacy.join("config.toml")).unwrap(),
             legacy.display().to_string()
+        );
+    }
+
+    #[test]
+    fn a_folder_with_an_open_file_is_moved_whole_or_not_at_all() {
+        // Windows refuses to rename a folder while a file in it is open;
+        // Unix does not mind. Either way the install is in exactly one
+        // place afterwards and still readable at the legacy path.
+        let tmp = tempfile::tempdir().unwrap();
+        let new = tmp.path().join("opendash");
+        let legacy = tmp.path().join("pidash");
+        std::fs::create_dir(&legacy).unwrap();
+        std::fs::write(legacy.join("config.toml"), "x = 1").unwrap();
+        let held = std::fs::File::open(legacy.join("config.toml")).unwrap();
+        match move_and_link(&legacy, &new) {
+            Ok(moved) => {
+                assert!(moved);
+                assert!(std::fs::symlink_metadata(&legacy).unwrap().is_symlink());
+                assert_eq!(prefer_existing(&new, &legacy), new);
+            }
+            Err(_) => {
+                assert!(!new.exists());
+                assert_eq!(prefer_existing(&new, &legacy), legacy);
+            }
+        }
+        assert_eq!(
+            std::fs::read_to_string(legacy.join("config.toml")).unwrap(),
+            "x = 1"
+        );
+        drop(held);
+        // With the file closed, a start that had to wait now moves it.
+        if std::fs::symlink_metadata(&legacy).unwrap().is_dir() {
+            assert!(move_and_link(&legacy, &new).unwrap());
+        }
+        assert_eq!(prefer_existing(&new, &legacy), new);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_default_pipe_name_does_not_follow_the_folder_move() {
+        let new = project_dirs().unwrap().data_dir().to_path_buf();
+        let legacy = legacy_project_dirs().unwrap().data_dir().to_path_buf();
+        let at = |data_dir: &Path| Paths {
+            config_dir: data_dir.to_path_buf(),
+            data_dir: data_dir.to_path_buf(),
+            runtime_dir: data_dir.join("runtime"),
+            machine_context_dir: data_dir.to_path_buf(),
+        };
+        let expected = legacy.join("runtime").join("pidash.sock");
+        assert_eq!(at(&legacy).ipc_socket_path(), expected);
+        assert_eq!(at(&new).ipc_socket_path(), expected);
+        // An isolated install keeps a pipe of its own.
+        let own = Path::new(r"C:\own");
+        assert_eq!(
+            at(own).ipc_socket_path(),
+            own.join("runtime").join("pidash.sock")
         );
     }
 }

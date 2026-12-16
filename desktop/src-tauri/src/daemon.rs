@@ -89,10 +89,20 @@ impl DaemonPaths {
             directories::ProjectDirs::from("so", "opendash", "opendash").ok_or(UNRESOLVED)?;
         let legacy = directories::ProjectDirs::from("so", "pidash", "pidash").ok_or(UNRESOLVED)?;
         let data_dir = prefer_existing(dirs.data_dir(), legacy.data_dir());
-        let runtime_dir = legacy
-            .runtime_dir()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| data_dir.join("runtime"));
+        // Only the socket is looked up in here. On Windows it is a pipe
+        // named by a hash of this path as text, which the daemon derives
+        // from the legacy spelling whichever folder its data is in
+        // (`Paths::ipc_socket_path` in the runner).
+        let runtime_dir = legacy.runtime_dir().map_or_else(
+            || {
+                if cfg!(windows) {
+                    legacy.data_dir().join("runtime")
+                } else {
+                    data_dir.join("runtime")
+                }
+            },
+            Path::to_path_buf,
+        );
         Ok(Self {
             config_dir: prefer_existing(dirs.config_dir(), legacy.config_dir()),
             data_dir,
