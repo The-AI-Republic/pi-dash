@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Cross-platform installer for the pidash skill.
+// Cross-platform installer for the opendash skill.
 //
-// The skill folder (`pidash/`) ships next to this script — both in the pi-dash
-// repository (`skill/pidash/`) and inside the published npm package — so the
+// The skill folder (`opendash/`) ships next to this script — both in the pi-dash
+// repository (`skill/opendash/`) and inside the published npm package — so the
 // installer copies it from disk and never touches the network. A given
 // installer version always installs the skill content it was published with.
 
@@ -21,10 +21,12 @@ if (Number(detectedNode.split(".")[0]) < REQUIRED_NODE_MAJOR) {
 }
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
-const SKILL_NAME = "pidash";
+const SKILL_NAME = "opendash";
 const SOURCE_DIR = resolve(SCRIPT_DIR, SKILL_NAME);
-const LEGACY_SKILL_NAME = "pi-dash";
-const TITLE = "pidash skill installer";
+// Names this skill was installed under before. Each is removed on install,
+// so a renamed skill never sits beside an old copy.
+const LEGACY_SKILL_NAMES = ["pidash", "pi-dash"];
+const TITLE = "opendash skill installer";
 
 const TARGETS = {
   "claude-code": {
@@ -178,12 +180,12 @@ function installToTarget(key, sourceDir) {
     }
     stdout.write(`[${label}] installed to ${dir}\n`);
 
-    const legacyDir = join(dirname(dir), LEGACY_SKILL_NAME);
-    if (legacyDir !== dir && existsSync(legacyDir)) {
-      rmSync(legacyDir, { recursive: true, force: true });
-      stdout.write(
-        `[${label}] removed legacy skill dir at ${legacyDir} (renamed ${LEGACY_SKILL_NAME} → ${SKILL_NAME}).\n`
-      );
+    for (const legacyName of LEGACY_SKILL_NAMES) {
+      const legacyDir = join(dirname(dir), legacyName);
+      if (legacyDir !== dir && existsSync(legacyDir)) {
+        rmSync(legacyDir, { recursive: true, force: true });
+        stdout.write(`[${label}] removed legacy skill dir at ${legacyDir} (renamed ${legacyName} → ${SKILL_NAME}).\n`);
+      }
     }
   } catch (err) {
     if (existsSync(stagingDir)) {
