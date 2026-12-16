@@ -720,7 +720,7 @@ assertions. Behavioural DB/sink coverage per group:
   via the SMTP sink; stack redelivery sends nothing twice.
 - webhooks: POST success (headers, HMAC signature, `create` mapping,
   `webhook_logs` row), first-failure `retry_count=0` row, redelivery with
-  distinct `X-Pi Dash-Delivery` ids, `model_activity → webhook_activity →
+  distinct `X-Open-Dash-Delivery` ids (Rust; Django's space-named headers never reached the wire), `model_activity → webhook_activity →
 webhook_send_task` chain, deactivation mail, `process_logs` Postgres
   fallback row; `track_event` and light tasks consumed + acked.
 - cleanup: all five deletes behaviourally (page versions keep newest 20),

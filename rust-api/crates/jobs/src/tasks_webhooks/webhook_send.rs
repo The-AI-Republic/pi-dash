@@ -261,11 +261,11 @@ pub const HEADER_CONTENT_TYPE: &str = "Content-Type";
 /// Outgoing header names (`:285-290`, `:321`).
 pub const HEADER_USER_AGENT: &str = "User-Agent";
 /// Outgoing header names (`:285-290`, `:321`).
-pub const HEADER_DELIVERY: &str = "X-Pi Dash-Delivery";
+pub const HEADER_DELIVERY: &str = "X-Open-Dash-Delivery";
 /// Outgoing header names (`:285-290`, `:321`).
-pub const HEADER_EVENT: &str = "X-Pi Dash-Event";
+pub const HEADER_EVENT: &str = "X-Open-Dash-Event";
 /// Signature header, sent only when `webhook.secret_key` is truthy (`:314`).
-pub const HEADER_SIGNATURE: &str = "X-Pi Dash-Signature";
+pub const HEADER_SIGNATURE: &str = "X-Open-Dash-Signature";
 
 /// Fixed header values (`:285-290`).
 pub const CONTENT_TYPE_JSON: &str = "application/json";
@@ -875,7 +875,7 @@ pub fn celery_backoff_delay_secs(retries: u32) -> u64 {
 /// `requests`-merge header order for the wire: the `requests` defaults
 /// first (custom `User-Agent` overriding in place), the task's headers
 /// next, `Content-Length` appended by the transport, the signature (when
-/// computed) in task order after `X-Pi Dash-Event`.
+/// computed) in task order after `X-Open-Dash-Event`.
 pub fn wire_headers(
     event: &str,
     delivery_id: &str,
@@ -1287,8 +1287,8 @@ mod tests {
         json!({
             "Content-Type": "application/json",
             "User-Agent": "Autopilot",
-            "X-Pi Dash-Delivery": "d-1",
-            "X-Pi Dash-Event": "issue"
+            "X-Open-Dash-Delivery": "d-1",
+            "X-Open-Dash-Event": "issue"
         })
     }
 

@@ -327,21 +327,15 @@ Owner: OSS. Reason: no in-repo caller; callers may be external.
 x-pi-dash-skip-immediate-dispatch
 ```
 
-### A7. Webhook headers
+### A7. Webhook headers (retired)
 
-Owner: OSS. Reason: users' webhook receivers match and verify these.
-
-```frozen
-X-Pi Dash-Event
-```
-
-```frozen
-X-Pi Dash-Delivery
-```
-
-```frozen
-X-Pi Dash-Signature
-```
+Retired 2026-12-15. The space-named `X-Pi Dash-Event`, `-Delivery` and
+`-Signature` headers were invalid HTTP: strict receivers rejected the
+request (400) and lenient ones dropped the headers and the body, so no
+receiver could rely on them. The Rust worker now sends
+`X-Open-Dash-Event`, `X-Open-Dash-Delivery` and `X-Open-Dash-Signature`
+(`rust-api/crates/jobs/src/tasks_webhooks/webhook_send.rs`). The legacy
+Django `webhook_task.py` is unchanged. Nothing is frozen here any more.
 
 ### A8. Done-signal fence
 
