@@ -329,7 +329,23 @@ async fn open_in_browser(app: tauri::AppHandle, url: String) -> Result<(), Strin
         .map_err(|e| e.to_string())
 }
 
-/// Process an incoming `pidash://auth/callback?code=<>&state=<>` deep link.
+/// URL schemes the desktop registers with the OS. `opendash` is the Open
+/// Dash name; `pidash` stays registered for good, because the server keeps
+/// sending it to builds that never asked for `opendash` (the sign-in handoff
+/// adds `desktop_scheme=opendash` from this release on) and the OS routes a
+/// scheme to whichever install registered it.
+const DEEP_LINK_SCHEMES: [&str; 2] = ["pidash", "opendash"];
+
+/// Whether `parsed` is the sign-in callback, `<scheme>://auth/callback`,
+/// for one of [`DEEP_LINK_SCHEMES`].
+fn is_auth_callback(parsed: &Url) -> bool {
+    DEEP_LINK_SCHEMES.contains(&parsed.scheme())
+        && parsed.host_str() == Some("auth")
+        && parsed.path() == "/callback"
+}
+
+/// Process an incoming `opendash://auth/callback?code=<>&state=<>` (or
+/// `pidash://…`) deep link.
 ///
 /// The identity provider redirected the system browser directly to this
 /// custom scheme — RFC 8252 native-app flow. The desktop is registered with
@@ -345,10 +361,7 @@ fn handle_deep_link(app: &tauri::AppHandle, url: &str) {
         eprintln!("deep-link: invalid URL: {url}");
         return;
     };
-    if parsed.scheme() != "pidash"
-        || parsed.host_str() != Some("auth")
-        || parsed.path() != "/callback"
-    {
+    if !is_auth_callback(&parsed) {
         eprintln!("deep-link: ignoring unrecognized URL: {url}");
         return;
     }
@@ -905,7 +918,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             });
 
-            // On Linux/Windows the OS routes `pidash://` by launching a
+            // On Linux/Windows the OS routes `opendash://` and `pidash://` by launching a
             // new app instance; the bundler registers the scheme at install
             // time, but for dev builds and re-installs we also register at
             // runtime. macOS reads the scheme from `Info.plist` and routes
@@ -916,10 +929,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // write this version's WindowsApps path into HKCU, which goes
             // stale on the next Store update and outlives an uninstall.
             #[cfg(any(target_os = "linux", target_os = "windows"))]
-            if !std::env::current_exe().is_ok_and(|exe| is_msix_install(&exe))
-                && let Err(e) = app.deep_link().register("pidash")
-            {
-                eprintln!("deep-link: register failed: {e}");
+            if !std::env::current_exe().is_ok_and(|exe| is_msix_install(&exe)) {
+                for scheme in DEEP_LINK_SCHEMES {
+                    if let Err(e) = app.deep_link().register(scheme) {
+                        eprintln!("deep-link: register {scheme} failed: {e}");
+                    }
+                }
             }
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
@@ -971,6 +986,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sign_in_callback_is_accepted_on_both_schemes() {
+        for url in [
+            "opendash://auth/callback?code=a&state=b",
+            "pidash://auth/callback?code=a&state=b",
+        ] {
+            assert!(is_auth_callback(&Url::parse(url).unwrap()), "{url}");
+        }
+        for url in [
+            "other://auth/callback?code=a",
+            "opendash://callback?code=a",
+            "opendash://auth/other",
+            "https://auth/callback",
+        ] {
+            assert!(!is_auth_callback(&Url::parse(url).unwrap()), "{url}");
+        }
+    }
+
+    #[test]
+    fn bundled_schemes_match_runtime_registration() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let schemes: Vec<&str> = conf["plugins"]["deep-link"]["desktop"]["schemes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s.as_str().unwrap())
+            .collect();
+        assert_eq!(schemes, DEEP_LINK_SCHEMES);
+    }
 
     #[test]
     fn msix_installs_are_detected_by_their_package_directory() {

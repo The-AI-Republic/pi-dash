@@ -70,7 +70,7 @@ export interface MenuApi {
   setCommands(commands: MenuCommand[]): void;
 }
 
-/** pidash:// deep links (desktop only). */
+/** opendash:// and pidash:// deep links (desktop only). */
 export interface DeepLinkApi {
   onOpenUrl(callback: (url: string) => void): Unsubscribe;
 }

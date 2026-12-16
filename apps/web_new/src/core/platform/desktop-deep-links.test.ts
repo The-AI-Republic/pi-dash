@@ -30,9 +30,13 @@ describe("desktop deep links", () => {
     platform.deepLinks?.onOpenUrl((url) => opened.push(url));
     await Promise.resolve();
     listener?.({ payload: "pidash://auth/callback?code=abc&state=xyz" });
+    listener?.({ payload: "opendash://auth/callback?code=def&state=uvw" });
 
     expect(listen).toHaveBeenCalledTimes(1);
-    expect(opened).toEqual(["pidash://auth/callback?code=abc&state=xyz"]);
+    expect(opened).toEqual([
+      "pidash://auth/callback?code=abc&state=xyz",
+      "opendash://auth/callback?code=def&state=uvw",
+    ]);
   });
 
   it("forwards a batched payload and skips non-string entries", async () => {

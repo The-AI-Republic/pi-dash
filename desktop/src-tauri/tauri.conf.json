@@ -64,7 +64,7 @@
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": ["pidash"]
+        "schemes": ["pidash", "opendash"]
       }
     }
   }
