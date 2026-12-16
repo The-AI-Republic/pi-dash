@@ -256,7 +256,10 @@ by `rust-api/contract-tests/foundation/test_cookie_secure_desktop.py`).
 
 Signing in from the desktop requires a server that implements the desktop
 sign-in hand-off: the identity provider redirects to
-`pidash://auth/callback?code=…&state=…`, and `main.rs` navigates the webview
+`opendash://auth/callback?code=…&state=…` (or `pidash://…`, which the server
+sends unless the hand-off carries `desktop_scheme=opendash` and the server has
+the Open Dash redirect enabled; the app registers and accepts both), and
+`main.rs` navigates the webview
 to `PI_DASH_URL/api/auth/desktop-exchange/?code=…&state=…`, which must set the
 session cookies and mark the session as a desktop session (see
 `apps/api/pi_dash/ee/authentication/desktop.py`). The community server does

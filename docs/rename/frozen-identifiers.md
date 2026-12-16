@@ -1203,6 +1203,12 @@ name = "pi-dash-desktop"
 Owner: OSS, Private, and OS registrations. Reason: registered by installed
 apps; OAuth redirect allowlists.
 
+`opendash://` is added beside it, never in place of it: from 2026-12-15 the
+desktop registers both schemes and its sign-in hand-off asks for `opendash`
+(`desktop_scheme=opendash`); the mobile app registers both. Installed builds
+that only know `pidash://` keep getting it, so `pidash://` stays registered
+and accepted permanently.
+
 ```frozen
 pidash://
 ```
