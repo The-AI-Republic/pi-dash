@@ -21,11 +21,17 @@ concurrency:
 jobs:
   quarantine:
     runs-on: ubuntu-latest
+    # pull-requests: read lets the push run look up the merged PR's labels.
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Fail when the PR touches anything outside rust-api/ and the allowlist
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           SHA="${{ github.sha }}"
           # Maintainer main->rust-dev sync merges touch the whole tree by design
@@ -60,6 +66,30 @@ jobs:
             fi
           else
             BASE="${{ github.event.before }}"
+            # A rename PR passes the PR run by its label (above), but the push
+            # that lands it on main has no PR payload, so every rename merge
+            # turned main red (PDASHOSS01-498). Ask GitHub for the merged PR
+            # of each pushed commit and skip only when every one carries the
+            # rename label. An API error, an unlabelled commit or an empty
+            # range falls through to the strict diff (fail closed).
+            ALL_RENAME=0
+            if COMMITS=$(git rev-list "$BASE..$SHA" 2>/dev/null) && [ -n "$COMMITS" ]; then
+              ALL_RENAME=1
+              for C in $COMMITS; do
+                if ! LABELS=$(gh api "repos/${{ github.repository }}/commits/$C/pulls" --jq '.[] | select(.merged_at != null) | .labels[].name'); then
+                  ALL_RENAME=0
+                  break
+                fi
+                if ! printf '%s\n' "$LABELS" | grep -qx 'rename'; then
+                  ALL_RENAME=0
+                  break
+                fi
+              done
+            fi
+            if [ "$ALL_RENAME" = "1" ]; then
+              echo "Every pushed commit is a merged rename-labelled PR; quarantine skips (rename-guard applied on the PR)."
+              exit 0
+            fi
           fi
           CHANGED=$(git diff --name-only "$BASE" "${{ github.sha }}" || true)
           echo "$CHANGED"
