@@ -56,7 +56,10 @@ const ENROL_TIMEOUT: Duration = Duration::from_secs(90);
 // ---------------------------------------------------------------------------
 
 /// The standard daemon's directories, resolved exactly as the CLI resolves
-/// them with no override: `ProjectDirs("so", "pidash", "pidash")`.
+/// them with no override (`runner/src/util/paths.rs`): the Open Dash
+/// folders `ProjectDirs("so", "opendash", "opendash")`, or the legacy
+/// `ProjectDirs("so", "pidash", "pidash")` while those still hold the install.
+/// The runtime directory, which holds the socket, keeps its legacy name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DaemonPaths {
     pub config_dir: PathBuf,
@@ -64,17 +67,44 @@ pub struct DaemonPaths {
     pub runtime_dir: PathBuf,
 }
 
+/// The daemon's rule for a default folder (`prefer_existing` in the
+/// runner): a legacy folder that still holds an install (a real directory
+/// with something in it) is the one in use until the daemon moves it;
+/// otherwise the Open Dash folder, which is the case after the move (the
+/// legacy path is then a link) and on a fresh machine.
+fn prefer_existing(new: &Path, legacy: &Path) -> PathBuf {
+    let holds_an_install = std::fs::symlink_metadata(legacy).is_ok_and(|meta| meta.is_dir())
+        && std::fs::read_dir(legacy).is_ok_and(|mut entries| entries.next().is_some());
+    if holds_an_install {
+        legacy.to_path_buf()
+    } else {
+        new.to_path_buf()
+    }
+}
+
 impl DaemonPaths {
     pub fn standard() -> Result<Self, String> {
-        let dirs = directories::ProjectDirs::from("so", "pidash", "pidash")
-            .ok_or("unable to resolve the standard Open Dash directories")?;
-        let data_dir = dirs.data_dir().to_path_buf();
-        let runtime_dir = dirs
-            .runtime_dir()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| data_dir.join("runtime"));
+        const UNRESOLVED: &str = "unable to resolve the standard Open Dash directories";
+        let dirs =
+            directories::ProjectDirs::from("so", "opendash", "opendash").ok_or(UNRESOLVED)?;
+        let legacy = directories::ProjectDirs::from("so", "pidash", "pidash").ok_or(UNRESOLVED)?;
+        let data_dir = prefer_existing(dirs.data_dir(), legacy.data_dir());
+        // Only the socket is looked up in here. On Windows it is a pipe
+        // named by a hash of this path as text, which the daemon derives
+        // from the legacy spelling whichever folder its data is in
+        // (`Paths::ipc_socket_path` in the runner).
+        let runtime_dir = legacy.runtime_dir().map_or_else(
+            || {
+                if cfg!(windows) {
+                    legacy.data_dir().join("runtime")
+                } else {
+                    data_dir.join("runtime")
+                }
+            },
+            Path::to_path_buf,
+        );
         Ok(Self {
-            config_dir: dirs.config_dir().to_path_buf(),
+            config_dir: prefer_existing(dirs.config_dir(), legacy.config_dir()),
             data_dir,
             runtime_dir,
         })

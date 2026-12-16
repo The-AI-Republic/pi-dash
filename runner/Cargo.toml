@@ -110,6 +110,10 @@ keyring = { version = "3.6", default-features = false, features = ["windows-nati
 # addresses via pure-Rust helpers so the daemon can kick its backoff on
 # Wi-Fi/VPN drop without an app kick. No new Windows COM deps.
 local-ip-address = "0.6"
+# The link left at a legacy `pidash` folder after it moves to its Open Dash
+# name (util::paths). A directory junction, because a symbolic link needs
+# administrator rights or Developer Mode on Windows.
+junction = "2.1"
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.29", features = ["fs", "signal", "user", "hostname", "net"] }

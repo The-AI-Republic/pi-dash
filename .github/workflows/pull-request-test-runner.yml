@@ -90,6 +90,33 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/sandbox_rename_smoke.py --stage
 
+  folder-move-windows:
+    # The daemon moves an install's legacy `pidash` folders to their Open
+    # Dash names and leaves a link behind. On Windows that link is a
+    # directory junction and a rename fails while a file is open, neither of
+    # which the Linux job can exercise.
+    name: folder move (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: runner
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust toolchain (from rust-toolchain.toml)
+        run: rustup show
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: runner -> target
+
+      # One integration test, not the workspace: the crate's unit tests do
+      # not build on Windows.
+      - name: cargo test (legacy_folder_move)
+        run: cargo test --test legacy_folder_move --locked
+
   install-sh-cargo-dist:
     # install.sh hands the verified archive to cargo-dist's installer through
     # INSTALLER_DOWNLOAD_URL=file://. Run the installer cargo-dist really

@@ -6,8 +6,175 @@ use uuid::Uuid;
 use crate::util::fs::create_dir_all_private;
 
 const QUALIFIER: &str = "so";
-const ORG: &str = "pidash";
-const APP: &str = "pidash";
+const ORG: &str = "opendash";
+const APP: &str = "opendash";
+/// Organisation and application names from before the Open Dash rename.
+/// The folders they name are moved to the new names when the daemon starts
+/// ([`migrate_legacy_default_dirs`]); until then they are still where an
+/// existing install lives.
+const LEGACY_ORG: &str = "pidash";
+const LEGACY_APP: &str = "pidash";
+
+fn project_dirs() -> Option<ProjectDirs> {
+    ProjectDirs::from(QUALIFIER, ORG, APP)
+}
+
+fn legacy_project_dirs() -> Option<ProjectDirs> {
+    ProjectDirs::from(QUALIFIER, LEGACY_ORG, LEGACY_APP)
+}
+
+/// The default location to use. A legacy folder that still holds an
+/// install (a real directory with something in it) is that install until
+/// the daemon moves it, whatever else exists: two populated folders are
+/// never merged, so the legacy one stays the one in use. Otherwise the Open
+/// Dash folder: after the move (the legacy path is then a link), and on a
+/// fresh machine.
+fn prefer_existing(new: &Path, legacy: &Path) -> PathBuf {
+    if holds_an_install(legacy) {
+        legacy.to_path_buf()
+    } else {
+        new.to_path_buf()
+    }
+}
+
+/// True for a real directory (not a link) with at least one entry.
+fn holds_an_install(dir: &Path) -> bool {
+    std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir())
+        && std::fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_some())
+}
+
+/// The default config directory under the Open Dash name and under the
+/// legacy name, whichever of them is in use. The keychain scopes items by
+/// config directory and treats these two as one install.
+pub fn default_config_dirs() -> Option<(PathBuf, PathBuf)> {
+    Some((
+        project_dirs()?.config_dir().to_path_buf(),
+        legacy_project_dirs()?.config_dir().to_path_buf(),
+    ))
+}
+
+/// What [`migrate_legacy_default_dirs`] did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct LegacyDirMigration {
+    /// One line per folder moved.
+    pub moved: Vec<String>,
+    /// One line per folder that should have moved and did not.
+    pub failed: Vec<String>,
+}
+
+/// Move the legacy default config and data folders to their Open Dash
+/// names, leaving a link at each old path.
+///
+/// Called once when the daemon starts, before it opens anything: no other
+/// moment is safe, because a running daemon reopens its files by path. The
+/// link stays because paths into these folders are stored outside them:
+/// the launchd and systemd units, runner working directories in
+/// `config.toml`, git worktrees agents created. The link is a symbolic
+/// link on Unix and a directory junction on Windows, which needs no
+/// special rights.
+///
+/// Only the standard daemon moves them. A daemon given a `--config-dir` or
+/// `--data-dir` of its own (the desktop's bundled runner, a test) is not
+/// using the default folders, and another daemon may be. A populated Open
+/// Dash folder is never merged into: the legacy one is then left alone, and
+/// stays the one in use ([`prefer_existing`]).
+///
+/// A folder that cannot be renamed (on Windows: while any program holds a
+/// file in it open) is left where it is, and the next start tries again.
+pub fn migrate_legacy_default_dirs(
+    config_override: Option<&Path>,
+    data_override: Option<&Path>,
+) -> LegacyDirMigration {
+    let mut outcome = LegacyDirMigration::default();
+    let (Some(new), Some(legacy)) = (project_dirs(), legacy_project_dirs()) else {
+        return outcome;
+    };
+    let names_a_default = |dir: Option<&Path>, new: &Path, legacy: &Path| {
+        dir.is_none_or(|dir| same_path(dir, new) || same_path(dir, legacy))
+    };
+    if !names_a_default(config_override, new.config_dir(), legacy.config_dir())
+        || !names_a_default(data_override, new.data_dir(), legacy.data_dir())
+    {
+        return outcome;
+    }
+    let mut pairs = vec![(
+        legacy.config_dir().to_path_buf(),
+        new.config_dir().to_path_buf(),
+    )];
+    let data = (
+        legacy.data_dir().to_path_buf(),
+        new.data_dir().to_path_buf(),
+    );
+    // macOS keeps config and data in one folder.
+    if !pairs.contains(&data) {
+        pairs.push(data);
+    }
+    for (from, to) in pairs {
+        match move_and_link(&from, &to) {
+            Ok(true) => outcome
+                .moved
+                .push(format!("moved {} to {}", from.display(), to.display())),
+            Ok(false) => {}
+            Err(err) => outcome.failed.push(format!(
+                "could not move {} to {}: {err}; still using {}",
+                from.display(),
+                to.display(),
+                from.display()
+            )),
+        }
+    }
+    outcome
+}
+
+/// Rename `from` to `to` and leave a link at `from`. `Ok(false)` when there
+/// is nothing to move: `from` is missing or already a link. All or nothing:
+/// if the link cannot be made, the folder is renamed back, so an install is
+/// never left at a path its service unit does not name.
+///
+/// Public for `tests/legacy_folder_move.rs`, the only place the Windows
+/// behaviour is exercised (the unit tests do not build there).
+pub fn move_and_link(from: &Path, to: &Path) -> std::io::Result<bool> {
+    let Ok(meta) = std::fs::symlink_metadata(from) else {
+        return Ok(false);
+    };
+    if !meta.is_dir() {
+        return Ok(false);
+    }
+    if let Ok(mut entries) = std::fs::read_dir(to) {
+        if entries.next().is_some() {
+            return Err(std::io::Error::other("both folders hold data"));
+        }
+        std::fs::remove_dir(to)?;
+    }
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::rename(from, to)?;
+    if let Err(link_err) = link_dir(to, from) {
+        return match std::fs::rename(to, from) {
+            Ok(()) => Err(link_err),
+            Err(undo_err) => Err(std::io::Error::other(format!(
+                "moved, but could not link the old path ({link_err}) or move back ({undo_err})"
+            ))),
+        };
+    }
+    Ok(true)
+}
+
+/// Make `link` a link to the directory `target`.
+#[cfg(unix)]
+fn link_dir(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+/// Make `link` a directory junction to `target`. Not a symbolic link:
+/// creating one needs administrator rights or Developer Mode. Both read as
+/// a link to `symlink_metadata`, which is what [`holds_an_install`] and the
+/// next start's [`move_and_link`] look at.
+#[cfg(windows)]
+fn link_dir(target: &Path, link: &Path) -> std::io::Result<()> {
+    junction::create(target, link)
+}
 
 /// Files the macOS service supervisor (launchd) writes daemon stdout/stderr
 /// into, under [`Paths::logs_dir`]. Pre-created by [`Paths::ensure`] so
@@ -63,11 +230,11 @@ impl Paths {
         config_override: Option<PathBuf>,
         data_override: Option<PathBuf>,
     ) -> Result<Self> {
-        let dirs = ProjectDirs::from(QUALIFIER, ORG, APP)
-            .context("unable to resolve XDG project directories")?;
+        let dirs = project_dirs().context("unable to resolve XDG project directories")?;
+        let legacy = legacy_project_dirs().context("unable to resolve XDG project directories")?;
         let config_dir = config_override
             .clone()
-            .unwrap_or_else(|| dirs.config_dir().to_path_buf());
+            .unwrap_or_else(|| prefer_existing(dirs.config_dir(), legacy.config_dir()));
         // Machine-context location (D1): an explicit override wins so isolated
         // installs (desktop, CI) stay self-contained; otherwise the real home
         // directory's `.pidash`; and if the home directory can't be resolved,
@@ -83,13 +250,20 @@ impl Paths {
         // XDG runtime path even though their configuration and data differ.
         // See `is_isolated` for why an override naming the default data dir
         // does NOT count as isolated.
-        let default_data_dir = dirs.data_dir().to_path_buf();
-        let isolated = is_isolated(data_override.as_deref(), &default_data_dir);
-        let data_dir = data_override.unwrap_or(default_data_dir);
+        // Either default name counts as "the default": units written before
+        // the folder move export the legacy path, which is a link to the
+        // Open Dash one afterwards.
+        let isolated = is_isolated(data_override.as_deref(), dirs.data_dir())
+            && is_isolated(data_override.as_deref(), legacy.data_dir());
+        let data_dir =
+            data_override.unwrap_or_else(|| prefer_existing(dirs.data_dir(), legacy.data_dir()));
         let runtime_dir = if isolated {
             data_dir.join("runtime")
         } else {
-            dirs.runtime_dir()
+            // The runtime directory keeps its legacy name: the IPC socket in
+            // it is how a CLI finds a daemon of another version.
+            legacy
+                .runtime_dir()
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|| data_dir.join("runtime"))
         };
@@ -108,9 +282,10 @@ impl Paths {
     /// look like an isolated install and moved its IPC socket away from
     /// where an override-less CLI expects it (PDASHOSS01-230).
     pub fn data_dir_is_default(&self) -> bool {
-        ProjectDirs::from(QUALIFIER, ORG, APP)
-            .map(|dirs| same_path(&self.data_dir, dirs.data_dir()))
-            .unwrap_or(false)
+        [project_dirs(), legacy_project_dirs()]
+            .into_iter()
+            .flatten()
+            .any(|dirs| same_path(&self.data_dir, dirs.data_dir()))
     }
 
     pub fn config_path(&self) -> PathBuf {
@@ -146,6 +321,17 @@ impl Paths {
     }
 
     pub fn ipc_socket_path(&self) -> PathBuf {
+        // Windows has no socket file: the pipe name is a hash of this path
+        // as text (`pidash_ipc::windows_pipe_name`), and no link makes two
+        // spellings of a path hash alike. So the default install keeps the
+        // legacy spelling whichever folder its data is in, or the folder
+        // move would cut the daemon off from clients of another version.
+        #[cfg(windows)]
+        if let (Some(new), Some(legacy)) = (project_dirs(), legacy_project_dirs()) {
+            if self.runtime_dir == new.data_dir().join("runtime") {
+                return legacy.data_dir().join("runtime").join("pidash.sock");
+            }
+        }
         self.runtime_dir.join("pidash.sock")
     }
 
@@ -155,6 +341,11 @@ impl Paths {
     /// XDG runtime dir). Only for diagnosing a daemon not yet restarted onto
     /// the current binary.
     pub fn legacy_ipc_socket_path(&self) -> Option<PathBuf> {
+        // Windows never had a second location: there is no XDG runtime
+        // dir, and `ipc_socket_path` is not a path to compare with there.
+        if cfg!(windows) {
+            return None;
+        }
         let legacy = self.data_dir.join("runtime").join("pidash.sock");
         (legacy != self.ipc_socket_path()).then_some(legacy)
     }
@@ -323,10 +514,7 @@ mod tests {
         // while the CLI (no override) looked in the XDG runtime dir.
         // An override that *is* the default must resolve identically to
         // no override at all.
-        let default_data_dir = ProjectDirs::from(QUALIFIER, ORG, APP)
-            .unwrap()
-            .data_dir()
-            .to_path_buf();
+        let default_data_dir = project_dirs().unwrap().data_dir().to_path_buf();
         let plain = Paths::resolve(None, None).unwrap();
         let defaulted = Paths::resolve(None, Some(default_data_dir)).unwrap();
         assert_eq!(defaulted.ipc_socket_path(), plain.ipc_socket_path());
@@ -579,5 +767,99 @@ mod tests {
         assert_ne!(a.base_dir(), b.base_dir());
         assert_ne!(a.runs_dir(), b.runs_dir());
         assert_ne!(a.logs_dir(), b.logs_dir());
+    }
+
+    #[test]
+    fn a_populated_legacy_folder_is_the_install_until_it_is_moved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let new = tmp.path().join("opendash");
+        let legacy = tmp.path().join("pidash");
+        // Fresh machine: the Open Dash name.
+        assert_eq!(prefer_existing(&new, &legacy), new);
+        // An empty legacy folder is not an install.
+        std::fs::create_dir(&legacy).unwrap();
+        assert_eq!(prefer_existing(&new, &legacy), new);
+        // Existing install, not yet moved: stay where the data is.
+        std::fs::write(legacy.join("config.toml"), "x = 1").unwrap();
+        assert_eq!(prefer_existing(&new, &legacy), legacy);
+        // A stray Open Dash folder beside it does not take over, populated
+        // or not: the two are never merged.
+        std::fs::create_dir(&new).unwrap();
+        assert_eq!(prefer_existing(&new, &legacy), legacy);
+        std::fs::write(new.join("stray"), "").unwrap();
+        assert_eq!(prefer_existing(&new, &legacy), legacy);
+    }
+
+    #[test]
+    fn after_the_move_the_open_dash_folder_is_used() {
+        let tmp = tempfile::tempdir().unwrap();
+        let new = tmp.path().join("opendash");
+        let legacy = tmp.path().join("pidash");
+        std::fs::create_dir(&legacy).unwrap();
+        std::fs::write(legacy.join("config.toml"), "x = 1").unwrap();
+        assert!(move_and_link(&legacy, &new).unwrap());
+        assert_eq!(prefer_existing(&new, &legacy), new);
+    }
+
+    #[test]
+    fn a_daemon_with_its_own_folders_moves_nothing() {
+        // Must return before touching the real default folders: this test
+        // runs on machines that have an install.
+        let tmp = tempfile::tempdir().unwrap();
+        let own = tmp.path().join("own");
+        assert_eq!(
+            migrate_legacy_default_dirs(Some(&own), None),
+            LegacyDirMigration::default()
+        );
+        assert_eq!(
+            migrate_legacy_default_dirs(None, Some(&own)),
+            LegacyDirMigration::default()
+        );
+    }
+
+    #[test]
+    fn legacy_folder_is_moved_and_linked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let new = tmp.path().join("opendash");
+        let legacy = tmp.path().join("pidash");
+
+        // Nothing to move.
+        assert!(!move_and_link(&legacy, &new).unwrap());
+
+        std::fs::create_dir(&legacy).unwrap();
+        std::fs::write(legacy.join("config.toml"), "x = 1").unwrap();
+        // An empty Open Dash folder does not block the move.
+        std::fs::create_dir(&new).unwrap();
+        assert!(move_and_link(&legacy, &new).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(new.join("config.toml")).unwrap(),
+            "x = 1"
+        );
+        // The old path still resolves, through the link.
+        assert!(std::fs::symlink_metadata(&legacy).unwrap().is_symlink());
+        assert_eq!(
+            std::fs::read_to_string(legacy.join("config.toml")).unwrap(),
+            "x = 1"
+        );
+        assert!(same_path(&legacy, &new));
+        // A second start finds a link and does nothing.
+        assert!(!move_and_link(&legacy, &new).unwrap());
+    }
+
+    #[test]
+    fn two_populated_folders_are_never_merged() {
+        let tmp = tempfile::tempdir().unwrap();
+        let new = tmp.path().join("opendash");
+        let legacy = tmp.path().join("pidash");
+        for dir in [&new, &legacy] {
+            std::fs::create_dir(dir).unwrap();
+            std::fs::write(dir.join("config.toml"), dir.display().to_string()).unwrap();
+        }
+        assert!(move_and_link(&legacy, &new).is_err());
+        assert!(std::fs::symlink_metadata(&legacy).unwrap().is_dir());
+        assert_eq!(
+            std::fs::read_to_string(legacy.join("config.toml")).unwrap(),
+            legacy.display().to_string()
+        );
     }
 }

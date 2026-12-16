@@ -78,7 +78,7 @@ impl std::error::Error for CliError {}
 /// Runtime configuration the CRUD subcommands need to talk to the cloud.
 ///
 /// **Resolution order** (see `CliEnv::resolve`):
-///   1. The runner config file at `~/.config/pidash/config.toml`.
+///   1. The runner config file at `~/.config/opendash/config.toml`.
 ///      `api_url` ← `[daemon].cloud_url`,
 ///      `workspace_slug` ← `[cli].workspace_slug` (falling back to the
 ///      primary `[[runner]].workspace_slug` for old configs),

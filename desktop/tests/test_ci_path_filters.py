@@ -91,6 +91,11 @@ class RustWorkflowPathFilterTests(unittest.TestCase):
         # suite.
         text = (WORKFLOWS / "pull-request-test-runner.yml").read_text()
         commands = re.findall(r"^ +run: (cargo (?:test|clippy) .*)$", text, re.M)
+        # The Windows job runs one integration test; the unit tests do not
+        # build there.
+        windows_only = "cargo test --test legacy_folder_move --locked"
+        self.assertIn(windows_only, commands)
+        commands.remove(windows_only)
         self.assertEqual(len(commands), 2, commands)
         for command in commands:
             self.assertIn("--workspace", command.split())
