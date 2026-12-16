@@ -48,8 +48,8 @@ describe("MarketingDocs", () => {
     expect(blocks[0]?.textContent).toContain("/install.sh");
     expect(blocks[1]?.textContent).toContain("releases/download/pidash-v");
     expect(blocks[1]?.textContent).toContain("/install.ps1");
-    expect(blocks[2]?.textContent).toContain("pidash auth login");
-    expect(blocks[3]?.textContent).toContain("pidash runner add");
+    expect(blocks[2]?.textContent).toContain("opendash auth login");
+    expect(blocks[3]?.textContent).toContain("opendash runner add");
     expect(blocks[4]?.textContent).toContain("npx @airepublic/pidash-skill-installer");
   });
 

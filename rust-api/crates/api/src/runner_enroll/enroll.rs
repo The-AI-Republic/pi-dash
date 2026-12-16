@@ -1625,7 +1625,7 @@ async fn create_attempt(
                         "error": "engine_unavailable",
                         "reason_code": "engine_sign_in_required",
                         "engine_sign_in_state": state,
-                        "error_description": "Sign the built-in engine in on this computer first (`pidash login --engine`).",
+                        "error_description": "Sign the built-in engine in on this computer first (`opendash login --engine`, or `pidash login --engine`).",
                     })
                     .to_string(),
                 ));

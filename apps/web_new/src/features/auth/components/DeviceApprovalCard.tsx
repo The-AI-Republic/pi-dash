@@ -117,7 +117,7 @@ export function DeviceApprovalCard({ initialCode = "" }: DeviceApprovalCardProps
         </Button>
       </form>
       <p className="text-body text-(--text-muted)">
-        Only approve a code you requested yourself by running <code>pidash auth login</code> on a device you control.
+        Only approve a code you requested yourself by running <code>opendash auth login</code> on a device you control.
       </p>
     </section>
   );

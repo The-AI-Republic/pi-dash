@@ -92,7 +92,7 @@ export function commandArgs(fields: CommandFields): CommandArg[] {
  * other shells join everything with single spaces.
  */
 export function buildRunnerCommand(shell: ShellKind, fields: CommandFields): string {
-  const command = "pidash runner add";
+  const command = "opendash runner add";
   const args = commandArgs(fields);
   if (args.length === 0) return command;
   if (shell === "posix") {

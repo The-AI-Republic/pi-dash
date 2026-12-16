@@ -1018,14 +1018,39 @@ picks the render from the assignee's `runner.runner_version`
 (`rust-api/crates/services/src/prompting/cli.rs`). Workspace prompt
 overrides are user text and are never rewritten; they may use `{{ cli }}`.
 
-So the `pidash <verb>` bigrams (`pidash issue`, `pidash comment`,
-`pidash workpad`, `pidash run`, `pidash state`, `pidash docs`,
-`pidash page`, `pidash config`) are no longer frozen strings: their
-repo-wide counts change whenever prompt text moves between `pidash` and
-`{{ cli }}`. Runner-side agent text (chat guidance, `pidash docs` topics,
-help and refusal messages) still names `pidash`, because chat agents run
-without the per-run `PATH` and may not have `opendash`. Changing that is a
-runner change, not a rename-tool rewrite.
+```frozen
+pidash comment
+```
+
+```frozen
+pidash workpad
+```
+
+`pidash run` is frozen as a pattern that stops before `pidash runner`:
+prompts only use the `pidash run …` verb (`run finish`, `run yield`), while
+`pidash runner add` is a command people type. User-facing hints in web_new
+and rust-api now say `opendash runner add` (the CLI's new name; `pidash`
+still works with a deprecation notice). Agent-facing text is unchanged.
+
+```frozen-re
+pidash run([^n]|$)
+```
+
+```frozen
+pidash state
+```
+
+```frozen
+pidash docs
+```
+
+```frozen
+pidash page
+```
+
+```frozen
+pidash config
+```
 
 ### C12. Agent working-tree files
 

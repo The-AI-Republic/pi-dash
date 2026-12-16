@@ -98,7 +98,8 @@ const TRANSIENT_503_BODY: &str =
 const ENGINE_OFF_DETAIL: &str = "The engine is turned off.";
 
 /// The dead-credential detail: the daemon's fix is the engine sign-in.
-const SIGN_IN_AGAIN_DETAIL: &str = "Sign the built-in engine in again (`pidash login --engine`).";
+const SIGN_IN_AGAIN_DETAIL: &str =
+    "Sign the built-in engine in again (`opendash login --engine`, or `pidash login --engine`).";
 
 /// The wire code for a dead credential under every model-token failure
 /// path that is not itself a pause reason.

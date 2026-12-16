@@ -78,7 +78,7 @@ describe("buildRunnerCommand", () => {
   it("renders POSIX multi-line with trailing continuations", () => {
     const command = buildRunnerCommand("posix", FIELDS);
     const lines = command.split("\n");
-    expect(lines[0]).toBe("pidash runner add \\");
+    expect(lines[0]).toBe("opendash runner add \\");
     expect(lines.at(-1)).not.toContain("\\");
     expect(command).toContain("  --project ACME01 \\");
     expect(command).toContain("--working-dir '/tmp/parity work'");
@@ -97,7 +97,7 @@ describe("buildRunnerCommand", () => {
     for (const shell of ["powershell", "cmd"] as const) {
       const command = buildRunnerCommand(shell, FIELDS);
       expect(command).not.toContain("\n");
-      expect(command.startsWith("pidash runner add --url ")).toBe(true);
+      expect(command.startsWith("opendash runner add --url ")).toBe(true);
     }
     expect(buildRunnerCommand("cmd", FIELDS)).toContain('--working-dir "/tmp/parity work"');
   });
@@ -109,8 +109,8 @@ describe("buildRunnerCommand", () => {
       projectIdentifier: "",
       agent: "",
     };
-    expect(buildRunnerCommand("posix", empty)).toBe("pidash runner add");
-    expect(buildRunnerCommand("cmd", empty)).toBe("pidash runner add");
+    expect(buildRunnerCommand("posix", empty)).toBe("opendash runner add");
+    expect(buildRunnerCommand("cmd", empty)).toBe("opendash runner add");
   });
 
   it("uses the last POSIX flag without a continuation", () => {
