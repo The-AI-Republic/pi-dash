@@ -37,7 +37,11 @@ pub mod workspace;
 /// `pidash auth login`, and making that first run stop to ask for a URL meant
 /// every hosted user typed our own production hostname in by hand. Self-hosted
 /// installs override it with `--url` (or a pre-seeded `[daemon].cloud_url`).
-pub const DEFAULT_CLOUD_URL: &str = "https://pidash.airepublic.com";
+///
+/// Only a fresh host with no saved `[daemon].cloud_url` uses it. Hosts signed
+/// in before the Open Dash rename keep the address they saved,
+/// `https://pidash.airepublic.com`, which the same cloud keeps serving.
+pub const DEFAULT_CLOUD_URL: &str = "https://opendash.airepublic.com";
 
 pub const PROTOCOL_VERSION: u32 = 3;
 pub const RUNNER_VERSION: &str = env!("CARGO_PKG_VERSION");
