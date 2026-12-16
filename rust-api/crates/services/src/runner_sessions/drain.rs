@@ -615,6 +615,10 @@ pub struct AssignmentFacts {
     pub prompt: String,
     /// `run.run_config` for the assign frame (`dict.get` lookups).
     pub run_config: Map<String, Value>,
+    /// The assignee's `runner.runner_version` (`""` before its first
+    /// hello): picks the CLI name the prompt teaches
+    /// ([`crate::prompting::cli::prompt_for_runner`]).
+    pub runner_version: String,
     /// Fresh attempt token minted for this assignment (NEWPIDASH-241 T1).
     pub assignment_token: Uuid,
     /// Negotiated assignment protocol (0 legacy, 1 machine queue).
@@ -667,12 +671,12 @@ pub enum DrainEffect {
 pub fn plan_assignment(facts: &AssignmentFacts) -> AssignmentPlan {
     let run_id = facts.run_id.to_string();
     let work_item_id = facts.work_item_id.map(|id| id.to_string());
-    let mut message = build_assign_msg(
-        &run_id,
-        work_item_id.as_deref(),
+    let prompt = crate::prompting::cli::prompt_for_runner(
         &facts.prompt,
         &facts.run_config,
+        &facts.runner_version,
     );
+    let mut message = build_assign_msg(&run_id, work_item_id.as_deref(), prompt, &facts.run_config);
     // NEWPIDASH-241 T1: carry attempt identity so the daemon echoes it on
     // capacity/lifecycle calls. Old daemons ignore the additive fields.
     message.insert(
@@ -1520,6 +1524,46 @@ mod tests {
 
     // -- assignment plan ----------------------------------------------------
 
+    /// The assign frame carries the `opendash` render only to runners
+    /// from 0.1.38 (`prompting::cli`); older, pre-release-of-threshold and
+    /// unknown versions get the stored `pidash` prompt.
+    #[test]
+    fn assignment_plan_picks_the_prompt_by_runner_version() {
+        let prompt = "Run `pidash issue get`.";
+        let config = crate::prompting::cli::stamp_opendash_prompt(
+            &serde_json::json!({"model": "m"}),
+            prompt,
+            Some("Run `opendash issue get`."),
+        );
+        for (version, want) in [
+            ("0.1.38", "Run `opendash issue get`."),
+            ("0.2.0", "Run `opendash issue get`."),
+            ("0.1.37", prompt),
+            ("0.1.38-rc.1", prompt),
+            ("", prompt),
+        ] {
+            let plan = plan_assignment(&AssignmentFacts {
+                run_id: Uuid::nil(),
+                runner_id: Uuid::nil(),
+                owner_id: Uuid::nil(),
+                work_item_id: None,
+                prompt: prompt.to_owned(),
+                run_config: config.as_object().expect("object").clone(),
+                runner_version: version.to_owned(),
+                assignment_token: Uuid::nil(),
+                assignment_protocol: 1,
+            });
+            assert_eq!(plan.message["prompt"], want, "{version:?}");
+            assert!(
+                plan.message
+                    .get(crate::prompting::cli::PROMPT_OPENDASH_KEY)
+                    .is_none(),
+                "the stored render never rides the frame"
+            );
+            assert_eq!(plan.message["expected_codex_model"], "m");
+        }
+    }
+
     #[test]
     fn assignment_plan_orders_set_clauses_and_effect() {
         let facts = AssignmentFacts {
@@ -1532,6 +1576,7 @@ mod tests {
             assignment_token: Uuid::parse_str("00000000-0000-0000-0000-000000000099")
                 .expect("token"),
             assignment_protocol: 1,
+            runner_version: String::new(),
         };
         let plan = plan_assignment(&facts);
         let columns: Vec<&str> = plan.set_clauses.iter().map(|c| c.column).collect();

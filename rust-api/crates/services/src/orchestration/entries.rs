@@ -108,9 +108,9 @@ use super::clock::ClockError;
 use super::clock::{self, ClockIssue, ClockWrite, ProjectClockPolicy};
 use super::creation::{
     create_and_dispatch_run, create_continuation_run, parent_for_next_run,
-    resolve_fallback_creator, resolve_pod_for_issue, ActorRequest, ContinuationRequest,
-    CreateDispatchRequest, CreationError, CreationSeam, ExecutionError, ExecutionRequest,
-    FinalizeAgentRunSeam, PodView, ProjectView, RenderedTurn, RunView, StateView,
+    resolve_fallback_creator, resolve_pod_for_issue, save_rendered_prompt, ActorRequest,
+    ContinuationRequest, CreateDispatchRequest, CreationError, CreationSeam, ExecutionError,
+    ExecutionRequest, FinalizeAgentRunSeam, PodView, ProjectView, RenderedTurn, RunView, StateView,
     ERROR_CODE_PROMPT_BUILD_FAILED, RUN_VIEW_COLUMNS,
 };
 use pidash_compat::py::py_uuid_or_none;
@@ -1356,7 +1356,7 @@ pub async fn dispatch_scheduler_run<S: EntriesSeam>(
             });
         }
     };
-    seam.save_prompt(run.id, &turn.text, &turn.manifest).await?;
+    save_rendered_prompt(seam, &run, &turn).await?;
     seam.dispatch_after_commit(run.id);
     Ok(SchedulerOutcome {
         run: Some(run.id),
@@ -2390,6 +2390,7 @@ mod tests {
                         .manifest
                         .map(|manifest| manifest.to_json())
                         .unwrap_or(Value::Null),
+                    opendash_text: turn.opendash_text,
                 }),
                 Err(error) => Err(error.message().to_owned()),
             }
@@ -2911,7 +2912,10 @@ mod tests {
         assert_eq!(run.error(), golden["error"].as_str().unwrap());
         assert_eq!(run.ended_at, None);
         assert!(golden["ended_at"].is_null());
-        assert_eq!(run.run_config, golden["run_config"]);
+        assert_eq!(
+            crate::prompting::cli::strip_paired_opendash(&run.run_config, &run.prompt),
+            golden["run_config"]
+        );
         assert!(!run.prompt.is_empty());
         assert!(run.prompt.contains("FX7-10"));
         assert!(run.prompt_manifest.is_some());
@@ -3590,7 +3594,10 @@ mod tests {
         assert_eq!(run.pod_id, uid(0x50));
         assert_eq!(run.work_item_id, None);
         assert!(golden["work_item"].is_null());
-        assert_eq!(run.run_config, golden["run_config"]);
+        assert_eq!(
+            crate::prompting::cli::strip_paired_opendash(&run.run_config, &run.prompt),
+            golden["run_config"]
+        );
         assert_eq!(
             run.executor_kind.value(),
             golden["executor_kind"].as_str().unwrap()

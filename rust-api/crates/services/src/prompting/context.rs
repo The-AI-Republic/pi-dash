@@ -129,7 +129,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{json, Value};
 
-use super::{composer, recipes, work_types};
+use super::{cli, composer, recipes, work_types};
 use crate::domain::project_repos::RenderedRepo;
 use crate::domain::project_settings::AgentStages;
 
@@ -1423,10 +1423,58 @@ impl PromptManifest {
 }
 
 /// Rendered turn text plus the manifest stamp for the run.
+///
+/// `text` names the CLI `pidash` (the default every runner can execute);
+/// `opendash_text` is the same prompt naming it `opendash`, for runners
+/// that have it ([`cli`]), or `None` when both renders are equal or the
+/// `opendash` render failed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TurnOutput {
     pub text: String,
     pub manifest: Option<PromptManifest>,
+    pub opendash_text: Option<String>,
+}
+
+/// The `opendash` render of a prompt whose `pidash` render is `legacy`:
+/// `None` when it fails (the run then always gets `legacy`) or equals it.
+fn opendash_render(
+    legacy: &str,
+    render: impl FnOnce() -> Result<composer::ComposedPrompt, composer::PromptComposeError>,
+) -> Option<String> {
+    match render() {
+        Ok(composed) if composed.text != legacy => Some(composed.text),
+        _ => None,
+    }
+}
+
+/// The work-mode directive as the `opendash` render teaches it: the same
+/// text with the CLI renamed. Only for the `OUTCOME_*_DIRECTIVE` constants,
+/// whose every `pidash` is the CLI name.
+pub fn outcome_directive_for_cli(directive: &str, cli_name: &str) -> String {
+    directive.replace(cli::LEGACY_CLI, cli_name)
+}
+
+/// The scheduler context for the `opendash` render: `cli` set, and the
+/// work-mode directive inside `scheduler_task_body` (a value, so the
+/// template variable cannot reach it) renamed too. Only the exact
+/// directive constants are rewritten; the operator's own prompt text is
+/// left as written.
+fn scheduler_context_for_cli(context: &Value, cli_name: &str) -> Value {
+    let mut out = cli::with_cli(context, cli_name);
+    if let Some(body) = out.get("scheduler_task_body").and_then(Value::as_str) {
+        let mut body = body.to_owned();
+        for directive in [
+            OUTCOME_CREATE_ISSUE_DIRECTIVE,
+            OUTCOME_APPLY_FIX_DIRECTIVE,
+            OUTCOME_FIX_AND_REVIEW_DIRECTIVE,
+        ] {
+            if body.contains(directive) {
+                body = body.replace(directive, &outcome_directive_for_cli(directive, cli_name));
+            }
+        }
+        out["scheduler_task_body"] = Value::String(body);
+    }
+    out
 }
 
 /// Render the prompt for the run executing an issue (`composer.py:383-415`).
@@ -1450,20 +1498,25 @@ pub fn build_first_turn(
     _tool_catalog_version: i64,
     work_type: Option<&str>,
 ) -> Result<TurnOutput, composer::PromptComposeError> {
-    let composed = composer::compose(
-        kind,
-        workspace_id,
-        user_id,
-        index,
-        context,
-        None,
-        executor_kind,
-        work_type,
-    )?;
+    let compose_with = |cli_name: &str| {
+        composer::compose(
+            kind,
+            workspace_id,
+            user_id,
+            index,
+            &cli::with_cli(context, cli_name),
+            None,
+            executor_kind,
+            work_type,
+        )
+    };
+    let composed = compose_with(cli::LEGACY_CLI)?;
+    let opendash_text = opendash_render(&composed.text, || compose_with(cli::OPENDASH_CLI));
     let sections = composed.manifest_dicts();
     Ok(TurnOutput {
         text: composed.text,
         manifest: Some(PromptManifest::BareList(sections)),
+        opendash_text,
     })
 }
 
@@ -1485,20 +1538,27 @@ pub fn build_scheduler_turn(
     executor_kind: Option<&str>,
     _tool_catalog_version: i64,
 ) -> Result<TurnOutput, composer::PromptComposeError> {
-    let composed = composer::compose(
-        recipes::KIND_SCHEDULER,
-        workspace_id,
-        None,
-        index,
-        context,
-        None,
-        executor_kind,
-        None,
-    )?;
+    let compose_with = |ctx: &Value| {
+        composer::compose(
+            recipes::KIND_SCHEDULER,
+            workspace_id,
+            None,
+            index,
+            ctx,
+            None,
+            executor_kind,
+            None,
+        )
+    };
+    let composed = compose_with(&scheduler_context_for_cli(context, cli::LEGACY_CLI))?;
+    let opendash_text = opendash_render(&composed.text, || {
+        compose_with(&scheduler_context_for_cli(context, cli::OPENDASH_CLI))
+    });
     let sections = composed.manifest_dicts();
     Ok(TurnOutput {
         text: composed.text,
         manifest: Some(PromptManifest::BareList(sections)),
+        opendash_text,
     })
 }
 
