@@ -42,7 +42,7 @@ describe("AddRunnerCommandPanel", () => {
   it("renders the POSIX command by default and switches shells", async () => {
     render(<AddRunnerCommandPanel fields={FIELDS} originFallback={false} />);
     const pre = screen.getByTestId("add-runner-command-text");
-    expect(pre.textContent).toContain("pidash runner add \\");
+    expect(pre.textContent).toContain("opendash runner add \\");
     expect(pre.textContent).toContain("--working-dir '/tmp/my dir'");
     expect(screen.getByRole("button", { name: "macOS/Linux" })).toHaveAttribute("aria-pressed", "true");
     await userEvent.click(screen.getByRole("button", { name: "Command Prompt" }));

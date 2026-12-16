@@ -15006,7 +15006,7 @@ export class WebNewDriver implements ParityDriver {
 
   private devMachinesInstallSection(): Locator {
     return this.page
-      .locator("section", { has: this.page.getByRole("heading", { name: "Install the pidash CLI" }) })
+      .locator("section", { has: this.page.getByRole("heading", { name: "Install the opendash CLI" }) })
       .first();
   }
 
