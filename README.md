@@ -80,7 +80,7 @@ cd pi-dash
 ./setup.sh quickstart
 ```
 
-The quickstart checks the machine first (Docker running, Compose installed, enough memory and disk, a free port) and stops with a clear message before it changes anything. It then generates the secrets once, writes them with the rest of the settings to an owner-only file outside the checkout (`~/.local/share/pidash/quickstart/pidash.env` by default) and starts the [Docker Compose stack](./deployments/cli/community/docker-compose.yml). Secrets are never printed.
+The quickstart checks the machine first (Docker running, Compose installed, enough memory and disk, a free port) and stops with a clear message before it changes anything. It then generates the secrets once, writes them with the rest of the settings to an owner-only file outside the checkout (`~/.local/share/opendash/quickstart/opendash.env` by default) and starts the [Docker Compose stack](./deployments/cli/community/docker-compose.yml). Secrets are never printed.
 
 When the containers are up:
 

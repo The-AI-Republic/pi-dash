@@ -47,7 +47,7 @@ case "$1" in
       *State.ExitCode*) read_state migrator_exit 0 ;;
     esac
     exit 0 ;;
-  ps) echo "api-id pi-dash-app-api-1"; exit 0 ;;
+  ps) echo "api-id open-dash-app-api-1"; exit 0 ;;
   exec)
     case "$*" in
       *healthz*) [ "$(read_state http yes)" = yes ]; exit $? ;;
@@ -83,8 +83,8 @@ start_services() {
 setup_case() {
     WORK=$(mktemp -d)
     STUB_STATE="$WORK/state"
-    mkdir -p "$STUB_STATE" "$WORK/pi-dash-app"
-    echo "WEB_URL=http://localhost" > "$WORK/pi-dash-app/pi_dash.env"
+    mkdir -p "$STUB_STATE" "$WORK/open-dash-app"
+    echo "WEB_URL=http://localhost" > "$WORK/open-dash-app/open_dash.env"
     make_stub "$WORK/bin"
 }
 

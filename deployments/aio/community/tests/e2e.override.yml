@@ -24,16 +24,16 @@ services:
       OBJECT_UPLOAD_MAX_SIZE: "6291456"
       BUCKET_NAME: ${AWS_S3_BUCKET_NAME:-uploads}
       USE_MINIO: "1"
-      MINIO_UPSTREAM: pi-dash-minio:9000
+      MINIO_UPSTREAM: open-dash-minio:9000
     # Compose resolves relative paths from the first file's directory
     # (deployments/aio/community), not from this override's.
     volumes:
       - ../../../apps/proxy/Caddyfile.aio.ce:/srv/Caddyfile:ro
     depends_on:
-      pi-dash-bucket:
+      open-dash-bucket:
         condition: service_completed_successfully
 
   # The test signs on the host, so it reaches MinIO's internal API there.
-  pi-dash-minio:
+  open-dash-minio:
     ports:
       - "127.0.0.1:${E2E_MINIO_PORT:-19000}:9000"

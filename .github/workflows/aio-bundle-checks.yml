@@ -28,7 +28,7 @@ on:
   workflow_dispatch:
     inputs:
       aio_release:
-        description: "Also boot airepublic/pi-dash-aio-community:<tag> (empty: proxy routes only)"
+        description: "Also boot airepublic/open-dash-aio-community:<tag> (empty: proxy routes only)"
         required: false
         default: ""
 

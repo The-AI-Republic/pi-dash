@@ -27,10 +27,10 @@
 # APP_RELEASE must be an AIO image built with this bundle: the first
 # supported release is the first one cut after the bundle landed (none is
 # published yet). Older images force USE_MINIO=0 and lack the bucket routes;
-# pi-dash-aio-check refuses them before aio starts.
+# open-dash-aio-check refuses them before aio starts.
 #
 # Run: docker compose -f deployments/aio/community/docker-compose.yml up -d
-name: pi-dash-aio
+name: open-dash-aio
 
 x-minio-image: &minio-image
   # pgsty/silo: maintained fork of the MinIO server (MinIO no longer
@@ -39,12 +39,12 @@ x-minio-image: &minio-image
   image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
 
 x-aio-image: &aio-image
-  image: airepublic/pi-dash-aio-community:${APP_RELEASE:?set APP_RELEASE to a published release tag}
+  image: airepublic/open-dash-aio-community:${APP_RELEASE:?set APP_RELEASE to a published release tag}
 
 services:
   # One-shot: the chosen image must carry the bundle contract (see the
   # Dockerfile); an older release stops here with a clear error.
-  pi-dash-aio-check:
+  open-dash-aio-check:
     <<: *aio-image
     restart: "no"
     environment:
@@ -53,7 +53,7 @@ services:
     command:
       - |
         if [ "$$(cat /app/compose-bundle 2>/dev/null)" != "1" ]; then
-          echo "airepublic/pi-dash-aio-community:$$APP_RELEASE predates this compose bundle (no /app/compose-bundle), so it cannot serve the bundled MinIO. Set APP_RELEASE to the first supported release or newer (see deployments/aio/community/README.md)." >&2
+          echo "airepublic/open-dash-aio-community:$$APP_RELEASE predates this compose bundle (no /app/compose-bundle), so it cannot serve the bundled MinIO. Set APP_RELEASE to the first supported release or newer (see deployments/aio/community/README.md)." >&2
           exit 1
         fi
 
@@ -76,47 +76,47 @@ services:
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set; generate with openssl rand -hex 32}
       LIVE_SERVER_SECRET_KEY: ${LIVE_SERVER_SECRET_KEY:?LIVE_SERVER_SECRET_KEY must be set; generate with openssl rand -hex 32}
       ASSISTANT_ENCRYPTION_KEY: ${ASSISTANT_ENCRYPTION_KEY:?ASSISTANT_ENCRYPTION_KEY must be set to a Fernet key}
-      DATABASE_URL: postgresql://pi_dash:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@pi-dash-db:5432/pi_dash
-      REDIS_URL: redis://pi-dash-redis:6379/
+      DATABASE_URL: postgresql://open_dash:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@open-dash-db:5432/open_dash
+      REDIS_URL: redis://open-dash-redis:6379/
       USE_MINIO: "1"
       AWS_REGION: us-east-1
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-pi-dash-aio}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-open-dash-aio}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?AWS_SECRET_ACCESS_KEY must be set; it is also the MinIO root password}
       AWS_S3_BUCKET_NAME: ${AWS_S3_BUCKET_NAME:-uploads}
       # Internal endpoint for server-side calls; browsers never see it.
-      AWS_S3_ENDPOINT_URL: http://pi-dash-minio:9000
+      AWS_S3_ENDPOINT_URL: http://open-dash-minio:9000
       # The proxy's upstream for the bucket routes on the canonical origin.
-      MINIO_UPSTREAM: pi-dash-minio:9000
+      MINIO_UPSTREAM: open-dash-minio:9000
       FILE_SIZE_LIMIT: ${FILE_SIZE_LIMIT:-5242880}
     volumes:
       - aio_logs:/app/logs
     depends_on:
-      pi-dash-aio-check:
+      open-dash-aio-check:
         condition: service_completed_successfully
-      pi-dash-db:
+      open-dash-db:
         condition: service_healthy
-      pi-dash-redis:
+      open-dash-redis:
         condition: service_healthy
-      pi-dash-bucket:
+      open-dash-bucket:
         condition: service_completed_successfully
 
-  pi-dash-db:
+  open-dash-db:
     image: postgres:15.7-alpine
     restart: unless-stopped
     command: postgres -c 'max_connections=1000'
     environment:
-      POSTGRES_USER: pi_dash
-      POSTGRES_DB: pi_dash
+      POSTGRES_USER: open_dash
+      POSTGRES_DB: open_dash
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U pi_dash -d pi_dash"]
+      test: ["CMD-SHELL", "pg_isready -U open_dash -d open_dash"]
       interval: 5s
       timeout: 5s
       retries: 30
     volumes:
       - pgdata:/var/lib/postgresql/data
 
-  pi-dash-redis:
+  open-dash-redis:
     image: valkey/valkey:7.2.11-alpine
     restart: unless-stopped
     healthcheck:
@@ -127,26 +127,26 @@ services:
     volumes:
       - redisdata:/data
 
-  pi-dash-minio:
+  open-dash-minio:
     <<: *minio-image
     restart: unless-stopped
     command: ["server", "/export"]
     environment:
-      MINIO_ROOT_USER: ${AWS_ACCESS_KEY_ID:-pi-dash-aio}
+      MINIO_ROOT_USER: ${AWS_ACCESS_KEY_ID:-open-dash-aio}
       MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY:?AWS_SECRET_ACCESS_KEY must be set; it is also the MinIO root password}
     volumes:
       - uploads:/export
 
   # Creates the private bucket once MinIO answers, then exits; safe to
   # re-run. Credentials reach mc through its environment, not arguments.
-  pi-dash-bucket:
+  open-dash-bucket:
     <<: *minio-image
     restart: on-failure
     depends_on:
-      - pi-dash-minio
+      - open-dash-minio
     environment:
       BUCKET: ${AWS_S3_BUCKET_NAME:-uploads}
-      MC_HOST_local: http://${AWS_ACCESS_KEY_ID:-pi-dash-aio}:${AWS_SECRET_ACCESS_KEY:?AWS_SECRET_ACCESS_KEY must be set}@pi-dash-minio:9000
+      MC_HOST_local: http://${AWS_ACCESS_KEY_ID:-open-dash-aio}:${AWS_SECRET_ACCESS_KEY:?AWS_SECRET_ACCESS_KEY must be set}@open-dash-minio:9000
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |

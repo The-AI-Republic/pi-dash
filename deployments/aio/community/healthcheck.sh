@@ -16,7 +16,7 @@ set -e
 
 # start.sh has written the final settings here; load them the same way it does.
 cd /app
-export $(grep -v '^#' pi_dash.env | xargs)
+export $(grep -v '^#' open_dash.env | xargs)
 
 set +e
 output=$(pidash-api migrate check 2>&1)

@@ -3,10 +3,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 #
-# The pinned object storage image (pi-dash-minio) against real data:
+# The pinned object storage image (open-dash-minio) against real data:
 #   1. it serves a volume written by the image installs ran before
 #      (pgsty/minio), with the community compose command;
-#   2. docker-compose-local.yml's pi-dash-minio service, as written, starts
+#   2. docker-compose-local.yml's open-dash-minio service, as written, starts
 #      and bootstraps its bucket.
 # Needs Docker with Compose v2. Run: bash deployments/checks/object-storage-e2e.sh
 set -euo pipefail
@@ -55,7 +55,7 @@ docker exec "old-$tag" mc mb local/uploads
 printf '%s' "$message" | docker exec -i "old-$tag" mc pipe local/uploads/dir/hello.txt > /dev/null
 docker rm -f "old-$tag" > /dev/null
 
-# The community compose file's command for pi-dash-minio.
+# The community compose file's command for open-dash-minio.
 docker run -d --name "new-$tag" -v "$volume:/export" \
     -e MINIO_ROOT_USER="$user" -e MINIO_ROOT_PASSWORD="$password" \
     "$new" server /export --console-address ":9090" > /dev/null
@@ -83,8 +83,8 @@ if [ ! -f "$root/apps/api/.env" ]; then
     created_api_env=1
 fi
 AWS_ACCESS_KEY_ID="$user" AWS_SECRET_ACCESS_KEY="$password" AWS_S3_BUCKET_NAME="$bucket" \
-    docker compose -p "$local_project" -f "$root/docker-compose-local.yml" up -d pi-dash-minio
-container=$(docker compose -p "$local_project" -f "$root/docker-compose-local.yml" ps -q pi-dash-minio)
+    docker compose -p "$local_project" -f "$root/docker-compose-local.yml" up -d open-dash-minio
+container=$(docker compose -p "$local_project" -f "$root/docker-compose-local.yml" ps -q open-dash-minio)
 for _ in $(seq 1 30); do
     if docker exec "$container" mc ls "myminio/$bucket" > /dev/null 2>&1; then
         echo "PASS local bootstrap created bucket $bucket"
@@ -94,5 +94,5 @@ for _ in $(seq 1 30); do
     sleep 2
 done
 docker logs "$container" | tail -n 40
-echo "::error::docker-compose-local.yml's pi-dash-minio did not bootstrap bucket $bucket"
+echo "::error::docker-compose-local.yml's open-dash-minio did not bootstrap bucket $bucket"
 exit 1

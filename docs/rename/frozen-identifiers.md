@@ -1373,65 +1373,72 @@ pi-dash-marketing
 
 ### F1. Community installer layout
 
-Owner: OSS. Reason: renaming gives self-hosters an empty database on
-upgrade and loses their secrets file.
+Owner: OSS. Renamed from `pi-dash-app` / `pi_dash.env` to the Open Dash names
+on 2026-12 (owner decision: no backward compatibility for self-hosters, so an
+existing install does not upgrade in place; it starts fresh). Frozen at the
+new values: renaming them again gives self-hosters an empty database on
+upgrade (the folder is the compose project and volume prefix) and loses
+their secrets file.
 
 ```frozen
-SERVICE_FOLDER=pi-dash-app
+SERVICE_FOLDER=open-dash-app
 ```
 
 ```frozen
-pi-dash-app
+open-dash-app
 ```
 
 ```frozen
-pi_dash.env
+open_dash.env
 ```
 
 ### F2. AIO compose names
 
-Owner: OSS. Reason: volumes, hostnames, and existing databases. The
-compose project/volume prefix, service hosts, and default DB name/user.
+Owner: OSS. Renamed to the Open Dash names on 2026-12 (same decision as F1).
+Reason: volumes, hostnames, and existing databases. The compose
+project/volume prefix, service hosts, and default DB name/user.
 
 ```frozen
-pi-dash-aio
+open-dash-aio
 ```
 
 ```frozen
-pi-dash-db
+open-dash-db
 ```
 
 ```frozen
-pi-dash-redis
+open-dash-redis
 ```
 
 ```frozen
-POSTGRES_USER:-pi-dash
+POSTGRES_USER:-open-dash
 ```
 
 ```frozen
-POSTGRES_DB:-pi-dash
+POSTGRES_DB:-open-dash
 ```
 
 ### F3. Self-host images and pins
 
 Owner: OSS. Reason: installed self-hosts pull these on upgrade. Placehold
-pins are stamped at release time.
+pins are stamped at release time. The images moved from `airepublic/pi-dash-*`
+to `airepublic/open-dash-*` on 2026-12 (same decision as F1); installs on
+the old compose files keep pulling the old, no longer updated names.
 
 ```frozen
-airepublic/pi-dash-api
+airepublic/open-dash-api
 ```
 
 ```frozen
-airepublic/pi-dash-web-new
+airepublic/open-dash-web-new
 ```
 
 ```frozen
-airepublic/pi-dash-live
+airepublic/open-dash-live
 ```
 
 ```frozen
-airepublic/pi-dash-proxy
+airepublic/open-dash-proxy
 ```
 
 ```frozen

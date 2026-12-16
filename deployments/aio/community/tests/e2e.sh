@@ -8,7 +8,7 @@
 # idempotent), then runs storage_roundtrip.py: a browser POST upload and a
 # signed GET on the canonical loopback origin and through a forwarded port.
 #
-# With AIO_E2E_RELEASE=<tag> the airepublic/pi-dash-aio-community:<tag>
+# With AIO_E2E_RELEASE=<tag> the airepublic/open-dash-aio-community:<tag>
 # image is booted too and its own proxy serves the origin. Without it, the
 # shipped apps/proxy/Caddyfile.aio.ce runs in caddy:2.10.0 on the bundle's
 # network instead (e2e.override.yml).
@@ -59,9 +59,9 @@ fail() {
 }
 
 echo "::group::dependencies and bucket bootstrap"
-compose up -d --wait pi-dash-db pi-dash-redis pi-dash-minio || fail "dependencies did not become healthy"
+compose up -d --wait open-dash-db open-dash-redis open-dash-minio || fail "dependencies did not become healthy"
 for run in 1 2; do
-    compose up --exit-code-from pi-dash-bucket pi-dash-bucket || fail "bucket bootstrap run $run failed"
+    compose up --exit-code-from open-dash-bucket open-dash-bucket || fail "bucket bootstrap run $run failed"
 done
 echo "PASS dependencies healthy, bucket bootstrap ran twice"
 echo "::endgroup::"
@@ -95,7 +95,7 @@ echo "::endgroup::"
 
 echo "::group::browser upload and signed download"
 secret=$(grep '^AWS_SECRET_ACCESS_KEY=' "$env_file" | cut -d= -f2)
-USE_MINIO=1 AWS_REGION=us-east-1 AWS_ACCESS_KEY_ID=pi-dash-aio AWS_SECRET_ACCESS_KEY="$secret" \
+USE_MINIO=1 AWS_REGION=us-east-1 AWS_ACCESS_KEY_ID=open-dash-aio AWS_SECRET_ACCESS_KEY="$secret" \
     AWS_S3_BUCKET_NAME=uploads AWS_S3_ENDPOINT_URL="http://127.0.0.1:$minio_port" ALLOWED_HOSTS=localhost \
     python "$here/storage_roundtrip.py" --origin "http://localhost:$port" --loopback-redirect || fail "storage round trip failed"
 echo "::endgroup::"

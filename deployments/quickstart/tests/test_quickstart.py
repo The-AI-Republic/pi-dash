@@ -43,7 +43,7 @@ if [ "$1" = "info" ]; then
   exit 0
 fi
 if [ "$1" = "volume" ]; then
-  [ -n "$FAKE_VOLUMES" ] && echo "pidash-quickstart_pgdata"
+  [ -n "$FAKE_VOLUMES" ] && echo "opendash-quickstart_pgdata"
   exit 0
 fi
 if [ "$1" = "compose" ]; then
@@ -121,7 +121,7 @@ class QuickstartTest(unittest.TestCase):
         )
 
     def env_file(self):
-        return self.home / "pidash.env"
+        return self.home / "opendash.env"
 
     def docker_calls(self):
         return self.log.read_text().splitlines() if self.log.exists() else []
@@ -240,7 +240,7 @@ class QuickstartTest(unittest.TestCase):
                          {k: first[k] for k in kept})
         calls = self.docker_calls()
         compose = [c for c in calls if c.startswith("compose") and c != "compose version"]
-        self.assertTrue(all("-p pidash-quickstart" in c for c in compose), compose)
+        self.assertTrue(all("-p opendash-quickstart" in c for c in compose), compose)
         for c in calls:
             self.assertNotRegex(c, r"\bdown\b|volume (rm|prune)|--volumes|-v\b|"
                                    r"--renew-anon-volumes|system prune")
@@ -391,7 +391,7 @@ class QuickstartTest(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("re-run", out.lower())
         first = read_env(self.env_file())
-        leftovers = [f.name for f in self.home.iterdir() if f.name != "pidash.env"]
+        leftovers = [f.name for f in self.home.iterdir() if f.name != "opendash.env"]
         self.assertEqual(leftovers, [], "temp files or lock left behind")
 
         r = self.run_qs()
@@ -474,7 +474,7 @@ class QuickstartTest(unittest.TestCase):
         calls = self.docker_calls()
         self.assertEqual(len(calls), 1, calls)
         call = calls[0]
-        self.assertIn("compose -p pidash-quickstart", call)
+        self.assertIn("compose -p opendash-quickstart", call)
         self.assertIn("loopback.compose.yml", call)
         self.assertIn(f"--env-file {self.env_file()}", call)
         self.assertTrue(call.endswith("exec api pidash-api ops instance rotate-setup-proof"), call)

@@ -88,6 +88,21 @@ copy_env_file "./.env.example" "./.env" || success=false
 copy_env_file "./rust-api/.env.example" "./rust-api/.env" || success=false
 copy_env_file "./apps/live/.env.example" "./apps/live/.env" || success=false
 
+# The developer compose services were renamed pi-dash-{db,redis,minio,mq}
+# -> open-dash-* (Open Dash rename). An existing env file keeps its old
+# hosts, so point them at the new service names (idempotent).
+rename_dev_hosts() {
+    local file=$1
+    [ -f "$file" ] || return 0
+    if grep -qE 'pi-dash-(db|redis|minio|mq)\b' "$file"; then
+        sed -E -i.bak 's/pi-dash-(db|redis|minio|mq)\b/open-dash-\1/g' "$file" && rm -f "$file.bak"
+        echo -e "${GREEN}✓${NC} Updated service hosts in $file to open-dash-*"
+    fi
+}
+rename_dev_hosts "./.env"
+rename_dev_hosts "./rust-api/.env"
+rename_dev_hosts "./apps/api/.env"
+
 # Generate stable secrets (kept across re-runs by ensure_secret).
 echo -e "\n${YELLOW}Generating secrets...${NC}"
 SECRET_KEY=$(tr -dc 'a-z0-9' < /dev/urandom | head -c50)

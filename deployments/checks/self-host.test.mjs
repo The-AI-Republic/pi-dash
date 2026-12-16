@@ -134,19 +134,19 @@ describe("compose images", () => {
 
   it("pins the community object storage image to a release instead of floating on latest", () => {
     const text = readFileSync(join(root, "deployments", "cli", "community", "docker-compose.yml"), "utf8");
-    const block = /\n {2}pi-dash-minio:\n((?: {4}.*\n|\n)*)/.exec(text);
-    assert.ok(block !== null, "pi-dash-minio service not found");
+    const block = /\n {2}open-dash-minio:\n((?: {4}.*\n|\n)*)/.exec(text);
+    assert.ok(block !== null, "open-dash-minio service not found");
     const [minio] = imagesOf(block[1]);
-    assert.ok(minio !== undefined, "pi-dash-minio has no image");
+    assert.ok(minio !== undefined, "open-dash-minio has no image");
     const tag = imageTag(minio.image);
-    assert.ok(tag !== null && tag !== "latest", `pi-dash-minio image is not pinned: ${minio.image}`);
-    assert.match(minio.image, /@sha256:[0-9a-f]{64}$/, "pi-dash-minio image should carry its digest");
+    assert.ok(tag !== null && tag !== "latest", `open-dash-minio image is not pinned: ${minio.image}`);
+    assert.match(minio.image, /@sha256:[0-9a-f]{64}$/, "open-dash-minio image should carry its digest");
   });
 });
 
 describe("third-party object storage image", () => {
   // The official MinIO image can no longer be pulled anonymously; the
-  // bundled object store (service pi-dash-minio) runs PGSTY's maintained
+  // bundled object store (service open-dash-minio) runs PGSTY's maintained
   // fork. The self-host README records the trust decision and the exact
   // reference; both must move together on a re-pin.
   const REPOSITORY = "pgsty/silo";
@@ -156,7 +156,7 @@ describe("third-party object storage image", () => {
 
   const services = composeFiles().flatMap((file) => {
     const text = readFileSync(file, "utf8");
-    const block = /\n {2}pi-dash-minio:\n((?: {4}.*\n|\n)*)/.exec(text);
+    const block = /\n {2}open-dash-minio:\n((?: {4}.*\n|\n)*)/.exec(text);
     if (block === null) return [];
     const offset = text.slice(0, block.index).split("\n").length;
     return imagesOf(block[1]).map(({ line, image }) => ({
