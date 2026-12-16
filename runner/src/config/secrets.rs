@@ -41,8 +41,8 @@ use crate::util::paths::Paths;
 
 /// Keychain service name of every item.
 pub const KEYRING_SERVICE: &str = "opendash";
-/// Service name from before the Open Dash rename. Items found under it are
-/// moved to [`KEYRING_SERVICE`] the first time they are read.
+/// Service name from before the Open Dash rename. The daemon copies items
+/// found under it to [`KEYRING_SERVICE`] the first time it reads them.
 pub const LEGACY_KEYRING_SERVICE: &str = "pidash";
 /// Item of the default workspace's daemon credential.
 pub const ITEM_DEFAULT_MACHINE_TOKEN: &str = "machine-token";
@@ -130,11 +130,11 @@ pub trait SecretBackend: Send + Sync {
 }
 
 /// Whether a read that finds an item where an older version left it also
-/// moves it to the current location. Off by default: a command may run
-/// beside a daemon of an older version that still reads the old location.
+/// copies it to the current location. Off by default: only the daemon
+/// copies, at start, where the folders move too.
 static MOVE_LEGACY_ITEMS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Let this process move keychain items from their legacy location when it
+/// Let this process copy keychain items from their legacy location when it
 /// reads them. Called by the daemon at start, where the folders move too.
 pub fn move_legacy_items_on_read() {
     MOVE_LEGACY_ITEMS.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -245,8 +245,8 @@ impl SecretBackend for OsKeyring {
     fn get(&self, item: &str) -> Result<Option<String>, SecretError> {
         let locations = self.locations(item);
         let move_found = MOVE_LEGACY_ITEMS.load(std::sync::atomic::Ordering::Relaxed);
-        // One call per location, plus the write and delete of a move.
-        bounded_calls(locations.len() + 2, move || {
+        // One call per location, plus the write of a copy.
+        bounded_calls(locations.len() + 1, move || {
             // A legacy location that cannot be read must not turn into
             // "no such item": if nothing is found anywhere, it is the answer.
             let mut legacy_error = None;
@@ -262,13 +262,13 @@ impl SecretBackend for OsKeyring {
                     Err(e) => return Err(keyring_error(e)),
                 };
                 if index > 0 && move_found {
-                    // Found where an older version left it: move it. The
-                    // old item goes only once the new one is stored.
+                    // Found where an older version left it: copy it to the
+                    // current location. The old item stays, so an older
+                    // binary still running (until the daemon restarts after
+                    // an upgrade) keeps its sign-in; sign-out clears both.
                     let (service, user) = &locations[0];
                     let current = keyring::Entry::new(service, user).map_err(keyring_error)?;
-                    if current.set_password(&value).is_ok() {
-                        let _ = entry.delete_credential();
-                    }
+                    let _ = current.set_password(&value);
                 }
                 return Ok(Some(value));
             }
@@ -1547,13 +1547,14 @@ mod tests {
         );
         assert_eq!(old.get_password().unwrap(), "legacy-secret");
 
-        // The daemon: found and moved.
+        // The daemon: found and copied; the old item stays for an older
+        // binary still running.
         move_legacy_items_on_read();
         assert_eq!(
             backend.get("item").unwrap().as_deref(),
             Some("legacy-secret")
         );
-        assert!(matches!(old.get_password(), Err(keyring::Error::NoEntry)));
+        assert_eq!(old.get_password().unwrap(), "legacy-secret");
         let current = keyring::Entry::new(KEYRING_SERVICE, &backend.user("item")).unwrap();
         assert_eq!(current.get_password().unwrap(), "legacy-secret");
 

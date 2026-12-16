@@ -24,23 +24,27 @@ fn legacy_project_dirs() -> Option<ProjectDirs> {
 }
 
 /// The default location to use. A legacy folder that still holds an
-/// install (a real directory with something in it) is that install until
-/// the daemon moves it, whatever else exists: two populated folders are
+/// install ([`holds_an_install`]) is that install until the daemon moves
+/// it, whatever else exists: two populated folders are
 /// never merged, so the legacy one stays the one in use. Otherwise the Open
-/// Dash folder: after the move (the legacy path is then a link), and on a
-/// fresh machine.
+/// Dash folder: after the move (the legacy path is then a link to it), and
+/// on a fresh machine. A legacy path that is the user's own link is never
+/// moved, so it stays the install.
 fn prefer_existing(new: &Path, legacy: &Path) -> PathBuf {
-    if holds_an_install(legacy) {
+    if holds_an_install(legacy, new) {
         legacy.to_path_buf()
     } else {
         new.to_path_buf()
     }
 }
 
-/// True for a real directory (not a link) with at least one entry.
-fn holds_an_install(dir: &Path) -> bool {
-    std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir())
+/// True for a directory with at least one entry that is not the link the
+/// move leaves behind. A link the user made (a data folder on another disk,
+/// a dotfiles-managed config) is followed: it still holds the install.
+fn holds_an_install(dir: &Path, new: &Path) -> bool {
+    std::fs::metadata(dir).is_ok_and(|meta| meta.is_dir())
         && std::fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_some())
+        && !same_path(dir, new)
 }
 
 /// The default config directory under the Open Dash name and under the
@@ -769,6 +773,22 @@ mod tests {
         std::fs::write(legacy.join("config.toml"), "x = 1").unwrap();
         assert!(move_and_link(&legacy, &new).unwrap());
         assert_eq!(prefer_existing(&new, &legacy), new);
+    }
+
+    /// A legacy folder that is the user's own link (to another disk, say)
+    /// is not moved, and stays the install: never an empty new folder.
+    #[cfg(unix)]
+    #[test]
+    fn a_user_made_legacy_link_stays_the_install() {
+        let tmp = tempfile::tempdir().unwrap();
+        let new = tmp.path().join("opendash");
+        let legacy = tmp.path().join("pidash");
+        let elsewhere = tmp.path().join("bigdisk");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("config.toml"), "x = 1").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &legacy).unwrap();
+        assert!(!move_and_link(&legacy, &new).unwrap());
+        assert_eq!(prefer_existing(&new, &legacy), legacy);
     }
 
     #[test]

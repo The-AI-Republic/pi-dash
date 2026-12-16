@@ -68,13 +68,15 @@ pub struct DaemonPaths {
 }
 
 /// The daemon's rule for a default folder (`prefer_existing` in the
-/// runner): a legacy folder that still holds an install (a real directory
-/// with something in it) is the one in use until the daemon moves it;
-/// otherwise the Open Dash folder, which is the case after the move (the
-/// legacy path is then a link) and on a fresh machine.
+/// runner): a legacy folder that still holds an install (a directory with
+/// something in it, followed through a link the user made) is the one in
+/// use; otherwise the Open Dash folder, which is the case after the move
+/// (the legacy path is then a link to it) and on a fresh machine.
 fn prefer_existing(new: &Path, legacy: &Path) -> PathBuf {
-    let holds_an_install = std::fs::symlink_metadata(legacy).is_ok_and(|meta| meta.is_dir())
-        && std::fs::read_dir(legacy).is_ok_and(|mut entries| entries.next().is_some());
+    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let holds_an_install = std::fs::metadata(legacy).is_ok_and(|meta| meta.is_dir())
+        && std::fs::read_dir(legacy).is_ok_and(|mut entries| entries.next().is_some())
+        && canon(legacy) != canon(new);
     if holds_an_install {
         legacy.to_path_buf()
     } else {
