@@ -10,7 +10,14 @@
 //! other: `PIDASH_PROJECT=x opendash …` typed inside an agent run that
 //! already carries both. [`SYNC_ENV`] records a hash of each value at the
 //! moment the spellings last agreed, so the one that moved is the one that
-//! wins. With no record, the Open Dash spelling wins.
+//! wins. With no record, the Open Dash spelling wins, and the process says
+//! so on stderr. The same record tells a removal from a first use: a
+//! variable present under one spelling only, at the recorded value, had its
+//! other spelling unset on purpose, so both go.
+//!
+//! One case the record cannot settle: both spellings changed since it was
+//! written (an outer script set one, an inner script the other). The Open
+//! Dash spelling wins there too.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
@@ -61,24 +68,58 @@ fn render_sync(record: &BTreeMap<String, u64>) -> String {
         .join(",")
 }
 
-/// The value one variable takes, given both spellings and the hash recorded
+/// What one variable becomes, given both spellings and the hash recorded
 /// when they last agreed.
-fn resolve(new: Option<&OsStr>, legacy: Option<&OsStr>, recorded: Option<u64>) -> Option<OsString> {
+#[derive(Debug, PartialEq, Eq)]
+enum Resolved {
+    /// Neither spelling is set.
+    Unset,
+    /// Both spellings take this value.
+    Value(OsString),
+    /// One spelling was unset on purpose: clear the other too.
+    Removed,
+    /// The spellings differ and nothing says which moved: the Open Dash
+    /// value, reported.
+    Conflict(OsString),
+}
+
+fn resolve(new: Option<&OsStr>, legacy: Option<&OsStr>, recorded: Option<u64>) -> Resolved {
     match (new, legacy) {
-        (None, None) => None,
-        (Some(only), None) | (None, Some(only)) => Some(only.to_owned()),
-        (Some(new), Some(legacy)) if new == legacy => Some(new.to_owned()),
+        (None, None) => Resolved::Unset,
+        // Both were set when the record was written, and the one left is
+        // still at that value: the other was removed, not never set.
+        (Some(only), None) | (None, Some(only)) if recorded == Some(hash(only)) => {
+            Resolved::Removed
+        }
+        (Some(only), None) | (None, Some(only)) => Resolved::Value(only.to_owned()),
+        (Some(new), Some(legacy)) if new == legacy => Resolved::Value(new.to_owned()),
         (Some(new), Some(legacy)) => {
             // The spelling still at the recorded value is the stale one.
-            let legacy_moved = recorded == Some(hash(new)) && recorded != Some(hash(legacy));
-            Some(if legacy_moved { legacy } else { new }.to_owned())
+            let new_stale = recorded == Some(hash(new));
+            let legacy_stale = recorded == Some(hash(legacy));
+            match (new_stale, legacy_stale) {
+                (true, false) => Resolved::Value(legacy.to_owned()),
+                (false, true) => Resolved::Value(new.to_owned()),
+                _ => Resolved::Conflict(new.to_owned()),
+            }
         }
     }
 }
 
-/// The agreed value of every paired variable in `vars`, by suffix, plus the
-/// sync record that describes them.
-fn agreed(vars: &[(String, OsString)]) -> (BTreeMap<String, OsString>, String) {
+/// The agreed state of every paired variable in `vars`.
+#[derive(Debug, Default)]
+struct Agreed {
+    /// Value both spellings take, by suffix.
+    values: BTreeMap<String, OsString>,
+    /// Suffixes to clear under both spellings.
+    removed: BTreeSet<String>,
+    /// Suffixes whose spellings differed with nothing to tell which moved.
+    conflicts: Vec<String>,
+    /// The sync record describing `values`.
+    record: String,
+}
+
+fn agreed(vars: &[(String, OsString)]) -> Agreed {
     let lookup = |name: &str| {
         vars.iter()
             .find(|(key, _)| key == name)
@@ -89,17 +130,28 @@ fn agreed(vars: &[(String, OsString)]) -> (BTreeMap<String, OsString>, String) {
         .map(parse_sync)
         .unwrap_or_default();
     let suffixes: BTreeSet<&str> = vars.iter().filter_map(|(name, _)| suffix(name)).collect();
-    let mut values = BTreeMap::new();
+    let mut out = Agreed::default();
     let mut record = BTreeMap::new();
     for rest in suffixes {
         let new = lookup(&format!("{PREFIX}{rest}"));
         let legacy = lookup(&format!("{LEGACY_PREFIX}{rest}"));
-        if let Some(value) = resolve(new, legacy, recorded.get(rest).copied()) {
-            record.insert(rest.to_owned(), hash(&value));
-            values.insert(rest.to_owned(), value);
-        }
+        let value = match resolve(new, legacy, recorded.get(rest).copied()) {
+            Resolved::Unset => continue,
+            Resolved::Removed => {
+                out.removed.insert(rest.to_owned());
+                continue;
+            }
+            Resolved::Value(value) => value,
+            Resolved::Conflict(value) => {
+                out.conflicts.push(rest.to_owned());
+                value
+            }
+        };
+        record.insert(rest.to_owned(), hash(&value));
+        out.values.insert(rest.to_owned(), value);
     }
-    (values, render_sync(&record))
+    out.record = render_sync(&record);
+    out
 }
 
 /// Make both spellings of every runner variable agree in this process.
@@ -111,11 +163,19 @@ pub fn normalize_process_env() {
     let vars: Vec<(String, OsString)> = std::env::vars_os()
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value)))
         .collect();
-    let (values, record) = agreed(&vars);
-    if values.is_empty() {
+    let state = agreed(&vars);
+    if state.values.is_empty() && state.removed.is_empty() {
         return;
     }
-    for (rest, value) in &values {
+    for rest in &state.conflicts {
+        // Logging is not set up yet, and this must reach a person: an
+        // override they typed is being ignored.
+        eprintln!(
+            "warning: {PREFIX}{rest} and {LEGACY_PREFIX}{rest} are both set and differ; \
+             using {PREFIX}{rest}. Unset one of them."
+        );
+    }
+    for (rest, value) in &state.values {
         // SAFETY: called from `main` before the async runtime or any other
         // thread is started, so nothing reads the environment concurrently.
         unsafe {
@@ -123,8 +183,15 @@ pub fn normalize_process_env() {
             std::env::set_var(format!("{LEGACY_PREFIX}{rest}"), value);
         }
     }
+    for rest in &state.removed {
+        // SAFETY: as above.
+        unsafe {
+            std::env::remove_var(format!("{PREFIX}{rest}"));
+            std::env::remove_var(format!("{LEGACY_PREFIX}{rest}"));
+        }
+    }
     // SAFETY: as above.
-    unsafe { std::env::set_var(SYNC_ENV, record) };
+    unsafe { std::env::set_var(SYNC_ENV, &state.record) };
 }
 
 /// Give a child both spellings of every runner variable set on `cmd`, and a
@@ -133,14 +200,21 @@ pub fn normalize_process_env() {
 /// Call after the last `cmd.env(…)`. A variable removed on `cmd` is removed
 /// under both spellings.
 pub fn mirror_command_env(cmd: &mut tokio::process::Command) {
-    let explicit: Vec<(String, Option<OsString>)> = cmd
-        .as_std()
-        .get_envs()
-        .filter_map(|(name, value)| {
-            let name = name.to_str()?;
-            suffix(name).map(|rest| (rest.to_owned(), value.map(OsStr::to_owned)))
-        })
-        .collect();
+    // By suffix, the Open Dash spelling first: if a caller set both
+    // spellings to different values, that one wins, as in `resolve`.
+    let mut explicit: BTreeMap<String, Option<OsString>> = BTreeMap::new();
+    for prefix in [PREFIX, LEGACY_PREFIX] {
+        for (name, value) in cmd.as_std().get_envs() {
+            let Some(name) = name.to_str() else { continue };
+            if name.starts_with(prefix)
+                && let Some(rest) = suffix(name)
+            {
+                explicit
+                    .entry(rest.to_owned())
+                    .or_insert_with(|| value.map(OsStr::to_owned));
+            }
+        }
+    }
     if explicit.is_empty() {
         return;
     }
@@ -221,8 +295,8 @@ pub fn record_reexports(
         }
         let value = os_string_from_bytes(bytes);
         if value.is_empty() {
-            // The script then leaves the other spelling alone; drop the
-            // entry rather than describe a value the child will not hold.
+            // The script then sets both spellings to the empty string;
+            // drop the entry rather than record an empty value.
             changed |= record.remove(*target).is_some();
         } else {
             record.insert((*target).to_owned(), hash(&value));
@@ -256,6 +330,11 @@ mod tests {
             .collect()
     }
 
+    fn pair(vars: &[(String, OsString)]) -> (BTreeMap<String, OsString>, String) {
+        let state = agreed(vars);
+        (state.values, state.record)
+    }
+
     fn value(values: &BTreeMap<String, OsString>, rest: &str) -> Option<String> {
         values.get(rest).map(|v| v.to_string_lossy().into_owned())
     }
@@ -272,7 +351,7 @@ mod tests {
 
     #[test]
     fn one_spelling_fills_the_other() {
-        let (values, record) = agreed(&vars(&[
+        let (values, record) = pair(&vars(&[
             ("PIDASH_API_URL", "https://old"),
             ("OPENDASH_TOKEN", "t"),
             ("PATH", "/bin"),
@@ -285,7 +364,7 @@ mod tests {
 
     #[test]
     fn without_a_record_the_open_dash_spelling_wins() {
-        let (values, _) = agreed(&vars(&[
+        let (values, _) = pair(&vars(&[
             ("PIDASH_PROJECT", "old"),
             ("OPENDASH_PROJECT", "new"),
         ]));
@@ -296,19 +375,19 @@ mod tests {
     /// script overrides just one of them.
     #[test]
     fn the_spelling_that_moved_wins() {
-        let (_, record) = agreed(&vars(&[
+        let (_, record) = pair(&vars(&[
             ("PIDASH_PROJECT", "run"),
             ("OPENDASH_PROJECT", "run"),
         ]));
 
-        let (values, _) = agreed(&vars(&[
+        let (values, _) = pair(&vars(&[
             ("PIDASH_PROJECT", "override"),
             ("OPENDASH_PROJECT", "run"),
             (SYNC_ENV, &record),
         ]));
         assert_eq!(value(&values, "PROJECT").as_deref(), Some("override"));
 
-        let (values, _) = agreed(&vars(&[
+        let (values, _) = pair(&vars(&[
             ("PIDASH_PROJECT", "run"),
             ("OPENDASH_PROJECT", "override"),
             (SYNC_ENV, &record),
@@ -316,7 +395,7 @@ mod tests {
         assert_eq!(value(&values, "PROJECT").as_deref(), Some("override"));
 
         // Both moved: the Open Dash spelling wins.
-        let (values, _) = agreed(&vars(&[
+        let (values, _) = pair(&vars(&[
             ("PIDASH_PROJECT", "a"),
             ("OPENDASH_PROJECT", "b"),
             (SYNC_ENV, &record),
@@ -326,7 +405,7 @@ mod tests {
 
     #[test]
     fn a_broken_record_is_ignored() {
-        let (values, _) = agreed(&vars(&[
+        let (values, _) = pair(&vars(&[
             ("PIDASH_PROJECT", "old"),
             ("OPENDASH_PROJECT", "new"),
             (SYNC_ENV, "garbage,PROJECT:zz,:"),
@@ -377,7 +456,7 @@ mod tests {
         assert!(!parsed.contains_key("DATA_DIR"));
 
         // Inside the agent, overriding only the old spelling now wins.
-        let (values, _) = agreed(&vars(&[
+        let (values, _) = pair(&vars(&[
             ("PIDASH_CONFIG_DIR", "/override"),
             ("OPENDASH_CONFIG_DIR", "/agent/cfg"),
             (SYNC_ENV, &record),
@@ -428,5 +507,69 @@ mod tests {
         let record = parse_sync(envs[SYNC_ENV].as_deref().expect("record"));
         assert_eq!(record.get("RUN_ID"), Some(&hash(OsStr::new("r1"))));
         assert!(!record.contains_key("TOKEN"));
+    }
+
+    /// Unsetting one spelling inside a run (`env -u PIDASH_RUN_ID …`) must
+    /// unset the variable, not have the other spelling refill it.
+    #[test]
+    fn removing_one_spelling_removes_the_variable() {
+        let (_, record) = pair(&vars(&[("PIDASH_RUN_ID", "r1"), ("OPENDASH_RUN_ID", "r1")]));
+        for left in ["PIDASH_RUN_ID", "OPENDASH_RUN_ID"] {
+            let state = agreed(&vars(&[(left, "r1"), (SYNC_ENV, &record)]));
+            assert!(state.values.is_empty(), "{left}");
+            assert!(state.removed.contains("RUN_ID"), "{left}");
+            assert!(parse_sync(&state.record).is_empty(), "{left}");
+        }
+        // Removed and the other changed: the change is what was meant.
+        let state = agreed(&vars(&[("PIDASH_RUN_ID", "r2"), (SYNC_ENV, &record)]));
+        assert_eq!(value(&state.values, "RUN_ID").as_deref(), Some("r2"));
+        assert!(state.removed.is_empty());
+        // No record: a first use of one spelling, copied across.
+        let state = agreed(&vars(&[("PIDASH_RUN_ID", "r1")]));
+        assert_eq!(value(&state.values, "RUN_ID").as_deref(), Some("r1"));
+    }
+
+    #[test]
+    fn an_undecidable_disagreement_is_reported() {
+        // No record.
+        let state = agreed(&vars(&[
+            ("PIDASH_PROJECT", "old"),
+            ("OPENDASH_PROJECT", "new"),
+        ]));
+        assert_eq!(state.conflicts, vec!["PROJECT".to_owned()]);
+        // Both moved since the record.
+        let (_, record) = pair(&vars(&[
+            ("PIDASH_PROJECT", "run"),
+            ("OPENDASH_PROJECT", "run"),
+        ]));
+        let state = agreed(&vars(&[
+            ("PIDASH_PROJECT", "a"),
+            ("OPENDASH_PROJECT", "b"),
+            (SYNC_ENV, &record),
+        ]));
+        assert_eq!(state.conflicts, vec!["PROJECT".to_owned()]);
+        // One moved: decided, not reported.
+        let state = agreed(&vars(&[
+            ("PIDASH_PROJECT", "a"),
+            ("OPENDASH_PROJECT", "run"),
+            (SYNC_ENV, &record),
+        ]));
+        assert!(state.conflicts.is_empty());
+        assert_eq!(value(&state.values, "PROJECT").as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn a_command_setting_both_spellings_keeps_the_open_dash_one() {
+        let mut cmd = tokio::process::Command::new("true");
+        cmd.env("PIDASH_PROJECT", "old")
+            .env("OPENDASH_PROJECT", "new");
+        mirror_command_env(&mut cmd);
+        for name in ["PIDASH_PROJECT", "OPENDASH_PROJECT"] {
+            let got = cmd
+                .as_std()
+                .get_envs()
+                .find_map(|(key, value)| (key == name).then_some(value).flatten());
+            assert_eq!(got, Some(OsStr::new("new")), "{name}");
+        }
     }
 }
