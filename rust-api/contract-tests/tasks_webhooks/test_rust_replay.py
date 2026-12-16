@@ -811,11 +811,13 @@ def _expected_signature(secret, payload):
 def test_rust_webhook_send_signature_logged(db_conn, webhook_sink):
     """Fixed secret, Rust side: identical HMAC over the envelope (PIDASHCONV-1105).
 
-    Mirrors ``test_webhook_send_signature_logged``: the logged
-    ``X-Open-Dash-Signature`` must equal the same recomputation, and the
-    logged headers/body must parse (``ast.literal_eval``) to the same
-    ordered dicts — pinning the signature input bytes, the HMAC, and
-    the ``str()`` log rendering on both backends.
+    Follows ``test_webhook_send_signature_logged`` except for the header
+    names (``X-Open-Dash-*`` here; Django logs the space-named
+    ``X-Pi Dash-*``, #3724): the logged ``X-Open-Dash-Signature`` must
+    equal the same recomputation, the delivered one must be the HMAC of
+    the delivered body, and the logged headers/body must parse
+    (``ast.literal_eval``) to the expected ordered dicts — pinning the
+    signature input bytes, the HMAC, and the ``str()`` log rendering.
     """
     hook = _seed_sink_hook(db_conn, secret_key="contract-secret-1105")
     probe_id = "rust-replay-signature"

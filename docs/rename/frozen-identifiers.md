@@ -329,7 +329,7 @@ x-pi-dash-skip-immediate-dispatch
 
 ### A7. Webhook headers (retired)
 
-Retired 2026-12-16. The space-named `X-Pi Dash-Event`, `-Delivery` and
+Retired 2026-12-15. The space-named `X-Pi Dash-Event`, `-Delivery` and
 `-Signature` headers were invalid HTTP: strict receivers rejected the
 request (400) and lenient ones dropped the headers and the body, so no
 receiver could rely on them. The Rust worker now sends
