@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Quick-action side effects (parity/specs/issues.md §7, ISS-060–067):

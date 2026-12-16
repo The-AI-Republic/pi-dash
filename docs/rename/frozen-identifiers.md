@@ -717,18 +717,12 @@ const AGENT_DISPLAY_NAME_BEFORE_OPEN_DASH: &str = "Pi Dash Bot";
 SET display_name = 'Pi Dash Bot' WHERE display_name = 'Open Dash Bot'
 ```
 
-### B9. Legal entity name in email footers
+### B9. Legal entity name in email footers (retired)
 
-Owner: OSS. Reason: design §9 defers the legal-entity decision (tied to
-the header-cleanup work). The `Pi Dash Software, Inc.` email footers in
-`rust-api/templates/` name the company, not the product, and stay until
-that decision lands — just like the copyright headers (which the rename
-tool already skips by pattern). Frozen so no text phase rewrites the
-footer line it sits on.
-
-```frozen
-Pi Dash Software, Inc.
-```
+Retired 2026-12-15. The owner decided the legal entity is AI Republic, Inc.:
+the email footers in `rust-api/templates/` and the copyright headers now
+name it, and contributor headers read `Open Dash contributors` (design §9).
+Nothing is frozen here any more.
 
 ## C. Runner and CLI on users' machines
 
