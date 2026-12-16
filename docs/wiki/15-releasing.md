@@ -50,6 +50,10 @@ The `pidash-v` release is GitHub's **Latest**. cargo-dist's updater (`axoupdater
 
 Runners from 0.1.39 download from `opendash-v<version>` and fall back to `pidash-v<version>` only when that tag has no release (404). Keep publishing both tags until no supported runner predates 0.1.39; stopping is a deliberate change to the release workflow and to `docs/rename/frozen-identifiers.md` (C2).
 
+The publisher creates `pidash-v` first, then `opendash-v`. Two things depend on that order: a run that fails halfway leaves installed runners working (new runners fall back to `pidash-v` on a 404), and the bare cargo-dist installers (`pidash-installer.sh` / `.ps1`) are built once with the `pidash-v` tag baked into their download URL, so the copy attached to the `opendash-v` release downloads from `pidash-v`. The stamped `install.sh` / `install.ps1` are not affected: they hand the installer a verified local copy. A re-run after a failed upload replaces the private draft it left behind.
+
+Deploy order: the site's install links (`apps/web_new/src/shared/lib/runnerRelease.ts`) name the new `opendash-v` tag as soon as they merge, so publish the runner release before the next web deploy.
+
 ### Verifying a release
 
 Every runner and platform release carries `release-manifest.json` and its Sigstore bundle, signed by that family's release workflow on `main`. `release/verify/README.md` explains how to check a download, with a container or with cosign alone.

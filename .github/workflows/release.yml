@@ -76,7 +76,7 @@ jobs:
           SHA: ${{ inputs.sha }}
         run: |
           set -euo pipefail
-          if [[ ! "$TAG" =~ ^(pidash|opendash)-v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+          if [[ ! "$TAG" =~ ^(pidash|opendash)-v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?)$ ]]; then
             echo "::error::tag must look like pidash-vX.Y.Z[-pre] or opendash-vX.Y.Z[-pre], got '$TAG'"; exit 1
           fi
           release="${BASH_REMATCH[2]}"
@@ -717,9 +717,16 @@ jobs:
               [ "$at" = "$SHA" ] || { echo "::error::could not create $t at $SHA (it points at '$at')"; exit 1; }
               echo "$t already exists at $SHA (re-run); keeping it"
             fi
-            if [ "$(gh release view "$t" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null || true)" = "false" ]; then
+            state="$(gh release view "$t" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null || true)"
+            if [ "$state" = "false" ]; then
               echo "release $t is already published (re-run); skipping it"
               continue
+            fi
+            if [ "$state" = "true" ]; then
+              # A failed upload leaves a private draft; drop it (the tag
+              # stays) so this run publishes one clean release.
+              echo "release $t is an unfinished draft (re-run); replacing it"
+              gh release delete "$t" --repo "$GITHUB_REPOSITORY" --yes
             fi
             flags=()
             if [ "$prerelease" = "true" ]; then

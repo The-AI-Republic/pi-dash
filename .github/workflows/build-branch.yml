@@ -695,7 +695,9 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
-          flags=()
+          # Never GitHub "Latest": that stays the runner's pidash-v release,
+          # which installed runners' updater and /releases/latest links read.
+          flags=(--latest=false)
           if [ "$(cat candidate/release/prerelease.txt)" = "true" ]; then flags+=(--prerelease); fi
           gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" \
             --title "$RELEASE_VERSION" \
