@@ -93,6 +93,17 @@ pub const UNAUTHENTICATED_BODY: &str =
 
 /// The agent-run header (`views/issue.py:1067`) every guard below reads.
 pub const RUN_ID_HEADER: &str = "X-Pi-Dash-Run-Id";
+/// The same header under the Open Dash name. The server accepts both
+/// (rename design P6: accept before emit); installed runners still send
+/// [`RUN_ID_HEADER`].
+pub const RUN_ID_HEADER_OPEN_DASH: &str = "X-Open-Dash-Run-Id";
+
+/// The agent-run header under either name, the Open Dash one first.
+pub fn run_id_header(headers: &axum::http::HeaderMap) -> Option<&axum::http::HeaderValue> {
+    headers
+        .get(RUN_ID_HEADER_OPEN_DASH)
+        .or_else(|| headers.get(RUN_ID_HEADER))
+}
 
 /// [`ResolveRunError::NotUuid`] rendered as the move-PATCH 400 body
 /// (`views/issue.py:802-804`).
@@ -1577,5 +1588,18 @@ mod tests {
             ATTACHMENT_DOWNLOAD_DENIAL_BODY,
             r#"{"error":"You are not allowed to download this attachment"}"#
         );
+    }
+
+    /// Rename P6: the run header is read under either name, the Open Dash
+    /// one first.
+    #[test]
+    fn run_id_header_reads_either_name() {
+        use axum::http::{HeaderMap, HeaderValue};
+        let mut headers = HeaderMap::new();
+        assert!(run_id_header(&headers).is_none());
+        headers.insert(RUN_ID_HEADER, HeaderValue::from_static("old"));
+        assert_eq!(run_id_header(&headers).unwrap(), "old");
+        headers.insert(RUN_ID_HEADER_OPEN_DASH, HeaderValue::from_static("new"));
+        assert_eq!(run_id_header(&headers).unwrap(), "new");
     }
 }

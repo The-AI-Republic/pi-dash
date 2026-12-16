@@ -3479,8 +3479,7 @@ fn default_work_type_locked(
     from_form: bool,
     stored: &str,
 ) -> bool {
-    let run_id = headers
-        .get(RUN_ID_HEADER)
+    let run_id = crate::v1_work_items::perms::run_id_header(headers)
         .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
         .unwrap_or_default();
     if run_id.trim().is_empty() {

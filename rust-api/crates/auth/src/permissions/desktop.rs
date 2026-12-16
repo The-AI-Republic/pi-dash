@@ -14,6 +14,17 @@
 
 /// Session key CE uses to remember a desktop session.
 pub const DESKTOP_SESSION_KEY: &str = "pidash_client";
+/// The same key under the Open Dash name. Readers accept both (rename
+/// design P6); sessions are still written with [`DESKTOP_SESSION_KEY`].
+pub const DESKTOP_SESSION_KEY_OPEN_DASH: &str = "opendash_client";
+
+/// The stored desktop marker of a session's data, under either key, the
+/// Open Dash one first.
+pub fn desktop_session_value(data: &serde_json::Value) -> Option<&str> {
+    data.get(DESKTOP_SESSION_KEY_OPEN_DASH)
+        .or_else(|| data.get(DESKTOP_SESSION_KEY))
+        .and_then(serde_json::Value::as_str)
+}
 /// Session value marking the desktop app.
 pub const DESKTOP_CLIENT: &str = "desktop";
 
@@ -55,6 +66,28 @@ mod tests {
         assert!(!is_desktop_session(true, Some("browser")));
         assert!(!is_desktop_session(true, Some("")));
         assert!(!is_desktop_session(true, None));
+    }
+
+    /// Rename P6: the marker is read under either key, the new one first.
+    #[test]
+    fn session_value_reads_either_key() {
+        use serde_json::json;
+        assert_eq!(
+            desktop_session_value(&json!({"pidash_client": "desktop"})),
+            Some("desktop")
+        );
+        assert_eq!(
+            desktop_session_value(&json!({"opendash_client": "desktop"})),
+            Some("desktop")
+        );
+        assert_eq!(
+            desktop_session_value(
+                &json!({"opendash_client": "browser", "pidash_client": "desktop"})
+            ),
+            Some("browser")
+        );
+        assert_eq!(desktop_session_value(&json!({"other": "desktop"})), None);
+        assert_eq!(desktop_session_value(&json!({"pidash_client": 1})), None);
     }
 
     #[test]

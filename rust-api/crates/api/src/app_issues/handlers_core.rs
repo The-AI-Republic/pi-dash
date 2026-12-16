@@ -230,6 +230,8 @@ const CORE_BODY_SPEC: shared_body::BodySpec = shared_body::BodySpec {
 
 /// `X-Pi-Dash-Skip-Immediate-Dispatch: 1` (`base.py:677`).
 const SKIP_DISPATCH_HEADER: &str = "x-pi-dash-skip-immediate-dispatch";
+/// The same header under the Open Dash name; either is accepted.
+const SKIP_DISPATCH_HEADER_OPEN_DASH: &str = "x-open-dash-skip-immediate-dispatch";
 
 const RECENT_VISITED_TASK: &str = "pi_dash.bgtasks.recent_visited_task.recent_visited_task";
 /// `now()` truncated to microseconds: Postgres `timestamptz` keeps micros,
@@ -2988,7 +2990,8 @@ fn validate_error_response(error: &CreateValidateError) -> Response {
 /// PUT / destroy always dispatch immediately.
 fn skip_immediate_dispatch(headers: &HeaderMap) -> bool {
     headers
-        .get(SKIP_DISPATCH_HEADER)
+        .get(SKIP_DISPATCH_HEADER_OPEN_DASH)
+        .or_else(|| headers.get(SKIP_DISPATCH_HEADER))
         .is_some_and(|value| value.as_bytes() == b"1")
 }
 
