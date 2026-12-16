@@ -488,9 +488,18 @@ pub async fn run(cli: Cli) -> Result<()> {
     // daemon: every other command may run beside a daemon that is still
     // using them.
     if matches!(cli.command, Some(Command::Run(_))) {
-        for note in crate::util::paths::migrate_legacy_default_dirs() {
+        let migration = crate::util::paths::migrate_legacy_default_dirs(
+            cli.config_dir.as_deref(),
+            cli.data_dir.as_deref(),
+        );
+        for note in &migration.moved {
             tracing::info!("{note}");
         }
+        for note in &migration.failed {
+            tracing::warn!("{note}");
+        }
+        // Only the daemon moves keychain items too, for the same reason.
+        crate::config::secrets::move_legacy_items_on_read();
     }
     let paths = crate::util::paths::Paths::resolve(cli.config_dir.clone(), cli.data_dir.clone())?;
     tracing::debug!(?paths, "resolved runner paths");

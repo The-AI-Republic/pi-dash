@@ -129,6 +129,17 @@ pub trait SecretBackend: Send + Sync {
     }
 }
 
+/// Whether a read that finds an item where an older version left it also
+/// moves it to the current location. Off by default: a command may run
+/// beside a daemon of an older version that still reads the old location.
+static MOVE_LEGACY_ITEMS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Let this process move keychain items from their legacy location when it
+/// reads them. Called by the daemon at start, where the folders move too.
+pub fn move_legacy_items_on_read() {
+    MOVE_LEGACY_ITEMS.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The real OS keychain through the `keyring` crate. Items are scoped by the
 /// config directory, so two isolated installs never share a credential.
 struct OsKeyring {
@@ -165,6 +176,10 @@ impl OsKeyring {
     /// from before the folder move, left it.
     fn locations(&self, item: &str) -> Vec<(&'static str, String)> {
         let mut out = vec![(KEYRING_SERVICE, self.user(item))];
+        // The probe is never stored: one lookup answers it.
+        if item == PROBE_ITEM {
+            return out;
+        }
         if let Some(legacy) = &self.legacy_scope {
             out.push((KEYRING_SERVICE, format!("{item}@{legacy}")));
         }
@@ -197,11 +212,21 @@ fn scopes_for(
 fn bounded<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, SecretError> + Send + 'static,
 ) -> Result<T, SecretError> {
+    bounded_calls(1, f)
+}
+
+/// [`bounded`] for work that makes up to `calls` keychain calls: each gets
+/// [`KEYRING_TIMEOUT`].
+fn bounded_calls<T: Send + 'static>(
+    calls: usize,
+    f: impl FnOnce() -> Result<T, SecretError> + Send + 'static,
+) -> Result<T, SecretError> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(f());
     });
-    rx.recv_timeout(KEYRING_TIMEOUT)
+    let calls = u32::try_from(calls.max(1)).unwrap_or(u32::MAX);
+    rx.recv_timeout(KEYRING_TIMEOUT.saturating_mul(calls))
         .unwrap_or_else(|_| Err(SecretError::new("the keychain did not answer in time")))
 }
 
@@ -219,18 +244,24 @@ impl SecretBackend for OsKeyring {
 
     fn get(&self, item: &str) -> Result<Option<String>, SecretError> {
         let locations = self.locations(item);
-        bounded(move || {
+        let move_found = MOVE_LEGACY_ITEMS.load(std::sync::atomic::Ordering::Relaxed);
+        // One call per location, plus the write and delete of a move.
+        bounded_calls(locations.len() + 2, move || {
+            // A legacy location that cannot be read must not turn into
+            // "no such item": if nothing is found anywhere, it is the answer.
+            let mut legacy_error = None;
             for (index, (service, user)) in locations.iter().enumerate() {
                 let entry = keyring::Entry::new(service, user).map_err(keyring_error)?;
                 let value = match entry.get_password() {
                     Ok(v) => v,
                     Err(keyring::Error::NoEntry) => continue,
-                    // An item that cannot be read at an old location must
-                    // not hide a missing one at the current location.
-                    Err(_) if index > 0 => continue,
+                    Err(e) if index > 0 => {
+                        legacy_error.get_or_insert(keyring_error(e));
+                        continue;
+                    }
                     Err(e) => return Err(keyring_error(e)),
                 };
-                if index > 0 {
+                if index > 0 && move_found {
                     // Found where an older version left it: move it. The
                     // old item goes only once the new one is stored.
                     let (service, user) = &locations[0];
@@ -241,7 +272,10 @@ impl SecretBackend for OsKeyring {
                 }
                 return Ok(Some(value));
             }
-            Ok(None)
+            match legacy_error {
+                Some(error) => Err(error),
+                None => Ok(None),
+            }
         })
     }
 
@@ -266,7 +300,7 @@ impl SecretBackend for OsKeyring {
 
     fn get_all(&self, item: &str) -> Vec<String> {
         let locations = self.locations(item);
-        bounded(move || {
+        bounded_calls(locations.len(), move || {
             let mut values = Vec::new();
             for (service, user) in &locations {
                 let entry = keyring::Entry::new(service, user).map_err(keyring_error)?;
@@ -287,24 +321,33 @@ impl SecretBackend for OsKeyring {
         // Every location: an item left where an older version stored it
         // would otherwise come back on the next read.
         let locations = self.locations(item);
-        bounded(move || {
-            for (service, user) in &locations {
-                let entry = keyring::Entry::new(service, user).map_err(keyring_error)?;
-                match entry.delete_credential() {
-                    Ok(()) | Err(keyring::Error::NoEntry) => {}
-                    // Duplicates: delete every one of them.
-                    Err(keyring::Error::Ambiguous(dups)) => {
-                        for d in dups {
-                            match d.delete_credential() {
-                                Ok(()) | Err(keyring::Error::NoEntry) => {}
-                                Err(e) => return Err(keyring_error(e)),
+        bounded_calls(locations.len(), move || {
+            // Every location is tried, whatever the others answer. The
+            // result is the current location's: a failure at a legacy one
+            // is not a failed sign-out.
+            let mut result = Ok(());
+            for (index, (service, user)) in locations.iter().enumerate() {
+                let outcome = keyring::Entry::new(service, user)
+                    .map_err(keyring_error)
+                    .and_then(|entry| match entry.delete_credential() {
+                        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+                        // Duplicates: delete every one of them.
+                        Err(keyring::Error::Ambiguous(dups)) => {
+                            for d in dups {
+                                match d.delete_credential() {
+                                    Ok(()) | Err(keyring::Error::NoEntry) => {}
+                                    Err(e) => return Err(keyring_error(e)),
+                                }
                             }
+                            Ok(())
                         }
-                    }
-                    Err(e) => return Err(keyring_error(e)),
+                        Err(e) => Err(keyring_error(e)),
+                    });
+                if index == 0 {
+                    result = outcome;
                 }
             }
-            Ok(())
+            result
         })
     }
 }
@@ -1497,6 +1540,15 @@ mod tests {
         let old = keyring::Entry::new(LEGACY_KEYRING_SERVICE, &old_user).unwrap();
         old.set_password("legacy-secret").unwrap();
 
+        // Any command: found, and left where it is.
+        assert_eq!(
+            backend.get("item").unwrap().as_deref(),
+            Some("legacy-secret")
+        );
+        assert_eq!(old.get_password().unwrap(), "legacy-secret");
+
+        // The daemon: found and moved.
+        move_legacy_items_on_read();
         assert_eq!(
             backend.get("item").unwrap().as_deref(),
             Some("legacy-secret")
@@ -1540,6 +1592,10 @@ mod tests {
             scope: "new".to_owned(),
             legacy_scope: Some("old".to_owned()),
         };
+        assert_eq!(
+            backend.locations(PROBE_ITEM),
+            vec![("opendash", "probe@new".to_owned())]
+        );
         assert_eq!(
             backend.locations("item"),
             vec![

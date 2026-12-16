@@ -23,14 +23,24 @@ fn legacy_project_dirs() -> Option<ProjectDirs> {
     ProjectDirs::from(QUALIFIER, LEGACY_ORG, LEGACY_APP)
 }
 
-/// The default location to use: the Open Dash one once it exists, the
-/// legacy one while only that exists, the Open Dash one on a fresh machine.
+/// The default location to use. A legacy folder that still holds an
+/// install (a real directory with something in it) is that install until
+/// the daemon moves it, whatever else exists: two populated folders are
+/// never merged, so the legacy one stays the one in use. Otherwise the Open
+/// Dash folder: after the move (the legacy path is then a link), and on a
+/// fresh machine.
 fn prefer_existing(new: &Path, legacy: &Path) -> PathBuf {
-    if new.exists() || !legacy.exists() {
-        new.to_path_buf()
-    } else {
+    if holds_an_install(legacy) {
         legacy.to_path_buf()
+    } else {
+        new.to_path_buf()
     }
+}
+
+/// True for a real directory (not a link) with at least one entry.
+fn holds_an_install(dir: &Path) -> bool {
+    std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir())
+        && std::fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_some())
 }
 
 /// The default config directory under the Open Dash name and under the
@@ -43,23 +53,47 @@ pub fn default_config_dirs() -> Option<(PathBuf, PathBuf)> {
     ))
 }
 
+/// What [`migrate_legacy_default_dirs`] did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct LegacyDirMigration {
+    /// One line per folder moved.
+    pub moved: Vec<String>,
+    /// One line per folder that should have moved and did not.
+    pub failed: Vec<String>,
+}
+
 /// Move the legacy default config and data folders to their Open Dash
 /// names, leaving a link at each old path.
 ///
 /// Called once when the daemon starts, before it opens anything: no other
 /// moment is safe, because a running daemon reopens its files by path. The
 /// link stays because paths into these folders are stored outside them:
-/// the launchd and systemd units, git worktrees agents created, values in
-/// `config.toml`. Folders named by `--config-dir` / `--data-dir` are never
-/// moved. A populated Open Dash folder is never merged into: the legacy one
-/// is then left alone and reported.
+/// the launchd and systemd units, runner working directories in
+/// `config.toml`, git worktrees agents created.
+///
+/// Only the standard daemon moves them. A daemon given a `--config-dir` or
+/// `--data-dir` of its own (the desktop's bundled runner, a test) is not
+/// using the default folders, and another daemon may be. A populated Open
+/// Dash folder is never merged into: the legacy one is then left alone, and
+/// stays the one in use ([`prefer_existing`]).
 ///
 /// Unix only. On Windows existing installs stay in the legacy folders.
-pub fn migrate_legacy_default_dirs() -> Vec<String> {
-    let mut notes = Vec::new();
+pub fn migrate_legacy_default_dirs(
+    config_override: Option<&Path>,
+    data_override: Option<&Path>,
+) -> LegacyDirMigration {
+    let mut outcome = LegacyDirMigration::default();
     let (Some(new), Some(legacy)) = (project_dirs(), legacy_project_dirs()) else {
-        return notes;
+        return outcome;
     };
+    let names_a_default = |dir: Option<&Path>, new: &Path, legacy: &Path| {
+        dir.is_none_or(|dir| same_path(dir, new) || same_path(dir, legacy))
+    };
+    if !names_a_default(config_override, new.config_dir(), legacy.config_dir())
+        || !names_a_default(data_override, new.data_dir(), legacy.data_dir())
+    {
+        return outcome;
+    }
     let mut pairs = vec![(
         legacy.config_dir().to_path_buf(),
         new.config_dir().to_path_buf(),
@@ -74,20 +108,25 @@ pub fn migrate_legacy_default_dirs() -> Vec<String> {
     }
     for (from, to) in pairs {
         match move_and_link(&from, &to) {
-            Ok(true) => notes.push(format!("moved {} to {}", from.display(), to.display())),
+            Ok(true) => outcome
+                .moved
+                .push(format!("moved {} to {}", from.display(), to.display())),
             Ok(false) => {}
-            Err(err) => notes.push(format!(
-                "could not move {} to {}: {err}",
+            Err(err) => outcome.failed.push(format!(
+                "could not move {} to {}: {err}; still using {}",
                 from.display(),
-                to.display()
+                to.display(),
+                from.display()
             )),
         }
     }
-    notes
+    outcome
 }
 
 /// Rename `from` to `to` and leave a link at `from`. `Ok(false)` when there
-/// is nothing to move: `from` is missing or already a link.
+/// is nothing to move: `from` is missing or already a link. All or nothing:
+/// if the link cannot be made, the folder is renamed back, so an install is
+/// never left at a path its service unit does not name.
 #[cfg(unix)]
 fn move_and_link(from: &Path, to: &Path) -> std::io::Result<bool> {
     let Ok(meta) = std::fs::symlink_metadata(from) else {
@@ -98,9 +137,7 @@ fn move_and_link(from: &Path, to: &Path) -> std::io::Result<bool> {
     }
     if let Ok(mut entries) = std::fs::read_dir(to) {
         if entries.next().is_some() {
-            return Err(std::io::Error::other(
-                "both folders hold data; leaving them as they are",
-            ));
+            return Err(std::io::Error::other("both folders hold data"));
         }
         std::fs::remove_dir(to)?;
     }
@@ -108,9 +145,13 @@ fn move_and_link(from: &Path, to: &Path) -> std::io::Result<bool> {
         std::fs::create_dir_all(parent)?;
     }
     std::fs::rename(from, to)?;
-    if let Err(err) = std::os::unix::fs::symlink(to, from) {
-        tracing::warn!(from = %from.display(), to = %to.display(), %err,
-            "moved the folder but could not leave a link at the old path");
+    if let Err(link_err) = std::os::unix::fs::symlink(to, from) {
+        return match std::fs::rename(to, from) {
+            Ok(()) => Err(link_err),
+            Err(undo_err) => Err(std::io::Error::other(format!(
+                "moved, but could not link the old path ({link_err}) or move back ({undo_err})"
+            ))),
+        };
     }
     Ok(true)
 }
@@ -698,18 +739,52 @@ mod tests {
     }
 
     #[test]
-    fn default_folder_prefers_open_dash_then_legacy_then_open_dash() {
+    fn a_populated_legacy_folder_is_the_install_until_it_is_moved() {
         let tmp = tempfile::tempdir().unwrap();
         let new = tmp.path().join("opendash");
         let legacy = tmp.path().join("pidash");
         // Fresh machine: the Open Dash name.
         assert_eq!(prefer_existing(&new, &legacy), new);
-        // Existing install, not yet moved: stay where the data is.
+        // An empty legacy folder is not an install.
         std::fs::create_dir(&legacy).unwrap();
-        assert_eq!(prefer_existing(&new, &legacy), legacy);
-        // Moved (or both present): the Open Dash name.
-        std::fs::create_dir(&new).unwrap();
         assert_eq!(prefer_existing(&new, &legacy), new);
+        // Existing install, not yet moved: stay where the data is.
+        std::fs::write(legacy.join("config.toml"), "x = 1").unwrap();
+        assert_eq!(prefer_existing(&new, &legacy), legacy);
+        // A stray Open Dash folder beside it does not take over, populated
+        // or not: the two are never merged.
+        std::fs::create_dir(&new).unwrap();
+        assert_eq!(prefer_existing(&new, &legacy), legacy);
+        std::fs::write(new.join("stray"), "").unwrap();
+        assert_eq!(prefer_existing(&new, &legacy), legacy);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn after_the_move_the_open_dash_folder_is_used() {
+        let tmp = tempfile::tempdir().unwrap();
+        let new = tmp.path().join("opendash");
+        let legacy = tmp.path().join("pidash");
+        std::fs::create_dir(&legacy).unwrap();
+        std::fs::write(legacy.join("config.toml"), "x = 1").unwrap();
+        assert!(move_and_link(&legacy, &new).unwrap());
+        assert_eq!(prefer_existing(&new, &legacy), new);
+    }
+
+    #[test]
+    fn a_daemon_with_its_own_folders_moves_nothing() {
+        // Must return before touching the real default folders: this test
+        // runs on machines that have an install.
+        let tmp = tempfile::tempdir().unwrap();
+        let own = tmp.path().join("own");
+        assert_eq!(
+            migrate_legacy_default_dirs(Some(&own), None),
+            LegacyDirMigration::default()
+        );
+        assert_eq!(
+            migrate_legacy_default_dirs(None, Some(&own)),
+            LegacyDirMigration::default()
+        );
     }
 
     #[cfg(unix)]

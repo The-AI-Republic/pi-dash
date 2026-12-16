@@ -57,8 +57,8 @@ const ENROL_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// The standard daemon's directories, resolved exactly as the CLI resolves
 /// them with no override (`runner/src/util/paths.rs`): the Open Dash
-/// folders `ProjectDirs("so", "opendash", "opendash")` once they exist, the
-/// legacy `ProjectDirs("so", "pidash", "pidash")` while only those exist.
+/// folders `ProjectDirs("so", "opendash", "opendash")`, or the legacy
+/// `ProjectDirs("so", "pidash", "pidash")` while those still hold the install.
 /// The runtime directory, which holds the socket, keeps its legacy name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DaemonPaths {
@@ -67,14 +67,18 @@ pub struct DaemonPaths {
     pub runtime_dir: PathBuf,
 }
 
-/// The daemon's rule for a default folder: the Open Dash one once it
-/// exists, the legacy one while only that exists, the Open Dash one on a
-/// fresh machine.
+/// The daemon's rule for a default folder (`prefer_existing` in the
+/// runner): a legacy folder that still holds an install (a real directory
+/// with something in it) is the one in use until the daemon moves it;
+/// otherwise the Open Dash folder, which is the case after the move (the
+/// legacy path is then a link) and on a fresh machine.
 fn prefer_existing(new: &Path, legacy: &Path) -> PathBuf {
-    if new.exists() || !legacy.exists() {
-        new.to_path_buf()
-    } else {
+    let holds_an_install = std::fs::symlink_metadata(legacy).is_ok_and(|meta| meta.is_dir())
+        && std::fs::read_dir(legacy).is_ok_and(|mut entries| entries.next().is_some());
+    if holds_an_install {
         legacy.to_path_buf()
+    } else {
+        new.to_path_buf()
     }
 }
 
