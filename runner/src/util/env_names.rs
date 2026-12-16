@@ -28,16 +28,20 @@ pub const PREFIX: &str = "OPENDASH_";
 pub const LEGACY_PREFIX: &str = "PIDASH_";
 /// Hashes of the values both spellings last agreed on:
 /// `SUFFIX:hash,SUFFIX:hash`. Hashes, not values, because some are secrets.
-pub const SYNC_ENV: &str = "OPENDASH_ENV_SYNC";
-const SYNC_SUFFIX: &str = "ENV_SYNC";
+///
+/// Its name starts with neither prefix on purpose: a filter that passes on
+/// `OPENDASH_*` (or `PIDASH_*`) only drops the record with the other
+/// spelling, so the child sees no record and keeps every value. Were the
+/// record kept, each lone spelling would read as "the other was removed".
+pub const SYNC_ENV: &str = "OPEN_DASH_ENV_SYNC";
 
 /// The part after either prefix: `PIDASH_RUN_ID` -> `RUN_ID`. `None` for a
-/// name with neither prefix, and for the sync record itself.
+/// name with neither prefix.
 pub fn suffix(name: &str) -> Option<&str> {
     let rest = name
         .strip_prefix(PREFIX)
         .or_else(|| name.strip_prefix(LEGACY_PREFIX))?;
-    (!rest.is_empty() && rest != SYNC_SUFFIX).then_some(rest)
+    (!rest.is_empty()).then_some(rest)
 }
 
 /// FNV-1a, written out so the value is the same in every build of every
@@ -343,7 +347,7 @@ mod tests {
     fn suffix_covers_both_prefixes_only() {
         assert_eq!(suffix("PIDASH_RUN_ID"), Some("RUN_ID"));
         assert_eq!(suffix("OPENDASH_RUN_ID"), Some("RUN_ID"));
-        assert_eq!(suffix("OPENDASH_ENV_SYNC"), None);
+        assert_eq!(suffix(SYNC_ENV), None);
         assert_eq!(suffix("PIDASH_"), None);
         assert_eq!(suffix("PATH"), None);
         assert_eq!(suffix("MY_PIDASH_RUN_ID"), None);
@@ -527,6 +531,33 @@ mod tests {
         // No record: a first use of one spelling, copied across.
         let state = agreed(&vars(&[("PIDASH_RUN_ID", "r1")]));
         assert_eq!(value(&state.values, "RUN_ID").as_deref(), Some("r1"));
+    }
+
+    /// A filter that passes on only one prefix (`include_only =
+    /// ["OPENDASH_*"]`, `SendEnv OPENDASH_*`) must not drop every value: the
+    /// record is not under either prefix, so it is filtered out too.
+    #[test]
+    fn a_one_prefix_filter_keeps_every_value() {
+        let (_, record) = pair(&vars(&[("PIDASH_TOKEN", "t"), ("OPENDASH_TOKEN", "t")]));
+        let all = vars(&[
+            ("PIDASH_TOKEN", "t"),
+            ("OPENDASH_TOKEN", "t"),
+            (SYNC_ENV, &record),
+        ]);
+        for prefix in [PREFIX, LEGACY_PREFIX] {
+            let filtered: Vec<_> = all
+                .iter()
+                .filter(|(name, _)| name.starts_with(prefix))
+                .cloned()
+                .collect();
+            let state = agreed(&filtered);
+            assert_eq!(
+                value(&state.values, "TOKEN").as_deref(),
+                Some("t"),
+                "{prefix}"
+            );
+            assert!(state.removed.is_empty(), "{prefix}");
+        }
     }
 
     #[test]
