@@ -486,7 +486,10 @@ async fn rename_agent_display_name(db: &impl ConnectionTrait) -> Result<(), DbEr
 /// Native `rust/0004`: rename the bot rows still named "Pi Dash" to
 /// "Open Dash" (the agent system user's first name; workspace-seed bots'
 /// first and display name). It ships in the same release as the create-path
-/// change, like `rust/0003`.
+/// change, but runs once: a bot created under the old name afterwards (a
+/// server from before this change still serving during the rollout, or the
+/// Django path) keeps it until the migration is re-applied. See the domain
+/// function for the procedure.
 async fn rename_bot_names(db: &impl ConnectionTrait) -> Result<(), DbErr> {
     pidash_services::domain::identity::rename_bot_names_to_open_dash(db)
         .await

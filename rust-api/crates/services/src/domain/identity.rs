@@ -3429,9 +3429,8 @@ mod tests {
             serde_json::from_str(AGENT_USER_FIXTURE).expect("fixture parses");
         assert_eq!(AGENT_USERNAME, parsed["constants"]["AGENT_USERNAME"]);
         assert_eq!(AGENT_USER_EMAIL, parsed["constants"]["AGENT_USER_EMAIL"]);
-        // The fixture is a Django recording and keeps the old first name;
-        // the Open Dash rename changed it on the Rust side only.
-        assert_eq!(parsed["constants"]["AGENT_USER_FIRST_NAME"], "Pi Dash");
+        // Not compared with the fixture: it is a Django recording and
+        // keeps the first name from before the Open Dash rename.
         assert_eq!(AGENT_USER_FIRST_NAME, "Open Dash");
         assert_eq!(
             AGENT_USER_LAST_NAME,
@@ -3596,26 +3595,23 @@ mod tests {
             .await
             .expect("temp users");
         let now: DateTime<Utc> = "2026-10-03T12:00:00+00:00".parse().expect("T0");
+        // The migration's own constants, so a text rewrite of the product
+        // name cannot quietly turn the seeded rows into the new name.
+        const OLD: &str = BOT_NAME_BEFORE_OPEN_DASH;
+        const NEW: &str = BOT_NAME_OPEN_DASH;
         // (id tag, username, display, first, last, is_bot)
         let rows = [
             (
                 "000000006001",
                 "pi_dash_agent",
                 "Open Dash Bot",
-                "Pi Dash",
+                OLD,
                 "Bot",
                 true,
             ),
-            (
-                "000000006002",
-                "bot_user_ws1",
-                "Pi Dash",
-                "Pi Dash",
-                "",
-                true,
-            ),
+            ("000000006002", "bot_user_ws1", OLD, OLD, "", true),
             ("000000006003", "custom_bot", "Helper", "Helper", "", true),
-            ("000000006004", "human", "Pi Dash", "Pi Dash", "", false),
+            ("000000006004", "human", OLD, OLD, "", false),
         ];
         for (tag, username, display, first, last, is_bot) in rows {
             sqlx::query(
@@ -3663,10 +3659,10 @@ mod tests {
         assert_eq!(
             names,
             [
-                ("pi_dash_agent", "Open Dash Bot", "Open Dash"),
-                ("bot_user_ws1", "Open Dash", "Open Dash"),
+                ("pi_dash_agent", "Open Dash Bot", NEW),
+                ("bot_user_ws1", NEW, NEW),
                 ("custom_bot", "Helper", "Helper"),
-                ("human", "Pi Dash", "Pi Dash"),
+                ("human", OLD, OLD),
             ]
         );
         assert!(after.iter().all(|row| row.3 == now));
