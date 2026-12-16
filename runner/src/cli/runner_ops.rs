@@ -607,7 +607,9 @@ pub fn load_cli_default_project(paths: &Paths) -> Result<Option<String>> {
 
 pub fn write_cli_default_project(paths: &Paths, project: &str) -> Result<()> {
     if !paths.config_path().exists() {
-        anyhow::bail!("no config.toml — run `opendash auth login` before setting a default project");
+        anyhow::bail!(
+            "no config.toml — run `opendash auth login` before setting a default project"
+        );
     }
     let mut cfg = file::load_config(paths)?;
     let mut cli = cfg.cli.unwrap_or_default();

@@ -228,10 +228,11 @@ const SHELL_SCRIPT: &str = r#"[ -n "${PIDASH_AGENT_CWD-}" ] && builtin cd -- "$P
 [ -n "${PIDASH_CODEX_HOME-}" ] && export CODEX_HOME="$PIDASH_CODEX_HOME"
 [ -n "${PIDASH_AGENT_PATH_PREPEND-}" ] && export PATH="$PIDASH_AGENT_PATH_PREPEND:$PATH"
 [ -n "${PIDASH_RUNNER_BIN-}" ] && export PATH="$PIDASH_RUNNER_BIN:$PATH"
-[ -n "${PIDASH_AGENT_CONFIG_DIR-}" ] && export PIDASH_CONFIG_DIR="$PIDASH_AGENT_CONFIG_DIR"
-[ -n "${PIDASH_AGENT_DATA_DIR-}" ] && export PIDASH_DATA_DIR="$PIDASH_AGENT_DATA_DIR"
-[ -n "${PIDASH_AGENT_RUNNER_EXE-}" ] && export PIDASH_RUNNER_EXE="$PIDASH_AGENT_RUNNER_EXE"
+[ -n "${PIDASH_AGENT_CONFIG_DIR-}" ] && export PIDASH_CONFIG_DIR="$PIDASH_AGENT_CONFIG_DIR" OPENDASH_CONFIG_DIR="$PIDASH_AGENT_CONFIG_DIR"
+[ -n "${PIDASH_AGENT_DATA_DIR-}" ] && export PIDASH_DATA_DIR="$PIDASH_AGENT_DATA_DIR" OPENDASH_DATA_DIR="$PIDASH_AGENT_DATA_DIR"
+[ -n "${PIDASH_AGENT_RUNNER_EXE-}" ] && export PIDASH_RUNNER_EXE="$PIDASH_AGENT_RUNNER_EXE" OPENDASH_RUNNER_EXE="$PIDASH_AGENT_RUNNER_EXE"
 [ -n "${PIDASH_MODEL_TOKEN_FILE-}" ] && [ -r "$PIDASH_MODEL_TOKEN_FILE" ] &&   export PIDASH_GATEWAY_TOKEN="$(cat "$PIDASH_MODEL_TOKEN_FILE")"
+[ -n "${PIDASH_GATEWAY_TOKEN-}" ] && export OPENDASH_GATEWAY_TOKEN="$PIDASH_GATEWAY_TOKEN"
 exec "$@""#;
 
 /// Open Dash-controlled environment for a spawned agent process.
@@ -475,6 +476,7 @@ pub fn login_shell_command_with_env(
             }
         }
     }
+    super::env_names::mirror_command_env(&mut cmd);
     cmd.args(args);
     cmd
 }
@@ -525,6 +527,7 @@ pub fn login_shell_command_with_env(
     // files have no reason to touch `PIDASH_RUN_ID`, and `exec "$@"`
     // inherits it.
     apply_run_env(&mut cmd);
+    super::env_names::mirror_command_env(&mut cmd);
     cmd.arg("-ilc").arg(SHELL_SCRIPT).arg("bash").arg(program);
     cmd.args(args);
     cmd
@@ -1431,6 +1434,33 @@ mod tests {
             None,
             "outside an agent run must print nothing"
         );
+    }
+
+    /// Rename P6: the agent sees every runner variable under both
+    /// spellings, including the ones the wrapper script re-exports.
+    #[cfg(not(target_os = "windows"))]
+    #[tokio::test]
+    async fn agent_env_carries_both_spellings() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let token_path = dir.path().join("model.token");
+        std::fs::write(&token_path, "tok\n").expect("write token");
+        let env = AgentEnv {
+            config_dir: Some(dir.path().join("cfg")),
+            data_dir: Some(dir.path().join("data")),
+            model_token_file: Some(token_path),
+            ..AgentEnv::default()
+        };
+        let script = "for n in CONFIG_DIR DATA_DIR GATEWAY_TOKEN AGENT_CWD; do \
+                      eval \"o=\\${PIDASH_$n-} p=\\${OPENDASH_$n-}\"; \
+                      [ -n \"$o\" ] && [ \"$o\" = \"$p\" ] || echo \"MISMATCH $n\"; done; \
+                      echo checked";
+        let mut cmd = login_shell_command_with_env("sh", &["-c", script], Some(dir.path()), &env);
+        cmd.env_remove("BASH_ENV");
+        cmd.kill_on_drop(true);
+        let out = cmd.output().await.expect("spawn");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(stdout.contains("checked"), "stdout={stdout}");
+        assert!(!stdout.contains("MISMATCH"), "stdout={stdout}");
     }
 
     #[cfg(not(target_os = "windows"))]

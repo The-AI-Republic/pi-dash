@@ -320,7 +320,11 @@ fn replace_binary(new: &std::path::Path, exe: &std::path::Path) -> Result<()> {
 pub fn ensure_installer_alias() {
     use crate::util::self_exe::{alias_bin_name, self_exe};
     let exe = self_exe();
-    if exe.with_file_name(alias_bin_name()).symlink_metadata().is_ok() {
+    if exe
+        .with_file_name(alias_bin_name())
+        .symlink_metadata()
+        .is_ok()
+    {
         return;
     }
     let mut updater = receipt_updater();
@@ -343,7 +347,10 @@ fn refresh_alias(new: &std::path::Path, exe: &std::path::Path) {
     let sibling = exe.with_file_name(alias_bin_name());
     if cfg!(windows) {
         if let Err(e) = refresh_alias_copy(new, &sibling) {
-            eprintln!("pidash warning: could not refresh {}: {e:#}", sibling.display());
+            eprintln!(
+                "pidash warning: could not refresh {}: {e:#}",
+                sibling.display()
+            );
         }
         return;
     }
@@ -354,10 +361,15 @@ fn refresh_alias(new: &std::path::Path, exe: &std::path::Path) {
     #[cfg(unix)]
     let made = std::os::unix::fs::symlink(target, &sibling);
     #[cfg(not(unix))]
-    let made: std::io::Result<()> =
-        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "no symlink support"));
+    let made: std::io::Result<()> = Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "no symlink support",
+    ));
     if let Err(e) = made {
-        eprintln!("pidash warning: could not refresh {}: {e}", sibling.display());
+        eprintln!(
+            "pidash warning: could not refresh {}: {e}",
+            sibling.display()
+        );
     }
 }
 
@@ -372,9 +384,8 @@ fn refresh_alias_copy(new: &std::path::Path, sibling: &std::path::Path) -> Resul
         let aside = sibling.with_extension("old");
         let _ = fs::remove_file(&aside);
         if sibling.exists() {
-            fs::rename(sibling, &aside).with_context(|| {
-                format!("moving the running {} aside", sibling.display())
-            })?;
+            fs::rename(sibling, &aside)
+                .with_context(|| format!("moving the running {} aside", sibling.display()))?;
         }
         if let Err(err) = fs::rename(&tmp, sibling) {
             let _ = fs::rename(&aside, sibling);
