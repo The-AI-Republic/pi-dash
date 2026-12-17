@@ -335,7 +335,8 @@ pub(crate) fn already_on_path(path_var: &str, dir: &Path) -> bool {
 /// The `pidash` the app ships, inside its own bundle: the same program the
 /// standalone installer downloads, carried so the app can set Open Dash up on
 /// this computer offline (design §4.5, §4.7). The app never runs it from the
-/// bundle; set-up installs it into the official location first.
+/// bundle, except to ask its version; set-up installs it into the official
+/// location first.
 pub(crate) fn bundled_cli<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     let name = if cfg!(windows) {
         "pidash.exe"
@@ -348,6 +349,50 @@ pub(crate) fn bundled_cli<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
         .join("bin")
         .join(name);
     path.is_file().then_some(path)
+}
+
+/// The version a `pidash --version` line names (`pidash 0.1.39` ->
+/// `0.1.39`), as numbers plus an optional pre-release tag. `None` when the
+/// line holds no `X.Y.Z`.
+pub(crate) fn cli_version(line: &str) -> Option<(u64, u64, u64, Option<String>)> {
+    line.split_whitespace().find_map(|word| {
+        let word = word.strip_prefix('v').unwrap_or(word);
+        let word = word.split('+').next()?;
+        let (numbers, pre) = match word.split_once('-') {
+            Some((numbers, pre)) => (numbers, Some(pre.to_owned())),
+            None => (word, None),
+        };
+        let mut parts = numbers.split('.').map(|n| n.parse::<u64>().ok());
+        let version = (parts.next()??, parts.next()??, parts.next()??, pre);
+        parts.next().is_none().then_some(version)
+    })
+}
+
+/// Whether `installed` is older than `bundled`, both `pidash --version`
+/// lines. A pre-release is older than its release. `None` when either
+/// version cannot be read.
+pub(crate) fn is_older(installed: &str, bundled: &str) -> Option<bool> {
+    let (a, b) = (cli_version(installed)?, cli_version(bundled)?);
+    let pre_key = |pre: &Option<String>| -> (bool, Vec<(bool, u64, String)>) {
+        match pre {
+            None => (true, Vec::new()),
+            Some(pre) => (
+                false,
+                pre.split('.')
+                    .map(|part| match part.parse::<u64>() {
+                        Ok(n) => (false, n, String::new()),
+                        Err(_) => (true, 0, part.to_owned()),
+                    })
+                    .collect(),
+            ),
+        }
+    };
+    Some((a.0, a.1, a.2, pre_key(&a.3)) < (b.0, b.1, b.2, pre_key(&b.3)))
+}
+
+/// The version line of the CLI the app carries (`pidash --version`).
+pub(crate) fn bundled_version(bundled: &Path) -> Option<String> {
+    probe_version(&bundled.to_path_buf())
 }
 
 /// Copy the bundled CLI to `dest_dir`, atomically, and make it executable.
@@ -1392,5 +1437,41 @@ mod hidden_command_regression {
             !body.contains("Command::new"),
             "login_shell_path_with still contains a bare Command::new"
         );
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_version_from_the_version_line() {
+        assert_eq!(cli_version("pidash 0.1.39"), Some((0, 1, 39, None)));
+        assert_eq!(
+            cli_version("pidash 0.1.23-rc.7"),
+            Some((0, 1, 23, Some("rc.7".into())))
+        );
+        assert_eq!(cli_version("v1.2.3+build.5"), Some((1, 2, 3, None)));
+        assert_eq!(cli_version("pidash"), None);
+        assert_eq!(cli_version("pidash 1.2"), None);
+        assert_eq!(cli_version("pidash 1.2.3.4"), None);
+    }
+
+    #[test]
+    fn compares_versions_and_never_calls_newer_older() {
+        assert_eq!(is_older("pidash 0.1.29", "pidash 0.1.30"), Some(true));
+        assert_eq!(is_older("pidash 0.1.9", "pidash 0.1.10"), Some(true));
+        assert_eq!(is_older("pidash 0.1.30", "pidash 0.1.30"), Some(false));
+        assert_eq!(is_older("pidash 0.2.0", "pidash 0.1.99"), Some(false));
+        // A pre-release is older than its release, and pre-releases order by
+        // their numeric parts.
+        assert_eq!(is_older("pidash 0.1.23-rc.7", "pidash 0.1.30"), Some(true));
+        assert_eq!(is_older("pidash 0.1.30-rc.7", "pidash 0.1.30"), Some(true));
+        assert_eq!(is_older("pidash 0.1.30", "pidash 0.1.30-rc.7"), Some(false));
+        assert_eq!(
+            is_older("pidash 0.1.30-rc.2", "pidash 0.1.30-rc.10"),
+            Some(true)
+        );
+        assert_eq!(is_older("garbage", "pidash 0.1.30"), None);
     }
 }
