@@ -1,6 +1,6 @@
 # Rename Pi Dash → Open Dash
 
-Status: **draft for review, rev 2** (rev 1 reviewed 2026-12-04: one fact-check pass and one soundness pass against OSS `origin/main` 4ddca9d and private `main`; confirmed issues fixed here, see Appendix B). Rev 3 (2026-12-15) amends C11 only: prompts name the CLI by runner version. Rev 4 (2026-12-16) adds P6 (§5): the internal names frozen in §2.3 are renamed after all, each through a dual-name period; where P6 and an earlier section disagree, P6 wins.
+Status: **rev 4** (rev 1 reviewed 2026-12-04: one fact-check pass and one soundness pass against OSS `origin/main` 4ddca9d and private `main`; confirmed issues fixed here, see Appendix B). Rev 3 (2026-12-15) amends C11 only: prompts name the CLI by runner version. Rev 4 (2026-12-16) adds P6 (§5): the internal names frozen in §2.3 are renamed after all, each through a dual-name period; where P6 and an earlier section disagree, P6 wins.
 Scope: OSS `The-AI-Republic/pi-dash` and private `The-AI-Republic/private-pi-dash`.
 Analysis and plan only — no code yet.
 
@@ -285,16 +285,16 @@ Two techniques cover all names:
 | Names (§2.3 row) | Technique | Step 2 may happen when | Notes |
 |---|---|---|---|
 | Run header, skip-dispatch header (A5, A6) | Wire | Every server accepts the new header | New runners send both headers until then |
-| Token issuer (A2) | Wire | Every server that verifies tokens accepts both | Tokens live about an hour, so step 3 can follow a day later |
-| Done-signal fence (A8) | Wire | Server parser accepts both | Prompts name the fence per runner version, like the CLI name (C11) |
+| Token issuer (A2) | Wire | Every server that verifies tokens accepts both, including the Django fallback | Tokens live about an hour, so step 3 can follow a day later. The Django fallback still accepts only `pi-dash-cloud` (`apps/api/pi_dash/runner/services/tokens.py`): it must accept both before step 2, or be gone |
+| Done-signal fence (A8) | Wire | Every server parser accepts both, including the Django fallback | Prompts name the fence per runner version, like the CLI name (C11). The Django parser still matches only ```` ```pi-dash-done ```` (`apps/api/pi_dash/orchestration/done_signal.py`): it must accept both before step 2, or be gone |
 | Job names `pi_dash.*` (A1) | Wire | Every worker resolves `open_dash.*` | Queue rows written under the old name must still run after step 2 |
 | Session cookies (A4) | Wire | Every server reads the twin spelling, including any route group still served by Django | At step 2, sign-in and sign-out also clear the old-name cookies, or a leftover old refresh cookie would outlive sign-out and a stale one could shadow a newer one after a rollback |
 | API-key and webhook-secret prefixes (A10) | Wire | MCP OAuth userinfo accepts both | Existing keys keep the old prefix for life; step 3 never removes acceptance |
 | Desktop session marker (A12) | Stored | Readers accept both keys | Server-side only |
 | Error codes and sources (A11) | Wire | Web, desktop and runner clients accept both | Plan slugs stay: they are billing identifiers |
 | Metrics (A13) | Rename outright | Dashboards and alerts updated in the same change | Internal |
-| `PIDASH_*` environment variables (C10) | Wire | — | The runner makes both spellings agree at start and sets both for the agents it starts, so existing scripts and prompt overrides keep working. A recorded hash of the agreed values decides which spelling an override or an unset applied to; with nothing to decide by, `OPENDASH_X` wins and the runner warns |
-| Config and data folders, keyring service (C5, C6) | Stored | — | Moved, not copied (owner decision: no downgrade across this change). Only the standard daemon moves them, at start; a link stays at each old path because service units, `config.toml` and git worktrees store paths into them. A populated legacy folder stays in use until moved; two populated folders are never merged. Keychain items are scoped by config-folder path, so both folder names count as one scope and items are read from the old service and scope as a fallback; only the daemon moves them. Windows: not moved yet |
+| `PIDASH_*` environment variables (C10) | Wire | — | The runner makes both spellings agree at start and sets both for the agents it starts, so existing scripts and prompt overrides keep working. When both are set and differ, `OPENDASH_X` wins: inside an agent run, override the `OPENDASH_` name. Removing either spelling from a child removes both |
+| Config and data folders, keyring service (C5, C6) | Stored | — | Moved, not copied (owner decision: no downgrade across this change). Only the standard daemon moves them, at start; a link stays at each old path because service units, `config.toml` and git worktrees store paths into them. A populated legacy folder stays in use until moved; two populated folders are never merged. Keychain items are scoped by config-folder path, so both folder names count as one scope and items are read from the old service and scope as a fallback; the first read copies an old item to the new service and leaves the old one in place. A legacy folder path that is a link to the new folder is not an install of its own. Windows: not moved yet |
 | Services, IPC socket and pipe (C7, C8) | Stored | — | Installer writes the new service and removes the old one. The runner listens on the new socket; the desktop app tries new, then old |
 | Agent working-tree files `.pidash/` (C12) | Stored | — | Write `.opendash/`, read either |
 | Codex provider name (C13), shell profile marker (C14) | Stored | — | Detect either marker; write the new one only when none is present |
