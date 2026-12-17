@@ -302,7 +302,10 @@ pub async fn daemon_update_cli<R: Runtime>(app: AppHandle<R>) -> Result<(), Stri
         }
         let dir = cli.parent().ok_or("the installed CLI has no directory")?;
         log(&app, format!("Updating {}", cli.display()));
-        pidash_cli::copy_bundled_cli(&bundled, dir)?;
+        let installed = pidash_cli::copy_bundled_cli(&bundled, dir)?;
+        if let Err(e) = pidash_cli::install_cli_alias(&installed) {
+            log(&app, format!("Could not install the opendash command: {e}"));
+        }
         run_cli(&app, &cli, &["restart".into()], None, None)?;
         let has_engine =
             pidash_cli::spawn_piped(&cli, &["engine".into(), "path".into()], None, None)

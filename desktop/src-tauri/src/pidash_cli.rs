@@ -427,6 +427,57 @@ pub(crate) fn copy_bundled_cli(bundled: &Path, dest_dir: &Path) -> Result<PathBu
     Ok(dest)
 }
 
+/// File name of the `opendash` alias installed beside `pidash`.
+const ALIAS_BIN_NAME: &str = if cfg!(windows) {
+    "opendash.exe"
+} else {
+    "opendash"
+};
+
+/// Install the `opendash` alias beside the CLI the app just installed
+/// (rename design §5 P2): a relative `opendash → pidash` symlink on Unix, a
+/// copy on Windows, the same shape `pidash update` gives an installer-owned
+/// install. The runner never adds it to a desktop-installed CLI, which has
+/// no installer receipt, so without this the app's install and its "Update
+/// Open Dash on this computer" leave no `opendash` on PATH. Refreshed on
+/// every install so it follows the binary. Callers log a failure and keep
+/// the install: the alias is a convenience.
+pub(crate) fn install_cli_alias(installed: &Path) -> Result<PathBuf, String> {
+    let alias = installed.with_file_name(ALIAS_BIN_NAME);
+    #[cfg(unix)]
+    {
+        let target = installed
+            .file_name()
+            .ok_or("installed CLI has no file name")?;
+        // Replace whatever is there (an old link, or a file that landed here).
+        let _ = std::fs::remove_file(&alias);
+        std::os::unix::fs::symlink(target, &alias)
+            .map_err(|e| format!("linking {} → {}: {e}", alias.display(), installed.display()))?;
+    }
+    #[cfg(not(unix))]
+    {
+        let dir = installed.parent().ok_or("installed CLI has no directory")?;
+        let staging = dir.join(format!(".{ALIAS_BIN_NAME}.pidash-install"));
+        std::fs::copy(installed, &staging).map_err(|e| {
+            format!(
+                "copying {} → {}: {e}",
+                installed.display(),
+                staging.display()
+            )
+        })?;
+        // A running `opendash.exe` cannot be replaced, only renamed.
+        let aside = set_running_binary_aside(&alias)?;
+        std::fs::rename(&staging, &alias).map_err(|e| {
+            let _ = std::fs::remove_file(&staging);
+            if let Some(aside) = &aside {
+                let _ = std::fs::rename(aside, &alias);
+            }
+            format!("installing {}: {e}", alias.display())
+        })?;
+    }
+    Ok(alias)
+}
+
 /// Where a replaced binary is moved aside: `pidash.exe` → `pidash.exe.old`.
 fn aside_path(dest: &Path) -> PathBuf {
     let mut name = dest.file_name().unwrap_or_default().to_os_string();
@@ -550,6 +601,10 @@ pub(crate) fn install_bundled(
     ));
     let installed = copy_bundled_cli(bundled, &dest_dir)?;
     log(format!("Installed {}", installed.display()));
+    match install_cli_alias(&installed) {
+        Ok(alias) => log(format!("Installed {}", alias.display())),
+        Err(e) => log(format!("Could not install the opendash command: {e}")),
+    }
     for note in ensure_on_path(&dest_dir, home) {
         log(note);
     }
@@ -1083,6 +1138,43 @@ mod bundle_install_tests {
         std::fs::write(dest_dir.join("pidash"), b"old").unwrap();
         let installed = copy_bundled_cli(&src, &dest_dir).unwrap();
         assert_eq!(std::fs::read(&installed).unwrap(), b"new");
+    }
+
+    #[test]
+    fn opendash_alias_is_installed_beside_the_cli() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("pidash");
+        std::fs::write(&src, b"v1").unwrap();
+        let dest_dir = tmp.path().join("bin");
+        let installed = copy_bundled_cli(&src, &dest_dir).unwrap();
+        let alias = install_cli_alias(&installed).unwrap();
+        assert_eq!(alias, dest_dir.join(ALIAS_BIN_NAME));
+        assert_eq!(std::fs::read(&alias).unwrap(), b"v1");
+        #[cfg(unix)]
+        assert_eq!(
+            std::fs::read_link(&alias).unwrap(),
+            PathBuf::from("pidash"),
+            "the alias must be a relative link, so it survives moving the folder"
+        );
+    }
+
+    #[test]
+    fn opendash_alias_follows_an_update_and_replaces_a_stale_entry() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest_dir = tmp.path().join("bin");
+        std::fs::create_dir_all(&dest_dir).unwrap();
+        // Something stale already sits at the alias path.
+        std::fs::write(dest_dir.join(ALIAS_BIN_NAME), b"stale").unwrap();
+        let src = tmp.path().join("pidash");
+        std::fs::write(&src, b"v1").unwrap();
+        let installed = copy_bundled_cli(&src, &dest_dir).unwrap();
+        install_cli_alias(&installed).unwrap();
+        assert_eq!(std::fs::read(dest_dir.join(ALIAS_BIN_NAME)).unwrap(), b"v1");
+        // An update replaces the CLI and refreshes the alias.
+        std::fs::write(&src, b"v2").unwrap();
+        let installed = copy_bundled_cli(&src, &dest_dir).unwrap();
+        install_cli_alias(&installed).unwrap();
+        assert_eq!(std::fs::read(dest_dir.join(ALIAS_BIN_NAME)).unwrap(), b"v2");
     }
 }
 
