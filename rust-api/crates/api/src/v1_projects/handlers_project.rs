@@ -3450,8 +3450,6 @@ pub async fn retrieve_project_inner(
     Ok(json_ok(text))
 }
 
-/// `RUN_ID_HEADER` (`api/views/issue.py`): the agent run-id header.
-pub const RUN_ID_HEADER: &str = "X-Pi-Dash-Run-Id";
 /// 403 message of the agent-run `default_work_type` lock
 /// (`views/project.py` patch, PDASHOSS01-234).
 pub const DEFAULT_WORK_TYPE_LOCKED_MESSAGE: &str =
@@ -3479,8 +3477,7 @@ fn default_work_type_locked(
     from_form: bool,
     stored: &str,
 ) -> bool {
-    let run_id = headers
-        .get(RUN_ID_HEADER)
+    let run_id = crate::v1_work_items::perms::run_id_header(headers)
         .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
         .unwrap_or_default();
     if run_id.trim().is_empty() {
