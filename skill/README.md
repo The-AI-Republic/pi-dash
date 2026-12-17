@@ -4,7 +4,7 @@ An agent skill that teaches Claude Code or Codex to use Open Dash through the
 `pidash` CLI — creating, searching, updating, and commenting on issues, linking
 pull requests, and reading project pages without leaving the coding session.
 
-The skill is one portable `SKILL.md` package in [`pidash/`](pidash/). It lives in
+The skill is one portable `SKILL.md` package in [`opendash/`](opendash/). It lives in
 this repository next to the CLI it documents ([`runner/`](../runner/)), so a CLI
 change and the matching skill change land in the same pull request.
 
@@ -68,11 +68,13 @@ Codex ships a system skill that installs other skills straight from a GitHub
 repo. Inside a Codex session, ask:
 
 ```text
-Install the pidash skill from github.com/The-AI-Republic/pi-dash at skill/pidash
+Install the opendash skill from github.com/The-AI-Republic/pi-dash at skill/opendash
 ```
 
-It places the folder in `~/.codex/skills/pidash/` (or
-`$CODEX_HOME/skills/pidash`). Restart Codex after installing.
+It places the folder in `~/.codex/skills/opendash/` (or
+`$CODEX_HOME/skills/opendash`). This route does not remove an older copy: if
+`~/.codex/skills/pidash` exists, delete it, or Codex will list both. Restart
+Codex after installing.
 
 ## Manual install
 
@@ -81,17 +83,17 @@ From a clone of this repository, copy the skill folder yourself:
 ```bash
 # Claude Code — the Codex-only agents/ manifest is not needed
 mkdir -p ~/.claude/skills
-rm -rf ~/.claude/skills/pidash
-cp -R skill/pidash ~/.claude/skills/pidash
-rm -rf ~/.claude/skills/pidash/agents
+rm -rf ~/.claude/skills/opendash ~/.claude/skills/pidash ~/.claude/skills/pi-dash
+cp -R skill/opendash ~/.claude/skills/opendash
+rm -rf ~/.claude/skills/opendash/agents
 
 # Codex
 mkdir -p ~/.codex/skills
-rm -rf ~/.codex/skills/pidash
-cp -R skill/pidash ~/.codex/skills/pidash
+rm -rf ~/.codex/skills/opendash ~/.codex/skills/pidash ~/.codex/skills/pi-dash
+cp -R skill/opendash ~/.codex/skills/opendash
 ```
 
-In Claude Code, invoke it directly with `/pidash create an issue to change the
+In Claude Code, invoke it directly with `/opendash create an issue to change the
 font size`, or let it load automatically when the request is clearly about Pi
 Dash issues, projects, or workspace context.
 
@@ -106,8 +108,9 @@ npx @airepublic/pidash-skill-installer@latest
 
 From a clone: `git pull`, then `node skill/install.mjs`.
 
-The installer replaces the existing `pidash` skill folder, and removes a
-`pi-dash` folder left behind by v0.1.0, when the skill had that name.
+The installer replaces the existing `opendash` skill folder, and removes a
+`pidash` or `pi-dash` folder left behind by an older version, when the skill
+had those names.
 
 ## Verify
 
@@ -127,19 +130,17 @@ confirm.
 ## Layout
 
 - `install.mjs` — the installer; published as `@airepublic/pidash-skill-installer`.
-- `pidash/SKILL.md` — frontmatter plus the short behavior guide the agent loads
+- `opendash/SKILL.md` — frontmatter plus the short behavior guide the agent loads
   when the skill activates.
-- `pidash/references/pidash-workflows.md` — the full command reference that
-  `SKILL.md` tells the agent to read before its first write.
-- `pidash/agents/openai.yaml` — Codex interface manifest. Not copied into
+- `opendash/agents/openai.yaml` — Codex interface manifest. Not copied into
   Claude Code installs.
 - `test/` — installer and skill-content tests (`npm test`).
 
 ## Maintaining
 
 When a pull request adds, renames, or changes an agent-facing `pidash` command
-in `runner/src/cli/`, update `pidash/SKILL.md` and
-`pidash/references/pidash-workflows.md` in the same pull request. `npm test`
+in `runner/src/cli/`, update `opendash/SKILL.md` in the same pull request (the full command reference
+is `pidash docs`, which ships with the CLI). `npm test`
 checks that every `pidash` command and flag the skill mentions still exists in the CLI
 source.
 

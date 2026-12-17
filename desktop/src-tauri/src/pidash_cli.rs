@@ -296,6 +296,22 @@ pub(crate) fn cli_install_dir(home: &Path, _local_app_data: Option<&Path>) -> Pa
     home.join(".local").join("bin")
 }
 
+/// Comment that opens the block this app appends to a shell profile. It is
+/// how the app recognises its own block, so it is a parse marker, not copy.
+#[cfg(any(unix, test))]
+const PATH_BLOCK_MARKER: &str = "Added by Open Dash Desktop";
+/// The marker written by versions from before the Open Dash rename. Still
+/// recognised, so a profile that has the old block does not get a second.
+#[cfg(any(unix, test))]
+const LEGACY_PATH_BLOCK_MARKER: &str = "Added by Pi Dash Desktop";
+
+/// True when a profile already holds this app's PATH block, under either
+/// marker.
+#[cfg(any(unix, test))]
+fn has_path_block(profile: &str) -> bool {
+    profile.contains(PATH_BLOCK_MARKER) || profile.contains(LEGACY_PATH_BLOCK_MARKER)
+}
+
 /// The line appended to a shell profile so `~/.local/bin` is on PATH.
 ///
 /// Guarded by its own `case` test so re-running is a no-op even if the user
@@ -304,7 +320,7 @@ pub(crate) fn cli_install_dir(home: &Path, _local_app_data: Option<&Path>) -> Pa
 #[cfg(any(unix, test))]
 pub(crate) fn path_snippet(dir: &Path) -> String {
     format!(
-        "\n# Added by Pi Dash Desktop — makes the bundled `pidash` CLI available.\ncase \":$PATH:\" in\n  *\":{dir}:\"*) ;;\n  *) export PATH=\"{dir}:$PATH\" ;;\nesac\n",
+        "\n# Added by Open Dash Desktop — makes the bundled `pidash` CLI available.\ncase \":$PATH:\" in\n  *\":{dir}:\"*) ;;\n  *) export PATH=\"{dir}:$PATH\" ;;\nesac\n",
         dir = dir.display()
     )
 }
@@ -402,14 +418,13 @@ fn ensure_on_path(dir: &Path, home: &Path) -> Vec<String> {
         return notes;
     }
     let snippet = path_snippet(dir);
-    let marker = "Added by Pi Dash Desktop";
     for profile in [".profile", ".zshrc", ".bashrc"] {
         let path = home.join(profile);
         if !path.exists() {
             continue;
         }
         match std::fs::read_to_string(&path) {
-            Ok(existing) if existing.contains(marker) => continue,
+            Ok(existing) if has_path_block(&existing) => continue,
             Ok(_) => {}
             Err(e) => {
                 notes.push(format!("could not read {}: {e}", path.display()));
@@ -972,7 +987,17 @@ mod bundle_install_tests {
         // before exporting.
         assert!(snippet.contains("case \":$PATH:\""));
         assert!(snippet.contains("/home/dev/.local/bin"));
-        assert!(snippet.contains("Added by Pi Dash Desktop"));
+        assert!(snippet.contains(PATH_BLOCK_MARKER));
+        assert!(has_path_block(&snippet));
+    }
+
+    /// A block written before the rename still counts, so no profile gets
+    /// a second one.
+    #[test]
+    fn legacy_path_block_is_recognised() {
+        let old = "export FOO=1\n# Added by Pi Dash Desktop — makes the bundled `pidash` CLI available.\n";
+        assert!(has_path_block(old));
+        assert!(!has_path_block("export FOO=1\n# Added by someone else\n"));
     }
 
     #[test]
