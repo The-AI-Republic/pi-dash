@@ -221,13 +221,164 @@ fn bounded_calls<T: Send + 'static>(
     calls: usize,
     f: impl FnOnce() -> Result<T, SecretError> + Send + 'static,
 ) -> Result<T, SecretError> {
+    let calls = u32::try_from(calls.max(1)).unwrap_or(u32::MAX);
+    bounded_on(&KEYCHAIN_GATE, KEYRING_TIMEOUT.saturating_mul(calls), f)
+}
+
+/// Lets one keychain call run at a time in this process.
+///
+/// A timeout ends the wait, not the call: on macOS a read of an item an
+/// earlier `pidash` binary created opens a password dialog, and the call
+/// stays blocked in it after the caller gives up. Without the gate every
+/// retry (the daemon reloads its config, a CLI command runs again) started
+/// another call, and so another dialog, faster than anyone could answer
+/// them. With it, a call waits for the one in flight, within its own
+/// budget, and fails as "not answering" if that one is still in a dialog:
+/// at most one dialog per process. The waiting call never opens one.
+/// Released when the call returns (answered, denied or cancelled), even if
+/// it panics; a read answered after its caller gave up still finishes, and
+/// the daemon's copy of a legacy item still happens.
+struct KeychainGate(std::sync::atomic::AtomicBool);
+
+static KEYCHAIN_GATE: KeychainGate = KeychainGate(std::sync::atomic::AtomicBool::new(false));
+
+/// Held by the thread making the call; releases the gate when dropped.
+struct GateHeld(&'static KeychainGate);
+
+impl Drop for GateHeld {
+    fn drop(&mut self) {
+        (self.0)
+            .0
+            .store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+impl KeychainGate {
+    /// Take the gate, waiting until `deadline` at most.
+    fn acquire(&'static self, deadline: std::time::Instant) -> Option<GateHeld> {
+        use std::sync::atomic::Ordering;
+        loop {
+            if self
+                .0
+                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                return Some(GateHeld(self));
+            }
+            if std::time::Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+/// Run `f` on its own thread once `gate` is free, all within `budget`.
+fn bounded_on<T: Send + 'static>(
+    gate: &'static KeychainGate,
+    budget: Duration,
+    f: impl FnOnce() -> Result<T, SecretError> + Send + 'static,
+) -> Result<T, SecretError> {
+    let deadline = std::time::Instant::now() + budget;
+    let Some(held) = gate.acquire(deadline) else {
+        return Err(SecretError::new(
+            "the keychain is still busy with an earlier request \
+             (it may be waiting for you to approve it in a dialog)",
+        ));
+    };
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(f());
+        let held = held;
+        let out = f();
+        // Free the gate before the caller sees the answer, so its next call
+        // never finds the gate still taken by this one.
+        drop(held);
+        let _ = tx.send(out);
     });
-    let calls = u32::try_from(calls.max(1)).unwrap_or(u32::MAX);
-    rx.recv_timeout(KEYRING_TIMEOUT.saturating_mul(calls))
+    rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
         .unwrap_or_else(|_| Err(SecretError::new("the keychain did not answer in time")))
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::mpsc;
+
+    const SHORT: Duration = Duration::from_millis(200);
+
+    /// A call stuck in a dialog: blocks until `release` is sent.
+    fn stuck(release: mpsc::Receiver<()>) -> impl FnOnce() -> Result<u8, SecretError> + Send {
+        move || {
+            let _ = release.recv();
+            Ok(1)
+        }
+    }
+
+    #[test]
+    fn a_call_stuck_in_a_dialog_times_out_and_blocks_no_second_dialog() {
+        static GATE: KeychainGate = KeychainGate(AtomicBool::new(false));
+        let (release, rx) = mpsc::channel();
+        let first = bounded_on(&GATE, SHORT, stuck(rx));
+        assert_eq!(
+            first,
+            Err(SecretError::new("the keychain did not answer in time"))
+        );
+
+        // A retry while the first call is still in its dialog never reaches
+        // the keychain: no second dialog.
+        let ran = Arc::new(AtomicUsize::new(0));
+        let counter = ran.clone();
+        let retry = bounded_on(&GATE, SHORT, move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            Ok(2)
+        });
+        assert!(retry.is_err(), "the retry must fail while the gate is held");
+        assert!(retry.unwrap_err().message.contains("still busy"));
+        assert_eq!(ran.load(Ordering::SeqCst), 0, "the retry must not run");
+
+        // Once the dialog is answered the gate is free again.
+        release.send(()).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            match bounded_on(&GATE, SHORT, || Ok(3)) {
+                Ok(v) => {
+                    assert_eq!(v, 3);
+                    break;
+                }
+                Err(_) if std::time::Instant::now() < deadline => continue,
+                Err(e) => panic!("the gate was never released: {e}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_call_waits_for_one_that_answers_within_its_budget() {
+        static GATE: KeychainGate = KeychainGate(AtomicBool::new(false));
+        let (release, rx) = mpsc::channel();
+        let first =
+            std::thread::spawn(move || bounded_on(&GATE, Duration::from_secs(5), stuck(rx)));
+        // Let the first call take the gate, then answer it shortly after the
+        // second call starts waiting.
+        while !GATE.0.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
+        let answer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            release.send(()).unwrap();
+        });
+        assert_eq!(bounded_on(&GATE, Duration::from_secs(5), || Ok(2)), Ok(2));
+        assert_eq!(first.join().unwrap(), Ok(1));
+        answer.join().unwrap();
+    }
+
+    #[test]
+    fn a_panicking_call_releases_the_gate() {
+        static GATE: KeychainGate = KeychainGate(AtomicBool::new(false));
+        let out: Result<u8, SecretError> = bounded_on(&GATE, SHORT, || panic!("keychain crashed"));
+        assert!(out.is_err());
+        assert_eq!(bounded_on(&GATE, SHORT, || Ok(5)), Ok(5));
+    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
