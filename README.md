@@ -133,7 +133,7 @@ Then authenticate the machine and register a runner. The standard flow is two co
 
 ```bash
 # 1. Browser-based device-code login (like `gh auth login` / `stripe login`).
-#    Stores a CLI token at ~/.config/pidash/config.toml. Use your
+#    Stores a CLI token at ~/.config/opendash/config.toml. Use your
 #    instance's address: http://localhost:8080 for a quickstart install on
 #    this machine, https://pidash.airepublic.com for Open Dash Cloud.
 pidash login --url https://your-pidash-instance.com
