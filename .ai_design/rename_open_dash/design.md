@@ -1,6 +1,6 @@
 # Rename Pi Dash → Open Dash
 
-Status: **draft for review, rev 2** (rev 1 reviewed 2026-12-04: one fact-check pass and one soundness pass against OSS `origin/main` 4ddca9d and private `main`; confirmed issues fixed here, see Appendix B). Rev 3 (2026-12-15) amends C11 only: prompts name the CLI by runner version.
+Status: **draft for review, rev 2** (rev 1 reviewed 2026-12-04: one fact-check pass and one soundness pass against OSS `origin/main` 4ddca9d and private `main`; confirmed issues fixed here, see Appendix B). Rev 3 (2026-12-15) amends C11 only: prompts name the CLI by runner version. Rev 4 (2026-12-16) adds P6 (§5): the internal names frozen in §2.3 are renamed after all, each through a dual-name period; where P6 and an earlier section disagree, P6 wins.
 Scope: OSS `The-AI-Republic/pi-dash` and private `The-AI-Republic/private-pi-dash`.
 Analysis and plan only — no code yet.
 
@@ -266,6 +266,46 @@ Rollback: P4a/P4b are plain reverts; the private switch is reverted together wit
 **Other surfaces:** claude.ai connector listing and MCP OAuth consent display name (tool names stay, A9); GitHub App display name (check `GITHUB_APP_SLUG` and any `[bot]` login matching before changing the slug — default: keep slug); Homebrew formula description; marketing site/SEO; Docker Hub repo descriptions (image names stay, F3); `@airepublic/pidash-skill-installer` description (package name stays; optional new package name that installs the same `pidash` skill, Q4).
 
 **Stored text** per §6.5.
+
+### P6 — Internal names: both spellings, then the old one removed (rev 4)
+
+Owner decision 2026-12-16: finish the rename for names users never see, because the installed base is still small. This reverses rule 4's "never switch" for `PIDASH_*` and most of §2.3, but keeps the rule itself: **accept before emit**.
+
+Every name moves through the same three steps, and each name has one seam (a helper or constant pair) that knows both spellings, so step 3 is a one-line change per name:
+
+1. **Accept.** Readers accept the old and the new spelling; writers are unchanged. Safe to deploy in any order.
+2. **Emit.** Writers switch to the new spelling. Allowed only when every reader that can see the value is on step 1.
+3. **Remove.** The old spelling is dropped once no client that emits it is left. The server already records each runner's version, so this is checked, not assumed.
+
+Two techniques cover all names:
+
+- **Wire names** (between server and clients): read new first, then old; write new at step 2.
+- **Stored names** (on a user's machine, in a browser or a session): on first start of the new version, move the old value to the new name; keep reading the old name as a fallback until step 3.
+
+| Names (§2.3 row) | Technique | Step 2 may happen when | Notes |
+|---|---|---|---|
+| Run header, skip-dispatch header (A5, A6) | Wire | Every server accepts the new header | New runners send both headers until then |
+| Token issuer (A2) | Wire | Every server that verifies tokens accepts both | Tokens live about an hour, so step 3 can follow a day later |
+| Done-signal fence (A8) | Wire | Server parser accepts both | Prompts name the fence per runner version, like the CLI name (C11) |
+| Job names `pi_dash.*` (A1) | Wire | Every worker resolves `open_dash.*` | Queue rows written under the old name must still run after step 2 |
+| Session cookies (A4) | Wire | Every server reads the twin spelling, including any route group still served by Django | At step 2, sign-in and sign-out also clear the old-name cookies, or a leftover old refresh cookie would outlive sign-out and a stale one could shadow a newer one after a rollback |
+| API-key and webhook-secret prefixes (A10) | Wire | MCP OAuth userinfo accepts both | Existing keys keep the old prefix for life; step 3 never removes acceptance |
+| Desktop session marker (A12) | Stored | Readers accept both keys | Server-side only |
+| Error codes and sources (A11) | Wire | Web, desktop and runner clients accept both | Plan slugs stay: they are billing identifiers |
+| Metrics (A13) | Rename outright | Dashboards and alerts updated in the same change | Internal |
+| `PIDASH_*` environment variables (C10) | Wire | — | The runner makes both spellings agree at start and sets both for the agents it starts, so existing scripts and prompt overrides keep working. A recorded hash of the agreed values decides which spelling an override or an unset applied to; with nothing to decide by, `OPENDASH_X` wins and the runner warns |
+| Config and data folders, keyring service (C5, C6) | Stored | — | Moved, not copied (owner decision: no downgrade across this change). Only the standard daemon moves them, at start; a link stays at each old path because service units, `config.toml` and git worktrees store paths into them. A populated legacy folder stays in use until moved; two populated folders are never merged. Keychain items are scoped by config-folder path, so both folder names count as one scope and items are read from the old service and scope as a fallback; only the daemon moves them. Windows: not moved yet |
+| Services, IPC socket and pipe (C7, C8) | Stored | — | Installer writes the new service and removes the old one. The runner listens on the new socket; the desktop app tries new, then old |
+| Agent working-tree files `.pidash/` (C12) | Stored | — | Write `.opendash/`, read either |
+| Codex provider name (C13), shell profile marker (C14) | Stored | — | Detect either marker; write the new one only when none is present |
+| web_new stored state, mobile SecureStore keys (D8, D9) | Stored | — | Copy old key to new on load |
+| Skill and plugin names (G1) | Stored | — | Installer removes the old skill folder, as it already does for `pi-dash` |
+
+**Stays frozen** (no dual-name route, or history): migration history tables (B1), bot username (B2), other stored values (B3–B7), store and bundle identifiers, the MSI upgrade code and MSIX identity (C9, D2, D3, D7), deep-link scheme registration (D4), update channel (D5), release-signer identity (C4), prod infra names (E), self-host layout (F), workflow names (G2). A new bundle identifier is a new app to Apple, Google and Microsoft; that would be a relaunch, not a rename.
+
+**Guard.** As each name reaches step 2, its row in `docs/rename/frozen-identifiers.md` changes from "frozen" to "legacy spelling, allowed only in its seam", so `rename-guard` keeps counting the old spelling and fails a PR that adds a new use of it.
+
+**Order of work.** (1) Server accepts everything on the wire, both repos. (2) Runner and desktop: env helper, folder and keyring move, service swap, socket. (3) Web and mobile storage keys; skill and shell marker. (4) Writers switch to the new names. (5) Old spellings removed.
 
 ## 6. Mechanics
 

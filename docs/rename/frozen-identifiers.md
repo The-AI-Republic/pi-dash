@@ -34,6 +34,12 @@ The PR that introduces this file is itself exempt: it must NOT carry the
 
 ## A. Server to clients on the wire
 
+Since design P6 (rev 4) the server also accepts the Open Dash spelling of
+A1, A2, A4, A5, A6, A8, A10 and A12 (job names, token issuer, session
+cookies, run and skip-dispatch headers, done-signal fence, API-key prefix,
+desktop session key). Nothing emits the new spelling yet, so every entry
+below stays frozen: it is still what is sent and stored.
+
 ### A1. Job names `pi_dash.bgtasks.*`
 
 Owner: OSS (`rust-api`); consumed by private `rust-cloud` and
@@ -929,7 +935,10 @@ Name='pidash'
 
 Owner: OSS (`runner`, `desktop`, agents, skills, users' overrides).
 Reason: users' env, systemd units, desktop spawn, agents, skills, and
-users' prompt overrides. There are deliberately no `OPENDASH_*` aliases.
+users' prompt overrides. Since design P6 every one also works as
+`OPENDASH_*`: the runner makes both spellings agree at start and sets both
+for agents (`runner/src/util/env_names.rs`). The `PIDASH_*` names below stay
+frozen as the legacy spelling until P6 step 3 removes them.
 Exact names read by the runner:
 
 ```frozen
@@ -1096,6 +1105,8 @@ model_provider = "pidash"
 Owner: OSS (`desktop`). Reason: written into users' `.profile`/`.zshrc`/
 `.bashrc` and used to detect an existing block. Looks like visible text but
 is a parse marker — changing it gives every user a second PATH block.
+Since design P6 the app writes `Added by Open Dash Desktop` and recognises
+both; the old text below stays frozen as the legacy marker it matches on.
 
 ```frozen
 Added by Pi Dash Desktop
@@ -1469,6 +1480,9 @@ airepublic/open-dash-proxy
 
 Owner: OSS (`skill/`); Private (`plugins/`). Reason: renaming installs a
 second skill beside the old one. Only prose around these names may change.
+Since design P6 the OSS skill is named `opendash` and its installer removes
+an older `pidash` folder; the entries below still guard the installer
+package name and the private plugins.
 
 ```frozen
 name: pidash
