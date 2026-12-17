@@ -200,6 +200,7 @@ jobs:
         with:
           name: cargo-dist-cache
           path: ~/.cargo/bin/cargo-dist
+          retention-days: 1
       # sure would be cool if github gave us proper conditionals...
       # so here's a doubly-nested ternary-via-truthiness to try to provide the best possible
       # functionality based on whether this is a pull_request, and whether it's from a fork.
@@ -216,6 +217,7 @@ jobs:
         with:
           name: artifacts-plan-dist-manifest
           path: plan-dist-manifest.json
+          retention-days: 1
 
   # Build and packages all the platform-specific things
   build-local-artifacts:
@@ -373,6 +375,7 @@ jobs:
           path: |
             ${{ steps.cargo-dist.outputs.paths }}
             ${{ env.BUILD_MANIFEST_NAME }}
+          retention-days: 3
 
   # Build and package all the platform-agnostic(ish) things
   build-global-artifacts:
@@ -420,6 +423,7 @@ jobs:
           path: |
             ${{ steps.cargo-dist.outputs.paths }}
             ${{ env.BUILD_MANIFEST_NAME }}
+          retention-days: 3
   # Finish the candidate: every byte that will be published is produced
   # here, before the scan. Nothing in this job can publish anything.
   candidate:
@@ -529,6 +533,7 @@ jobs:
           name: release-candidate
           path: candidate
           if-no-files-found: error
+          retention-days: 7
 
   # Scan and test the final candidate: the published files, the release text
   # and the source tree of the commit the tag will point at.
