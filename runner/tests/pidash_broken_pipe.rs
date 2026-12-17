@@ -60,7 +60,16 @@ fn run_with_closed_stdout(
         .env_remove("PIDASH_RUN_ID")
         .env_remove("PIDASH_ALLOW_OPERATOR")
         .env_remove("PIDASH_ISSUE_IDENTIFIER")
-        .env_remove("RUST_BACKTRACE")
+        .env_remove("RUST_BACKTRACE");
+    // The binary copies each `OPENDASH_*` variable into its `PIDASH_*` twin
+    // at start, so a removal above holds only if the twin is gone too (an
+    // agent run carries both spellings).
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("OPENDASH_") {
+            command.env_remove(name);
+        }
+    }
+    command
         .envs(envs.iter().map(|(k, v)| (*k, v.as_str())))
         .args(args)
         .stdin(Stdio::null())

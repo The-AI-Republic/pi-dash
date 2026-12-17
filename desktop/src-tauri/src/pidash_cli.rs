@@ -723,7 +723,9 @@ pub async fn install_pidash_cli<R: Runtime>(app: AppHandle<R>) -> Result<(), Str
 ///
 /// The child always targets the computer's standard Open Dash install: any
 /// `PIDASH_CONFIG_DIR` / `PIDASH_DATA_DIR` the app itself inherited is
-/// removed, so no command the app runs can reach a re-rooted tree. `path`,
+/// removed, under both spellings (`OPENDASH_*` too: the CLI copies one
+/// spelling into the other at start), so no command the app runs can reach
+/// a re-rooted tree. `path`,
 /// when given, replaces the child's `PATH` (the user's login-shell `PATH` for
 /// `pidash install`, design §4.7).
 pub(crate) fn spawn_piped(
@@ -737,7 +739,9 @@ pub(crate) fn spawn_piped(
     let mut command = hidden_command(program);
     command
         .env_remove("PIDASH_CONFIG_DIR")
-        .env_remove("PIDASH_DATA_DIR");
+        .env_remove("PIDASH_DATA_DIR")
+        .env_remove("OPENDASH_CONFIG_DIR")
+        .env_remove("OPENDASH_DATA_DIR");
     if let Some(path) = path {
         command.env("PATH", path);
     }

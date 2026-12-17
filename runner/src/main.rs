@@ -14,6 +14,10 @@ fn parse_with_invoked_name(invoked: &str) -> cli::Cli {
 }
 
 fn main() -> Result<()> {
+    // First, before any thread exists: every `OPENDASH_X` / `PIDASH_X`
+    // variable is made to agree under both spellings, so the rest of the
+    // program (and clap's `env =`) may read either.
+    pidash::util::env_names::normalize_process_env();
     // Warn before clap parsing so even an unknown-subcommand error (a wrong
     // build lacking the verb) carries the explanation (NEWPIDASH-363).
     pidash::util::shell::warn_if_runner_exe_mismatch();
