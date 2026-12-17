@@ -274,12 +274,17 @@ pub async fn daemon_ensure_engine<R: Runtime>(app: AppHandle<R>) -> Result<(), S
 /// "Update Open Dash on this computer" (design §4.4): install the CLI the app
 /// carries over the installed one, atomically, then restart the service with
 /// the CLI's reload helper (`pidash restart`). Only on the user's click, and
-/// refused for an install the app cannot write.
+/// refused for an install the app cannot write, or one that is not older
+/// than the CLI the app carries (PIDESKAPP-137: never downgrade). When
+/// either version cannot be read, the update goes ahead as before.
 #[tauri::command]
 pub async fn daemon_update_cli<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     let bundled = pidash_cli::bundled_cli(&app);
     blocking(move || {
-        let cli = installed_cli()?;
+        let status = pidash_cli::detect_pidash_cli_sync();
+        let cli = status
+            .path
+            .ok_or_else(|| "The pidash CLI is not installed yet.".to_string())?;
         let (updatable, hint) = crate::daemon::cli_update_offer(Some(&cli));
         if !updatable {
             return Err(hint.unwrap_or_else(|| "This app cannot update Open Dash here.".into()));
@@ -287,6 +292,14 @@ pub async fn daemon_update_cli<R: Runtime>(app: AppHandle<R>) -> Result<(), Stri
         let bundled = bundled.ok_or(
             "This build of the app carries no Open Dash CLI. Run `pidash update` in a terminal.",
         )?;
+        if let (Some(installed), Some(carried)) =
+            (status.version.as_deref(), pidash_cli::bundled_version(&bundled))
+            && pidash_cli::is_older(installed, &carried) == Some(false)
+        {
+            return Err(format!(
+                "The installed CLI ({installed}) is already as new as the one this app carries ({carried}). Nothing to update."
+            ));
+        }
         let dir = cli.parent().ok_or("the installed CLI has no directory")?;
         log(&app, format!("Updating {}", cli.display()));
         pidash_cli::copy_bundled_cli(&bundled, dir)?;
