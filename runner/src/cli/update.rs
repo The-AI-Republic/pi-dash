@@ -61,9 +61,16 @@ pub struct Args {
     pub restart: bool,
 }
 pub async fn run(args: Args, paths: &Paths) -> Result<()> {
+    let command = crate::util::self_exe::install_line().command();
     match check_or_swap(args.check, paths).await? {
         SwapOutcome::AlreadyLatest => {
-            println!("pidash is already on the latest version (v{RUNNER_VERSION}).");
+            println!("{command} is already on the latest version (v{RUNNER_VERSION}).");
+        }
+        SwapOutcome::Repaired { commands } => {
+            println!(
+                "{command} is already on the latest version (v{RUNNER_VERSION}); reinstalled {} from it.",
+                commands.join(", ")
+            );
         }
         SwapOutcome::UpdateAvailable { new_version } => {
             // --check path: print and exit without touching disk.
@@ -108,6 +115,12 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
 #[derive(Debug)]
 pub enum SwapOutcome {
     AlreadyLatest,
+    /// Already on the latest version, but another command of the install
+    /// (`opendash` beside `pidash`) was missing, an alias, or another
+    /// version: the current release was installed again to put it right.
+    Repaired {
+        commands: Vec<String>,
+    },
     UpdateAvailable {
         new_version: String,
     },
@@ -170,7 +183,10 @@ pub async fn check_or_swap(check: bool, paths: &Paths) -> Result<SwapOutcome> {
         .await
         .context("checking GitHub releases for a newer pidash")?;
     if !needed {
-        return Ok(SwapOutcome::AlreadyLatest);
+        if check {
+            return Ok(SwapOutcome::AlreadyLatest);
+        }
+        return Ok(repair_other_commands().await);
     }
 
     let new_version = updater
@@ -191,6 +207,76 @@ pub async fn check_or_swap(check: bool, paths: &Paths) -> Result<SwapOutcome> {
         new_version,
         old_version: Some(RUNNER_VERSION.to_string()),
     })
+}
+
+/// The install's other commands (`opendash` beside `pidash`) that are not
+/// this version's: missing, a symlink alias from 0.1.38–0.1.40, or a binary
+/// whose `--version` names another version. `exe` is the line's own command;
+/// `probe` runs `<path> --version`.
+pub(crate) fn stale_commands_of(
+    exe: &std::path::Path,
+    version: &str,
+    probe: impl Fn(&std::path::Path) -> Option<String>,
+) -> Vec<std::path::PathBuf> {
+    let line = crate::util::self_exe::line_of(exe);
+    line.bin_names()
+        .iter()
+        .skip(1)
+        .map(|name| exe.with_file_name(name))
+        .filter(|path| {
+            let Ok(meta) = path.symlink_metadata() else {
+                return true;
+            };
+            if meta.file_type().is_symlink() {
+                return true;
+            }
+            !probe(path).is_some_and(|line| line.split_whitespace().any(|w| w == version))
+        })
+        .collect()
+}
+
+/// [`stale_commands_of`] for this install.
+pub fn stale_commands() -> Vec<std::path::PathBuf> {
+    stale_commands_of(&crate::util::self_exe::self_exe(), RUNNER_VERSION, |path| {
+        let out = std::process::Command::new(path)
+            .arg("--version")
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    })
+}
+
+/// On the latest version: put the install's other commands right when they
+/// are stale (a replacement that failed during an update, or an update by
+/// a runner from before rev 5 that installed `pidash` only), by installing
+/// this version's release again. Best effort: a failure is reported and the
+/// install stays as it is.
+async fn repair_other_commands() -> SwapOutcome {
+    let stale = tokio::task::spawn_blocking(stale_commands)
+        .await
+        .unwrap_or_default();
+    if stale.is_empty() {
+        return SwapOutcome::AlreadyLatest;
+    }
+    let commands: Vec<String> = stale
+        .iter()
+        .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .collect();
+    match swap_to(RUNNER_VERSION).await {
+        Ok(()) => SwapOutcome::Repaired { commands },
+        Err(e) => {
+            eprintln!(
+                "{} warning: could not reinstall {}: {e:#}",
+                crate::util::self_exe::install_line().command(),
+                commands.join(", ")
+            );
+            SwapOutcome::AlreadyLatest
+        }
+    }
 }
 
 /// Download the signed release `new_version` at its immutable tag, verify
@@ -252,6 +338,7 @@ pub(crate) fn apply_update(
     windows: bool,
     linux: bool,
 ) -> Result<crate::pidash_agent::install::InstallOutcome> {
+    remove_leftovers(exe);
     let outcome = crate::pidash_agent::install::install_from_extracted(
         &staged.extracted,
         root,
@@ -290,6 +377,37 @@ pub(crate) fn apply_update(
         }
     }
     Ok(outcome)
+}
+
+/// Remove what earlier updates beside `exe` could not delete while it ran:
+/// `.<name>.old-<uuid>` from [`replace_binary`] on Windows, and the
+/// `opendash.old` that 0.1.38–0.1.40's alias refresh left. A copy still
+/// running stays locked and is left for the next update.
+fn remove_leftovers(exe: &std::path::Path) {
+    let Some(dir) = exe.parent() else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let line = crate::util::self_exe::line_of(exe);
+    let names: Vec<&str> = crate::util::self_exe::Line::Pidash
+        .bin_names()
+        .iter()
+        .chain(line.bin_names())
+        .copied()
+        .collect();
+    for entry in entries.flatten() {
+        let file = entry.file_name();
+        let file = file.to_string_lossy();
+        let ours = names.iter().any(|n| {
+            file.starts_with(&format!(".{n}.old-"))
+                || file == format!("{}.old", n.trim_end_matches(".exe"))
+        });
+        if ours {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Put a copy of `new` at `exe` with one rename, so `exe` is always either
@@ -412,6 +530,76 @@ mod tests {
         fs::write(old.join("pidash-agent-engine"), b"old engine").unwrap();
         fs::write(old.join("bwrap"), b"old helper").unwrap();
         (exe, root)
+    }
+
+    /// The other command beside `pidash` is stale when missing, an alias,
+    /// or another version; `opendash` alone has no other command.
+    #[test]
+    fn stale_commands_are_missing_aliases_or_other_versions() {
+        use crate::util::self_exe::{opendash_bin_name, pidash_bin_name};
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join(pidash_bin_name());
+        let other = dir.path().join(opendash_bin_name());
+        fs::write(&exe, b"p").unwrap();
+        let probe = |v: &'static str| move |_: &Path| Some(format!("opendash {v}"));
+        assert_eq!(
+            stale_commands_of(&exe, "0.1.41", probe("0.1.41")),
+            vec![other.clone()]
+        );
+        fs::write(&other, b"o").unwrap();
+        assert!(stale_commands_of(&exe, "0.1.41", probe("0.1.41")).is_empty());
+        assert_eq!(
+            stale_commands_of(&exe, "0.1.41", probe("0.1.40")),
+            vec![other.clone()]
+        );
+        assert_eq!(
+            stale_commands_of(&exe, "0.1.41", |_: &Path| None),
+            vec![other.clone()]
+        );
+        #[cfg(unix)]
+        {
+            fs::remove_file(&other).unwrap();
+            std::os::unix::fs::symlink(&exe, &other).unwrap();
+            assert_eq!(
+                stale_commands_of(&exe, "0.1.41", probe("0.1.41")),
+                vec![other.clone()]
+            );
+            fs::remove_file(&other).unwrap();
+            fs::write(&other, b"o").unwrap();
+        }
+        fs::remove_file(&exe).unwrap();
+        assert!(stale_commands_of(&other, "0.1.41", probe("0.1.40")).is_empty());
+    }
+
+    #[test]
+    fn leftovers_of_earlier_updates_are_removed() {
+        use crate::util::self_exe::pidash_bin_name;
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join(pidash_bin_name());
+        fs::write(&exe, b"p").unwrap();
+        for name in [
+            ".pidash.old-1",
+            ".opendash.old-2",
+            ".pidash.exe.old-3",
+            "opendash.old",
+            "keep.old",
+            ".other.old-4",
+        ] {
+            fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        remove_leftovers(&exe);
+        let mut left: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        let mut expected = vec![".other.old-4", "keep.old", pidash_bin_name()];
+        if !cfg!(windows) {
+            // `.pidash.exe.old-*` is a Windows leftover only.
+            expected.insert(0, ".pidash.exe.old-3");
+        }
+        expected.sort();
+        assert_eq!(left, expected);
     }
 
     fn staging_in(root: &Path) -> std::path::PathBuf {

@@ -318,42 +318,32 @@ pub fn current_exe_canonical() -> Option<PathBuf> {
         .map(|p| p.canonicalize().unwrap_or(p))
 }
 
-/// Create [`daemon_bin_dir`] holding a link to this binary under the name of
-/// every command its install has (design §5 "P2, rev 5"): `pidash` and
-/// `opendash` for a `pidash` install, `opendash` alone for an `opendash`
-/// install. Recreated on every call so it follows self-updates; a
-/// `read_link` fast-path keeps steady-state calls (one per run) to a single
-/// syscall. Never fails the caller: on any error a warning is logged and the
+/// Create [`daemon_bin_dir`] holding a link to this binary under both
+/// command names, `pidash` and `opendash`, whichever line the install is on.
+/// This directory is the daemon's own, prepended to agent runs' `PATH` only:
+/// it adds no command to the user's install (design §5 "P2, rev 5"). Agent
+/// guidance, skills and users' prompt overrides still say `pidash issue …`,
+/// so an `opendash` install's agents need a `pidash` that is this daemon.
+/// Recreated on every call so it follows self-updates; a `read_link`
+/// fast-path keeps steady-state calls (one per run) to a single syscall.
+/// Never fails the caller: on any error a warning is logged and the
 /// directory is still returned, leaving resolution exactly as it was before
-/// the pin existed. `opendash` on a `pidash` install resolves through
-/// [`self_exe`] to `pidash`, so agent runs always get commands that are this
+/// the pin existed. Either name resolves through [`self_exe`] to the
+/// install's own binary, so agent runs always get commands that are this
 /// daemon.
 pub fn ensure_daemon_pidash_link(data_dir: &Path) -> PathBuf {
-    let target = super::self_exe::self_exe();
-    let line = super::self_exe::line_of(&target);
-    ensure_daemon_links(data_dir, &target, line)
+    ensure_daemon_links(data_dir, &super::self_exe::self_exe())
 }
 
-fn ensure_daemon_links(data_dir: &Path, target: &Path, line: super::self_exe::Line) -> PathBuf {
-    use super::self_exe::{Line, pidash_bin_name};
+fn ensure_daemon_links(data_dir: &Path, target: &Path) -> PathBuf {
+    use super::self_exe::Line;
     let dir = daemon_bin_dir(data_dir);
     if let Err(e) = std::fs::create_dir_all(&dir) {
         tracing::warn!(dir = ?dir, error = %e, "could not create daemon bin dir");
         return dir;
     }
-    for name in line.bin_names() {
+    for name in Line::Pidash.bin_names() {
         pin_link(&dir, name, target, "daemon command");
-    }
-    // An `opendash` install has no `pidash`: drop a pin a former `pidash`
-    // install of this machine left, so agents do not get a command the
-    // install lacks.
-    if line == Line::Opendash {
-        let stale = dir.join(pidash_bin_name());
-        if stale.symlink_metadata().is_ok()
-            && let Err(e) = std::fs::remove_file(&stale)
-        {
-            tracing::warn!(path = ?stale, error = %e, "could not remove the pidash pin");
-        }
     }
     dir
 }
@@ -1413,22 +1403,20 @@ mod tests {
     }
 
     #[test]
-    fn an_opendash_install_pins_only_opendash() {
-        use super::super::self_exe::{Line, opendash_bin_name, pidash_bin_name};
+    fn an_opendash_install_still_gives_agents_a_pidash() {
+        use super::super::self_exe::{opendash_bin_name, pidash_bin_name};
         let data_dir = tempfile::tempdir().expect("tempdir for data dir");
         let target = current_exe_canonical().expect("current exe resolves");
-        // A `pidash` install pinned both names first (as before a takeover).
-        let dir = ensure_daemon_links(data_dir.path(), &target, Line::Pidash);
-        assert!(dir.join(pidash_bin_name()).symlink_metadata().is_ok());
-        assert!(dir.join(opendash_bin_name()).symlink_metadata().is_ok());
-        let dir = ensure_daemon_links(data_dir.path(), &target, Line::Opendash);
+        let dir = ensure_daemon_links(data_dir.path(), &target);
         assert_eq!(
             std::fs::read_link(dir.join(opendash_bin_name())).expect("opendash pin"),
             target
         );
-        assert!(
-            dir.join(pidash_bin_name()).symlink_metadata().is_err(),
-            "an opendash install must not give agents a pidash command"
+        // Agent guidance says `pidash issue …`: the daemon's private pin
+        // keeps that working on an `opendash` install.
+        assert_eq!(
+            std::fs::read_link(dir.join(pidash_bin_name())).expect("pidash pin"),
+            target
         );
     }
 
