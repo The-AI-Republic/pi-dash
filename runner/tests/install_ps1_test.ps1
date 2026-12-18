@@ -85,15 +85,16 @@ if (-not (Test-Path $fakeExe)) { throw "could not build $fakeExe" }
 $python = @(Get-Command python.exe, python3.exe -CommandType Application -ErrorAction SilentlyContinue)[0]
 if (-not $python) { throw 'these tests need Python to stamp install.ps1 (runner/scripts/pin_install_wrappers.py)' }
 $pinScript = (Resolve-Path (Join-Path $PSScriptRoot '..\scripts\pin_install_wrappers.py')).Path
-$releaseTag = 'opendash-v0.1.40'
+# The pidash line (pidash-v): its archive holds pidash.exe and opendash.exe
+# (rename design §5 "P2, rev 5"). runner/tests/install_sh_test.sh covers the
+# opendash line and its takeover of a pidash install.
+$releaseTag = 'pidash-v0.1.41'
 $archiveName = 'pidash-x86_64-pc-windows-msvc.zip'
 
-# The archive: pidash.exe at the top, as cargo-dist zips it.
+# The archive: pidash.exe and opendash.exe at the top, as cargo-dist zips them.
 $zipSource = Join-Path $work 'zip-source'
 New-Item -ItemType Directory -Path $zipSource | Out-Null
 Copy-Item -LiteralPath $fakeExe -Destination (Join-Path $zipSource 'pidash.exe')
-# The runner package has two binaries (rename design §5 "P2, rev 5"):
-# cargo-dist's real installer copies both out of the archive.
 Copy-Item -LiteralPath $fakeExe -Destination (Join-Path $zipSource 'opendash.exe')
 $fakeArchive = Join-Path $work $archiveName
 Compress-Archive -Path (Join-Path $zipSource 'pidash.exe'), (Join-Path $zipSource 'opendash.exe') -DestinationPath $fakeArchive
@@ -113,7 +114,9 @@ Expand-Archive -LiteralPath $src -DestinationPath $tmp
 Write-Host "fake-installer: PIDASH_INSTALL_DIR=$env:PIDASH_INSTALL_DIR CARGO_DIST_FORCE_INSTALL_DIR=$env:CARGO_DIST_FORCE_INSTALL_DIR"
 $dest = if ($env:CARGO_DIST_FORCE_INSTALL_DIR) { $env:CARGO_DIST_FORCE_INSTALL_DIR } else { Join-Path $HOME '.local\bin' }
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
-Copy-Item -LiteralPath (Join-Path $tmp 'pidash.exe') -Destination (Join-Path $dest 'pidash.exe') -Force
+foreach ($exe in Get-ChildItem -LiteralPath $tmp -Filter '*.exe') {
+    Copy-Item -LiteralPath $exe.FullName -Destination (Join-Path $dest $exe.Name) -Force
+}
 Remove-Item -Recurse -Force -LiteralPath $tmp
 Write-Host "fake-installer: installed from $ArtifactDownloadUrl"
 '@
@@ -352,19 +355,18 @@ function Test-IexCase([string] $shell, [string] $name, [string] $installerBody, 
     }
 }
 
-# The wrapper lays a real `opendash.exe` copy beside pidash.exe
-# (design §5 P2): no .cmd shim, refreshed by `pidash update`.
-function Test-OpendashAliasCopy([string] $shell, [string] $installerBody) {
+# The pidash line installs both commands from its archive; the wrapper
+# creates neither (no alias copy since rev 5).
+function Test-PidashLineInstallsBothCommands([string] $shell, [string] $installerBody) {
     $release = New-FakeRelease $installerBody
     Set-CaseEnv $release.Base 0 ''
     $expectedDir = Join-Path $script:caseHome '.local\bin'
     $r = Invoke-ViaIex $shell $release.Wrapper
-    $pidashExe = Join-Path $expectedDir 'pidash.exe'
-    $aliasExe = Join-Path $expectedDir 'opendash.exe'
-    $same = (Test-Path -PathType Leaf -LiteralPath $aliasExe) -and `
-        ((Get-FileHash -Algorithm SHA256 -LiteralPath $aliasExe).Hash -eq `
-         (Get-FileHash -Algorithm SHA256 -LiteralPath $pidashExe).Hash)
-    Assert-Case "install + opendash.exe copy matches pidash.exe" $same $r.Output
+    $both = (Test-Path -PathType Leaf -LiteralPath (Join-Path $expectedDir 'pidash.exe')) -and `
+        (Test-Path -PathType Leaf -LiteralPath (Join-Path $expectedDir 'opendash.exe'))
+    Assert-Case "install / pidash.exe and opendash.exe from the archive" $both $r.Output
+    $noCopy = -not ($r.Output -match 'Could not write opendash.exe')
+    Assert-Case "install / the wrapper writes no alias" $noCopy $r.Output
 }
 
 # ---------------------------------------------------------------- cases
@@ -393,7 +395,7 @@ function Test-OpendashAliasCopy([string] $shell, [string] $installerBody) {
             -ReleaseBase '\\127.0.0.1\releases' -ExpectUntouched -RejectText @('fake-pidash:', 'Could not download')
         Test-IexCase $shell 'binary missing after install' $installerNoBinary 0 1 @('pidash.exe not found')
         Test-IexCase $shell 'install + login succeed' $installerOk 0 0 @('fake-pidash: engine install --from', 'fake-installer: installed from file:', 'fake-pidash: auth login') -NeedsInteractive `
-            -ExpectOnPath -RejectText @('another copy of pidash')
+            -ExpectOnPath -RejectText @('another copy of the runner')
         Test-IexCase $shell 'login fails' $installerOk 7 7 @('fake-pidash: engine install', 'fake-pidash: auth login') -NeedsInteractive
         # A self-host URL reaches login as given; without one the wrapper
         # names no server, and it never adds --force.
@@ -414,9 +416,9 @@ function Test-OpendashAliasCopy([string] $shell, [string] $installerBody) {
                 -DifferentUserProfile -ExpectOnPath
         }
         # An MSI copy on the system PATH would shadow the new install: warn.
-        Test-IexCase $shell 'older MSI copy present' $installerOk 0 0 @('another copy of pidash', 'pidash\bin\pidash.exe', 'Installed apps') -NeedsInteractive `
+        Test-IexCase $shell 'older MSI copy present' $installerOk 0 0 @('another copy of the runner', 'pidash\bin\pidash.exe', 'Installed apps') -NeedsInteractive `
             -MsiCopy -ExpectOnPath
-        Test-OpendashAliasCopy $shell $installerOk
+        Test-PidashLineInstallsBothCommands $shell $installerOk
 
         # The installer cargo-dist really generates, not the fake: the
         # wrapper's file:// hand-off must work with it, it must install where

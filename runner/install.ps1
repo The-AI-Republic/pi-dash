@@ -79,10 +79,17 @@
 
     # Stamped at release time. The copy in the source tree is not a release.
     $releaseTag = '@PIDASH_RELEASE_TAG@'
-    $archive = 'pidash-x86_64-pc-windows-msvc.zip'
+    # The release line (rename design §5 "P2, rev 5"): `pidash` (pidash-v,
+    # pidash.exe and opendash.exe) or `opendash` (opendash-v, opendash.exe
+    # only). The commands come from the release archive; this script places
+    # what the archive holds and creates no name of its own.
+    $line = '@PIDASH_LINE@'
+    $archive = "$line-x86_64-pc-windows-msvc.zip"
+    $installerName = "$line-installer.ps1"
+    $manifest = if ($line -eq 'opendash') { 'opendash-release-manifest.json' } else { 'release-manifest.json' }
     $pinned = @{
-        'pidash-x86_64-pc-windows-msvc.zip' = '@PIDASH_SHA256:pidash-x86_64-pc-windows-msvc.zip@'
-        'pidash-installer.ps1' = '@PIDASH_SHA256:pidash-installer.ps1@'
+        ("$line-x86_64-pc-windows-msvc.zip") = '@PIDASH_SHA256:LINE-x86_64-pc-windows-msvc.zip@'
+        ("$line-installer.ps1") = '@PIDASH_SHA256:LINE-installer.ps1@'
     }
     $releases = 'https://github.com/The-AI-Republic/pi-dash/releases/download'
     if ($env:PIDASH_RELEASE_DOWNLOAD_URL) { $releases = $env:PIDASH_RELEASE_DOWNLOAD_URL }
@@ -92,7 +99,7 @@
         param([string] $message)
         Write-Host ''
         Write-Host "Error: $message"
-        Write-Host 'Nothing was installed and an existing pidash was left as it was.'
+        Write-Host 'Nothing was installed and an existing install was left as it was.'
         $global:LASTEXITCODE = 1
     }
 
@@ -105,18 +112,33 @@
         }
     }
 
-    if (($releaseTag -notlike 'opendash-v[0-9]*') -and ($releaseTag -notlike 'pidash-v[0-9]*')) {
+    if (-not ((($line -eq 'opendash') -and ($releaseTag -like 'opendash-v[0-9]*')) -or
+              (($line -eq 'pidash') -and ($releaseTag -like 'pidash-v[0-9]*')))) {
         & $fail 'this install.ps1 is not from an Open Dash runner release. Use the install.ps1 attached to an opendash-v<version> release on GitHub.'
         return
     }
 
-    $installDir = if ($env:PIDASH_INSTALL_DIR) { $env:PIDASH_INSTALL_DIR } elseif ($env:CARGO_DIST_FORCE_INSTALL_DIR) { $env:CARGO_DIST_FORCE_INSTALL_DIR } else { Join-Path $HOME '.local\bin' }
-    $work = Join-Path ([System.IO.Path]::GetTempPath()) "pidash-install-$([guid]::NewGuid())"
-    # Only what the new pidash verifies goes in here; cargo-dist's installer
-    # is pointed at this directory.
+    $installDir = if ($env:OPENDASH_INSTALL_DIR) { $env:OPENDASH_INSTALL_DIR } elseif ($env:PIDASH_INSTALL_DIR) { $env:PIDASH_INSTALL_DIR } elseif ($env:CARGO_DIST_FORCE_INSTALL_DIR) { $env:CARGO_DIST_FORCE_INSTALL_DIR } else { Join-Path $HOME '.local\bin' }
+    $work = Join-Path ([System.IO.Path]::GetTempPath()) "$line-install-$([guid]::NewGuid())"
+    # Only what the new binary verifies goes in here; the line's installer is
+    # pointed at this directory.
     $releaseDir = Join-Path $work 'release'
     $unpacked = Join-Path $work 'unpacked'
     New-Item -ItemType Directory -Force -Path $releaseDir, $unpacked | Out-Null
+
+    # Which install this computer already has in $installDir: pidash.exe is a
+    # pidash install; opendash.exe with no pidash.exe beside it is an opendash
+    # install. Installing the opendash line over a pidash install takes it
+    # over (one daemon per computer); the pidash line never replaces opendash.
+    $existingPidash = Join-Path $installDir 'pidash.exe'
+    $hasPidash = Test-Path -PathType Leaf -LiteralPath $existingPidash
+    $hasOpendashOnly = (-not $hasPidash) -and (Test-Path -PathType Leaf -LiteralPath (Join-Path $installDir 'opendash.exe'))
+    if (($line -eq 'pidash') -and $hasOpendashOnly) {
+        Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue
+        & $fail 'this computer has the opendash install, which replaced pidash. Update it with `opendash update`, or use the install.ps1 attached to an opendash-v<version> release.'
+        return
+    }
+    $takeover = ($line -eq 'opendash') -and $hasPidash
     try {
         # Download `name` from this release to `dest`; $null on failure.
         $download = {
@@ -147,14 +169,14 @@
             return $true
         }
 
-        Write-Host "==> Downloading pidash $releaseTag ($archive)..."
-        $installerPath = Join-Path $work 'pidash-installer.ps1'
-        if (-not (& $download 'pidash-installer.ps1' $installerPath)) { & $fail 'the download failed.'; return }
-        if (-not (& $matchesPin 'pidash-installer.ps1' $installerPath)) { return }
+        Write-Host "==> Downloading $line $releaseTag ($archive)..."
+        $installerPath = Join-Path $work $installerName
+        if (-not (& $download $installerName $installerPath)) { & $fail 'the download failed.'; return }
+        if (-not (& $matchesPin $installerName $installerPath)) { return }
         $archivePath = Join-Path $releaseDir $archive
         if (-not (& $download $archive $archivePath)) { & $fail 'the download failed.'; return }
         if (-not (& $matchesPin $archive $archivePath)) { return }
-        foreach ($name in 'release-manifest.json', 'release-manifest.json.sigstore.json') {
+        foreach ($name in $manifest, "$manifest.sigstore.json") {
             if (-not (& $download $name (Join-Path $releaseDir $name))) { & $fail 'the download failed.'; return }
         }
 
@@ -164,28 +186,34 @@
             & $fail "could not unpack ${archive}: $_"
             return
         }
-        $newPidash = Join-Path $unpacked 'pidash.exe'
-        if (-not (Test-Path -PathType Leaf -LiteralPath $newPidash)) {
-            & $fail "$archive holds no pidash.exe."
+        $newBin = Join-Path $unpacked "$line.exe"
+        if (-not (Test-Path -PathType Leaf -LiteralPath $newBin)) {
+            & $fail "$archive holds no $line.exe."
             return
         }
 
-        # The new pidash checks the signed manifest, the archive against it
+        # The new binary checks the signed manifest, the archive against it
         # and the Open Dash Agent payload, then installs the agent for the
-        # pidash that will live in $installDir. The agent goes in beside any
-        # version already there, so the pidash installed today keeps working
+        # install that will live in $installDir. The agent goes in beside any
+        # version already there, so the runner installed today keeps working
         # if anything after this fails.
         Write-Host ''
         Write-Host '==> Verifying the signed release and installing the Open Dash Agent...'
         try {
-            & $newPidash engine install --from $releaseDir --install-dir $installDir
+            & $newBin engine install --from $releaseDir --install-dir $installDir
         } catch {
             Write-Host "  $_"
             $global:LASTEXITCODE = 1
         }
         if ($LASTEXITCODE -ne 0) {
-            & $fail "pidash $releaseTag did not verify, or its Open Dash Agent could not be installed (see above)."
+            & $fail "$line $releaseTag did not verify, or its Open Dash Agent could not be installed (see above)."
             return
+        }
+
+        if ($takeover) {
+            Write-Host ''
+            Write-Host '==> Stopping the pidash daemon (opendash replaces it)...'
+            try { & $existingPidash stop 2>&1 | Out-Null } catch { }
         }
 
         # The cargo-dist installer ends every failure with `exit 1`. Run it in a
@@ -195,13 +223,13 @@
         # execution-policy handling and the installer's own policy check behave
         # the same as a direct iex. It installs from the verified local copy.
         Write-Host ''
-        Write-Host '==> Installing pidash...'
+        Write-Host "==> Installing $line..."
         $artifactUrl = ([uri]($releaseDir + [System.IO.Path]::DirectorySeparatorChar)).AbsoluteUri
         $quote = { param([string] $s) "'" + $s.Replace("'", "''") + "'" }
-        # The child is told the install directory explicitly, under both
-        # variables cargo-dist's installer reads, so pidash.exe lands where
-        # the agent was just installed and where the check below looks.
-        $childCommand = "`$env:PIDASH_INSTALL_DIR = $(& $quote $installDir); `$env:CARGO_DIST_FORCE_INSTALL_DIR = $(& $quote $installDir); & ([scriptblock]::Create((Get-Content -Raw -LiteralPath $(& $quote $installerPath)))) -ArtifactDownloadUrl $(& $quote $artifactUrl)"
+        # The child is told the install directory explicitly, under every
+        # variable the line's installer reads, so the commands land where the
+        # agent was just installed and where the check below looks.
+        $childCommand = "`$env:OPENDASH_INSTALL_DIR = $(& $quote $installDir); `$env:PIDASH_INSTALL_DIR = $(& $quote $installDir); `$env:CARGO_DIST_FORCE_INSTALL_DIR = $(& $quote $installDir); & ([scriptblock]::Create((Get-Content -Raw -LiteralPath $(& $quote $installerPath)))) -ArtifactDownloadUrl $(& $quote $artifactUrl)"
         $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($childCommand))
         $shellExe = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' }
         $shell = Join-Path $PSHOME $shellExe
@@ -212,38 +240,46 @@
     }
     if ($installerExit -ne 0) {
         Write-Host ''
-        Write-Host "The pidash installer failed (exit code $installerExit). See the error above."
+        Write-Host "The $line installer failed (exit code $installerExit). See the error above."
         Write-Host "The Open Dash Agent for $releaseTag was added beside any version already installed;"
-        Write-Host 'pidash itself was not replaced, and an existing pidash still uses the agent it had.'
+        Write-Host 'the runner itself may not be complete, and an existing install still uses the agent it had.'
         Write-Host 'Run this installer again to finish.'
         $global:LASTEXITCODE = $installerExit
         return
     }
 
-    # cargo-dist drops pidash.exe into PowerShell's home directory under .local\bin
-    # (install-path = "~/.local/bin" in dist-workspace.toml), or into the
+    # The line's installer drops <line>.exe into .local\bin under the user's
+    # home (install-path = "~/.local/bin" in dist-workspace.toml), or into the
     # directory the wrapper named when the user overrides it. If a future release
     # moves it, surface a clear error instead of silently continuing.
-    $pidashBin = Join-Path $installDir 'pidash.exe'
-    if (-not (Test-Path -PathType Leaf -LiteralPath $pidashBin)) {
+    $runnerBin = Join-Path $installDir "$line.exe"
+    if (-not (Test-Path -PathType Leaf -LiteralPath $runnerBin)) {
         Write-Host ''
-        Write-Host "pidash.exe not found at $pidashBin after install."
-        Write-Host 'Run this installer again, then `pidash auth login`.'
+        Write-Host "$line.exe not found at $runnerBin after install."
+        Write-Host "Run this installer again, then ``$line auth login``."
         $global:LASTEXITCODE = 1
         return
     }
 
-    # The `opendash` alias (design §5 P2): a real opendash.exe copy beside
-    # pidash.exe (no .cmd shim — cmd.exe rewrites % ^ & | < > ! in arguments
-    # agents pass), refreshed by `pidash update` on every update.
-    try {
-        Copy-Item -Force -LiteralPath $pidashBin -Destination (Join-Path $installDir 'opendash.exe')
-    } catch {
+    if ($takeover) {
+        # One daemon per computer: the opendash install replaces the pidash
+        # one. Config, sign-in and runners stay; `opendash install` rewrites the
+        # service for opendash.exe and restarts the daemon when the computer is
+        # set up. A running pidash.exe cannot be deleted, only renamed.
+        try {
+            Remove-Item -Force -LiteralPath $existingPidash -ErrorAction Stop
+        } catch {
+            $aside = "$existingPidash.old-$([guid]::NewGuid())"
+            try { Move-Item -Force -LiteralPath $existingPidash -Destination $aside -ErrorAction Stop } catch { }
+        }
+        Remove-Item -Force -LiteralPath (Join-Path $env:LOCALAPPDATA 'pidash\pidash-receipt.json') -ErrorAction SilentlyContinue
         Write-Host ''
-        Write-Host "Could not write opendash.exe next to $pidashBin"
-        Write-Host "  $_"
-        $global:LASTEXITCODE = 1
-        return
+        Write-Host '==> Moving the service to opendash...'
+        & $runnerBin install
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host 'opendash was installed and pidash removed, but the service could not be moved to opendash. Run `opendash install`.'
+            return
+        }
     }
 
     # An older copy on PATH — typically the MSI's Program Files\pidash\bin,
@@ -253,17 +289,17 @@
     # PATH can shadow the new one (the MSI's PATH feature is optional), so
     # PATH is what we search. Checked before the PATH change below so
     # Get-Command still sees the pre-install PATH.
-    $pidashFull = [System.IO.Path]::GetFullPath($pidashBin)
+    $runnerFull = [System.IO.Path]::GetFullPath($runnerBin)
     $otherCopies = @(
-        Get-Command pidash.exe -All -CommandType Application -ErrorAction SilentlyContinue |
+        Get-Command "$line.exe", 'pidash.exe' -All -CommandType Application -ErrorAction SilentlyContinue |
             ForEach-Object { $_.Source }
     ) | Where-Object { $_ } |
         ForEach-Object { [System.IO.Path]::GetFullPath($_) } |
-        Where-Object { $_ -ne $pidashFull } |
+        Where-Object { $_ -ne $runnerFull -and [System.IO.Path]::GetDirectoryName($_) -ne [System.IO.Path]::GetDirectoryName($runnerFull) } |
         Sort-Object -Unique
     if ($otherCopies) {
         Write-Host ''
-        Write-Host 'Warning: another copy of pidash is also installed:'
+        Write-Host 'Warning: another copy of the runner is also installed:'
         foreach ($copy in $otherCopies) { Write-Host "  $copy" }
         Write-Host 'New terminals may run that copy instead of the one just installed.'
         Write-Host 'If it came from the MSI, remove it in Settings > Apps > Installed apps > pidash.'
@@ -308,21 +344,29 @@
     if (-not [Environment]::UserInteractive) {
         Write-Host 'No interactive console detected — skipping auto-auth.'
         if ($serverUrl) {
-            Write-Host "Run ``pidash auth login --no-browser --url $serverUrl``, approve the printed URL from"
-            Write-Host 'another browser, then run `pidash runner add --project <PROJECT>`.'
+            Write-Host "Run ``$line auth login --no-browser --url $serverUrl``, approve the printed URL from"
+            Write-Host "another browser, then run ``$line runner add --project <PROJECT>``."
         } else {
-            Write-Host 'Run `pidash auth login --no-browser`, approve the printed URL from'
-            Write-Host 'another browser, then run `pidash runner add --project <PROJECT>`.'
+            Write-Host "Run ``$line auth login --no-browser``, approve the printed URL from"
+            Write-Host "another browser, then run ``$line runner add --project <PROJECT>``."
             Write-Host '(Self-hosted Open Dash? Add `--url <YOUR-URL>` to the login command.)'
         }
         $global:LASTEXITCODE = 0
         return
     }
 
+    if ($takeover) {
+        Write-Host ''
+        Write-Host 'pidash has been replaced by opendash on this computer; your sign-in,'
+        Write-Host 'settings and runners are kept. Scripts that call `pidash` must now call `opendash`.'
+        $global:LASTEXITCODE = 0
+        return
+    }
+
     if ($serverUrl) {
-        & $pidashBin auth login --url $serverUrl
+        & $runnerBin auth login --url $serverUrl
     } else {
-        & $pidashBin auth login
+        & $runnerBin auth login
     }
 }
 

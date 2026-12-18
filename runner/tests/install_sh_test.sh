@@ -27,9 +27,12 @@ set -eu
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RUNNER="$(cd "$HERE/.." && pwd)"
-# Every release is published under both tags; the cases run the Open Dash
-# one, and case_legacy_tag_release the legacy one.
-TAG="opendash-v0.1.40"
+# Each release line has its own tag and wrapper (rename design §5 "P2, rev
+# 5"): pidash-v ships `pidash` and `opendash`, opendash-v only `opendash`.
+# Most cases run the pidash line, which behaves as before; the opendash cases
+# set TAG themselves.
+TAG="pidash-v0.1.41"
+line_of() { echo "${1%%-v*}"; }
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -44,13 +47,13 @@ fail() {
 # ------------------------------------------------------------------ fixtures
 
 write_fake_pidash() {
-  # $1: path, $2: label printed by --version
+  # $1: path, $2: label printed by --version, $3: command name (default pidash)
   cat >"$1" <<EOF
 #!/bin/sh
 echo "\$0 \$*" >>"\$FAKE_LOG"
 case "\${1:-}" in
   engine) exit "\${FAKE_ENGINE_EXIT:-0}" ;;
-  --version) echo "pidash $2" ;;
+  --version) echo "${3:-pidash} $2" ;;
   auth) echo "fake auth \$*" ;;
 esac
 EOF
@@ -67,32 +70,37 @@ EOF
 # installer declares for the gnu archives, the way cargo-dist writes it.
 make_release() {
   real_installer="${1:-}"
+  line="$(line_of "$TAG")"
   rel="$WORK/releases/$TAG"
-  rm -rf "$WORK/releases"
+  rm -rf "${WORK:?}/releases"
   mkdir -p "$rel"
+  # The pidash line's archives carry both commands; the opendash line's only
+  # opendash.
+  if [ "$line" = pidash ]; then commands="pidash opendash"; else commands="opendash"; fi
   for target in aarch64-apple-darwin aarch64-unknown-linux-gnu \
     aarch64-unknown-linux-musl x86_64-apple-darwin \
     x86_64-unknown-linux-gnu x86_64-unknown-linux-musl; do
-    src="$WORK/src/pidash-$target"
-    rm -rf "$WORK/src"
+    src="$WORK/src/$line-$target"
+    rm -rf "${WORK:?}/src"
     mkdir -p "$src/engine/0.153.4"
-    write_fake_pidash "$src/pidash" NEW
-    # The runner package has two binaries (rename design §5 "P2, rev 5"):
-    # cargo-dist's real installer moves both out of the archive.
-    write_fake_pidash "$src/opendash" NEW
+    for c in $commands; do write_fake_pidash "$src/$c" NEW "$c"; done
     echo engine >"$src/engine/0.153.4/pidash-agent-engine"
-    tar -cJf "$rel/pidash-$target.tar.xz" -C "$WORK/src" "pidash-$target"
+    tar -cJf "$rel/$line-$target.tar.xz" -C "$WORK/src" "$line-$target"
   done
-  rm -rf "$WORK/src"
-  echo "not used on this host" >"$rel/pidash-x86_64-pc-windows-msvc.zip"
-  echo "not used on this host" >"$rel/pidash-installer.ps1"
-  cat >"$rel/pidash-installer.sh" <<'EOF'
+  rm -rf "${WORK:?}/src"
+  echo "not used on this host" >"$rel/$line-x86_64-pc-windows-msvc.zip"
+  echo "not used on this host" >"$rel/$line-installer.ps1"
+  # A fake of the line's cargo-dist installer: it installs every command the
+  # one archive it is pointed at holds, moving each into place as cargo-dist
+  # does (a rename, so an existing link is replaced, never written through),
+  # and writes the line's receipt.
+  sed "s/@LINE@/$line/g" >"$rel/$line-installer.sh" <<'EOF'
 #!/bin/sh
 set -eu
 echo "INSTALLER_DOWNLOAD_URL=$INSTALLER_DOWNLOAD_URL" >>"$FAKE_INSTALLER_LOG"
 [ -z "${FAKE_INSTALLER_EXIT:-}" ] || exit "$FAKE_INSTALLER_EXIT"
 dir="${INSTALLER_DOWNLOAD_URL#file://}"
-set -- "$dir"/pidash-*.tar.xz
+set -- "$dir"/@LINE@-*.tar.xz
 if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
   echo "fake installer: expected exactly one archive in $dir" >&2
   exit 1
@@ -101,27 +109,49 @@ echo "ARCHIVE=$(basename "$1")" >>"$FAKE_INSTALLER_LOG"
 tmp="$(mktemp -d)"
 tar -xJf "$1" -C "$tmp"
 echo "PIDASH_INSTALL_DIR=${PIDASH_INSTALL_DIR:-}" >>"$FAKE_INSTALLER_LOG"
+echo "OPENDASH_INSTALL_DIR=${OPENDASH_INSTALL_DIR:-}" >>"$FAKE_INSTALLER_LOG"
 echo "CARGO_DIST_FORCE_INSTALL_DIR=${CARGO_DIST_FORCE_INSTALL_DIR:-}" >>"$FAKE_INSTALLER_LOG"
 # Only the generic override: the wrapper must pass the directory explicitly
 # rather than rely on cargo-dist reading PIDASH_INSTALL_DIR from the user.
 dest="${CARGO_DIST_FORCE_INSTALL_DIR:-$HOME/.local/bin}"
 mkdir -p "$dest"
-cp "$tmp"/*/pidash "$dest/.pidash.tmp"
-mv "$dest/.pidash.tmp" "$dest/pidash"
-rm -rf "$tmp"
+for c in pidash opendash; do
+  for f in "$tmp"/@LINE@-*/"$c"; do
+    [ -f "$f" ] || continue
+    cp "$f" "$dest/.$c.tmp"
+    mv "$dest/.$c.tmp" "$dest/$c"
+  done
+done
+mkdir -p "$HOME/.config/@LINE@"
+echo '{"source":{"app_name":"@LINE@"}}' >"$HOME/.config/@LINE@/@LINE@-receipt.json"
+rm -rf "${tmp:?}"
 EOF
   # The glibc floors, in the shape cargo-dist's installer carries them
   # (pin_install_wrappers.py reads them from there).
   set -- ${FAKE_GLIBC_FLOOR:-2 17}
   for target in aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
-    printf '#        _archive="pidash-%s.tar.xz"\n#        if ! check_glibc "%s" "%s"; then\n' \
-      "$target" "$1" "$2" >>"$rel/pidash-installer.sh"
+    printf '#        _archive="%s-%s.tar.xz"\n#        if ! check_glibc "%s" "%s"; then\n' \
+      "$line" "$target" "$1" "$2" >>"$rel/$line-installer.sh"
   done
   if [ -n "$real_installer" ]; then
-    cp "$real_installer" "$rel/pidash-installer.sh"
+    if [ "$line" = opendash ]; then
+      # The opendash line's installer is derived from cargo-dist's, as the
+      # release workflow does (runner/scripts/make_opendash_line.py).
+      python3 -I - "$RUNNER/scripts" "$real_installer" "$rel/opendash-installer.sh" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import make_opendash_line as m
+text = open(sys.argv[2], encoding="utf-8").read()
+out = m.convert_installer(text, m.SH_RULES, m.SH_OPTIONAL, "pidash-installer.sh")
+open(sys.argv[3], "w", encoding="utf-8").write(out)
+PY
+    else
+      cp "$real_installer" "$rel/pidash-installer.sh"
+    fi
   fi
-  echo '{"schema":1}' >"$rel/release-manifest.json"
-  echo '{}' >"$rel/release-manifest.json.sigstore.json"
+  if [ "$line" = opendash ]; then manifest=opendash-release-manifest.json; else manifest=release-manifest.json; fi
+  echo '{"schema":1}' >"$rel/$manifest"
+  echo '{}' >"$rel/$manifest.sigstore.json"
   python3 -I "$RUNNER/scripts/pin_install_wrappers.py" --tag "$TAG" \
     --assets "$rel" "$RUNNER/install.sh" >/dev/null
 }
@@ -222,7 +252,7 @@ case_mixed_archive() {
   make_release
   # Swap this host's archives for ones from another build after stamping:
   # what a mixed or tampered release looks like to the wrapper.
-  for archive in "$WORK/releases/$TAG"/pidash-*.tar.xz; do
+  for archive in "$WORK/releases/$TAG"/$(line_of "$TAG")-*.tar.xz; do
     printf 'other build' >"$archive"
   done
   make_home
@@ -334,19 +364,97 @@ case_unstamped_wrapper() {
   pass "$name"
 }
 
-# The same release under its legacy tag (pidash-v<version>), with its own
-# stamped wrapper, installs the same way.
-case_legacy_tag_release() {
+# A home with no runner installed.
+make_empty_home() {
+  rm -rf "${WORK:?}/home" "${WORK:?}/log" "${WORK:?}/installer.log"
+  mkdir -p "$WORK/home/.local/bin"
+  : >"$WORK/log"
+}
+
+# The opendash line on a computer with no runner: only `opendash` is
+# installed, from the opendash archive, with the opendash manifest.
+case_opendash_fresh_install() {
   saved_tag="$TAG"
-  TAG="pidash-v0.1.40"
+  TAG="opendash-v0.1.41"
   make_release
-  make_home
+  make_empty_home
   run_wrapper "$WORK/releases/$TAG/install.sh"
   TAG="$saved_tag"
-  name="the release's legacy-tag wrapper (pidash-v<version>) installs from its own tag"
+  bin="$WORK/home/.local/bin"
+  name="the opendash line installs opendash only"
   if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
-  if [ "$(installed_version)" != "pidash NEW" ]; then fail "$name: the new pidash was not installed"; return; fi
-  grep -q "Downloading pidash pidash-v0.1.40 " "$WORK/out" || { fail "$name: did not download from its tag"; return; }
+  if [ "$(FAKE_LOG=/dev/null "$bin/opendash" --version 2>/dev/null)" != "opendash NEW" ]; then
+    fail "$name: opendash not installed"; return
+  fi
+  if [ -e "$bin/pidash" ]; then fail "$name: pidash was installed too"; return; fi
+  grep -q "Downloading opendash opendash-v0.1.41 " "$WORK/out" || { fail "$name: did not download from its tag"; return; }
+  grep -q "^ARCHIVE=opendash-" "$WORK/installer.log" || { fail "$name: not the opendash archive"; return; }
+  grep -q " engine install --from " "$WORK/log" || { fail "$name: the release was never verified"; return; }
+  grep -q "^OPENDASH_INSTALL_DIR=$bin\$" "$WORK/installer.log" || { fail "$name: OPENDASH_INSTALL_DIR not passed"; return; }
+  pass "$name"
+}
+
+# The pidash line installs both commands, as real files from its archive:
+# nothing is linked by the wrapper, and an alias 0.1.38–0.1.40 left is
+# replaced by the real opendash.
+case_pidash_line_installs_both_commands() {
+  make_release
+  make_home
+  ln -s pidash "$WORK/home/.local/bin/opendash"
+  run_wrapper "$WORK/releases/$TAG/install.sh"
+  bin="$WORK/home/.local/bin"
+  name="the pidash line installs pidash and opendash from its archive"
+  if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
+  if [ "$(installed_version)" != "pidash NEW" ]; then fail "$name: pidash not installed"; return; fi
+  if [ -L "$bin/opendash" ]; then fail "$name: opendash is still a link"; return; fi
+  if [ "$(FAKE_LOG=/dev/null "$bin/opendash" --version 2>/dev/null)" != "opendash NEW" ]; then
+    fail "$name: opendash is not the archive's opendash"; return
+  fi
+  pass "$name"
+}
+
+# The opendash line over a pidash install takes it over: the pidash daemon
+# is stopped, opendash installed, pidash and its receipt removed, and the
+# service moved to opendash with `opendash install`. No sign-in is started:
+# the computer is already set up.
+case_opendash_takes_over_pidash() {
+  saved_tag="$TAG"
+  TAG="opendash-v0.1.41"
+  make_release
+  make_home
+  ln -s pidash "$WORK/home/.local/bin/opendash"
+  mkdir -p "$WORK/home/.config/pidash"
+  echo '{}' >"$WORK/home/.config/pidash/pidash-receipt.json"
+  echo 'keep me' >"$WORK/home/.config/pidash/config.toml"
+  run_wrapper "$WORK/releases/$TAG/install.sh"
+  TAG="$saved_tag"
+  bin="$WORK/home/.local/bin"
+  name="the opendash line takes over a pidash install"
+  if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
+  grep -q "^$bin/pidash stop" "$WORK/log" || { fail "$name: the pidash daemon was not stopped"; return; }
+  if [ -e "$bin/pidash" ]; then fail "$name: pidash was not removed"; return; fi
+  if [ -L "$bin/opendash" ] || [ "$(FAKE_LOG=/dev/null "$bin/opendash" --version 2>/dev/null)" != "opendash NEW" ]; then
+    fail "$name: opendash is not the real new opendash"; return
+  fi
+  grep -q "^$bin/opendash install" "$WORK/log" || { fail "$name: the service was not moved to opendash"; return; }
+  if [ -e "$WORK/home/.config/pidash/pidash-receipt.json" ]; then fail "$name: the pidash receipt is left"; return; fi
+  [ -f "$WORK/home/.config/pidash/config.toml" ] || { fail "$name: the runner config was removed"; return; }
+  if grep -q ' auth login' "$WORK/log"; then fail "$name: sign-in was started on a set-up computer"; return; fi
+  grep -q 'pidash has been replaced by opendash' "$WORK/out" || { fail "$name: does not say pidash was replaced"; return; }
+  pass "$name"
+}
+
+# The pidash line never replaces an opendash install.
+case_pidash_line_refuses_an_opendash_install() {
+  make_release
+  make_empty_home
+  write_fake_pidash "$WORK/home/.local/bin/opendash" OLD opendash
+  run_wrapper "$WORK/releases/$TAG/install.sh"
+  name="the pidash line refuses to replace an opendash install"
+  if [ "$status" -eq 0 ]; then fail "$name (exit 0)"; return; fi
+  if [ -e "$WORK/home/.local/bin/pidash" ]; then fail "$name: pidash was installed"; return; fi
+  if [ -f "$WORK/installer.log" ]; then fail "$name: the installer ran"; return; fi
+  grep -q 'opendash update' "$WORK/out" || { fail "$name: does not point at opendash update"; return; }
   pass "$name"
 }
 
@@ -371,7 +479,7 @@ case_foreign_tag() {
 case_real_cargo_dist_installer() {
   # $1: install dir override ("" for cargo-dist's default)
   make_release "$CARGO_DIST_INSTALLER"
-  make_home
+  make_empty_home
   if [ -n "$1" ]; then
     name="the real cargo-dist installer installs the verified copy into PIDASH_INSTALL_DIR"
     PIDASH_INSTALL_DIR="$1"
@@ -384,14 +492,26 @@ case_real_cargo_dist_installer() {
   run_wrapper "$WORK/releases/$TAG/install.sh"
   unset PIDASH_INSTALL_DIR
   if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
-  if [ "$(FAKE_LOG=/dev/null "$dest/pidash" --version 2>/dev/null)" != "pidash NEW" ]; then
-    fail "$name: pidash not installed in $dest"
+  line="$(line_of "$TAG")"
+  name="$name ($line line)"
+  if [ "$(FAKE_LOG=/dev/null "$dest/$line" --version 2>/dev/null)" != "$line NEW" ]; then
+    fail "$name: $line not installed in $dest"
     return
   fi
-  receipt="$WORK/home/.config/pidash/pidash-receipt.json"
+  if [ "$line" = pidash ] && [ "$(FAKE_LOG=/dev/null "$dest/opendash" --version 2>/dev/null)" != "opendash NEW" ]; then
+    fail "$name: the pidash line did not install opendash in $dest"
+    return
+  fi
+  if [ "$line" = opendash ] && [ -e "$dest/pidash" ]; then
+    fail "$name: the opendash line installed pidash"
+    return
+  fi
+  receipt="$WORK/home/.config/$line/$line-receipt.json"
   if [ ! -f "$receipt" ]; then fail "$name: no install receipt"; return; fi
   grep -q "\"install_prefix\":\"$dest\"" "$receipt" ||
     { fail "$name: the receipt does not name $dest"; return; }
+  grep -q "\"app_name\":\"$line\"" "$receipt" ||
+    { fail "$name: the receipt is not for app $line"; return; }
   grep -q " engine install --from .* --install-dir $dest\$" "$WORK/log" ||
     { fail "$name: the agent was not installed for $dest"; return; }
   # Headless here, so the wrapper ends at its no-terminal auth hint.
@@ -458,25 +578,6 @@ case_self_host_url_headless_hint() {
   pass "$name"
 }
 
-# The install lays an `opendash` symlink beside `pidash` (design §5 P2),
-# refreshed by `pidash update` on every update.
-case_opendash_alias() {
-  make_release
-  make_home
-  run_wrapper "$WORK/releases/$TAG/install.sh"
-  name="install.sh installs an opendash symlink beside pidash"
-  if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
-  if [ ! -L "$WORK/home/.local/bin/opendash" ]; then
-    fail "$name: $WORK/home/.local/bin/opendash is not a symlink"
-    return
-  fi
-  if [ "$(readlink "$WORK/home/.local/bin/opendash")" != "pidash" ]; then
-    fail "$name: opendash does not point at pidash"
-    return
-  fi
-  pass "$name"
-}
-
 # Neither wrapper chooses a server: no hosted address (read from the
 # binary's own default) and no `--force` outside comments.
 case_wrappers_never_select_a_server() {
@@ -497,11 +598,18 @@ if [ -n "${CARGO_DIST_INSTALLER:-}" ]; then
   CARGO_DIST_INSTALLER="$(cd "$(dirname "$CARGO_DIST_INSTALLER")" && pwd)/$(basename "$CARGO_DIST_INSTALLER")"
   case_real_cargo_dist_installer ""
   case_real_cargo_dist_installer "$WORK/custom/bin"
+  saved_tag="$TAG"
+  TAG="opendash-v0.1.41"
+  case_real_cargo_dist_installer ""
+  TAG="$saved_tag"
 else
   echo "skip - the real cargo-dist installer cases (CARGO_DIST_INSTALLER not set)"
 fi
 case_custom_install_dir
-case_opendash_alias
+case_pidash_line_installs_both_commands
+case_opendash_fresh_install
+case_opendash_takes_over_pidash
+case_pidash_line_refuses_an_opendash_install
 case_mixed_archive
 case_tampered_installer
 case_unsigned_release
@@ -509,7 +617,6 @@ case_signature_or_payload_fails
 case_glibc_floor_follows_the_installer
 case_installer_fails_after_the_agent
 case_unstamped_wrapper
-case_legacy_tag_release
 case_foreign_tag
 case_self_host_url_reaches_login
 case_self_host_url_headless_hint
