@@ -5,8 +5,13 @@
 //! tables live here). The v1 handlers call these and map
 //! [`Error`](super::Error) onto their denial type.
 
+use sea_orm::{
+    ColumnTrait, EntityTrait, JoinType, PaginatorTrait, QueryFilter, QuerySelect, RelationTrait,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
+
+use pidash_db::entity::{git_code_review_links, workspaces};
 
 use super::{DbError, Error};
 
@@ -48,9 +53,10 @@ pub async fn fetch_pr_detail_row(
 /// `GithubPullRequestLink.objects.filter(...).order_by("-created_at")`
 /// (`pi_dash_cloud/mcp/tools.py:1258-1262`): base-manager soft-delete
 /// scope only (the FK traversal carries no related-manager guards),
-/// `-created_at` order, `[:limit]` slice. `$1` slug, `$2` project id,
-/// `$3` issue id, `$4` limit. The caller checked membership before
-/// calling. (Moved from the MCP read tools by PIDASHCONV-1661.)
+/// `-created_at` order with an `id` tiebreak, `LIMIT $4 OFFSET $5`
+/// window. `$1` slug, `$2` project id, `$3` issue id. The caller
+/// checked membership before calling. (Moved from the MCP read tools
+/// by PIDASHCONV-1661.)
 pub const PR_LINK_LIST_SQL: &str = "SELECT l.id, l.issue_id, l.project_id, l.workspace_id, \
      l.namespace AS repo_owner, l.repo_name, CAST(l.external_iid AS INTEGER) AS pr_number, \
      l.url, l.title, CASE WHEN l.state = 'merged' THEN 'closed' ELSE l.state END AS state, l.merged, l.draft, \
@@ -63,7 +69,7 @@ pub const PR_LINK_LIST_SQL: &str = "SELECT l.id, l.issue_id, l.project_id, l.wor
        AND l.issue_id = $3 \
        AND l.provider = 'github' \
        AND l.host_url = 'https://github.com' \
-     ORDER BY l.created_at DESC LIMIT $4";
+     ORDER BY l.created_at DESC, l.id ASC LIMIT $4 OFFSET $5";
 
 /// Full re-read of one link for serialization (attach's
 /// `_serialize_model(serializer, link)` over the model instance).
@@ -76,23 +82,56 @@ pub const PR_LINK_BY_ID_SQL: &str = "SELECT l.id, l.issue_id, l.project_id, l.wo
      WHERE l.deleted_at IS NULL AND l.id = $1 AND l.provider = 'github' AND l.host_url = 'https://github.com'";
 
 /// PR links of one issue in the MCP tool scope ([`PR_LINK_LIST_SQL`]).
-/// The `count` echoes the SLICED length, like Python's `len(links)`.
+/// PR links of one issue in the MCP tool scope ([`PR_LINK_LIST_SQL`]):
+/// the `limit` window past `offset` (`offset` is the page start,
+/// `>= 0` by the caller).
 pub async fn fetch_pr_link_list(
     pool: &PgPool,
     workspace_slug: &str,
     project_id: Uuid,
     issue_id: Uuid,
     limit: i64,
+    offset: i64,
 ) -> Result<Vec<sqlx::postgres::PgRow>, Error> {
     let rows = sqlx::query(PR_LINK_LIST_SQL)
         .bind(workspace_slug)
         .bind(project_id)
         .bind(issue_id)
         .bind(limit)
+        .bind(offset)
         .fetch_all(pool)
         .await
         .map_err(|error| DbError::new("pr-link-list", error))?;
     Ok(rows)
+}
+
+/// Filtered total for the page envelope (`total_count`): live PR links
+/// on the issue in the MCP tool scope — the same filters
+/// [`PR_LINK_LIST_SQL`] pages over, without the window. SeaORM-built
+/// (no new raw SQL).
+pub async fn count_pr_link_list(
+    pool: &PgPool,
+    workspace_slug: &str,
+    project_id: Uuid,
+    issue_id: Uuid,
+) -> Result<i64, Error> {
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    let total = git_code_review_links::Entity::find()
+        .join(
+            JoinType::InnerJoin,
+            git_code_review_links::Relation::Workspaces.def(),
+        )
+        .filter(workspaces::Column::Slug.eq(workspace_slug))
+        .filter(git_code_review_links::Column::ProjectId.eq(project_id))
+        .filter(git_code_review_links::Column::IssueId.eq(issue_id))
+        .filter(git_code_review_links::Column::DeletedAt.is_null())
+        .filter(git_code_review_links::Column::Provider.eq("github"))
+        .filter(git_code_review_links::Column::HostUrl.eq("https://github.com"))
+        .paginate(&db, u64::MAX)
+        .num_items()
+        .await
+        .map_err(|error| DbError::from_orm("pr-link-count", error))?;
+    Ok(i64::try_from(total).unwrap_or(i64::MAX))
 }
 
 /// One PR link by pk ([`PR_LINK_BY_ID_SQL`]), or `None`.
@@ -177,22 +216,42 @@ mod live {
             world.project_id,
             world.issue_id,
             10,
+            0,
         )
         .await
         .expect("list");
         assert_eq!(rows.len(), 2);
         let head: Uuid = rows[0].try_get("id").expect("id");
         assert_eq!(head, second);
+        let total =
+            count_pr_link_list(&db, &world.workspace_slug, world.project_id, world.issue_id)
+                .await
+                .expect("total");
+        assert_eq!(total, 2);
         let one = fetch_pr_link_list(
             &db,
             &world.workspace_slug,
             world.project_id,
             world.issue_id,
             1,
+            0,
         )
         .await
         .expect("limited");
         assert_eq!(one.len(), 1);
+        let page_two = fetch_pr_link_list(
+            &db,
+            &world.workspace_slug,
+            world.project_id,
+            world.issue_id,
+            1,
+            1,
+        )
+        .await
+        .expect("offset");
+        assert_eq!(page_two.len(), 1);
+        let tail: Uuid = page_two[0].try_get("id").expect("id");
+        assert_eq!(tail, first);
         // By-id re-read.
         let row = fetch_pr_link_by_id(&db, &first)
             .await
