@@ -166,6 +166,24 @@ describe("external open address guard", () => {
     expect(open).toHaveBeenCalledWith("https://app.example.test/board", "_blank", "noopener");
   });
 
+  it("hands contact schemes to the OS handler on the web platform", async () => {
+    const open = vi.fn();
+    vi.stubGlobal("window", { open });
+    await webPlatform.openExternal("mailto:sales@example.com");
+    expect(open).toHaveBeenCalledWith("mailto:sales@example.com", "_blank", "noopener");
+    await webPlatform.openExternal("tel:+15551234567");
+    expect(open).toHaveBeenCalledWith("tel:+15551234567", "_blank", "noopener");
+  });
+
+  it("still refuses dangerous schemes on the web platform", async () => {
+    const open = vi.fn();
+    vi.stubGlobal("window", { open });
+    for (const url of ["file:///etc/passwd", "data:text/plain,hi", "javascript:alert(1)"]) {
+      await expect(webPlatform.openExternal(url)).rejects.toThrow("non-web address");
+    }
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it("refuses a non-web address on the desktop platform before invoking native code", async () => {
     const invoke = vi.fn();
     vi.stubGlobal("window", {
@@ -184,6 +202,30 @@ describe("external open address guard", () => {
     });
     await desktopPlatform.openExternal("https://app.example.test/");
     expect(invoke).toHaveBeenCalledWith("open_in_browser", { url: "https://app.example.test/" });
+  });
+
+  it("invokes the native command for contact schemes on the desktop platform", async () => {
+    const invoke = vi.fn(async () => undefined);
+    vi.stubGlobal("window", {
+      __PIDASH_NATIVE_HTTP__: "https://api.test",
+      __TAURI__: { core: { invoke, Channel: class {} } },
+    });
+    await desktopPlatform.openExternal("mailto:support@airepublic.com");
+    expect(invoke).toHaveBeenCalledWith("open_in_browser", { url: "mailto:support@airepublic.com" });
+    await desktopPlatform.openExternal("tel:+15551234567");
+    expect(invoke).toHaveBeenCalledWith("open_in_browser", { url: "tel:+15551234567" });
+  });
+
+  it("still refuses dangerous schemes on the desktop platform", async () => {
+    const invoke = vi.fn();
+    vi.stubGlobal("window", {
+      __PIDASH_NATIVE_HTTP__: "https://api.test",
+      __TAURI__: { core: { invoke, Channel: class {} } },
+    });
+    for (const url of ["file:///etc/passwd", "data:text/plain,hi", "javascript:alert(1)"]) {
+      await expect(desktopPlatform.openExternal(url)).rejects.toThrow("non-web address");
+    }
+    expect(invoke).not.toHaveBeenCalled();
   });
 
   it("uses the browser fallback when the native open rejects", async () => {
