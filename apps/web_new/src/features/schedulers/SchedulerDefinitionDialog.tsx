@@ -30,7 +30,6 @@ function valueFromScheduler(scheduler: Scheduler | null): SchedulerDefinitionVal
   if (scheduler === null) return emptySchedulerDefinition();
   return {
     name: scheduler.name,
-    slug: scheduler.slug,
     description: scheduler.description,
     prompt: scheduler.prompt,
     color: scheduler.color,
@@ -42,7 +41,6 @@ function mergeServerErrors(error: unknown, clientErrors: SchedulerDefinitionErro
   const merged = { ...clientErrors };
   const fields: Array<[keyof SchedulerDefinitionValue, string]> = [
     ["name", "name"],
-    ["slug", "slug"],
     ["description", "description"],
     ["prompt", "prompt"],
     ["color", "color"],
@@ -51,6 +49,12 @@ function mergeServerErrors(error: unknown, clientErrors: SchedulerDefinitionErro
   for (const [local, remote] of fields) {
     const message = schedulerFieldError(error, remote);
     if (merged[local] === undefined && message !== undefined) merged[local] = message;
+  }
+  // The server derives the slug from the name (PDASHOSS01-319), so a slug
+  // refusal — from an older server — is really about the name typed above.
+  if (merged.name === undefined) {
+    const slugMessage = schedulerFieldError(error, "slug");
+    if (slugMessage !== undefined) merged.name = slugMessage;
   }
   return merged;
 }
@@ -75,9 +79,14 @@ function SchedulerDefinitionForm({
   const update = useUpdateScheduler(workspaceSlug);
   const mutation = editing ? update : create;
   const [value, setValue] = React.useState(() => valueFromScheduler(scheduler));
-  const [handleEdited, setHandleEdited] = React.useState(false);
   const [clientErrors, setClientErrors] = React.useState<SchedulerDefinitionErrors>({});
   const errors = mergeServerErrors(mutation.error, clientErrors);
+  // The handle is server-derived from the name (PDASHOSS01-319). Built-in
+  // definitions keep their stored handle; everything else takes effect on
+  // save, so the preview follows the name being typed.
+  const builtinHandle = scheduler !== null && scheduler.is_builtin ? scheduler.slug : null;
+  const derivedHandle = deriveSchedulerHandle(value.name);
+  const handlePreview = builtinHandle ?? derivedHandle;
 
   function change<K extends keyof SchedulerDefinitionValue>(field: K, next: SchedulerDefinitionValue[K]): void {
     setValue((current) => ({ ...current, [field]: next }));
@@ -91,7 +100,6 @@ function SchedulerDefinitionForm({
     if (scheduler === null) {
       await create.mutateAsync({
         name: value.name.trim(),
-        slug: value.slug,
         description: value.description,
         prompt: value.prompt,
         color: value.color,
@@ -128,23 +136,21 @@ function SchedulerDefinitionForm({
         {...errorProp(errors.name)}
         autoFocus
         onChange={(event) => {
-          const name = event.target.value;
-          change("name", name);
-          if (!editing && !handleEdited) change("slug", deriveSchedulerHandle(name));
+          change("name", event.target.value);
         }}
       />
-      <Input
-        label="Handle"
-        value={value.slug}
-        disabled={editing || mutation.isPending}
-        {...errorProp(errors.slug)}
-        hint={editing ? "Handles cannot change after creation." : "Used in scheduler links."}
-        autoComplete="off"
-        onChange={(event) => {
-          setHandleEdited(true);
-          change("slug", event.target.value.toLowerCase());
-        }}
-      />
+      <p className="text-meta text-(--text-muted)" data-testid="scheduler-handle-preview">
+        {builtinHandle !== null ? (
+          <>
+            Handle <span className="font-mono">{handlePreview}</span> stays the same for built-in schedulers.
+          </>
+        ) : (
+          <>
+            Handle <span className="font-mono">{handlePreview === "" ? "—" : handlePreview}</span> is set from
+            the name.
+          </>
+        )}
+      </p>
       <Textarea
         label="Description"
         value={value.description}
