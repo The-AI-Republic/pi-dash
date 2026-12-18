@@ -70,7 +70,12 @@ $fakeExe = Join-Path $work 'fake-pidash.exe'
 $fakeSource = @'
 public static class FakePidash {
     public static int Main(string[] args) {
-        System.Console.WriteLine("fake-pidash: " + string.Join(" ", args));
+        string joined = string.Join(" ", args);
+        string me = System.Diagnostics.Process.GetCurrentProcess().ProcessName;
+        System.Console.WriteLine("fake-pidash: " + joined);
+        System.Console.WriteLine("fake-exe: " + me + " " + joined);
+        string fail = System.Environment.GetEnvironmentVariable("FAKE_FAIL_COMMAND");
+        if (!string.IsNullOrEmpty(fail) && (me + " " + joined).StartsWith(fail)) { return 9; }
         string name = (args.Length > 0 && args[0] == "engine") ? "FAKE_PIDASH_ENGINE_EXIT" : "FAKE_PIDASH_EXIT";
         string code = System.Environment.GetEnvironmentVariable(name);
         return string.IsNullOrEmpty(code) ? 0 : int.Parse(code);
@@ -86,8 +91,8 @@ $python = @(Get-Command python.exe, python3.exe -CommandType Application -ErrorA
 if (-not $python) { throw 'these tests need Python to stamp install.ps1 (runner/scripts/pin_install_wrappers.py)' }
 $pinScript = (Resolve-Path (Join-Path $PSScriptRoot '..\scripts\pin_install_wrappers.py')).Path
 # The pidash line (pidash-v): its archive holds pidash.exe and opendash.exe
-# (rename design §5 "P2, rev 5"). runner/tests/install_sh_test.sh covers the
-# opendash line and its takeover of a pidash install.
+# (rename design §5 "P2, rev 5"). The opendash line (opendash-v, opendash.exe
+# only) and its takeover of a pidash install have their own cases below.
 $releaseTag = 'pidash-v0.1.41'
 $archiveName = 'pidash-x86_64-pc-windows-msvc.zip'
 
@@ -120,6 +125,12 @@ foreach ($exe in Get-ChildItem -LiteralPath $tmp -Filter '*.exe') {
 Remove-Item -Recurse -Force -LiteralPath $tmp
 Write-Host "fake-installer: installed from $ArtifactDownloadUrl"
 '@
+# The opendash line's archive and installer: opendash.exe alone.
+$opendashTag = 'opendash-v0.1.41'
+$opendashArchiveName = 'opendash-x86_64-pc-windows-msvc.zip'
+$opendashArchive = Join-Path $work $opendashArchiveName
+Compress-Archive -Path (Join-Path $zipSource 'opendash.exe') -DestinationPath $opendashArchive
+$opendashInstallerOk = $installerOk.Replace($archiveName, $opendashArchiveName)
 $installerFails = @'
 param([string] $ArtifactDownloadUrl, [switch] $NoModifyPath)
 $InformationPreference = "Continue"
@@ -147,6 +158,19 @@ function New-FakeRelease([string] $installerBody) {
     Set-Content -LiteralPath (Join-Path $dir 'release-manifest.json') -Value '{"schema":1}' -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $dir 'release-manifest.json.sigstore.json') -Value '{}' -Encoding ASCII
     & $python.Source -I $pinScript --tag $releaseTag --assets $dir $installPs1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "could not stamp install.ps1 for $dir" }
+    return [pscustomobject]@{ Base = $base; Dir = $dir; Wrapper = (Join-Path $dir 'install.ps1') }
+}
+# The same for an opendash-v release.
+function New-OpendashRelease {
+    $base = Join-Path $work "releases-$([guid]::NewGuid())"
+    $dir = Join-Path $base $opendashTag
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    Copy-Item -LiteralPath $opendashArchive -Destination (Join-Path $dir $opendashArchiveName)
+    Set-Content -LiteralPath (Join-Path $dir 'opendash-installer.ps1') -Value $opendashInstallerOk -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $dir 'opendash-release-manifest.json') -Value '{"schema":1}' -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $dir 'opendash-release-manifest.json.sigstore.json') -Value '{}' -Encoding ASCII
+    & $python.Source -I $pinScript --tag $opendashTag --assets $dir $installPs1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "could not stamp install.ps1 for $dir" }
     return [pscustomobject]@{ Base = $base; Dir = $dir; Wrapper = (Join-Path $dir 'install.ps1') }
 }
@@ -369,6 +393,68 @@ function Test-PidashLineInstallsBothCommands([string] $shell, [string] $installe
     Assert-Case "install / the wrapper writes no alias" $noCopy $r.Output
 }
 
+# The opendash line: a fresh install gets opendash.exe alone; over a pidash
+# install it takes over (pidash stops only once opendash.exe is in, the
+# service moves, then pidash.exe goes); if moving the service fails, pidash
+# is started again and kept. A pidash elsewhere on PATH is refused, and the
+# pidash line refuses to replace an opendash install.
+function Test-OpendashLine([string] $shell) {
+    Remove-Item Env:\PIDASH_URL, Env:\FAKE_FAIL_COMMAND -ErrorAction SilentlyContinue
+
+    $release = New-OpendashRelease
+    Set-CaseEnv $release.Base 0 ''
+    $dir = Join-Path $script:caseHome '.local\bin'
+    $r = Invoke-ViaIex $shell $release.Wrapper
+    Assert-Case 'opendash line / fresh install has opendash.exe' (Test-Path -PathType Leaf -LiteralPath (Join-Path $dir 'opendash.exe')) $r.Output
+    Assert-Case 'opendash line / fresh install has no pidash.exe' (-not (Test-Path -LiteralPath (Join-Path $dir 'pidash.exe'))) $r.Output
+
+    foreach ($label in @('takeover')) {
+        $release = New-OpendashRelease
+        Set-CaseEnv $release.Base 0 ''
+        $dir = Join-Path $script:caseHome '.local\bin'
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        Copy-Item -LiteralPath $fakeExe -Destination (Join-Path $dir 'pidash.exe')
+        $r = Invoke-ViaIex $shell $release.Wrapper
+        Assert-Case "opendash line / $label / pidash stopped" ($r.Output -match 'fake-exe: pidash stop') $r.Output
+        Assert-Case "opendash line / $label / service moved" ($r.Output -match 'fake-exe: opendash install') $r.Output
+        $stopAt = $r.Output.IndexOf('fake-exe: pidash stop')
+        $installedAt = $r.Output.IndexOf('fake-installer: installed')
+        Assert-Case "opendash line / $label / pidash keeps running until opendash.exe is in" ($installedAt -ge 0 -and $stopAt -gt $installedAt) $r.Output
+        Assert-Case "opendash line / $label / pidash.exe removed" (-not (Test-Path -LiteralPath (Join-Path $dir 'pidash.exe'))) $r.Output
+        Assert-Case "opendash line / $label / says pidash was replaced" ($r.Output -match 'pidash has been replaced by opendash') $r.Output
+        Assert-Case "opendash line / $label / no new sign-in" ($r.Output -notmatch 'auth login') $r.Output
+    }
+
+    $release = New-OpendashRelease
+    Set-CaseEnv $release.Base 0 ''
+    $env:FAKE_FAIL_COMMAND = 'opendash install'
+    $dir = Join-Path $script:caseHome '.local\bin'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Copy-Item -LiteralPath $fakeExe -Destination (Join-Path $dir 'pidash.exe')
+    $r = Invoke-ViaIex $shell $release.Wrapper
+    Remove-Item Env:\FAKE_FAIL_COMMAND -ErrorAction SilentlyContinue
+    Assert-Case 'opendash line / failed takeover / pidash.exe kept' (Test-Path -PathType Leaf -LiteralPath (Join-Path $dir 'pidash.exe')) $r.Output
+    Assert-Case 'opendash line / failed takeover / pidash service restored and started' `
+        (($r.Output -match 'fake-exe: pidash install') -and ($r.Output -match 'fake-exe: pidash start')) $r.Output
+    Assert-Case 'opendash line / failed takeover / says so' ($r.Output -match 'pidash was started again') $r.Output
+    Assert-Case 'opendash line / failed takeover / fails' ($r.Output -match 'SESSION-ALIVE exit=9 ') $r.Output
+
+    $release = New-OpendashRelease
+    Set-CaseEnv $release.Base 0 '' -MsiCopy
+    $r = Invoke-ViaIex $shell $release.Wrapper
+    Assert-Case 'opendash line / a pidash elsewhere is refused' (($r.Output -match 'outside') -and ($r.Output -match 'SESSION-ALIVE exit=1 ')) $r.Output
+    Assert-Case 'opendash line / a pidash elsewhere: nothing installed' ($r.Output -notmatch 'fake-installer:') $r.Output
+
+    $release = New-FakeRelease $installerOk
+    Set-CaseEnv $release.Base 0 ''
+    $dir = Join-Path $script:caseHome '.local\bin'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Copy-Item -LiteralPath $fakeExe -Destination (Join-Path $dir 'opendash.exe')
+    $r = Invoke-ViaIex $shell $release.Wrapper
+    Assert-Case 'pidash line / an opendash install is not replaced' `
+        (($r.Output -match 'this computer has the opendash install') -and -not (Test-Path -LiteralPath (Join-Path $dir 'pidash.exe'))) $r.Output
+}
+
 # ---------------------------------------------------------------- cases
 
     Test-DriveRootPathUpdate
@@ -419,6 +505,7 @@ function Test-PidashLineInstallsBothCommands([string] $shell, [string] $installe
         Test-IexCase $shell 'older MSI copy present' $installerOk 0 0 @('another copy of the runner', 'pidash\bin\pidash.exe', 'Installed apps') -NeedsInteractive `
             -MsiCopy -ExpectOnPath
         Test-PidashLineInstallsBothCommands $shell $installerOk
+        Test-OpendashLine $shell
 
         # The installer cargo-dist really generates, not the fake: the
         # wrapper's file:// hand-off must work with it, it must install where
@@ -480,7 +567,7 @@ Write-Host "CALLER-CONTINUED exit=`$LASTEXITCODE"
     } else {
         Remove-Item Env:\PIDASH_INSTALLER_SCRIPT -ErrorAction SilentlyContinue
     }
-    Remove-Item Env:\PIDASH_RELEASE_DOWNLOAD_URL, Env:\PIDASH_URL, Env:\FAKE_PIDASH_EXIT, Env:\FAKE_PIDASH_ENGINE_EXIT, Env:\PIDASH_INSTALL_DIR, Env:\PIDASH_TEST_HOME -ErrorAction SilentlyContinue
+    Remove-Item Env:\PIDASH_RELEASE_DOWNLOAD_URL, Env:\PIDASH_URL, Env:\FAKE_FAIL_COMMAND, Env:\FAKE_PIDASH_EXIT, Env:\FAKE_PIDASH_ENGINE_EXIT, Env:\PIDASH_INSTALL_DIR, Env:\PIDASH_TEST_HOME -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue
 }
 

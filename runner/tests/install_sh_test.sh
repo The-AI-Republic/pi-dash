@@ -51,6 +51,7 @@ write_fake_pidash() {
   cat >"$1" <<EOF
 #!/bin/sh
 echo "\$0 \$*" >>"\$FAKE_LOG"
+if [ -n "\${FAKE_FAIL:-}" ] && [ "\$(basename "\$0") \${1:-}" = "\$FAKE_FAIL" ]; then exit 9; fi
 case "\${1:-}" in
   engine) exit "\${FAKE_ENGINE_EXIT:-0}" ;;
   --version) echo "${3:-pidash} $2" ;;
@@ -106,6 +107,7 @@ if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
   exit 1
 fi
 echo "ARCHIVE=$(basename "$1")" >>"$FAKE_INSTALLER_LOG"
+echo "fake-installer ran" >>"$FAKE_LOG"
 tmp="$(mktemp -d)"
 tar -xJf "$1" -C "$tmp"
 echo "PIDASH_INSTALL_DIR=${PIDASH_INSTALL_DIR:-}" >>"$FAKE_INSTALLER_LOG"
@@ -164,13 +166,29 @@ make_home() {
   : >"$WORK/log"
 }
 
+# The test machine's PATH without any directory holding a real pidash or
+# opendash, which the wrapper would otherwise see as another install.
+# EXTRA_PATH (optional) goes in front.
+clean_path() {
+  _out=""
+  _old_ifs="$IFS"
+  IFS=:
+  for _d in $PATH; do
+    [ -n "$_d" ] || continue
+    [ -e "$_d/pidash" ] || [ -e "$_d/opendash" ] && continue
+    _out="${_out:+$_out:}$_d"
+  done
+  IFS="$_old_ifs"
+  echo "${EXTRA_PATH:+$EXTRA_PATH:}$_out"
+}
+
 # Run a wrapper the way `curl … | sh` does, without a terminal.
 run_wrapper() {
   # $1: wrapper path; extra env comes from the caller.
   detach=""
   command -v setsid >/dev/null 2>&1 && detach="setsid"
   set +e
-  HOME="$WORK/home" \
+  HOME="$WORK/home" PATH="$(clean_path)" \
     PIDASH_RELEASE_DOWNLOAD_URL="file://$WORK/releases" \
     FAKE_LOG="$WORK/log" FAKE_INSTALLER_LOG="$WORK/installer.log" \
     $detach sh "$1" </dev/null >"$WORK/out" 2>&1
@@ -444,6 +462,67 @@ case_opendash_takes_over_pidash() {
   pass "$name"
 }
 
+# If `opendash install` cannot move the service, pidash is kept and its
+# service put back and started; the takeover fails.
+case_failed_takeover_restarts_pidash() {
+  saved_tag="$TAG"
+  TAG="opendash-v0.1.41"
+  make_release
+  make_home
+  FAKE_FAIL="opendash install" run_wrapper "$WORK/releases/$TAG/install.sh"
+  TAG="$saved_tag"
+  bin="$WORK/home/.local/bin"
+  name="a takeover that cannot move the service keeps pidash running"
+  if [ "$status" -eq 0 ]; then fail "$name (exit 0)"; return; fi
+  [ -x "$bin/pidash" ] || { fail "$name: pidash was removed"; return; }
+  grep -q "^$bin/opendash install" "$WORK/log" || { fail "$name: opendash install never ran"; return; }
+  tail -n 2 "$WORK/log" | grep -q "^$bin/pidash install" || { fail "$name: the pidash service was not put back"; return; }
+  tail -n 1 "$WORK/log" | grep -q "^$bin/pidash start" || { fail "$name: pidash was not started again"; return; }
+  grep -q 'pidash was started again' "$WORK/out" || { fail "$name: does not say so"; return; }
+  pass "$name"
+}
+
+# The pidash daemon keeps running until opendash is in place: it is stopped
+# only after the line's installer has run.
+case_takeover_stops_pidash_after_installing() {
+  saved_tag="$TAG"
+  TAG="opendash-v0.1.41"
+  make_release
+  make_home
+  FAKE_FAIL="" run_wrapper "$WORK/releases/$TAG/install.sh"
+  TAG="$saved_tag"
+  name="a takeover stops pidash only after opendash is installed"
+  if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
+  # The fakes and the fake installer share one log: the order is
+  # installer, pidash stop, opendash install.
+  ran="$(grep -n '^fake-installer ran' "$WORK/log" | head -n 1 | cut -d: -f1)"
+  stop="$(grep -n '/pidash stop' "$WORK/log" | head -n 1 | cut -d: -f1)"
+  move="$(grep -n '/opendash install' "$WORK/log" | head -n 1 | cut -d: -f1)"
+  if [ -z "$ran" ] || [ -z "$stop" ] || [ -z "$move" ] || [ "$ran" -gt "$stop" ] || [ "$stop" -gt "$move" ]; then
+    fail "$name: not installer, stop, move ($ran, $stop, $move)"; return
+  fi
+  pass "$name"
+}
+
+# A pidash installed outside the install directory (another dir on PATH)
+# is not taken over: the opendash line refuses rather than install a second
+# runner beside it.
+case_opendash_refuses_a_pidash_elsewhere() {
+  saved_tag="$TAG"
+  TAG="opendash-v0.1.41"
+  make_release
+  make_empty_home
+  mkdir -p "$WORK/elsewhere"
+  write_fake_pidash "$WORK/elsewhere/pidash" OLD
+  EXTRA_PATH="$WORK/elsewhere" run_wrapper "$WORK/releases/$TAG/install.sh"
+  TAG="$saved_tag"
+  name="the opendash line refuses when pidash is installed elsewhere"
+  if [ "$status" -eq 0 ]; then fail "$name (exit 0)"; return; fi
+  grep -q "outside" "$WORK/out" || { fail "$name: does not say where pidash is"; return; }
+  if [ -e "$WORK/home/.local/bin/opendash" ]; then fail "$name: opendash was installed"; return; fi
+  pass "$name"
+}
+
 # The pidash line never replaces an opendash install.
 case_pidash_line_refuses_an_opendash_install() {
   make_release
@@ -524,7 +603,7 @@ case_real_cargo_dist_installer() {
 run_wrapper_tty() {
   # $1: wrapper path
   set +e
-  HOME="$WORK/home" \
+  HOME="$WORK/home" PATH="$(clean_path)" \
     PIDASH_RELEASE_DOWNLOAD_URL="file://$WORK/releases" \
     FAKE_LOG="$WORK/log" FAKE_INSTALLER_LOG="$WORK/installer.log" \
     script -qec "sh '$1'" /dev/null </dev/null >"$WORK/out.raw" 2>&1
@@ -609,6 +688,9 @@ case_custom_install_dir
 case_pidash_line_installs_both_commands
 case_opendash_fresh_install
 case_opendash_takes_over_pidash
+case_failed_takeover_restarts_pidash
+case_takeover_stops_pidash_after_installing
+case_opendash_refuses_a_pidash_elsewhere
 case_pidash_line_refuses_an_opendash_install
 case_mixed_archive
 case_tampered_installer

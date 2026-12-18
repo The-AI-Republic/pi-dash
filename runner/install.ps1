@@ -139,6 +139,22 @@
         return
     }
     $takeover = ($line -eq 'opendash') -and $hasPidash
+    # A pidash elsewhere (the per-machine MSI under Program Files, another
+    # install dir) is not taken over: installing opendash beside it would give
+    # the computer two runners.
+    if (($line -eq 'opendash') -and -not $takeover) {
+        $installFull = [System.IO.Path]::GetFullPath($installDir).TrimEnd('\')
+        $elsewhere = @(
+            Get-Command 'pidash.exe' -All -CommandType Application -ErrorAction SilentlyContinue |
+                ForEach-Object { $_.Source }
+        ) | Where-Object { $_ -and ([System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($_)).TrimEnd('\') -ne $installFull) } |
+            Select-Object -First 1
+        if ($elsewhere) {
+            Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue
+            & $fail "pidash is installed at $elsewhere, outside $installDir (for example by the pidash MSI). Uninstall that pidash first (Settings > Apps for the MSI), or run this installer with OPENDASH_INSTALL_DIR set to its folder so opendash replaces it there."
+            return
+        }
+    }
     try {
         # Download `name` from this release to `dest`; $null on failure.
         $download = {
@@ -210,12 +226,6 @@
             return
         }
 
-        if ($takeover) {
-            Write-Host ''
-            Write-Host '==> Stopping the pidash daemon (opendash replaces it)...'
-            try { & $existingPidash stop 2>&1 | Out-Null } catch { }
-        }
-
         # The cargo-dist installer ends every failure with `exit 1`. Run it in a
         # child PowerShell so that exit only ends the child: the user keeps their
         # window, sees the installer's own error text, and we read its exit code.
@@ -263,23 +273,37 @@
 
     if ($takeover) {
         # One daemon per computer: the opendash install replaces the pidash
-        # one. Config, sign-in and runners stay; `opendash install` rewrites the
-        # service for opendash.exe and restarts the daemon when the computer is
-        # set up. A running pidash.exe cannot be deleted, only renamed.
+        # one. Config, sign-in and runners stay. pidash keeps running until
+        # opendash.exe is in place, and is removed only once `opendash install`
+        # has moved the service (rewriting it for opendash.exe and starting
+        # it); if that fails, pidash and its service are started again.
+        Write-Host ''
+        Write-Host '==> Stopping the pidash daemon and moving the service to opendash...'
+        try { & $existingPidash stop 2>&1 | Out-Host } catch { }
+        & $runnerBin install
+        if ($LASTEXITCODE -ne 0) {
+            $moveExit = $LASTEXITCODE
+            try { & $existingPidash install 2>&1 | Out-Host } catch { }
+            try { & $existingPidash start 2>&1 | Out-Host } catch { }
+            Write-Host 'opendash was installed beside pidash, but the service could not be moved to opendash; pidash was started again.'
+            Write-Host 'Run this installer again, or `opendash install` to finish.'
+            $global:LASTEXITCODE = $moveExit
+            return
+        }
+        # Aside copies earlier takeovers could not delete while they ran.
+        Get-ChildItem -LiteralPath $installDir -Filter 'pidash.exe.old-*' -ErrorAction SilentlyContinue |
+            Remove-Item -Force -ErrorAction SilentlyContinue
+        # A pidash.exe still running cannot be deleted, only renamed.
         try {
             Remove-Item -Force -LiteralPath $existingPidash -ErrorAction Stop
         } catch {
             $aside = "$existingPidash.old-$([guid]::NewGuid())"
             try { Move-Item -Force -LiteralPath $existingPidash -Destination $aside -ErrorAction Stop } catch { }
         }
-        Remove-Item -Force -LiteralPath (Join-Path $env:LOCALAPPDATA 'pidash\pidash-receipt.json') -ErrorAction SilentlyContinue
-        Write-Host ''
-        Write-Host '==> Moving the service to opendash...'
-        & $runnerBin install
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host 'opendash was installed and pidash removed, but the service could not be moved to opendash. Run `opendash install`.'
-            return
+        if (Test-Path -PathType Leaf -LiteralPath $existingPidash) {
+            Write-Warning "opendash now runs the service, but $existingPidash could not be removed; delete it by hand once nothing runs it."
         }
+        Remove-Item -Force -LiteralPath (Join-Path $env:LOCALAPPDATA 'pidash\pidash-receipt.json') -ErrorAction SilentlyContinue
     }
 
     # An older copy on PATH — typically the MSI's Program Files\pidash\bin,
@@ -340,6 +364,14 @@
     # needed: PowerShell child processes inherit the console host directly,
     # so even when our own stdin is the `irm | iex` pipe, `pidash auth
     # login` still reads keystrokes from the user's console.
+    if ($takeover) {
+        Write-Host ''
+        Write-Host 'pidash has been replaced by opendash on this computer; your sign-in,'
+        Write-Host 'settings and runners are kept. Scripts that call `pidash` must now call `opendash`.'
+        $global:LASTEXITCODE = 0
+        return
+    }
+
     $serverUrl = $env:PIDASH_URL
     if (-not [Environment]::UserInteractive) {
         Write-Host 'No interactive console detected — skipping auto-auth.'
@@ -351,14 +383,6 @@
             Write-Host "another browser, then run ``$line runner add --project <PROJECT>``."
             Write-Host '(Self-hosted Open Dash? Add `--url <YOUR-URL>` to the login command.)'
         }
-        $global:LASTEXITCODE = 0
-        return
-    }
-
-    if ($takeover) {
-        Write-Host ''
-        Write-Host 'pidash has been replaced by opendash on this computer; your sign-in,'
-        Write-Host 'settings and runners are kept. Scripts that call `pidash` must now call `opendash`.'
         $global:LASTEXITCODE = 0
         return
     }

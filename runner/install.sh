@@ -278,6 +278,18 @@ TAKEOVER=""
 if [ "$LINE" = opendash ] && [ -n "$HAVE_PIDASH" ]; then
   TAKEOVER="$HAVE_PIDASH"
 fi
+# A pidash elsewhere (another install dir, a package manager) is not taken
+# over: installing opendash beside it would give the computer two runners.
+if [ "$LINE" = opendash ] && [ -z "$TAKEOVER" ]; then
+  _other="$(command -v pidash 2>/dev/null || true)"
+  if [ -n "$_other" ] && [ -f "$_other" ]; then
+    _other_dir="$(cd "$(dirname "$_other")" 2>/dev/null && pwd -P || dirname "$_other")"
+    _install_dir="$(cd "$INSTALL_DIR" 2>/dev/null && pwd -P || echo "$INSTALL_DIR")"
+    if [ "$_other_dir" != "$_install_dir" ]; then
+      fail "pidash is installed at $_other, outside $INSTALL_DIR. Run this installer with OPENDASH_INSTALL_DIR=$(dirname "$_other") so opendash replaces it there, or remove that pidash first."
+    fi
+  fi
+fi
 
 echo "==> Downloading $LINE $RELEASE_TAG ($ARCHIVE)..."
 download "$LINE-installer.sh" "$WORK/$LINE-installer.sh"
@@ -310,12 +322,6 @@ echo "==> Verifying the signed release and installing the Open Dash Agent..."
 "$NEW_BIN" engine install --from "$RELEASE_DIR" --install-dir "$INSTALL_DIR" ||
   fail "$LINE $RELEASE_TAG did not verify, or its Open Dash Agent could not be installed (see above)."
 
-if [ -n "$TAKEOVER" ]; then
-  echo ""
-  echo "==> Stopping the pidash daemon (opendash replaces it)..."
-  "$TAKEOVER" stop >/dev/null 2>&1 || true
-fi
-
 echo ""
 echo "==> Installing $LINE..."
 # Name the install directory explicitly, under every variable the line's
@@ -345,14 +351,22 @@ fi
 
 if [ -n "$TAKEOVER" ]; then
   # The opendash install replaces the pidash one: one daemon per computer.
-  # Its config, sign-in and runners stay; `opendash install` rewrites the
-  # service for opendash and restarts the daemon when the computer is set up.
-  rm -f "$INSTALL_DIR/pidash" "$INSTALL_DIR/pidash.exe" ||
-    fail_after_agent "could not remove $TAKEOVER."
-  rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/pidash/pidash-receipt.json" "$HOME/.config/pidash/pidash-receipt.json"
+  # Its config, sign-in and runners stay. pidash keeps running until
+  # opendash is in place, and is removed only once `opendash install` has
+  # moved the service (rewriting it for opendash and starting it); if that
+  # fails, pidash and its service are started again as they were.
   echo ""
-  echo "==> Moving the service to opendash..."
-  "$RUNNER_BIN" install || fail_after_agent "opendash was installed and pidash removed, but the service could not be moved to opendash. Run \`opendash install\`."
+  echo "==> Stopping the pidash daemon and moving the service to opendash..."
+  "$TAKEOVER" stop >/dev/null 2>&1 || true
+  if ! "$RUNNER_BIN" install; then
+    "$TAKEOVER" install >/dev/null 2>&1 || true
+    "$TAKEOVER" start >/dev/null 2>&1 || true
+    fail_after_agent "opendash was installed beside pidash, but the service could not be moved to opendash; pidash was started again. Run this installer again, or \`opendash install\` to finish."
+  fi
+  if ! rm -f "$INSTALL_DIR/pidash" "$INSTALL_DIR/pidash.exe"; then
+    echo "Warning: opendash now runs the service, but $TAKEOVER could not be removed; delete it by hand." >&2
+  fi
+  rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/pidash/pidash-receipt.json" "$HOME/.config/pidash/pidash-receipt.json"
 fi
 
 # The downloads are no longer needed, and `exec` below skips the EXIT trap.

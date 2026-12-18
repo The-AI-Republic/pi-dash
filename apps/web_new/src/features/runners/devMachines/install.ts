@@ -6,7 +6,7 @@
 // render time. The Windows script keeps its own download link because the
 // MSI cannot be piped through a shell.
 
-import { RUNNER_RELEASE_BASE } from "../../../shared/lib/runnerRelease.js";
+import { RUNNER_MSI_RELEASE_BASE, RUNNER_RELEASE_BASE } from "../../../shared/lib/runnerRelease.js";
 
 export const INSTALL_UNIX_COMMAND = `curl --proto '=https' --tlsv1.2 -LsSf \\
   ${RUNNER_RELEASE_BASE}/install.sh | sh`;
@@ -14,7 +14,7 @@ export const INSTALL_UNIX_COMMAND = `curl --proto '=https' --tlsv1.2 -LsSf \\
 export const INSTALL_POWERSHELL_COMMAND = `irm ${RUNNER_RELEASE_BASE}/install.ps1 | iex`;
 
 export const WINDOWS_MSI_FILENAME = "pidash-x86_64-pc-windows-msvc.msi";
-export const WINDOWS_MSI_URL = `${RUNNER_RELEASE_BASE}/${WINDOWS_MSI_FILENAME}`;
+export const WINDOWS_MSI_URL = `${RUNNER_MSI_RELEASE_BASE}/${WINDOWS_MSI_FILENAME}`;
 
 export const INSTALL_MSI_COMMAND = `$ProgressPreference = "SilentlyContinue"
 $msi = Join-Path $env:TEMP "${WINDOWS_MSI_FILENAME}"
