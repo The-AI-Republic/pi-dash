@@ -500,9 +500,13 @@ pub async fn run(cli: Cli) -> Result<()> {
         }
         // Only the daemon moves keychain items too, for the same reason.
         crate::config::secrets::move_legacy_items_on_read();
-        // The daemon never asks again for an item macOS refused to it, even
-        // when it runs in a terminal: each config reload would reopen the
-        // dialog.
+    }
+    // A keychain item macOS refused to this binary is asked for again only by
+    // a one-shot command a person runs in a terminal (`opendash auth status`,
+    // as the refusal message says). Long-running and internal commands never
+    // ask again, terminal or not: each config reload or poll would reopen the
+    // dialog.
+    if !may_ask_again_from_a_terminal(cli.command.as_ref()) {
         crate::config::secrets::never_ask_again_for_refused_items();
     }
     let paths = crate::util::paths::Paths::resolve(cli.config_dir.clone(), cli.data_dir.clone())?;
@@ -616,6 +620,17 @@ fn run_crud(code: i32) -> Result<()> {
 /// behaviour on a broken socket or child pipe must not change. The
 /// short-lived Open Dash Agent helper (`pidash __engine`) is covered too: if
 /// the agent stops reading its stdout, it exits 141 instead of panicking.
+/// Whether `command` is one a person runs once and waits for, so a refused
+/// keychain item may be asked for again when it runs in a terminal. Not the
+/// daemon (`__run`), the TUI (it polls the config every half second), or
+/// the internal verbs other programs run (`__managed`, `__engine`).
+fn may_ask_again_from_a_terminal(command: Option<&Command>) -> bool {
+    !matches!(
+        command,
+        Some(Command::Run(_) | Command::Tui(_) | Command::Managed(_) | Command::EngineHelper(_))
+    )
+}
+
 fn quiet_on_broken_pipe(command: Option<&Command>) -> bool {
     !matches!(command, Some(Command::Run(_)))
 }
@@ -626,6 +641,31 @@ mod broken_pipe_scope_tests {
 
     fn command(argv: &[&str]) -> Option<Command> {
         Cli::try_parse_from(argv).expect("parse argv").command
+    }
+
+    /// Only one-shot commands may ask for a refused keychain item again.
+    #[test]
+    fn long_running_and_internal_commands_never_ask_again() {
+        for argv in [
+            &["pidash", "__run"][..],
+            &["pidash", "tui"][..],
+            &["pidash", "__engine", "model-token"][..],
+        ] {
+            assert!(
+                !may_ask_again_from_a_terminal(command(argv).as_ref()),
+                "{argv:?} may ask again"
+            );
+        }
+        for argv in [
+            &["pidash", "auth", "status"][..],
+            &["pidash", "status"][..],
+            &["pidash"][..],
+        ] {
+            assert!(
+                may_ask_again_from_a_terminal(command(argv).as_ref()),
+                "{argv:?} may not ask again"
+            );
+        }
     }
 
     #[test]

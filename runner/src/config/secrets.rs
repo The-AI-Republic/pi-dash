@@ -171,9 +171,12 @@ impl OsKeyring {
         format!("{item}@{}", self.scope)
     }
 
-    /// The refusals recorded for this install (its config directory).
+    /// The refusals recorded for this install, in its config directory: the
+    /// Open Dash folder, or the legacy one while the install still lives
+    /// there (the daemon's folder move has not happened or failed, so the
+    /// Open Dash folder does not exist). Every process makes the same choice.
     fn refusals(&self) -> Refusals {
-        Refusals::for_scope(&self.scope)
+        Refusals::for_scope(&refusals_dir(&self.scope, self.legacy_scope.as_deref()))
     }
 
     /// Every `(service, user)` an item may be stored under, the current
@@ -193,6 +196,19 @@ impl OsKeyring {
             out.push((LEGACY_KEYRING_SERVICE, format!("{item}@{legacy}")));
         }
         out
+    }
+}
+
+/// Where an install's refusals file lives: its scope's folder, or the
+/// legacy scope's when only that one exists.
+fn refusals_dir(scope: &str, legacy_scope: Option<&str>) -> String {
+    match legacy_scope {
+        Some(legacy)
+            if !std::path::Path::new(scope).is_dir() && std::path::Path::new(legacy).is_dir() =>
+        {
+            legacy.to_string()
+        }
+        _ => scope.to_string(),
     }
 }
 
@@ -453,7 +469,7 @@ impl Refusals {
 /// form (`Error { code: -128, .. }`). Anything else, notably
 /// `errSecInteractionNotAllowed` (-25308: the keychain is locked or the
 /// session has no screen to show a dialog on), is transient and retried.
-#[allow(dead_code)]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn is_user_refusal(e: &keyring::Error) -> bool {
     let keyring::Error::PlatformFailure(inner) = e else {
         return false;
@@ -468,7 +484,7 @@ fn refusal_status(code: Option<i32>) -> bool {
 }
 
 /// The OSStatus a macOS keychain error carries.
-#[allow(dead_code)]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn status_of(inner: &(dyn std::error::Error + Send + Sync + 'static)) -> Option<i32> {
     #[cfg(target_os = "macos")]
     if let Some(e) = inner.downcast_ref::<security_framework::base::Error>() {
@@ -523,6 +539,115 @@ pub fn never_ask_again_for_refused_items() {
 fn asked_from_a_terminal() -> bool {
     use std::io::IsTerminal;
     !NEVER_ASK_AGAIN.load(std::sync::atomic::Ordering::Relaxed) && std::io::stdin().is_terminal()
+}
+
+/// What a read does to an item's recorded refusals.
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
+    allow(dead_code)
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RefusalChange {
+    /// The user refused: record it (unless cleared meanwhile).
+    Record,
+    /// The keychain answered (a value, or no such item): clear refusals.
+    Forget,
+    /// No answer either way (a transient error): leave them as they are.
+    Keep,
+}
+
+/// One location's answer to a read.
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
+    allow(dead_code)
+)]
+#[derive(Debug)]
+enum LocationAnswer<E> {
+    Values(Vec<String>),
+    NoEntry,
+    Failed(E),
+}
+
+/// `get` over the item's locations, current first: the first value wins;
+/// a user refusal anywhere stops the read (asking the next location would
+/// open another dialog) and is recorded; another failure at the current
+/// location is the answer, at a legacy one it is the answer only if no
+/// location has the item. `ask(i)` reads location `i`.
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
+    allow(dead_code)
+)]
+fn settle_get<E>(
+    locations: usize,
+    mut ask: impl FnMut(usize) -> LocationAnswer<E>,
+    is_refusal: impl Fn(&E) -> bool,
+) -> (Result<Option<(usize, String)>, E>, RefusalChange) {
+    let mut legacy_error = None;
+    for index in 0..locations {
+        match ask(index) {
+            LocationAnswer::Values(values) => match values.into_iter().next() {
+                Some(value) => return (Ok(Some((index, value))), RefusalChange::Forget),
+                None => continue,
+            },
+            LocationAnswer::NoEntry => continue,
+            LocationAnswer::Failed(e) if is_refusal(&e) => {
+                return (Err(e), RefusalChange::Record);
+            }
+            LocationAnswer::Failed(e) if index == 0 => return (Err(e), RefusalChange::Keep),
+            LocationAnswer::Failed(e) => {
+                legacy_error.get_or_insert(e);
+            }
+        }
+    }
+    match legacy_error {
+        Some(e) => (Err(e), RefusalChange::Keep),
+        // "No such item" is an answer too: nothing is refused.
+        None => (Ok(None), RefusalChange::Forget),
+    }
+}
+
+/// `get_all` over the item's locations: every value found. A user refusal
+/// stops it (no more dialogs) and is recorded, unless the current location
+/// already answered with a value (the item is readable; only an old copy
+/// was refused). A transient failure anywhere leaves refusals as they are.
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
+    allow(dead_code)
+)]
+fn settle_get_all<E>(
+    locations: usize,
+    mut ask: impl FnMut(usize) -> LocationAnswer<E>,
+    is_refusal: impl Fn(&E) -> bool,
+) -> (Vec<String>, RefusalChange) {
+    let mut values = Vec::new();
+    let mut current_answered = false;
+    let mut transient = false;
+    for index in 0..locations {
+        match ask(index) {
+            LocationAnswer::Values(found) => {
+                if index == 0 && !found.is_empty() {
+                    current_answered = true;
+                }
+                values.extend(found);
+            }
+            LocationAnswer::NoEntry => {}
+            LocationAnswer::Failed(e) if is_refusal(&e) => {
+                let change = if current_answered {
+                    RefusalChange::Keep
+                } else {
+                    RefusalChange::Record
+                };
+                return (values, change);
+            }
+            LocationAnswer::Failed(_) => transient = true,
+        }
+    }
+    let change = if transient {
+        RefusalChange::Keep
+    } else {
+        RefusalChange::Forget
+    };
+    (values, change)
 }
 
 fn refused_error(item: &str) -> SecretError {
@@ -581,24 +706,15 @@ const GATE_CEILING: Duration = Duration::from_secs(10 * 60);
 /// longer than its ceiling ([`GATE_CEILING`]) is passed over: the gate goes
 /// to the next call, and the old call's late release no longer frees it.
 struct KeychainGate {
-    /// The holder's token; 0 when free.
-    holder: std::sync::atomic::AtomicU64,
-    /// When the holder took it, in milliseconds since [`gate_epoch`].
-    since_ms: std::sync::atomic::AtomicU64,
+    /// The holder's token and when it took the gate; `None` when free. One
+    /// lock for both, so a waiter never pairs a new holder with an old
+    /// start time.
+    holder: std::sync::Mutex<Option<(u64, std::time::Instant)>>,
     next: std::sync::atomic::AtomicU64,
-    ceiling_ms: u64,
+    ceiling: Duration,
 }
 
 static KEYCHAIN_GATE: KeychainGate = KeychainGate::new(GATE_CEILING);
-
-fn gate_epoch() -> std::time::Instant {
-    static EPOCH: OnceLock<std::time::Instant> = OnceLock::new();
-    *EPOCH.get_or_init(std::time::Instant::now)
-}
-
-fn gate_now_ms() -> u64 {
-    u64::try_from(gate_epoch().elapsed().as_millis()).unwrap_or(u64::MAX)
-}
 
 /// Held by the thread making the call; releases the gate when dropped, if
 /// it still holds it.
@@ -606,46 +722,49 @@ struct GateHeld(&'static KeychainGate, u64);
 
 impl Drop for GateHeld {
     fn drop(&mut self) {
-        use std::sync::atomic::Ordering;
-        let _ = (self.0)
-            .holder
-            .compare_exchange(self.1, 0, Ordering::AcqRel, Ordering::Acquire);
+        let mut holder = self.0.lock();
+        if holder.is_some_and(|(token, _)| token == self.1) {
+            *holder = None;
+        }
     }
 }
 
 impl KeychainGate {
     const fn new(ceiling: Duration) -> Self {
         Self {
-            holder: std::sync::atomic::AtomicU64::new(0),
-            since_ms: std::sync::atomic::AtomicU64::new(0),
+            holder: std::sync::Mutex::new(None),
             next: std::sync::atomic::AtomicU64::new(1),
-            ceiling_ms: ceiling.as_millis() as u64,
+            ceiling,
         }
+    }
+
+    /// The holder slot. A panic while it is locked cannot leave it wrong
+    /// (every change is one assignment), so a poisoned lock is used as is.
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<(u64, std::time::Instant)>> {
+        self.holder
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     #[cfg(test)]
     fn is_held(&self) -> bool {
-        self.holder.load(std::sync::atomic::Ordering::SeqCst) != 0
+        self.lock().is_some()
     }
 
     /// Take the gate, waiting until `deadline` at most.
     fn acquire(&'static self, deadline: std::time::Instant) -> Option<GateHeld> {
-        use std::sync::atomic::Ordering;
-        let token = self.next.fetch_add(1, Ordering::Relaxed);
+        let token = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         loop {
-            let current = self.holder.load(Ordering::Acquire);
-            let free = current == 0;
-            let overdue = !free
-                && gate_now_ms().saturating_sub(self.since_ms.load(Ordering::Acquire))
-                    >= self.ceiling_ms;
-            if (free || overdue)
-                && self
-                    .holder
-                    .compare_exchange(current, token, Ordering::AcqRel, Ordering::Acquire)
-                    .is_ok()
             {
-                self.since_ms.store(gate_now_ms(), Ordering::Release);
-                return Some(GateHeld(self, token));
+                let mut holder = self.lock();
+                let takeable = match *holder {
+                    None => true,
+                    Some((_, since)) => since.elapsed() >= self.ceiling,
+                };
+                if takeable {
+                    *holder = Some((token, std::time::Instant::now()));
+                    return Some(GateHeld(self, token));
+                }
             }
             if std::time::Instant::now() >= deadline {
                 return None;
@@ -800,6 +919,110 @@ mod refusal_tests {
         assert!(leftovers.is_empty(), "temporary files left behind");
     }
 
+    use LocationAnswer::{Failed, NoEntry, Values};
+
+    fn refusal(e: &&str) -> bool {
+        *e == "denied"
+    }
+
+    fn answers(
+        list: Vec<LocationAnswer<&'static str>>,
+    ) -> impl FnMut(usize) -> LocationAnswer<&'static str> {
+        let mut list: Vec<Option<LocationAnswer<&'static str>>> =
+            list.into_iter().map(Some).collect();
+        move |i| list[i].take().expect("location asked twice")
+    }
+
+    /// A refusal at a legacy location stops `get` (no further dialogs) and is
+    /// recorded, not cleared by a later location's value.
+    #[test]
+    fn get_stops_at_a_refusal_anywhere() {
+        let (result, change) = settle_get(
+            3,
+            answers(vec![NoEntry, Failed("denied"), Values(vec!["v".into()])]),
+            refusal,
+        );
+        assert_eq!(result, Err("denied"));
+        assert_eq!(change, RefusalChange::Record);
+    }
+
+    #[test]
+    fn get_settles_values_absence_and_transient_errors() {
+        let (r, c) = settle_get(
+            2,
+            answers(vec![NoEntry, Values(vec!["old".into()])]),
+            refusal,
+        );
+        assert_eq!(
+            (r, c),
+            (Ok(Some((1, "old".to_string()))), RefusalChange::Forget)
+        );
+        let (r, c) = settle_get(2, answers(vec![NoEntry, NoEntry]), refusal);
+        assert_eq!((r, c), (Ok(None), RefusalChange::Forget));
+        let (r, c) = settle_get(1, answers(vec![Failed("locked")]), refusal);
+        assert_eq!((r, c), (Err("locked"), RefusalChange::Keep));
+        // A legacy failure is the answer only if no location has the item.
+        let (r, c) = settle_get(
+            3,
+            answers(vec![NoEntry, Failed("locked"), Values(vec!["v".into()])]),
+            refusal,
+        );
+        assert_eq!(
+            (r, c),
+            (Ok(Some((2, "v".to_string()))), RefusalChange::Forget)
+        );
+        let (r, c) = settle_get(2, answers(vec![NoEntry, Failed("locked")]), refusal);
+        assert_eq!((r, c), (Err("locked"), RefusalChange::Keep));
+    }
+
+    /// `get_all` records a refusal only when the current location gave
+    /// nothing, and a transient error neither records nor clears.
+    #[test]
+    fn get_all_records_only_when_the_current_location_is_unreadable() {
+        let (values, change) = settle_get_all(
+            3,
+            answers(vec![Values(vec!["a".into()]), Failed("denied"), NoEntry]),
+            refusal,
+        );
+        assert_eq!(values, ["a"]);
+        assert_eq!(change, RefusalChange::Keep);
+        let (values, change) = settle_get_all(2, answers(vec![Failed("denied"), NoEntry]), refusal);
+        assert!(values.is_empty());
+        assert_eq!(change, RefusalChange::Record);
+        let (values, change) = settle_get_all(
+            2,
+            answers(vec![Values(vec!["a".into()]), Failed("locked")]),
+            refusal,
+        );
+        assert_eq!(values, ["a"]);
+        assert_eq!(change, RefusalChange::Keep);
+        let (_, change) =
+            settle_get_all(2, answers(vec![Values(vec!["a".into()]), NoEntry]), refusal);
+        assert_eq!(change, RefusalChange::Forget);
+    }
+
+    /// While the install still lives in the legacy folder (the Open Dash one
+    /// does not exist), the refusals file goes there.
+    #[test]
+    fn refusals_live_in_the_folder_the_install_uses() {
+        let tmp = tempfile::tempdir().unwrap();
+        let new = tmp.path().join("opendash");
+        let legacy = tmp.path().join("pidash");
+        let (new_s, legacy_s) = (new.display().to_string(), legacy.display().to_string());
+        std::fs::create_dir_all(&legacy).unwrap();
+        assert_eq!(refusals_dir(&new_s, Some(&legacy_s)), legacy_s);
+        std::fs::create_dir_all(&new).unwrap();
+        assert_eq!(refusals_dir(&new_s, Some(&legacy_s)), new_s);
+        assert_eq!(refusals_dir(&new_s, None), new_s);
+        std::fs::remove_dir_all(&new).unwrap();
+        std::fs::remove_dir_all(&legacy).unwrap();
+        assert_eq!(
+            refusals_dir(&new_s, Some(&legacy_s)),
+            new_s,
+            "neither: the scope"
+        );
+    }
+
     #[test]
     fn only_a_user_refusal_counts() {
         assert!(refusal_status(Some(-128)), "errSecUserCanceled");
@@ -812,9 +1035,12 @@ mod refusal_tests {
         );
         assert_eq!(status_in_debug("Error { code: -25308 }"), Some(-25308));
         assert_eq!(status_in_debug("no code here"), None);
-        assert!(!is_user_refusal(&keyring::Error::NoEntry));
-        let transient = keyring::Error::PlatformFailure("Error { code: -25308 }".into());
-        assert!(!is_user_refusal(&transient));
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        {
+            assert!(!is_user_refusal(&keyring::Error::NoEntry));
+            let transient = keyring::Error::PlatformFailure("Error { code: -25308 }".into());
+            assert!(!is_user_refusal(&transient));
+        }
     }
 
     /// The real error macOS returns for Deny, wrapped as keyring wraps it.
@@ -966,6 +1192,25 @@ mod gate_tests {
         assert_eq!(second.join().unwrap(), Ok(1));
     }
 
+    /// The holder and its start time change together: a call that has just
+    /// taken the gate from an overdue one is not itself passed over by the
+    /// next waiter.
+    #[test]
+    fn a_fresh_holder_is_not_passed_over() {
+        static GATE: KeychainGate = KeychainGate::new(Duration::from_millis(300));
+        let (_release, rx) = mpsc::channel::<()>();
+        assert!(bounded_on(Some(&GATE), Duration::from_millis(20), stuck(rx)).is_err());
+        std::thread::sleep(Duration::from_millis(350));
+        let (release2, rx2) = mpsc::channel();
+        let second =
+            std::thread::spawn(move || bounded_on(Some(&GATE), Duration::from_secs(5), stuck(rx2)));
+        std::thread::sleep(Duration::from_millis(30));
+        // The second call holds a fresh gate: a third waits out its budget.
+        assert!(bounded_on(Some(&GATE), Duration::from_millis(100), || Ok(3)).is_err());
+        release2.send(()).unwrap();
+        assert_eq!(second.join().unwrap(), Ok(1));
+    }
+
     /// Without a gate (every OS but macOS), a stuck call does not block the
     /// next one.
     #[test]
@@ -1008,51 +1253,41 @@ impl SecretBackend for OsKeyring {
         let item = item.to_string();
         // One call per location, plus the write of a copy.
         bounded_calls(locations.len() + 1, move || {
-            // A legacy location that cannot be read must not turn into
-            // "no such item": if nothing is found anywhere, it is the answer.
-            let mut legacy_error = None;
-            for (index, (service, user)) in locations.iter().enumerate() {
-                let entry = keyring::Entry::new(service, user).map_err(keyring_error)?;
-                let value = match entry.get_password() {
-                    Ok(v) => v,
-                    Err(keyring::Error::NoEntry) => continue,
-                    Err(e) => {
-                        // Recorded here, on the thread making the call, so a
-                        // dialog answered after the caller gave up counts too.
-                        if REMEMBER_REFUSALS && is_user_refusal(&e) {
-                            refusals.record_since(&item, generation);
-                        }
-                        if index > 0 {
-                            legacy_error.get_or_insert(keyring_error(e));
-                            continue;
-                        }
-                        return Err(keyring_error(e));
+            let (result, change) = settle_get(
+                locations.len(),
+                |index| {
+                    let (service, user) = &locations[index];
+                    match keyring::Entry::new(service, user).and_then(|e| e.get_password()) {
+                        Ok(v) => LocationAnswer::Values(vec![v]),
+                        Err(keyring::Error::NoEntry) => LocationAnswer::NoEntry,
+                        Err(e) => LocationAnswer::Failed(e),
                     }
-                };
-                if REMEMBER_REFUSALS {
-                    refusals.forget(&item);
-                }
-                if index > 0 && move_found {
-                    // Found where an older version left it: copy it to the
-                    // current location. The old item stays, so an older
-                    // binary still running (until the daemon restarts after
-                    // an upgrade) keeps its sign-in; sign-out clears both.
-                    let (service, user) = &locations[0];
-                    let current = keyring::Entry::new(service, user).map_err(keyring_error)?;
-                    let _ = current.set_password(&value);
-                }
-                return Ok(Some(value));
-            }
-            match legacy_error {
-                Some(error) => Err(error),
-                None => {
-                    // "No such item" is an answer too: nothing is refused.
-                    if REMEMBER_REFUSALS {
-                        refusals.forget(&item);
-                    }
-                    Ok(None)
+                },
+                is_user_refusal,
+            );
+            // Recorded here, on the thread making the call, so a dialog
+            // answered after the caller gave up counts too.
+            if REMEMBER_REFUSALS {
+                match change {
+                    RefusalChange::Record => refusals.record_since(&item, generation),
+                    RefusalChange::Forget => refusals.forget(&item),
+                    RefusalChange::Keep => {}
                 }
             }
+            let found = result.map_err(keyring_error)?;
+            if let Some((index, value)) = &found
+                && *index > 0
+                && move_found
+            {
+                // Found where an older version left it: copy it to the
+                // current location. The old item stays, so an older binary
+                // still running (until the daemon restarts after an
+                // upgrade) keeps its sign-in; sign-out clears both.
+                let (service, user) = &locations[0];
+                let current = keyring::Entry::new(service, user).map_err(keyring_error)?;
+                let _ = current.set_password(value);
+            }
+            Ok(found.map(|(_, value)| value))
         })
     }
 
@@ -1094,32 +1329,29 @@ impl SecretBackend for OsKeyring {
         };
         let item = item.to_string();
         bounded_calls(locations.len(), move || {
-            let mut values = Vec::new();
-            let mut refused = false;
-            for (service, user) in &locations {
-                let entry = keyring::Entry::new(service, user).map_err(keyring_error)?;
-                match entry.get_password() {
-                    Ok(v) => values.push(v),
-                    Err(keyring::Error::Ambiguous(dups)) => {
-                        values.extend(dups.iter().filter_map(|d| d.get_password().ok()));
+            let (values, change) = settle_get_all(
+                locations.len(),
+                |index| {
+                    let (service, user) = &locations[index];
+                    match keyring::Entry::new(service, user).and_then(|e| e.get_password()) {
+                        Ok(v) => LocationAnswer::Values(vec![v]),
+                        Err(keyring::Error::Ambiguous(dups)) => LocationAnswer::Values(
+                            dups.iter().filter_map(|d| d.get_password().ok()).collect(),
+                        ),
+                        Err(keyring::Error::NoEntry) => LocationAnswer::NoEntry,
+                        Err(e) => LocationAnswer::Failed(e),
                     }
-                    Err(e) if is_user_refusal(&e) => {
-                        refused = true;
-                        // Asking the other locations would open more
-                        // dialogs for the same refused item.
-                        break;
-                    }
-                    Err(_) => {}
-                }
-            }
+                },
+                is_user_refusal,
+            );
             if REMEMBER_REFUSALS {
-                if refused {
-                    refusals.record_since(&item, generation);
-                } else {
-                    refusals.forget(&item);
+                match change {
+                    RefusalChange::Record => refusals.record_since(&item, generation),
+                    RefusalChange::Forget => refusals.forget(&item),
+                    RefusalChange::Keep => {}
                 }
             }
-            Ok(values)
+            Ok::<_, SecretError>(values)
         })
         .unwrap_or_default()
     }
