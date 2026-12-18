@@ -676,6 +676,7 @@ mod tests {
             antigravity: AntigravitySection::default(),
             muse_code: MuseCodeSection::default(),
             approval_policy: ApprovalPolicySection::default(),
+            pull_requests: Default::default(),
         };
         let mut cfg = Config {
             version: 2,
@@ -716,6 +717,7 @@ mod tests {
             antigravity: AntigravitySection::default(),
             muse_code: MuseCodeSection::default(),
             approval_policy: ApprovalPolicySection::default(),
+            pull_requests: Default::default(),
         };
         let cfg = Config {
             version: 2,
