@@ -318,25 +318,33 @@ pub fn current_exe_canonical() -> Option<PathBuf> {
         .map(|p| p.canonicalize().unwrap_or(p))
 }
 
-/// Create [`daemon_bin_dir`] holding `pidash` and `opendash` links to this
-/// binary. Recreated on every call so it follows self-updates; a `read_link`
+/// Create [`daemon_bin_dir`] holding a link to this binary under both
+/// command names, `pidash` and `opendash`, whichever line the install is on.
+/// This directory is the daemon's own, prepended to agent runs' `PATH` only:
+/// it adds no command to the user's install (design §5 "P2, rev 5"). Agent
+/// guidance, skills and users' prompt overrides still say `pidash issue …`,
+/// so an `opendash` install's agents need a `pidash` that is this daemon.
+/// Recreated on every call so it follows self-updates; a `read_link`
 /// fast-path keeps steady-state calls (one per run) to a single syscall.
 /// Never fails the caller: on any error a warning is logged and the
 /// directory is still returned, leaving resolution exactly as it was before
-/// the pin existed. The alias resolves through [`self_exe`], so agent runs
-/// always get an `opendash` that is this daemon (design §5 P2).
+/// the pin existed. Either name resolves through [`self_exe`] to the
+/// install's own binary, so agent runs always get commands that are this
+/// daemon.
 pub fn ensure_daemon_pidash_link(data_dir: &Path) -> PathBuf {
-    use super::self_exe::{alias_bin_name, self_exe};
+    ensure_daemon_links(data_dir, &super::self_exe::self_exe())
+}
+
+fn ensure_daemon_links(data_dir: &Path, target: &Path) -> PathBuf {
+    use super::self_exe::Line;
     let dir = daemon_bin_dir(data_dir);
     if let Err(e) = std::fs::create_dir_all(&dir) {
         tracing::warn!(dir = ?dir, error = %e, "could not create daemon bin dir");
         return dir;
     }
-    // The alias resolves to its `pidash` sibling, so the pin always names
-    // the real binary even when the daemon itself was launched as opendash.
-    let target = self_exe();
-    pin_link(&dir, daemon_bin_name(), &target, "daemon pidash");
-    pin_link(&dir, alias_bin_name(), &target, "daemon opendash");
+    for name in Line::Pidash.bin_names() {
+        pin_link(&dir, name, target, "daemon command");
+    }
     dir
 }
 
@@ -1391,6 +1399,24 @@ mod tests {
             std::fs::read_link(&link).expect("pin recreated"),
             target,
             "stale pin was not refreshed"
+        );
+    }
+
+    #[test]
+    fn an_opendash_install_still_gives_agents_a_pidash() {
+        use super::super::self_exe::{opendash_bin_name, pidash_bin_name};
+        let data_dir = tempfile::tempdir().expect("tempdir for data dir");
+        let target = current_exe_canonical().expect("current exe resolves");
+        let dir = ensure_daemon_links(data_dir.path(), &target);
+        assert_eq!(
+            std::fs::read_link(dir.join(opendash_bin_name())).expect("opendash pin"),
+            target
+        );
+        // Agent guidance says `pidash issue …`: the daemon's private pin
+        // keeps that working on an `opendash` install.
+        assert_eq!(
+            std::fs::read_link(dir.join(pidash_bin_name())).expect("pidash pin"),
+            target
         );
     }
 

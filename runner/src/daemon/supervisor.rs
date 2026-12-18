@@ -602,6 +602,11 @@ pub(crate) struct RunnerSpawnCtx {
 /// How often a busy runner whose credentials changed is checked for idle.
 const IDLE_RESTART_POLL: Duration = Duration::from_secs(2);
 
+/// Whether this daemon run already tried to repair the install's other
+/// commands (see `cli::update::stale_commands`): at most one download per run.
+static COMMAND_REPAIR_TRIED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// How long a stopped runner's HTTP loops get to exit before they are
 /// aborted.
 const RUNNER_STOP_GRACE: Duration = Duration::from_secs(5);
@@ -3185,6 +3190,54 @@ impl RunnerLoop {
                                         error = %e,
                                         "auto-update: swap failed",
                                     );
+                                }
+                            }
+                        });
+                    }
+                    // No newer release: once per daemon run, put the
+                    // install's other command (`opendash` beside `pidash`)
+                    // right if an update left it missing, an alias or
+                    // another version — `check_or_swap` reinstalls the
+                    // current release when it finds that.
+                    else if latest_runner_version.as_deref() == Some(crate::RUNNER_VERSION)
+                        && self.state.on_disk_version().await.is_none()
+                        && self.state.auto_update_enabled().await
+                        && !COMMAND_REPAIR_TRIED.load(std::sync::atomic::Ordering::Relaxed)
+                        && let Some(swap_guard) = self.state.try_claim_swap()
+                    {
+                        // Spent only once the repair actually runs.
+                        COMMAND_REPAIR_TRIED.store(true, std::sync::atomic::Ordering::Relaxed);
+                        let paths = self.paths.clone();
+                        let st = self.state.clone();
+                        tokio::spawn(async move {
+                            let _swap_guard = swap_guard;
+                            let stale =
+                                tokio::task::spawn_blocking(crate::cli::update::stale_commands)
+                                    .await
+                                    .unwrap_or_default();
+                            if stale.is_empty() {
+                                return;
+                            }
+                            match crate::cli::update::check_or_swap(false, &paths).await {
+                                // GitHub had a newer release than the cloud
+                                // announced: a full swap ran. Record it, so
+                                // the normal path does not swap it again.
+                                Ok(crate::cli::update::SwapOutcome::Swapped {
+                                    new_version,
+                                    ..
+                                }) => {
+                                    tracing::info!(%new_version, "auto-update: swap complete; restart to apply");
+                                    st.set_on_disk_version(new_version).await;
+                                }
+                                Ok(outcome) => {
+                                    tracing::info!(
+                                        ?outcome,
+                                        ?stale,
+                                        "auto-update: other commands checked"
+                                    );
+                                }
+                                Err(e) => {
+                                    tracing::info!(error = %e, "auto-update: repairing the other commands failed");
                                 }
                             }
                         });
@@ -9045,8 +9098,9 @@ done
         );
         assert!(detail.contains("- diagnostic signal: stderr JSON error: GET https://pidash.airepublic.com/api/v1/users/me/: error sending request"));
         assert!(
-            detail
-                .contains("- command context: last command frame `opendash workspace me` in `/work`")
+            detail.contains(
+                "- command context: last command frame `opendash workspace me` in `/work`"
+            )
         );
         assert!(detail.contains(
             "- stderr context (3 line(s) (plus 42 low-signal line(s) filtered from agent stderr))"

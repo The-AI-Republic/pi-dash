@@ -38,13 +38,49 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
+
+use crate::util::self_exe::Line;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
-/// The signed manifest's file name in every release.
+/// The signed manifest's file name in `pidash-v*` releases, and in both tags
+/// of releases up to 0.1.40.
 pub const MANIFEST_NAME: &str = "release-manifest.json";
 /// The Sigstore bundle for [`MANIFEST_NAME`].
 pub const BUNDLE_NAME: &str = "release-manifest.json.sigstore.json";
+/// The signed manifest's file name in `opendash-v*` releases from rev 5 on
+/// (design §5 "P2, rev 5"). A different name on purpose: runners 0.1.39 and
+/// 0.1.40 fetch every update from `opendash-v` first and move on to
+/// `pidash-v` only when it has no [`MANIFEST_NAME`] (404), so this name
+/// sends them to `pidash-v`, whose archive still carries their `pidash`.
+pub const OPENDASH_MANIFEST_NAME: &str = "opendash-release-manifest.json";
+/// The Sigstore bundle for [`OPENDASH_MANIFEST_NAME`].
+pub const OPENDASH_BUNDLE_NAME: &str = "opendash-release-manifest.json.sigstore.json";
+
+/// The manifest and bundle file names a line's releases are read from.
+pub fn manifest_files(line: Line) -> (&'static str, &'static str) {
+    match line {
+        Line::Pidash => (MANIFEST_NAME, BUNDLE_NAME),
+        Line::Opendash => (OPENDASH_MANIFEST_NAME, OPENDASH_BUNDLE_NAME),
+    }
+}
+
+/// Where a line looks for `version`, in order: `(tag, manifest file)`. Only
+/// a 404 moves on to the next.
+///
+/// A `pidash` install keeps the order runners 0.1.39–0.1.40 use, so it reads
+/// the same files they do: `opendash-v` (which from rev 5 on has no
+/// [`MANIFEST_NAME`]) and then `pidash-v`. An `opendash` install reads only
+/// `opendash-v`, under its own manifest name.
+pub fn sources_for(line: Line, version: &str) -> Vec<(String, &'static str)> {
+    match line {
+        Line::Pidash => tags_for(version)
+            .into_iter()
+            .map(|tag| (tag, MANIFEST_NAME))
+            .collect(),
+        Line::Opendash => vec![(Line::Opendash.tag_for(version), OPENDASH_MANIFEST_NAME)],
+    }
+}
 /// The only manifest schema this build understands.
 pub const SCHEMA: u64 = 1;
 /// The release family `pidash` itself ships in.
@@ -242,7 +278,15 @@ pub fn parse_manifest_for(blob: &[u8], accepted: &[String], repository: &str) ->
     }
     let mut assets = BTreeMap::new();
     for (name, entry) in raw_assets {
-        if !safe_name(&name) || name == MANIFEST_NAME || name == BUNDLE_NAME {
+        if !safe_name(&name)
+            || [
+                MANIFEST_NAME,
+                BUNDLE_NAME,
+                OPENDASH_MANIFEST_NAME,
+                OPENDASH_BUNDLE_NAME,
+            ]
+            .contains(&name.as_str())
+        {
             bail!("unsafe asset name in the manifest: {name:?}");
         }
         let asset: Asset = serde_json::from_value(entry)
@@ -301,8 +345,15 @@ pub struct StagedRelease {
     /// Where the archive was unpacked; holds `engine/` (see
     /// `crate::pidash_agent::install::install_from_extracted`).
     pub extracted: PathBuf,
-    /// The archive's `pidash` executable.
+    /// The line it was fetched for.
+    pub line: Line,
+    /// The archive's executable of the line's command (`pidash` or
+    /// `opendash`): the one an update puts at the running binary's path.
     pub binary: PathBuf,
+    /// Every command the archive carries for the line, as `(file name,
+    /// path)`, `binary` first. A `pidash-v` archive from rev 5 on carries
+    /// `pidash` and `opendash`; older ones only `pidash`.
+    pub commands: Vec<(String, PathBuf)>,
     /// The Open Dash Agent versions the archive carries, all complete.
     pub agent_versions: Vec<String>,
 }
@@ -312,28 +363,30 @@ pub struct StagedRelease {
 /// `staging`. `staging` should be inside the engine root, so the engine can
 /// be moved into place with a rename. Nothing outside `staging` is touched.
 ///
-/// The release is fetched from `opendash-v<version>`, or from the legacy
-/// `pidash-v<version>` when the first has no manifest (404). Everything,
-/// the manifest's tag included, then comes from that one tag.
+/// The release is fetched from the first of [`sources_for`] `line` that has
+/// a manifest; everything, the manifest's tag included, then comes from
+/// that one tag.
 pub async fn fetch_and_stage(
     base: &str,
     version: &str,
     target: &str,
     staging: &Path,
     signatures: &Signatures,
+    line: Line,
 ) -> Result<StagedRelease> {
     let client = http_client()?;
-    let tag = fetch_manifest(&client, base, version, staging).await?;
+    let tag = fetch_manifest(&client, base, version, staging, line).await?;
+    let (_, bundle_name) = manifest_files(line);
     download(
         &client,
-        &asset_url(base, &tag, BUNDLE_NAME),
-        &staging.join(BUNDLE_NAME),
+        &asset_url(base, &tag, bundle_name),
+        &staging.join(bundle_name),
     )
     .await?;
     let accepted = [tag.clone()];
     // Check the signature before downloading the ~95 MB archive.
-    let manifest = read_verified_manifest(staging, &accepted, signatures).await?;
-    let archive = crate::pidash_agent::install::archive_name(target);
+    let manifest = read_verified_manifest(staging, &accepted, signatures, line).await?;
+    let archive = line.archive_name(target);
     if !manifest.assets.contains_key(&archive) {
         bail!("{tag}'s signed manifest lists no {archive}; refusing to install");
     }
@@ -343,45 +396,53 @@ pub async fn fetch_and_stage(
         &staging.join(&archive),
     )
     .await?;
-    stage_verified(staging, version, target, &accepted, signatures).await
+    stage_verified(staging, version, target, &accepted, signatures, line).await
 }
 
 /// Download `version`'s manifest into `staging` from the first of
-/// [`tags_for`] that has one; returns that tag. Only a 404 moves on to the
-/// next tag: any other failure stops here.
+/// [`sources_for`] `line` that has one; returns that tag. Only a 404 moves
+/// on to the next tag: any other failure stops here.
 async fn fetch_manifest(
     client: &reqwest::Client,
     base: &str,
     version: &str,
     staging: &Path,
+    line: Line,
 ) -> Result<String> {
-    let tags = tags_for(version);
-    for tag in &tags {
-        let url = asset_url(base, tag, MANIFEST_NAME);
-        match try_download(client, &url, &staging.join(MANIFEST_NAME)).await? {
+    let sources = sources_for(line, version);
+    for (tag, name) in &sources {
+        let url = asset_url(base, tag, name);
+        match try_download(client, &url, &staging.join(name)).await? {
             Fetched::Done => return Ok(tag.clone()),
             Fetched::NotFound => {
                 tracing::debug!(%url, "no runner release at this tag; trying the next one")
             }
         }
     }
+    let (manifest_name, _) = manifest_files(line);
+    let tags: Vec<&str> = sources.iter().map(|(tag, _)| tag.as_str()).collect();
     bail!(
-        "no {MANIFEST_NAME} for version {version} at {} (404 Not Found)",
+        "no {manifest_name} for version {version} at {} (404 Not Found)",
         tags.join(" or ")
     )
 }
 
 /// Steps 1 to 4 on a directory that already holds the manifest, its bundle
 /// and the archive (what [`fetch_and_stage`] downloads). The manifest may
-/// name either tag of `version` ([`tags_for`]), since the caller does not say
-/// which release the files came from; both carry the same binaries.
+/// name any tag [`sources_for`] `line` reads, since the caller does not say
+/// which release the files came from.
 pub async fn stage_from_dir(
     dir: &Path,
     version: &str,
     target: &str,
     signatures: &Signatures,
+    line: Line,
 ) -> Result<StagedRelease> {
-    stage_verified(dir, version, target, &tags_for(version), signatures).await
+    let accepted: Vec<String> = sources_for(line, version)
+        .into_iter()
+        .map(|(tag, _)| tag)
+        .collect();
+    stage_verified(dir, version, target, &accepted, signatures, line).await
 }
 
 async fn stage_verified(
@@ -390,10 +451,11 @@ async fn stage_verified(
     target: &str,
     accepted: &[String],
     signatures: &Signatures,
+    line: Line,
 ) -> Result<StagedRelease> {
-    let manifest = read_verified_manifest(dir, accepted, signatures).await?;
+    let manifest = read_verified_manifest(dir, accepted, signatures, line).await?;
     let tag = manifest.tag.clone();
-    let archive_name = crate::pidash_agent::install::archive_name(target);
+    let archive_name = line.archive_name(target);
     if !manifest.assets.contains_key(&archive_name) {
         bail!("{tag}'s signed manifest lists no {archive_name}; refusing to install");
     }
@@ -423,21 +485,55 @@ async fn stage_verified(
         .into_iter()
         .map(|(name, _)| name)
         .collect();
-    let binary =
-        find_binary(&extracted, windows).with_context(|| format!("{archive_name} from {tag}"))?;
+    let mut commands = Vec::new();
+    for (index, name) in line_bin_names(line, windows).iter().enumerate() {
+        match find_command(&extracted, name)
+            .with_context(|| format!("{archive_name} from {tag}"))?
+        {
+            Some(path) => commands.push((name.to_string(), path)),
+            // The line's own command must be there; `opendash` in a
+            // `pidash-v` archive is new in rev 5, so older ones lack it.
+            None if index == 0 => bail!(
+                "{archive_name} from {tag} holds no {name} executable; refusing to install it"
+            ),
+            None => {}
+        }
+    }
+    let binary = commands[0].1.clone();
     Ok(StagedRelease {
         version: version.to_string(),
         tag,
         extracted,
+        line,
         binary,
+        commands,
         agent_versions,
     })
 }
 
-/// The archive's `pidash` executable: at the top (the Windows zip) or in its
-/// one top-level directory (the tarballs). Must be a regular file.
-fn find_binary(extracted: &Path, windows: bool) -> Result<PathBuf> {
-    let name = if windows { "pidash.exe" } else { "pidash" };
+/// File names of `line`'s commands for the archive's platform (which may
+/// differ from this build's in tests): the line's own command first.
+fn line_bin_names(line: Line, windows: bool) -> Vec<String> {
+    let names: &[&str] = match line {
+        Line::Pidash => &["pidash", "opendash"],
+        Line::Opendash => &["opendash"],
+    };
+    names
+        .iter()
+        .map(|n| {
+            if windows {
+                format!("{n}.exe")
+            } else {
+                n.to_string()
+            }
+        })
+        .collect()
+}
+
+/// The archive's executable `name`: at the top (the Windows zip) or in its
+/// one top-level directory (the tarballs). Must be a regular file; `None`
+/// when there is none.
+fn find_command(extracted: &Path, name: &str) -> Result<Option<PathBuf>> {
     let mut candidates = vec![extracted.join(name)];
     for entry in std::fs::read_dir(extracted)? {
         let entry = entry?;
@@ -454,9 +550,9 @@ fn find_binary(extracted: &Path, windows: bool) -> Result<PathBuf> {
         })
         .collect();
     match found.len() {
-        1 => Ok(found.into_iter().next().unwrap_or_default()),
-        0 => bail!("the archive holds no pidash executable; refusing to install it"),
-        _ => bail!("the archive holds more than one pidash executable; refusing to install it"),
+        0 => Ok(None),
+        1 => Ok(found.into_iter().next()),
+        _ => bail!("the archive holds more than one {name} executable; refusing to install it"),
     }
 }
 
@@ -464,9 +560,11 @@ async fn read_verified_manifest(
     dir: &Path,
     accepted: &[String],
     signatures: &Signatures,
+    line: Line,
 ) -> Result<Manifest> {
-    let blob = read_release_file(dir, MANIFEST_NAME).await?;
-    let bundle = read_release_file(dir, BUNDLE_NAME).await?;
+    let (manifest_name, bundle_name) = manifest_files(line);
+    let blob = read_release_file(dir, manifest_name).await?;
+    let bundle = read_release_file(dir, bundle_name).await?;
     verify_manifest(&blob, &bundle, accepted, repository(), signatures)
         .await
         .with_context(|| {
