@@ -45,6 +45,8 @@ BIN_MAIN_RS = REPO_ROOT / "rust-api/bin/pidash-api/src/main.rs"
 STARTUP_MOD_RS = REPO_ROOT / "rust-api/crates/api/src/startup/mod.rs"
 STARTUP_SERVE_RS = REPO_ROOT / "rust-api/crates/api/src/startup/serve.rs"
 STARTUP_WORKER_RS = REPO_ROOT / "rust-api/crates/api/src/startup/worker.rs"
+MIGRATION_LIB_RS = REPO_ROOT / "rust-api/crates/migration/src/lib.rs"
+MIGRATION_ENSURE_RS = REPO_ROOT / "rust-api/crates/migration/src/ensure.rs"
 
 # Pinned def spans (the gate owns drift; these fail closed if the sources
 # move, so the suite never silently replays drifted lines).
@@ -496,8 +498,8 @@ def test_rust_mirror_pins():
     assert "replica_scope(use_replica, inner.call(req))" in routing
 
 
-def _ensure_schema_calls(src, fname):
-    """Every `ensure_schema(...)` call statement in a Rust source file.
+def _boot_schema_gate_calls(src, fname):
+    """Every `pidash_migration::check(...)` call statement in a Rust boot file.
 
     Returns each call from its opening line through the terminating
     `.await`, so the pins below judge the whole pool argument instead of
@@ -506,18 +508,17 @@ def _ensure_schema_calls(src, fname):
     lines = src.splitlines()
     calls = []
     for i, line in enumerate(lines):
-        if "ensure_schema(" in line:
+        if "pidash_migration::check(" in line:
             window = "\n".join(lines[i : i + 10])
             end = window.find(".await")
-            assert end != -1, f"{fname}: ensure_schema call is never awaited"
+            assert end != -1, f"{fname}: migration check call is never awaited"
             calls.append(window[:end])
     return calls
 
 
 def test_rust_migrations_run_on_primary():
     # PIDASHCONV-1541 moved the boot sequence out of main.rs: `serve` and
-    # `worker` are thin callers of ServeBuilder/WorkerBuilder, which run
-    # the queue-schema DDL through queue_schema_pool(owner, primary).
+    # `worker` are thin callers of ServeBuilder/WorkerBuilder.
     main = BIN_MAIN_RS.read_text(encoding="utf-8")
     assert "ServeBuilder" in main
     assert "WorkerBuilder" in main
@@ -526,12 +527,27 @@ def test_rust_migrations_run_on_primary():
     # pool was set (split-role deploys, PIDASHCONV-1558).
     startup = STARTUP_MOD_RS.read_text(encoding="utf-8")
     assert "owner.unwrap_or(primary)" in startup
+    # NEWPIDASH-380 moved the queue-schema DDL out of the boot path into
+    # the native migration set (`m000002_ensure_schema`, applied by
+    # `pidash-api migrate up`): services never run DDL, they run only the
+    # read-only `migrate check` gate and refuse to start when the schema
+    # is not current. The gate still runs on queue_schema_pool(owner,
+    # primary), so primary routing is unchanged.
     for path in (STARTUP_SERVE_RS, STARTUP_WORKER_RS):
         src = path.read_text(encoding="utf-8")
-        calls = _ensure_schema_calls(src, path.name)
-        assert calls, f"{path.name}: boot must run the queue-schema DDL"
+        assert "ensure_schema(" not in src, f"{path.name}: boot must not run DDL"
+        calls = _boot_schema_gate_calls(src, path.name)
+        assert calls, f"{path.name}: boot must gate on the queue-schema migration"
         for call in calls:
             assert "queue_schema_pool(" in call, path.name
             assert "primary()" in call, path.name
             assert "replica" not in call, path.name
             assert "pool_for" not in call, path.name
+    # The DDL itself: the native migration owns the queue, schedule and
+    # runner-model catalog tables the boot path used to ensure.
+    lib_rs = MIGRATION_LIB_RS.read_text(encoding="utf-8")
+    assert '("rust", "0002_ensure_schema_tables")' in lib_rs
+    ensure_rs = MIGRATION_ENSURE_RS.read_text(encoding="utf-8")
+    assert "CREATE TABLE IF NOT EXISTS rust_job_queue" in ensure_rs
+    assert "CREATE TABLE IF NOT EXISTS rust_job_schedule" in ensure_rs
+    assert "CREATE TABLE IF NOT EXISTS rust_runner_model_catalog" in ensure_rs
