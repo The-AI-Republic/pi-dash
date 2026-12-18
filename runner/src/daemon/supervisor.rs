@@ -3208,6 +3208,7 @@ impl RunnerLoop {
                         // Spent only once the repair actually runs.
                         COMMAND_REPAIR_TRIED.store(true, std::sync::atomic::Ordering::Relaxed);
                         let paths = self.paths.clone();
+                        let st = self.state.clone();
                         tokio::spawn(async move {
                             let _swap_guard = swap_guard;
                             let stale =
@@ -3218,6 +3219,16 @@ impl RunnerLoop {
                                 return;
                             }
                             match crate::cli::update::check_or_swap(false, &paths).await {
+                                // GitHub had a newer release than the cloud
+                                // announced: a full swap ran. Record it, so
+                                // the normal path does not swap it again.
+                                Ok(crate::cli::update::SwapOutcome::Swapped {
+                                    new_version,
+                                    ..
+                                }) => {
+                                    tracing::info!(%new_version, "auto-update: swap complete; restart to apply");
+                                    st.set_on_disk_version(new_version).await;
+                                }
                                 Ok(outcome) => {
                                     tracing::info!(
                                         ?outcome,
