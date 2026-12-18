@@ -530,7 +530,10 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use pidash_services::extensions::{AssistantModelSeam, SeamFuture, TitleError, TitleRequest};
+    use pidash_services::extensions::{
+        AssistantModelSeam, EditorTaskError, EditorTaskRequest, SeamFuture, TitleError,
+        TitleRequest,
+    };
 
     /// Overlay-shaped seam: a keyless user still counts as configured.
     #[derive(Debug)]
@@ -552,6 +555,14 @@ mod tests {
         ) -> SeamFuture<'_, Result<String, TitleError>> {
             let _ = request;
             Box::pin(async move { Ok("seam title".to_owned()) })
+        }
+
+        fn editor_task(
+            &self,
+            request: EditorTaskRequest,
+        ) -> SeamFuture<'_, Result<String, EditorTaskError>> {
+            let _ = request;
+            Box::pin(async move { Ok("seam task".to_owned()) })
         }
     }
 

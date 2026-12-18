@@ -784,6 +784,17 @@ mod tests {
             let _ = request;
             Box::pin(async move { Ok("seam title".to_owned()) })
         }
+
+        fn editor_task(
+            &self,
+            request: pidash_services::extensions::EditorTaskRequest,
+        ) -> pidash_services::extensions::SeamFuture<
+            '_,
+            Result<String, pidash_services::extensions::EditorTaskError>,
+        > {
+            let _ = request;
+            Box::pin(async move { Ok("seam task".to_owned()) })
+        }
     }
 
     /// The trait defaults with a canned title: the CE behaviour lives
@@ -802,6 +813,17 @@ mod tests {
         > {
             let _ = request;
             Box::pin(async move { Ok("canned".to_owned()) })
+        }
+
+        fn editor_task(
+            &self,
+            request: pidash_services::extensions::EditorTaskRequest,
+        ) -> pidash_services::extensions::SeamFuture<
+            '_,
+            Result<String, pidash_services::extensions::EditorTaskError>,
+        > {
+            let _ = request;
+            Box::pin(async move { Ok("canned task".to_owned()) })
         }
     }
 

@@ -29,6 +29,11 @@
 //! | `SttSeam` | `ee/assistant/stt_provider.py` | `ByoSttSeam` | OpenHub relay endpoint |
 //! | `DesktopGate` (in `pidash-auth`) | `ee/authentication/desktop.py` | `SessionDesktopGate` | OIDC `client` claim |
 //! | `UserSettingsSchema` (in `user_settings`) | `ee/settings/user_settings.py` | `CeUserSettings` | extended schema |
+//!
+//! `AssistantModelSeam` also owns the page-assistant editor task
+//! ([`EditorTaskRequest`]): the CE default runs the ported instance-key
+//! path, the overlay routes the requesting user's selected connection
+//! (OpenHub default, BYOK) the same way chat turns do.
 
 use std::fmt::Debug;
 use std::future::Future;
@@ -146,6 +151,44 @@ pub enum TitleError {
     ServerError,
 }
 
+/// The handler's read of the instance LLM row for one editor-task call
+/// (the `get_llm_config` inputs, `base.py:81-96`): DB row with the
+/// `os.environ` fallbacks, exactly as the endpoints pass them today.
+/// `None` fields read as the ported defaults (`resolve_llm_config`
+/// treats a missing key as missing, a missing provider as `""`, a
+/// missing model as the provider default). CE resolves the ported
+/// instance path from this; the overlay ignores it and routes per-user,
+/// so cloud never reads the instance key.
+#[derive(Debug, Clone)]
+pub struct InstanceEditorInputs {
+    pub api_key: Option<String>,
+    pub provider: Option<String>,
+    pub model: Option<String>,
+}
+
+/// One page-assistant editor call (PAGE-075): who it is for, the composed
+/// task plus the snapshotted selection, and the instance inputs above.
+/// Task/prompt parsing stays with the handler (the falsy-field 400/500
+/// contract); the seam only resolves the model and runs it.
+#[derive(Debug, Clone)]
+pub struct EditorTaskRequest {
+    pub user_id: Uuid,
+    pub task: String,
+    pub prompt: String,
+    pub instance: Option<InstanceEditorInputs>,
+}
+
+/// Editor-task failure: the legacy byte-exact body (the CE port answers
+/// the exact `{"error": ...}` bytes at 400/500 the contract pins) or a
+/// user-facing code/detail/status triple (the cloud lanes reuse the chat
+/// taxonomy, e.g. the `openhub_*` codes, rendered as
+/// `{"error": code, "detail": ...}`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EditorTaskError {
+    Legacy { status: u16, body: &'static str },
+    Assistant(AssistantError),
+}
+
 /// Overlay seam for `ee/assistant/model_provider.py`.
 ///
 /// CE is BYOK-only: every user brings their own LLM key, and the desktop
@@ -238,6 +281,16 @@ pub trait AssistantModelSeam: Send + Sync + std::fmt::Debug {
     /// title (possibly empty — the caller maps empty to
     /// `generation_failed`, mirroring the view's `if not title`).
     fn generate_title(&self, request: TitleRequest) -> SeamFuture<'_, Result<String, TitleError>>;
+
+    /// One page-assistant editor call for `request.task` + `request.prompt`
+    /// (PAGE-075). `Ok` carries the first choice's text verbatim — the
+    /// caller renders `response_html` from it. Like `generate_title`
+    /// this has no default: every implementor spells it out and the
+    /// compiler refuses a silent 502.
+    fn editor_task(
+        &self,
+        request: EditorTaskRequest,
+    ) -> SeamFuture<'_, Result<String, EditorTaskError>>;
 }
 
 /// A ready-to-call transcription endpoint for one user
@@ -339,6 +392,14 @@ mod tests {
         ) -> SeamFuture<'_, Result<String, TitleError>> {
             let _ = request;
             Box::pin(async move { Ok("canned".to_owned()) })
+        }
+
+        fn editor_task(
+            &self,
+            request: EditorTaskRequest,
+        ) -> SeamFuture<'_, Result<String, EditorTaskError>> {
+            let _ = request;
+            Box::pin(async move { Ok("canned task".to_owned()) })
         }
     }
 
@@ -501,6 +562,14 @@ mod tests {
             let _ = request;
             Box::pin(async move { Ok("cloud title".to_string()) })
         }
+
+        fn editor_task(
+            &self,
+            request: EditorTaskRequest,
+        ) -> SeamFuture<'_, Result<String, EditorTaskError>> {
+            let _ = request;
+            Box::pin(async move { Ok("cloud task".to_string()) })
+        }
     }
 
     #[tokio::test]
@@ -537,5 +606,15 @@ mod tests {
             .expect("cloud title");
         assert_eq!(title, "cloud title");
         // The toolsets seam died in P4; model/credential/title survive.
+        let task = seam
+            .editor_task(EditorTaskRequest {
+                user_id: user(),
+                task: "Polish".to_string(),
+                prompt: "draft".to_string(),
+                instance: None,
+            })
+            .await
+            .expect("cloud task");
+        assert_eq!(task, "cloud task");
     }
 }

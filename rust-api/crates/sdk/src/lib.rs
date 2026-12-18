@@ -53,6 +53,9 @@ pub mod state {
     pub use pidash_services::extensions::AssistantModelSeam;
     pub use pidash_services::extensions::CredentialError;
     pub use pidash_services::extensions::CredentialUnavailable;
+    pub use pidash_services::extensions::EditorTaskError;
+    pub use pidash_services::extensions::EditorTaskRequest;
+    pub use pidash_services::extensions::InstanceEditorInputs;
     pub use pidash_services::extensions::PidashAgentProfile;
     pub use pidash_services::extensions::SeamFuture;
     pub use pidash_services::extensions::TitleError;
