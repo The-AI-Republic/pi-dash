@@ -9,6 +9,14 @@ import { appIconUrl, type OpenhubApp } from "@open-dash/api-client";
 
 export type AppCardBadge = "installed" | "needs-connection" | null;
 
+/**
+ * A usable text field: the Hub sends null for an optional value it
+ * doesn't have, and null, a missing key and "" all mean "nothing here".
+ */
+export function hasText(value: string | null | undefined): value is string {
+  return typeof value === "string" && value !== "";
+}
+
 /** Installed from the payload alone — explicit flag or status, no extra fetch. */
 export function isAppInstalled(app: OpenhubApp): boolean {
   return app.isInstalled === true || app.status === "installed";
@@ -55,8 +63,8 @@ export type AppIconStage = "graphic" | "proxy" | "tile";
 
 /** First stage: the self-hosted graphic, else the proxy, else the tile. */
 export function firstIconStage(app: OpenhubApp): AppIconStage {
-  if (app.iconSvgFallback !== undefined && app.iconSvgFallback !== "") return "graphic";
-  if (app.iconUrl !== undefined && app.iconUrl !== "") return "proxy";
+  if (hasText(app.iconSvgFallback)) return "graphic";
+  if (hasText(app.iconUrl)) return "proxy";
   return "tile";
 }
 
@@ -66,7 +74,7 @@ export function firstIconStage(app: OpenhubApp): AppIconStage {
  * always-rendered tile.
  */
 export function nextIconStage(app: OpenhubApp, failed: AppIconStage): AppIconStage {
-  if (failed === "graphic" && app.iconUrl !== undefined && app.iconUrl !== "") return "proxy";
+  if (failed === "graphic" && hasText(app.iconUrl)) return "proxy";
   return "tile";
 }
 
@@ -85,10 +93,10 @@ export function svgGraphicSource(svg: string): string {
  * CDN URL).
  */
 export function appIconSource(app: OpenhubApp, stage: AppIconStage, apiBase: string): string | null {
-  if (stage === "graphic" && app.iconSvgFallback !== undefined && app.iconSvgFallback !== "") {
+  if (stage === "graphic" && hasText(app.iconSvgFallback)) {
     return svgGraphicSource(app.iconSvgFallback);
   }
-  if (stage === "proxy" && app.iconUrl !== undefined && app.iconUrl !== "") {
+  if (stage === "proxy" && hasText(app.iconUrl)) {
     return appIconUrl(apiBase, app.iconUrl);
   }
   return null;

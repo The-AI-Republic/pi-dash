@@ -16,6 +16,7 @@ import {
   appIconSource,
   appLetter,
   firstIconStage,
+  hasText,
   nextIconStage,
   type AppCardAction,
   type AppIconStage,
@@ -84,9 +85,7 @@ export function AppCard({ app, onInstall, onConnect, onUninstall }: AppCardProps
         <h3 data-testid="app-card-name" className="text-emphasis text-(--text)">
           {app.name}
         </h3>
-        {app.description === undefined || app.description === "" ? null : (
-          <p className="text-body text-(--text-muted)">{app.description}</p>
-        )}
+        {hasText(app.description) ? <p className="text-body text-(--text-muted)">{app.description}</p> : null}
         {badge === null ? null : (
           <Badge tone={badge === "installed" ? "success" : "warning"} dot>
             {badge === "installed" ? APP_INSTALLED_BADGE : APP_NEEDS_CONNECTION_BADGE}

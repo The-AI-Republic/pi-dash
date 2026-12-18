@@ -76,6 +76,8 @@ describe("firstIconStage / nextIconStage", () => {
     expect(firstIconStage(card({ iconUrl: "https://cdn.example.com/icon.png" }))).toBe("proxy");
     expect(firstIconStage(card())).toBe("tile");
     expect(firstIconStage(card({ iconSvgFallback: "", iconUrl: "" }))).toBe("tile");
+    expect(firstIconStage(card({ iconSvgFallback: null, iconUrl: null }))).toBe("tile");
+    expect(firstIconStage(card({ iconSvgFallback: null, iconUrl: "https://cdn.example.com/icon.png" }))).toBe("proxy");
     expect(firstIconStage(card({ iconSvgFallback: "", iconUrl: "https://cdn.example.com/icon.png" }))).toBe("proxy");
   });
 
@@ -85,6 +87,7 @@ describe("firstIconStage / nextIconStage", () => {
     expect(nextIconStage(both, "proxy")).toBe("tile");
     expect(nextIconStage(card({ iconSvgFallback: svg }), "graphic")).toBe("tile");
     expect(nextIconStage(card({ iconSvgFallback: svg, iconUrl: "" }), "graphic")).toBe("tile");
+    expect(nextIconStage(card({ iconSvgFallback: svg, iconUrl: null }), "graphic")).toBe("tile");
     expect(nextIconStage(card(), "tile")).toBe("tile");
   });
 });
@@ -109,5 +112,7 @@ describe("svgGraphicSource / appIconSource", () => {
     expect(appIconSource(card(), "proxy", "https://api.test")).toBeNull();
     expect(appIconSource(card({ iconSvgFallback: "" }), "graphic", "https://api.test")).toBeNull();
     expect(appIconSource(card({ iconUrl: "" }), "proxy", "https://api.test")).toBeNull();
+    expect(appIconSource(card({ iconSvgFallback: null }), "graphic", "https://api.test")).toBeNull();
+    expect(appIconSource(card({ iconUrl: null }), "proxy", "https://api.test")).toBeNull();
   });
 });

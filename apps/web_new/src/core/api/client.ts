@@ -23,6 +23,9 @@ function defaultBaseUrl(): string {
   return "http://localhost:8000";
 }
 
+/** Response contracts are validated in dev and test builds, never in production. */
+const VALIDATE_CONTRACTS = !import.meta.env.PROD;
+
 let appClient: ApiClient | null = null;
 let providerClient: ApiClient | null = null;
 let appTransport: Transport | null = null;
@@ -41,6 +44,10 @@ export function createAppClient(baseUrl: string = defaultBaseUrl(), transport?: 
   const client = createClient({
     baseUrl,
     transport: resolvedTransport,
+    // Contracts are checked in dev and tests only: a production build
+    // trusts the server's answer instead of failing the page on a
+    // mismatch. The shared client can't see Vite's flags, so it's set here.
+    validate: VALIDATE_CONTRACTS,
     // The expiry layer stays outermost so it reads each answer's final
     // verdict; the edition's interceptors (cloud rotation, paywall) run
     // inside it, in listed order. The OSS edition lists none.
@@ -70,6 +77,7 @@ export function getProviderWriteClient(): ApiClient {
     providerClient = createClient({
       baseUrl: appBaseUrl,
       transport: appTransport,
+      validate: VALIDATE_CONTRACTS,
     });
   }
   return providerClient;
