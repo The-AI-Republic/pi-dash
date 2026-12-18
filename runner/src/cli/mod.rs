@@ -615,11 +615,6 @@ fn run_crud(code: i32) -> Result<()> {
     }
 }
 
-/// Whether `command` gets the broken-pipe hook (see `util::broken_pipe`).
-/// Everything except the long-running daemon (`pidash __run`), whose
-/// behaviour on a broken socket or child pipe must not change. The
-/// short-lived Open Dash Agent helper (`pidash __engine`) is covered too: if
-/// the agent stops reading its stdout, it exits 141 instead of panicking.
 /// Whether `command` is one a person runs once and waits for, so a refused
 /// keychain item may be asked for again when it runs in a terminal. Not the
 /// daemon (`__run`), the TUI (it polls the config every half second), or
@@ -631,6 +626,11 @@ fn may_ask_again_from_a_terminal(command: Option<&Command>) -> bool {
     )
 }
 
+/// Whether `command` gets the broken-pipe hook (see `util::broken_pipe`).
+/// Everything except the long-running daemon (`pidash __run`), whose
+/// behaviour on a broken socket or child pipe must not change. The
+/// short-lived Open Dash Agent helper (`pidash __engine`) is covered too: if
+/// the agent stops reading its stdout, it exits 141 instead of panicking.
 fn quiet_on_broken_pipe(command: Option<&Command>) -> bool {
     !matches!(command, Some(Command::Run(_)))
 }
