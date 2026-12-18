@@ -224,23 +224,92 @@ const REFUSALS_FILE: &str = "keychain-refused";
 
 /// Keychain items macOS refused to this `pidash` binary.
 ///
-/// A refused read (the user clicked Deny or Cancel, or "Always Allow" could
-/// not be applied) is remembered in a small file in the install's config
-/// directory, so it is shared by the daemon, the agents' commands and the
-/// desktop app's commands, each a separate process. While an item is listed
-/// for this binary, a background process does not read it at all, so no
-/// dialog opens; it gets "access was refused" instead, like a keychain that
-/// does not answer. A command run in a terminal still reads it, so the user
-/// can be asked again on purpose.
+/// A refused read (the user clicked Deny or Cancel in the access dialog) is
+/// remembered in a small file in the install's config directory, so it is
+/// shared by the daemon, the agents' commands and the desktop app's
+/// commands, each a separate process. While an item is listed for this
+/// binary, a background process does not read it at all, so no dialog
+/// opens; it gets "access was refused" instead, like a keychain that does
+/// not answer. A command run in a terminal still reads it, so the user can
+/// be asked again on purpose. Only a refusal by the user is recorded
+/// ([`is_user_refusal`]): a locked keychain or a session with no screen is
+/// retried as before.
 ///
 /// An entry applies to one binary (path, size, modification time): a new
-/// `pidash` is a new program to macOS and gets one new chance. Any
-/// successful read, write or delete of the item removes its entries, so
-/// signing in again (a write) ends it too.
+/// `pidash` is a new program to macOS and gets one new chance. Any answer
+/// from the keychain for the item other than a refusal (a value, or "no
+/// such item") removes its entries, and so does a write or delete (signing
+/// in again).
+///
+/// Every change is a read-modify-write under an advisory lock on
+/// `keychain-refused.lock`, so processes never lose each other's entries.
+/// Each item also has a generation, bumped whenever its refusals are
+/// cleared: a read captures it before asking, and its refusal is recorded
+/// only if nothing cleared the item meanwhile. A dialog answered Deny after
+/// a terminal sign-in therefore cannot block the new sign-in.
 #[derive(Clone)]
 struct Refusals {
     path: std::path::PathBuf,
     binary: String,
+}
+
+/// Marks a generation line in the refusals file: `#cleared\t<item>\t<n>`.
+const CLEARED_MARK: &str = "#cleared";
+
+/// The parsed refusals file.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct RefusalList {
+    /// `(binary, item)` pairs.
+    refused: Vec<(String, String)>,
+    /// How often each item's refusals were cleared.
+    cleared: Vec<(String, u64)>,
+}
+
+impl RefusalList {
+    fn parse(text: &str) -> Self {
+        let mut out = Self::default();
+        for line in text.lines() {
+            let mut parts = line.split('\t');
+            match (parts.next(), parts.next(), parts.next()) {
+                (Some(CLEARED_MARK), Some(item), Some(n)) => {
+                    if let Ok(n) = n.parse() {
+                        out.cleared.push((item.to_string(), n));
+                    }
+                }
+                (Some(binary), Some(item), None) if binary != CLEARED_MARK => {
+                    out.refused.push((binary.to_string(), item.to_string()));
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn render(&self) -> String {
+        let mut text: String = self
+            .refused
+            .iter()
+            .map(|(binary, item)| format!("{binary}\t{item}\n"))
+            .collect();
+        for (item, n) in &self.cleared {
+            text.push_str(&format!("{CLEARED_MARK}\t{item}\t{n}\n"));
+        }
+        text
+    }
+
+    fn generation(&self, item: &str) -> u64 {
+        self.cleared
+            .iter()
+            .find(|(i, _)| i == item)
+            .map_or(0, |(_, n)| *n)
+    }
+
+    fn bump(&mut self, item: &str) {
+        match self.cleared.iter_mut().find(|(i, _)| i == item) {
+            Some((_, n)) => *n += 1,
+            None => self.cleared.push((item.to_string(), 1)),
+        }
+    }
 }
 
 impl Refusals {
@@ -256,61 +325,165 @@ impl Refusals {
         Self::new(std::path::Path::new(scope), running_binary().to_string())
     }
 
-    fn entries(&self) -> Vec<(String, String)> {
-        std::fs::read_to_string(&self.path)
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|line| {
-                let (binary, item) = line.split_once('\t')?;
-                Some((binary.to_string(), item.to_string()))
-            })
-            .collect()
+    fn read(&self) -> RefusalList {
+        RefusalList::parse(&std::fs::read_to_string(&self.path).unwrap_or_default())
     }
 
-    fn write(&self, entries: &[(String, String)]) {
-        if entries.is_empty() {
+    #[cfg(test)]
+    fn entries(&self) -> Vec<(String, String)> {
+        self.read().refused
+    }
+
+    /// Change the file under the cross-process lock. `change` returns
+    /// whether it changed anything; only then is the file rewritten.
+    fn update(&self, change: impl FnOnce(&mut RefusalList) -> bool) {
+        use fs2::FileExt;
+        let Some(dir) = self.path.parent() else {
+            return;
+        };
+        if !dir.is_dir() {
+            return;
+        }
+        let lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.path.with_extension("lock"));
+        let Ok(lock) = lock else {
+            return;
+        };
+        if lock.lock_exclusive().is_err() {
+            return;
+        }
+        let mut list = self.read();
+        if change(&mut list) {
+            self.write(&list);
+        }
+        let _ = fs2::FileExt::unlock(&lock);
+    }
+
+    fn write(&self, list: &RefusalList) {
+        if list.refused.is_empty() && list.cleared.is_empty() {
             let _ = std::fs::remove_file(&self.path);
             return;
         }
-        let text: String = entries
-            .iter()
-            .map(|(binary, item)| format!("{binary}\t{item}\n"))
-            .collect();
         // Replace, never half-write: readers in other processes see the old
-        // list or the new one.
+        // list or the new one. The temporary name is unique per call, so
+        // two threads of one process never share it.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let tmp = self
             .path
-            .with_extension(format!("tmp-{}", std::process::id()));
-        if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &self.path).is_err() {
+            .with_extension(format!("tmp-{}-{n}", std::process::id()));
+        if std::fs::write(&tmp, list.render()).is_err()
+            || std::fs::rename(&tmp, &self.path).is_err()
+        {
             let _ = std::fs::remove_file(&tmp);
         }
     }
 
     /// Whether `item` was refused to this binary.
     fn is_refused(&self, item: &str) -> bool {
-        self.entries()
+        self.read()
+            .refused
             .iter()
             .any(|(binary, refused)| binary == &self.binary && refused == item)
     }
 
-    fn record(&self, item: &str) {
-        if self.is_refused(item) {
-            return;
-        }
-        let mut entries = self.entries();
-        entries.push((self.binary.clone(), item.to_string()));
-        self.write(&entries);
+    /// The item's generation, to pass to [`Self::record_since`].
+    fn generation(&self, item: &str) -> u64 {
+        self.read().generation(item)
     }
 
-    /// Forget every refusal of `item`, for any binary.
-    fn clear(&self, item: &str) {
-        let entries = self.entries();
-        if !entries.iter().any(|(_, refused)| refused == item) {
+    /// Record that `item` was refused to this binary, unless its refusals
+    /// were cleared since `generation` was read (a sign-in, a delete, or a
+    /// successful read happened meanwhile). The probe is never recorded:
+    /// it is never stored, so nothing would ever clear it.
+    fn record_since(&self, item: &str, generation: u64) {
+        if item == PROBE_ITEM {
             return;
         }
-        let kept: Vec<_> = entries.into_iter().filter(|(_, i)| i != item).collect();
-        self.write(&kept);
+        let binary = self.binary.clone();
+        self.update(|list| {
+            if list.generation(item) != generation
+                || list.refused.iter().any(|(b, i)| b == &binary && i == item)
+            {
+                return false;
+            }
+            list.refused.push((binary, item.to_string()));
+            true
+        });
     }
+
+    #[cfg(test)]
+    fn record(&self, item: &str) {
+        self.record_since(item, self.generation(item));
+    }
+
+    /// Forget every refusal of `item`, for any binary, after the keychain
+    /// answered for it. Writes nothing when none is recorded, so an
+    /// ordinary read costs no file write.
+    fn forget(&self, item: &str) {
+        if !self.read().refused.iter().any(|(_, i)| i == item) {
+            return;
+        }
+        self.update(|list| {
+            list.refused.retain(|(_, i)| i != item);
+            list.bump(item);
+            true
+        });
+    }
+
+    /// Forget every refusal of `item` after a write or delete, and make any
+    /// read still waiting in a dialog unable to record one.
+    fn clear(&self, item: &str) {
+        self.update(|list| {
+            list.refused.retain(|(_, i)| i != item);
+            list.bump(item);
+            true
+        });
+    }
+}
+
+/// Whether a keychain error is the user refusing access in macOS's dialog:
+/// `errSecUserCanceled` (-128, Deny or Cancel) or `errSecAuthFailed`
+/// (-25293, the password was not given). keyring 3 passes the
+/// `security_framework` error inside `PlatformFailure`; its status code is
+/// read from it, or, should that type ever not match, from its `Debug`
+/// form (`Error { code: -128, .. }`). Anything else, notably
+/// `errSecInteractionNotAllowed` (-25308: the keychain is locked or the
+/// session has no screen to show a dialog on), is transient and retried.
+#[allow(dead_code)]
+fn is_user_refusal(e: &keyring::Error) -> bool {
+    let keyring::Error::PlatformFailure(inner) = e else {
+        return false;
+    };
+    refusal_status(status_of(inner.as_ref()))
+}
+
+const USER_REFUSAL_STATUS: [i32; 2] = [-128, -25293];
+
+fn refusal_status(code: Option<i32>) -> bool {
+    code.is_some_and(|c| USER_REFUSAL_STATUS.contains(&c))
+}
+
+/// The OSStatus a macOS keychain error carries.
+#[allow(dead_code)]
+fn status_of(inner: &(dyn std::error::Error + Send + Sync + 'static)) -> Option<i32> {
+    #[cfg(target_os = "macos")]
+    if let Some(e) = inner.downcast_ref::<security_framework::base::Error>() {
+        return Some(e.code());
+    }
+    status_in_debug(&format!("{inner:?}"))
+}
+
+/// `-128` from `Error { code: -128, message: ".." }`.
+fn status_in_debug(text: &str) -> Option<i32> {
+    let rest = &text[text.find("code: ")? + "code: ".len()..];
+    let end = rest
+        .find(|c: char| c != '-' && !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    rest[..end].parse().ok()
 }
 
 /// The running `pidash` binary as macOS tells programs apart closely
@@ -333,12 +506,23 @@ fn running_binary() -> &'static str {
     })
 }
 
+/// Set by long-running processes (the daemon): never ask for a refused
+/// item again, even with a terminal on stdin (`pidash run` in a terminal
+/// tab), or every config reload would open the dialog again.
+static NEVER_ASK_AGAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Mark this process as one that never asks again for a refused item.
+pub fn never_ask_again_for_refused_items() {
+    NEVER_ASK_AGAIN.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Whether a person is at this command: only then may a refused item be
 /// asked for again. The daemon, agents' commands and the desktop app's
-/// commands have no terminal on stdin.
+/// commands have no terminal on stdin; the daemon also opts out in case it
+/// runs in a terminal ([`never_ask_again_for_refused_items`]).
 fn asked_from_a_terminal() -> bool {
     use std::io::IsTerminal;
-    std::io::stdin().is_terminal()
+    !NEVER_ASK_AGAIN.load(std::sync::atomic::Ordering::Relaxed) && std::io::stdin().is_terminal()
 }
 
 fn refused_error(item: &str) -> SecretError {
@@ -365,8 +549,21 @@ fn bounded_calls<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, SecretError> + Send + 'static,
 ) -> Result<T, SecretError> {
     let calls = u32::try_from(calls.max(1)).unwrap_or(u32::MAX);
-    bounded_on(&KEYCHAIN_GATE, KEYRING_TIMEOUT.saturating_mul(calls), f)
+    let gate = GATE_CALLS.then_some(&KEYCHAIN_GATE);
+    bounded_on(gate, KEYRING_TIMEOUT.saturating_mul(calls), f)
 }
+
+/// Whether keychain calls go one at a time ([`KeychainGate`]). macOS only:
+/// only there does a call wait in a dialog. Elsewhere a call that never
+/// returns (a stuck Secret Service connection) must not block every later
+/// one, which may well succeed.
+const GATE_CALLS: bool = cfg!(target_os = "macos");
+
+/// How long a call may hold the gate before a new call may go ahead anyway:
+/// far longer than any caller waits, so at most one new dialog per this
+/// long, but a dialog left open for good does not cut the process off from
+/// the keychain for good.
+const GATE_CEILING: Duration = Duration::from_secs(10 * 60);
 
 /// Lets one keychain call run at a time in this process.
 ///
@@ -380,33 +577,75 @@ fn bounded_calls<T: Send + 'static>(
 /// at most one dialog per process. The waiting call never opens one.
 /// Released when the call returns (answered, denied or cancelled), even if
 /// it panics; a read answered after its caller gave up still finishes, and
-/// the daemon's copy of a legacy item still happens.
-struct KeychainGate(std::sync::atomic::AtomicBool);
+/// the daemon's copy of a legacy item still happens. A call that holds it
+/// longer than its ceiling ([`GATE_CEILING`]) is passed over: the gate goes
+/// to the next call, and the old call's late release no longer frees it.
+struct KeychainGate {
+    /// The holder's token; 0 when free.
+    holder: std::sync::atomic::AtomicU64,
+    /// When the holder took it, in milliseconds since [`gate_epoch`].
+    since_ms: std::sync::atomic::AtomicU64,
+    next: std::sync::atomic::AtomicU64,
+    ceiling_ms: u64,
+}
 
-static KEYCHAIN_GATE: KeychainGate = KeychainGate(std::sync::atomic::AtomicBool::new(false));
+static KEYCHAIN_GATE: KeychainGate = KeychainGate::new(GATE_CEILING);
 
-/// Held by the thread making the call; releases the gate when dropped.
-struct GateHeld(&'static KeychainGate);
+fn gate_epoch() -> std::time::Instant {
+    static EPOCH: OnceLock<std::time::Instant> = OnceLock::new();
+    *EPOCH.get_or_init(std::time::Instant::now)
+}
+
+fn gate_now_ms() -> u64 {
+    u64::try_from(gate_epoch().elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+/// Held by the thread making the call; releases the gate when dropped, if
+/// it still holds it.
+struct GateHeld(&'static KeychainGate, u64);
 
 impl Drop for GateHeld {
     fn drop(&mut self) {
-        (self.0)
-            .0
-            .store(false, std::sync::atomic::Ordering::Release);
+        use std::sync::atomic::Ordering;
+        let _ = (self.0)
+            .holder
+            .compare_exchange(self.1, 0, Ordering::AcqRel, Ordering::Acquire);
     }
 }
 
 impl KeychainGate {
+    const fn new(ceiling: Duration) -> Self {
+        Self {
+            holder: std::sync::atomic::AtomicU64::new(0),
+            since_ms: std::sync::atomic::AtomicU64::new(0),
+            next: std::sync::atomic::AtomicU64::new(1),
+            ceiling_ms: ceiling.as_millis() as u64,
+        }
+    }
+
+    #[cfg(test)]
+    fn is_held(&self) -> bool {
+        self.holder.load(std::sync::atomic::Ordering::SeqCst) != 0
+    }
+
     /// Take the gate, waiting until `deadline` at most.
     fn acquire(&'static self, deadline: std::time::Instant) -> Option<GateHeld> {
         use std::sync::atomic::Ordering;
+        let token = self.next.fetch_add(1, Ordering::Relaxed);
         loop {
-            if self
-                .0
-                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-                .is_ok()
+            let current = self.holder.load(Ordering::Acquire);
+            let free = current == 0;
+            let overdue = !free
+                && gate_now_ms().saturating_sub(self.since_ms.load(Ordering::Acquire))
+                    >= self.ceiling_ms;
+            if (free || overdue)
+                && self
+                    .holder
+                    .compare_exchange(current, token, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok()
             {
-                return Some(GateHeld(self));
+                self.since_ms.store(gate_now_ms(), Ordering::Release);
+                return Some(GateHeld(self, token));
             }
             if std::time::Instant::now() >= deadline {
                 return None;
@@ -416,18 +655,25 @@ impl KeychainGate {
     }
 }
 
-/// Run `f` on its own thread once `gate` is free, all within `budget`.
+/// Run `f` on its own thread, once `gate` (if any) is free, all within
+/// `budget`.
 fn bounded_on<T: Send + 'static>(
-    gate: &'static KeychainGate,
+    gate: Option<&'static KeychainGate>,
     budget: Duration,
     f: impl FnOnce() -> Result<T, SecretError> + Send + 'static,
 ) -> Result<T, SecretError> {
     let deadline = std::time::Instant::now() + budget;
-    let Some(held) = gate.acquire(deadline) else {
-        return Err(SecretError::new(
-            "the keychain is still busy with an earlier request \
-             (it may be waiting for you to approve it in a dialog)",
-        ));
+    let held = match gate {
+        Some(gate) => match gate.acquire(deadline) {
+            Some(held) => Some(held),
+            None => {
+                return Err(SecretError::new(
+                    "the keychain is still busy with an earlier request \
+                     (it may be waiting for you to approve it in a dialog)",
+                ));
+            }
+        },
+        None => None,
     };
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -487,13 +733,108 @@ mod refusal_tests {
     }
 
     #[test]
-    fn the_file_goes_away_when_nothing_is_refused() {
+    fn a_read_that_finds_nothing_refused_writes_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let r = refusals(dir.path(), "b");
-        r.record("machine-token");
-        assert!(dir.path().join(REFUSALS_FILE).exists());
-        r.clear("machine-token");
+        r.forget("machine-token");
         assert!(!dir.path().join(REFUSALS_FILE).exists());
+        r.record("machine-token");
+        r.forget("machine-token");
+        assert!(r.entries().is_empty());
+        assert_eq!(r.generation("machine-token"), 1);
+    }
+
+    /// A dialog answered Deny after a sign-in (or any clear) since the read
+    /// began does not record a refusal against the new sign-in.
+    #[test]
+    fn a_refusal_answered_after_a_clear_is_not_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = refusals(dir.path(), "b");
+        let before = r.generation("engine-credential");
+        r.clear("engine-credential"); // a terminal sign-in meanwhile
+        r.record_since("engine-credential", before);
+        assert!(!r.is_refused("engine-credential"));
+        // A refusal from a read that began after the clear is recorded.
+        r.record_since("engine-credential", r.generation("engine-credential"));
+        assert!(r.is_refused("engine-credential"));
+    }
+
+    #[test]
+    fn the_probe_is_never_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = refusals(dir.path(), "b");
+        r.record(PROBE_ITEM);
+        assert!(!r.is_refused(PROBE_ITEM));
+        assert!(!dir.path().join(REFUSALS_FILE).exists());
+    }
+
+    #[test]
+    fn the_file_round_trips_refusals_and_generations() {
+        let list = RefusalList {
+            refused: vec![("/bin/pidash:1:2".into(), "machine-token".into())],
+            cleared: vec![("engine-credential".into(), 3)],
+        };
+        assert_eq!(RefusalList::parse(&list.render()), list);
+    }
+
+    /// Processes recording different items at once lose none of them.
+    #[test]
+    fn concurrent_records_lose_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_path_buf();
+        let threads: Vec<_> = (0..8)
+            .map(|i| {
+                let path = path.clone();
+                std::thread::spawn(move || refusals(&path, "b").record(&format!("item-{i}")))
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(refusals(&path, "b").entries().len(), 8);
+        let leftovers: Vec<_> = std::fs::read_dir(&path)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+            .collect();
+        assert!(leftovers.is_empty(), "temporary files left behind");
+    }
+
+    #[test]
+    fn only_a_user_refusal_counts() {
+        assert!(refusal_status(Some(-128)), "errSecUserCanceled");
+        assert!(refusal_status(Some(-25293)), "errSecAuthFailed");
+        assert!(!refusal_status(Some(-25308)), "errSecInteractionNotAllowed");
+        assert!(!refusal_status(None));
+        assert_eq!(
+            status_in_debug(r#"Error { code: -128, message: "User canceled the operation." }"#),
+            Some(-128)
+        );
+        assert_eq!(status_in_debug("Error { code: -25308 }"), Some(-25308));
+        assert_eq!(status_in_debug("no code here"), None);
+        assert!(!is_user_refusal(&keyring::Error::NoEntry));
+        let transient = keyring::Error::PlatformFailure("Error { code: -25308 }".into());
+        assert!(!is_user_refusal(&transient));
+    }
+
+    /// The real error macOS returns for Deny, wrapped as keyring wraps it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_security_framework_status_is_read_from_the_error() {
+        let denied = keyring::Error::PlatformFailure(Box::new(
+            security_framework::base::Error::from_code(-128),
+        ));
+        assert!(is_user_refusal(&denied));
+        let locked = keyring::Error::PlatformFailure(Box::new(
+            security_framework::base::Error::from_code(-25308),
+        ));
+        assert!(!is_user_refusal(&locked));
+    }
+
+    #[test]
+    fn the_daemon_never_counts_as_a_person_at_a_terminal() {
+        never_ask_again_for_refused_items();
+        assert!(!asked_from_a_terminal());
     }
 
     #[test]
@@ -518,7 +859,7 @@ mod refusal_tests {
 #[cfg(test)]
 mod gate_tests {
     use super::*;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc;
 
     const SHORT: Duration = Duration::from_millis(200);
@@ -533,9 +874,9 @@ mod gate_tests {
 
     #[test]
     fn a_call_stuck_in_a_dialog_times_out_and_blocks_no_second_dialog() {
-        static GATE: KeychainGate = KeychainGate(AtomicBool::new(false));
+        static GATE: KeychainGate = KeychainGate::new(Duration::from_secs(600));
         let (release, rx) = mpsc::channel();
-        let first = bounded_on(&GATE, SHORT, stuck(rx));
+        let first = bounded_on(Some(&GATE), SHORT, stuck(rx));
         assert_eq!(
             first,
             Err(SecretError::new("the keychain did not answer in time"))
@@ -545,7 +886,7 @@ mod gate_tests {
         // the keychain: no second dialog.
         let ran = Arc::new(AtomicUsize::new(0));
         let counter = ran.clone();
-        let retry = bounded_on(&GATE, SHORT, move || {
+        let retry = bounded_on(Some(&GATE), SHORT, move || {
             counter.fetch_add(1, Ordering::SeqCst);
             Ok(2)
         });
@@ -557,7 +898,7 @@ mod gate_tests {
         release.send(()).unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         loop {
-            match bounded_on(&GATE, SHORT, || Ok(3)) {
+            match bounded_on(Some(&GATE), SHORT, || Ok(3)) {
                 Ok(v) => {
                     assert_eq!(v, 3);
                     break;
@@ -570,30 +911,69 @@ mod gate_tests {
 
     #[test]
     fn a_call_waits_for_one_that_answers_within_its_budget() {
-        static GATE: KeychainGate = KeychainGate(AtomicBool::new(false));
+        static GATE: KeychainGate = KeychainGate::new(Duration::from_secs(600));
         let (release, rx) = mpsc::channel();
         let first =
-            std::thread::spawn(move || bounded_on(&GATE, Duration::from_secs(5), stuck(rx)));
+            std::thread::spawn(move || bounded_on(Some(&GATE), Duration::from_secs(5), stuck(rx)));
         // Let the first call take the gate, then answer it shortly after the
         // second call starts waiting.
-        while !GATE.0.load(Ordering::SeqCst) {
+        while !GATE.is_held() {
             std::thread::yield_now();
         }
         let answer = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(50));
             release.send(()).unwrap();
         });
-        assert_eq!(bounded_on(&GATE, Duration::from_secs(5), || Ok(2)), Ok(2));
+        assert_eq!(
+            bounded_on(Some(&GATE), Duration::from_secs(5), || Ok(2)),
+            Ok(2)
+        );
         assert_eq!(first.join().unwrap(), Ok(1));
         answer.join().unwrap();
     }
 
     #[test]
     fn a_panicking_call_releases_the_gate() {
-        static GATE: KeychainGate = KeychainGate(AtomicBool::new(false));
-        let out: Result<u8, SecretError> = bounded_on(&GATE, SHORT, || panic!("keychain crashed"));
+        static GATE: KeychainGate = KeychainGate::new(Duration::from_secs(600));
+        let out: Result<u8, SecretError> =
+            bounded_on(Some(&GATE), SHORT, || panic!("keychain crashed"));
         assert!(out.is_err());
-        assert_eq!(bounded_on(&GATE, SHORT, || Ok(5)), Ok(5));
+        assert_eq!(bounded_on(Some(&GATE), SHORT, || Ok(5)), Ok(5));
+    }
+
+    /// A dialog left open for good does not cut the process off: past the
+    /// ceiling the next call goes ahead, and the old call's late release
+    /// does not free the gate the new call holds.
+    #[test]
+    fn a_call_stuck_past_the_ceiling_is_passed_over() {
+        static GATE: KeychainGate = KeychainGate::new(Duration::from_millis(300));
+        let (release, rx) = mpsc::channel();
+        assert!(bounded_on(Some(&GATE), Duration::from_millis(50), stuck(rx)).is_err());
+        std::thread::sleep(Duration::from_millis(350));
+        let (release2, rx2) = mpsc::channel();
+        let second =
+            std::thread::spawn(move || bounded_on(Some(&GATE), Duration::from_secs(5), stuck(rx2)));
+        // The first call answers late: its release must not free the gate
+        // the second call now holds.
+        std::thread::sleep(Duration::from_millis(50));
+        release.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(
+            GATE.is_held(),
+            "the late release freed the new holder's gate"
+        );
+        release2.send(()).unwrap();
+        assert_eq!(second.join().unwrap(), Ok(1));
+    }
+
+    /// Without a gate (every OS but macOS), a stuck call does not block the
+    /// next one.
+    #[test]
+    fn without_a_gate_a_stuck_call_blocks_nothing() {
+        let (release, rx) = mpsc::channel();
+        assert!(bounded_on(None, SHORT, stuck(rx)).is_err());
+        assert_eq!(bounded_on(None, SHORT, || Ok(7)), Ok(7));
+        release.send(()).unwrap();
     }
 }
 
@@ -618,6 +998,13 @@ impl SecretBackend for OsKeyring {
         if REMEMBER_REFUSALS && refusals.is_refused(item) && !asked_from_a_terminal() {
             return Err(refused_error(item));
         }
+        // Captured before asking: a refusal answered after a sign-in (which
+        // bumps it) is not recorded.
+        let generation = if REMEMBER_REFUSALS {
+            refusals.generation(item)
+        } else {
+            0
+        };
         let item = item.to_string();
         // One call per location, plus the write of a copy.
         bounded_calls(locations.len() + 1, move || {
@@ -632,8 +1019,8 @@ impl SecretBackend for OsKeyring {
                     Err(e) => {
                         // Recorded here, on the thread making the call, so a
                         // dialog answered after the caller gave up counts too.
-                        if REMEMBER_REFUSALS && matches!(e, keyring::Error::PlatformFailure(_)) {
-                            refusals.record(&item);
+                        if REMEMBER_REFUSALS && is_user_refusal(&e) {
+                            refusals.record_since(&item, generation);
                         }
                         if index > 0 {
                             legacy_error.get_or_insert(keyring_error(e));
@@ -643,7 +1030,7 @@ impl SecretBackend for OsKeyring {
                     }
                 };
                 if REMEMBER_REFUSALS {
-                    refusals.clear(&item);
+                    refusals.forget(&item);
                 }
                 if index > 0 && move_found {
                     // Found where an older version left it: copy it to the
@@ -658,7 +1045,13 @@ impl SecretBackend for OsKeyring {
             }
             match legacy_error {
                 Some(error) => Err(error),
-                None => Ok(None),
+                None => {
+                    // "No such item" is an answer too: nothing is refused.
+                    if REMEMBER_REFUSALS {
+                        refusals.forget(&item);
+                    }
+                    Ok(None)
+                }
             }
         })
     }
@@ -689,8 +1082,20 @@ impl SecretBackend for OsKeyring {
 
     fn get_all(&self, item: &str) -> Vec<String> {
         let locations = self.locations(item);
+        let refusals = self.refusals();
+        // As in `get`: a refused item is not asked for in the background.
+        if REMEMBER_REFUSALS && refusals.is_refused(item) && !asked_from_a_terminal() {
+            return Vec::new();
+        }
+        let generation = if REMEMBER_REFUSALS {
+            refusals.generation(item)
+        } else {
+            0
+        };
+        let item = item.to_string();
         bounded_calls(locations.len(), move || {
             let mut values = Vec::new();
+            let mut refused = false;
             for (service, user) in &locations {
                 let entry = keyring::Entry::new(service, user).map_err(keyring_error)?;
                 match entry.get_password() {
@@ -698,7 +1103,20 @@ impl SecretBackend for OsKeyring {
                     Err(keyring::Error::Ambiguous(dups)) => {
                         values.extend(dups.iter().filter_map(|d| d.get_password().ok()));
                     }
+                    Err(e) if is_user_refusal(&e) => {
+                        refused = true;
+                        // Asking the other locations would open more
+                        // dialogs for the same refused item.
+                        break;
+                    }
                     Err(_) => {}
+                }
+            }
+            if REMEMBER_REFUSALS {
+                if refused {
+                    refusals.record_since(&item, generation);
+                } else {
+                    refusals.forget(&item);
                 }
             }
             Ok(values)

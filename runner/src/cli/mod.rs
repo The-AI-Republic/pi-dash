@@ -500,6 +500,10 @@ pub async fn run(cli: Cli) -> Result<()> {
         }
         // Only the daemon moves keychain items too, for the same reason.
         crate::config::secrets::move_legacy_items_on_read();
+        // The daemon never asks again for an item macOS refused to it, even
+        // when it runs in a terminal: each config reload would reopen the
+        // dialog.
+        crate::config::secrets::never_ask_again_for_refused_items();
     }
     let paths = crate::util::paths::Paths::resolve(cli.config_dir.clone(), cli.data_dir.clone())?;
     tracing::debug!(?paths, "resolved runner paths");
