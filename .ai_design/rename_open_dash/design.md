@@ -1,6 +1,6 @@
 # Rename Pi Dash → Open Dash
 
-Status: **draft for review, rev 2** (rev 1 reviewed 2026-12-04: one fact-check pass and one soundness pass against OSS `origin/main` 4ddca9d and private `main`; confirmed issues fixed here, see Appendix B). Rev 3 (2026-12-15) amends C11 only: prompts name the CLI by runner version. Rev 4 (2026-12-16) adds P6 (§5): the internal names frozen in §2.3 are renamed after all, each through a dual-name period; where P6 and an earlier section disagree, P6 wins.
+Status: **draft for review, rev 2** (rev 1 reviewed 2026-12-04: one fact-check pass and one soundness pass against OSS `origin/main` 4ddca9d and private `main`; confirmed issues fixed here, see Appendix B). Rev 3 (2026-12-15) amends C11 only: prompts name the CLI by runner version. Rev 4 (2026-12-16) adds P6 (§5): the internal names frozen in §2.3 are renamed after all, each through a dual-name period; where P6 and an earlier section disagree, P6 wins. Rev 5 (2026-12-17) replaces P2 (§5 "P2, rev 5"): the release package carries the commands (`opendash-v*` → `opendash`; `pidash-v*` → `pidash` and `opendash`) instead of installers adding an `opendash` alias beside `pidash`; where rev 5 and an earlier section disagree, rev 5 wins.
 Scope: OSS `The-AI-Republic/pi-dash` and private `The-AI-Republic/private-pi-dash`.
 Analysis and plan only — no code yet.
 
@@ -76,7 +76,7 @@ Every row is a string that crosses a process, machine, storage or version bounda
 
 | # | String | Where | Why frozen |
 |---|---|---|---|
-| C1 | Cargo package and binary `pidash`; axoupdater app name; release archives `pidash-<target>.*`, `pidash-installer.sh`/`.ps1` | `runner/Cargo.toml`, `runner/src/cli/update.rs:128`, `dist-workspace.toml` | `pidash update` and installers of every installed version look these up. |
+| C1 | Cargo package and binary `pidash`; axoupdater app name; release archives `pidash-<target>.*`, `pidash-installer.sh`/`.ps1` | `runner/Cargo.toml`, `runner/src/cli/update.rs:128`, `dist-workspace.toml` | `pidash update` and installers of every installed version look these up. Rev 5: frozen for the `pidash` line, whose archive now also contains `opendash`; the `opendash` line gets its own names (§5 "P2, rev 5"). |
 | C2 | Release tag `pidash-v<ver>` | `runner/src/release.rs:66`; `pidash_agent/install.rs:37`; `web_new/src/shared/lib/runnerRelease.ts:11` | Installed runners build download URLs from it. |
 | C3 | Engine `pidash-agent-engine[.exe]`, `engine/<ver>/` and `lib/pidash/engine` layout | `dist-workspace.toml`; `runner/src/pidash_agent`; `runner/wix/main.wxs:174` | Installed runners and desktop builds locate it. |
 | C4 | Release signer identity `https://github.com/The-AI-Republic/pi-dash/.github/workflows/release.yml@refs/heads/main`, i.e. repo name from `CARGO_PKG_REPOSITORY` **and** the workflow file name `release.yml` | `runner/src/release.rs:56-73,182`; `release/verify/` | Installed runners accept only releases signed by exactly this identity. A repo rename or renaming `release.yml` makes every installed runner reject all future updates. |
@@ -197,6 +197,8 @@ Not mapped: `pidash_*` Rust identifiers (kept via Cargo dependency keys, §5 P4)
 
 ### P2 — `opendash` CLI alias (runner release)
 
+> **Superseded by "P2, rev 5" below** (owner decision 2026-12-17). Kept as the record of what shipped in runner 0.1.38–0.1.40.
+
 Ships alone; nothing emits `opendash` afterwards except docs. The runner package, binary, update channel, services and env vars are unchanged (C1–C10).
 
 | Item | Design |
@@ -307,6 +309,68 @@ Two techniques cover all names:
 
 **Order of work.** (1) Server accepts everything on the wire, both repos. (2) Runner and desktop: env helper, folder and keyring move, service swap, socket. (3) Web and mobile storage keys; skill and shell marker. (4) Writers switch to the new names. (5) Old spellings removed.
 
+### P2, rev 5 — the release package carries the commands
+
+**Owner decision 2026-12-17.** The commands a user has come from the release package, never from the install path:
+
+| Release line | Package contains | For |
+|---|---|---|
+| `opendash-v*` | `opendash` only | new installs |
+| `pidash-v*` | `pidash` **and** `opendash`, both real files in the archive | existing installs: `pidash` keeps working and `opendash` works too |
+
+This replaces rev-4 P2, where one build was published under both tags with byte-identical assets containing only `pidash`, and `opendash` was an alias that `install.sh`, `install.ps1`, the MSI, `pidash update` and the daemon created beside it.
+
+#### Why rev-4 P2 is replaced
+
+- The release package did not contain `opendash`; it existed only if the install path created it.
+- Paths that copy the binary skip that step: a user unpacking the archive, and the desktop app, which copies `pidash` into `~/.local/bin`. Found in the 2026-12-17 end-to-end test: a desktop-updated install had no `opendash`. Fixing it path by path (desktop PR #3737, now closed) keeps the defect class open for every future path.
+- Installing a release should give exactly the commands its package contains.
+
+#### Design
+
+| Item | Design |
+|---|---|
+| Binaries, one code base | The runner stays one library crate (`runner/`, lib `pidash`). A thin bin package `opendash` (e.g. `runner/opendash/`, `main` calls the shared entry point) is added beside the `pidash` bin. Both are built from the same commit in the same workflow run, so they never differ in behaviour, only in name. |
+| Self-identity | The shared entry point takes the command name from its caller (a compile-time constant per binary), not from `current_exe()`, for what it shows the user: usage, help and hint text ("run `<name> restart`"). For what it updates and which binary the service runs, `self_exe()` maps an `opendash` that has a `pidash` file beside it to that `pidash` (the install is on the `pidash` line, whichever command was typed); an `opendash` alone is itself. |
+| Install line | What an install updates from, and which binary its service runs, is a property of the install, not of the command typed. The line is read from the files: `opendash` with no `pidash` beside it is the `opendash` line; anything with `pidash` is the `pidash` line (the same rule in the runner, `self_exe.rs`, and the desktop app). The cargo-dist receipt of that line (`pidash-receipt.json` / `opendash-receipt.json`) is what `update` uses, and tells the desktop app that an installer owns the install. A `pidash-v` install: service runs `pidash` (C1, C7 unchanged), both `pidash update` and `opendash update` update from `pidash-v*` and replace **both** files from the same archive. An `opendash-v` install: service runs `opendash`, `opendash update` updates from `opendash-v*`. Running cargo-dist's `opendash-installer.sh` directly into a folder that still holds `pidash` leaves a `pidash`-line install; the takeover is the wrappers' job (below). |
+| Release assets | One workflow run publishes two asset sets. `pidash-v<ver>`: `pidash-<target>.*` archives containing `pidash` and `opendash` (Windows: `pidash.exe` and `opendash.exe`), `pidash-installer.*`, stamped `install.sh`/`.ps1`, the `pidash` MSI (installing both executables), and a manifest of these. `opendash-v<ver>`: `opendash-<target>.*` archives containing `opendash` only, `opendash-installer.*`, and its manifest under a **new name, `opendash-release-manifest.json`** (plus its Sigstore bundle). The new name is required, not cosmetic: installed runners 0.1.39–0.1.40 fetch every update from `opendash-v` first and fall back to `pidash-v` only on a 404 for `release-manifest.json`; with the old name they would find a manifest listing no `pidash-<target>` archive and refuse to update. Under the new name they get the 404 and update from `pidash-v` as before. Every archive also carries the engine, licence and README. Installers place exactly what the archive contains and create nothing. cargo-dist builds one app, so the workflow derives the `opendash` line from the built `pidash` assets (`runner/scripts/make_opendash_line.py`: the archives minus `pidash`, and `opendash-installer.*` from `pidash-installer.*` by fixed rules that must all apply and leave no `pidash` behind). There is no `opendash` MSI yet (Q11 below): on Windows the `opendash` line is the zip and `install.ps1`, and the site's MSI links name the same version's `pidash-v` tag. |
+| Same version in one install | In a `pidash-v` install both files come from one archive and are replaced by every update. The line's own command is replaced first; if the other cannot be (a locked `opendash.exe`), the update still succeeds and says so. `update` on the latest version then reinstalls that version when the other command is missing, an 0.1.38–0.1.40 alias, or reports another version, and the daemon tries the same once per run when auto-update is on; this also gives `opendash` to installs a pre-rev-5 runner updated (it copied `pidash` only). Either command may run any subcommand; the daemon is the one the service starts. |
+| One daemon per computer | Every install runs one daemon: same config and data folders, credentials, service, socket (the P6 rows for C5–C8 apply to both lines). A computer has one install. Installing the `opendash` release where a `pidash-v` install lives **takes over**, in an order that never leaves the computer without a runner: (1) `opendash` is installed beside the running `pidash`; (2) `pidash stop`, and `pidash` is moved aside (`.pidash.takeover`) — with `pidash` beside it, `opendash install` would count the install as the `pidash` line and write the service for `pidash`; (3) `opendash install` rewrites the service for `opendash` and starts it; (4) only then are the aside copy and the receipt removed, and the user told that `pidash` is gone and scripts must call `opendash` (Q9, decided). If step 3 fails, `pidash` is moved back, and `pidash install` and `pidash start` put the old service back; the takeover fails with `pidash` in place. A `pidash` found elsewhere (on `PATH` outside the install folder, such as the `pidash` MSI under Program Files) is not taken over: the installer refuses and says to uninstall it or install into its folder, rather than add a second runner. Installing the `pidash` release over an `opendash-v` install is refused with a message. |
+| Existing `opendash` aliases | Runners 0.1.38–0.1.40 left an `opendash → pidash` symlink (or an `opendash.exe` copy) beside `pidash`. The next `pidash-v` update replaces it with the `opendash` file from the archive (remove the link first, never write through it). An `opendash-v` takeover removes it like the rest of the `pidash-v` install. |
+| Agents | The daemon's private `runtime/bin`, prepended to agent runs' `PATH` only, pins **both** `pidash` and `opendash` to the daemon's binary on every line. This adds no command to the user's install: agent guidance, skills and users' prompt overrides still say `pidash issue …`, so agents on an `opendash` install need it. Server-composed prompts keep naming `opendash` for runners ≥ 0.1.38 (C11). |
+| Installers | `install.sh`/`install.ps1`/MSI install the commands of their release line. The `pidash` MSI installs the real `opendash.exe` beside `pidash.exe`. The `opendash` MSI is a follow-up: a new product with its own upgrade code (C9 stays for the `pidash` MSI) whose install removes the `pidash` product under the takeover rule (Q11, decided); until it exists, `install.ps1` refuses to install the `opendash` line beside a `pidash` MSI install. Homebrew: the `pidash` formula installs both commands from its archive; an `opendash` formula installs `opendash` and conflicts with `pidash`. |
+| Desktop | Bundles the newest `opendash-v` release (`bundle_agents.py` stages `opendash` from it; an older release is staged as `pidash`), in the official release and, by default, in local builds. Detection looks for `opendash`, then `pidash`, in every known path, and reports a `pidash`-line install by its `pidash`. A found daemon is used as is, whichever line (one daemon). First set-up installs `opendash`. "Update Open Dash on this computer" keeps the install on its line, with one exception (decided 2026-12-17, "option A"): a `pidash` install the app put there itself (no receipt) is replaced by the carried `opendash` with the takeover above, even at the same version (only a downgrade is refused). A `pidash` install its installer owns (receipt) is left to `pidash update`, and the app says so. The update offer the app shows and the click make the same decision. |
+| Env vars | Unchanged from P6: both spellings work on both lines. |
+| Frozen list | C1/C2 stay frozen for the `pidash` line, now with `opendash` added to its archive contents. The `opendash` line's package, binary, archive, installer, receipt and tag names are added as frozen once released. |
+
+#### Order of work
+
+1. **Runner (no publishing)**, #3741: shared entry point with the command name; the `opendash` bin; the install line; the update swap replacing every file of the install's archive; alias replacement and the second-command repair; `runtime/bin` pins both names. The rev-4 alias code (`refresh_alias`, `ensure_installer_alias`) goes in the same PR.
+2. **Release workflow**, #3742: two asset sets, the `pidash-v` archive with both binaries, per-tag manifests and installers, the `pidash` MSI with the real `opendash.exe`. The workflow only runs from `main`, so its dry run is the first release after merge (0.1.41).
+3. **Installers and takeover**, #3742: `install.sh` / `install.ps1` takeover in the order above (Unix service, launchd, Windows task), refusing a `pidash` elsewhere. The `opendash` MSI and its takeover of the `pidash` MSI follow later.
+4. **Desktop**, #3743: bundle and detect `opendash`; the update rule above. The cloud edition's `release-desktop.yml` must take the newest `opendash-v` release, not GitHub's "Latest" (a `pidash-v` one).
+5. **After the first release:** site install links to `opendash-v0.1.41`; the frozen list gains the `opendash` line's names.
+
+#### Verify
+
+On macOS, Linux and Windows:
+- A fresh `pidash-v` install, by installer or by unpacking the archive, has both `pidash` and `opendash` as real files, same version.
+- A fresh `opendash-v` install has `opendash` and no `pidash`.
+- On a `pidash-v` install, `pidash update` and `opendash update` both update both files from `pidash-v*`.
+- A 0.1.38–0.1.40 install with the alias updates to a real `opendash` file.
+- `opendash` installed over a `pidash-v` install leaves one daemon running as `opendash`, keeps sign-in, config and runners, and adds no keychain dialog beyond NEWPIDASH-506's.
+- The desktop app finds either install and installs `opendash` on a clean computer; its update replaces a `pidash` it installed itself and leaves an installer's `pidash` to `pidash update`.
+- A takeover whose service move fails leaves `pidash` installed and running.
+
+#### Open questions (rev 5)
+
+| # | Question | Decision / default if not decided |
+|---|---|---|
+| Q9 | On an `opendash` takeover of a `pidash-v` install, remove `pidash` outright, or keep it as a forwarder with a deprecation notice for a period? | **Decided 2026-12-17: remove**, with a clear message that `pidash` is gone and scripts should call `opendash` |
+| Q10 | Does cargo-dist's updater find the newest `opendash-v` release while `pidash-v` is "Latest"? | **Resolved 2026-12-17: yes**, if each `opendash-v` release has an `opendash-installer.*` asset: axoupdater (0.10) skips a "Latest" release without `<app>-installer*` and lists releases for the newest one matching the app. An `opendash` install needs a receipt for app `opendash` |
+| Q11 | Windows: should the `opendash` MSI remove the `pidash` MSI product, or refuse until it is uninstalled? | **Decided 2026-12-17: remove it** as part of the install (takeover) |
+| Q12 | When does the `pidash` line stop getting releases? | Not decided; keep both until runner telemetry shows few `pidash-v` installs |
+
 ## 6. Mechanics
 
 ### 6.1 Rename tool (`tools/rename/`)
@@ -404,7 +468,7 @@ Done in one mechanical PR outside the `rename` label: it also edits header comme
 | Phase | OSS | Private |
 |---|---|---|
 | P1 | frozen list + `tools/rename` + `rename-guard` | link frozen list; `rename-guard` |
-| P2 | runner `self_exe()` + aliases (install.sh/ps1, MSI, update, runtime/bin); desktop CLI alias; Homebrew template | — |
+| P2 | rev 4 (shipped 0.1.38–0.1.40): runner `self_exe()` + aliases. Rev 5: `opendash` bin + self-identity; `pidash-v` archive with both commands, `opendash-v` archive with `opendash`; install line from the receipt; installers with takeover; desktop bundles and detects `opendash`; then remove alias code | desktop bundles the `opendash` release (`release-desktop.yml`, `PIDASH_BUNDLE_VERSION` → `opendash-v…`) |
 | P3 | web_new brand text, desktop display names (titles, Info.plist, shortcuts, desktop entry), docs | desktop overlays' display names, mobile `name`, plugin display text, docs; store listings |
 | P4 | P4a packages + aliases → P4b remove aliases | prep (path filters) → switch imports + `OSS_PIN` + cloud package names |
 | P5 | server/parity text + fixtures, bot display update, seeds | domains/allowlists, connector listing, GitHub App display name, repo renames (private, skill) |
