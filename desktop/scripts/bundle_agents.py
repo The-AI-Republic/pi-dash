@@ -90,16 +90,18 @@ def layout(tag, architectures, names):
     bundled as `pidash`, as before.
     """
     verifier = release_manifest()
-    if tag.startswith("opendash-v") and all(
-        assets(a, "opendash")[0][1] in names for a in architectures
-    ):
-        command = "opendash"
-    else:
-        command = "pidash"
     manifest = verifier.manifest_names(tag)
-    if manifest[0] not in names:
-        manifest = (verifier.MANIFEST_NAME, verifier.BUNDLE_NAME)
-    return command, manifest
+    if manifest[0] in names and manifest[0] != verifier.MANIFEST_NAME:
+        # A rev-5 opendash-v release: opendash, for every target, or nothing.
+        missing = [
+            assets(a, "opendash")[0][1]
+            for a in architectures
+            if assets(a, "opendash")[0][1] not in names
+        ]
+        if missing:
+            raise ValueError(f"{tag} has no {', '.join(missing)} to bundle")
+        return "opendash", manifest
+    return "pidash", (verifier.MANIFEST_NAME, verifier.BUNDLE_NAME)
 
 
 def download(repo, tag, asset, pinned=None):

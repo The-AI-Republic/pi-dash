@@ -481,16 +481,14 @@ fn dir_writable(dir: &Path) -> bool {
     std::fs::metadata(dir).is_ok_and(|m| !m.permissions().readonly())
 }
 
-/// The installed CLI and whether the app, carrying the command `carried`,
-/// can update it (see `setup::daemon_update_cli`).
-fn cli_info(carried: Option<String>) -> CliInfo {
-    use crate::pidash_cli::{has_receipt, update_plan};
+/// The installed CLI and whether the app, carrying `bundled`, can update
+/// it: the same decision `setup::daemon_update_cli` makes on the click.
+fn cli_info(bundled: Option<PathBuf>) -> CliInfo {
     let status = crate::pidash_cli::detect_pidash_cli_sync();
     let (mut updatable, mut update_hint) = cli_update_offer(status.path.as_deref());
     if updatable
-        && let (Some(path), Some(line), Some(carried)) =
-            (status.path.as_deref(), status.line, carried.as_deref())
-        && let Err(hint) = update_plan(line, has_receipt(path, line), carried)
+        && status.installed
+        && let Err(hint) = crate::pidash_cli::check_update(&status, bundled.as_deref())
     {
         updatable = false;
         update_hint = Some(hint);
@@ -523,8 +521,8 @@ pub async fn daemon_discover<R: tauri::Runtime>(
     app_identity: AppIdentity,
 ) -> Result<Discovery, String> {
     let probe = probe_hello(&socket()?).await;
-    let carried = crate::pidash_cli::bundled_cli(&app).map(|p| crate::pidash_cli::command_of(&p));
-    let cli = tauri::async_runtime::spawn_blocking(move || cli_info(carried))
+    let bundled = crate::pidash_cli::bundled_cli(&app);
+    let cli = tauri::async_runtime::spawn_blocking(move || cli_info(bundled))
         .await
         .map_err(|e| format!("detecting the CLI: {e}"))?;
     Ok(evaluate(probe, &app_identity, cli))

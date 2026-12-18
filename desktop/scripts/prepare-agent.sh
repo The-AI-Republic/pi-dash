@@ -94,18 +94,23 @@ esac
 
 tag="${PIDASH_BUNDLE_VERSION:-}"
 if [[ -z "$tag" ]]; then
-  if ! command -v gh >/dev/null 2>&1; then
-    echo "[prepare-agent] ERROR: finding the newest opendash-v release needs the GitHub CLI (gh)." >&2
-    echo "[prepare-agent] Install it, or name a release with PIDASH_BUNDLE_VERSION=opendash-vX.Y.Z." >&2
-    exit 1
-  fi
   # GitHub's "Latest" release is a pidash-v one (installed runners update
   # from it), so ask for the newest published opendash-v release instead.
-  tag="$(gh release list -R "$repository" --limit 100 --exclude-drafts --exclude-pre-releases \
-    --json tagName -q '[.[] | select(.tagName | startswith("opendash-v"))][0].tagName // ""')"
+  if command -v gh >/dev/null 2>&1; then
+    tag="$(gh release list -R "$repository" --limit 100 --exclude-drafts --exclude-pre-releases \
+      --json tagName -q '[.[] | select(.tagName | startswith("opendash-v"))][0].tagName // ""')" || tag=""
+  fi
+  # Offline, with gh signed out or missing: keep the release already staged.
+  staged="$(cut -d' ' -f1 "$marker" 2>/dev/null || true)"
+  if [[ -z "$tag" && -n "$staged" ]]; then
+    echo "[prepare-agent] WARNING: could not ask GitHub for the newest opendash-v release; keeping the staged $staged." >&2
+    tag="$staged"
+  fi
 fi
 if [[ -z "$tag" ]]; then
   echo "[prepare-agent] ERROR: could not find a runner release to bundle." >&2
+  echo "[prepare-agent] Finding the newest opendash-v release needs the GitHub CLI (gh), signed in;" >&2
+  echo "[prepare-agent] or name one with PIDASH_BUNDLE_VERSION=opendash-vX.Y.Z." >&2
   exit 1
 fi
 

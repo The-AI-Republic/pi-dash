@@ -149,6 +149,15 @@ pub(crate) fn line_of(cli: &Path) -> Line {
     }
 }
 
+/// The path of `line`'s own command in the directory of `cli`
+/// (`<dir>/pidash` for the pidash line), keeping `cli`'s `.exe` spelling.
+pub(crate) fn line_command(cli: &Path, line: Line) -> PathBuf {
+    let windows = cli
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+    cli.with_file_name(exe_name(line.command(), windows))
+}
+
 /// The cargo-dist install receipts `line`'s installer may have written, in
 /// the places axoupdater reads them: `$XDG_CONFIG_HOME/<app>` or
 /// `~/.config/<app>` on Unix, `%LOCALAPPDATA%\<app>` on Windows.
@@ -240,6 +249,62 @@ pub(crate) fn update_plan(line: Line, receipt: bool, carried: &str) -> Result<Up
     }
 }
 
+/// Whether and how the carried CLI updates the install (see
+/// `setup::daemon_update_cli`), from its line, whether its installer owns
+/// it, its version line, and the carried CLI's command and version line.
+/// The one decision both the update offer and the update itself make.
+pub(crate) fn decide_update(
+    line: Line,
+    receipt: bool,
+    installed: Option<&str>,
+    carried: Option<(&str, Option<&str>)>,
+) -> Result<UpdatePlan, String> {
+    let Some((command, carried_version)) = carried else {
+        return Err(format!(
+            "This build of the app carries no Open Dash CLI. Run `{} update` in a terminal.",
+            line.command()
+        ));
+    };
+    let plan = update_plan(line, receipt, command)?;
+    if let (Some(installed), Some(carried)) = (installed, carried_version) {
+        match plan {
+            // PIDESKAPP-137: never downgrade, and nothing to do when equal.
+            UpdatePlan::SameLine if is_older(installed, carried) == Some(false) => {
+                return Err(format!(
+                    "The installed CLI ({installed}) is already as new as the one this app carries ({carried}). Nothing to update."
+                ));
+            }
+            // Moving to `opendash` is worth doing at the same version; only a
+            // downgrade is refused.
+            UpdatePlan::Takeover if is_older(carried, installed) == Some(true) => {
+                return Err(format!(
+                    "The installed CLI ({installed}) is newer than the opendash this app carries ({carried}). Update the app first."
+                ));
+            }
+            _ => {}
+        }
+    }
+    Ok(plan)
+}
+
+/// [`decide_update`] for a detected install and the app's bundled CLI.
+/// Blocking: it may ask the bundled CLI its version (cached per path).
+pub(crate) fn check_update(
+    status: &PidashStatus,
+    bundled: Option<&Path>,
+) -> Result<UpdatePlan, String> {
+    let (Some(cli), Some(line)) = (status.path.as_deref(), status.line) else {
+        return Err("The Open Dash CLI is not installed yet.".into());
+    };
+    let carried = bundled.map(|b| (command_of(b), bundled_version(b)));
+    decide_update(
+        line,
+        has_receipt(cli, line),
+        status.version.as_deref(),
+        carried.as_ref().map(|(c, v)| (c.as_str(), v.as_deref())),
+    )
+}
+
 /// Result of [`detect_pidash_cli`].
 #[derive(Debug, Serialize, Clone)]
 pub struct PidashStatus {
@@ -266,11 +331,16 @@ impl PidashStatus {
         }
     }
 
+    /// The install `path` belongs to. A `pidash`-line install is reported
+    /// by its `pidash`, the command the line's updates replace, even when
+    /// detection found the `opendash` beside it.
     fn found(path: PathBuf) -> Self {
+        let line = line_of(&path);
+        let path = line_command(&path, line);
         let version = probe_version(&path);
         Self {
             installed: true,
-            line: Some(line_of(&path)),
+            line: Some(line),
             path: Some(path),
             version,
         }
@@ -563,7 +633,17 @@ pub(crate) fn is_older(installed: &str, bundled: &str) -> Option<bool> {
 
 /// The version line of the CLI the app carries (`pidash --version`).
 pub(crate) fn bundled_version(bundled: &Path) -> Option<String> {
-    probe_version(&bundled.to_path_buf())
+    // The bundle never changes while the app runs: ask once per path.
+    static CACHE: std::sync::Mutex<Vec<(PathBuf, Option<String>)>> =
+        std::sync::Mutex::new(Vec::new());
+    if let Some((_, v)) = CACHE.lock().ok()?.iter().find(|(p, _)| p == bundled) {
+        return v.clone();
+    }
+    let version = probe_version(&bundled.to_path_buf());
+    if let Ok(mut cache) = CACHE.lock() {
+        cache.push((bundled.to_path_buf(), version.clone()));
+    }
+    version
 }
 
 /// Copy the bundled CLI to `dest_dir`, atomically, and make it executable.
@@ -1812,6 +1892,102 @@ mod line_tests {
         assert!(refused.contains("pidash update"), "{refused}");
         let refused = update_plan(Line::Opendash, false, "pidash").unwrap_err();
         assert!(refused.contains("opendash update"), "{refused}");
+    }
+
+    /// The offer and the click make one decision: a same-line update needs a
+    /// newer carried CLI; a takeover goes ahead at the same version and is
+    /// refused only as a downgrade; no bundle names the install's command.
+    #[test]
+    fn the_update_decision_follows_versions_per_plan() {
+        let od = |v| Some(("opendash", Some(v)));
+        let pd = |v| Some(("pidash", Some(v)));
+        assert_eq!(
+            decide_update(
+                Line::Opendash,
+                false,
+                Some("opendash 0.1.41"),
+                od("opendash 0.1.42")
+            ),
+            Ok(UpdatePlan::SameLine)
+        );
+        assert!(
+            decide_update(
+                Line::Opendash,
+                false,
+                Some("opendash 0.1.41"),
+                od("opendash 0.1.41")
+            )
+            .unwrap_err()
+            .contains("Nothing to update")
+        );
+        assert_eq!(
+            decide_update(
+                Line::Pidash,
+                false,
+                Some("pidash 0.1.41"),
+                od("opendash 0.1.41")
+            ),
+            Ok(UpdatePlan::Takeover),
+            "same version: still move to opendash"
+        );
+        assert!(
+            decide_update(
+                Line::Pidash,
+                false,
+                Some("pidash 0.1.42"),
+                od("opendash 0.1.41")
+            )
+            .unwrap_err()
+            .contains("newer")
+        );
+        assert!(
+            decide_update(
+                Line::Pidash,
+                true,
+                Some("pidash 0.1.40"),
+                od("opendash 0.1.41")
+            )
+            .unwrap_err()
+            .contains("pidash update")
+        );
+        assert_eq!(
+            decide_update(
+                Line::Pidash,
+                false,
+                Some("pidash 0.1.40"),
+                pd("pidash 0.1.41")
+            ),
+            Ok(UpdatePlan::SameLine)
+        );
+        // Unknown versions: go ahead, as before.
+        assert_eq!(
+            decide_update(Line::Pidash, false, None, Some(("opendash", None))),
+            Ok(UpdatePlan::Takeover)
+        );
+        let none = decide_update(Line::Opendash, false, None, None).unwrap_err();
+        assert!(none.contains("opendash update"), "{none}");
+    }
+
+    /// A pidash-line install is reported by its `pidash`, even when the
+    /// `opendash` beside it was found first.
+    #[test]
+    fn a_pidash_line_install_is_reported_by_its_pidash() {
+        let tmp = tempfile::tempdir().unwrap();
+        let opendash = tmp.path().join("opendash");
+        let pidash = tmp.path().join("pidash");
+        touch(&opendash);
+        touch(&pidash);
+        let status = PidashStatus::found(opendash.clone());
+        assert_eq!(status.path.as_deref(), Some(pidash.as_path()));
+        assert_eq!(status.line, Some(Line::Pidash));
+        std::fs::remove_file(&pidash).unwrap();
+        let status = PidashStatus::found(opendash.clone());
+        assert_eq!(status.path.as_deref(), Some(opendash.as_path()));
+        assert_eq!(status.line, Some(Line::Opendash));
+        assert_eq!(
+            line_command(Path::new("C:/b/opendash.exe"), Line::Pidash),
+            PathBuf::from("C:/b/pidash.exe")
+        );
     }
 
     #[test]

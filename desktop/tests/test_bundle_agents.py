@@ -87,6 +87,11 @@ class BundleAgentTests(unittest.TestCase):
             ("pidash", ("release-manifest.json", "release-manifest.json.sigstore.json")),
         )
         self.assertEqual(bundle.layout("pidash-v0.1.41", mac, old)[0], "pidash")
+        # A rev-5 opendash-v release missing a slice is refused, never
+        # quietly bundled as pidash.
+        with self.assertRaises(ValueError) as caught:
+            bundle.layout("opendash-v0.1.42", mac, rev5 - {"opendash-x86_64-apple-darwin.tar.xz"})
+        self.assertIn("opendash-x86_64-apple-darwin.tar.xz", str(caught.exception))
 
     def test_no_target_stages_an_engine(self):
         # The engine ships in the CLI release; no desktop target may carry it.

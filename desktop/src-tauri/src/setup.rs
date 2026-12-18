@@ -318,32 +318,14 @@ fn update_cli_blocking<R: Runtime>(
     let status = pidash_cli::detect_pidash_cli_sync();
     let cli = status
         .path
+        .clone()
         .ok_or_else(|| "The Open Dash CLI is not installed yet.".to_string())?;
-    let command = pidash_cli::command_of(&cli);
     let (updatable, hint) = crate::daemon::cli_update_offer(Some(&cli));
     if !updatable {
         return Err(hint.unwrap_or_else(|| "This app cannot update Open Dash here.".into()));
     }
-    let bundled = bundled.ok_or_else(|| {
-        format!(
-            "This build of the app carries no Open Dash CLI. Run `{command} update` in a terminal."
-        )
-    })?;
-    let line = pidash_cli::line_of(&cli);
-    let plan = pidash_cli::update_plan(
-        line,
-        pidash_cli::has_receipt(&cli, line),
-        &pidash_cli::command_of(&bundled),
-    )?;
-    if let (Some(installed), Some(carried)) = (
-        status.version.as_deref(),
-        pidash_cli::bundled_version(&bundled),
-    ) && pidash_cli::is_older(installed, &carried) == Some(false)
-    {
-        return Err(format!(
-            "The installed CLI ({installed}) is already as new as the one this app carries ({carried}). Nothing to update."
-        ));
-    }
+    let plan = pidash_cli::check_update(&status, bundled.as_deref())?;
+    let bundled = bundled.ok_or("This build of the app carries no Open Dash CLI.")?;
     let dir = cli.parent().ok_or("the installed CLI has no directory")?;
     match plan {
         pidash_cli::UpdatePlan::SameLine => {
@@ -354,49 +336,74 @@ fn update_cli_blocking<R: Runtime>(
             Ok(None)
         }
         pidash_cli::UpdatePlan::Takeover => {
-            let new = take_over(app, &cli, &bundled, dir)?;
+            let new = take_over(app, &cli, &bundled)?;
             ensure_engine(app, &new)?;
             Ok(Some(new))
         }
     }
 }
 
-/// Replace the `pidash` install at `old` with the carried `opendash`.
+/// Replace the `pidash` install of `cli`'s directory with the carried
+/// `opendash`, in the order the installers use: `opendash` goes in while
+/// `pidash` still runs; `pidash` is stopped only to move the service
+/// (`opendash install`), and removed only once that worked. If the move
+/// fails, `pidash`'s service is put back and started, and the error is
+/// returned with `pidash` in place.
 fn take_over<R: Runtime>(
     app: &AppHandle<R>,
-    old: &Path,
+    cli: &Path,
     bundled: &Path,
-    dir: &Path,
 ) -> Result<PathBuf, String> {
+    take_over_with(
+        cli,
+        bundled,
+        |new| service_path_for(app, new),
+        |program, args, path| run_cli(app, program, args, None, path),
+        |line| log(app, line),
+    )
+}
+
+/// [`take_over`] with its effects passed in: `service_path` (the PATH for
+/// the service, given the new CLI), `run` (run a CLI with args and an
+/// optional PATH) and `log`.
+pub(crate) fn take_over_with(
+    cli: &Path,
+    bundled: &Path,
+    service_path: impl FnOnce(&Path) -> String,
+    mut run: impl FnMut(&Path, &[String], Option<&str>) -> Result<(), String>,
+    mut log: impl FnMut(String),
+) -> Result<PathBuf, String> {
+    let old = pidash_cli::line_command(cli, pidash_cli::Line::Pidash);
+    let dir = old.parent().ok_or("the installed CLI has no directory")?;
     log(
-        app,
         "Open Dash's command is now `opendash`: replacing `pidash` on this computer. \
-         Your sign-in, settings and runners are kept.",
+         Your sign-in, settings and runners are kept."
+            .into(),
     );
-    // One daemon per computer: the pidash one stops before opendash starts.
-    if let Err(e) = run_cli(app, old, &["stop".into()], None, None) {
-        log(app, format!("Warning: stopping the pidash daemon: {e}"));
+    // Beside the running pidash (it replaces only an `opendash` file or
+    // alias link there, never `pidash`).
+    let new = pidash_cli::copy_bundled_cli(bundled, dir)?;
+    log(format!("Installed {}", new.display()));
+    let path = service_path(&new);
+    // One daemon per computer: pidash stops before opendash's starts.
+    if let Err(e) = run(&old, &["stop".into()], None) {
+        log(format!("Warning: stopping the pidash daemon: {e}"));
     }
-    let new = match pidash_cli::copy_bundled_cli(bundled, dir) {
-        Ok(new) => new,
-        Err(e) => {
-            // Nothing changed on disk: bring the old daemon back.
-            let _ = run_cli(app, old, &["start".into()], None, None);
-            return Err(e);
-        }
-    };
-    log(app, format!("Installed {}", new.display()));
-    pidash_cli::remove_replaced_cli(old)?;
-    log(app, format!("Removed {}", old.display()));
-    // `opendash install` rewrites the user service for opendash (removing
-    // the pidash one) and starts it, with the login shell's PATH as at
-    // set-up.
-    let path = service_path_for(app, &new);
-    run_cli(app, &new, &["install".into()], None, Some(&path))?;
-    log(
-        app,
-        "pidash has been replaced by opendash. Scripts that call `pidash` must now call `opendash`.",
-    );
+    if let Err(e) = run(&new, &["install".into()], Some(&path)) {
+        let _ = run(&old, &["install".into()], Some(&path));
+        let _ = run(&old, &["start".into()], None);
+        return Err(format!(
+            "{e}. The service could not be moved to opendash, so pidash was started again; nothing else changed."
+        ));
+    }
+    match pidash_cli::remove_replaced_cli(&old) {
+        Ok(()) => log(format!("Removed {}", old.display())),
+        Err(e) => log(format!(
+            "Warning: opendash now runs the service, but {e}; delete it by hand."
+        )),
+    }
+    log("pidash has been replaced by opendash. Scripts that call `pidash` must now call `opendash`."
+        .into());
     Ok(new)
 }
 
@@ -555,6 +562,87 @@ mod tests {
         );
         // No login shell: the app's PATH.
         assert_eq!(service_path(None, "/usr/bin", None), "/usr/bin");
+    }
+
+    /// The takeover found through `opendash` (the pidash line's alias, as
+    /// detection may see it): the carried opendash replaces the alias,
+    /// pidash is stopped, the service moves, then pidash goes.
+    #[cfg(unix)]
+    #[test]
+    fn a_takeover_replaces_pidash_not_the_new_opendash() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("pidash"), b"old pidash").unwrap();
+        std::os::unix::fs::symlink(bin.join("pidash"), bin.join("opendash")).unwrap();
+        let carried = tmp.path().join("opendash");
+        std::fs::write(&carried, b"new opendash").unwrap();
+        let mut calls = Vec::new();
+        let new = take_over_with(
+            &bin.join("opendash"),
+            &carried,
+            |_| "/login/path".into(),
+            |program, args, path| {
+                calls.push(format!(
+                    "{} {} {}",
+                    program.file_name().unwrap().to_string_lossy(),
+                    args.join(" "),
+                    path.unwrap_or("-")
+                ));
+                Ok(())
+            },
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(new, bin.join("opendash"));
+        assert_eq!(std::fs::read(&new).unwrap(), b"new opendash");
+        assert!(!bin.join("pidash").exists(), "pidash was not removed");
+        assert_eq!(calls, ["pidash stop -", "opendash install /login/path"]);
+    }
+
+    /// If `opendash install` fails, pidash is kept, its service put back and
+    /// started.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_takeover_starts_pidash_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("pidash"), b"old pidash").unwrap();
+        let carried = tmp.path().join("opendash");
+        std::fs::write(&carried, b"new opendash").unwrap();
+        let mut calls = Vec::new();
+        let err = take_over_with(
+            &bin.join("pidash"),
+            &carried,
+            |_| "/p".into(),
+            |program, args, _| {
+                let call = format!(
+                    "{} {}",
+                    program.file_name().unwrap().to_string_lossy(),
+                    args.join(" ")
+                );
+                calls.push(call.clone());
+                if call == "opendash install" {
+                    Err("boom".into())
+                } else {
+                    Ok(())
+                }
+            },
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(err.contains("pidash was started again"), "{err}");
+        assert_eq!(std::fs::read(bin.join("pidash")).unwrap(), b"old pidash");
+        assert_eq!(
+            calls,
+            [
+                "pidash stop",
+                "opendash install",
+                "pidash install",
+                "pidash start"
+            ]
+        );
     }
 
     #[test]

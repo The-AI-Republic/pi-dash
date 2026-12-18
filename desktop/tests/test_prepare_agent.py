@@ -315,6 +315,21 @@ class PrepareAgentReleaseTests(unittest.TestCase):
         self.assertEqual(self.calls("gh"), [])
         self.assertIn("--runner-tag opendash-v0.1.39", self.calls("python")[0])
 
+    def test_offline_keeps_the_release_already_staged(self):
+        self.prepare()
+        write(self.tmp / "stubs/gh", "#!/usr/bin/env bash\necho \"gh $*\" >> \"$STUB_LOG\"\nexit 1\n", executable=True)
+        result = self.prepare()
+
+        self.assertIn("keeping the staged", result.stderr)
+        self.assertEqual(len(self.calls("python")), 1, "nothing is fetched again")
+
+    def test_offline_with_nothing_staged_says_how_to_name_a_release(self):
+        write(self.tmp / "stubs/gh", "#!/usr/bin/env bash\nexit 1\n", executable=True)
+        result = self.prepare(check=False)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("PIDASH_BUNDLE_VERSION", result.stderr)
+
     def test_macos_bundles_the_universal_binary_the_release_ships(self):
         self.prepare(STUB_HOST="aarch64-apple-darwin")
 
