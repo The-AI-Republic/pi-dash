@@ -3195,6 +3195,7 @@ dependencies = [
  "ratatui",
  "reqwest 0.12.28",
  "rusqlite",
+ "security-framework 3.7.0",
  "semver",
  "serde",
  "serde_json",

@@ -96,6 +96,10 @@ zbus = { version = "4", default-features = false, features = ["blocking", "async
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
+# The OSStatus inside keyring's PlatformFailure (config::secrets: only a
+# user's Deny/Cancel is remembered). Same major version keyring uses, so
+# the error type downcasts.
+security-framework = "3"
 # Agent keychain presence probe (agent::keychain, NEWPIDASH-397) is a
 # `security find-generic-password` subprocess: no extra dependencies.
 # Process inspection for ownership-proven group signalling
