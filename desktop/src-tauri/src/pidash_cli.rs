@@ -258,28 +258,28 @@ pub(crate) fn decide_update(
     receipt: bool,
     installed: Option<&str>,
     carried: Option<(&str, Option<&str>)>,
-) -> Result<UpdatePlan, String> {
+) -> Result<UpdatePlan, Blocked> {
     let Some((command, carried_version)) = carried else {
-        return Err(format!(
+        return Err(Blocked::quiet(format!(
             "This build of the app carries no Open Dash CLI. Run `{} update` in a terminal.",
             line.command()
-        ));
+        )));
     };
-    let plan = update_plan(line, receipt, command)?;
+    let plan = update_plan(line, receipt, command).map_err(Blocked::hint)?;
     if let (Some(installed), Some(carried)) = (installed, carried_version) {
         match plan {
             // PIDESKAPP-137: never downgrade, and nothing to do when equal.
             UpdatePlan::SameLine if is_older(installed, carried) == Some(false) => {
-                return Err(format!(
+                return Err(Blocked::quiet(format!(
                     "The installed CLI ({installed}) is already as new as the one this app carries ({carried}). Nothing to update."
-                ));
+                )));
             }
             // Moving to `opendash` is worth doing at the same version; only a
             // downgrade is refused.
             UpdatePlan::Takeover if is_older(carried, installed) == Some(true) => {
-                return Err(format!(
+                return Err(Blocked::hint(format!(
                     "The installed CLI ({installed}) is newer than the opendash this app carries ({carried}). Update the app first."
-                ));
+                )));
             }
             _ => {}
         }
@@ -287,14 +287,40 @@ pub(crate) fn decide_update(
     Ok(plan)
 }
 
+/// Why the app does not update an install: the message for the click, and
+/// whether it is worth showing as the offer's hint (a reason the user can
+/// act on), or only means there is nothing to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Blocked {
+    pub message: String,
+    pub show_as_hint: bool,
+}
+
+impl Blocked {
+    fn hint(message: String) -> Self {
+        Self {
+            message,
+            show_as_hint: true,
+        }
+    }
+    fn quiet(message: String) -> Self {
+        Self {
+            message,
+            show_as_hint: false,
+        }
+    }
+}
+
 /// [`decide_update`] for a detected install and the app's bundled CLI.
 /// Blocking: it may ask the bundled CLI its version (cached per path).
 pub(crate) fn check_update(
     status: &PidashStatus,
     bundled: Option<&Path>,
-) -> Result<UpdatePlan, String> {
+) -> Result<UpdatePlan, Blocked> {
     let (Some(cli), Some(line)) = (status.path.as_deref(), status.line) else {
-        return Err("The Open Dash CLI is not installed yet.".into());
+        return Err(Blocked::quiet(
+            "The Open Dash CLI is not installed yet.".into(),
+        ));
     };
     let carried = bundled.map(|b| (command_of(b), bundled_version(b)));
     decide_update(
@@ -640,7 +666,10 @@ pub(crate) fn bundled_version(bundled: &Path) -> Option<String> {
         return v.clone();
     }
     let version = probe_version(&bundled.to_path_buf());
-    if let Ok(mut cache) = CACHE.lock() {
+    // A failed probe (a slow first run past its timeout) is asked again.
+    if version.is_some()
+        && let Ok(mut cache) = CACHE.lock()
+    {
         cache.push((bundled.to_path_buf(), version.clone()));
     }
     version
@@ -691,6 +720,16 @@ pub(crate) fn remove_replaced_cli(old: &Path) -> Result<(), String> {
             .map_err(|e2| format!("removing {}: {e}; moving it aside: {e2}", old.display())),
         Err(e) => Err(format!("removing {}: {e}", old.display())),
     }
+}
+
+/// Where a takeover parks `pidash` while `opendash install` runs:
+/// `<dir>/.pidash.takeover` (`.pidash.exe.takeover`), a name no detection
+/// or line rule looks at.
+pub(crate) fn takeover_aside(old: &Path) -> PathBuf {
+    let mut name = std::ffi::OsString::from(".");
+    name.push(old.file_name().unwrap_or_default());
+    name.push(".takeover");
+    old.with_file_name(name)
 }
 
 /// Where a replaced binary is moved aside: `pidash.exe` → `pidash.exe.old`.
@@ -1918,6 +1957,7 @@ mod line_tests {
                 od("opendash 0.1.41")
             )
             .unwrap_err()
+            .message
             .contains("Nothing to update")
         );
         assert_eq!(
@@ -1938,6 +1978,7 @@ mod line_tests {
                 od("opendash 0.1.41")
             )
             .unwrap_err()
+            .message
             .contains("newer")
         );
         assert!(
@@ -1948,6 +1989,7 @@ mod line_tests {
                 od("opendash 0.1.41")
             )
             .unwrap_err()
+            .message
             .contains("pidash update")
         );
         assert_eq!(
@@ -1965,7 +2007,8 @@ mod line_tests {
             Ok(UpdatePlan::Takeover)
         );
         let none = decide_update(Line::Opendash, false, None, None).unwrap_err();
-        assert!(none.contains("opendash update"), "{none}");
+        assert!(none.message.contains("opendash update"), "{none:?}");
+        assert!(!none.show_as_hint, "no bundle is not a hint for the offer");
     }
 
     /// A pidash-line install is reported by its `pidash`, even when the

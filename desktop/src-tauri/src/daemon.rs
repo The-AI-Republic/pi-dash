@@ -488,10 +488,11 @@ fn cli_info(bundled: Option<PathBuf>) -> CliInfo {
     let (mut updatable, mut update_hint) = cli_update_offer(status.path.as_deref());
     if updatable
         && status.installed
-        && let Err(hint) = crate::pidash_cli::check_update(&status, bundled.as_deref())
+        && let Err(blocked) = crate::pidash_cli::check_update(&status, bundled.as_deref())
     {
         updatable = false;
-        update_hint = Some(hint);
+        // "Nothing to update" is not a reason to show the user.
+        update_hint = blocked.show_as_hint.then_some(blocked.message);
     }
     CliInfo {
         installed: status.installed,

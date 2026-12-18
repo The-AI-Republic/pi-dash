@@ -324,7 +324,7 @@ fn update_cli_blocking<R: Runtime>(
     if !updatable {
         return Err(hint.unwrap_or_else(|| "This app cannot update Open Dash here.".into()));
     }
-    let plan = pidash_cli::check_update(&status, bundled.as_deref())?;
+    let plan = pidash_cli::check_update(&status, bundled.as_deref()).map_err(|b| b.message)?;
     let bundled = bundled.ok_or("This build of the app carries no Open Dash CLI.")?;
     let dir = cli.parent().ok_or("the installed CLI has no directory")?;
     match plan {
@@ -389,14 +389,26 @@ pub(crate) fn take_over_with(
     if let Err(e) = run(&old, &["stop".into()], None) {
         log(format!("Warning: stopping the pidash daemon: {e}"));
     }
+    // Moved aside first: with `pidash` beside it, `opendash install` would
+    // count the install as the pidash line and write the service for
+    // `pidash`, the file removed below.
+    let aside = pidash_cli::takeover_aside(&old);
+    if let Err(e) = std::fs::rename(&old, &aside) {
+        let _ = run(&old, &["start".into()], None);
+        return Err(format!(
+            "could not move {} aside to hand the service to opendash: {e}; pidash was started again",
+            old.display()
+        ));
+    }
     if let Err(e) = run(&new, &["install".into()], Some(&path)) {
+        let _ = std::fs::rename(&aside, &old);
         let _ = run(&old, &["install".into()], Some(&path));
         let _ = run(&old, &["start".into()], None);
         return Err(format!(
             "{e}. The service could not be moved to opendash, so pidash was started again; nothing else changed."
         ));
     }
-    match pidash_cli::remove_replaced_cli(&old) {
+    match pidash_cli::remove_replaced_cli(&aside) {
         Ok(()) => log(format!("Removed {}", old.display())),
         Err(e) => log(format!(
             "Warning: opendash now runs the service, but {e}; delete it by hand."
@@ -583,11 +595,14 @@ mod tests {
             &carried,
             |_| "/login/path".into(),
             |program, args, path| {
+                // What `opendash install` sees decides the service it writes.
+                let beside = program.with_file_name("pidash").exists();
                 calls.push(format!(
-                    "{} {} {}",
+                    "{} {} {}{}",
                     program.file_name().unwrap().to_string_lossy(),
                     args.join(" "),
-                    path.unwrap_or("-")
+                    path.unwrap_or("-"),
+                    if beside { " (pidash beside)" } else { "" }
                 ));
                 Ok(())
             },
@@ -597,7 +612,15 @@ mod tests {
         assert_eq!(new, bin.join("opendash"));
         assert_eq!(std::fs::read(&new).unwrap(), b"new opendash");
         assert!(!bin.join("pidash").exists(), "pidash was not removed");
-        assert_eq!(calls, ["pidash stop -", "opendash install /login/path"]);
+        assert_eq!(
+            calls,
+            [
+                "pidash stop - (pidash beside)",
+                "opendash install /login/path"
+            ],
+            "opendash install must not see pidash beside it"
+        );
+        assert!(!bin.join(".pidash.takeover").exists());
     }
 
     /// If `opendash install` fails, pidash is kept, its service put back and
