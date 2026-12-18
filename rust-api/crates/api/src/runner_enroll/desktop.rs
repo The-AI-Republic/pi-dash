@@ -57,11 +57,15 @@
 //! * Unhandled failures answer the JSON 500 (`SERVER_ERROR_BODY`): Django
 //!   renders its HTML error page there, so only the status is
 //!   contract-pinned (the `runner_runs` precedent).
-//! * CSRF is not replicated: the endpoint keeps DRF's default
-//!   `SessionAuthentication` (unlike the `BaseSessionAuthentication`
-//!   siblings), so Django 403s session POSTs/DELETEs without a CSRF token
-//!   while this port serves them. No merged port replicates `enforce_csrf`;
-//!   no fixture or contract test covers the rejection path.
+//! * CSRF replicates DRF's default `SessionAuthentication.enforce_csrf`
+//!   (unlike the `BaseSessionAuthentication` siblings, which exempt it):
+//!   an authenticated session POST/DELETE without a CSRF token answers the
+//!   DRF 403 `{"detail": "CSRF Failed: ..."}` before the desktop gate,
+//!   exactly like Django (PIDESKAPP-230). The port is `prompting`'s gate
+//!   collapsed to one call: form bodies proxy to Django (which checks
+//!   their token itself), so the request token only ever comes from the
+//!   `X-CSRFToken` header. The rejection path is contract-pinned
+//!   (`test_daemon_projects.py`).
 //! * Non-decimal-numeric versions 500; non-ASCII *decimal* digits (e.g.
 //!   Arabic-Indic `٢`, which Python compares numerically) also 500 here —
 //!   `char::to_digit` is ASCII-only, so their values are unrecoverable in
@@ -94,6 +98,7 @@ use crate::runner_runs::json_response;
 use crate::runner_runs::pool_of;
 use crate::runner_runs::server_error;
 use crate::state::AppState;
+use pidash_compat::csrf_origin::check_origin_and_referer;
 
 use super::data_get;
 use super::j_truthy;
@@ -349,6 +354,249 @@ fn desktop_denied() -> Response {
 }
 
 // ---------------------------------------------------------------------------
+// CSRF (DRF `SessionAuthentication.enforce_csrf`, PIDESKAPP-230)
+// ---------------------------------------------------------------------------
+//
+// `DesktopEnrollEndpoint` keeps DRF's default `SessionAuthentication`
+// (unlike the `BaseSessionAuthentication` siblings), so `authenticate`
+// runs `enforce_csrf` for every *authenticated* unsafe request before the
+// `IsDesktopSession` permission: anonymous callers answer 401 first and
+// never reach this gate. This ports `django/middleware/csrf.py` (Django
+// 4.2.30) exactly like `prompting`'s gate does — same phase order, same
+// reason strings, same 403 `{"detail": "CSRF Failed: ..."}` body —
+// collapsed to a single call because this endpoint never serves forms:
+// non-JSON bodies proxy to Django (`read_request_data`), which checks
+// their `csrfmiddlewaretoken` itself, so the request token here only ever
+// comes from the `X-CSRFToken` header (the `prompting` PUT/DELETE shape).
+
+/// `CSRF_SECRET_LENGTH` (`csrf.py:43`): the unmasked secret is 32 chars.
+const CSRF_SECRET_LENGTH: usize = 32;
+/// `CSRF_TOKEN_LENGTH` (`csrf.py:44`): a masked token is 64 chars.
+const CSRF_TOKEN_LENGTH: usize = 64;
+/// `CSRF_ALLOWED_CHARS` (`csrf.py:45`).
+const CSRF_ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+/// Run the CSRF gate for an authenticated unsafe request, returning the
+/// DRF 403 rejection reason. `uri_scheme` is `uri.scheme_str()`.
+fn check_csrf(
+    state: &AppState,
+    uri_scheme: Option<&str>,
+    headers: &axum::http::HeaderMap,
+    method: &str,
+) -> Result<(), String> {
+    check_csrf_cookie(state, uri_scheme, headers, method)?;
+    check_csrf_token(headers)
+}
+
+/// `CsrfViewMiddleware.process_request` + the cookie half of
+/// `process_view`/`_check_token`: Origin/Referer, then the `csrftoken`
+/// cookie's presence and format. Runs before any body read.
+fn check_csrf_cookie(
+    state: &AppState,
+    uri_scheme: Option<&str>,
+    headers: &axum::http::HeaderMap,
+    method: &str,
+) -> Result<(), String> {
+    let settings = state.settings();
+    let secure = request_is_secure(uri_scheme, headers, settings.secure_proxy_ssl_header);
+    enforce_csrf_cookie(
+        &settings.csrf_trusted_origins,
+        settings.session.cookie_domain.as_deref(),
+        secure,
+        headers,
+        method,
+    )
+}
+
+/// The request-token half of `_check_token`: the `X-CSRFToken` header
+/// (form bodies proxy to Django, so there is no `csrfmiddlewaretoken`
+/// field to consult here).
+fn check_csrf_token(headers: &axum::http::HeaderMap) -> Result<(), String> {
+    enforce_csrf_token(headers)
+}
+
+/// The DRF 403 `{"detail": "CSRF Failed: ..."}` shape
+/// (`SessionAuthentication.enforce_csrf` via the exception handler).
+fn csrf_failed(reason: String) -> Response {
+    json_response(
+        StatusCode::FORBIDDEN,
+        format!(
+            "{{\"detail\":{}}}",
+            serde_json::to_string(&format!("CSRF Failed: {reason}")).expect("json string")
+        ),
+    )
+}
+
+/// `request.is_secure()` (`django/http/request.py:256-271`): the URI
+/// scheme is https, or — when `SECURE_PROXY_SSL_HEADER` is configured
+/// (production) — `X-Forwarded-Proto: https`. Mirrors
+/// `middleware/security.rs::is_secure`.
+fn request_is_secure(
+    uri_scheme: Option<&str>,
+    headers: &axum::http::HeaderMap,
+    trust_forwarded_proto: bool,
+) -> bool {
+    if uri_scheme == Some("https") {
+        return true;
+    }
+    trust_forwarded_proto
+        && headers
+            .get("x-forwarded-proto")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.eq_ignore_ascii_case("https"))
+}
+
+/// `_unmask_cipher_token` (`csrf.py:70-80`): decrypt the second half with
+/// the first half as mask. Python's `chars[x - y]` with negative values
+/// is arithmetic mod 62, reproduced here explicitly.
+fn unmask_csrf_token(token: &str) -> String {
+    let bytes = token.as_bytes();
+    let (mask, cipher) = bytes.split_at(CSRF_SECRET_LENGTH);
+    cipher
+        .iter()
+        .zip(mask.iter())
+        .map(|(c, m)| {
+            let x = alphabet_index(*c);
+            let y = alphabet_index(*m);
+            CSRF_ALPHABET[(x + CSRF_ALPHABET.len() - y) % CSRF_ALPHABET.len()] as char
+        })
+        .collect()
+}
+
+fn alphabet_index(byte: u8) -> usize {
+    CSRF_ALPHABET
+        .iter()
+        .position(|candidate| *candidate == byte)
+        .unwrap_or(0)
+}
+
+/// `_check_token_format` (`csrf.py:124-133`): length 32 or 64, alphanumerics.
+fn check_csrf_format(token: &str) -> Result<(), &'static str> {
+    if token.len() != CSRF_TOKEN_LENGTH && token.len() != CSRF_SECRET_LENGTH {
+        return Err("has incorrect length");
+    }
+    if !token.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        return Err("has invalid characters");
+    }
+    Ok(())
+}
+
+/// Constant-time secret comparison (`constant_time_compare`).
+fn csrf_secrets_equal(left: &str, right: &str) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    left.bytes()
+        .zip(right.bytes())
+        .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+        == 0
+}
+
+/// `_does_token_match` (`csrf.py:148-163`): unmask 64-char tokens, then
+/// compare against the 32-char secret.
+fn csrf_token_matches(request_token: &str, secret: &str) -> bool {
+    let unmasked;
+    let candidate = if request_token.len() == CSRF_TOKEN_LENGTH {
+        unmasked = unmask_csrf_token(request_token);
+        unmasked.as_str()
+    } else {
+        request_token
+    };
+    csrf_secrets_equal(candidate, secret)
+}
+
+/// Split a `Cookie` header into `(name, value)` pairs. Values are
+/// unquoted like Django's `parse_cookie` for the token alphabet (tokens
+/// never contain `;`, `=`, or quotes).
+fn parse_cookies(header: &str) -> Vec<(&str, &str)> {
+    header
+        .split(';')
+        .filter_map(|pair| {
+            let (name, value) = pair.split_once('=')?;
+            let value = value.trim();
+            let unquoted = value
+                .strip_prefix('"')
+                .and_then(|inner| inner.strip_suffix('"'))
+                .unwrap_or(value);
+            Some((name.trim(), unquoted))
+        })
+        .collect()
+}
+
+/// `process_view` origin/referer checks plus `_check_token`'s
+/// `_get_secret` gate. Returns the 403 reason on rejection.
+fn enforce_csrf_cookie(
+    settings_trusted_origins: &[String],
+    cookie_domain: Option<&str>,
+    secure: bool,
+    headers: &axum::http::HeaderMap,
+    method: &str,
+) -> Result<(), String> {
+    // Safe methods skip everything (`process_view`: GET/HEAD/OPTIONS/TRACE).
+    if matches!(method, "GET" | "HEAD" | "OPTIONS" | "TRACE") {
+        return Ok(());
+    }
+    // `process_view:430-465`: Origin, else (HTTPS only) Referer. The
+    // port lives in `pidash_compat::csrf_origin`, shared with the auth
+    // gates (NEWPIDASH-12).
+    check_origin_and_referer(headers, secure, settings_trusted_origins, cookie_domain)?;
+    csrf_secret_from_headers(headers)?;
+    Ok(())
+}
+
+/// `_check_token`'s non-cookie token lookup and comparison.
+fn enforce_csrf_token(headers: &axum::http::HeaderMap) -> Result<(), String> {
+    let secret = csrf_secret_from_headers(headers)?;
+    let (request_token, source) = csrf_request_token(headers)?;
+    if !csrf_token_matches(&request_token, &secret) {
+        return Err(format!("CSRF token from {source} incorrect."));
+    }
+    Ok(())
+}
+
+/// `_get_secret` (`csrf.py`): the `csrftoken` cookie, format-checked and
+/// unmasked when masked.
+fn csrf_secret_from_headers(headers: &axum::http::HeaderMap) -> Result<String, String> {
+    let cookie_header = headers
+        .get("cookie")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    // `parse_cookie` builds a dict, so a later duplicate overwrites an
+    // earlier one: the LAST `csrftoken` pair wins (PIDASHCONV-1235).
+    let secret = parse_cookies(cookie_header)
+        .into_iter()
+        .rfind(|(name, _)| *name == "csrftoken")
+        .map(|(_, value)| value.to_owned());
+    let Some(secret) = secret else {
+        return Err("CSRF cookie not set.".to_owned());
+    };
+    check_csrf_format(&secret).map_err(|reason| format!("CSRF cookie {reason}."))?;
+    if secret.len() == CSRF_TOKEN_LENGTH {
+        Ok(unmask_csrf_token(&secret))
+    } else {
+        Ok(secret)
+    }
+}
+
+/// The request token: the `X-CSRFToken` header (form bodies proxy to
+/// Django, so the POST `csrfmiddlewaretoken` field never applies here).
+/// The source renders into the failure message via `_bad_token_message`
+/// (`'X-Csrftoken'` is `parse_header_name` + `.title()` of
+/// `HTTP_X_CSRFTOKEN`).
+fn csrf_request_token(headers: &axum::http::HeaderMap) -> Result<(String, &'static str), String> {
+    const SOURCE: &str = "the 'X-Csrftoken' HTTP header";
+    match headers
+        .get("x-csrftoken")
+        .and_then(|value| value.to_str().ok())
+    {
+        None => Err("CSRF token missing.".to_owned()),
+        Some(token) => check_csrf_format(token)
+            .map(|()| (token.to_owned(), SOURCE))
+            .map_err(|reason| format!("CSRF token from {SOURCE} {reason}.")),
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Own SQL (statements the queries layer did not cover)
 // ---------------------------------------------------------------------------
 
@@ -369,17 +617,28 @@ struct EnrollBody<'a> {
 async fn post_desktop_enroll(
     State(state): State<AppState>,
     extension: Option<Extension<SessionHandle>>,
+    uri: axum::http::Uri,
     req: Request,
 ) -> Response {
     let floor = state.settings().pidash_agent.desktop_min_version.clone();
     let managed_enabled = state.settings().pidash_agent.enabled;
     let graceful_stop_secs = state.settings().pidash_agent.graceful_stop_secs;
     let secret_key = state.settings().secret_key.clone();
+    // Cloned before `req` moves into the body read: the gate and the
+    // preamble both inspect the headers.
+    let headers = req.headers().clone();
+    let scheme = uri.scheme_str().map(str::to_owned);
 
-    let (pool, user_id, desktop) = match desktop_actor(&state, extension, req.headers()).await {
+    let (pool, user_id, desktop) = match desktop_actor(&state, extension, &headers).await {
         Ok(preamble) => preamble,
         Err(denial) => return denial,
     };
+    // DRF `SessionAuthentication.authenticate` runs `enforce_csrf` before
+    // the `IsDesktopSession` permission, so a token-less request answers
+    // the 403 `CSRF Failed` here instead of the desktop denial.
+    if let Err(reason) = check_csrf(&state, scheme.as_deref(), &headers, "POST") {
+        return csrf_failed(reason);
+    }
     if !desktop {
         return desktop_denied();
     }
@@ -599,12 +858,22 @@ async fn delete_desktop_enroll(
     State(state): State<AppState>,
     extension: Option<Extension<SessionHandle>>,
     Query(params): Query<crate::license::QueryMap>,
+    uri: axum::http::Uri,
     req: Request,
 ) -> Response {
-    let (pool, user_id, desktop) = match desktop_actor(&state, extension, req.headers()).await {
+    // Cloned before `req` moves into the body read: the gate and the
+    // preamble both inspect the headers.
+    let headers = req.headers().clone();
+    let scheme = uri.scheme_str().map(str::to_owned);
+    let (pool, user_id, desktop) = match desktop_actor(&state, extension, &headers).await {
         Ok(preamble) => preamble,
         Err(denial) => return denial,
     };
+    // Same `authenticate` → `enforce_csrf` order as POST: a token-less
+    // request answers the 403 `CSRF Failed` before the desktop denial.
+    if let Err(reason) = check_csrf(&state, scheme.as_deref(), &headers, "DELETE") {
+        return csrf_failed(reason);
+    }
     if !desktop {
         return desktop_denied();
     }
@@ -1023,5 +1292,52 @@ mod tests {
         let response =
             delete_host_label(&parse_body(r#"{"host_label": 123}"#), &params).expect_err("500s");
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    /// PIDESKAPP-230: the gate mirrors DRF `SessionAuthentication` — a
+    /// token-less unsafe request fails with Django's reason, while a
+    /// matching cookie/header pair passes (a 32-char unmasked secret
+    /// compares directly, like `_does_token_match`).
+    #[test]
+    fn csrf_gate_matches_drf_reasons() {
+        let state = AppState::new("test");
+        let bare = axum::http::HeaderMap::new();
+        assert_eq!(
+            check_csrf(&state, None, &bare, "POST"),
+            Err("CSRF cookie not set.".to_owned())
+        );
+        assert_eq!(
+            check_csrf(&state, None, &bare, "DELETE"),
+            Err("CSRF cookie not set.".to_owned())
+        );
+        // Cookie without a request token: Django's `REASON_CSRF_TOKEN_MISSING`.
+        let secret = "abcdefghijklmnopqrstuvwxyz012345";
+        assert_eq!(secret.len(), CSRF_SECRET_LENGTH);
+        let mut cookie_only = axum::http::HeaderMap::new();
+        cookie_only.insert(
+            "cookie",
+            format!("csrftoken={secret}").parse().expect("cookie value"),
+        );
+        assert_eq!(
+            check_csrf(&state, None, &cookie_only, "POST"),
+            Err("CSRF token missing.".to_owned())
+        );
+        // Matching pair passes for both owned methods.
+        let mut paired = cookie_only.clone();
+        paired.insert("x-csrftoken", secret.parse().expect("header value"));
+        assert_eq!(check_csrf(&state, None, &paired, "POST"), Ok(()));
+        assert_eq!(check_csrf(&state, None, &paired, "DELETE"), Ok(()));
+        // A wrong request token fails the comparison.
+        let mut wrong = cookie_only.clone();
+        wrong.insert(
+            "x-csrftoken",
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                .parse()
+                .expect("header value"),
+        );
+        assert_eq!(
+            check_csrf(&state, None, &wrong, "POST"),
+            Err("CSRF token from the 'X-Csrftoken' HTTP header incorrect.".to_owned())
+        );
     }
 }
