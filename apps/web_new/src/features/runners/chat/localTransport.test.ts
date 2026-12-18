@@ -902,7 +902,7 @@ describe("gateway refusals", () => {
     await vi.waitFor(() => expect(notes(h)).toEqual([CREDIT_DETAIL, "Your model credit has run out."]));
   });
 
-  it("mints a new credential and resubmits a refused turn once, silently", async () => {
+  it("mints a new credential and continues a refused turn once, silently", async () => {
     const h = harness();
     const transport = transportFor(h);
     const next = handlers();
@@ -914,7 +914,7 @@ describe("gateway refusals", () => {
     await vi.waitFor(() => expect(h.api.send).toHaveBeenCalledTimes(2));
     expect(h.refreshModelCredential).toHaveBeenCalledTimes(1);
     const second = vi.mocked(h.api.send).mock.calls[1]![0];
-    expect(second.content).toBe("hello");
+    expect(second.content).toBe("");
     expect(second.messageId).not.toBe(first.messageId);
     // The user's message is not written twice, and the page saw no failure: the session is still busy.
     expect(notes(h)).toEqual([]);
@@ -930,6 +930,25 @@ describe("gateway refusals", () => {
       expect(next.onEvent).toHaveBeenCalledWith(expect.objectContaining({ kind: "turn_completed" }))
     );
     expect(notes(h)).toEqual([]);
+  });
+
+  it("retries a refused turn as an empty continuation so the engine sees the prompt once", async () => {
+    const h = harness();
+    const transport = transportFor(h);
+    const next = handlers();
+    transport.subscribeChatEvents("s-1", 0, next);
+    await transport.sendChatMessage("s-1", "summarise X");
+
+    h.fire(refused("model_auth_failed", "Invalid JWT"));
+    await vi.waitFor(() => expect(h.api.send).toHaveBeenCalledTimes(2));
+    // The interrupted turn already recorded the prompt in the engine thread:
+    // the retry continues that turn instead of adding the message again.
+    const [first, retry] = vi.mocked(h.api.send).mock.calls;
+    expect(retry![0].content).toBe("");
+    expect(retry![0].messageId).not.toBe(first![0].messageId);
+    expect(retry![0].localThreadId).toBe(first![0].localThreadId);
+    // The transcript still holds the user's message exactly once.
+    expect(vi.mocked(h.api.appendEvent).mock.calls.filter(([, , input]) => input.role === "user")).toHaveLength(1);
   });
 
   it("asks the user to sign in when the new credential is refused too, and stops there", async () => {
