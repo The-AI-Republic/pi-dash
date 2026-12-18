@@ -713,6 +713,16 @@ pub(crate) fn copy_bundled_cli(bundled: &Path, dest_dir: &Path) -> Result<PathBu
 /// on a later update.
 pub(crate) fn remove_replaced_cli(old: &Path) -> Result<(), String> {
     let _ = std::fs::remove_file(aside_path(old));
+    // A takeover passes its `.pidash.takeover` copy: the `pidash.exe.old`
+    // an earlier update left beside the real name goes too.
+    if let Some(real) = old
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.strip_prefix('.'))
+        .and_then(|n| n.strip_suffix(".takeover"))
+    {
+        let _ = std::fs::remove_file(aside_path(&old.with_file_name(real)));
+    }
     match std::fs::remove_file(old) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),

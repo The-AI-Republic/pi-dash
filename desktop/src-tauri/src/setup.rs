@@ -401,7 +401,13 @@ pub(crate) fn take_over_with(
         ));
     }
     if let Err(e) = run(&new, &["install".into()], Some(&path)) {
-        let _ = std::fs::rename(&aside, &old);
+        if let Err(back) = std::fs::rename(&aside, &old) {
+            return Err(format!(
+                "{e}. The service could not be moved to opendash, and pidash could not be put back ({back}): move {} back to {}, then run `pidash install`.",
+                aside.display(),
+                old.display()
+            ));
+        }
         let _ = run(&old, &["install".into()], Some(&path));
         let _ = run(&old, &["start".into()], None);
         return Err(format!(
