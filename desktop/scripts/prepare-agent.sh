@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 #
-# Stage the CLI the desktop app bundles (`pidash` only) into `src-tauri/bin/`,
-# with its licence.
+# Stage the CLI the desktop app bundles into `src-tauri/bin/`, with its
+# licence: `opendash` from an `opendash-v` release (rename design rev 5), or
+# `pidash` from an older release. One command only.
 #
 # By default this is the same CLI the official desktop release bundles: a
 # published runner release, downloaded and checked against its signed
@@ -14,7 +15,8 @@
 #
 #   PIDASH_BUNDLE_VERSION=opendash-vX.Y.Z   bundle that release (as the
 #                                           release workflow's variable does);
-#                                           default: the latest release
+#                                           default: the newest opendash-v
+#                                           release
 #   PIDASH_BUNDLE_FROM_SOURCE=1             build this checkout's runner instead,
 #                                           to test unreleased runner changes.
 #                                           The bundle then differs from any
@@ -24,7 +26,7 @@ set -euo pipefail
 desktop_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 oss_dir="$(cd -- "$desktop_dir/.." && pwd)"
 # The built-in engine is owned by the CLI release (`engine/<version>/`
-# installed by `pidash engine install`); the desktop bundle carries only the
+# installed by `opendash engine install`); the desktop bundle carries only the
 # CLI. There is no engine download, marker, or licence staging here.
 
 repository="The-AI-Republic/pi-dash"
@@ -42,6 +44,9 @@ license_dir="$desktop_dir/src-tauri/licenses"
 # Kept outside bin/ and licenses/, whose every file is sealed into the app.
 marker="$desktop_dir/src-tauri/target/.bundled-release"
 mkdir -p "$bin_dir" "$license_dir" "$(dirname "$marker")"
+# The app installs whichever command bin/ holds, preferring opendash: a stale
+# copy of the other one must never ride along.
+clear_staged() { rm -f "$bin_dir/opendash$suffix" "$bin_dir/pidash$suffix"; }
 
 if [[ "${PIDASH_BUNDLE_FROM_SOURCE:-}" == 1 ]]; then
   # dev-prep.sh runs this for both beforeDevCommand and beforeBuildCommand, and
@@ -61,11 +66,12 @@ if [[ "${PIDASH_BUNDLE_FROM_SOURCE:-}" == 1 ]]; then
   fi
   echo "[prepare-agent] NOTICE: PIDASH_BUNDLE_FROM_SOURCE=1 — bundling this checkout's runner, not a release. This app's CLI is not the one users get." >&2
   echo "[prepare-agent] Building the bundled runner with cargo profile: $runner_profile"
-  cargo build --manifest-path "$oss_dir/Cargo.toml" --profile "$runner_profile" --bin pidash
+  cargo build --manifest-path "$oss_dir/Cargo.toml" --profile "$runner_profile" --bin opendash
   output_profile="$runner_profile"
   if [[ "$runner_profile" == dev ]]; then output_profile=debug; fi
   rm -f "$marker"
-  cp "$oss_dir/target/$output_profile/pidash$suffix" "$bin_dir/pidash$suffix"
+  clear_staged
+  cp "$oss_dir/target/$output_profile/opendash$suffix" "$bin_dir/opendash$suffix"
   cp "$oss_dir/LICENSE.txt" "$license_dir/pidash-LICENSE.txt"
   exit 0
 fi
@@ -89,19 +95,22 @@ esac
 tag="${PIDASH_BUNDLE_VERSION:-}"
 if [[ -z "$tag" ]]; then
   if ! command -v gh >/dev/null 2>&1; then
-    echo "[prepare-agent] ERROR: finding the latest runner release needs the GitHub CLI (gh)." >&2
+    echo "[prepare-agent] ERROR: finding the newest opendash-v release needs the GitHub CLI (gh)." >&2
     echo "[prepare-agent] Install it, or name a release with PIDASH_BUNDLE_VERSION=opendash-vX.Y.Z." >&2
     exit 1
   fi
-  # The same lookup release-desktop.yml makes when its variable is unset.
-  tag="$(gh release view -R "$repository" --json tagName -q .tagName)"
+  # GitHub's "Latest" release is a pidash-v one (installed runners update
+  # from it), so ask for the newest published opendash-v release instead.
+  tag="$(gh release list -R "$repository" --limit 100 --exclude-drafts --exclude-pre-releases \
+    --json tagName -q '[.[] | select(.tagName | startswith("opendash-v"))][0].tagName // ""')"
 fi
 if [[ -z "$tag" ]]; then
   echo "[prepare-agent] ERROR: could not find a runner release to bundle." >&2
   exit 1
 fi
 
-if [[ -f "$marker" && "$(cat "$marker")" == "$tag $target" && -x "$bin_dir/pidash$suffix" \
+if [[ -f "$marker" && "$(cat "$marker")" == "$tag $target" \
+  && ( -x "$bin_dir/opendash$suffix" || -x "$bin_dir/pidash$suffix" ) \
   && -f "$license_dir/pidash-LICENSE.txt" ]]; then
   echo "[prepare-agent] Bundled CLI: runner release $tag ($target), already staged"
   exit 0
@@ -118,8 +127,9 @@ command -v python3 >/dev/null 2>&1 || python="python"
 
 echo "[prepare-agent] Bundled CLI: runner release $tag ($target)"
 rm -f "$marker"
-# Verifies the release's signed manifest and stages pidash from exactly the
-# checked bytes; any failure stages nothing.
+clear_staged
+# Verifies the release's signed manifest and stages its command from exactly
+# the checked bytes; any failure stages nothing.
 "$python" "$desktop_dir/scripts/bundle_agents.py" \
   --target "$target" --runner-tag "$tag" --output "$bin_dir" --cosign "$cosign"
 # The licence from the same release, as release-desktop.yml fetches it.

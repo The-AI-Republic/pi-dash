@@ -114,13 +114,22 @@ A local build bundles the same CLI the official desktop release does: a
 published runner release, downloaded and checked against its signed manifest
 by `bundle_agents.py`, as `release-desktop.yml` does. So a locally built app is
 tested with the CLI users get. `prepare-agent.sh` takes
-`PIDASH_BUNDLE_VERSION`, or the latest release, and the release workflow's
-target (one universal macOS binary, x64 Windows, x64 Linux); it needs `gh`
-(for the latest release) and `cosign`. A rebuild against the same release
-reuses what is staged.
+`PIDASH_BUNDLE_VERSION`, or the newest `opendash-v` release, and the release
+workflow's target (one universal macOS binary, x64 Windows, x64 Linux); it
+needs `gh` (to find that release) and `cosign`. A rebuild against the same
+release reuses what is staged.
+
+The app carries one command: `opendash` from an `opendash-v` release from
+0.1.41 on, or `pidash` from an older release (rename design rev 5). It finds
+an installed `opendash` or `pidash` and uses the daemon it finds. "Update Open
+Dash on this computer" keeps the install on its release line, with one
+exception: a `pidash` the app installed itself (no installer receipt) is
+replaced by the `opendash` it carries, as `install.sh` does; sign-in,
+settings and runners are kept. A `pidash` its installer put there is left to
+`pidash update`.
 
 Two differences remain, both outside the CLI's code: the official macOS app
-re-signs the bundled `pidash` with AI Republic's Developer ID, which a local
+re-signs the bundled CLI with AI Republic's Developer ID, which a local
 build cannot; and a host the release has no build for (e.g. Linux on arm64)
 has nothing to bundle.
 
@@ -216,7 +225,7 @@ PIDASH_SKIP_DEV_PREP=1 \
 | `PIDASH_SKIP_DEV_PREP`           | `=1` makes dev-prep.sh reuse whatever `dist/` already contains (CI that pre-populates dist/, or a hand-managed dist/).                                                       | unset                                                                        |
 | `PIDASH_DESKTOP_VERIFY_HOOK`     | Script dev-prep.sh runs with the built client directory after its own checks.                                                                                                | unset                                                                        |
 | `PIDASH_DESKTOP_EXTERNAL_SIGNIN` | `=1` makes the release `build.rs` require that the bundled sign-in screen hands off to the system browser (`open_in_browser`).                                               | unset                                                                        |
-| `PIDASH_BUNDLE_VERSION`          | Runner release prepare-agent.sh bundles (`opendash-vX.Y.Z`), as the release workflow's variable of the same name does.                                                      | the latest runner release                                                    |
+| `PIDASH_BUNDLE_VERSION`          | Runner release prepare-agent.sh bundles (`opendash-vX.Y.Z`), as the release workflow's variable of the same name does.                                                      | the newest `opendash-v` release                                              |
 | `PIDASH_BUNDLE_FROM_SOURCE`      | `=1` bundles this checkout's runner instead of a release, to test unreleased runner changes. The app's CLI then differs from every release.                                   | unset (a release)                                                            |
 | `PIDASH_RUNNER_PROFILE`          | Cargo profile for the runner built with `PIDASH_BUNDLE_FROM_SOURCE=1`. Ignored otherwise.                                                                                    | `release` in a release `cargo tauri build`, else `dev`                       |
 

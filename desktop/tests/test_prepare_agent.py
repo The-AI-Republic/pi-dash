@@ -11,7 +11,7 @@ tested with the CLI users get (`PrepareAgentReleaseTests`).
 of this docstring is about which cargo profile that build uses.
 
 `dev-prep.sh` is wired to both `beforeDevCommand` and `beforeBuildCommand`, so
-the same script stages `src-tauri/bin/pidash` for `cargo tauri dev` and for a
+the same script stages `src-tauri/bin/opendash` for `cargo tauri dev` and for a
 local `cargo tauri build`. Whatever lands in `bin/` is sealed into the bundle
 and is the daemon the shipped app spawns for every agent task, so a release
 bundle must not pick up the unoptimized debug runner just because nobody set
@@ -25,9 +25,9 @@ The default profile follows that signal.
 
 These run the real script against a synthetic checkout with `cargo` and
 `rustc` stubbed out: the script derives its own paths from its location, so
-nothing is compiled. The script stages the CLI only (`pidash` plus its
+nothing is compiled. The script stages the CLI only (one command plus its
 licence); the built-in engine ships in the CLI release and is installed by
-`pidash engine install`, so nothing here downloads or stages it.
+`opendash engine install`, so nothing here downloads or stages it.
 """
 
 from pathlib import Path
@@ -47,11 +47,12 @@ echo "host: x86_64-unknown-linux-gnu"
 # with the directory it was built into so the test can tell which one was staged.
 CARGO_STUB = """#!/usr/bin/env bash
 set -euo pipefail
-manifest="" profile=""
+manifest="" profile="" bin=""
 while (( $# )); do
   case "$1" in
     --manifest-path) manifest="$2"; shift ;;
     --profile) profile="$2"; shift ;;
+    --bin) bin="$2"; shift ;;
   esac
   shift
 done
@@ -60,7 +61,7 @@ printf '%s\\n' "$profile" >> "$root/cargo-profiles.log"
 out="$profile"
 if [[ "$profile" == dev ]]; then out=debug; fi
 mkdir -p "$root/target/$out"
-printf 'pidash built into target/%s\\n' "$out" > "$root/target/$out/pidash"
+printf '%s built into target/%s\\n' "$bin" "$out" > "$root/target/$out/$bin"
 """
 
 
@@ -112,43 +113,43 @@ class PrepareAgentProfileTests(unittest.TestCase):
         return (self.tmp / "cargo-profiles.log").read_text().split()
 
     def staged_runner(self):
-        return (self.bin / "pidash").read_text().strip()
+        return (self.bin / "opendash").read_text().strip()
 
     def test_release_tauri_build_stages_a_release_runner(self):
         self.prepare(**self.RELEASE_BUILD)
 
         self.assertEqual(self.built_profiles(), ["release"])
-        self.assertEqual(self.staged_runner(), "pidash built into target/release")
+        self.assertEqual(self.staged_runner(), "opendash built into target/release")
 
     def test_release_tauri_build_with_debug_spelled_false_stages_a_release_runner(self):
         self.prepare(**self.RELEASE_BUILD, TAURI_ENV_DEBUG="false")
 
         self.assertEqual(self.built_profiles(), ["release"])
-        self.assertEqual(self.staged_runner(), "pidash built into target/release")
+        self.assertEqual(self.staged_runner(), "opendash built into target/release")
 
     def test_tauri_dev_stages_a_dev_runner(self):
         self.prepare(**self.DEBUG_BUILD)
 
         self.assertEqual(self.built_profiles(), ["dev"])
-        self.assertEqual(self.staged_runner(), "pidash built into target/debug")
+        self.assertEqual(self.staged_runner(), "opendash built into target/debug")
 
     def test_outside_tauri_stages_a_dev_runner(self):
         self.prepare()
 
         self.assertEqual(self.built_profiles(), ["dev"])
-        self.assertEqual(self.staged_runner(), "pidash built into target/debug")
+        self.assertEqual(self.staged_runner(), "opendash built into target/debug")
 
     def test_explicit_profile_wins_in_tauri_dev(self):
         self.prepare(**self.DEBUG_BUILD, PIDASH_RUNNER_PROFILE="release")
 
         self.assertEqual(self.built_profiles(), ["release"])
-        self.assertEqual(self.staged_runner(), "pidash built into target/release")
+        self.assertEqual(self.staged_runner(), "opendash built into target/release")
 
     def test_explicit_dev_profile_in_a_release_build_is_honoured_loudly(self):
         result = self.prepare(**self.RELEASE_BUILD, PIDASH_RUNNER_PROFILE="dev")
 
         self.assertEqual(self.built_profiles(), ["dev"])
-        self.assertEqual(self.staged_runner(), "pidash built into target/debug")
+        self.assertEqual(self.staged_runner(), "opendash built into target/debug")
         self.assertIn("WARNING", result.stderr)
         self.assertIn("PIDASH_RUNNER_PROFILE=dev", result.stderr)
 
@@ -164,10 +165,16 @@ class PrepareAgentProfileTests(unittest.TestCase):
         # fail this run.
         self.prepare(**self.RELEASE_BUILD)
 
-        self.assertEqual({p.name for p in self.bin.iterdir()}, {"pidash"})
+        self.assertEqual({p.name for p in self.bin.iterdir()}, {"opendash"})
         self.assertEqual(
             {p.name for p in self.licences.iterdir()}, {"pidash-LICENSE.txt"}
         )
+
+    def test_a_stale_pidash_is_not_bundled_beside_opendash(self):
+        write(self.bin / "pidash", "old", executable=True)
+        self.prepare(**self.RELEASE_BUILD)
+
+        self.assertEqual({p.name for p in self.bin.iterdir()}, {"opendash"})
 
 
     def test_a_source_build_says_it_is_not_a_release(self):
@@ -198,7 +205,8 @@ echo "cosign $*" >> "$STUB_LOG"
 """
 
 # Stands in for `python3 bundle_agents.py --target T --runner-tag R --output O`:
-# stages a "binary" naming the release it came from.
+# stages a "binary" naming the release it came from, under the command the
+# release carries (opendash from opendash-v from 0.1.41 on, else pidash).
 PYTHON_STUB = """#!/usr/bin/env bash
 set -euo pipefail
 echo "python $*" >> "$STUB_LOG"
@@ -213,8 +221,10 @@ while (( $# )); do
   shift
 done
 mkdir -p "$output"
-printf 'released %s %s\\n' "$tag" "$target" > "$output/pidash"
-chmod +x "$output/pidash"
+command=opendash
+case "$tag" in pidash-v*|opendash-v0.1.[0-3]*|opendash-v0.1.40) command=pidash ;; esac
+printf 'released %s %s\\n' "$tag" "$target" > "$output/$command"
+chmod +x "$output/$command"
 """
 
 CURL_STUB = """#!/usr/bin/env bash
@@ -279,17 +289,18 @@ class PrepareAgentReleaseTests(unittest.TestCase):
             return []
         return [l for l in self.log.read_text().splitlines() if l.startswith(f"{tool} ")]
 
-    def test_default_bundles_the_latest_release_like_the_release_workflow(self):
+    def test_default_bundles_the_newest_opendash_release(self):
         self.prepare()
 
         self.assertEqual(len(self.calls("gh")), 1)
-        self.assertIn("release view -R The-AI-Republic/pi-dash", self.calls("gh")[0])
+        self.assertIn("release list -R The-AI-Republic/pi-dash", self.calls("gh")[0])
+        self.assertIn('startswith("opendash-v")', self.calls("gh")[0])
         [staging] = self.calls("python")
         self.assertIn("bundle_agents.py", staging)
         self.assertIn(f"--runner-tag {LATEST_TAG}", staging)
         self.assertIn("--target x86_64-unknown-linux-gnu", staging)
         self.assertEqual(
-            (self.bin / "pidash").read_text().strip(),
+            (self.bin / "opendash").read_text().strip(),
             f"released {LATEST_TAG} x86_64-unknown-linux-gnu",
         )
         self.assertEqual(
@@ -321,13 +332,15 @@ class PrepareAgentReleaseTests(unittest.TestCase):
         self.prepare(PIDASH_BUNDLE_VERSION="opendash-v0.1.39")
 
         self.assertEqual(len(self.calls("python")), 2)
+        # An older release carries pidash; the opendash staged before is gone.
+        self.assertEqual({p.name for p in self.bin.iterdir()}, {"pidash"})
         self.assertIn("opendash-v0.1.39", (self.bin / "pidash").read_text())
 
     def test_nothing_sealed_into_the_app_records_the_cache(self):
         # tauri.conf.json seals every file of bin/ and licenses/ into the app.
         self.prepare()
 
-        self.assertEqual({p.name for p in self.bin.iterdir()}, {"pidash"})
+        self.assertEqual({p.name for p in self.bin.iterdir()}, {"opendash"})
         self.assertEqual({p.name for p in self.licences.iterdir()}, {"pidash-LICENSE.txt"})
 
     def test_without_cosign_it_stops_and_stages_nothing(self):
@@ -336,7 +349,7 @@ class PrepareAgentReleaseTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("cosign", result.stderr)
         self.assertIn("PIDASH_BUNDLE_FROM_SOURCE=1", result.stderr)
-        self.assertFalse((self.bin / "pidash").exists())
+        self.assertFalse((self.bin / "opendash").exists())
 
     def test_a_host_without_a_release_build_is_told_to_build_from_source(self):
         result = self.prepare(check=False, STUB_HOST="aarch64-unknown-linux-gnu")

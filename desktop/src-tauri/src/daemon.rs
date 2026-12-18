@@ -309,6 +309,9 @@ pub struct CliInfo {
     /// Why it cannot, in the user's words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update_hint: Option<String>,
+    /// The install's release line (`opendash` or `pidash`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<crate::pidash_cli::Line>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -454,8 +457,9 @@ pub fn cli_update_offer(cli: Option<&Path>) -> (bool, Option<String>) {
         return (
             false,
             Some(format!(
-                "Open Dash is installed in {}, which this app cannot update. Update it the way it was installed (for example `pidash update`, or a new installer).",
-                dir.display()
+                "Open Dash is installed in {}, which this app cannot update. Update it the way it was installed (for example `{} update`, or a new installer).",
+                dir.display(),
+                crate::pidash_cli::command_of(cli)
             )),
         );
     }
@@ -477,15 +481,27 @@ fn dir_writable(dir: &Path) -> bool {
     std::fs::metadata(dir).is_ok_and(|m| !m.permissions().readonly())
 }
 
-fn cli_info() -> CliInfo {
+/// The installed CLI and whether the app, carrying the command `carried`,
+/// can update it (see `setup::daemon_update_cli`).
+fn cli_info(carried: Option<String>) -> CliInfo {
+    use crate::pidash_cli::{has_receipt, update_plan};
     let status = crate::pidash_cli::detect_pidash_cli_sync();
-    let (updatable, update_hint) = cli_update_offer(status.path.as_deref());
+    let (mut updatable, mut update_hint) = cli_update_offer(status.path.as_deref());
+    if updatable
+        && let (Some(path), Some(line), Some(carried)) =
+            (status.path.as_deref(), status.line, carried.as_deref())
+        && let Err(hint) = update_plan(line, has_receipt(path, line), carried)
+    {
+        updatable = false;
+        update_hint = Some(hint);
+    }
     CliInfo {
         installed: status.installed,
         path: status.path,
         version: status.version,
         updatable,
         update_hint,
+        line: status.line,
     }
 }
 
@@ -502,9 +518,13 @@ fn cli_info() -> CliInfo {
 
 /// Find the computer's daemon and say whether the app can work with it.
 #[tauri::command]
-pub async fn daemon_discover(app_identity: AppIdentity) -> Result<Discovery, String> {
+pub async fn daemon_discover<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    app_identity: AppIdentity,
+) -> Result<Discovery, String> {
     let probe = probe_hello(&socket()?).await;
-    let cli = tauri::async_runtime::spawn_blocking(cli_info)
+    let carried = crate::pidash_cli::bundled_cli(&app).map(|p| crate::pidash_cli::command_of(&p));
+    let cli = tauri::async_runtime::spawn_blocking(move || cli_info(carried))
         .await
         .map_err(|e| format!("detecting the CLI: {e}"))?;
     Ok(evaluate(probe, &app_identity, cli))
