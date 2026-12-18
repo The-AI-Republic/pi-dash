@@ -20,7 +20,7 @@ idle. Ordinary task folders do not require Git.
 
 Prebuilt binaries for macOS (arm64, x86_64), Linux (arm64, x86_64 — glibc and musl), and Windows (x86_64) are published to GitHub Releases. The one-liners below download one release at its tag, verify it (the archive against the digests stamped into that release's `install.sh` / `install.ps1`, then the release's Sigstore-signed manifest and its Open Dash Agent payload), drop `pidash` into the standard install path, and immediately start the device-code login so the host is registered with your Open Dash cloud before you leave the terminal.
 
-The commands below install `opendash-v0.1.39`. To install a newer release, replace the tag with one from the [releases page](https://github.com/The-AI-Republic/pi-dash/releases?q=opendash-v) (runner tags start with `opendash-v`; every release is also published as `pidash-v<version>`, with the same binaries, for runners installed before the rename).
+The commands below install `opendash-v0.1.39`. To install a newer release, replace the tag with one from the [releases page](https://github.com/The-AI-Republic/pi-dash/releases?q=opendash-v) (runner tags start with `opendash-v`; every release is also published as `pidash-v<version>` for runners installed before the rename). From the first release after 0.1.40, the two differ: an `opendash-v` release installs the `opendash` command only (and replaces a `pidash` install on the same computer, keeping its sign-in and runners), while a `pidash-v` release installs both `pidash` and `opendash`. The Windows MSI is published on `pidash-v` releases only.
 
 **macOS and Linux:**
 

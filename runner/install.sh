@@ -1,41 +1,51 @@
 #!/usr/bin/env sh
 # Open Dash runner installer.
 #
-# Installs this release's pidash, verified, and then launches
-# `pidash auth login` so the user lands in the device-code flow on the same
-# install one-liner. The runner is a "set up once, forget" daemon driven by
-# Open Dash cloud, so the natural moment to authenticate is right now while
-# the user is at the terminal — not the first time they happen to type
-# `pidash` themselves (which may be never).
+# Installs this release's runner, verified, and then launches
+# `<command> auth login` so the user lands in the device-code flow on the
+# same install one-liner.
 #
-# Usage (each release attaches its own copy, pinned to that release; every
-# release is published as opendash-v<version> and, for runners installed
-# before the rename, as pidash-v<version>, each tag with its own copy):
+# Each release line has its own copy (rename design §5 "P2, rev 5"): the one
+# attached to an opendash-v<version> release installs the `opendash` command
+# only; the one attached to a pidash-v<version> release installs `pidash` and
+# `opendash`. The commands come from the release archive; this script only
+# places what the archive holds and creates no name of its own. Installing
+# the opendash line where a pidash install is takes it over: the pidash
+# daemon is stopped, `opendash` is installed, `pidash` and its install
+# receipt are removed, and the service is rewritten for `opendash`.
+#
+# The runner is a "set up once, forget" daemon driven by Open Dash cloud, so
+# the natural moment to authenticate is right now while the user is at the
+# terminal — not the first time they happen to type the command themselves
+# (which may be never).
+#
+# Usage (each release attaches its own copy, pinned to that release and line):
 #   curl --proto '=https' --tlsv1.2 -LsSf \
 #     https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v<version>/install.sh | sh
 #
 # What gets installed is exactly what was verified:
 #
-# 1. The release workflow stamps this file with its release tag and the
-#    SHA-256 of every archive and of cargo-dist's installer
+# 1. The release workflow stamps this file with its release tag, its line and
+#    the SHA-256 of every archive and of the line's cargo-dist installer
 #    (runner/scripts/pin_install_wrappers.py). The copy in the source tree
 #    carries placeholders and refuses to run.
-# 2. This platform's archive, cargo-dist's installer and the release's
-#    signed manifest (release-manifest.json and its Sigstore bundle) are
+# 2. This platform's archive, the line's installer and the release's signed
+#    manifest (release-manifest.json, or opendash-release-manifest.json on
+#    the opendash line, and its Sigstore bundle) are
 #    downloaded from that one tag. The archive and the installer must match
 #    the digests stamped here.
-# 3. The new pidash, unpacked from that archive into a temp directory, checks
-#    the manifest's Sigstore signature, the archive against its signed
-#    digest and the archive's Open Dash Agent payload, and installs the agent
-#    (`pidash engine install --from`). That writes only the new agent
-#    version, beside any version already installed; the installed pidash
-#    and the agent it uses are left as they were.
-# 4. cargo-dist's installer installs pidash from the verified local copy
-#    (INSTALLER_DOWNLOAD_URL), writing its install receipt and PATH setup as
-#    before, so `pidash update` keeps working.
+# 3. The line's new binary, unpacked from that archive into a temp
+#    directory, checks the manifest's Sigstore signature, the archive against
+#    its signed digest and the archive's Open Dash Agent payload, and installs
+#    the agent (`<command> engine install --from`). That writes only the new
+#    agent version, beside any version already installed; the installed
+#    runner and the agent it uses are left as they were.
+# 4. The line's cargo-dist installer installs the archive's commands from the
+#    verified local copy (INSTALLER_DOWNLOAD_URL), writing its install receipt
+#    and PATH setup, so `<command> update` keeps working.
 #
 # There is no fallback: any failure stops the install and leaves an already
-# installed pidash as it was.
+# installed runner as it was.
 #
 # Self-hosted Open Dash: name your server, and sign-in goes there:
 #   curl --proto '=https' --tlsv1.2 -LsSf \
@@ -56,6 +66,10 @@ set -eu
 
 # Stamped at release time. The copy in the source tree is not a release.
 RELEASE_TAG='@PIDASH_RELEASE_TAG@'
+# The release line: `pidash` (pidash-v, both commands) or `opendash`
+# (opendash-v, `opendash` only). It names the archives, the installer, the
+# manifest and the command this script installs and runs.
+LINE='@PIDASH_LINE@'
 RELEASES="https://github.com/The-AI-Republic/pi-dash/releases/download"
 CURL_PROTO='=https'
 if [ -n "${PIDASH_RELEASE_DOWNLOAD_URL:-}" ]; then
@@ -68,7 +82,7 @@ SERVER_URL="${PIDASH_URL:-}"
 fail() {
   echo "" >&2
   echo "Error: $*" >&2
-  echo "Nothing was installed and an existing pidash was left as it was." >&2
+  echo "Nothing was installed and an existing install was left as it was." >&2
   exit 1
 }
 
@@ -78,27 +92,32 @@ fail_after_agent() {
   echo "" >&2
   echo "Error: $*" >&2
   echo "The Open Dash Agent for $RELEASE_TAG was added beside any version already" >&2
-  echo "installed; pidash itself was not replaced, and an existing pidash still" >&2
-  echo "uses the agent it had. Run this installer again to finish." >&2
+  echo "installed; the runner itself may not be complete, and an existing install" >&2
+  echo "still uses the agent it had. Run this installer again to finish." >&2
   exit 1
 }
 
-case "$RELEASE_TAG" in
-  opendash-v[0-9]* | pidash-v[0-9]*) ;;
+case "$LINE:$RELEASE_TAG" in
+  opendash:opendash-v[0-9]* | pidash:pidash-v[0-9]*) ;;
   *) fail "this install.sh is not from an Open Dash runner release. Use the install.sh attached to an opendash-v<version> release on GitHub." ;;
 esac
+if [ "$LINE" = opendash ]; then
+  MANIFEST=opendash-release-manifest.json
+else
+  MANIFEST=release-manifest.json
+fi
 
 # The SHA-256 of each asset this script may install, from this release.
 pinned_sha256() {
   case "$1" in
-    pidash-aarch64-apple-darwin.tar.xz) echo '@PIDASH_SHA256:pidash-aarch64-apple-darwin.tar.xz@' ;;
-    pidash-aarch64-unknown-linux-gnu.tar.xz) echo '@PIDASH_SHA256:pidash-aarch64-unknown-linux-gnu.tar.xz@' ;;
-    pidash-aarch64-unknown-linux-musl.tar.xz) echo '@PIDASH_SHA256:pidash-aarch64-unknown-linux-musl.tar.xz@' ;;
-    pidash-x86_64-apple-darwin.tar.xz) echo '@PIDASH_SHA256:pidash-x86_64-apple-darwin.tar.xz@' ;;
-    pidash-x86_64-unknown-linux-gnu.tar.xz) echo '@PIDASH_SHA256:pidash-x86_64-unknown-linux-gnu.tar.xz@' ;;
-    pidash-x86_64-unknown-linux-musl.tar.xz) echo '@PIDASH_SHA256:pidash-x86_64-unknown-linux-musl.tar.xz@' ;;
-    pidash-x86_64-pc-windows-msvc.zip) echo '@PIDASH_SHA256:pidash-x86_64-pc-windows-msvc.zip@' ;;
-    pidash-installer.sh) echo '@PIDASH_SHA256:pidash-installer.sh@' ;;
+    "$LINE-aarch64-apple-darwin.tar.xz") echo '@PIDASH_SHA256:LINE-aarch64-apple-darwin.tar.xz@' ;;
+    "$LINE-aarch64-unknown-linux-gnu.tar.xz") echo '@PIDASH_SHA256:LINE-aarch64-unknown-linux-gnu.tar.xz@' ;;
+    "$LINE-aarch64-unknown-linux-musl.tar.xz") echo '@PIDASH_SHA256:LINE-aarch64-unknown-linux-musl.tar.xz@' ;;
+    "$LINE-x86_64-apple-darwin.tar.xz") echo '@PIDASH_SHA256:LINE-x86_64-apple-darwin.tar.xz@' ;;
+    "$LINE-x86_64-unknown-linux-gnu.tar.xz") echo '@PIDASH_SHA256:LINE-x86_64-unknown-linux-gnu.tar.xz@' ;;
+    "$LINE-x86_64-unknown-linux-musl.tar.xz") echo '@PIDASH_SHA256:LINE-x86_64-unknown-linux-musl.tar.xz@' ;;
+    "$LINE-x86_64-pc-windows-msvc.zip") echo '@PIDASH_SHA256:LINE-x86_64-pc-windows-msvc.zip@' ;;
+    "$LINE-installer.sh") echo '@PIDASH_SHA256:LINE-installer.sh@' ;;
     *) echo "" ;;
   esac
 }
@@ -107,8 +126,8 @@ pinned_sha256() {
 # time from this release's cargo-dist installer, which applies the same one.
 glibc_floor() {
   case "$1" in
-    pidash-aarch64-unknown-linux-gnu.tar.xz) echo '@PIDASH_GLIBC_MIN:pidash-aarch64-unknown-linux-gnu.tar.xz@' ;;
-    pidash-x86_64-unknown-linux-gnu.tar.xz) echo '@PIDASH_GLIBC_MIN:pidash-x86_64-unknown-linux-gnu.tar.xz@' ;;
+    "$LINE-aarch64-unknown-linux-gnu.tar.xz") echo '@PIDASH_GLIBC_MIN:LINE-aarch64-unknown-linux-gnu.tar.xz@' ;;
+    "$LINE-x86_64-unknown-linux-gnu.tar.xz") echo '@PIDASH_GLIBC_MIN:LINE-x86_64-unknown-linux-gnu.tar.xz@' ;;
     *) echo "" ;;
   esac
 }
@@ -138,7 +157,7 @@ platform_archive() {
   case "$_cpu" in
     x86_64 | amd64) _cpu=x86_64 ;;
     aarch64 | arm64) _cpu=aarch64 ;;
-    *) fail "there is no pidash build for this CPU ($_cpu)." ;;
+    *) fail "there is no $LINE build for this CPU ($_cpu)." ;;
   esac
   case "$_os" in
     Darwin)
@@ -146,20 +165,20 @@ platform_archive() {
       if [ "$_cpu" = x86_64 ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ]; then
         _cpu=aarch64
       fi
-      echo "pidash-$_cpu-apple-darwin.tar.xz"
+      echo "$LINE-$_cpu-apple-darwin.tar.xz"
       ;;
     Linux)
-      if glibc_is_new_enough "pidash-$_cpu-unknown-linux-gnu.tar.xz"; then
-        echo "pidash-$_cpu-unknown-linux-gnu.tar.xz"
+      if glibc_is_new_enough "$LINE-$_cpu-unknown-linux-gnu.tar.xz"; then
+        echo "$LINE-$_cpu-unknown-linux-gnu.tar.xz"
       else
-        echo "pidash-$_cpu-unknown-linux-musl.tar.xz"
+        echo "$LINE-$_cpu-unknown-linux-musl.tar.xz"
       fi
       ;;
     MINGW* | MSYS* | CYGWIN* | Windows_NT)
       # Git Bash / MSYS2 / Cygwin: the Windows build.
-      echo "pidash-x86_64-pc-windows-msvc.zip"
+      echo "$LINE-x86_64-pc-windows-msvc.zip"
       ;;
-    *) fail "there is no pidash build for this system ($_os)." ;;
+    *) fail "there is no $LINE build for this system ($_os)." ;;
   esac
 }
 
@@ -195,7 +214,7 @@ check_pinned() {
 # lives inside the WSL distro is a legitimate setup.
 if grep -qi microsoft /proc/version 2>/dev/null || [ -n "${WSL_DISTRO_NAME:-}" ]; then
   echo ""
-  echo "Warning: this looks like WSL, so the Linux build of pidash will be installed."
+  echo "Warning: this looks like WSL, so the Linux build of $LINE will be installed."
   echo "It will drive coding agents inside this WSL distro only — not ones installed"
   echo "on Windows. If your agents live on the Windows side, cancel and run this"
   echo "from PowerShell instead:"
@@ -229,88 +248,152 @@ if grep -qi microsoft /proc/version 2>/dev/null || [ -n "${WSL_DISTRO_NAME:-}" ]
 fi
 
 ARCHIVE="$(platform_archive)"
-INSTALL_DIR="${PIDASH_INSTALL_DIR:-${CARGO_DIST_FORCE_INSTALL_DIR:-$HOME/.local/bin}}"
+INSTALL_DIR="${OPENDASH_INSTALL_DIR:-${PIDASH_INSTALL_DIR:-${CARGO_DIST_FORCE_INSTALL_DIR:-$HOME/.local/bin}}}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 130' INT TERM
-# Only what the new pidash verifies goes in here; cargo-dist's installer
-# is pointed at this directory.
+# Only what the new binary verifies goes in here; the line's installer is
+# pointed at this directory.
 RELEASE_DIR="$WORK/release"
 mkdir -p "$RELEASE_DIR" "$WORK/unpacked"
 
-echo "==> Downloading pidash $RELEASE_TAG ($ARCHIVE)..."
-download pidash-installer.sh "$WORK/pidash-installer.sh"
-check_pinned pidash-installer.sh "$WORK/pidash-installer.sh"
+# Which install this computer already has in $INSTALL_DIR. A real `pidash`
+# file is a pidash install; an `opendash` file with no `pidash` beside it is
+# an opendash install. (A symlink `opendash` is an alias of `pidash` left by
+# 0.1.38–0.1.40.)
+HAVE_PIDASH=""
+for _f in "$INSTALL_DIR/pidash" "$INSTALL_DIR/pidash.exe"; do
+  if [ -f "$_f" ] && [ ! -L "$_f" ]; then HAVE_PIDASH="$_f"; fi
+done
+HAVE_OPENDASH_ONLY=""
+if [ -z "$HAVE_PIDASH" ]; then
+  for _f in "$INSTALL_DIR/opendash" "$INSTALL_DIR/opendash.exe"; do
+    if [ -f "$_f" ] && [ ! -L "$_f" ]; then HAVE_OPENDASH_ONLY="$_f"; fi
+  done
+fi
+if [ "$LINE" = pidash ] && [ -n "$HAVE_OPENDASH_ONLY" ]; then
+  fail "this computer has the opendash install ($HAVE_OPENDASH_ONLY), which replaced pidash. Update it with \`opendash update\`, or use the install.sh attached to an opendash-v<version> release."
+fi
+TAKEOVER=""
+if [ "$LINE" = opendash ] && [ -n "$HAVE_PIDASH" ]; then
+  TAKEOVER="$HAVE_PIDASH"
+fi
+# A pidash elsewhere (another install dir, a package manager, or a link in
+# the install dir to one) is not taken over: installing opendash beside it
+# would give the computer two runners.
+if [ "$LINE" = opendash ] && [ -z "$TAKEOVER" ] && [ -L "$INSTALL_DIR/pidash" ]; then
+  fail "$INSTALL_DIR/pidash is a link to another pidash install. Remove that install (or the link) first."
+fi
+if [ "$LINE" = opendash ] && [ -z "$TAKEOVER" ]; then
+  _other="$(command -v pidash 2>/dev/null || true)"
+  if [ -n "$_other" ] && [ -f "$_other" ]; then
+    _other_dir="$(cd "$(dirname "$_other")" 2>/dev/null && pwd -P || dirname "$_other")"
+    _install_dir="$(cd "$INSTALL_DIR" 2>/dev/null && pwd -P || echo "$INSTALL_DIR")"
+    if [ "$_other_dir" != "$_install_dir" ]; then
+      fail "pidash is installed at $_other, outside $INSTALL_DIR. Run this installer with OPENDASH_INSTALL_DIR=$(dirname "$_other") so opendash replaces it there, or remove that pidash first."
+    fi
+  fi
+fi
+
+echo "==> Downloading $LINE $RELEASE_TAG ($ARCHIVE)..."
+download "$LINE-installer.sh" "$WORK/$LINE-installer.sh"
+check_pinned "$LINE-installer.sh" "$WORK/$LINE-installer.sh"
 download "$ARCHIVE" "$RELEASE_DIR/$ARCHIVE"
 check_pinned "$ARCHIVE" "$RELEASE_DIR/$ARCHIVE"
-download release-manifest.json "$RELEASE_DIR/release-manifest.json"
-download release-manifest.json.sigstore.json "$RELEASE_DIR/release-manifest.json.sigstore.json"
+download "$MANIFEST" "$RELEASE_DIR/$MANIFEST"
+download "$MANIFEST.sigstore.json" "$RELEASE_DIR/$MANIFEST.sigstore.json"
 
 case "$ARCHIVE" in
   *.zip)
     command -v unzip >/dev/null 2>&1 || fail "unzip is needed to unpack $ARCHIVE."
     unzip -q "$RELEASE_DIR/$ARCHIVE" -d "$WORK/unpacked" || fail "could not unpack $ARCHIVE."
-    NEW_PIDASH="$WORK/unpacked/pidash.exe"
+    NEW_BIN="$WORK/unpacked/$LINE.exe"
     ;;
   *)
     tar -xJf "$RELEASE_DIR/$ARCHIVE" -C "$WORK/unpacked" || fail "could not unpack $ARCHIVE."
-    NEW_PIDASH="$WORK/unpacked/${ARCHIVE%.tar.xz}/pidash"
+    NEW_BIN="$WORK/unpacked/${ARCHIVE%.tar.xz}/$LINE"
     ;;
 esac
-[ -f "$NEW_PIDASH" ] && [ ! -L "$NEW_PIDASH" ] ||
-  fail "$ARCHIVE holds no pidash executable."
+[ -f "$NEW_BIN" ] && [ ! -L "$NEW_BIN" ] ||
+  fail "$ARCHIVE holds no $LINE executable."
 
-# The new pidash checks the signed manifest, the archive against it and the
-# Open Dash Agent payload, then installs the agent for the pidash that will
+# The new binary checks the signed manifest, the archive against it and the
+# Open Dash Agent payload, then installs the agent for the install that will
 # live in $INSTALL_DIR. The agent goes in beside any version already there,
-# so the pidash installed today keeps working if anything after this fails.
+# so the runner installed today keeps working if anything after this fails.
 echo ""
 echo "==> Verifying the signed release and installing the Open Dash Agent..."
-"$NEW_PIDASH" engine install --from "$RELEASE_DIR" --install-dir "$INSTALL_DIR" ||
-  fail "pidash $RELEASE_TAG did not verify, or its Open Dash Agent could not be installed (see above)."
+"$NEW_BIN" engine install --from "$RELEASE_DIR" --install-dir "$INSTALL_DIR" ||
+  fail "$LINE $RELEASE_TAG did not verify, or its Open Dash Agent could not be installed (see above)."
 
 echo ""
-echo "==> Installing pidash..."
-# Name the install directory explicitly, under both variables cargo-dist's
-# installer reads, so pidash lands where the agent was just installed and
-# where the check below looks.
-PIDASH_INSTALL_DIR="$INSTALL_DIR" CARGO_DIST_FORCE_INSTALL_DIR="$INSTALL_DIR" \
-  INSTALLER_DOWNLOAD_URL="file://$RELEASE_DIR" sh "$WORK/pidash-installer.sh" ||
-  fail_after_agent "the pidash installer failed (see above)."
+echo "==> Installing $LINE..."
+# Name the install directory explicitly, under every variable the line's
+# installer reads, so the commands land where the agent was just installed
+# and where the check below looks. The installer moves each binary into
+# place, which replaces an `opendash` alias link rather than writing
+# through it.
+OPENDASH_INSTALL_DIR="$INSTALL_DIR" PIDASH_INSTALL_DIR="$INSTALL_DIR" \
+  CARGO_DIST_FORCE_INSTALL_DIR="$INSTALL_DIR" \
+  INSTALLER_DOWNLOAD_URL="file://$RELEASE_DIR" sh "$WORK/$LINE-installer.sh" ||
+  fail_after_agent "the $LINE installer failed (see above)."
 
-# Under Git Bash / MSYS2 / Cygwin the installed file is `pidash.exe`. Those
-# runtimes usually resolve a bare `pidash` to `pidash.exe` transparently,
+# Under Git Bash / MSYS2 / Cygwin the installed file is `<command>.exe`.
+# Those runtimes usually resolve a bare name to the `.exe` transparently,
 # but that is a property of the emulation layer rather than something to
 # rely on — check both names.
-PIDASH_BIN="$INSTALL_DIR/pidash"
-if [ ! -x "$PIDASH_BIN" ] && [ -x "$PIDASH_BIN.exe" ]; then
-  PIDASH_BIN="$PIDASH_BIN.exe"
+RUNNER_BIN="$INSTALL_DIR/$LINE"
+if [ ! -x "$RUNNER_BIN" ] && [ -x "$RUNNER_BIN.exe" ]; then
+  RUNNER_BIN="$RUNNER_BIN.exe"
 fi
-if [ ! -x "$PIDASH_BIN" ]; then
+if [ ! -x "$RUNNER_BIN" ] || [ -L "$RUNNER_BIN" ]; then
   echo ""
-  echo "pidash binary not found at $INSTALL_DIR/pidash after install."
-  echo "Run this installer again, then \`pidash auth login\`."
+  echo "$LINE binary not found at $INSTALL_DIR/$LINE after install."
+  echo "Run this installer again, then \`$LINE auth login\`."
   exit 1
 fi
 
-# The `opendash` alias (design §5 P2: a symlink on Unix, refreshed by
-# `pidash update` on every update). Under Git Bash the installed file is
-# `pidash.exe`, where a bare symlink would not resolve: install a real
-# `opendash.exe` copy there instead, mirroring what the MSI lays down.
-case "$PIDASH_BIN" in
-  *.exe)
-    cp -f "$PIDASH_BIN" "$INSTALL_DIR/opendash.exe" ||
-      fail "could not write $INSTALL_DIR/opendash.exe."
-    ;;
-  *)
-    ln -sfn pidash "$INSTALL_DIR/opendash" ||
-      fail "could not link $INSTALL_DIR/opendash."
-    ;;
-esac
+if [ -n "$TAKEOVER" ]; then
+  # The opendash install replaces the pidash one: one daemon per computer.
+  # Its config, sign-in and runners stay. pidash keeps running until
+  # opendash is in place. It is then stopped and moved aside, so that
+  # `opendash install` sees an opendash-only install and writes the service
+  # for opendash (an opendash with pidash beside it counts as the pidash
+  # line and would write it for pidash). If that fails, pidash is put back
+  # and its service started again as it was.
+  TAKEOVER_ASIDE="$(dirname "$TAKEOVER")/.$(basename "$TAKEOVER").takeover"
+  echo ""
+  echo "==> Stopping the pidash daemon and moving the service to opendash..."
+  "$TAKEOVER" stop >/dev/null 2>&1 || true
+  if ! mv -f "$TAKEOVER" "$TAKEOVER_ASIDE"; then
+    "$TAKEOVER" start >/dev/null 2>&1 || true
+    fail_after_agent "could not move $TAKEOVER aside to hand the service to opendash; pidash was started again."
+  fi
+  if ! "$RUNNER_BIN" install; then
+    if ! mv -f "$TAKEOVER_ASIDE" "$TAKEOVER"; then
+      fail_after_agent "the service could not be moved to opendash, and pidash could not be put back: move $TAKEOVER_ASIDE back to $TAKEOVER, then run \`pidash install\`."
+    fi
+    "$TAKEOVER" install >/dev/null 2>&1 || true
+    "$TAKEOVER" start >/dev/null 2>&1 || true
+    fail_after_agent "opendash was installed beside pidash, but the service could not be moved to opendash; pidash was started again. Run this installer again, or \`opendash install\` to finish."
+  fi
+  if ! rm -f "$TAKEOVER_ASIDE"; then
+    echo "Warning: opendash now runs the service, but $TAKEOVER_ASIDE could not be removed; delete it by hand." >&2
+  fi
+  rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/pidash/pidash-receipt.json" "$HOME/.config/pidash/pidash-receipt.json"
+fi
 
 # The downloads are no longer needed, and `exec` below skips the EXIT trap.
 rm -rf "$WORK"
 trap - EXIT
+
+if [ -n "$TAKEOVER" ]; then
+  echo ""
+  echo "pidash has been replaced by opendash on this computer; your sign-in,"
+  echo "settings and runners are kept. Scripts that call \`pidash\` must now call"
+  echo "\`opendash\`."
+  exit 0
+fi
 
 echo ""
 echo "==> Starting authentication..."
@@ -328,9 +411,9 @@ echo ""
 # read from /dev/tty in a subshell.
 if (: </dev/tty) 2>/dev/null; then
   if [ -n "$SERVER_URL" ]; then
-    exec "$PIDASH_BIN" auth login --url "$SERVER_URL" < /dev/tty
+    exec "$RUNNER_BIN" auth login --url "$SERVER_URL" < /dev/tty
   fi
-  exec "$PIDASH_BIN" auth login < /dev/tty
+  exec "$RUNNER_BIN" auth login < /dev/tty
 fi
 
 # No TTY (CI, Dockerfile, piped without a terminal): don't try to
@@ -338,10 +421,10 @@ fi
 # headless path instead.
 echo "No terminal detected — skipping auto-auth."
 if [ -n "$SERVER_URL" ]; then
-  echo "Run \`pidash auth login --no-browser --url $SERVER_URL\`, approve the printed URL from"
-  echo "another browser, then run \`pidash runner add --project <PROJECT>\`."
+  echo "Run \`$LINE auth login --no-browser --url $SERVER_URL\`, approve the printed URL from"
+  echo "another browser, then run \`$LINE runner add --project <PROJECT>\`."
 else
-  echo "Run \`pidash auth login --no-browser\`, approve the printed URL from"
-  echo "another browser, then run \`pidash runner add --project <PROJECT>\`."
+  echo "Run \`$LINE auth login --no-browser\`, approve the printed URL from"
+  echo "another browser, then run \`$LINE runner add --project <PROJECT>\`."
   echo "(Self-hosted Open Dash? Add \`--url <YOUR-URL>\` to the login command.)"
 fi

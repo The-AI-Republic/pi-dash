@@ -47,6 +47,12 @@ import tempfile
 SCHEMA = 1
 MANIFEST_NAME = "release-manifest.json"
 BUNDLE_NAME = MANIFEST_NAME + ".sigstore.json"
+# opendash-v runner releases (rename design §5 "P2, rev 5") name their
+# manifest differently: runners 0.1.39-0.1.40 ask opendash-v for
+# release-manifest.json first and fall back to pidash-v only on a 404, so the
+# opendash line must not answer that name.
+OPENDASH_MANIFEST_NAME = "opendash-release-manifest.json"
+OPENDASH_BUNDLE_NAME = OPENDASH_MANIFEST_NAME + ".sigstore.json"
 DEFAULT_REPOSITORY = "The-AI-Republic/pi-dash"
 OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 # The publisher environment only deploys from main, so a genuine release is
@@ -73,7 +79,29 @@ REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 # A plain file name: no directory part, no leading dot, nothing a shell or a
 # path join could turn into somewhere else.
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_+@-][A-Za-z0-9_.+@-]*$")
-SKIPPED = {MANIFEST_NAME, BUNDLE_NAME}
+SKIPPED = {MANIFEST_NAME, BUNDLE_NAME, OPENDASH_MANIFEST_NAME, OPENDASH_BUNDLE_NAME}
+
+
+def manifest_names(tag):
+    """(manifest, bundle) file names of the release ``tag``."""
+    if (tag or "").startswith("opendash-v"):
+        return OPENDASH_MANIFEST_NAME, OPENDASH_BUNDLE_NAME
+    return MANIFEST_NAME, BUNDLE_NAME
+
+
+def _default_names(directory, tag):
+    """The manifest a downloaded release DIR holds. An opendash-v release
+    from rev 5 on has the opendash name; releases up to 0.1.40 have
+    release-manifest.json under both tags, so that name still counts. With no
+    tag, whichever is there (release-manifest.json if both)."""
+    has_opendash = (directory / OPENDASH_MANIFEST_NAME).is_file()
+    if tag:
+        if manifest_names(tag)[0] == OPENDASH_MANIFEST_NAME and has_opendash:
+            return OPENDASH_MANIFEST_NAME, OPENDASH_BUNDLE_NAME
+        return MANIFEST_NAME, BUNDLE_NAME
+    if has_opendash and not (directory / MANIFEST_NAME).is_file():
+        return OPENDASH_MANIFEST_NAME, OPENDASH_BUNDLE_NAME
+    return MANIFEST_NAME, BUNDLE_NAME
 
 
 class Problem(Exception):
@@ -266,8 +294,9 @@ def verify(directory, *, family, tag=None, repository=DEFAULT_REPOSITORY, cosign
     if family not in FAMILIES:
         return [f"unknown family {family!r}; expected one of {', '.join(FAMILIES)}"], [], None
     directory = pathlib.Path(directory)
-    manifest_path = pathlib.Path(manifest_path) if manifest_path else directory / MANIFEST_NAME
-    bundle_path = pathlib.Path(bundle_path) if bundle_path else directory / BUNDLE_NAME
+    default_manifest, default_bundle = _default_names(directory, tag)
+    manifest_path = pathlib.Path(manifest_path) if manifest_path else directory / default_manifest
+    bundle_path = pathlib.Path(bundle_path) if bundle_path else directory / default_bundle
     for p in (manifest_path, bundle_path):
         if not p.is_file():
             return [f"missing {p.name}; download it from the same release"], [], None
@@ -306,7 +335,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="release_manifest.py", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_build = sub.add_parser("build", help="write DIR/release-manifest.json")
+    p_build = sub.add_parser("build", help="write DIR/release-manifest.json (opendash-release-manifest.json for opendash-v)")
     p_build.add_argument("directory")
     p_build.add_argument("--family", required=True, choices=sorted(FAMILIES))
     p_build.add_argument("--tag", required=True)
@@ -341,8 +370,9 @@ def main(argv=None):
         except (ValueError, Problem) as err:
             print(f"error: {err}", file=sys.stderr)
             return 1
-        write_manifest(manifest, pathlib.Path(args.directory) / MANIFEST_NAME)
-        print(f"wrote {MANIFEST_NAME}: {args.family} {args.tag}, {len(manifest['assets'])} assets")
+        name, _ = manifest_names(args.tag) if args.family == "runner" else (MANIFEST_NAME, BUNDLE_NAME)
+        write_manifest(manifest, pathlib.Path(args.directory) / name)
+        print(f"wrote {name}: {args.family} {args.tag}, {len(manifest['assets'])} assets")
         return 0
 
     problems, ok, manifest = verify(
