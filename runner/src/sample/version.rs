@@ -32,7 +32,9 @@ impl SampleProvider {
     /// Oldest version whose launch flags express the sample policy.
     ///
     /// Claude Code: `--setting-sources`, `--tools`, `--strict-mcp-config`,
-    /// `--no-session-persistence` and the `dontAsk` permission mode.
+    /// `--no-session-persistence` and the `dontAsk` permission mode. The
+    /// policy was checked on 2.1.0 and 2.1.323 with the real CLI
+    /// (`tests/sample_claude_real.rs`, `SAMPLE_CLAUDE_BIN` selects the build).
     /// Codex: the `features.shell_tool` / `features.unified_exec` switches
     /// and the other tool features the sample turns off, `thread/start` with
     /// `ephemeral`, and `web_search = "disabled"`. 0.168.0 is the version the
