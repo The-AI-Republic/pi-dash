@@ -98,6 +98,28 @@ export interface DaemonPidashAgentStatus {
   sign_in_state: DaemonPidashAgentSignInState;
   credential_expires_at?: string | undefined;
   model?: string | undefined;
+  /**
+   * The owner's "Pause the Pi Dash Agent" switch, as the daemon last read
+   * it from the server. Absent while the daemon has not read it yet.
+   */
+  paused_by_owner?: boolean | undefined;
+  /**
+   * The server's automatic pause reason. Present only while the server
+   * keeps the engine paused on its own.
+   */
+  auto_pause_reason?: string | undefined;
+  /** When the daemon last read the pause state; absent means unknown. */
+  pause_checked_at?: string | undefined;
+}
+
+/** The daemon's engine settings (`EngineSettings` on the wire). */
+export interface DaemonEngineSettings {
+  /** Root new engine runners' folders are allocated under. */
+  task_root: string;
+  /** Whether `task_root` is the default. */
+  task_root_is_default: boolean;
+  /** Warnings from the last validation (a network or removable drive). */
+  warnings?: string[] | undefined;
 }
 
 /** The daemon's sign-in state now (desktop_unified_signin §6.1). */
@@ -288,6 +310,25 @@ export interface AgentRuntimeApi {
     project: string;
     workingDir?: string | undefined;
   }): Promise<DaemonPidashAgentRunner>;
+  /**
+   * The engine's live status (sign-in, pause, model) as the daemon reports
+   * it. Fresher than the `engine_detail` a `Hello` carries; the "This
+   * computer" section reads this after matching the daemon to its row.
+   */
+  engineStatus(): Promise<DaemonPidashAgentStatus>;
+  /** The daemon's engine settings (today: the task root). */
+  engineSettings(): Promise<DaemonEngineSettings>;
+  /**
+   * Change the task root (`null` = back to the default). The daemon
+   * validates the folder; its refusal names the rule that failed.
+   */
+  setEngineSettings(input: { taskRoot: string | null }): Promise<DaemonEngineSettings>;
+  /**
+   * The shell's folder picker, opened at the current folder when one is
+   * given. Resolves the picked folder, or `null` when the dialog is
+   * dismissed. Rejects when the picker is unavailable.
+   */
+  pickFolder(defaultPath?: string | undefined): Promise<string | null>;
   /** Install and start the daemon's user service through the CLI (`pidash install` + `pidash start`). */
   installService(): Promise<void>;
   /** Install the Pi Dash Agent through the CLI when it is not there. */

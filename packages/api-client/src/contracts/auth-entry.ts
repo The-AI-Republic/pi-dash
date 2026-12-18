@@ -8,7 +8,7 @@
 // config stay in auth.ts; everything here runs from lazy routes, so it
 // stays out of the initial bundle (NEWFRONT-523, size gate).
 import * as z from "zod/mini";
-import { ApiClient, CSRF_ENDPOINT } from "../client.js";
+import { ApiClient, CSRF_ENDPOINT, CSRF_HEADER } from "../client.js";
 import { dateTime, nullableDateTime, nullableUuid, uuid } from "./fields.js";
 import { InstanceConfig } from "./auth.js";
 
@@ -227,9 +227,14 @@ export type DeviceStartResponse = z.infer<typeof DeviceStartResponse>;
  * Optional start fields. `scope: "engine"` asks for an engine-only grant —
  * the one the desktop app approves to renew this computer's built-in
  * engine sign-in; omitted is an ordinary workspace sign-in grant.
+ * `csrfToken` carries an explicitly fetched CSRF token (a cloud desktop
+ * build reads it from `/api/auth/get-csrf-token/`, which the default
+ * endpoint cannot serve); when present the client's own token read is
+ * skipped.
  */
 export interface DeviceStartOptions {
   scope?: "engine";
+  csrfToken?: string | undefined;
 }
 
 export async function startDeviceGrant(
@@ -237,7 +242,11 @@ export async function startDeviceGrant(
   options: DeviceStartOptions = {}
 ): Promise<DeviceStartResponse> {
   const json: Record<string, unknown> = options.scope ? { scope: options.scope } : {};
-  const envelope = await client.sendJson<unknown>("POST", "/api/v1/auth/device/start/", { json });
+  const headers = options.csrfToken === undefined ? undefined : { [CSRF_HEADER]: options.csrfToken };
+  const envelope = await client.sendJson<unknown>("POST", "/api/v1/auth/device/start/", {
+    json,
+    ...(headers === undefined ? {} : { headers }),
+  });
   return client.parse(DeviceStartResponse, envelope.data, "POST /api/v1/auth/device/start/");
 }
 
@@ -260,6 +269,12 @@ export interface DeviceApproveOptions {
   interactive?: boolean;
   workspaceSlug?: string;
   devMachineId?: string;
+  /**
+   * Explicitly fetched CSRF token (a cloud desktop build reads it from
+   * `/api/auth/get-csrf-token/`); when present the client's own token
+   * read is skipped.
+   */
+  csrfToken?: string | undefined;
 }
 
 export async function approveDeviceCode(
@@ -271,7 +286,11 @@ export async function approveDeviceCode(
   if (options.interactive !== undefined) json.interactive = options.interactive;
   if (options.workspaceSlug) json.workspace_slug = options.workspaceSlug;
   if (options.devMachineId) json.dev_machine_id = options.devMachineId;
-  const envelope = await client.sendJson<unknown>("POST", "/api/v1/auth/device/approve/", { json });
+  const headers = options.csrfToken === undefined ? undefined : { [CSRF_HEADER]: options.csrfToken };
+  const envelope = await client.sendJson<unknown>("POST", "/api/v1/auth/device/approve/", {
+    json,
+    ...(headers === undefined ? {} : { headers }),
+  });
   return client.parse(DeviceApproveResponse, envelope.data, "POST /api/v1/auth/device/approve/");
 }
 

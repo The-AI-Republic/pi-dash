@@ -69,6 +69,10 @@ function fakeRuntime(): AgentRuntimeApi {
     getAuthSyncRecord: vi.fn(async () => null),
     setAuthSyncRecord: vi.fn(async () => undefined),
     markFreshSignIn: vi.fn(async () => undefined),
+    engineStatus: vi.fn(async () => ({ state: "available" as const, sign_in_state: "active" as const })),
+    engineSettings: vi.fn(async () => ({ task_root: "/tasks", task_root_is_default: true })),
+    setEngineSettings: vi.fn(async () => ({ task_root: "/tasks", task_root_is_default: true })),
+    pickFolder: vi.fn(async () => "/tasks"),
   };
 }
 

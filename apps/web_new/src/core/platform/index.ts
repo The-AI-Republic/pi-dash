@@ -22,6 +22,7 @@ export type {
   DaemonAuthState,
   DaemonCliInfo,
   DaemonDiscovery,
+  DaemonEngineSettings,
   DaemonPidashAgentRunner,
   DaemonPidashAgentSignInState,
   DaemonPidashAgentState,

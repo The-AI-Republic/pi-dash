@@ -164,6 +164,15 @@ describe("DevMachinesTable", () => {
     expect(screen.queryByTestId("dev-machine-details")).not.toBeInTheDocument();
   });
 
+  it("renders no This computer section outside the desktop app", () => {
+    // vitest resolves the web platform, which exposes no agent runtime, so
+    // the desktop-only section stays out of the expanded row entirely.
+    setup({ runners: [runner("e1", "one", "desktop_bundled", "P")] });
+    fireEvent.click(screen.getByRole("button", { name: MACHINE_DETAILS_SHOW }));
+    expect(screen.getByTestId("dev-machine-details")).toBeInTheDocument();
+    expect(screen.queryByTestId("this-computer-section")).not.toBeInTheDocument();
+  });
+
   it("requests engine settings from an expanded row", () => {
     const onSetting = vi.fn();
     const engine: Partial<DevMachine> = {
