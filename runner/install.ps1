@@ -301,7 +301,13 @@
             & $runnerBin install
             if ($LASTEXITCODE -ne 0) {
                 $moveExit = $LASTEXITCODE
-                try { Move-Item -Force -LiteralPath $aside -Destination $existingPidash -ErrorAction Stop } catch { }
+                try {
+                    Move-Item -Force -LiteralPath $aside -Destination $existingPidash -ErrorAction Stop
+                } catch {
+                    Write-Host "The service could not be moved to opendash, and pidash.exe could not be put back: move $aside back to $existingPidash, then run ``pidash install``."
+                    $global:LASTEXITCODE = $moveExit
+                    return
+                }
                 try { & $existingPidash install 2>&1 | Out-Host } catch { }
                 try { & $existingPidash start 2>&1 | Out-Host } catch { }
                 Write-Host 'opendash was installed beside pidash, but the service could not be moved to opendash; pidash was started again.'
@@ -314,7 +320,7 @@
         }
         # Aside copies earlier takeovers could not delete while they ran.
         Get-ChildItem -LiteralPath $installDir -Force -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -like 'pidash.exe.old-*' -or $_.Name -like '.pidash.exe.takeover-*' } |
+            Where-Object { $_.Name -like 'pidash.exe.old*' -or $_.Name -like '.pidash.exe.takeover-*' } |
             Remove-Item -Force -ErrorAction SilentlyContinue
         if (Test-Path -LiteralPath $aside) {
             Write-Warning "opendash now runs the service, but $aside could not be removed; delete it by hand once nothing runs it."

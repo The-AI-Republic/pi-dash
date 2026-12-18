@@ -365,10 +365,14 @@ if [ -n "$TAKEOVER" ]; then
   echo ""
   echo "==> Stopping the pidash daemon and moving the service to opendash..."
   "$TAKEOVER" stop >/dev/null 2>&1 || true
-  mv -f "$TAKEOVER" "$TAKEOVER_ASIDE" ||
-    fail_after_agent "could not move $TAKEOVER aside to hand the service to opendash."
+  if ! mv -f "$TAKEOVER" "$TAKEOVER_ASIDE"; then
+    "$TAKEOVER" start >/dev/null 2>&1 || true
+    fail_after_agent "could not move $TAKEOVER aside to hand the service to opendash; pidash was started again."
+  fi
   if ! "$RUNNER_BIN" install; then
-    mv -f "$TAKEOVER_ASIDE" "$TAKEOVER" || true
+    if ! mv -f "$TAKEOVER_ASIDE" "$TAKEOVER"; then
+      fail_after_agent "the service could not be moved to opendash, and pidash could not be put back: move $TAKEOVER_ASIDE back to $TAKEOVER, then run \`pidash install\`."
+    fi
     "$TAKEOVER" install >/dev/null 2>&1 || true
     "$TAKEOVER" start >/dev/null 2>&1 || true
     fail_after_agent "opendash was installed beside pidash, but the service could not be moved to opendash; pidash was started again. Run this installer again, or \`opendash install\` to finish."
