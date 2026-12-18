@@ -4,10 +4,11 @@
 // Estimates settings data access (parity/specs/project-settings-part-f.md
 // §Estimates entry, PSET-049). One list read, one create with its points,
 // one delete, and the project write that links or clears the active
-// system. Writes refresh the list and the project row so the switch and
-// the rows agree with the server.
+// system. Writes refresh the list and every consumer of the link and the
+// options (EST-017/EST-018) so the switch and all rows agree with the
+// server.
 
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   EstimateUpdateBody,
   createEstimate,
@@ -25,12 +26,33 @@ import {
 import { getAppClient } from "../../core/api/client.js";
 import { workspaceScope } from "../../core/query/index.js";
 import { authKeys } from "../auth/index.js";
+import { projectKeys } from "../projects/index.js";
+import { pickerKeys } from "../../shared/pickers/reference.js";
+import { contextualKeys } from "../../shared/shell/contextual/api.js";
 import { notifyError, notifySuccess } from "../../shared/shell/index.js";
 
 export const estimatesKeys = {
   all: (workspaceSlug: string) => [...workspaceScope(workspaceSlug), "estimates"] as const,
   project: (workspaceSlug: string, projectId: string) => [...estimatesKeys.all(workspaceSlug), projectId] as const,
 };
+
+/**
+ * Every cache that answers an estimate control (EST-017/EST-018): the
+ * systems list, the workspace project-details read behind the
+ * list/board/archives gating, the settings screen's own project row,
+ * the sidebar/create-dialog project row, the estimate picker options,
+ * and the palette's estimate options. Estimate writes refresh all of
+ * them — the readers keep five-minute stale times and no focus refetch,
+ * so without this they hold the old state until a reload.
+ */
+export function invalidateEstimateConsumers(queryClient: QueryClient, workspaceSlug: string, projectId: string): void {
+  void queryClient.invalidateQueries({ queryKey: estimatesKeys.project(workspaceSlug, projectId) });
+  void queryClient.invalidateQueries({ queryKey: projectKeys.details(workspaceSlug) });
+  void queryClient.invalidateQueries({ queryKey: authKeys.project(workspaceSlug, projectId) });
+  void queryClient.invalidateQueries({ queryKey: pickerKeys.project(workspaceSlug, projectId) });
+  void queryClient.invalidateQueries({ queryKey: pickerKeys.estimates(workspaceSlug, projectId) });
+  void queryClient.invalidateQueries({ queryKey: contextualKeys.estimates(workspaceSlug, projectId) });
+}
 
 export function projectEstimatesQueryOptions(client: ApiClient, workspaceSlug: string, projectId: string) {
   return queryOptions<EstimateList>({
@@ -104,7 +126,7 @@ export function useCreateEstimate(workspaceSlug: string, projectId: string) {
       notifyError(ESTIMATE_CREATE_FAILED_TITLE, ESTIMATE_CREATE_FAILED_BODY);
     },
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: estimatesKeys.project(workspaceSlug, projectId) });
+      invalidateEstimateConsumers(queryClient, workspaceSlug, projectId);
     },
   });
 }
@@ -137,7 +159,7 @@ export function useDeleteEstimate(workspaceSlug: string, projectId: string) {
       notifyError(ESTIMATE_DELETE_FAILED_TITLE, ESTIMATE_DELETE_FAILED_BODY);
     },
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: estimatesKeys.project(workspaceSlug, projectId) });
+      invalidateEstimateConsumers(queryClient, workspaceSlug, projectId);
     },
   });
 }
@@ -214,7 +236,7 @@ export function useUpdateEstimate(workspaceSlug: string, projectId: string) {
       notifyError(ESTIMATE_UPDATE_FAILED_TITLE, ESTIMATE_UPDATE_FAILED_BODY);
     },
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: estimatesKeys.project(workspaceSlug, projectId) });
+      invalidateEstimateConsumers(queryClient, workspaceSlug, projectId);
     },
   });
 }
@@ -243,6 +265,9 @@ export function useToggleEstimates(workspaceSlug: string, projectId: string) {
     },
     onError: () => {
       notifyError(ESTIMATE_TOGGLE_FAILED_TITLE, ESTIMATE_TOGGLE_FAILED_BODY);
+    },
+    onSettled: () => {
+      invalidateEstimateConsumers(queryClient, workspaceSlug, projectId);
     },
   });
 }
