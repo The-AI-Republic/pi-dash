@@ -1125,6 +1125,7 @@ done
         paths: crate::util::paths::Paths,
         insts: Vec<RunnerInstance>,
         codex_home: PathBuf,
+        local_chat: Arc<PidashAgentChatProfile>,
     }
 
     fn task_runner(tmp: &std::path::Path, name: &str) -> RunnerConfig {
@@ -1234,6 +1235,7 @@ done
             engine,
             codex_home.clone(),
         ));
+        let local_chat = spawn_ctx.local_chat.clone();
         let server = IpcServer {
             path: paths.ipc_socket_path(),
             primary_state: crate::daemon::state::StateHandle::new(Config {
@@ -1266,6 +1268,7 @@ done
             paths,
             insts,
             codex_home,
+            local_chat,
         }
     }
 
@@ -1461,6 +1464,152 @@ done
         assert!(
             answers.contains("appr-1") && answers.contains("accept"),
             "engine never got the approval answer: {answers}"
+        );
+    }
+
+    /// A fake `pidash-agent-engine app-server` that simulates a turn with
+    /// a running tool child: it spawns `sleep 300` at startup (the way a
+    /// real engine spawns `exec_command` shells) and then parks the turn
+    /// open forever instead of completing it. Like a real engine binary,
+    /// it starts slowly: it waits until the daemon has moved it into its
+    /// containment cgroup (or a bounded wait on backends with no cgroup,
+    /// where the spawn joins the group atomically) before forking the
+    /// tool child, so the test cannot outrun the parent-side move the way
+    /// a bashrc-backgrounded process could (see `containment::RunGroup`).
+    const ORPHAN_ENGINE: &str = r#"#!/bin/sh
+echo "$$" > "$CODEX_HOME/engine.pid"
+rid() { printf '%s' "$1" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p'; }
+tidp() { printf '%s' "$1" | sed -n 's/.*"threadId":"\([^"]*\)".*/\1/p'; }
+read -r line
+id=$(rid "$line")
+printf '{"jsonrpc":"2.0","id":%s,"result":{"capabilities":{}}}\n' "$id"
+# The daemon moves us into the containment cgroup once it reads the
+# reply above; wait for that move before forking the tool child, the
+# way a real engine binary's slow startup always lands after it. On
+# backends with no cgroup the spawn joins the group atomically, so the
+# bounded wait simply runs out and the fork below is still contained.
+for i in $(seq 1 40); do
+  case "$(cat /proc/$$/cgroup 2>/dev/null)" in *pidash-run-*) break;; esac
+  sleep 0.05
+done
+sleep 300 &
+echo "$!" > "$CODEX_HOME/tool.pid"
+while read -r line; do
+  case "$line" in
+    *'"method":"thread/start"'*)
+      id=$(rid "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"threadId":"th-orphan-1"}}\n' "$id";;
+    *'"method":"thread/resume"'*)
+      id=$(rid "$line"); t=$(tidp "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"threadId":"%s"}}\n' "$id" "$t";;
+    *'"method":"turn/start"'*)
+      id=$(rid "$line"); t=$(tidp "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"turn":{"id":"turn-orphan-1"}}}\n' "$id" "$t"
+      echo started > "$CODEX_HOME/turn-started"
+      sleep 600 & HOLD=$!
+      echo "$HOLD" > "$CODEX_HOME/hold.pid"
+      wait $HOLD;;
+    *'"method":"turn/interrupt"'*)
+      id=$(rid "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id";;
+  esac
+done
+"#;
+
+    fn proc_alive(pid: i32) -> bool {
+        crate::util::procinfo::info(pid).is_some_and(|p| !p.zombie)
+    }
+
+    fn kill_quietly(pid: i32) {
+        let _ = nix::sys::signal::kill(
+            nix::unistd::Pid::from_raw(pid),
+            nix::sys::signal::Signal::SIGKILL,
+        );
+    }
+
+    /// PIDESKAPP-31 (rescoped to daemon shutdown): stopping the daemon
+    /// with a chat turn in flight must stop the engine AND the tool child
+    /// it spawned. Shutdown only ever signals the direct child, so the
+    /// tool child is reparented and keeps running.
+    #[tokio::test]
+    async fn daemon_shutdown_stops_chat_engine_and_its_tool_child() {
+        let d = chat_daemon_with_engine(&[], ORPHAN_ENGINE).await;
+        let folder = chat_folder(&d);
+        // Start a turn and leave it in flight: read only the first frame,
+        // never the terminal one.
+        let mut client = crate::ipc::client::Client::connect(d.paths.ipc_socket_path())
+            .await
+            .unwrap();
+        let _first = client
+            .call(Request::ChatSend {
+                chat_session_id: Uuid::new_v4(),
+                message_id: Uuid::new_v4(),
+                content: "do it".into(),
+                runner: None,
+                cwd: Some(folder.display().to_string()),
+                model: None,
+                mode: None,
+                local_thread_id: None,
+                local_session_id: None,
+            })
+            .await
+            .unwrap();
+        // Wait until the engine is actually running the turn (it records
+        // its tool child first, then the turn marker).
+        let (engine_pid, tool_pid) =
+            tokio::time::timeout(std::time::Duration::from_secs(20), async {
+                loop {
+                    let engine = std::fs::read_to_string(d.codex_home.join("engine.pid"))
+                        .ok()
+                        .and_then(|s| s.trim().parse::<i32>().ok());
+                    let tool = std::fs::read_to_string(d.codex_home.join("tool.pid"))
+                        .ok()
+                        .and_then(|s| s.trim().parse::<i32>().ok());
+                    let started = d.codex_home.join("turn-started").exists();
+                    if let (Some(e), Some(t)) = (engine, tool)
+                        && started
+                        && proc_alive(e)
+                        && proc_alive(t)
+                    {
+                        break (e, t);
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+            })
+            .await
+            .expect("the engine must spawn its tool child while the turn is in flight");
+        // Exactly what daemon shutdown does (supervisor.rs): stop the
+        // shared chat server, then exit without waiting for it.
+        d.local_chat.server().shutdown().await;
+        // StopServer is processed before the turn's connection fails: the
+        // engine's graceful stop (stdin close, 5s grace, SIGKILL) has run
+        // by the time the client sees the turn die.
+        tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            loop {
+                match client.read_next().await.unwrap() {
+                    Some(Response::ChatMessageCompleted { .. })
+                    | Some(Response::ChatFailed { .. })
+                    | None => break,
+                    Some(_) => {}
+                }
+            }
+        })
+        .await
+        .expect("the in-flight turn must die with the shutdown");
+        // The tool child must be gone too — today it is reparented and
+        // keeps running (the bug).
+        let survived = proc_alive(tool_pid);
+        // Never litter the machine running the tests.
+        if let Ok(hold) = std::fs::read_to_string(d.codex_home.join("hold.pid"))
+            && let Ok(hold) = hold.trim().parse::<i32>()
+        {
+            kill_quietly(hold);
+        }
+        kill_quietly(tool_pid);
+        kill_quietly(engine_pid);
+        assert!(
+            !survived,
+            "chat tool child {tool_pid} outlived daemon shutdown"
         );
     }
 
