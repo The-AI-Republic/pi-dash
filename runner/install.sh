@@ -278,8 +278,12 @@ TAKEOVER=""
 if [ "$LINE" = opendash ] && [ -n "$HAVE_PIDASH" ]; then
   TAKEOVER="$HAVE_PIDASH"
 fi
-# A pidash elsewhere (another install dir, a package manager) is not taken
-# over: installing opendash beside it would give the computer two runners.
+# A pidash elsewhere (another install dir, a package manager, or a link in
+# the install dir to one) is not taken over: installing opendash beside it
+# would give the computer two runners.
+if [ "$LINE" = opendash ] && [ -z "$TAKEOVER" ] && [ -L "$INSTALL_DIR/pidash" ]; then
+  fail "$INSTALL_DIR/pidash is a link to another pidash install. Remove that install (or the link) first."
+fi
 if [ "$LINE" = opendash ] && [ -z "$TAKEOVER" ]; then
   _other="$(command -v pidash 2>/dev/null || true)"
   if [ -n "$_other" ] && [ -f "$_other" ]; then
@@ -352,19 +356,25 @@ fi
 if [ -n "$TAKEOVER" ]; then
   # The opendash install replaces the pidash one: one daemon per computer.
   # Its config, sign-in and runners stay. pidash keeps running until
-  # opendash is in place, and is removed only once `opendash install` has
-  # moved the service (rewriting it for opendash and starting it); if that
-  # fails, pidash and its service are started again as they were.
+  # opendash is in place. It is then stopped and moved aside, so that
+  # `opendash install` sees an opendash-only install and writes the service
+  # for opendash (an opendash with pidash beside it counts as the pidash
+  # line and would write it for pidash). If that fails, pidash is put back
+  # and its service started again as it was.
+  TAKEOVER_ASIDE="$(dirname "$TAKEOVER")/.$(basename "$TAKEOVER").takeover"
   echo ""
   echo "==> Stopping the pidash daemon and moving the service to opendash..."
   "$TAKEOVER" stop >/dev/null 2>&1 || true
+  mv -f "$TAKEOVER" "$TAKEOVER_ASIDE" ||
+    fail_after_agent "could not move $TAKEOVER aside to hand the service to opendash."
   if ! "$RUNNER_BIN" install; then
+    mv -f "$TAKEOVER_ASIDE" "$TAKEOVER" || true
     "$TAKEOVER" install >/dev/null 2>&1 || true
     "$TAKEOVER" start >/dev/null 2>&1 || true
     fail_after_agent "opendash was installed beside pidash, but the service could not be moved to opendash; pidash was started again. Run this installer again, or \`opendash install\` to finish."
   fi
-  if ! rm -f "$INSTALL_DIR/pidash" "$INSTALL_DIR/pidash.exe"; then
-    echo "Warning: opendash now runs the service, but $TAKEOVER could not be removed; delete it by hand." >&2
+  if ! rm -f "$TAKEOVER_ASIDE"; then
+    echo "Warning: opendash now runs the service, but $TAKEOVER_ASIDE could not be removed; delete it by hand." >&2
   fi
   rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/pidash/pidash-receipt.json" "$HOME/.config/pidash/pidash-receipt.json"
 fi

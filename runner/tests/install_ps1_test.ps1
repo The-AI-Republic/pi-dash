@@ -74,6 +74,10 @@ public static class FakePidash {
         string me = System.Diagnostics.Process.GetCurrentProcess().ProcessName;
         System.Console.WriteLine("fake-pidash: " + joined);
         System.Console.WriteLine("fake-exe: " + me + " " + joined);
+        string dir = System.IO.Path.GetDirectoryName(System.Reflection.Assembly.GetEntryAssembly().Location);
+        if (joined == "install" && System.IO.File.Exists(System.IO.Path.Combine(dir, "pidash.exe")) && me != "pidash") {
+            System.Console.WriteLine("fake-exe: " + me + " install SAW-PIDASH-BESIDE");
+        }
         string fail = System.Environment.GetEnvironmentVariable("FAKE_FAIL_COMMAND");
         if (!string.IsNullOrEmpty(fail) && (me + " " + joined).StartsWith(fail)) { return 9; }
         string name = (args.Length > 0 && args[0] == "engine") ? "FAKE_PIDASH_ENGINE_EXIT" : "FAKE_PIDASH_EXIT";
@@ -421,6 +425,7 @@ function Test-OpendashLine([string] $shell) {
         $installedAt = $r.Output.IndexOf('fake-installer: installed')
         Assert-Case "opendash line / $label / pidash keeps running until opendash.exe is in" ($installedAt -ge 0 -and $stopAt -gt $installedAt) $r.Output
         Assert-Case "opendash line / $label / pidash.exe removed" (-not (Test-Path -LiteralPath (Join-Path $dir 'pidash.exe'))) $r.Output
+        Assert-Case "opendash line / $label / opendash install ran without pidash.exe beside it" ($r.Output -notmatch 'SAW-PIDASH-BESIDE') $r.Output
         Assert-Case "opendash line / $label / says pidash was replaced" ($r.Output -match 'pidash has been replaced by opendash') $r.Output
         Assert-Case "opendash line / $label / no new sign-in" ($r.Output -notmatch 'auth login') $r.Output
     }

@@ -51,6 +51,9 @@ write_fake_pidash() {
   cat >"$1" <<EOF
 #!/bin/sh
 echo "\$0 \$*" >>"\$FAKE_LOG"
+if [ "\${1:-}" = install ] && [ -e "\$(dirname "\$0")/pidash" ]; then
+  echo "\$0 install SAW-PIDASH-BESIDE" >>"\$FAKE_LOG"
+fi
 if [ -n "\${FAKE_FAIL:-}" ] && [ "\$(basename "\$0") \${1:-}" = "\$FAKE_FAIL" ]; then exit 9; fi
 case "\${1:-}" in
   engine) exit "\${FAKE_ENGINE_EXIT:-0}" ;;
@@ -455,6 +458,11 @@ case_opendash_takes_over_pidash() {
     fail "$name: opendash is not the real new opendash"; return
   fi
   grep -q "^$bin/opendash install" "$WORK/log" || { fail "$name: the service was not moved to opendash"; return; }
+  # With pidash beside it, `opendash install` would write the service for
+  # pidash (the pidash-line rule), and pidash is removed right after.
+  if grep -q "^$bin/opendash install SAW-PIDASH-BESIDE" "$WORK/log"; then
+    fail "$name: opendash install ran with pidash beside it"; return
+  fi
   if [ -e "$WORK/home/.config/pidash/pidash-receipt.json" ]; then fail "$name: the pidash receipt is left"; return; fi
   [ -f "$WORK/home/.config/pidash/config.toml" ] || { fail "$name: the runner config was removed"; return; }
   if grep -q ' auth login' "$WORK/log"; then fail "$name: sign-in was started on a set-up computer"; return; fi
@@ -520,6 +528,23 @@ case_opendash_refuses_a_pidash_elsewhere() {
   if [ "$status" -eq 0 ]; then fail "$name (exit 0)"; return; fi
   grep -q "outside" "$WORK/out" || { fail "$name: does not say where pidash is"; return; }
   if [ -e "$WORK/home/.local/bin/opendash" ]; then fail "$name: opendash was installed"; return; fi
+  pass "$name"
+}
+
+# A pidash link in the install dir points at another install: refused.
+case_opendash_refuses_a_pidash_link() {
+  saved_tag="$TAG"
+  TAG="opendash-v0.1.41"
+  make_release
+  make_empty_home
+  mkdir -p "$WORK/elsewhere"
+  write_fake_pidash "$WORK/elsewhere/pidash" OLD
+  ln -s "$WORK/elsewhere/pidash" "$WORK/home/.local/bin/pidash"
+  run_wrapper "$WORK/releases/$TAG/install.sh"
+  TAG="$saved_tag"
+  name="the opendash line refuses a pidash link in its install dir"
+  if [ "$status" -eq 0 ]; then fail "$name (exit 0)"; return; fi
+  grep -q "is a link" "$WORK/out" || { fail "$name: does not say why"; return; }
   pass "$name"
 }
 
@@ -691,6 +716,7 @@ case_opendash_takes_over_pidash
 case_failed_takeover_restarts_pidash
 case_takeover_stops_pidash_after_installing
 case_opendash_refuses_a_pidash_elsewhere
+case_opendash_refuses_a_pidash_link
 case_pidash_line_refuses_an_opendash_install
 case_mixed_archive
 case_tampered_installer
