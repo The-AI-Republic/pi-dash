@@ -171,6 +171,11 @@ impl OsKeyring {
         format!("{item}@{}", self.scope)
     }
 
+    /// The refusals recorded for this install (its config directory).
+    fn refusals(&self) -> Refusals {
+        Refusals::for_scope(&self.scope)
+    }
+
     /// Every `(service, user)` an item may be stored under, the current
     /// one first. The rest are where a version from before the rename, or
     /// from before the folder move, left it.
@@ -204,6 +209,144 @@ fn scopes_for(
         ),
         _ => (config_dir.display().to_string(), None),
     }
+}
+
+/// Whether refusals are remembered. macOS only: there a read the user
+/// denies or cancels in its access dialog comes back as
+/// `keyring::Error::PlatformFailure`, and asking again opens the dialog
+/// again. On Linux the same kind of error can mean a keyring that is still
+/// locked at boot, which must be retried; Windows asks nothing.
+const REMEMBER_REFUSALS: bool = cfg!(target_os = "macos");
+
+/// File in the config directory listing the keychain items macOS refused
+/// to a given `pidash` binary.
+const REFUSALS_FILE: &str = "keychain-refused";
+
+/// Keychain items macOS refused to this `pidash` binary.
+///
+/// A refused read (the user clicked Deny or Cancel, or "Always Allow" could
+/// not be applied) is remembered in a small file in the install's config
+/// directory, so it is shared by the daemon, the agents' commands and the
+/// desktop app's commands, each a separate process. While an item is listed
+/// for this binary, a background process does not read it at all, so no
+/// dialog opens; it gets "access was refused" instead, like a keychain that
+/// does not answer. A command run in a terminal still reads it, so the user
+/// can be asked again on purpose.
+///
+/// An entry applies to one binary (path, size, modification time): a new
+/// `pidash` is a new program to macOS and gets one new chance. Any
+/// successful read, write or delete of the item removes its entries, so
+/// signing in again (a write) ends it too.
+#[derive(Clone)]
+struct Refusals {
+    path: std::path::PathBuf,
+    binary: String,
+}
+
+impl Refusals {
+    fn new(dir: &std::path::Path, binary: String) -> Self {
+        Self {
+            path: dir.join(REFUSALS_FILE),
+            binary,
+        }
+    }
+
+    /// For the running binary, in the config directory `scope`.
+    fn for_scope(scope: &str) -> Self {
+        Self::new(std::path::Path::new(scope), running_binary().to_string())
+    }
+
+    fn entries(&self) -> Vec<(String, String)> {
+        std::fs::read_to_string(&self.path)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| {
+                let (binary, item) = line.split_once('\t')?;
+                Some((binary.to_string(), item.to_string()))
+            })
+            .collect()
+    }
+
+    fn write(&self, entries: &[(String, String)]) {
+        if entries.is_empty() {
+            let _ = std::fs::remove_file(&self.path);
+            return;
+        }
+        let text: String = entries
+            .iter()
+            .map(|(binary, item)| format!("{binary}\t{item}\n"))
+            .collect();
+        // Replace, never half-write: readers in other processes see the old
+        // list or the new one.
+        let tmp = self
+            .path
+            .with_extension(format!("tmp-{}", std::process::id()));
+        if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &self.path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+
+    /// Whether `item` was refused to this binary.
+    fn is_refused(&self, item: &str) -> bool {
+        self.entries()
+            .iter()
+            .any(|(binary, refused)| binary == &self.binary && refused == item)
+    }
+
+    fn record(&self, item: &str) {
+        if self.is_refused(item) {
+            return;
+        }
+        let mut entries = self.entries();
+        entries.push((self.binary.clone(), item.to_string()));
+        self.write(&entries);
+    }
+
+    /// Forget every refusal of `item`, for any binary.
+    fn clear(&self, item: &str) {
+        let entries = self.entries();
+        if !entries.iter().any(|(_, refused)| refused == item) {
+            return;
+        }
+        let kept: Vec<_> = entries.into_iter().filter(|(_, i)| i != item).collect();
+        self.write(&kept);
+    }
+}
+
+/// The running `pidash` binary as macOS tells programs apart closely
+/// enough for [`Refusals`]: a replaced file has a new size or time.
+fn running_binary() -> &'static str {
+    static BINARY: OnceLock<String> = OnceLock::new();
+    BINARY.get_or_init(|| {
+        let exe = crate::util::self_exe::self_exe();
+        let (len, modified) = std::fs::metadata(&exe)
+            .map(|m| {
+                let modified = m
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_secs());
+                (m.len(), modified)
+            })
+            .unwrap_or((0, 0));
+        format!("{}:{len}:{modified}", exe.display())
+    })
+}
+
+/// Whether a person is at this command: only then may a refused item be
+/// asked for again. The daemon, agents' commands and the desktop app's
+/// commands have no terminal on stdin.
+fn asked_from_a_terminal() -> bool {
+    use std::io::IsTerminal;
+    std::io::stdin().is_terminal()
+}
+
+fn refused_error(item: &str) -> SecretError {
+    SecretError::new(format!(
+        "macOS refused this program access to the saved Open Dash sign-in ({item}), so it \
+         is not asked for again in the background. Run `opendash auth status` in a \
+         terminal to be asked again, or sign in again"
+    ))
 }
 
 /// Run one keychain call on its own thread with a timeout: a Secret Service
@@ -297,6 +440,79 @@ fn bounded_on<T: Send + 'static>(
     });
     rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
         .unwrap_or_else(|_| Err(SecretError::new("the keychain did not answer in time")))
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::*;
+
+    fn refusals(dir: &std::path::Path, binary: &str) -> Refusals {
+        Refusals::new(dir, binary.to_string())
+    }
+
+    #[test]
+    fn a_refused_item_is_remembered_for_this_binary_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = refusals(dir.path(), "/bin/pidash:1:1");
+        old.record("engine-credential");
+        assert!(old.is_refused("engine-credential"));
+        assert!(!old.is_refused("machine-token"), "only the refused item");
+        // Another process of the same binary sees it: it is on disk.
+        assert!(refusals(dir.path(), "/bin/pidash:1:1").is_refused("engine-credential"));
+        // A new binary is a new program to macOS and gets a new chance.
+        assert!(!refusals(dir.path(), "/bin/pidash:2:2").is_refused("engine-credential"));
+    }
+
+    #[test]
+    fn recording_twice_keeps_one_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = refusals(dir.path(), "b");
+        r.record("machine-token");
+        r.record("machine-token");
+        assert_eq!(r.entries().len(), 1);
+    }
+
+    #[test]
+    fn clearing_forgets_the_item_for_every_binary_and_keeps_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = refusals(dir.path(), "old");
+        let new = refusals(dir.path(), "new");
+        old.record("engine-credential");
+        new.record("engine-credential");
+        new.record("machine-token");
+        new.clear("engine-credential");
+        assert!(!old.is_refused("engine-credential"));
+        assert!(!new.is_refused("engine-credential"));
+        assert!(new.is_refused("machine-token"));
+    }
+
+    #[test]
+    fn the_file_goes_away_when_nothing_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = refusals(dir.path(), "b");
+        r.record("machine-token");
+        assert!(dir.path().join(REFUSALS_FILE).exists());
+        r.clear("machine-token");
+        assert!(!dir.path().join(REFUSALS_FILE).exists());
+    }
+
+    #[test]
+    fn a_missing_or_garbled_file_refuses_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = refusals(dir.path(), "b");
+        assert!(!r.is_refused("machine-token"));
+        std::fs::write(dir.path().join(REFUSALS_FILE), "no tab here\n\n").unwrap();
+        assert!(!r.is_refused("machine-token"));
+        r.record("machine-token");
+        assert!(r.is_refused("machine-token"));
+    }
+
+    #[test]
+    fn the_running_binary_is_identified_by_path_size_and_time() {
+        let id = running_binary();
+        assert!(id.matches(':').count() >= 2, "{id}");
+        assert_eq!(id, running_binary(), "stable within a process");
+    }
 }
 
 #[cfg(test)]
@@ -396,6 +612,13 @@ impl SecretBackend for OsKeyring {
     fn get(&self, item: &str) -> Result<Option<String>, SecretError> {
         let locations = self.locations(item);
         let move_found = MOVE_LEGACY_ITEMS.load(std::sync::atomic::Ordering::Relaxed);
+        let refusals = self.refusals();
+        // Refused before: a background process does not ask again (no
+        // dialog); a person at a terminal may.
+        if REMEMBER_REFUSALS && refusals.is_refused(item) && !asked_from_a_terminal() {
+            return Err(refused_error(item));
+        }
+        let item = item.to_string();
         // One call per location, plus the write of a copy.
         bounded_calls(locations.len() + 1, move || {
             // A legacy location that cannot be read must not turn into
@@ -406,12 +629,22 @@ impl SecretBackend for OsKeyring {
                 let value = match entry.get_password() {
                     Ok(v) => v,
                     Err(keyring::Error::NoEntry) => continue,
-                    Err(e) if index > 0 => {
-                        legacy_error.get_or_insert(keyring_error(e));
-                        continue;
+                    Err(e) => {
+                        // Recorded here, on the thread making the call, so a
+                        // dialog answered after the caller gave up counts too.
+                        if REMEMBER_REFUSALS && matches!(e, keyring::Error::PlatformFailure(_)) {
+                            refusals.record(&item);
+                        }
+                        if index > 0 {
+                            legacy_error.get_or_insert(keyring_error(e));
+                            continue;
+                        }
+                        return Err(keyring_error(e));
                     }
-                    Err(e) => return Err(keyring_error(e)),
                 };
+                if REMEMBER_REFUSALS {
+                    refusals.clear(&item);
+                }
                 if index > 0 && move_found {
                     // Found where an older version left it: copy it to the
                     // current location. The old item stays, so an older
@@ -433,7 +666,7 @@ impl SecretBackend for OsKeyring {
     fn set(&self, item: &str, value: &str) -> Result<(), SecretError> {
         let user = self.user(item);
         let value = value.to_string();
-        bounded(move || {
+        let result = bounded(move || {
             let entry = keyring::Entry::new(KEYRING_SERVICE, &user).map_err(keyring_error)?;
             match entry.set_password(&value) {
                 // Duplicates make the item unwritable: remove them all,
@@ -446,7 +679,12 @@ impl SecretBackend for OsKeyring {
                 }
                 other => other.map_err(keyring_error),
             }
-        })
+        });
+        // A new value (a sign-in) is readable by this binary: forget refusals.
+        if REMEMBER_REFUSALS && result.is_ok() {
+            self.refusals().clear(item);
+        }
+        result
     }
 
     fn get_all(&self, item: &str) -> Vec<String> {
@@ -499,6 +737,11 @@ impl SecretBackend for OsKeyring {
                 }
             }
             result
+        })
+        .inspect(|()| {
+            if REMEMBER_REFUSALS {
+                self.refusals().clear(item);
+            }
         })
     }
 }
