@@ -77,6 +77,9 @@ make_release() {
     rm -rf "$WORK/src"
     mkdir -p "$src/engine/0.153.4"
     write_fake_pidash "$src/pidash" NEW
+    # The runner package has two binaries (rename design §5 "P2, rev 5"):
+    # cargo-dist's real installer moves both out of the archive.
+    write_fake_pidash "$src/opendash" NEW
     echo engine >"$src/engine/0.153.4/pidash-agent-engine"
     tar -cJf "$rel/pidash-$target.tar.xz" -C "$WORK/src" "pidash-$target"
   done

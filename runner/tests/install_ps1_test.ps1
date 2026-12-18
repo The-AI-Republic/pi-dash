@@ -92,8 +92,11 @@ $archiveName = 'pidash-x86_64-pc-windows-msvc.zip'
 $zipSource = Join-Path $work 'zip-source'
 New-Item -ItemType Directory -Path $zipSource | Out-Null
 Copy-Item -LiteralPath $fakeExe -Destination (Join-Path $zipSource 'pidash.exe')
+# The runner package has two binaries (rename design §5 "P2, rev 5"):
+# cargo-dist's real installer copies both out of the archive.
+Copy-Item -LiteralPath $fakeExe -Destination (Join-Path $zipSource 'opendash.exe')
 $fakeArchive = Join-Path $work $archiveName
-Compress-Archive -Path (Join-Path $zipSource 'pidash.exe') -DestinationPath $fakeArchive
+Compress-Archive -Path (Join-Path $zipSource 'pidash.exe'), (Join-Path $zipSource 'opendash.exe') -DestinationPath $fakeArchive
 
 # Mirrors cargo-dist's generated installer: it installs from the archive at
 # -ArtifactDownloadUrl, placing the binary in CARGO_DIST_FORCE_INSTALL_DIR
