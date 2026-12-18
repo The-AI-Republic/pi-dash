@@ -266,16 +266,41 @@ async fn repair_other_commands() -> SwapOutcome {
         .iter()
         .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
         .collect();
-    match swap_to(RUNNER_VERSION).await {
-        Ok(()) => SwapOutcome::Repaired { commands },
-        Err(e) => {
-            eprintln!(
-                "{} warning: could not reinstall {}: {e:#}",
-                crate::util::self_exe::install_line().command(),
-                commands.join(", ")
-            );
-            SwapOutcome::AlreadyLatest
-        }
+    let command = crate::util::self_exe::install_line().command();
+    if let Err(e) = swap_to_with(RUNNER_VERSION, Some(stale)).await {
+        eprintln!(
+            "{command} warning: could not reinstall {}: {e:#}",
+            commands.join(", ")
+        );
+        return SwapOutcome::AlreadyLatest;
+    }
+    // Report only what is now right: a file that could not be replaced, or a
+    // release without it, is still stale.
+    let still = tokio::task::spawn_blocking(stale_commands)
+        .await
+        .unwrap_or_default();
+    let fixed: Vec<String> = commands
+        .into_iter()
+        .filter(|name| {
+            !still
+                .iter()
+                .any(|p| p.file_name().is_some_and(|n| n.to_string_lossy() == *name))
+        })
+        .collect();
+    if !still.is_empty() {
+        eprintln!(
+            "{command} warning: could not reinstall {}",
+            still
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    if fixed.is_empty() {
+        SwapOutcome::AlreadyLatest
+    } else {
+        SwapOutcome::Repaired { commands: fixed }
     }
 }
 
@@ -284,6 +309,14 @@ async fn repair_other_commands() -> SwapOutcome {
 /// (no second download by the cargo-dist installer). Any failure before the
 /// final rename leaves the running install as it was.
 async fn swap_to(new_version: &str) -> Result<()> {
+    swap_to_with(new_version, None).await
+}
+
+/// [`swap_to`], or with `only`, a repair at the running version: from the
+/// same verified release, replace just those other commands of the install
+/// and leave the running binary (and the engine, already there) alone — the
+/// daemon's own executable must not be swapped under it for nothing.
+async fn swap_to_with(new_version: &str, only: Option<Vec<std::path::PathBuf>>) -> Result<()> {
     use crate::pidash_agent::install;
     let root = install::install_root_for_current_exe()?;
     // `opendash` on a `pidash` install resolves to its `pidash` sibling, so
@@ -306,6 +339,11 @@ async fn swap_to(new_version: &str) -> Result<()> {
         )
         .await
         .with_context(|| format!("{} v{new_version} was not installed", line.command()))?;
+        if let Some(only) = only {
+            return tokio::task::spawn_blocking(move || repair_commands(&staged, &exe, &only))
+                .await
+                .context("the repair task panicked")?;
+        }
         let root = root.clone();
         let windows = cfg!(windows);
         let linux = install::BUILD_TARGET.contains("linux");
@@ -324,6 +362,23 @@ async fn swap_to(new_version: &str) -> Result<()> {
     .await;
     let _ = tokio::task::spawn_blocking(move || drop(staging)).await;
     result
+}
+
+/// Replace the commands in `only` (paths beside `exe`) with the staged
+/// release's copies; `exe` itself is not touched.
+pub(crate) fn repair_commands(
+    staged: &crate::release::StagedRelease,
+    exe: &std::path::Path,
+    only: &[std::path::PathBuf],
+) -> Result<()> {
+    for (name, new) in staged.commands.iter().skip(1) {
+        let target = exe.with_file_name(name);
+        if only.contains(&target) {
+            replace_binary(new, &target)
+                .with_context(|| format!("replacing {}", target.display()))?;
+        }
+    }
+    Ok(())
 }
 
 /// Install a staged, verified release: its Open Dash Agent first, beside the
@@ -400,10 +455,12 @@ fn remove_leftovers(exe: &std::path::Path) {
     for entry in entries.flatten() {
         let file = entry.file_name();
         let file = file.to_string_lossy();
-        let ours = names.iter().any(|n| {
-            file.starts_with(&format!(".{n}.old-"))
-                || file == format!("{}.old", n.trim_end_matches(".exe"))
-        });
+        // `.<name>.old-*` from replace_binary; `opendash.old` only from
+        // 0.1.40's alias refresh (a user's own `pidash.old` stays).
+        let ours = names
+            .iter()
+            .any(|n| file.starts_with(&format!(".{n}.old-")))
+            || file == "opendash.old";
         if ours {
             let _ = fs::remove_file(entry.path());
         }
@@ -571,6 +628,39 @@ mod tests {
         assert!(stale_commands_of(&other, "0.1.41", probe("0.1.40")).is_empty());
     }
 
+    /// A repair replaces only the stale other command, never the running
+    /// binary (on Linux, swapping the daemon's own exe would leave its
+    /// agent pins dangling).
+    #[test]
+    fn a_repair_leaves_the_running_binary_alone() {
+        use crate::util::self_exe::{Line, opendash_bin_name, pidash_bin_name};
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        let new = dir.path().join("new");
+        fs::create_dir_all(&bin).unwrap();
+        fs::create_dir_all(&new).unwrap();
+        let exe = bin.join(pidash_bin_name());
+        fs::write(&exe, b"running pidash").unwrap();
+        fs::write(new.join(pidash_bin_name()), b"new pidash").unwrap();
+        fs::write(new.join(opendash_bin_name()), b"new opendash").unwrap();
+        let staged = crate::release::StagedRelease {
+            version: "0.1.41".into(),
+            tag: "pidash-v0.1.41".into(),
+            extracted: new.clone(),
+            line: Line::Pidash,
+            binary: new.join(pidash_bin_name()),
+            commands: vec![
+                (pidash_bin_name().into(), new.join(pidash_bin_name())),
+                (opendash_bin_name().into(), new.join(opendash_bin_name())),
+            ],
+            agent_versions: vec![],
+        };
+        let other = bin.join(opendash_bin_name());
+        repair_commands(&staged, &exe, std::slice::from_ref(&other)).unwrap();
+        assert_eq!(fs::read(&exe).unwrap(), b"running pidash");
+        assert_eq!(fs::read(&other).unwrap(), b"new opendash");
+    }
+
     #[test]
     fn leftovers_of_earlier_updates_are_removed() {
         use crate::util::self_exe::pidash_bin_name;
@@ -584,6 +674,7 @@ mod tests {
             "opendash.old",
             "keep.old",
             ".other.old-4",
+            "pidash.old",
         ] {
             fs::write(dir.path().join(name), b"x").unwrap();
         }
@@ -593,7 +684,7 @@ mod tests {
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
         left.sort();
-        let mut expected = vec![".other.old-4", "keep.old", pidash_bin_name()];
+        let mut expected = vec![".other.old-4", "keep.old", "pidash.old", pidash_bin_name()];
         if !cfg!(windows) {
             // `.pidash.exe.old-*` is a Windows leftover only.
             expected.insert(0, ".pidash.exe.old-3");

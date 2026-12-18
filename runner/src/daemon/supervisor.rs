@@ -3202,9 +3202,11 @@ impl RunnerLoop {
                     else if latest_runner_version.as_deref() == Some(crate::RUNNER_VERSION)
                         && self.state.on_disk_version().await.is_none()
                         && self.state.auto_update_enabled().await
-                        && !COMMAND_REPAIR_TRIED.swap(true, std::sync::atomic::Ordering::Relaxed)
+                        && !COMMAND_REPAIR_TRIED.load(std::sync::atomic::Ordering::Relaxed)
                         && let Some(swap_guard) = self.state.try_claim_swap()
                     {
+                        // Spent only once the repair actually runs.
+                        COMMAND_REPAIR_TRIED.store(true, std::sync::atomic::Ordering::Relaxed);
                         let paths = self.paths.clone();
                         tokio::spawn(async move {
                             let _swap_guard = swap_guard;
