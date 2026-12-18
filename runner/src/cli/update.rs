@@ -9,13 +9,18 @@
 //!
 //! `--check` reports whether an update is available without performing one.
 //!
-//! The new release is fetched at its immutable tag (`opendash-v<version>`,
-//! or the legacy `pidash-v<version>` when that has no release)
-//! and verified before anything is replaced (`crate::release`): its Sigstore
+//! An install updates on its own release line (design §5 "P2, rev 5";
+//! [`crate::util::self_exe::Line`]): a `pidash` install from `pidash-v*`
+//! (via `opendash-v`, which from rev 5 on sends it there), replacing both its
+//! `pidash` and `opendash`; an `opendash` install from `opendash-v*`,
+//! replacing `opendash`. Typing either command on a `pidash` install updates
+//! that same install. The release is fetched at its immutable tag and
+//! verified before anything is replaced (`crate::release`): its Sigstore
 //! signed manifest, this target's archive against its signed digest, and the
 //! archive's Open Dash Agent payload. Then, from those same verified bytes, the
 //! release's Open Dash Agent is installed as a new `engine/<version>/`
-//! directory beside the current one and `pidash` is replaced with one rename.
+//! directory beside the current one and each command is replaced with one
+//! rename.
 //! Nothing is downloaded a second time (the cargo-dist installer is no longer
 //! run), and a release that fails any check leaves the active install as it
 //! was. The running daemon keeps the engine path it resolved at start, and
@@ -28,7 +33,8 @@
 //! ## Receipt requirement
 //!
 //! This command only works for binaries installed via `pidash-installer.sh`
-//! (which cargo-dist writes an install receipt for). Source builds and
+//! or `opendash-installer.sh` (which write an install receipt for their
+//! app). Source builds and
 //! `cargo install`'d binaries lack a receipt and will get a clear error
 //! suggesting they reinstall via the installer if they want self-update.
 
@@ -57,10 +63,6 @@ pub struct Args {
 pub async fn run(args: Args, paths: &Paths) -> Result<()> {
     match check_or_swap(args.check, paths).await? {
         SwapOutcome::AlreadyLatest => {
-            // `--check` never touches disk.
-            if !args.check {
-                ensure_installer_alias();
-            }
             println!("pidash is already on the latest version (v{RUNNER_VERSION}).");
         }
         SwapOutcome::UpdateAvailable { new_version } => {
@@ -115,9 +117,12 @@ pub enum SwapOutcome {
     },
 }
 
-/// The cargo-dist updater for this install's receipt (app name `pidash`).
-fn receipt_updater() -> AxoUpdater {
-    AxoUpdater::new_for("pidash")
+/// The cargo-dist updater for this install's receipt: app `pidash` or
+/// `opendash`, by the install's line. For `opendash`, GitHub's "Latest"
+/// release is a `pidash-v` one, which has no `opendash-installer`; the
+/// updater then lists the releases and takes the newest `opendash-v` one.
+fn receipt_updater(line: crate::util::self_exe::Line) -> AxoUpdater {
+    AxoUpdater::new_for(line.app_name())
 }
 
 /// Shared swap entry point used by both the manual CLI and the daemon's
@@ -135,7 +140,7 @@ pub async fn check_or_swap(check: bool, paths: &Paths) -> Result<SwapOutcome> {
     } else {
         Some(UpdateLock::acquire(paths)?)
     };
-    let mut updater = receipt_updater();
+    let mut updater = receipt_updater(crate::util::self_exe::install_line());
     updater
         .load_receipt()
         .context(
@@ -195,9 +200,10 @@ pub async fn check_or_swap(check: bool, paths: &Paths) -> Result<SwapOutcome> {
 async fn swap_to(new_version: &str) -> Result<()> {
     use crate::pidash_agent::install;
     let root = install::install_root_for_current_exe()?;
-    // The alias resolves to its `pidash` sibling, so `opendash update`
-    // swaps the real binary (design §5 P2).
+    // `opendash` on a `pidash` install resolves to its `pidash` sibling, so
+    // either command updates that install, on its line.
     let exe = crate::util::self_exe::self_exe();
+    let line = crate::util::self_exe::line_of(&exe);
     let base = std::env::var(install::RELEASE_DOWNLOAD_URL_ENV)
         .ok()
         .filter(|s| !s.is_empty())
@@ -210,9 +216,10 @@ async fn swap_to(new_version: &str) -> Result<()> {
             install::BUILD_TARGET,
             staging.path(),
             &crate::release::Signatures::Sigstore,
+            line,
         )
         .await
-        .with_context(|| format!("pidash v{new_version} was not installed"))?;
+        .with_context(|| format!("{} v{new_version} was not installed", line.command()))?;
         let root = root.clone();
         let windows = cfg!(windows);
         let linux = install::BUILD_TARGET.contains("linux");
@@ -234,9 +241,10 @@ async fn swap_to(new_version: &str) -> Result<()> {
 }
 
 /// Install a staged, verified release: its Open Dash Agent first, beside the
-/// one in use, then the `pidash` binary at `exe`, from the same verified
-/// bytes. The engine install only adds a version directory, so if replacing
-/// `exe` fails the old `pidash` still finds its own engine.
+/// one in use, then the line's command at `exe` and every other command the
+/// archive carries beside it (`opendash` next to `pidash`), from the same
+/// verified bytes. The engine install only adds a version directory, so if
+/// replacing `exe` fails the old binary still finds its own engine.
 pub(crate) fn apply_update(
     staged: &crate::release::StagedRelease,
     root: &std::path::Path,
@@ -257,9 +265,30 @@ pub(crate) fn apply_update(
             root.display()
         )
     })?;
-    replace_binary(&staged.binary, exe)
-        .with_context(|| format!("replacing {} with pidash {}", exe.display(), staged.tag))?;
-    refresh_alias(&staged.binary, exe);
+    replace_binary(&staged.binary, exe).with_context(|| {
+        format!(
+            "replacing {} with {} {}",
+            exe.display(),
+            staged.line.command(),
+            staged.tag
+        )
+    })?;
+    // The other commands of the install. A real file replaces whatever is
+    // there, including the `opendash → pidash` alias 0.1.38–0.1.40 left (the
+    // rename replaces the link itself, never writing through it). An
+    // archive without them (a `pidash-v` release before rev 5) leaves them
+    // as they are. The line's own command is already in place, so a failure
+    // here is reported and the next update retries it.
+    for (name, new) in staged.commands.iter().skip(1) {
+        let target = exe.with_file_name(name);
+        if let Err(e) = replace_binary(new, &target) {
+            eprintln!(
+                "{} warning: could not install {}: {e:#}",
+                staged.line.command(),
+                target.display()
+            );
+        }
+    }
     Ok(outcome)
 }
 
@@ -286,7 +315,7 @@ fn replace_binary(new: &std::path::Path, exe: &std::path::Path) -> Result<()> {
             fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))?;
         }
         File::open(&tmp)?.sync_all()?;
-        if cfg!(windows) {
+        if cfg!(windows) && exe.symlink_metadata().is_ok() {
             let old = dir.join(format!(".{file_name}.old-{}", uuid::Uuid::new_v4()));
             fs::rename(exe, &old)
                 .with_context(|| format!("moving the running {} aside", exe.display()))?;
@@ -309,87 +338,6 @@ fn replace_binary(new: &std::path::Path, exe: &std::path::Path) -> Result<()> {
     result
 }
 
-/// Create the `opendash` alias beside this `pidash` when it is missing, for
-/// installs the cargo-dist installer owns. The update that first brings a
-/// version with the alias is run by the previous `pidash`, which knows
-/// nothing about it, so without this an install updated in place would
-/// only get `opendash` one update later. Called at daemon start and by
-/// `pidash update`. Desktop-bundled, package-manager and source builds have
-/// no receipt and are never touched (writing into a signed app bundle would
-/// break its signature). Best-effort: never fails the caller.
-pub fn ensure_installer_alias() {
-    use crate::util::self_exe::{alias_bin_name, self_exe};
-    let exe = self_exe();
-    if exe.with_file_name(alias_bin_name()).symlink_metadata().is_ok() {
-        return;
-    }
-    let mut updater = receipt_updater();
-    if updater.load_receipt().is_err() {
-        return;
-    }
-    if !matches!(updater.check_receipt_is_for_this_executable(), Ok(true)) {
-        return;
-    }
-    refresh_alias(&exe, &exe);
-}
-
-/// Refresh the `opendash` alias beside `exe` from the same verified bytes.
-/// Unix: an `opendash → pidash` symlink. Windows: a real `opendash.exe`
-/// copy (a running `opendash.exe` cannot be overwritten, so it is moved
-/// aside first like the main binary). Best-effort with a warning: the alias
-/// is a convenience, and the next update retries it.
-fn refresh_alias(new: &std::path::Path, exe: &std::path::Path) {
-    use crate::util::self_exe::alias_bin_name;
-    let sibling = exe.with_file_name(alias_bin_name());
-    if cfg!(windows) {
-        if let Err(e) = refresh_alias_copy(new, &sibling) {
-            eprintln!("pidash warning: could not refresh {}: {e:#}", sibling.display());
-        }
-        return;
-    }
-    let target = exe.file_name().unwrap_or_default();
-    // Drop a stale entry first; removing a non-symlink that somehow landed
-    // here is deliberate, like the runtime-bin pin.
-    let _ = fs::remove_file(&sibling);
-    #[cfg(unix)]
-    let made = std::os::unix::fs::symlink(target, &sibling);
-    #[cfg(not(unix))]
-    let made: std::io::Result<()> =
-        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "no symlink support"));
-    if let Err(e) = made {
-        eprintln!("pidash warning: could not refresh {}: {e}", sibling.display());
-    }
-}
-
-/// Windows half of [`refresh_alias`]: copy `new` over `sibling`, moving a
-/// running `opendash.exe` aside first. A leftover aside copy is removed when
-/// it is no longer locked.
-fn refresh_alias_copy(new: &std::path::Path, sibling: &std::path::Path) -> Result<()> {
-    let tmp = sibling.with_extension(format!("new-{}", uuid::Uuid::new_v4()));
-    fs::copy(new, &tmp)
-        .with_context(|| format!("copying the new opendash to {}", tmp.display()))?;
-    let result = (|| -> Result<()> {
-        let aside = sibling.with_extension("old");
-        let _ = fs::remove_file(&aside);
-        if sibling.exists() {
-            fs::rename(sibling, &aside).with_context(|| {
-                format!("moving the running {} aside", sibling.display())
-            })?;
-        }
-        if let Err(err) = fs::rename(&tmp, sibling) {
-            let _ = fs::rename(&aside, sibling);
-            return Err(err)
-                .with_context(|| format!("moving the new opendash to {}", sibling.display()));
-        }
-        let _ = fs::remove_file(&aside);
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result
-}
-
 /// Verify the release staged in `staging` (see
 /// [`crate::release::stage_from_dir`]) and, only if every check passes,
 /// apply it: the same two steps [`swap_to`] runs after downloading, without
@@ -404,7 +352,8 @@ pub(crate) async fn update_from_dir(
     exe: &std::path::Path,
     signatures: &crate::release::Signatures,
 ) -> Result<crate::pidash_agent::install::InstallOutcome> {
-    let staged = crate::release::stage_from_dir(staging, version, target, signatures).await?;
+    let line = crate::util::self_exe::line_of(exe);
+    let staged = crate::release::stage_from_dir(staging, version, target, signatures, line).await?;
     let (root, exe) = (root.to_path_buf(), exe.to_path_buf());
     let (windows, linux) = (target.contains("windows"), target.contains("linux"));
     tokio::task::spawn_blocking(move || apply_update(&staged, &root, &exe, windows, linux))
@@ -606,29 +555,104 @@ mod tests {
         assert_untouched(&exe, &root);
     }
 
-    #[test]
-    fn refresh_alias_installs_opendash_beside_pidash() {
-        use crate::util::self_exe::alias_bin_name;
+    #[tokio::test]
+    async fn a_pidash_install_gets_both_commands_and_its_old_alias_is_replaced() {
+        use crate::release::tests::{NEW_OPENDASH, write_line_archive};
+        use crate::util::self_exe::Line;
         let tmp = tempfile::tempdir().unwrap();
-        let exe = tmp.path().join("pidash");
-        std::fs::write(&exe, b"new").unwrap();
-        let new = tmp.path().join("new-pidash");
-        std::fs::write(&new, b"new").unwrap();
-        refresh_alias(&new, &exe);
-        let sibling = tmp.path().join(alias_bin_name());
+        let (exe, root) = active_install(tmp.path());
+        let opendash = exe.with_file_name("opendash");
+        // What 0.1.38–0.1.40 left: an opendash -> pidash alias.
         #[cfg(unix)]
-        assert_eq!(
-            std::fs::read_link(&sibling).expect("alias link exists"),
-            Path::new("pidash"),
-            "unix alias must be an opendash -> pidash symlink"
+        std::os::unix::fs::symlink("pidash", &opendash).unwrap();
+        #[cfg(not(unix))]
+        fs::write(&opendash, OLD_PIDASH).unwrap();
+        let staging = staging_in(&root);
+        write_line_archive(
+            &staging,
+            Line::Pidash,
+            &["pidash", "opendash"],
+            Payload::GOOD,
         );
-        assert_eq!(
-            std::fs::read(&sibling).expect("alias readable"),
-            b"new",
-            "alias must resolve to the new bytes"
+        write_manifest(
+            &staging,
+            crate::release::FAMILY,
+            crate::release::repository(),
+            &crate::release::tag_for(VERSION),
         );
-        // Re-running over its own output changes nothing.
-        refresh_alias(&new, &exe);
-        assert_eq!(std::fs::read(&sibling).unwrap(), b"new");
+        update_from_dir(
+            &staging,
+            VERSION,
+            TARGET,
+            &root,
+            &exe,
+            &Signatures::AcceptAll,
+        )
+        .await
+        .unwrap();
+        assert_eq!(fs::read(&exe).unwrap(), NEW_PIDASH);
+        let meta = fs::symlink_metadata(&opendash).unwrap();
+        assert!(
+            meta.file_type().is_file(),
+            "opendash must now be a real file"
+        );
+        assert_eq!(fs::read(&opendash).unwrap(), NEW_OPENDASH);
+    }
+
+    #[tokio::test]
+    async fn an_old_pidash_archive_leaves_an_existing_alias_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (exe, root) = active_install(tmp.path());
+        let opendash = exe.with_file_name("opendash");
+        fs::write(&opendash, b"kept").unwrap();
+        let staging = staging_in(&root);
+        good_release(&staging);
+        update_from_dir(
+            &staging,
+            VERSION,
+            TARGET,
+            &root,
+            &exe,
+            &Signatures::AcceptAll,
+        )
+        .await
+        .unwrap();
+        assert_eq!(fs::read(&exe).unwrap(), NEW_PIDASH);
+        assert_eq!(fs::read(&opendash).unwrap(), b"kept");
+    }
+
+    #[tokio::test]
+    async fn an_opendash_install_updates_from_its_own_release() {
+        use crate::release::tests::{NEW_OPENDASH, write_line_archive, write_line_manifest};
+        use crate::util::self_exe::Line;
+        let tmp = tempfile::tempdir().unwrap();
+        let (pidash, root) = active_install(tmp.path());
+        // An opendash install: no pidash beside it.
+        let exe = pidash.with_file_name("opendash");
+        fs::rename(&pidash, &exe).unwrap();
+        let staging = staging_in(&root);
+        write_line_archive(&staging, Line::Opendash, &["opendash"], Payload::GOOD);
+        write_line_manifest(
+            &staging,
+            Line::Opendash,
+            crate::release::FAMILY,
+            crate::release::repository(),
+            &Line::Opendash.tag_for(VERSION),
+        );
+        update_from_dir(
+            &staging,
+            VERSION,
+            TARGET,
+            &root,
+            &exe,
+            &Signatures::AcceptAll,
+        )
+        .await
+        .unwrap();
+        assert_eq!(fs::read(&exe).unwrap(), NEW_OPENDASH);
+        assert!(
+            !exe.with_file_name("pidash").exists(),
+            "an opendash update must not add pidash"
+        );
     }
 }

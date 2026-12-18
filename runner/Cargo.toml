@@ -13,6 +13,12 @@ default-run = "pidash"
 name = "pidash"
 path = "src/main.rs"
 
+# The same program under the Open Dash name (design §5 "P2, rev 5").
+# `pidash-v*` archives carry both commands; `opendash-v*` archives only this one.
+[[bin]]
+name = "opendash"
+path = "src/bin/opendash.rs"
+
 [lib]
 name = "pidash"
 path = "src/lib.rs"

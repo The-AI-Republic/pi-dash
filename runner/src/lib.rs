@@ -21,6 +21,7 @@ pub mod codex;
 pub mod config;
 pub mod cursor_agent;
 pub mod daemon;
+pub mod entry;
 pub mod grok;
 pub mod history;
 pub mod ipc;

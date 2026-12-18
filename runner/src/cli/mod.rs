@@ -244,7 +244,8 @@ pub const PIDASH_DEPRECATION_NOTICE: &str = "warning: `pidash` is now `opendash`
 `opendash` command instead; `pidash` is deprecated and kept only for compatibility. \
 (Set PIDASH_NO_DEPRECATION_WARNING=1 to hide this.)";
 
-/// Whether the `opendash` alias sits beside this binary, so the notice
+/// Whether an `opendash` command (a real file from rev 5 on, an alias on
+/// 0.1.38–0.1.40) sits beside this binary, so the notice
 /// names a command that exists.
 pub fn opendash_alias_installed() -> bool {
     use crate::util::self_exe::{alias_bin_name, self_exe};
