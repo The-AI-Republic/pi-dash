@@ -28,6 +28,8 @@ export function createSpaceRuntime(baseUrl: string = publicBaseUrl(), transport?
   const client = createClient({
     baseUrl,
     transport: transport ?? toApiTransport(platform),
+    // Contracts are checked in dev and tests only, never in production.
+    validate: !import.meta.env.PROD,
   });
   return {
     client,

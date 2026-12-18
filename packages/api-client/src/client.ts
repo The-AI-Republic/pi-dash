@@ -67,8 +67,11 @@ export interface ClientOptions {
   csrfToken?: () => Promise<string | null>;
   middleware?: Middleware[];
   /**
-   * Override schema validation. Defaults to validating whenever
-   * NODE_ENV is not "production".
+   * Turn response-schema validation on or off. Without it the client
+   * validates unless it runs under Node with NODE_ENV "production". A
+   * browser bundle has no `process`, so there the default is always on:
+   * browser apps pass this explicitly (web_new passes
+   * `!import.meta.env.PROD`) so production builds skip validation.
    */
   validate?: boolean;
 }
@@ -116,6 +119,8 @@ export class ApiClient {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.csrfToken = options.csrfToken;
     this.middleware = options.middleware ?? [];
+    // The fallback only knows Node's NODE_ENV. It stays on in a browser,
+    // where `process` is undefined, so browser callers set `validate`.
     this.validateSchemas =
       options.validate ?? (typeof process === "undefined" || process.env.NODE_ENV !== "production");
   }
@@ -232,9 +237,9 @@ export class ApiClient {
   }
 
   /**
-   * Validate `data` against a zod-mini schema. Active in development and
-   * tests; skipped in production builds so validation never costs bytes or
-   * cycles there. Violations become ApiErrors with code "contract".
+   * Validate `data` against a zod-mini schema when this client validates
+   * (see `ClientOptions.validate`); otherwise pass it through untouched.
+   * Violations become ApiErrors with code "contract".
    */
   parse<T>(schema: { parse(data: unknown): T }, data: unknown, what: string): T {
     if (!this.validateSchemas) return data as T;

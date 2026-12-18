@@ -60,7 +60,7 @@ function defaultOrigin(): string {
 
 /** Default services over a fresh public-safe client. */
 export function createDefaultSpaceAuthServices(): SpaceAuthServices {
-  return createSpaceAuthServices(createClient({ baseUrl: defaultOrigin() }));
+  return createSpaceAuthServices(createClient({ baseUrl: defaultOrigin(), validate: !import.meta.env.PROD }));
 }
 
 export interface SpaceCsrfToken {
