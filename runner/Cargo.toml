@@ -1,6 +1,6 @@
 [package]
 name = "pidash"
-version = "0.1.40"
+version = "0.1.41"
 edition = "2024"
 rust-version = "1.93"
 description = "Open Dash local runner: connects a dev machine to the Open Dash cloud and runs assigned agent tasks."
