@@ -45,14 +45,14 @@ class BundleAgentTests(unittest.TestCase):
             [
                 (
                     "The-AI-Republic/pi-dash",
-                    "pidash-x86_64-unknown-linux-gnu.tar.xz",
-                    "pidash",
-                    "pidash",
+                    "opendash-x86_64-unknown-linux-gnu.tar.xz",
+                    "opendash",
+                    "opendash",
                 )
             ],
         )
         self.assertEqual(
-            bundle.assets("x86_64-pc-windows-msvc"),
+            bundle.assets("x86_64-pc-windows-msvc", "pidash"),
             [
                 (
                     "The-AI-Republic/pi-dash",
@@ -62,6 +62,36 @@ class BundleAgentTests(unittest.TestCase):
                 )
             ],
         )
+        with self.assertRaises(ValueError):
+            bundle.assets("x86_64-unknown-linux-gnu", "other")
+
+    def test_the_release_layout_decides_the_command_and_manifest(self):
+        mac = bundle.targets("universal-apple-darwin")
+        rev5 = {
+            "opendash-aarch64-apple-darwin.tar.xz",
+            "opendash-x86_64-apple-darwin.tar.xz",
+            "opendash-release-manifest.json",
+        }
+        self.assertEqual(
+            bundle.layout("opendash-v0.1.41", mac, rev5),
+            ("opendash", ("opendash-release-manifest.json", "opendash-release-manifest.json.sigstore.json")),
+        )
+        # An opendash-v release up to 0.1.40 is the pidash archive under the new tag.
+        old = {
+            "pidash-aarch64-apple-darwin.tar.xz",
+            "pidash-x86_64-apple-darwin.tar.xz",
+            "release-manifest.json",
+        }
+        self.assertEqual(
+            bundle.layout("opendash-v0.1.40", mac, old),
+            ("pidash", ("release-manifest.json", "release-manifest.json.sigstore.json")),
+        )
+        self.assertEqual(bundle.layout("pidash-v0.1.41", mac, old)[0], "pidash")
+        # A rev-5 opendash-v release missing a slice is refused, never
+        # quietly bundled as pidash.
+        with self.assertRaises(ValueError) as caught:
+            bundle.layout("opendash-v0.1.42", mac, rev5 - {"opendash-x86_64-apple-darwin.tar.xz"})
+        self.assertIn("opendash-x86_64-apple-darwin.tar.xz", str(caught.exception))
 
     def test_no_target_stages_an_engine(self):
         # The engine ships in the CLI release; no desktop target may carry it.
@@ -72,6 +102,7 @@ class BundleAgentTests(unittest.TestCase):
                     self.assertNotIn("agent-engine", destination)
 
     def test_all_targets_produce_exact_native_filenames_and_mac_slices(self):
+        tag = "opendash-v0.1.41"
         for target in (
             "universal-apple-darwin",
             "x86_64-unknown-linux-gnu",
@@ -84,8 +115,9 @@ class BundleAgentTests(unittest.TestCase):
                 downloads = []
                 lipo_calls = []
 
-                def verified(tag, archives, cosign="cosign"):
-                    self.assertEqual(tag, "pidash-v0.1.2")
+                def verified(asked, archives, cosign="cosign", manifest=None):
+                    self.assertEqual(asked, tag)
+                    self.assertEqual(manifest[0], "opendash-release-manifest.json")
                     payloads = {}
                     for archive in archives:
                         downloads.append(archive)
@@ -112,15 +144,23 @@ class BundleAgentTests(unittest.TestCase):
                         self.assertTrue(Path(command[1]).is_file())
                         self.assertEqual(command[2:], ["-verify_arch", "arm64", "x86_64"])
 
+                published = {
+                    archive
+                    for architecture in bundle.targets(target)
+                    for command in bundle.COMMANDS
+                    for _, archive, _, _ in bundle.assets(architecture, command)
+                } | {"opendash-release-manifest.json", "release-manifest.json"}
                 with (
+                    patch.object(bundle, "release_asset_names", return_value=published),
                     patch.object(bundle, "verified_runner_archives", side_effect=verified),
                     patch.object(bundle.subprocess, "run", side_effect=lipo),
                 ):
-                    bundle.stage(target, "pidash-v0.1.2", directory)
+                    staged = bundle.stage(target, tag, directory)
                 suffix = ".exe" if "windows" in target else ""
+                self.assertEqual(staged, "opendash")
                 self.assertEqual(
                     {p.name for p in Path(directory).iterdir()},
-                    {f"pidash{suffix}"},
+                    {f"opendash{suffix}"},
                 )
                 self.assertEqual(len(downloads), 2 if target.startswith("universal") else 1)
                 self.assertEqual(len(lipo_calls), 2 if target.startswith("universal") else 0)
@@ -190,11 +230,11 @@ class SignedRunnerReleaseTests(fixtures.Base):
         self.output = self.root / "bin"
         self.downloads = []
 
-    def release(self, family="runner", tag=TAG, files=None, images=None):
+    def release(self, family="runner", tag=TAG, files=None, images=None, names=None):
         files = files or {LINUX_ARCHIVE: archive_bytes(LINUX_ARCHIVE, {"pkg/pidash": b"signed pidash"})}
         if family == "platform" and images is None:
             images = {"api": "sha256:" + "a" * 64}
-        return fixtures.Release(self.root, family, tag, files, images=images)
+        return fixtures.Release(self.root, family, tag, files, images=images, names=names)
 
     def fake_gh(self, rel):
         real_run = bundle.subprocess.run
@@ -216,9 +256,19 @@ class SignedRunnerReleaseTests(fixtures.Base):
 
         return run
 
+    def fake_view(self, rel):
+        def check_output(command, *args, **kwargs):
+            self.assertEqual(command[:3], ["gh", "release", "view"])
+            return "".join(f"{p.name}\n" for p in rel.dir.iterdir())
+
+        return check_output
+
     def stage(self, rel, tag=TAG, target=LINUX):
-        with patch.object(bundle.subprocess, "run", side_effect=self.fake_gh(rel)):
-            bundle.stage(target, tag, self.output, cosign=str(self.cosign))
+        with (
+            patch.object(bundle.subprocess, "run", side_effect=self.fake_gh(rel)),
+            patch.object(bundle.subprocess, "check_output", side_effect=self.fake_view(rel)),
+        ):
+            return bundle.stage(target, tag, self.output, cosign=str(self.cosign))
 
     def assert_refused(self, rel, tag=TAG, target=LINUX):
         with self.assertRaises(ValueError) as caught:
@@ -241,6 +291,30 @@ class SignedRunnerReleaseTests(fixtures.Base):
             identity,
             "https://github.com/The-AI-Republic/pi-dash/.github/workflows/release.yml@refs/heads/main",
         )
+
+    def test_an_opendash_release_is_staged_as_opendash(self):
+        tag = "opendash-v0.1.41"
+        archive = f"opendash-{LINUX}.tar.xz"
+        rel = self.release(
+            tag=tag,
+            files={archive: archive_bytes(archive, {"pkg/opendash": b"signed opendash"})},
+            names=("opendash-release-manifest.json", "opendash-release-manifest.json.sigstore.json"),
+        )
+        self.assertEqual(self.stage(rel, tag=tag), "opendash")
+        self.assertEqual({p.name for p in self.output.iterdir()}, {"opendash"})
+        self.assertEqual((self.output / "opendash").read_bytes(), b"signed opendash")
+        (command,) = self.downloads
+        patterns = {command[i + 1] for i, a in enumerate(command) if a == "--pattern"}
+        self.assertEqual(
+            patterns,
+            {archive, "opendash-release-manifest.json", "opendash-release-manifest.json.sigstore.json"},
+        )
+
+    def test_an_opendash_release_from_before_rev_5_is_staged_as_pidash(self):
+        tag = "opendash-v0.1.40"
+        rel = self.release(tag=tag)
+        self.assertEqual(self.stage(rel, tag=tag), "pidash")
+        self.assertEqual((self.output / "pidash").read_bytes(), b"signed pidash")
 
     def test_an_unsigned_release_is_refused(self):
         rel = self.release()
