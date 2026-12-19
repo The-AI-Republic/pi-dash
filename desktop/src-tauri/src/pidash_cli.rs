@@ -1448,8 +1448,10 @@ mod tests {
     #[test]
     fn known_install_paths_probe_common_dirs_on_linux() {
         let paths = known_install_paths();
-        // ~/.local/bin (OSS installer) is probed first for priority.
-        assert!(paths.first().is_some_and(|p| p.ends_with("pidash")));
+        // ~/.local/bin (OSS installer) is probed first for priority, and in
+        // each directory opendash comes before pidash.
+        assert!(paths.first().is_some_and(|p| p.ends_with(".local/bin/opendash")));
+        assert!(paths.get(1).is_some_and(|p| p.ends_with(".local/bin/pidash")));
         assert!(paths.contains(&PathBuf::from("/usr/local/bin/pidash")));
         assert!(paths.contains(&PathBuf::from("/home/linuxbrew/.linuxbrew/bin/pidash")));
     }
