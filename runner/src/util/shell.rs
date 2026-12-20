@@ -228,10 +228,11 @@ const SHELL_SCRIPT: &str = r#"[ -n "${PIDASH_AGENT_CWD-}" ] && builtin cd -- "$P
 [ -n "${PIDASH_CODEX_HOME-}" ] && export CODEX_HOME="$PIDASH_CODEX_HOME"
 [ -n "${PIDASH_AGENT_PATH_PREPEND-}" ] && export PATH="$PIDASH_AGENT_PATH_PREPEND:$PATH"
 [ -n "${PIDASH_RUNNER_BIN-}" ] && export PATH="$PIDASH_RUNNER_BIN:$PATH"
-[ -n "${PIDASH_AGENT_CONFIG_DIR-}" ] && export PIDASH_CONFIG_DIR="$PIDASH_AGENT_CONFIG_DIR"
-[ -n "${PIDASH_AGENT_DATA_DIR-}" ] && export PIDASH_DATA_DIR="$PIDASH_AGENT_DATA_DIR"
-[ -n "${PIDASH_AGENT_RUNNER_EXE-}" ] && export PIDASH_RUNNER_EXE="$PIDASH_AGENT_RUNNER_EXE"
+[ -n "${PIDASH_AGENT_CONFIG_DIR-}" ] && export PIDASH_CONFIG_DIR="$PIDASH_AGENT_CONFIG_DIR" OPENDASH_CONFIG_DIR="$PIDASH_AGENT_CONFIG_DIR"
+[ -n "${PIDASH_AGENT_DATA_DIR-}" ] && export PIDASH_DATA_DIR="$PIDASH_AGENT_DATA_DIR" OPENDASH_DATA_DIR="$PIDASH_AGENT_DATA_DIR"
+[ -n "${PIDASH_AGENT_RUNNER_EXE-}" ] && export PIDASH_RUNNER_EXE="$PIDASH_AGENT_RUNNER_EXE" OPENDASH_RUNNER_EXE="$PIDASH_AGENT_RUNNER_EXE"
 [ -n "${PIDASH_MODEL_TOKEN_FILE-}" ] && [ -r "$PIDASH_MODEL_TOKEN_FILE" ] &&   export PIDASH_GATEWAY_TOKEN="$(cat "$PIDASH_MODEL_TOKEN_FILE")"
+[ -n "${PIDASH_MODEL_TOKEN_FILE-}" ] && [ -r "$PIDASH_MODEL_TOKEN_FILE" ] && export OPENDASH_GATEWAY_TOKEN="$PIDASH_GATEWAY_TOKEN"
 exec "$@""#;
 
 /// Open Dash-controlled environment for a spawned agent process.
@@ -317,25 +318,33 @@ pub fn current_exe_canonical() -> Option<PathBuf> {
         .map(|p| p.canonicalize().unwrap_or(p))
 }
 
-/// Create [`daemon_bin_dir`] holding `pidash` and `opendash` links to this
-/// binary. Recreated on every call so it follows self-updates; a `read_link`
+/// Create [`daemon_bin_dir`] holding a link to this binary under both
+/// command names, `pidash` and `opendash`, whichever line the install is on.
+/// This directory is the daemon's own, prepended to agent runs' `PATH` only:
+/// it adds no command to the user's install (design §5 "P2, rev 5"). Agent
+/// guidance, skills and users' prompt overrides still say `pidash issue …`,
+/// so an `opendash` install's agents need a `pidash` that is this daemon.
+/// Recreated on every call so it follows self-updates; a `read_link`
 /// fast-path keeps steady-state calls (one per run) to a single syscall.
 /// Never fails the caller: on any error a warning is logged and the
 /// directory is still returned, leaving resolution exactly as it was before
-/// the pin existed. The alias resolves through [`self_exe`], so agent runs
-/// always get an `opendash` that is this daemon (design §5 P2).
+/// the pin existed. Either name resolves through [`self_exe`] to the
+/// install's own binary, so agent runs always get commands that are this
+/// daemon.
 pub fn ensure_daemon_pidash_link(data_dir: &Path) -> PathBuf {
-    use super::self_exe::{alias_bin_name, self_exe};
+    ensure_daemon_links(data_dir, &super::self_exe::self_exe())
+}
+
+fn ensure_daemon_links(data_dir: &Path, target: &Path) -> PathBuf {
+    use super::self_exe::Line;
     let dir = daemon_bin_dir(data_dir);
     if let Err(e) = std::fs::create_dir_all(&dir) {
         tracing::warn!(dir = ?dir, error = %e, "could not create daemon bin dir");
         return dir;
     }
-    // The alias resolves to its `pidash` sibling, so the pin always names
-    // the real binary even when the daemon itself was launched as opendash.
-    let target = self_exe();
-    pin_link(&dir, daemon_bin_name(), &target, "daemon pidash");
-    pin_link(&dir, alias_bin_name(), &target, "daemon opendash");
+    for name in Line::Pidash.bin_names() {
+        pin_link(&dir, name, target, "daemon command");
+    }
     dir
 }
 
@@ -475,6 +484,7 @@ pub fn login_shell_command_with_env(
             }
         }
     }
+    super::env_names::mirror_command_env(&mut cmd);
     cmd.args(args);
     cmd
 }
@@ -525,6 +535,7 @@ pub fn login_shell_command_with_env(
     // files have no reason to touch `PIDASH_RUN_ID`, and `exec "$@"`
     // inherits it.
     apply_run_env(&mut cmd);
+    super::env_names::mirror_command_env(&mut cmd);
     cmd.arg("-ilc").arg(SHELL_SCRIPT).arg("bash").arg(program);
     cmd.args(args);
     cmd
@@ -1392,6 +1403,24 @@ mod tests {
     }
 
     #[test]
+    fn an_opendash_install_still_gives_agents_a_pidash() {
+        use super::super::self_exe::{opendash_bin_name, pidash_bin_name};
+        let data_dir = tempfile::tempdir().expect("tempdir for data dir");
+        let target = current_exe_canonical().expect("current exe resolves");
+        let dir = ensure_daemon_links(data_dir.path(), &target);
+        assert_eq!(
+            std::fs::read_link(dir.join(opendash_bin_name())).expect("opendash pin"),
+            target
+        );
+        // Agent guidance says `pidash issue …`: the daemon's private pin
+        // keeps that working on an `opendash` install.
+        assert_eq!(
+            std::fs::read_link(dir.join(pidash_bin_name())).expect("pidash pin"),
+            target
+        );
+    }
+
+    #[test]
     fn mismatch_warning_names_both_paths_and_version() {
         let running = PathBuf::from("/home/op/.local/bin/pidash");
         let daemon = PathBuf::from("/home/op/.local/lib/pidash-test/pidash");
@@ -1431,6 +1460,33 @@ mod tests {
             None,
             "outside an agent run must print nothing"
         );
+    }
+
+    /// Rename P6: the agent sees every runner variable under both
+    /// spellings, including the ones the wrapper script re-exports.
+    #[cfg(not(target_os = "windows"))]
+    #[tokio::test]
+    async fn agent_env_carries_both_spellings() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let token_path = dir.path().join("model.token");
+        std::fs::write(&token_path, "tok\n").expect("write token");
+        let env = AgentEnv {
+            config_dir: Some(dir.path().join("cfg")),
+            data_dir: Some(dir.path().join("data")),
+            model_token_file: Some(token_path),
+            ..AgentEnv::default()
+        };
+        let script = "for n in CONFIG_DIR DATA_DIR GATEWAY_TOKEN AGENT_CWD; do \
+                      eval \"o=\\${PIDASH_$n-} p=\\${OPENDASH_$n-}\"; \
+                      [ -n \"$o\" ] && [ \"$o\" = \"$p\" ] || echo \"MISMATCH $n\"; done; \
+                      echo checked";
+        let mut cmd = login_shell_command_with_env("sh", &["-c", script], Some(dir.path()), &env);
+        cmd.env_remove("BASH_ENV");
+        cmd.kill_on_drop(true);
+        let out = cmd.output().await.expect("spawn");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(stdout.contains("checked"), "stdout={stdout}");
+        assert!(!stdout.contains("MISMATCH"), "stdout={stdout}");
     }
 
     #[cfg(not(target_os = "windows"))]

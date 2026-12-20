@@ -17,7 +17,7 @@ export type AppMechanism = "provider" | "key" | "none";
  * anything else — including an omitted mechanism on older catalogs —
  * reads as provider, which reserves the handoff tab (CLOUD-025).
  */
-export function appMechanism(authType: string | undefined): AppMechanism {
+export function appMechanism(authType: string | null | undefined): AppMechanism {
   if (authType === "api_key") return "key";
   if (authType === "none") return "none";
   return "provider";

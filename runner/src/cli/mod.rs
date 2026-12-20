@@ -244,7 +244,8 @@ pub const PIDASH_DEPRECATION_NOTICE: &str = "warning: `pidash` is now `opendash`
 `opendash` command instead; `pidash` is deprecated and kept only for compatibility. \
 (Set PIDASH_NO_DEPRECATION_WARNING=1 to hide this.)";
 
-/// Whether the `opendash` alias sits beside this binary, so the notice
+/// Whether an `opendash` command (a real file from rev 5 on, an alias on
+/// 0.1.38–0.1.40) sits beside this binary, so the notice
 /// names a command that exists.
 pub fn opendash_alias_installed() -> bool {
     use crate::util::self_exe::{alias_bin_name, self_exe};
@@ -483,6 +484,32 @@ pub enum Command {
 
 pub async fn run(cli: Cli) -> Result<()> {
     crate::util::logging::init(&cli.log)?;
+    // The daemon, before it resolves or opens anything, moves the folders
+    // an install from before the Open Dash rename lives in. Only the
+    // daemon: every other command may run beside a daemon that is still
+    // using them.
+    if matches!(cli.command, Some(Command::Run(_))) {
+        let migration = crate::util::paths::migrate_legacy_default_dirs(
+            cli.config_dir.as_deref(),
+            cli.data_dir.as_deref(),
+        );
+        for note in &migration.moved {
+            tracing::info!("{note}");
+        }
+        for note in &migration.failed {
+            tracing::warn!("{note}");
+        }
+        // Only the daemon moves keychain items too, for the same reason.
+        crate::config::secrets::move_legacy_items_on_read();
+    }
+    // A keychain item macOS refused to this binary is asked for again only by
+    // a one-shot command a person runs in a terminal (`opendash auth status`,
+    // as the refusal message says). Long-running and internal commands never
+    // ask again, terminal or not: each config reload or poll would reopen the
+    // dialog.
+    if !may_ask_again_from_a_terminal(cli.command.as_ref()) {
+        crate::config::secrets::never_ask_again_for_refused_items();
+    }
     let paths = crate::util::paths::Paths::resolve(cli.config_dir.clone(), cli.data_dir.clone())?;
     tracing::debug!(?paths, "resolved runner paths");
 
@@ -589,6 +616,17 @@ fn run_crud(code: i32) -> Result<()> {
     }
 }
 
+/// Whether `command` is one a person runs once and waits for, so a refused
+/// keychain item may be asked for again when it runs in a terminal. Not the
+/// daemon (`__run`), the TUI (it polls the config every half second), or
+/// the internal verbs other programs run (`__managed`, `__engine`).
+fn may_ask_again_from_a_terminal(command: Option<&Command>) -> bool {
+    !matches!(
+        command,
+        Some(Command::Run(_) | Command::Tui(_) | Command::Managed(_) | Command::EngineHelper(_))
+    )
+}
+
 /// Whether `command` gets the broken-pipe hook (see `util::broken_pipe`).
 /// Everything except the long-running daemon (`pidash __run`), whose
 /// behaviour on a broken socket or child pipe must not change. The
@@ -604,6 +642,31 @@ mod broken_pipe_scope_tests {
 
     fn command(argv: &[&str]) -> Option<Command> {
         Cli::try_parse_from(argv).expect("parse argv").command
+    }
+
+    /// Only one-shot commands may ask for a refused keychain item again.
+    #[test]
+    fn long_running_and_internal_commands_never_ask_again() {
+        for argv in [
+            &["pidash", "__run"][..],
+            &["pidash", "tui"][..],
+            &["pidash", "__engine", "model-token"][..],
+        ] {
+            assert!(
+                !may_ask_again_from_a_terminal(command(argv).as_ref()),
+                "{argv:?} may ask again"
+            );
+        }
+        for argv in [
+            &["pidash", "auth", "status"][..],
+            &["pidash", "status"][..],
+            &["pidash"][..],
+        ] {
+            assert!(
+                may_ask_again_from_a_terminal(command(argv).as_ref()),
+                "{argv:?} may not ask again"
+            );
+        }
     }
 
     #[test]
@@ -641,11 +704,11 @@ mod tests {
             .chain(args.iter().copied())
             .map(str::to_owned)
             .collect();
-        let env: Vec<(String, String)> =
-            env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
-        let lookup = move |key: &str| {
-            env.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
-        };
+        let env: Vec<(String, String)> = env
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        let lookup = move |key: &str| env.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
         super::should_warn_pidash_deprecated(invoked, &argv, tty, alias, &lookup)
     }
 
@@ -667,7 +730,13 @@ mod tests {
         for internal in ["__run", "__managed", "connect"] {
             assert!(!warn("pidash", &[internal], true, true, &[]), "{internal}");
         }
-        assert!(!warn("pidash", &["issue"], true, true, &[("PIDASH_RUN_ID", "r1")]));
+        assert!(!warn(
+            "pidash",
+            &["issue"],
+            true,
+            true,
+            &[("PIDASH_RUN_ID", "r1")]
+        ));
         assert!(!warn("pidash", &["status"], false, true, &[]));
         assert!(!warn("pidash", &["status"], true, false, &[]));
         assert!(!warn(
@@ -678,7 +747,13 @@ mod tests {
             &[("PIDASH_NO_DEPRECATION_WARNING", "1")]
         ));
         // Blank values count as unset.
-        assert!(warn("pidash", &["status"], true, true, &[("PIDASH_RUN_ID", " ")]));
+        assert!(warn(
+            "pidash",
+            &["status"],
+            true,
+            true,
+            &[("PIDASH_RUN_ID", " ")]
+        ));
     }
 
     /// Every name clap serves must appear in [`COMMAND_CLASSES`]. A new

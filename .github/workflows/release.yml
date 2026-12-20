@@ -13,13 +13,21 @@
 # * hands it to the protected publisher, which creates the release tags and
 #   publishes exactly the scanned files
 #
-# Dual tags: every runner release is published twice from one build, as
-# `opendash-vX.Y.Z` (what new installs use) and `pidash-vX.Y.Z` (installed
-# runners up to 0.1.38 only fetch this one). The binaries are built once and
-# shared; each tag gets its own stamped install.sh / install.ps1 and its own
-# release-manifest.json (which names its tag) and Sigstore bundle. The
+# Two release lines from one build (rename design §5 "P2, rev 5"):
+# `pidash-vX.Y.Z` carries what cargo-dist builds, the `pidash-<target>`
+# archives (both commands, `pidash` and `opendash`), `pidash-installer.*`
+# and the MSI; `opendash-vX.Y.Z` carries the `opendash` line, derived from
+# those by runner/scripts/make_opendash_line.py: `opendash-<target>` archives
+# with `opendash` only and `opendash-installer.*` (no MSI yet). Each tag gets
+# its own stamped install.sh / install.ps1, its own signed manifest (which
+# names its tag) and Sigstore bundle. The opendash tag's manifest is
+# `opendash-release-manifest.json`: runners 0.1.39-0.1.40 ask opendash-v for
+# `release-manifest.json` first and fall back to pidash-v only on a 404,
+# which keeps them updating from the archives that carry their `pidash`. The
 # `pidash-v` release is GitHub's "Latest": cargo-dist's updater (axoupdater)
-# asks /releases/latest first and can only parse `pidash-v` tags.
+# in installed runners asks /releases/latest first and parses only `pidash-v`
+# tags; run for app `opendash` it skips that release (it has no
+# `opendash-installer`) and lists the releases instead.
 # docs/wiki/15-releasing.md has the rule.
 #
 # Publication gate (.github/publication-gate/README.md): nothing here runs
@@ -200,6 +208,7 @@ jobs:
         with:
           name: cargo-dist-cache
           path: ~/.cargo/bin/cargo-dist
+          retention-days: 1
       # sure would be cool if github gave us proper conditionals...
       # so here's a doubly-nested ternary-via-truthiness to try to provide the best possible
       # functionality based on whether this is a pull_request, and whether it's from a fork.
@@ -216,6 +225,7 @@ jobs:
         with:
           name: artifacts-plan-dist-manifest
           path: plan-dist-manifest.json
+          retention-days: 1
 
   # Build and packages all the platform-specific things
   build-local-artifacts:
@@ -373,6 +383,7 @@ jobs:
           path: |
             ${{ steps.cargo-dist.outputs.paths }}
             ${{ env.BUILD_MANIFEST_NAME }}
+          retention-days: 3
 
   # Build and package all the platform-agnostic(ish) things
   build-global-artifacts:
@@ -420,6 +431,7 @@ jobs:
           path: |
             ${{ steps.cargo-dist.outputs.paths }}
             ${{ env.BUILD_MANIFEST_NAME }}
+          retention-days: 3
   # Finish the candidate: every byte that will be published is produced
   # here, before the scan. Nothing in this job can publish anything.
   candidate:
@@ -451,10 +463,19 @@ jobs:
           # The granular manifests and the plan are build bookkeeping, not
           # release assets.
           rm -f candidate/files/*-dist-manifest.json candidate/files/plan-dist-manifest.json candidate/files/dist-manifest.json
-      # Candidate layout: candidate/files holds the assets both tags share
-      # (archives, checksums, cargo-dist installers, MSI), built once;
-      # candidate/tags/<tag>/ holds what differs per tag (the stamped
-      # wrappers and the release manifest); candidate/release the text.
+      # Candidate layout: candidate/files holds the pidash line's built assets
+      # (archives with both commands, checksums, cargo-dist installers, MSI),
+      # published under the pidash tag only; candidate/tags/<pidash tag>/
+      # holds that tag's stamped wrappers and manifest; candidate/tags/
+      # <opendash tag>/ holds the whole opendash line (its archives,
+      # checksums, installers, wrappers and manifest); candidate/release the
+      # text.
+      - name: Build the opendash line from the pidash line
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I runner/scripts/make_opendash_line.py \
+            --assets candidate/files --out "candidate/tags/$OPENDASH_TAG"
       #
       # The install.sh / install.ps1 wrappers ship alongside the cargo-dist
       # artifacts. Each one installs only bytes it verified: it is stamped
@@ -470,10 +491,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for t in "$TAG" "$OPENDASH_TAG"; do
-            python3 -I runner/scripts/pin_install_wrappers.py --tag "$t" \
-              --assets candidate/files --out "candidate/tags/$t" runner/install.sh runner/install.ps1
-          done
+          python3 -I runner/scripts/pin_install_wrappers.py --tag "$TAG" \
+            --assets candidate/files --out "candidate/tags/$TAG" runner/install.sh runner/install.ps1
+          python3 -I runner/scripts/pin_install_wrappers.py --tag "$OPENDASH_TAG" \
+            --assets "candidate/tags/$OPENDASH_TAG" --out "candidate/tags/$OPENDASH_TAG" runner/install.sh runner/install.ps1
       - name: Write the release text
         env:
           PRERELEASE: ${{ fromJson(needs.plan.outputs.val).announcement_is_prerelease }}
@@ -484,13 +505,22 @@ jobs:
           mkdir -p candidate/release
           printf 'Open Dash runner v%s\n' "${TAG#pidash-v}" > candidate/release/title.txt
           printf '%s\n' "$PRERELEASE" > candidate/release/prerelease.txt
-          # One set of notes per tag: each release's links point at itself.
-          for t in "$TAG" "$OPENDASH_TAG"; do
-            {
-              printf 'Published as `%s` (new installs) and `%s` (kept so runners installed before the Open Dash rename keep updating), with the same binaries.\n\n' "$OPENDASH_TAG" "$TAG"
-              printf '%s\n' "$ANNOUNCEMENT_BODY" | sed "s#/releases/download/$TAG/#/releases/download/$t/#g"
-            } > "candidate/release/$t.md"
-          done
+          # One set of notes per line. The pidash line keeps cargo-dist's
+          # notes (they name its own assets); the opendash line's assets are
+          # derived after cargo-dist, so its notes are written here.
+          {
+            printf 'The `pidash` line: installs `pidash` and `opendash`, and keeps runners installed before the Open Dash rename updating. New installs use [`%s`](https://github.com/%s/releases/tag/%s).\n\n' "$OPENDASH_TAG" "$GITHUB_REPOSITORY" "$OPENDASH_TAG"
+            printf '%s\n' "$ANNOUNCEMENT_BODY"
+          } > "candidate/release/$TAG.md"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$OPENDASH_TAG"
+          {
+            printf 'Open Dash runner %s: installs the `opendash` command.\n\n' "${OPENDASH_TAG#opendash-v}"
+            printf '## Install\n\n'
+            printf 'macOS and Linux:\n\n```sh\ncurl --proto %s --tlsv1.2 -LsSf %s/install.sh | sh\n```\n\n' "'=https'" "$base"
+            printf 'Windows (PowerShell):\n\n```powershell\nirm %s/install.ps1 | iex\n```\n\n' "$base"
+            printf 'On a computer with the `pidash` runner, this replaces it with `opendash`; sign-in, settings and runners are kept. The same build is published as [`%s`](https://github.com/%s/releases/tag/%s) for `pidash` installs.\n\n' "$TAG" "$GITHUB_REPOSITORY" "$TAG"
+            printf 'Verify a download against the signed `opendash-release-manifest.json`: see release/verify/README.md.\n'
+          } > "candidate/release/$OPENDASH_TAG.md"
       # The gate comes from the commit this guarded dispatch runs on (main),
       # not from the staged commit, which may carry an older checker.
       - name: Checkout the gate from main
@@ -501,8 +531,9 @@ jobs:
           persist-credentials: false
       # The signed release manifests, one per tag: every asset of that tag's
       # release with its digest, for users to verify a download against
-      # (release/verify/README.md). Each is built over the shared assets plus
-      # that tag's wrappers, assembled by hard link beside the candidate.
+      # (release/verify/README.md). The pidash tag's is built over the pidash
+      # assets plus its wrappers, the opendash tag's over its own directory,
+      # each assembled by hard link beside the candidate.
       # They are written before the scan, so they are part of the scanned
       # candidate; the publisher signs these exact bytes.
       - name: Write the release manifests
@@ -512,10 +543,16 @@ jobs:
           for t in "$TAG" "$OPENDASH_TAG"; do
             dir="manifest-build/$t"
             mkdir -p "$dir"
-            cp -l candidate/files/* "candidate/tags/$t"/* "$dir/"
+            if [ "$t" = "$TAG" ]; then
+              cp -l candidate/files/* "candidate/tags/$t"/* "$dir/"
+              name=release-manifest.json
+            else
+              cp -l "candidate/tags/$t"/* "$dir/"
+              name=opendash-release-manifest.json
+            fi
             python3 -I release/verify/release_manifest.py build "$dir" \
               --family runner --tag "$t" --commit "$SHA" --repository "$GITHUB_REPOSITORY"
-            cp "$dir/release-manifest.json" "candidate/tags/$t/release-manifest.json"
+            cp "$dir/$name" "candidate/tags/$t/$name"
           done
       - id: record
         name: Record the candidate
@@ -529,6 +566,7 @@ jobs:
           name: release-candidate
           path: candidate
           if-no-files-found: error
+          retention-days: 7
 
   # Scan and test the final candidate: the published files, the release text
   # and the source tree of the commit the tag will point at.
@@ -599,20 +637,50 @@ jobs:
           esac
           ( cd candidate/files && sha256sum -c --ignore-missing --quiet *.sha256 ) || {
             echo "::error::a published checksum does not match its file"; exit 1; }
+          # The pidash archive carries opendash too; the opendash archive
+          # carries opendash only, which names itself.
+          test -n "$(find smoke -type f -name opendash -perm -u+x | head -n1)" ||
+            { echo "::error::no opendash binary in $archive"; exit 1; }
+          oarchive="candidate/tags/$OPENDASH_TAG/opendash-x86_64-unknown-linux-gnu.tar.xz"
+          test -f "$oarchive" || { echo "::error::$oarchive is missing from the candidate"; exit 1; }
+          mkdir osmoke
+          tar -xJf "$oarchive" -C osmoke
+          test -z "$(find osmoke -name pidash | head -n1)" || { echo "::error::$oarchive holds pidash"; exit 1; }
+          obin="$(find osmoke -type f -name opendash -perm -u+x | head -n1)"
+          test -n "$obin" || { echo "::error::no opendash binary in $oarchive"; exit 1; }
+          out="$("$obin" --version)"
+          echo "$out"
+          case "$out" in
+            "opendash ${TAG#pidash-v}") ;;
+            *) echo "::error::opendash reports '$out', expected version ${TAG#pidash-v}"; exit 1 ;;
+          esac
+          ( cd "candidate/tags/$OPENDASH_TAG" && sha256sum -c --quiet ./*.sha256 ) || {
+            echo "::error::an opendash checksum does not match its file"; exit 1; }
       - name: Each tag has its own wrappers and manifest
         shell: bash
         run: |
           set -euo pipefail
           for t in "$TAG" "$OPENDASH_TAG"; do
             d="candidate/tags/$t"
-            for f in install.sh install.ps1 release-manifest.json; do
+            line="${t%%-v*}"
+            if [ "$line" = opendash ]; then m=opendash-release-manifest.json; else m=release-manifest.json; fi
+            for f in install.sh install.ps1 "$m"; do
               test -f "$d/$f" || { echo "::error::$d/$f is missing from the candidate"; exit 1; }
             done
             grep -qx "RELEASE_TAG='$t'" "$d/install.sh" || { echo "::error::$d/install.sh is not stamped with $t"; exit 1; }
+            grep -qx "LINE='$line'" "$d/install.sh" || { echo "::error::$d/install.sh is not stamped with line $line"; exit 1; }
             grep -qF "\$releaseTag = '$t'" "$d/install.ps1" || { echo "::error::$d/install.ps1 is not stamped with $t"; exit 1; }
-            got="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag"])' "$d/release-manifest.json")"
-            [ "$got" = "$t" ] || { echo "::error::$d/release-manifest.json names $got, not $t"; exit 1; }
+            got="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag"])' "$d/$m")"
+            [ "$got" = "$t" ] || { echo "::error::$d/$m names $got, not $t"; exit 1; }
             test -f "candidate/release/$t.md" || { echo "::error::no release notes for $t"; exit 1; }
+          done
+          # The opendash tag answers no release-manifest.json (see the header)
+          # and carries nothing of the pidash line.
+          d="candidate/tags/$OPENDASH_TAG"
+          test ! -e "$d/release-manifest.json" || { echo "::error::$d has a release-manifest.json"; exit 1; }
+          if ls "$d" | grep -q '^pidash'; then echo "::error::$d carries pidash assets"; exit 1; fi
+          for f in opendash-installer.sh opendash-installer.ps1; do
+            test -f "$d/$f" || { echo "::error::$d/$f is missing from the candidate"; exit 1; }
           done
       - id: approve
         name: Approve this exact candidate
@@ -679,16 +747,23 @@ jobs:
         with:
           cosign-release: v3.1.6
       # Each tag's release is assembled by hard link from the verified
-      # candidate (shared assets plus that tag's own files) and its bundle,
-      # and verified as a whole as a user would download it.
+      # candidate (the pidash tag: the pidash assets plus its own files; the
+      # opendash tag: its own directory) and its bundle, and verified as a
+      # whole as a user would download it.
       - name: Sign the release manifests
         shell: bash
         run: |
           set -euo pipefail
           for t in "$TAG" "$OPENDASH_TAG"; do
             mkdir -p "publish/$t"
-            cp -l candidate/files/* "candidate/tags/$t"/* "publish/$t/"
-            cosign sign-blob --yes --bundle "publish/$t/release-manifest.json.sigstore.json" "candidate/tags/$t/release-manifest.json"
+            if [ "$t" = "$TAG" ]; then
+              cp -l candidate/files/* "candidate/tags/$t"/* "publish/$t/"
+              m=release-manifest.json
+            else
+              cp -l "candidate/tags/$t"/* "publish/$t/"
+              m=opendash-release-manifest.json
+            fi
+            cosign sign-blob --yes --bundle "publish/$t/$m.sigstore.json" "candidate/tags/$t/$m"
             python3 -I source/release/verify/release_manifest.py verify "publish/$t" \
               --family runner --tag "$t" --repository "$GITHUB_REPOSITORY"
           done

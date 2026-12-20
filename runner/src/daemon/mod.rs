@@ -46,9 +46,6 @@ pub async fn run(config: Config, creds: Credentials, paths: Paths, opts: Options
     // recreated on every start so it follows self-updates. Runs re-ensure it
     // too (see `Supervisor::handle_assign`), so a deleted pin heals itself.
     crate::util::shell::ensure_daemon_pidash_link(&paths.data_dir);
-    // An install updated in place by a `pidash` older than the alias has no
-    // `opendash` yet; lay it now (installer-owned installs only).
-    crate::cli::update::ensure_installer_alias();
     // Desktop/package-manager installs have no cargo-dist receipt. They
     // still need discovery when the engine is installed after service start.
     let discovery = tokio::spawn(crate::pidash_agent::locate::discover_missing());

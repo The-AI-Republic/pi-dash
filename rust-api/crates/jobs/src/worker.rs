@@ -68,6 +68,20 @@ pub type Handler = Arc<
         + Sync,
 >;
 
+/// Task-name namespace handlers are registered under.
+pub const TASK_NAMESPACE: &str = "pi_dash.";
+/// The same namespace under the Open Dash name. Rows carrying it are
+/// accepted (rename design P6: accept before emit); nothing enqueues it yet.
+pub const TASK_NAMESPACE_OPEN_DASH: &str = "open_dash.";
+
+/// The registered twin of a task name in the Open Dash namespace:
+/// `open_dash.bgtasks.x.y` -> `pi_dash.bgtasks.x.y`. `None` for any other
+/// name.
+pub fn registered_name(task: &str) -> Option<String> {
+    task.strip_prefix(TASK_NAMESPACE_OPEN_DASH)
+        .map(|rest| format!("{TASK_NAMESPACE}{rest}"))
+}
+
 /// The local handler table. Every Open Dash task name has a registered
 /// handler; an unregistered name is a bug the worker parks loudly.
 #[derive(Clone, Default)]
@@ -84,13 +98,18 @@ impl Registry {
         self.handlers.insert(task.into(), handler);
     }
 
+    /// The handler for `task`. A name in the Open Dash namespace resolves
+    /// to the handler registered under its `pi_dash.` twin
+    /// ([`registered_name`]), so a queue row written under either name runs.
     pub fn get(&self, task: &str) -> Option<&Handler> {
-        self.handlers.get(task)
+        self.handlers
+            .get(task)
+            .or_else(|| self.handlers.get(registered_name(task)?.as_str()))
     }
 
-    /// True when a local handler owns `task`.
+    /// True when a local handler owns `task`, under either namespace.
     pub fn owns(&self, task: &str) -> bool {
-        self.handlers.contains_key(task)
+        self.get(task).is_some()
     }
 
     /// Names with a registered handler, sorted. The worker builder
@@ -533,6 +552,16 @@ mod tests {
         registry.register("t", handler_for(Ok(Verdict::Ack)));
         assert!(registry.owns("t"));
         assert!(!registry.owns("other"));
+
+        // A handler registered under `pi_dash.` also answers to the same
+        // name under `open_dash.`; the reverse and other names do not.
+        registry.register("pi_dash.bgtasks.x.y", handler_for(Ok(Verdict::Ack)));
+        assert!(registry.owns("pi_dash.bgtasks.x.y"));
+        assert!(registry.owns("open_dash.bgtasks.x.y"));
+        assert!(registry.get("open_dash.bgtasks.x.y").is_some());
+        assert!(!registry.owns("open_dash.bgtasks.x.z"));
+        assert!(!registry.owns("open_dash.t"));
+        assert_eq!(registered_name("pi_dash.bgtasks.x.y"), None);
     }
 
     #[test]

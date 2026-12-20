@@ -1,6 +1,6 @@
 [package]
 name = "pidash"
-version = "0.1.39"
+version = "0.1.41"
 edition = "2024"
 rust-version = "1.93"
 description = "Open Dash local runner: connects a dev machine to the Open Dash cloud and runs assigned agent tasks."
@@ -12,6 +12,12 @@ default-run = "pidash"
 [[bin]]
 name = "pidash"
 path = "src/main.rs"
+
+# The same program under the Open Dash name (design §5 "P2, rev 5").
+# `pidash-v*` archives carry both commands; `opendash-v*` archives only this one.
+[[bin]]
+name = "opendash"
+path = "src/bin/opendash.rs"
 
 [lib]
 name = "pidash"
@@ -96,6 +102,10 @@ zbus = { version = "4", default-features = false, features = ["blocking", "async
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
+# The OSStatus inside keyring's PlatformFailure (config::secrets: only a
+# user's Deny/Cancel is remembered). Same major version keyring uses, so
+# the error type downcasts.
+security-framework = "3"
 # Agent keychain presence probe (agent::keychain, NEWPIDASH-397) is a
 # `security find-generic-password` subprocess: no extra dependencies.
 # Process inspection for ownership-proven group signalling

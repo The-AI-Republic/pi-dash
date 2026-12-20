@@ -1,5 +1,5 @@
 ---
-name: pidash
+name: opendash
 description: Use when the user wants to work with Open Dash from the current coding workspace through the pidash CLI — issues, comments, pages, states, labels, runners, or schedulers.
 metadata:
   short-description: Use Open Dash from a coding agent

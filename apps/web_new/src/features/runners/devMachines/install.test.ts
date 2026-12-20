@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
 
-import { RUNNER_RELEASE_BASE } from "../../../shared/lib/runnerRelease.js";
+import { RUNNER_MSI_RELEASE_BASE, RUNNER_RELEASE_BASE } from "../../../shared/lib/runnerRelease.js";
 import { INSTALL_BLOCKS, INSTALL_PREREQUISITE, WINDOWS_MSI_URL } from "./install.js";
 
 describe("install catalogue", () => {
@@ -24,7 +24,9 @@ describe("install catalogue", () => {
     expect(INSTALL_BLOCKS[2]?.download).toBe(WINDOWS_MSI_URL);
     expect(INSTALL_BLOCKS[0]?.command).toContain(`${RUNNER_RELEASE_BASE}/install.sh`);
     expect(INSTALL_BLOCKS[1]?.command).toContain(`${RUNNER_RELEASE_BASE}/install.ps1`);
-    expect(WINDOWS_MSI_URL.startsWith(`${RUNNER_RELEASE_BASE}/`)).toBe(true);
+    // The MSI ships on the pidash line only: the same version's pidash-v tag.
+    expect(WINDOWS_MSI_URL.startsWith(`${RUNNER_MSI_RELEASE_BASE}/`)).toBe(true);
+    expect(WINDOWS_MSI_URL).toContain("releases/download/pidash-v");
     for (const block of INSTALL_BLOCKS) expect(block.command).not.toContain("releases/latest");
     expect(WINDOWS_MSI_URL.endsWith(".msi")).toBe(true);
   });

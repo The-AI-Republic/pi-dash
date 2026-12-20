@@ -48,13 +48,10 @@ pub const RELEASE_DOWNLOAD_URL_ENV: &str = "PIDASH_RELEASE_DOWNLOAD_URL";
 /// Target triple this binary was built for (`build.rs`).
 pub const BUILD_TARGET: &str = env!("PIDASH_BUILD_TARGET");
 
-/// cargo-dist's archive name for a target.
+/// cargo-dist's `pidash-v` archive name for a target. An install's own
+/// archive depends on its line: [`crate::util::self_exe::Line::archive_name`].
 pub fn archive_name(target: &str) -> String {
-    if target.contains("windows") {
-        format!("pidash-{target}.zip")
-    } else {
-        format!("pidash-{target}.tar.xz")
-    }
+    crate::util::self_exe::Line::Pidash.archive_name(target)
 }
 
 /// `std::fs::canonicalize` returns `\\?\C:\...` verbatim paths on Windows,
@@ -146,6 +143,7 @@ pub async fn install_release(cli_version: &str, root: &Path) -> Result<InstallOu
         BUILD_TARGET,
         root,
         &crate::release::Signatures::Sigstore,
+        crate::util::self_exe::install_line(),
     )
     .await
 }
@@ -156,14 +154,21 @@ async fn install_release_from(
     target: &str,
     root: &Path,
     signatures: &crate::release::Signatures,
+    line: crate::util::self_exe::Line,
 ) -> Result<InstallOutcome> {
     let windows = target.contains("windows");
     let linux = target.contains("linux");
     let staging = create_staging(root).await?;
     let result = async {
-        let staged =
-            crate::release::fetch_and_stage(base, cli_version, target, staging.path(), signatures)
-                .await?;
+        let staged = crate::release::fetch_and_stage(
+            base,
+            cli_version,
+            target,
+            staging.path(),
+            signatures,
+            line,
+        )
+        .await?;
         let root = root.to_path_buf();
         let tag = staged.tag.clone();
         blocking(move || install_from_extracted(&staged.extracted, &root, windows, linux))
@@ -193,6 +198,7 @@ pub async fn install_release_dir(
         BUILD_TARGET,
         root,
         &crate::release::Signatures::Sigstore,
+        crate::util::self_exe::install_line(),
     )
     .await
 }
@@ -203,6 +209,7 @@ async fn install_from_release_dir(
     target: &str,
     root: &Path,
     signatures: &crate::release::Signatures,
+    line: crate::util::self_exe::Line,
 ) -> Result<InstallOutcome> {
     let windows = target.contains("windows");
     let linux = target.contains("linux");
@@ -217,10 +224,11 @@ async fn install_from_release_dir(
         // into place with a rename, and `dir` (a temp directory) may be on
         // another filesystem. A file missing here is reported by the
         // verification below, which names it.
+        let (manifest_name, bundle_name) = crate::release::manifest_files(line);
         let names = [
-            crate::release::MANIFEST_NAME.to_string(),
-            crate::release::BUNDLE_NAME.to_string(),
-            archive_name(target),
+            manifest_name.to_string(),
+            bundle_name.to_string(),
+            line.archive_name(target),
         ];
         {
             let (dir, staging) = (dir.to_path_buf(), staging.path().to_path_buf());
@@ -237,7 +245,8 @@ async fn install_from_release_dir(
             .await?;
         }
         let staged =
-            crate::release::stage_from_dir(staging.path(), cli_version, target, signatures).await?;
+            crate::release::stage_from_dir(staging.path(), cli_version, target, signatures, line)
+                .await?;
         let root = root.to_path_buf();
         let tag = staged.tag.clone();
         blocking(move || install_from_extracted(&staged.extracted, &root, windows, linux))
@@ -1105,6 +1114,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap();
@@ -1139,6 +1149,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap_err();
@@ -1164,6 +1175,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::RejectAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap_err();
@@ -1197,6 +1209,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap_err();
@@ -1227,6 +1240,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap();
@@ -1257,6 +1271,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap();
@@ -1290,6 +1305,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap_err();
@@ -1321,6 +1337,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap_err();
@@ -1340,6 +1357,7 @@ mod tests {
             "x86_64-unknown-linux-gnu",
             &root,
             &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap_err();
@@ -1369,6 +1387,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap();
@@ -1412,6 +1431,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap();
@@ -1442,6 +1462,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap_err();
@@ -1469,6 +1490,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::RejectAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap_err();
@@ -1484,6 +1506,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap_err();
@@ -1538,6 +1561,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap_err();

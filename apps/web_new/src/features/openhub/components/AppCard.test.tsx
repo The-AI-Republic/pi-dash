@@ -309,4 +309,28 @@ describe("AppCard", () => {
     );
     expect(screen.getByTestId("app-card-icon").getAttribute("src")?.startsWith("data:image/svg+xml,")).toBe(true);
   });
+
+  it("renders a null-icon row from the Hub without a broken image (PDASHOSS01-505)", () => {
+    renderCard(card({ appId: "app-notion", name: "Notion", iconUrl: null, iconSvgFallback: TINY_SVG }));
+    expect(screen.getByTestId("app-card-icon").getAttribute("src")?.startsWith("data:image/svg+xml,")).toBe(true);
+    // The failed graphic has no external address to fall to: the tile, not a broken <img>.
+    fireEvent.error(screen.getByTestId("app-card-icon"));
+    expect(screen.queryByTestId("app-card-icon")).not.toBeInTheDocument();
+    expect(screen.getByTestId("app-card-tile")).toHaveTextContent("N");
+  });
+
+  it("falls to the proxied address when the graphic is null", () => {
+    renderCard(card({ iconSvgFallback: null, iconUrl: "https://cdn.example.com/icon.png" }));
+    expect(screen.getByTestId("app-card-icon")).toHaveAttribute(
+      "src",
+      "https://api.test/api/openhub/apps/icon/?url=https%3A%2F%2Fcdn.example.com%2Ficon.png"
+    );
+  });
+
+  it("renders no image when both icon fields are null", () => {
+    renderCard(card({ name: "Beeminder", iconSvgFallback: null, iconUrl: null, description: null }));
+    expect(screen.queryByTestId("app-card-icon")).not.toBeInTheDocument();
+    expect(screen.getByTestId("app-card-tile")).toHaveTextContent("B");
+    expect(screen.getByTestId("app-card").querySelector("p")).toBeNull();
+  });
 });

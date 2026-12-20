@@ -4,16 +4,18 @@
 
 """Stage the bundled CLI for the desktop release (no wildcard executable selection).
 
-Only `pidash` is staged. The Pi Dash Agent is owned by the CLI release
-(`engine/<version>/` installed by `pidash engine install`) and is never part
-of the desktop bundle.
+One command is staged: `opendash` from an `opendash-v` release (rename
+design rev 5: its archives `opendash-<target>` hold `opendash` only), or
+`pidash` from a `pidash-v` release or an `opendash-v` release up to 0.1.40,
+whose archives are `pidash-<target>`. The Open Dash Agent is owned by the CLI
+release (`engine/<version>/` installed by `<cli> engine install`) and is
+never part of the desktop bundle.
 
-`--runner-tag` must name one runner release (`opendash-vX.Y.Z`, or its legacy
-twin `pidash-vX.Y.Z`). The archives
-are taken from that release only after its signed manifest verifies
-(release/verify/release_manifest.py, cosign pinned to release.yml on main),
-and the staged `pidash` comes from exactly the bytes that were checked. Any
-failure stages nothing.
+`--runner-tag` must name one runner release (`opendash-vX.Y.Z`, or
+`pidash-vX.Y.Z`). The archives are taken from that release only after its
+signed manifest verifies (release/verify/release_manifest.py, cosign pinned
+to release.yml on main), and the staged command comes from exactly the bytes
+that were checked. Any failure stages nothing.
 """
 
 import argparse
@@ -49,19 +51,57 @@ def targets(target):
     raise ValueError(f"Unsupported bundle target: {target}")
 
 
-def assets(target):
+COMMANDS = ("opendash", "pidash")
+
+
+def assets(target, command="opendash"):
     """Exact release asset and member names, including Windows executable suffixes."""
+    if command not in COMMANDS:
+        raise ValueError(f"unknown command {command!r}")
     windows = target.endswith("windows-msvc")
     suffix = ".exe" if windows else ""
     archive_suffix = ".zip" if windows else ".tar.xz"
     return [
         (
             REPOSITORY,
-            f"pidash-{target}{archive_suffix}",
-            f"pidash{suffix}",
-            f"pidash{suffix}",
+            f"{command}-{target}{archive_suffix}",
+            f"{command}{suffix}",
+            f"{command}{suffix}",
         ),
     ]
+
+
+def release_asset_names(tag):
+    """The asset names of runner release TAG."""
+    out = subprocess.check_output(
+        ["gh", "release", "view", tag, "--repo", REPOSITORY, "--json", "assets", "-q", ".assets[].name"],
+        text=True,
+    )
+    return {line.strip() for line in out.splitlines() if line.strip()}
+
+
+def layout(tag, architectures, names):
+    """(command, manifest names) of release TAG, from its asset NAMES.
+
+    An `opendash-v` release from rev 5 on carries `opendash-<target>` archives
+    and `opendash-release-manifest.json`; it is bundled as `opendash`. Any
+    other runner release (a `pidash-v` one, or an `opendash-v` one up to
+    0.1.40) carries `pidash-<target>` and `release-manifest.json`; it is
+    bundled as `pidash`, as before.
+    """
+    verifier = release_manifest()
+    manifest = verifier.manifest_names(tag)
+    if manifest[0] in names and manifest[0] != verifier.MANIFEST_NAME:
+        # A rev-5 opendash-v release: opendash, for every target, or nothing.
+        missing = [
+            assets(a, "opendash")[0][1]
+            for a in architectures
+            if assets(a, "opendash")[0][1] not in names
+        ]
+        if missing:
+            raise ValueError(f"{tag} has no {', '.join(missing)} to bundle")
+        return "opendash", manifest
+    return "pidash", (verifier.MANIFEST_NAME, verifier.BUNDLE_NAME)
 
 
 def download(repo, tag, asset, pinned=None):
@@ -100,17 +140,18 @@ def download(repo, tag, asset, pinned=None):
     return payload
 
 
-def verified_runner_archives(tag, archives, cosign="cosign"):
+def verified_runner_archives(tag, archives, cosign="cosign", manifest=None):
     """{archive: bytes} for ARCHIVES of runner release TAG, read once and
-    checked against that release's signed manifest. Raises ValueError, and
-    returns nothing, unless every archive verifies."""
+    checked against that release's signed manifest (MANIFEST: its (manifest,
+    bundle) file names; by default the ones TAG's line publishes). Raises
+    ValueError, and returns nothing, unless every archive verifies."""
     verifier = release_manifest()
     if not verifier.FAMILIES["runner"]["tag"].match(tag or ""):
         raise ValueError(f"{tag!r} is not a runner release tag (opendash-vX.Y.Z or pidash-vX.Y.Z)")
     if not archives:
         raise ValueError("no archives to verify")
     with tempfile.TemporaryDirectory(prefix="pidash-runner-release-") as directory:
-        names = (verifier.MANIFEST_NAME, verifier.BUNDLE_NAME, *archives)
+        names = (*(manifest or verifier.manifest_names(tag)), *archives)
         command = ["gh", "release", "download", tag, "--repo", REPOSITORY, "--dir", directory]
         for name in names:
             command += ["--pattern", name]
@@ -171,15 +212,21 @@ def executable_bytes(payload, archive, member):
 
 
 def stage(target, runner_tag, output, cosign="cosign"):
+    """Stage the release's command into OUTPUT; returns its name."""
     output = Path(output)
+    verifier = release_manifest()
+    if not verifier.FAMILIES["runner"]["tag"].match(runner_tag or ""):
+        raise ValueError(f"{runner_tag!r} is not a runner release tag (opendash-vX.Y.Z or pidash-vX.Y.Z)")
+    architectures = targets(target)
+    command, manifest = layout(runner_tag, architectures, release_asset_names(runner_tag))
     wanted = [
         (architecture, archive, member, destination)
-        for architecture in targets(target)
-        for _, archive, member, destination in assets(architecture)
+        for architecture in architectures
+        for _, archive, member, destination in assets(architecture, command)
     ]
     # Verify every archive (both macOS slices) before anything is written.
     payloads = verified_runner_archives(
-        runner_tag, [archive for _, archive, _, _ in wanted], cosign=cosign
+        runner_tag, [archive for _, archive, _, _ in wanted], cosign=cosign, manifest=manifest
     )
     executables = [
         (architecture, destination, executable_bytes(payloads[archive], archive, member))
@@ -206,6 +253,7 @@ def stage(target, runner_tag, output, cosign="cosign"):
             else:
                 destination.write_bytes(paths[0].read_bytes())
             destination.chmod(0o755)
+    return command
 
 
 def main():
@@ -217,7 +265,8 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("bin"))
     parser.add_argument("--cosign", default=os.environ.get("COSIGN", "cosign"))
     args = parser.parse_args()
-    stage(args.target, args.runner_tag, args.output, cosign=args.cosign)
+    command = stage(args.target, args.runner_tag, args.output, cosign=args.cosign)
+    print(f"staged {command} from {args.runner_tag}")
 
 
 if __name__ == "__main__":

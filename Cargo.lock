@@ -3173,7 +3173,7 @@ dependencies = [
 
 [[package]]
 name = "pidash"
-version = "0.1.39"
+version = "0.1.41"
 dependencies = [
  "anyhow",
  "axoupdater",
@@ -3195,6 +3195,7 @@ dependencies = [
  "ratatui",
  "reqwest 0.12.28",
  "rusqlite",
+ "security-framework 3.7.0",
  "semver",
  "serde",
  "serde_json",

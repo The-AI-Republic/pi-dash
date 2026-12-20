@@ -13,3 +13,11 @@
 export const RUNNER_RELEASE_TAG = "opendash-v0.1.39";
 
 export const RUNNER_RELEASE_BASE = `https://github.com/The-AI-Republic/pi-dash/releases/download/${RUNNER_RELEASE_TAG}`;
+
+// The Windows MSI ships on the pidash line only (rename design rev 5: the
+// opendash-v release has no MSI yet), so its link names the same version's
+// pidash-v tag.
+export const RUNNER_MSI_RELEASE_BASE = RUNNER_RELEASE_BASE.replace(
+  `/download/${RUNNER_RELEASE_TAG}`,
+  `/download/${RUNNER_RELEASE_TAG.replace(/^opendash-v/, "pidash-v")}`
+);

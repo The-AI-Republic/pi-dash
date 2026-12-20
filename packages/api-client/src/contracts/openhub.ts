@@ -39,19 +39,21 @@ export async function getOpenhubStatus(client: ApiClient): Promise<OpenhubStatus
  * install state arrives as the installed flag or an installed status, and
  * the unfinished marker comes from the service's suggested action — never
  * derived locally. Icon sources prefer the self-hosted graphic, then the
- * proxied external address.
+ * proxied external address. The Hub sends null for an optional field it
+ * has no value for (an app with no icon, say), so every optional field
+ * accepts null and consumers treat null like an absent key.
  */
 export const OpenhubApp = z.object({
   appId: z.string(),
   slug: z.string(),
   name: z.string(),
-  description: z.optional(z.string()),
-  authType: z.optional(z.string()),
-  isInstalled: z.optional(z.boolean()),
-  status: z.optional(z.string()),
-  suggestedAction: z.optional(z.string()),
-  iconSvgFallback: z.optional(z.string()),
-  iconUrl: z.optional(z.string()),
+  description: z.optional(z.nullable(z.string())),
+  authType: z.optional(z.nullable(z.string())),
+  isInstalled: z.optional(z.nullable(z.boolean())),
+  status: z.optional(z.nullable(z.string())),
+  suggestedAction: z.optional(z.nullable(z.string())),
+  iconSvgFallback: z.optional(z.nullable(z.string())),
+  iconUrl: z.optional(z.nullable(z.string())),
 });
 export type OpenhubApp = z.infer<typeof OpenhubApp>;
 

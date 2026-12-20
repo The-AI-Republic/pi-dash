@@ -12,7 +12,7 @@
 // release URLs, except that the CLI ones point at the pinned runner
 // release rather than releases/latest; the pricing tier names and prices).
 
-import { RUNNER_RELEASE_BASE } from "../../shared/lib/runnerRelease.js";
+import { RUNNER_MSI_RELEASE_BASE, RUNNER_RELEASE_BASE } from "../../shared/lib/runnerRelease.js";
 
 /** Public repository the open-source panel and frame link to. */
 export const REPOSITORY_URL = "https://github.com/The-AI-Republic/pi-dash";
@@ -318,7 +318,7 @@ export const DOCS_TRUST_NOTES: readonly { title: string; body: string }[] = [
 export const DESKTOP_RELEASE_BASE = "https://pidash-desktop-releases.s3.us-west-2.amazonaws.com/downloads/latest";
 
 /** Standalone Windows CLI installer (CLOUD-006 MSI alternative, CLOUD-008 CLI card). */
-export const CLI_MSI_URL = `${RUNNER_RELEASE_BASE}/pidash-x86_64-pc-windows-msvc.msi`;
+export const CLI_MSI_URL = `${RUNNER_MSI_RELEASE_BASE}/pidash-x86_64-pc-windows-msvc.msi`;
 
 export interface DownloadFormat {
   label: string;
