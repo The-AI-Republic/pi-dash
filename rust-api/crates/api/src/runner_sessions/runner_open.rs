@@ -1093,6 +1093,19 @@ async fn open_transaction(
     .execute(&mut *tx)
     .await
     .map_err(TxnFail::from)?;
+    // Lock order Runner -> Session -> Run (NEWPIDASH-241 D7): take the
+    // runner row before the prior session. Capacity and poll lock the
+    // runner first, so locking the session first deadlocked against
+    // them and the open answered 500 (PDASHOSS01-507).
+    {
+        use pidash_db::entity::runner as runner_entity;
+        use sea_orm::{EntityTrait, QuerySelect};
+        runner_entity::Entity::find_by_id(runner.id)
+            .lock_exclusive()
+            .one(&TxConn::new(&mut tx))
+            .await
+            .map_err(TxnFail::from)?;
+    }
     let prior = runner_session::open_prior_select(runner.id)
         .one(&TxConn::new(&mut tx))
         .await
@@ -1926,5 +1939,165 @@ mod tests {
         // `AutoSi` would otherwise emit 9 digits.
         let nanos = frac + chrono::Duration::nanoseconds(789);
         assert_eq!(django_isoformat(nanos), "2026-10-02T22:22:34.118933+00:00");
+    }
+
+    /// Live-DB regression for PDASHOSS01-507: session open must take the
+    /// runner row before the active session (Runner -> Session -> Run),
+    /// like the capacity endpoint. A test-held transaction plays
+    /// capacity: it locks the runner, waits until the open blocks on it,
+    /// then locks the active session. With the old session-first order
+    /// the open already held that session, so the two deadlocked and the
+    /// open failed (a 500 on the wire). Skips without `DATABASE_URL`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn live_open_locks_runner_before_prior_session() {
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping live-db test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&url)
+            .await
+            .expect("connect");
+        let (runner_id, prior_sid, new_sid) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let (owner, ws, pod) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let now = Utc::now();
+
+        // Seed without the parent rows: `replica` skips FK triggers for
+        // this connection only.
+        let mut seed = pool.acquire().await.expect("seed conn");
+        for sql in [
+            "SET session_replication_role = replica".to_owned(),
+            format!(
+                "INSERT INTO runner (id, name, capabilities, status, os, arch, runner_version, protocol_version, created_at, updated_at, owner_id, workspace_id, pod_id, host_label, refresh_token_hash, refresh_token_fingerprint, refresh_token_generation, previous_refresh_token_hash, access_token_signing_key_version, enrollment_token_hash, enrollment_token_fingerprint, revoked_reason, visibility, dev_metadata, provisioning, last_heartbeat_at) \
+                 VALUES ('{runner_id}', 'r', '{{}}', 'online', '', '', '', 4, now(), now(), '{owner}', '{ws}', '{pod}', '', '', '', 0, '', 1, '', '', '', 0, '{{}}', 'manual', now())"
+            ),
+            format!(
+                "INSERT INTO runner_session (id, protocol_version, created_at, last_seen_at, revoked_reason, runner_id, capabilities) \
+                 VALUES ('{prior_sid}', 4, now(), now(), '', '{runner_id}', '[]')"
+            ),
+            "SET session_replication_role = DEFAULT".to_owned(),
+        ] {
+            sqlx::query(&sql).execute(&mut *seed).await.expect("seed");
+        }
+        drop(seed);
+
+        let runner = crate::runner_enroll::auth::RunnerAuthRow {
+            id: runner_id,
+            owner_id: owner,
+            workspace_id: ws,
+            dev_machine_id: None,
+            pod_id: pod,
+            name: "r".to_owned(),
+            host_label: String::new(),
+            provisioning: "manual".to_owned(),
+            visibility: 0,
+            refresh_token_hash: String::new(),
+            refresh_token_fingerprint: String::new(),
+            refresh_token_generation: 0,
+            previous_refresh_token_hash: String::new(),
+            access_token_signing_key_version: 1,
+            enrollment_token_hash: String::new(),
+            enrollment_token_fingerprint: String::new(),
+            enrolled_at: None,
+            capabilities: Value::Object(Map::new()),
+            status: "online".to_owned(),
+            os: String::new(),
+            arch: String::new(),
+            runner_version: String::new(),
+            dev_metadata: Value::Object(Map::new()),
+            protocol_version: 4,
+            last_heartbeat_at: Some(now),
+            created_at: now,
+            updated_at: now,
+            revoked_at: None,
+            revoked_reason: String::new(),
+            dev_machine_revoked: false,
+        };
+
+        // Capacity's first step: hold the runner row.
+        let mut holder = pool.begin().await.expect("holder begin");
+        sqlx::query("SET LOCAL lock_timeout = '3000ms'")
+            .execute(&mut *holder)
+            .await
+            .expect("holder timeout");
+        let holder_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *holder)
+            .await
+            .expect("holder pid");
+        sqlx::query("SELECT id FROM runner WHERE id = $1 FOR UPDATE")
+            .bind(runner_id)
+            .execute(&mut *holder)
+            .await
+            .expect("holder locks runner");
+
+        let open_pool = pool.clone();
+        let open = tokio::spawn(async move {
+            let body = Map::new();
+            open_transaction(&open_pool, &runner, &body, new_sid)
+                .await
+                .map(|(outcome, _)| outcome.old_session_id)
+                .map_err(|fail| matches!(fail, TxnFail::Timeout))
+        });
+
+        // Wait until the open is blocked behind the holder.
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let blocked: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_locks WHERE NOT granted AND $1 = ANY(pg_blocking_pids(pid))",
+            )
+            .bind(holder_pid)
+            .fetch_one(&pool)
+            .await
+            .expect("probe");
+            if blocked > 0 {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "open never waited on the runner lock"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+
+        // Capacity's second step: the active session must still be free.
+        let session_lock = sqlx::query(
+            "SELECT id FROM runner_session WHERE runner_id = $1 AND revoked_at IS NULL FOR UPDATE",
+        )
+        .bind(runner_id)
+        .execute(&mut *holder)
+        .await
+        .map_err(|error| error.to_string());
+        if session_lock.is_ok() {
+            holder.commit().await.expect("holder commit");
+        } else {
+            holder.rollback().await.expect("holder rollback");
+        }
+        let opened = open.await.expect("open task");
+
+        let active: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM runner_session WHERE runner_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(runner_id)
+        .fetch_all(&pool)
+        .await
+        .expect("active sessions");
+        let mut cleanup = pool.acquire().await.expect("cleanup conn");
+        for sql in [
+            format!("DELETE FROM runner_session WHERE runner_id = '{runner_id}'"),
+            format!("DELETE FROM runner WHERE id = '{runner_id}'"),
+        ] {
+            sqlx::query(&sql)
+                .execute(&mut *cleanup)
+                .await
+                .expect("cleanup");
+        }
+
+        assert!(
+            session_lock.is_ok(),
+            "capacity-order lock failed: {session_lock:?}"
+        );
+        assert_eq!(opened, Ok(Some(prior_sid.to_string())), "open failed");
+        assert_eq!(active, vec![new_sid], "exactly the new session is active");
     }
 }
