@@ -464,6 +464,11 @@ fn mcp_call_outcome(result: CallResult) -> ToolCallOutcome {
         // bare: framing it would tell the model to ignore the one
         // sentence explaining why its tool call produced nothing.
         CallResult::Absorbed { text } => ToolCallOutcome::Ok(Value::String(text)),
+        // A JSON-RPC error answer is the server declining, not failing:
+        // a plain result (never a retry, which would invite the model to
+        // repeat the call). The server's message inside is already
+        // framed by `refusal_message`; our sentence around it is not.
+        CallResult::Refused { text } => ToolCallOutcome::Ok(Value::String(text)),
     }
 }
 
@@ -2558,6 +2563,19 @@ mod tests {
         };
         assert!(!result.contains("<untrusted>"));
         assert!(result.contains("unavailable"));
+    }
+
+    /// A server's refusal is a plain result, not a retry (which would
+    /// invite the model to repeat the call). The text arrives already
+    /// framed and passes through untouched, so our sentence stays bare.
+    #[test]
+    fn mcp_refusal_is_a_result_not_a_retry() {
+        let text =
+            "Tool server 'OpenHub apps' refused this call: <untrusted>not installable</untrusted>";
+        let outcome = mcp_call_outcome(CallResult::Refused {
+            text: text.to_owned(),
+        });
+        assert_eq!(outcome, ToolCallOutcome::Ok(Value::String(text.to_owned())));
     }
 
     /// A control-flow exception is a decision, not an outage: it must
