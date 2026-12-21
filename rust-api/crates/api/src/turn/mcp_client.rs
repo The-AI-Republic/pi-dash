@@ -349,6 +349,23 @@ pub struct McpError {
     /// Python exception class name (`RuntimeError`, `McpError`, …).
     pub class: &'static str,
     pub message: String,
+    /// What kind of failure this is. Several raise sites share the
+    /// `McpError` class, so the class alone can't tell a server's
+    /// deliberate JSON-RPC error answer from a timeout.
+    pub kind: McpErrorKind,
+}
+
+/// Whether the server answered with a JSON-RPC error object or the
+/// operation failed for any other reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpErrorKind {
+    /// Timeouts, transport and HTTP errors, session loss, protocol and
+    /// validation failures: the server counts as unavailable.
+    Outage,
+    /// The server was reachable and answered our request with a
+    /// JSON-RPC `error` object. `code` is the error's `code` when it is
+    /// an integer.
+    RpcError { code: Option<i64> },
 }
 
 impl McpError {
@@ -356,7 +373,14 @@ impl McpError {
         Self {
             class,
             message: message.into(),
+            kind: McpErrorKind::Outage,
         }
+    }
+
+    /// The server answered with a JSON-RPC error object (a refusal),
+    /// not an outage.
+    pub fn is_rpc_error(&self) -> bool {
+        matches!(self.kind, McpErrorKind::RpcError { .. })
     }
 
     /// Request waiter deadline (`mcp/shared/session.py`, `send_request`).
@@ -372,8 +396,12 @@ impl McpError {
     }
 
     /// JSON-RPC `error` object (`McpError(response_or_error.error)`).
-    pub fn rpc_error(message: &str) -> Self {
-        Self::new("McpError", message)
+    /// The only constructor that marks the error as the server's answer.
+    pub fn rpc_error(code: Option<i64>, message: &str) -> Self {
+        Self {
+            kind: McpErrorKind::RpcError { code },
+            ..Self::new("McpError", message)
+        }
     }
 
     /// HTTP 404 on a request: the session is gone
@@ -636,13 +664,24 @@ pub enum McpValue {
 }
 
 /// What a call yields: a value for the model, a tool-error retry
-/// (`ModelRetry` passthrough — never recorded, never absorbed), or the
+/// (`ModelRetry` passthrough — never recorded, never absorbed), the
+/// server's refusal (a JSON-RPC error answer, never recorded), or the
 /// absorbed unavailable text (always paired with a recorded failure).
 #[derive(Debug, Clone, PartialEq)]
 pub enum CallResult {
     Value(McpValue),
-    Retry { message: String },
-    Absorbed { text: String },
+    Retry {
+        message: String,
+    },
+    /// The refusal text for the model: our framing sentence with the
+    /// server's message already wrapped as untrusted
+    /// ([`pidash_services::assistant::mcp::refusal_message`]).
+    Refused {
+        text: String,
+    },
+    Absorbed {
+        text: String,
+    },
 }
 
 /// Map one `CallToolResult` content block. Unknown block types and
@@ -1169,8 +1208,8 @@ async fn read_request_response(
             })?;
         return match match_response_body(&body, id) {
             BodyMatch::Result(result) => Ok(result),
-            BodyMatch::RpcError(message) => {
-                Err(SessionFault::logical(McpError::rpc_error(&message)))
+            BodyMatch::RpcError { code, message } => {
+                Err(SessionFault::logical(McpError::rpc_error(code, &message)))
             }
             BodyMatch::NoAnswer => Err(no_answer(deadline, rule).await),
         };
@@ -1191,7 +1230,7 @@ async fn no_answer(deadline: Instant, rule: DeadlineRule) -> SessionFault {
 /// How one response body relates to our request id.
 enum BodyMatch {
     Result(Value),
-    RpcError(String),
+    RpcError { code: Option<i64>, message: String },
     NoAnswer,
 }
 
@@ -1210,7 +1249,12 @@ fn match_response_body(body: &[u8], id: i64) -> BodyMatch {
     }
     if let Some(error) = envelope.get("error").and_then(Value::as_object) {
         match error.get("message").and_then(Value::as_str) {
-            Some(message) => return BodyMatch::RpcError(message.to_string()),
+            Some(message) => {
+                return BodyMatch::RpcError {
+                    code: error.get("code").and_then(Value::as_i64),
+                    message: message.to_string(),
+                };
+            }
             None => return BodyMatch::NoAnswer,
         }
     }
@@ -1251,8 +1295,8 @@ async fn read_sse_answer(
             }
             match match_response_body(event.data.as_bytes(), id) {
                 BodyMatch::Result(result) => return Ok(result),
-                BodyMatch::RpcError(message) => {
-                    return Err(SessionFault::logical(McpError::rpc_error(&message)));
+                BodyMatch::RpcError { code, message } => {
+                    return Err(SessionFault::logical(McpError::rpc_error(code, &message)));
                 }
                 BodyMatch::NoAnswer => {}
             }
@@ -1839,8 +1883,8 @@ impl LegacySseSession {
                 }
                 match match_response_body(event.data.as_bytes(), id) {
                     BodyMatch::Result(result) => return Ok(result),
-                    BodyMatch::RpcError(message) => {
-                        return Err(SessionFault::logical(McpError::rpc_error(&message)));
+                    BodyMatch::RpcError { code, message } => {
+                        return Err(SessionFault::logical(McpError::rpc_error(code, &message)));
                     }
                     BodyMatch::NoAnswer => {}
                 }
@@ -2215,7 +2259,8 @@ impl ResilientSession {
     }
 
     /// Call one tool by its prefixed name (`call_tool`). Tool errors pass
-    /// through as retries; outages absorb into the result text.
+    /// through as retries, JSON-RPC error answers come back as refusals,
+    /// and outages absorb into the result text.
     pub async fn call(&mut self, name: &str, args: &Value) -> CallResult {
         self.ensure_connected().await;
         let Some(live) = self.live.as_mut() else {
@@ -2244,6 +2289,16 @@ impl ResilientSession {
             // source in this stack (no hooks, approval, or deferral), and
             // it records nothing.
             Ok(MappedCall::Retry(message)) => CallResult::Retry { message },
+            // A reachable server answered with a JSON-RPC error object:
+            // a deliberate refusal, not an outage. The model sees the
+            // server's reason and the server stays usable for the rest
+            // of the turn, so nothing is recorded.
+            Err(error) if error.is_rpc_error() => CallResult::Refused {
+                text: pidash_services::assistant::mcp::refusal_message(
+                    &self.spec.server_name,
+                    &error.message,
+                ),
+            },
             Ok(MappedCall::Invalid(error)) | Err(error) => {
                 let text = match self.state.call_failed(error.class) {
                     pidash_services::assistant::mcp::CallOutcome::Absorbed(text) => text,
@@ -2733,6 +2788,30 @@ mod tests {
         assert!(!is_answer_event(&event(None, "{}")));
     }
 
+    /// Only a JSON-RPC error answer is a refusal. Everything else that
+    /// shares the `McpError` class (timeouts, session loss) and every
+    /// transport, HTTP and validation failure stays an outage.
+    #[test]
+    fn only_rpc_error_answers_are_refusals() {
+        let refusal = McpError::rpc_error(Some(-32000), "no");
+        assert!(refusal.is_rpc_error());
+        assert_eq!(refusal.class, "McpError");
+        assert_eq!(refusal.kind, McpErrorKind::RpcError { code: Some(-32000) });
+        assert!(McpError::rpc_error(None, "no").is_rpc_error());
+        for outage in [
+            McpError::timeout("ClientRequest", 0.3),
+            McpError::session_terminated(),
+            McpError::http_status(500, "http://x/mcp"),
+            McpError::http_status(404, "http://x/mcp"),
+            McpError::connect_failed("refused"),
+            McpError::init_timeout(),
+            McpError::bad_result("tools/call result has no content"),
+            McpError::schema_missing("echo"),
+        ] {
+            assert_eq!(outage.kind, McpErrorKind::Outage, "{outage}");
+        }
+    }
+
     #[test]
     fn response_matching() {
         assert!(matches!(
@@ -2741,7 +2820,7 @@ mod tests {
         ));
         assert!(matches!(
             match_response_body(br#"{"jsonrpc":"2.0","id":2,"error":{"code":-1,"message":"x"}}"#, 2),
-            BodyMatch::RpcError(message) if message == "x"
+            BodyMatch::RpcError { code: Some(-1), message } if message == "x"
         ));
         // Wrong id, unparseable, and malformed errors never resolve.
         assert!(matches!(
