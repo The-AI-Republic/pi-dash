@@ -821,3 +821,45 @@ async fn call_timeout_is_still_an_outage() {
     .await
     .expect("timed out");
 }
+
+/// A JSON-RPC error on the `tools/list` refresh that follows a call to an
+/// unlisted tool is not the server refusing the call (which already ran):
+/// it stays an outage, as before.
+#[tokio::test]
+async fn rpc_error_on_unlisted_refresh_is_still_an_outage() {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let stub = StubServer::start(StubDsl {
+            framing: "json".to_string(),
+            fail_list: true,
+            ..StubDsl::default()
+        })
+        .await;
+        let spec = pidash_services::assistant::mcp::build_toolset_spec(
+            &format!("{}/mcp", stub.base),
+            None,
+            Some("mcp_probe"),
+            false,
+            10.0,
+            5.0,
+            "OpenHub apps",
+        );
+        let mut session = ResilientSession::new(spec).expect("valid spec");
+        session.enter().await;
+        assert_eq!(session.failure(), None, "enter");
+        let result = session
+            .call("mcp_probe_echo", &serde_json::json!({"text": "hi"}))
+            .await;
+        assert_eq!(
+            result,
+            CallResult::Absorbed {
+                text: "Tool server 'OpenHub apps' was unavailable for this call (McpError)."
+                    .to_string()
+            }
+        );
+        assert_eq!(session.failure(), Some("McpError"));
+        assert_eq!(tools_call_count(&stub).await, 1, "the call itself went out");
+        stub.shutdown().await;
+    })
+    .await
+    .expect("timed out");
+}

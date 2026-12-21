@@ -383,6 +383,15 @@ impl McpError {
         matches!(self.kind, McpErrorKind::RpcError { .. })
     }
 
+    /// The same error, counted as an outage whatever its kind: for a
+    /// JSON-RPC error on a request other than the `tools/call` itself.
+    pub fn into_outage(self) -> Self {
+        Self {
+            kind: McpErrorKind::Outage,
+            ..self
+        }
+    }
+
     /// Request waiter deadline (`mcp/shared/session.py`, `send_request`).
     /// `what` is always the wrapper name `ClientRequest`.
     pub fn timeout(what: &str, seconds: f64) -> Self {
@@ -2100,7 +2109,10 @@ impl LiveSession {
                 SchemaLookup::Unlisted => {
                     // Refresh page one; its failure is the call's failure.
                     // A still-unknown tool skips validation with a warning.
-                    let (page, _) = self.list_page(None).await?;
+                    // The refresh is ours, not the call: a JSON-RPC error
+                    // on it is an outage, never the server refusing the
+                    // call (which already ran).
+                    let (page, _) = self.list_page(None).await.map_err(McpError::into_outage)?;
                     let output_schema = page
                         .iter()
                         .find(|tool| tool.name == name)
