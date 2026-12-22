@@ -619,8 +619,8 @@ describe("run payloads as the serializers produce them", () => {
     // The locality branch shortened to a valid one-line object: it must be
     // read (and fail the key check), not skipped in favour of the other branch.
     const oneLine = rustAssignment.replace(
-      /return Ok\(json!\(\{\n[\s\S]*?\n\s*\}\)\);/,
-      'return Ok(json!({"reason": reason}));'
+      /(pub async fn build_dispatch_wait\([\s\S]*?)return Ok\(json!\(\{\n[\s\S]*?\n\s*\}\)\);/,
+      '$1return Ok(json!({"reason": reason}));'
     );
     expect(oneLine).not.toBe(rustAssignment);
     expect(() => rustReturnedJsonKeys(oneLine, "build_dispatch_wait")).toThrow();
@@ -656,9 +656,9 @@ describe("run payloads as the serializers produce them", () => {
   it("fails when a Rust build_dispatch_wait branch uses brace-delimited json! {}", () => {
     // `json! {{...}}` is valid Rust; it must be rejected, not skipped.
     const braced = rustAssignment.replace(
-      /return Ok\(json!\(\{\n([\s\S]*?)\n(\s*)\}\)\);/,
-      (_, entries: string, indent: string) =>
-        `return Ok(json! {{\n${entries.replace(/\n\s+"runner_name": runner_name,/, "")}\n${indent}}});`
+      /(pub async fn build_dispatch_wait\([\s\S]*?)return Ok\(json!\(\{\n([\s\S]*?)\n(\s*)\}\)\);/,
+      (_, head: string, entries: string, indent: string) =>
+        `${head}return Ok(json! {{\n${entries.replace(/\n\s+"runner_name": runner_name,/, "")}\n${indent}}});`
     );
     expect(braced).not.toBe(rustAssignment);
     expect(() => rustReturnedJsonKeys(braced, "build_dispatch_wait")).toThrow(/cannot inspect/);
@@ -691,7 +691,7 @@ describe("run payloads as the serializers produce them", () => {
   // non-null, so a deleted-runner pin fails parsing. `it.fails` states the
   // wanted behaviour; once the contract accepts null this reports an
   // unexpected pass and must become a plain `it`.
-  it.fails("parses a pin whose runner was deleted (known gap: contract rejects runner_name: null)", () => {
+  it("parses a pin whose runner was deleted (runner_name: null)", () => {
     const deletedRunnerRow = { ...rustQueuedRow, dispatch_wait: { ...busyRunnerWait, runner_name: null } };
     expect(AgentRun.safeParse(deletedRunnerRow).error?.issues).toBeUndefined();
   });
