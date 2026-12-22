@@ -1,19 +1,16 @@
 //! `pod_has_runner_for_issue_principal` (`matcher.py:436-490`), SeaORM
 //! implementation (the single live matcher).
 //!
-//! Mirrors the eligibility set of
-//! `filter_runs_usable_by_runner` for private runners — the only
-//! visibility. A runner counts as potentially serviceable when its
-//! owner is the issue's creator or a live assignee, or (only in
-//! `project_members` mode) the run's triggerer — the triggerer-only
-//! runner never takes an issue run in default mode (NEWPIDASH-261);
-//! an owner who is also the issue's creator or assignee is not
-//! "triggerer-only" and keeps their own runs.
+//! Mirrors `runs_usable_by_runner_predicate` (the drain's usability
+//! filter) for private runners — the only visibility — so a run is
+//! admitted only when some runner in the pod will actually take it.
+//! Who may *start* the run (`issue_run_policy`) is already decided at
+//! creation; this answers only whose runners can serve it.
 //! Transient status is deliberately ignored — OFFLINE / BUSY /
 //! paused runners still count; REVOKED runners (permanent) and
 //! `pinned_only` runners (never take unpinned work) never count.
 //!
-//! Starter-only dispatch (NEWPIDASH-436): every runner — Pi Dash
+//! Starter-only dispatch (NEWPIDASH-436): every runner — Open Dash
 //! Agent or own-agent — counts only for its owner's work. A human
 //! starter's run counts on their own runners whatever the machine
 //! settings say; automatic runs (`human == false`) count on the
@@ -63,15 +60,17 @@ pub async fn pod_has_runner_for_issue_principal(
         issue_people.insert(row.assignee_id);
     }
 
-    // NEWPIDASH-261: the triggerer qualifies only in
-    // `project_members` mode; the shared helper encodes that.
-    let policy = crate::domain::project_settings::policy_for_project(db, issue.project_id).await?;
-    let eligible_owner_ids = crate::domain::project_settings::eligible_owner_ids(
-        issue.created_by_id,
-        &issue_people,
-        creator_id,
-        policy,
-    );
+    // The owners whose runners could serve this run, the drain's rule
+    // (NEWPIDASH-436): a human run only its starter's; an automatic run
+    // its starter's plus the issue people's. [`engine_counts`] is the
+    // per-runner form of the same rule.
+    let mut eligible_owner_ids: HashSet<Uuid> = HashSet::new();
+    if let Some(creator) = creator_id {
+        eligible_owner_ids.insert(creator);
+    }
+    if !human {
+        eligible_owner_ids.extend(issue_people.iter().copied());
+    }
     if eligible_owner_ids.is_empty() {
         return Ok(false);
     }
@@ -105,10 +104,9 @@ pub async fn pod_has_runner_for_issue_principal(
     }
 
     // Non-revoked pod members of every eligible owner (engines and
-    // own-agent runners alike; paused engines count too). Own-agent
-    // candidates serve any of these principals; engines serve only
-    // their owner's work (starter-only, NEWPIDASH-436 — no team-runs
-    // opt-in).
+    // own-agent runners alike; paused engines count too). Every runner
+    // type serves only its owner's work (starter-only, NEWPIDASH-436 —
+    // no team-runs opt-in, no own-agent shortcut).
     let candidates = runner::Entity::find()
         .filter(runner::Column::PodId.eq(pod_id))
         .filter(runner::Column::OwnerId.is_in(eligible_owner_ids.clone()))
@@ -116,26 +114,18 @@ pub async fn pod_has_runner_for_issue_principal(
         .filter(runner::Column::PodDispatch.ne("pinned_only"))
         .all(db)
         .await?;
-    // Any own-agent candidate serves any of these principals.
-    if candidates
-        .iter()
-        .any(|runner| runner.provisioning != "desktop_bundled")
-    {
-        return Ok(true);
-    }
     Ok(candidates.iter().any(|runner| {
-        runner.provisioning == "desktop_bundled"
-            && engine_counts(
-                runner.owner_id,
-                creator_id,
-                human,
-                issue_people.contains(&runner.owner_id),
-            )
+        engine_counts(
+            runner.owner_id,
+            creator_id,
+            human,
+            issue_people.contains(&runner.owner_id),
+        )
     }))
 }
 
-/// The starter-only engine gate (§8, NEWPIDASH-436): does this
-/// engine's owner serve the run? A human starter's run counts on
+/// The starter-only runner gate (§8, NEWPIDASH-436): does this
+/// runner's owner serve the run? It applies to every runner type. A human starter's run counts on
 /// their own runners — whatever the issue, whatever the machine
 /// settings. An automatic run counts on the starter's runners and,
 /// for clock ticks with no binding author, on the issue people's

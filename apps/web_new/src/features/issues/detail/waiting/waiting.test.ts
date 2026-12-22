@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
+import { AgentStatus } from "@open-dash/api-client";
 import type { AgentRunSummary, DispatchWait, Issue } from "@open-dash/api-client";
 import {
   selectWaitingBadge,
@@ -206,5 +207,62 @@ describe("selectWaitingBadge", () => {
   it("badges a waiting issue and clears a quiet one", () => {
     expect(selectWaitingBadge(issueWith(runSummary()))).toBe("Offline");
     expect(selectWaitingBadge(issueWith(null))).toBeUndefined();
+  });
+});
+
+describe("server-shaped agent_status (review finding on #3568)", () => {
+  // The issue payload's run exactly as the Rust issue serializer renders it
+  // (`AgentRunView`, app_issues/serializers_detail.rs): the banner must find
+  // the wait on `agent_status.active_run`, parsed through the real contract.
+  const serverRun = {
+    id: "123e4567-e89b-12d3-a456-426614174000",
+    status: "queued",
+    executor_kind: "local_runner",
+    runner: null,
+    runner_name: null,
+    pinned_runner: null,
+    pinned_runner_name: null,
+    pin_kind: "locality",
+    dispatch_wait: {
+      reason: "no_starter_runner_available",
+      pin_kind: "locality",
+      runner: null,
+      runner_name: "Bob",
+      queued_at: "2026-12-22T10:00:00+00:00",
+      runner_last_seen_at: null,
+      runs_ahead: 0,
+      pause_reason: null,
+      expires_at: null,
+      releasable: false,
+    },
+    created_at: "2026-12-22T10:00:00+00:00",
+    assigned_at: null,
+    started_at: null,
+    ended_at: null,
+    cancel_requested_at: null,
+    cancel_reason: "",
+    done_payload: null,
+    error: "",
+    error_code: "",
+    failure_reason: "",
+    error_diagnostic: null,
+    llm_model: "",
+    input_tokens: null,
+    output_tokens: null,
+    total_tokens: null,
+    live_state: null,
+  };
+
+  it("shows the starter-only wait from the parsed issue payload", () => {
+    const agent_status = AgentStatus.parse({
+      ticker: null,
+      active_run: serverRun,
+      latest_run: serverRun,
+      run_count: 1,
+      total_tokens: 0,
+    });
+    const waiting = selectWaitingRun({ agent_status } as Pick<Issue, "agent_status">);
+    expect(waiting?.wait.reason).toBe("no_starter_runner_available");
+    expect(waitingBannerText(waiting?.runnerName ?? null, waiting!.wait)).toBe("None of your runners is available.");
   });
 });

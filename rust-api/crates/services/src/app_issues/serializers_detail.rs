@@ -495,12 +495,16 @@ pub fn agent_live_state_to_representation<'a>(
 /// 21 (`failure_reason` since PDASHOSS01-183; PDASHOSS01-351 adds
 /// `cancel_requested_at` / `cancel_reason` so the issue card can show
 /// Stopping for cloud RUNNING).
-pub const AGENT_RUN_FIELDS: [&str; 21] = [
+pub const AGENT_RUN_FIELDS: [&str; 25] = [
     "id",
     "status",
     "executor_kind",
     "runner",
     "runner_name",
+    "pinned_runner",
+    "pinned_runner_name",
+    "pin_kind",
+    "dispatch_wait",
     "created_at",
     "assigned_at",
     "started_at",
@@ -536,6 +540,14 @@ pub struct AgentRunDetailRow<'a> {
     pub executor_kind: &'a str,
     pub runner_id: Option<&'a str>,
     pub runner_name: Option<&'a str>,
+    /// Hybrid-assignment pin (design §14.3): the pinned runner, its name
+    /// and the pin kind ride on every run.
+    pub pinned_runner_id: Option<&'a str>,
+    pub pinned_runner_name: Option<&'a str>,
+    pub pin_kind: &'a str,
+    /// Why a QUEUED run waits ([`crate::domain::issue_assignment::build_dispatch_wait`]);
+    /// `None` for any other run or when nothing holds it up.
+    pub dispatch_wait: Option<&'a serde_json::Value>,
     pub created_at: &'a str,
     pub assigned_at: Option<&'a str>,
     pub started_at: Option<&'a str>,
@@ -563,6 +575,10 @@ pub struct AgentRunView<'a> {
     pub executor_kind: &'a str,
     pub runner: Option<&'a str>,
     pub runner_name: Option<&'a str>,
+    pub pinned_runner: Option<&'a str>,
+    pub pinned_runner_name: Option<&'a str>,
+    pub pin_kind: &'a str,
+    pub dispatch_wait: Option<&'a serde_json::Value>,
     pub created_at: &'a str,
     pub assigned_at: Option<&'a str>,
     pub started_at: Option<&'a str>,
@@ -611,6 +627,10 @@ pub fn agent_run_to_representation<'a>(
         executor_kind: run.executor_kind,
         runner: run.runner_id,
         runner_name: run.runner_id.and(run.runner_name),
+        pinned_runner: run.pinned_runner_id,
+        pinned_runner_name: run.pinned_runner_id.and(run.pinned_runner_name),
+        pin_kind: run.pin_kind,
+        dispatch_wait: run.dispatch_wait,
         created_at: run.created_at,
         assigned_at: run.assigned_at,
         started_at: run.started_at,
@@ -1337,6 +1357,10 @@ mod tests {
             executor_kind: "local_runner",
             runner_id: Some(RUNNER),
             runner_name: Some("r1"),
+            pinned_runner_id: None,
+            pinned_runner_name: None,
+            pin_kind: "locality",
+            dispatch_wait: None,
             created_at: "2026-10-03T10:00:00+00:00",
             assigned_at: Some("2026-10-03T10:00:01+00:00"),
             started_at: Some("2026-10-03T10:00:02+00:00"),
@@ -1638,6 +1662,8 @@ mod tests {
             "{\"id\":\"55555555-5555-5555-5555-555555555555\",\"status\":\"failed\",\
              \"executor_kind\":\"local_runner\",\
              \"runner\":\"66666666-6666-6666-6666-666666666666\",\"runner_name\":\"r1\",\
+             \"pinned_runner\":null,\"pinned_runner_name\":null,\"pin_kind\":\"locality\",\
+             \"dispatch_wait\":null,\
              \"created_at\":\"2026-10-03T10:00:00+00:00\",\
              \"assigned_at\":\"2026-10-03T10:00:01+00:00\",\
              \"started_at\":\"2026-10-03T10:00:02+00:00\",\"ended_at\":null,\
@@ -1659,6 +1685,26 @@ mod tests {
     }
 
     #[test]
+    fn queued_run_carries_its_pin_and_dispatch_wait() {
+        // The issue page's waiting banner reads `active_run.dispatch_wait`
+        // and the pin fields (review finding on #3568): they must be on
+        // the issue payload's run, not only on the run endpoints.
+        let wait = serde_json::json!({"reason": "no_starter_runner_available", "runner": null});
+        let mut row = run_row(RUN, "queued", None);
+        row.runner_id = None;
+        row.pinned_runner_id = Some(RUNNER);
+        row.pinned_runner_name = Some("bob-box");
+        row.dispatch_wait = Some(&wait);
+        let view = agent_run_to_representation(Some(&row), true).expect("renders");
+        assert_eq!(serialized_keys(&view), const_keys(&AGENT_RUN_FIELDS));
+        let value = serde_json::to_value(&view).expect("serializes");
+        assert_eq!(value["pinned_runner"], RUNNER);
+        assert_eq!(value["pinned_runner_name"], "bob-box");
+        assert_eq!(value["pin_kind"], "locality");
+        assert_eq!(value["dispatch_wait"], wait);
+    }
+
+    #[test]
     fn run_replays_bytes_without_live_state() {
         // TRACE: issue.py:1426-1483, 1523 — the latest run beside an active
         // run is rendered with live state disabled: an explicit
@@ -1673,6 +1719,8 @@ mod tests {
             "{\"id\":\"55555555-5555-5555-5555-555555555555\",\"status\":\"completed\",\
              \"executor_kind\":\"local_runner\",\
              \"runner\":\"66666666-6666-6666-6666-666666666666\",\"runner_name\":\"r1\",\
+             \"pinned_runner\":null,\"pinned_runner_name\":null,\"pin_kind\":\"locality\",\
+             \"dispatch_wait\":null,\
              \"created_at\":\"2026-10-03T10:00:00+00:00\",\
              \"assigned_at\":\"2026-10-03T10:00:01+00:00\",\
              \"started_at\":\"2026-10-03T10:00:02+00:00\",\"ended_at\":null,\

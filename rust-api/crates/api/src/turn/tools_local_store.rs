@@ -633,8 +633,8 @@ pub trait ToolStore {
     ///
     /// The tool saves through `Issue.save` (`issues.py:256-277`), so
     /// the receiver fires with prior state None and the saved state;
-    /// `actor=None` is the signal default (`fire_transition_request`),
-    /// and a handler failure is swallowed with the verbatim log line
+    /// `fire_transition_request` makes `created_by` the actor
+    /// (NEWPIDASH-436), and a handler failure is swallowed with the verbatim log line
     /// and a bumped counter — the save stands. `created_by` is the
     /// actor: the create path runs impersonated (`issues.py:256`,
     /// `with impersonate(user)`), as the update path does. Returns the

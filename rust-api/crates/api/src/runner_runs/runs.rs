@@ -1224,6 +1224,7 @@ async fn extras_for(
         scheduler_binding_id: run.scheduler_binding_id,
         trigger: run.trigger.clone(),
         created_at: run.created_at.fixed_offset(),
+        executor_kind: run.executor_kind.value().to_owned(),
     };
     let dispatch_wait =
         pidash_services::domain::issue_assignment::build_dispatch_wait(&orm, &inputs, viewer_id)

@@ -1254,6 +1254,9 @@ pub struct RunWaitInputs {
     pub scheduler_binding_id: Option<Uuid>,
     pub trigger: String,
     pub created_at: chrono::DateTime<chrono::FixedOffset>,
+    /// The stored `executor_kind`: only machine executors (own-agent
+    /// runners, the Open Dash Agent) wait for a runner.
+    pub executor_kind: String,
 }
 
 impl From<&agent_run::Model> for RunWaitInputs {
@@ -1269,6 +1272,7 @@ impl From<&agent_run::Model> for RunWaitInputs {
             scheduler_binding_id: run.scheduler_binding_id,
             trigger: run.trigger.clone(),
             created_at: run.created_at,
+            executor_kind: run.executor_kind.clone(),
         }
     }
 }
@@ -1349,29 +1353,43 @@ async fn starter_eligible_owner_ids(
     Ok(eligible)
 }
 
-/// Whether any runner of `eligible` owners in the run's pod could take
-/// work right now: private, non-revoked, not `pinned_only` (which never
-/// takes unpinned work), online with a fresh heartbeat, unpaused, and
-/// idle. Mirrors the drain's candidate filter plus the transient
-/// availability the drain itself observes.
-async fn starter_has_usable_runner(
+/// How the starter's runners stand for a QUEUED shared-queue run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum StarterRunners {
+    /// A runner could take the run now: dispatch is imminent.
+    Idle,
+    /// No runner is free, but this one is online and unpaused, working
+    /// through earlier runs: the run starts when it frees up.
+    Busy { id: Uuid, name: String },
+    /// None online and unpaused (or none at all).
+    Unavailable,
+}
+
+/// The starter's runners in the run's pod, by the drain's candidate
+/// filter: private, not revoked, not `pinned_only` (which never takes
+/// unpinned work). Each one is then judged on the transient state the
+/// drain observes: online with a fresh heartbeat, unpaused, and idle.
+async fn starter_runners(
     db: &impl ConnectionTrait,
     run: &RunWaitInputs,
     eligible: &HashSet<Uuid>,
-) -> Result<bool, sea_orm::DbErr> {
+) -> Result<StarterRunners, sea_orm::DbErr> {
     let owners: Vec<Uuid> = eligible.iter().copied().collect();
     if owners.is_empty() {
-        return Ok(false);
+        return Ok(StarterRunners::Unavailable);
     }
     let candidates = runner::Entity::find()
         .filter(runner::Column::OwnerId.is_in(owners))
         .filter(runner::Column::PodId.eq(run.pod_id))
         .filter(runner::Column::Visibility.eq(0_i16))
         .filter(runner::Column::Status.ne(RUNNER_STATUS_REVOKED))
+        .filter(runner::Column::RevokedAt.is_null())
         .filter(runner::Column::PodDispatch.ne(POD_DISPATCH_PINNED_ONLY))
+        .order_by_desc(runner::Column::LastHeartbeatAt)
         .all(db)
         .await?;
     let now = Utc::now();
+    let mut busy = None;
     for candidate in candidates {
         if candidate.paused_at.is_some() {
             continue;
@@ -1391,11 +1409,15 @@ async fn starter_has_usable_runner(
             }
         }
         if is_busy(db, candidate.id).await? {
+            busy.get_or_insert(StarterRunners::Busy {
+                id: candidate.id,
+                name: candidate.name.clone(),
+            });
             continue;
         }
-        return Ok(true);
+        return Ok(StarterRunners::Idle);
     }
-    Ok(false)
+    Ok(busy.unwrap_or(StarterRunners::Unavailable))
 }
 
 /// The starter's display name for the wait object, if they are known.
@@ -1410,19 +1432,41 @@ async fn starter_display_name(
 }
 
 /// The `dispatch_wait` object for a QUEUED unpinned run: `Null` while a
-/// usable runner exists (dispatch is imminent), else the
-/// [`NO_STARTER_RUNNER_AVAILABLE`] object. There is no pin to name, so
-/// `runner` is null and `releasable` is false.
+/// starter's runner is free (dispatch is imminent) or when no runner
+/// executes the run at all (not a machine executor); `runner_busy`
+/// naming the runner when one is online but working through earlier
+/// runs; else the [`NO_STARTER_RUNNER_AVAILABLE`] object. Nothing is
+/// pinned, so `releasable` is false.
 async fn build_unpinned_dispatch_wait(
     db: &impl ConnectionTrait,
     run: &RunWaitInputs,
 ) -> Result<Value, sea_orm::DbErr> {
+    let machine_run = pidash_types::agent_runs::AgentExecutorKind::from_value(&run.executor_kind)
+        .is_some_and(|kind| kind.is_machine_executor());
+    if !machine_run {
+        return Ok(Value::Null);
+    }
     let human = AgentRunTrigger::from_value(run.trigger.as_str())
         .map(|trigger| HUMAN_TRIGGERS.contains(&trigger))
         .unwrap_or(true);
     let eligible = starter_eligible_owner_ids(db, run, human).await?;
-    if starter_has_usable_runner(db, run, &eligible).await? {
-        return Ok(Value::Null);
+    match starter_runners(db, run, &eligible).await? {
+        StarterRunners::Idle => return Ok(Value::Null),
+        StarterRunners::Busy { id, name } => {
+            return Ok(json!({
+                "reason": "runner_busy",
+                "pin_kind": run.pin_kind,
+                "runner": id.to_string(),
+                "runner_name": name,
+                "queued_at": iso(Some(run.created_at)),
+                "runner_last_seen_at": Value::Null,
+                "runs_ahead": 0,
+                "pause_reason": Value::Null,
+                "expires_at": Value::Null,
+                "releasable": false,
+            }));
+        }
+        StarterRunners::Unavailable => {}
     }
     let starter_name = if human {
         starter_display_name(db, run.created_by_id).await?
@@ -3896,6 +3940,7 @@ mod tests {
             scheduler_binding_id: sched,
             trigger: trigger.to_owned(),
             created_at: Utc::now().into(),
+            executor_kind: "local_runner".to_owned(),
         };
         let mut mismatches = Vec::new();
         let mut check = |label: &str, ok: bool| {
@@ -3928,6 +3973,16 @@ mod tests {
                 .unwrap()
                 .is_null(),
         );
+        // 2c. A run no runner executes (cloud agent) never shows a runner wait.
+        let mut cloud_run = wait_inputs(Uuid::new_v4(), "run_ai", Some(open_issue), None);
+        cloud_run.executor_kind = "cloud_agent".to_owned();
+        check(
+            "cloud run has no runner wait",
+            super::build_dispatch_wait(&db, &cloud_run, None)
+                .await
+                .unwrap()
+                .is_null(),
+        );
         // 3. Offline / paused / busy all wait again.
         sqlx::query("UPDATE runner SET status='offline', last_heartbeat_at=NULL WHERE id=$1")
             .bind(bob_r)
@@ -3956,12 +4011,17 @@ mod tests {
             .unwrap();
         sqlx::query("INSERT INTO agent_run (id, status, prompt, run_config, required_capabilities, thread_id, created_at, workspace_id, pod_id, created_by_id, pin_kind, llm_model, trigger, executor_kind, dispatch_attempts, cancel_reason, tool_plan, phase_kind, work_type, agent_metadata, usage, error_details, failure_reason, assignment_protocol, runner_id, work_item_id) VALUES ($1,'running','','{}','[]','',now(),$2,$3,$4,'locality','','direct','local_runner',0,'','[]','','','{}','{}','{}','',0,$5,$6)")
             .bind(Uuid::new_v4()).bind(ws).bind(pod).bind(bob).bind(bob_r).bind(open_issue).execute(&pool).await.unwrap();
+        // Online but working on an earlier run: it waits on Bob's runner
+        // as busy, not as "none of your runners" (review finding on #3568).
+        let busy_wait = super::build_dispatch_wait(&db, &bob_run, Some(bob))
+            .await
+            .unwrap();
         check(
-            "bob busy waits",
-            super::build_dispatch_wait(&db, &bob_run, Some(bob))
-                .await
-                .unwrap()["reason"]
-                == super::NO_STARTER_RUNNER_AVAILABLE,
+            "bob busy waits on his runner",
+            busy_wait["reason"] == "runner_busy"
+                && busy_wait["runner"] == bob_r.to_string()
+                && busy_wait["runner_name"] == "bob-box"
+                && busy_wait["releasable"] == false,
         );
         sqlx::query("DELETE FROM agent_run WHERE runner_id=$1")
             .bind(bob_r)
@@ -4088,6 +4148,44 @@ mod tests {
             .unwrap()
             .expect("a wait");
         check("fetch falls back to unpinned", fetched.id == run_un);
+
+        // Creation preflight agrees with the drain (review finding on
+        // #3568): a human run counts only on its starter's runners, so a
+        // starter with no runner is not admitted on the issue creator's
+        // runner (it would queue forever); an automatic run still counts
+        // on the issue people's runners.
+        let carol = Uuid::new_v4();
+        let has = |starter: Uuid, human: bool| {
+            let db = &db;
+            async move {
+                crate::runner_sessions::pod_match::pod_has_runner_for_issue_principal(
+                    db,
+                    pod,
+                    open_issue,
+                    Some(starter),
+                    human,
+                    false,
+                )
+                .await
+                .expect("preflight")
+            }
+        };
+        check(
+            "preflight: runnerless starter's human run refused",
+            !has(carol, true).await,
+        );
+        check(
+            "preflight: starter's own runner admits",
+            has(bob, true).await,
+        );
+        check(
+            "preflight: creator's own runner admits",
+            has(alice, true).await,
+        );
+        check(
+            "preflight: automatic run counts on issue people",
+            has(carol, false).await,
+        );
         sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
             .execute(&pool)
             .await
