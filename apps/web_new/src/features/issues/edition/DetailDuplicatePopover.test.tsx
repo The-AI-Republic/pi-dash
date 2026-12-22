@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Detail de-dupe popover (ISS-231): the community build shows no trace of
@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { IssueSearchHit } from "@pidash/api-client";
+import type { IssueSearchHit } from "@open-dash/api-client";
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { edition } from "../../../core/edition/index.js";

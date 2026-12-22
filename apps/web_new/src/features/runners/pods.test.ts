@@ -1,10 +1,10 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pod form rules (NEWFRONT-542, RUN-013–015). The name helpers strip and
 // rebuild the project prefix, the edit patch carries only what changed, and
 // delete failures prefer the guard sentence for their code.
-import { ApiError, type Pod } from "@pidash/api-client";
+import { ApiError, type Pod } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

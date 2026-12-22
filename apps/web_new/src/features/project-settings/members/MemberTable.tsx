@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Members table (parity/specs/project-settings-members.md §"Member table",
@@ -8,7 +8,7 @@
 // directions and a clear entry once sorted, and only the active header
 // paints a direction marker.
 
-import { Avatar, Button, Combobox, Menu, cn, type MenuEntry } from "@pidash/kit";
+import { Avatar, Button, Combobox, Menu, cn, type MenuEntry } from "@open-dash/kit";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, RotateCcw } from "lucide-react";
 import * as React from "react";
 

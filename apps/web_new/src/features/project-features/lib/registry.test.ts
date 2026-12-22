@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   isFeatureEnabled,
   nextFeatureValue,
+  projectFeatureAnchor,
   PROJECT_FEATURES,
   PROJECT_FEATURE_KEYS,
   PROJECT_FEATURE_LIST,
@@ -32,6 +33,13 @@ describe("project feature registry", () => {
       expect(PROJECT_FEATURES[key].key).toBe(key);
       expect(PROJECT_FEATURES[key].suffix).toBe(`/features/${key}`);
     }
+  });
+
+  it("names a distinct anchor per feature for the merged page", () => {
+    for (const key of PROJECT_FEATURE_KEYS) {
+      expect(projectFeatureAnchor(key)).toBe(`feature-${key}`);
+    }
+    expect(new Set(PROJECT_FEATURE_KEYS.map(projectFeatureAnchor)).size).toBe(5);
   });
 
   it("reads only a true flag as on", () => {

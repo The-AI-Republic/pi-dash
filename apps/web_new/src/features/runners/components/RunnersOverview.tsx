@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runners overview (NEWFRONT-540, RUN-002/RUN-010/RUN-011). One table of the
@@ -8,11 +8,11 @@
 // plus the pods section above it (NEWFRONT-542) and its three dialogs. The
 // add-runner entry arrives with its own slice.
 
-import { Badge, Button } from "@pidash/kit";
+import { Badge, Button } from "@open-dash/kit";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 
-import type { Pod, Runner, RunnerPatch } from "@pidash/api-client";
+import type { Pod, Runner, RunnerPatch } from "@open-dash/api-client";
 import {
   PIDASH_AGENT_BADGE,
   isPidashAgentRunner,
@@ -38,7 +38,7 @@ export const RUNNERS_EMPTY_TEXT = "No runners yet. Add a runner to give this sco
 export const RUNNER_ACTION_FAILED_TITLE = "Error!";
 export const DELETE_RUNNER_FAILED = "Failed to delete runner";
 export const REVOKE_RUNNER_FAILED = "Failed to revoke runner";
-export const REMOVE_PIDASH_AGENT_FAILED = "Failed to remove the Pi Dash Agent from the project";
+export const REMOVE_PIDASH_AGENT_FAILED = "Failed to remove the Open Dash Agent from the project";
 export const PAUSE_RUNNER_FAILED = "Failed to pause runner";
 export const RESUME_RUNNER_FAILED = "Failed to resume runner";
 export const RUNNER_PAUSED_TITLE = "Runner paused";

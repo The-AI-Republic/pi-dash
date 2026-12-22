@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Prompts page (parity/specs/agents.md §6-7, AGT-023, AGT-032). Two tabs:
@@ -8,7 +8,7 @@
 // line covers the resolving lists, a banner the failed member lists, and
 // an admin-only warning the failed baseline.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { usePermissions } from "../../../core/session/index.js";

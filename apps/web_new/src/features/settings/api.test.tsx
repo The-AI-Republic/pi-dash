@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Settings writes (parity/specs/profile.md §6): each hook's request, its
 // cache refresh, its feedback, and the failure mapping.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { Transport, TransportInit } from "@pidash/api-client";
+import type { Transport, TransportInit } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

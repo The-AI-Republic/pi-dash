@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Inbox stream controls (written from parity/specs/notifications.md §7,
@@ -10,7 +10,7 @@
 // checkmarks, the overflow menu three rows whose checkmarks follow the
 // active modes.
 import { Check, ChevronDown, MoreVertical, RefreshCw } from "lucide-react";
-import { Button, IconButton, Menu, Spinner, Tooltip } from "@pidash/kit";
+import { Button, IconButton, Menu, Spinner, Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import {

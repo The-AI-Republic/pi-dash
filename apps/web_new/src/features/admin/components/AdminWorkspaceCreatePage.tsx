@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Create-workspace page (ADM-043–045, from parity/specs/admin.md
@@ -12,7 +12,7 @@ import { useDocumentHead } from "../../../shared/shell/index.js";
 import { WorkspaceCreateForm } from "./WorkspaceCreateForm.js";
 
 /** Document title for the create-workspace route. */
-export const WORKSPACE_CREATE_PAGE_TITLE = "Create workspace — Pi Dash";
+export const WORKSPACE_CREATE_PAGE_TITLE = "Create workspace — Open Dash";
 
 /** Heading for the create-workspace page. */
 export const WORKSPACE_CREATE_HEADING = "New workspace";

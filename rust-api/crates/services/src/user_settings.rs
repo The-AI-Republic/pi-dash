@@ -31,7 +31,7 @@ pub const MAX_SETTINGS_PATCH_BYTES: usize = 4096;
 #[error("{0}")]
 pub struct SettingsError(pub String);
 
-/// Settings namespaces owned by OSS Pi Dash. The public build currently
+/// Settings namespaces owned by OSS Open Dash. The public build currently
 /// declares none; the function lives outside the overlayable seam so a
 /// downstream build can always import the OSS declaration and extend it.
 pub fn base_settings_schema() -> SettingsSchema {

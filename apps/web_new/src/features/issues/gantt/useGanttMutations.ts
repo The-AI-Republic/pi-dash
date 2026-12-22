@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Timeline writes (parity/specs/issues.md §6, ISS-050–055). The chart's
@@ -9,12 +9,12 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { bulkUpdateIssueDates, updateIssue } from "@pidash/api-client";
+import { bulkUpdateIssueDates, updateIssue } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { rollbackSnapshots, snapshotQueries } from "../../../core/query/optimistic.js";
 import { notifyError } from "../../../shared/shell/index.js";
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import { withIssueDates, type IssueDatesInput } from "../api/dates.js";
 import { issueKeys } from "../api/keys.js";
 import { entityListsKeyPart, type IssuesEntity } from "../prefs/entities.js";

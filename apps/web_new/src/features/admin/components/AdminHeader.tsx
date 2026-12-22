@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Dashboard header (ADM-066, ADM-068, from parity/specs/admin.md
@@ -10,7 +10,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { ChevronRight, PanelLeft } from "lucide-react";
 import * as React from "react";
 
-import { IconButton, Tooltip } from "@pidash/kit";
+import { IconButton, Tooltip } from "@open-dash/kit";
 
 import { buildAdminCrumbs } from "../adminShell.js";
 import { useAdminSidebarStore } from "../stores.js";

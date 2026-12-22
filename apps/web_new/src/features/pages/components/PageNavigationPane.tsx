@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Navigation pane shell (parity/specs/pages.md §6.5, §6.9, PAGE-045/080;
@@ -9,12 +9,12 @@
 // assets. While it is shut, the heading preview sits at the canvas edge in
 // its place. An edition may swap the whole pane for its own panels.
 
-import { Button, IconButton } from "@pidash/kit";
+import { Button, IconButton } from "@open-dash/kit";
 import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import * as React from "react";
 
-import type { PageVersion } from "@pidash/api-client";
+import type { PageVersion } from "@open-dash/api-client";
 import { edition, type PageExtraPaneTab } from "../../../core/edition/index.js";
 import {
   closeVersionSearch,

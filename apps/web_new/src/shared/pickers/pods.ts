@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Execution-target option shaping (parity/specs/issues.md §17/§21,
@@ -11,7 +11,7 @@
 // can be dedicated to one engine. A pod pick pins the pod and clears
 // the runner; a runner pick pins the runner inside its pod. Both keep
 // the local executor.
-import type { ExecutorKind, Pod, PodList, Runner, RunnerList, WorkspaceMemberList } from "@pidash/api-client";
+import type { ExecutorKind, Pod, PodList, Runner, RunnerList, WorkspaceMemberList } from "@open-dash/api-client";
 
 import { isPidashAgentRunner, pidashAgentLabel, runnerMachineName } from "../lib/runnerIdentity.js";
 

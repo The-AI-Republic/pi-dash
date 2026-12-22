@@ -112,7 +112,7 @@ pub const REASON_DEDICATED_RUNNER_REVOKED: &str = "dedicated-runner-revoked";
 
 /// The `no-llm-config` bounce body (`:1064-1070`), byte-verbatim.
 /// `format_html` with no args is a plain literal.
-pub const BOUNCE_BODY_NO_LLM_CONFIG: &str = "<p><strong>Agent run skipped — no AI provider configured.</strong></p><p>This project uses the Pi Dash Cloud Agent, which runs against the triggering user's AI provider. Configure one in Pi Dash AI settings, or assign this issue to a member who has one configured.</p>";
+pub const BOUNCE_BODY_NO_LLM_CONFIG: &str = "<p><strong>Agent run skipped — no AI provider configured.</strong></p><p>This project uses the Open Dash Cloud Agent, which runs against the triggering user's AI provider. Configure one in Open Dash AI settings, or assign this issue to a member who has one configured.</p>";
 
 /// The default bounce body (`:1002-1007`), byte-verbatim: every reason
 /// except `no-llm-config`.
@@ -1020,6 +1020,7 @@ pub async fn preflight_eligibility_or_bounce<S: DispatchSeam>(
     matcher: &dyn PodRunnerMatcher,
     now: DateTime<Utc>,
     jitter_secs: f64,
+    preserve_state: bool,
 ) -> Result<PreflightOutcome, DispatchError> {
     let issue = CreationSeam::issue(seam, issue_id)
         .await
@@ -1064,6 +1065,7 @@ pub async fn preflight_eligibility_or_bounce<S: DispatchSeam>(
         &reason_name,
         now,
         jitter_secs,
+        preserve_state,
     )
     .await?;
     Ok(PreflightOutcome {
@@ -1080,6 +1082,7 @@ pub async fn preflight_eligibility_or_bounce<S: DispatchSeam>(
 /// only when it is not itself ticking; else the issue stays and the
 /// ticker is disarmed explicitly. The state move's signal is an
 /// explicit `left_bucket` reconcile on the seam (no L7 edge).
+#[allow(clippy::too_many_arguments)]
 pub async fn bounce_issue_no_eligible_runner<S: DispatchSeam>(
     seam: &mut S,
     issue_id: Uuid,
@@ -1088,6 +1091,7 @@ pub async fn bounce_issue_no_eligible_runner<S: DispatchSeam>(
     reason_name: &str,
     now: DateTime<Utc>,
     jitter_secs: f64,
+    preserve_state: bool,
 ) -> Result<BounceOutcome, DispatchError> {
     let mut logs = Vec::new();
     logs.push(bounce_log_line(issue_id, reason, triggered_by));
@@ -1103,7 +1107,16 @@ pub async fn bounce_issue_no_eligible_runner<S: DispatchSeam>(
     let current_group = current_state.as_ref().map(|state| state.group.as_str());
     let mut moved_to = None;
 
-    if current_group != Some("backlog") {
+    if preserve_state {
+        // PDASHOSS01-366: explicit human state change — keep the requested
+        // state; the notice below posts and the still-ticking disarm below
+        // keeps the next tick calm (mirrors the un-bounceable path).
+        if current_group == Some("backlog") {
+            // Already in Backlog — nothing to keep, same as the normal path.
+            // Fall through to the disarm/comment below.
+        }
+        // Skip the Backlog move entirely.
+    } else if current_group != Some("backlog") {
         let mut target = seam.backlog_target_for_project(project_id).await?;
         if target.is_none() {
             let fallback_id = seam.default_state_id_for_project(project_id).await?;
@@ -1325,6 +1338,7 @@ pub async fn dispatch_continuation_run<S: DispatchSeam>(
             matcher,
             now,
             jitter_secs,
+            false,
         )
         .await?;
         if !preflight.proceed {
@@ -1496,6 +1510,7 @@ pub async fn dispatch_run_ai_run_with_reason<S: DispatchSeam>(
             matcher,
             now,
             jitter_secs,
+            false,
         )
         .await?;
         if !preflight.proceed {
@@ -2111,6 +2126,7 @@ mod tests {
             description: None,
             repo_url: None,
             base_branch: None,
+            repos: vec![],
             default_agent_executor: "local_runner".to_owned(),
             project_lead_id: Some(uid(0x42)),
             default_assignee_id: Some(uid(0x43)),
@@ -3045,6 +3061,7 @@ mod tests {
             &matcher,
             now(),
             JITTER,
+            false,
         )
         .await
         .expect("preflight");
@@ -3068,6 +3085,7 @@ mod tests {
             &matcher,
             now(),
             JITTER,
+            false,
         )
         .await
         .expect("preflight");
@@ -3090,6 +3108,7 @@ mod tests {
             &matcher,
             now(),
             JITTER,
+            false,
         )
         .await
         .expect("preflight");
@@ -3112,6 +3131,7 @@ mod tests {
             &matcher,
             now(),
             JITTER,
+            false,
         )
         .await
         .expect("preflight");
@@ -3138,6 +3158,7 @@ mod tests {
             &matcher,
             now(),
             JITTER,
+            false,
         )
         .await
         .expect("preflight");
@@ -3166,6 +3187,7 @@ mod tests {
             "",
             now(),
             JITTER,
+            false,
         )
         .await
         .expect("bounce");
@@ -3195,6 +3217,7 @@ mod tests {
             "",
             now(),
             JITTER,
+            false,
         )
         .await
         .expect("bounce");
@@ -3217,6 +3240,7 @@ mod tests {
             "",
             now(),
             JITTER,
+            false,
         )
         .await
         .expect("bounce");
@@ -3241,6 +3265,7 @@ mod tests {
                 "",
                 now(),
                 JITTER,
+                false,
             )
             .await
             .expect("bounce");
@@ -3271,6 +3296,7 @@ mod tests {
             "",
             now(),
             JITTER,
+            false,
         )
         .await
         .expect("bounce");
@@ -3296,6 +3322,7 @@ mod tests {
             "",
             now(),
             JITTER,
+            false,
         )
         .await
         .expect("bounce");
@@ -3323,6 +3350,7 @@ mod tests {
             "",
             now(),
             JITTER,
+            false,
         )
         .await
         .expect("bounce");
@@ -3350,6 +3378,7 @@ mod tests {
             "",
             now(),
             JITTER,
+            false,
         )
         .await
         .expect("bounce");
@@ -3358,6 +3387,38 @@ mod tests {
         assert!(seam.issue_states.is_empty());
         // The comment still posts so the user sees *why*.
         assert_eq!(seam.comments.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn bounce_preserve_keeps_requested_state() {
+        // PDASHOSS01-366: human state move with no eligible runner keeps
+        // the requested ticking state, posts the same notice, and
+        // disarms the ticker so the next tick does not re-bounce.
+        let mut seam = bounce_case("8120");
+        seam.ticker.as_mut().expect("ticker").used = 2;
+        seam.backlog_target = Some(backlog_hi());
+        // Issue is already in a ticking state (stocked In Progress).
+        let out = bounce_issue_no_eligible_runner(
+            &mut seam,
+            fxid("8120"),
+            "state_transition",
+            REASON_NO_ELIGIBLE_RUNNER,
+            "",
+            now(),
+            JITTER,
+            true,
+        )
+        .await
+        .expect("bounce");
+        // No Backlog move; the clock is explicitly disarmed.
+        assert_eq!(out.moved_to, None);
+        assert!(seam.issue_states.is_empty());
+        assert_eq!(seam.comments.len(), 1);
+        assert_eq!(seam.comments[0].comment_html, BOUNCE_BODY_DEFAULT);
+        let saved = seam.saved_clocks.last().expect("explicit disarm saved");
+        assert!(!saved.enabled);
+        assert_eq!(saved.disarm_reason, "left_ticking_state");
+        assert_eq!(saved.next_run_at, None);
     }
 
     #[tokio::test]
@@ -3373,6 +3434,7 @@ mod tests {
             "",
             now(),
             JITTER,
+            false,
         )
         .await
         .expect("bounce");

@@ -653,7 +653,7 @@ Local run uses the baked-image workflow (docker cp + `pip install -r requirement
 1. **PR-state auth fallback.** When no `GithubRepositorySync` credentials exist, is unauthenticated GitHub API acceptable (60 req/h/IP), or should the tool return `unknown` unless credentials exist? Recommend: try unauthenticated, treat 403 as `unknown`/`rate_limited`; the prompt's "only act when clearly established" makes `unknown` safe, and `LOOP_PR_LOOKUPS_PER_RUN` bounds the burn.
 2. **Guest jobs.** `min_role` default is 15; do we ever want guest-eligible jobs? Schema supports 5, MVP ships none. Recommend: defer.
 3. **`update_issue` orchestration side-effect.** `update_issue` may dispatch an orchestration run on state transition (`tools/issues.py`, `update_issue` → `handle_issue_state_transition`). Moving an issue to a completed-group state from a loop run should be inert there, but verify during PR 2 that the transition hook doesn't fire coding runs for completed-group moves; if it can, gate it on `deps.mode`.
-4. **Cloud plan gating.** Lives behind `eligibility.llm_available_q()` + `resolve_model_for_user` (both `ee`-overridable); whether the plan check is a queryset join or a model-provider refusal is a private-pi-dash decision. This design guarantees the seam only.
+4. **Cloud plan gating.** Lives behind `eligibility.llm_available_q()` + `resolve_model_for_user` (both `ee`-overridable); whether the plan check is a queryset join or a model-provider refusal is a cloud-edition decision. This design guarantees the seam only.
 
 ## 15. Future work (explicitly not MVP)
 

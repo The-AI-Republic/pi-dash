@@ -6,12 +6,14 @@ on:
     paths:
       - "rust-api/**"
       - ".github/workflows/rust-api.yml"
+      - ".github/scripts/rust-api-rename-skip.*"
       - "Cargo.toml"
   pull_request:
     branches: [main]
     paths:
       - "rust-api/**"
       - ".github/workflows/rust-api.yml"
+      - ".github/scripts/rust-api-rename-skip.*"
       - "Cargo.toml"
 
 concurrency:
@@ -21,11 +23,19 @@ concurrency:
 jobs:
   quarantine:
     runs-on: ubuntu-latest
+    # pull-requests: read and actions: read let the push run look up the
+    # merged PR's labels and its Rename guard run.
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Fail when the PR touches anything outside rust-api/ and the allowlist
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           SHA="${{ github.sha }}"
           # Maintainer main->rust-dev sync merges touch the whole tree by design
@@ -40,6 +50,15 @@ jobs:
             exit 0
           fi
           if [ "${{ github.event_name }}" = "pull_request" ]; then
+            # Rename PRs (labelled `rename`, design §5 P4) touch the whole
+            # tree by design (package renames span rust-api, the workspace
+            # root, CI, docs and the new frontend); scoping them to rust-api/
+            # is meaningless, and rename-guard already polices them (frozen
+            # strings, tool-output drift, workflow names/job IDs). Skip.
+            if [ "${{ contains(github.event.pull_request.labels.*.name, 'rename') }}" = "true" ]; then
+              echo "PR carries the rename label; quarantine skips (rename-guard applies)."
+              exit 0
+            fi
             # github.sha is the test merge of the PR head into main's current
             # tip, and that tip is its first parent. The payload's base.sha is
             # not refreshed when main moves, so diffing from it would blame the
@@ -51,6 +70,18 @@ jobs:
             fi
           else
             BASE="${{ github.event.before }}"
+            # A rename PR passes the PR run by its label (above), but the push
+            # that lands it on main has no PR payload, so every rename merge
+            # turned main red (PDASHOSS01-498). Skip only when every pushed
+            # commit is a merged `rename` PR whose own latest Rename guard run
+            # (rename-guard.yml, titled with the PR number and base) passed on
+            # its merged head: the label is mutable after merge, the guard run
+            # is tied to that PR and revision. Anything else
+            # (API error, unlabelled or guard-less PR, empty range) falls
+            # through to the strict diff. Tested by rust-api-rename-skip.test.mjs.
+            if bash .github/scripts/rust-api-rename-skip.sh "$BASE" "$SHA" "${{ github.repository }}"; then
+              exit 0
+            fi
           fi
           CHANGED=$(git diff --name-only "$BASE" "${{ github.sha }}" || true)
           echo "$CHANGED"
@@ -66,7 +97,13 @@ jobs:
           # (NEWPIDASH-320), so it rides with runner/ by the repo's own tests.
           # apps/proxy/ Caddyfiles ride with rust-api PRs that change a URL the
           # proxy must serve (NEWPIDASH-376 serves /static/logos/* from web_new).
-          BAD=$(echo "$CHANGED" | grep -v -e '^rust-api/' -e '^runner/' -e '^pidash-ipc/' -e '^skill/' -e '^apps/web_new/' -e '^apps/proxy/' -e '^packages/api-client/' -e '^\.github/workflows/rust-api.*\.yml$' -e '^Cargo\.toml$' -e '^Cargo\.lock$' -e '^\.ai_design/validation/' -e '^\.ai_design/dev_machine_run_queue/' -e '^\.ai_design/new_frontend_implementation/parity/' -e '^$' || true)
+          # packages/kit/ is part of the new frontend (AGENTS.md), like apps/web_new/ and
+          # packages/api-client/: a new-system PR may touch it next to rust-api/.
+          # .ai_design/lean_agent_workflow/ is the spec for the run prompts in
+          # rust-api/crates/services/src/prompting/ (registry.rs, recipes.rs,
+          # seed.rs cite it); its Appendix A copies those templates, so a
+          # prompt PR edits both together (PDASHOSS01-489, after #3693).
+          BAD=$(echo "$CHANGED" | grep -v -e '^rust-api/' -e '^runner/' -e '^pidash-ipc/' -e '^skill/' -e '^apps/web_new/' -e '^apps/proxy/' -e '^packages/api-client/' -e '^packages/kit/' -e '^\.github/workflows/rust-api.*\.yml$' -e '^\.github/scripts/rust-api-rename-skip\.' -e '^Cargo\.toml$' -e '^Cargo\.lock$' -e '^\.ai_design/validation/' -e '^\.ai_design/dev_machine_run_queue/' -e '^\.ai_design/new_frontend_implementation/parity/' -e '^\.ai_design/lean_agent_workflow/' -e '^$' || true)
           if [ -n "$BAD" ]; then
             echo "::error::Files outside rust-api/ and the allowlist:"
             echo "$BAD"
@@ -80,6 +117,18 @@ jobs:
               exit 1
             fi
           fi
+
+  quarantine-skip-test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test the push-time rename skip
+        run: node --test .github/scripts/rust-api-rename-skip.test.mjs
 
   check:
     runs-on: ubuntu-latest

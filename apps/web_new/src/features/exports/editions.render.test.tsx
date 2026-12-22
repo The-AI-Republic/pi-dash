@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // EXP-024 at the surface level (NEWFRONT-773): the same export components
@@ -17,7 +17,7 @@ import { createAppClient, resetAppClient } from "../../core/api/client.js";
 
 // A cloud-shaped edition: extra routes, sidebar entries and slots that a
 // gate-happy implementation might have used to hide export behavior.
-vi.mock("@pidash/edition", () => ({
+vi.mock("@open-dash/edition", () => ({
   edition: {
     id: "cloud",
     flags: { "app-rail": true, "sidebar-toggle": true },

@@ -2,7 +2,7 @@
 //!
 //! The engine runs with a private `CODEX_HOME` —
 //! `<daemon data>/engine/<account>/codex-home`, never `~/.codex` — whose
-//! `config.toml` points Codex at the Pi Dash model gateway from the profile
+//! `config.toml` points Codex at the Open Dash model gateway from the profile
 //! (`GET /api/v1/runner/engine/profile/`). Ported from the desktop app's
 //! `render_engine_config` (`desktop/src-tauri/src/managed_runner.rs`); the
 //! file is the same except for the command-backed auth helper, which is now
@@ -19,6 +19,15 @@ use crate::util::paths::Paths;
 /// Directory holding everything the engine keeps per account.
 pub fn engine_dir(paths: &Paths) -> PathBuf {
     paths.data_dir.join("engine")
+}
+
+/// `<daemon data>/engine/chat`: the folder every cloud engine-chat thread
+/// runs in (NEWPIDASH-336, design §4.6). Next to `engine/workdirs`, outside
+/// every task folder, so cloud chat neither blocks nor is blocked by runs.
+/// The daemon creates it owner-only at startup; the supervisor validates it
+/// with `resolve_engine_chat_folder` before handing it to the shared server.
+pub fn engine_chat_dir(paths: &Paths) -> PathBuf {
+    engine_dir(paths).join("chat")
 }
 
 /// `<daemon data>/engine/<account>/codex-home`. `account` is the signed-in
@@ -117,7 +126,7 @@ fn render_engine_config_inner(
         None => String::new(),
     };
     format!(
-        r#"# Managed by Pi Dash. Edits are overwritten on launch.
+        r#"# Managed by Open Dash. Edits are overwritten on launch.
 model_provider = "pidash"
 model = "{model}"
 approval_policy = "on-request"
@@ -127,7 +136,7 @@ sandbox_mode = "workspace-write"
 web_search = "disabled"
 {catalog_line}
 [model_providers.pidash]
-name = "Pi Dash"
+name = "Open Dash"
 base_url = "{base_url}"
 wire_api = "responses"
 [model_providers.pidash.auth]

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Calendar reads (parity/specs/issues.md §4, ISS-021). One windowed,
@@ -17,7 +17,7 @@ import {
   type GroupedIssueListResponse,
   type IssueListItem,
   type IssueListQuery,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";
 import { issueKeys } from "../api/keys.js";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Page-export content extraction (parity/specs/exports.md §5, EXP-018):
@@ -8,7 +8,7 @@
 // Uploaded pictures arrive in the stored image-component form carrying a
 // bare asset id, which resolves to its served stack URL when the host's
 // workspace/project context is present (NEWFRONT-470).
-import { pageAssetUrl } from "@pidash/api-client";
+import { pageAssetUrl } from "@open-dash/api-client";
 
 export interface ExtractedExportContent {
   paragraphs: string[];

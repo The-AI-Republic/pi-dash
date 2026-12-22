@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public vote controls (parity/specs/space.md §3.8, SPC-047). One shared
@@ -7,7 +7,7 @@
 // visitor's own side. Inside a frame both sides keep their counts and
 // marks but stay inert (SPC-015).
 
-import { Tooltip } from "@pidash/kit";
+import { Tooltip } from "@open-dash/kit";
 import { ThumbsDown, ThumbsUp } from "lucide-react";
 import * as React from "react";
 

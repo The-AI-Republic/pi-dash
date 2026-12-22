@@ -412,7 +412,7 @@ def test_complete_move_handoff_failure_comment_stamped_with_requester(
     )
     assert len(comments) == 1
     comment = comments[0]
-    assert "Run failed." in comment["comment_html"]
+    assert "Run failed — Unclassified agent error." in comment["comment_html"]
     assert str(comment["created_by_id"]) == handoff_failure_world["owner_id"]
     assert comment["updated_by_id"] is None
     description = seeder.db.fetchone(

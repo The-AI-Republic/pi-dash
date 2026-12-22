@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace create-or-join onboarding step (AUTH-034, AUTH-036). The four
@@ -9,8 +9,8 @@
 // except the solo size and the already-member shortcut, which finish
 // directly. Written from parity/specs/auth.md.
 
-import { Button } from "@pidash/kit";
-import type { WorkspaceInvitationList, WorkspaceJoinRequestList } from "@pidash/api-client";
+import { Button } from "@open-dash/kit";
+import type { WorkspaceInvitationList, WorkspaceJoinRequestList } from "@open-dash/api-client";
 import * as React from "react";
 
 import {

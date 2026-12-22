@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Overview data wiring (NEWFRONT-540, RUN-002/RUN-010). The hook reads the
@@ -8,7 +8,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
 import * as React from "react";
-import type { Pod, Runner } from "@pidash/api-client";
+import type { Pod, Runner } from "@open-dash/api-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const allowed = { value: true };

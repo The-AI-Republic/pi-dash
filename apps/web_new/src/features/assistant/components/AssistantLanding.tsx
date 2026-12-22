@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Assistant landing (parity/specs/agents.md §9, AGT-038–AGT-040). A
@@ -11,7 +11,7 @@
 // refusal surfaces as a notice, exactly as the backend-driven exclusion
 // describes (AGT-041).
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import { Sparkles } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";

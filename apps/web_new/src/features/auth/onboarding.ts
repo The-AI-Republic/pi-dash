@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Onboarding flow logic (AUTH-029–033, AUTH-043). Pure step math for the
@@ -9,7 +9,9 @@
 // sequence stays whole; S8 (NEWFRONT-489) mounts their rendering inside
 // the shell this slice owns. Written from parity/specs/auth.md.
 
-import type { ProfilePatch, WorkspaceList } from "@pidash/api-client";
+import type { ProfilePatch, WorkspaceList } from "@open-dash/api-client";
+
+import { RUNNER_RELEASE_BASE } from "../../shared/lib/runnerRelease.js";
 
 /** Every step of the flow, in canonical order. */
 export type OnboardingStep = "cli-install" | "profile" | "role" | "use-case" | "workspace" | "invite";
@@ -84,8 +86,8 @@ export function parseUseCases(stored: string | null | undefined): string[] {
 // The commands are the install entry points users paste; the release base is
 // the download origin they point at.
 
-/** Download origin for the install wrappers (binary plus `pidash auth login`). */
-export const CLI_INSTALL_RELEASE_BASE = "https://github.com/The-AI-Republic/pi-dash/releases/latest/download";
+/** Download origin for the install wrappers (binary plus `pidash auth login`): one pinned runner release. */
+export const CLI_INSTALL_RELEASE_BASE = RUNNER_RELEASE_BASE;
 
 export type CliInstallTab = "unix" | "windows";
 

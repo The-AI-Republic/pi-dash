@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Auth page guards and post-auth landing (AUTH-015, AUTH-016). Written
@@ -8,7 +8,7 @@
 // redirects.
 
 import type { FetchQueryOptions, QueryClient, QueryKey } from "@tanstack/react-query";
-import { isApiError, type ApiClient, type Me, type Profile, type WorkspaceList } from "@pidash/api-client";
+import { isApiError, type ApiClient, type Me, type Profile, type WorkspaceList } from "@open-dash/api-client";
 
 import { isRestoredPreview } from "../query/persistence.js";
 import {
@@ -120,6 +120,25 @@ export function decidePageGate(args: {
   }
   // The remaining kind is signed-in-only.
   return args.onboarded ? { action: "render" } : { action: "onboarding" };
+}
+
+/** A `.` or `..` path segment, plain or percent-encoded. */
+const DOT_SEGMENT = /(^|\/)(\.|%2e){1,2}(\/|$)/i;
+
+/**
+ * Whether a return path points into the God Mode console. Those pages sit
+ * behind the instance-admin session, not app onboarding, so an unfinished
+ * member signing in to the app from one (the setup checklist) goes back
+ * there instead of into onboarding.
+ */
+export function isAdminConsolePath(value: unknown): boolean {
+  const path = safeNextPath(value);
+  if (path === undefined) return false;
+  // A browser reads `\` as `/` and resolves `.`/`..` segments (also
+  // percent-encoded), so either could carry the redirect out of God Mode.
+  const pathname = path.split(/[?#]/, 1)[0] ?? "";
+  if (path.includes("\\") || DOT_SEGMENT.test(pathname)) return false;
+  return path === "/god-mode" || path.startsWith("/god-mode/") || path.startsWith("/god-mode?");
 }
 
 /** Where the entry route sends a signed-out visitor who just signed in. */

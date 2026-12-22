@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Overview composition (parity/specs/profile.md §1, PROF-003/004): the
@@ -7,7 +7,7 @@
 // The payload omits groups with no rows, so every reader starts from the
 // fixed group order and fills zeros — never from the payload's length.
 
-import type { ProfilePriorityBucket, ProfileStateBucket, UserProfileStats } from "@pidash/api-client";
+import type { ProfilePriorityBucket, ProfileStateBucket, UserProfileStats } from "@open-dash/api-client";
 
 /** The server's seven state groups in display order. */
 export const PROFILE_STATE_GROUPS = [

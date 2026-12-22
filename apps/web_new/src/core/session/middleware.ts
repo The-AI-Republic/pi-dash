@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Session middleware (Data layer page). Any 401 from any request moves
@@ -6,7 +6,7 @@
 // then sends the user to sign-in. Only 401 expires the session: 403 and
 // other failures surface to their callers untouched.
 
-import type { Middleware } from "@pidash/api-client";
+import type { Middleware } from "@open-dash/api-client";
 
 import { useSessionStore } from "./store.js";
 

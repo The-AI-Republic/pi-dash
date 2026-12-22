@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Attachment presentation rules (parity/specs/issues.md §15, ISS-187–191).
@@ -7,7 +7,7 @@
 // file-size ceiling, falling back to the server default when the config
 // omits it.
 
-import type { IssueAttachment } from "@pidash/api-client";
+import type { IssueAttachment } from "@open-dash/api-client";
 
 /** Server default when the instance config carries no ceiling (5 MiB). */
 export const FALLBACK_FILE_SIZE_LIMIT = 5 * 1024 * 1024;

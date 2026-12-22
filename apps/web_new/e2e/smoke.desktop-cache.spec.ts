@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Desktop smoke (NEWFRONT-18): launch the desktop bundle (PIDASH_TARGET=
@@ -27,7 +27,7 @@ test.describe("desktop launch to cached relaunch", () => {
 
   test("signs in, lists issues, relaunches from cache with the API blocked", async ({ page }) => {
     await page.goto(`${DESKTOP_URL}/sign-in`);
-    await expect(page.getByRole("heading", { name: "Sign in to Pi Dash" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign in to Open Dash" })).toBeVisible();
 
     await page.getByLabel("Work email").fill(EMAIL);
     await page.getByRole("button", { name: "Continue" }).click();
@@ -46,7 +46,7 @@ test.describe("desktop launch to cached relaunch", () => {
     // mirrored in the document title.
     await expect(page.locator("header")).toBeVisible();
     await expect(page.locator("header[data-tauri-drag-region]")).toHaveCount(0);
-    await expect.poll(() => page.title(), { timeout: 15_000 }).toContain("Pi Dash");
+    await expect.poll(() => page.title(), { timeout: 15_000 }).toContain("Open Dash");
 
     // Wait for the debounced cache write before simulating the relaunch, and
     // for it to hold this project's issue-list rows. The persistor waits a

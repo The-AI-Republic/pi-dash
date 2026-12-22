@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Waiting banner for the issue detail (hybrid assignment, design
@@ -8,8 +8,8 @@
 // (H-13, §12.2: 409 dedicated_pin_not_releasable, releasable always
 // false). Change runner and Cancel run remain for every pin.
 // Renders nothing while nothing waits.
-import { Button, Dialog } from "@pidash/kit";
-import type { Issue } from "@pidash/api-client";
+import { Button, Dialog } from "@open-dash/kit";
+import type { Issue } from "@open-dash/api-client";
 import { Hourglass } from "lucide-react";
 import * as React from "react";
 

@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // No rows match the active search or filters (parity/specs/pages.md
 // §3.7, PAGE-003 and PAGE-005). Clear the dimension that can restore
 // rows; no create action appears here.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface PagesNoResultsProps {

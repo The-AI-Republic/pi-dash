@@ -1,6 +1,9 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 from .approvals import ApprovalDecideEndpoint, ApprovalListEndpoint
 from .chat import (
@@ -68,6 +71,7 @@ from .runners import (
     RunnerDetailEndpoint,
     RunnerListEndpoint,
     RunnerPauseEndpoint,
+    RunnerSampleEndpoint,
     RunnerResumeEndpoint,
     RunnerRevokeEndpoint,
 )
@@ -141,6 +145,7 @@ __all__ = [
     "RunnerDetailEndpoint",
     "RunnerListEndpoint",
     "RunnerPauseEndpoint",
+    "RunnerSampleEndpoint",
     "RunnerResumeEndpoint",
     "AgentReTickEndpoint",
     "AgentRunCancelEndpoint",

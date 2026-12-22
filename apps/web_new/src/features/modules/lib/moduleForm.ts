@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module create/edit/delete model (parity/specs/modules.md §2.3, §3.2,
@@ -7,7 +7,7 @@
 // pins, the projects a new module may target, and the notice copy each
 // outcome shows. Nothing here touches React, the router or the network.
 
-import type { ModuleCreateInput, ModulePatch, ModuleRow, ModuleStatus, ProjectList } from "@pidash/api-client";
+import type { ModuleCreateInput, ModulePatch, ModuleRow, ModuleStatus, ProjectList } from "@open-dash/api-client";
 
 import { ROLE_MEMBER } from "../../../core/session/permissions.js";
 import type { RangeValue } from "../../issues/index.js";

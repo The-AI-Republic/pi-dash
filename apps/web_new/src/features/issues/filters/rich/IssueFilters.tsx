@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Lazy boundary for the issues rich filters (parity/specs/issues.md §9,
@@ -15,7 +15,7 @@
 // the spinner covers the write plus the list refetch it triggers (ISS-005).
 
 import * as React from "react";
-import type { SavedView } from "@pidash/api-client";
+import type { SavedView } from "@open-dash/api-client";
 
 import type { DisplayPrefs } from "../../prefs/displayPrefs.js";
 import type { IssuesEntity } from "../../prefs/entities.js";

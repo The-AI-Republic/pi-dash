@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The module write form (parity/specs/modules.md §7.1, §7.2, MOD-022/023/
@@ -18,8 +18,8 @@ import {
   type ModuleRow,
   type ModuleStatus,
   type ProjectList,
-} from "@pidash/api-client";
-import { Badge, Button, Combobox, Input, Textarea, type ComboboxOption } from "@pidash/kit";
+} from "@open-dash/api-client";
+import { Badge, Button, Combobox, Input, Textarea, type ComboboxOption } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../../core/api/client.js";

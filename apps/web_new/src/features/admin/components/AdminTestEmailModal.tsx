@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Send-test-email modal (ADM-021, from parity/specs/admin.md §3.4): a
@@ -9,7 +9,7 @@
 // receiver together with the SMTP values the form shows, so the server
 // grades the entered settings even when they are not saved yet
 // (NEWFRONT-477).
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import type { EmailFormValues } from "../emailConfig.js";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Intake tab model (parity/specs/intake.md INT-004, INT-012). What each
@@ -9,7 +9,7 @@
 // first paint never pays for tab rules it never calls (NEWFRONT-870,
 // size gate). Pure: the screen, the reads and the tests share it.
 
-import { INTAKE_STATUS, type IntakeStatus } from "@pidash/api-client";
+import { INTAKE_STATUS, type IntakeStatus } from "@open-dash/api-client";
 
 import { INTAKE_TABS, type IntakeTab } from "./tabs.js";
 

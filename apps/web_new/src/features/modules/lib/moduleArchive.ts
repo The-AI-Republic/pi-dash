@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Archive, restore and the archived-modules screen model
@@ -8,7 +8,7 @@
 // narrowing it accepts. Nothing here touches React, the router or the
 // network.
 
-import { MODULE_STATUSES, type ArchivedModuleListItem, type ModuleRow, type ModuleStatus } from "@pidash/api-client";
+import { MODULE_STATUSES, type ArchivedModuleListItem, type ModuleRow, type ModuleStatus } from "@open-dash/api-client";
 
 import {
   emptyModuleFilters,

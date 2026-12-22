@@ -1,4 +1,4 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
@@ -273,7 +273,7 @@ pub async fn cmd_update(
     Ok(())
 }
 
-/// The `parent`-field mutation requested by a `pidash label update`.
+/// The `parent`-field mutation requested by a `opendash label update`.
 ///
 /// `clap`'s `conflicts_with` guarantees `--parent` and `--clear-parent` are
 /// never both present, so these three variants are exhaustive.
@@ -337,7 +337,7 @@ pub async fn cmd_delete(
     Ok(())
 }
 
-/// The document `pidash label delete` prints. The endpoint answers `204` with
+/// The document `opendash label delete` prints. The endpoint answers `204` with
 /// no body, which would print a bare `null` and tell an agent nothing — so an
 /// empty response becomes an explicit `{"deleted": true, "id": …}`. A server
 /// that does return a body is passed through untouched.

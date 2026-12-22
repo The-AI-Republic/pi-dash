@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Delete confirmation for a workflow state (parity/specs/
@@ -7,7 +7,7 @@
 // that still holds work items is refused by the server with guidance to
 // move them first, and the row survives.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export interface StateDeleteDialogProps {

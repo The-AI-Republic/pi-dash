@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Thread transcript rules (parity/specs/agents.md §10/§11,
@@ -11,7 +11,7 @@
 // so replay is idempotent and the settle rules never read them as replies.
 // Pure functions only; the hook owns timing.
 
-import type { AssistantEvent, AssistantMessage, AssistantSkippedServer } from "@pidash/api-client";
+import type { AssistantEvent, AssistantMessage, AssistantSkippedServer } from "@open-dash/api-client";
 
 import { noticeAnchorSeq, noticeId, type ThreadNotice } from "./notices.js";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Leave-project dialog (parity/specs/shell.md §7, SHELL-073; flow owned
@@ -9,8 +9,8 @@
 // settings) that offers leaving.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { leaveProject } from "@pidash/api-client";
-import { Button, Dialog, Input } from "@pidash/kit";
+import { leaveProject } from "@open-dash/api-client";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

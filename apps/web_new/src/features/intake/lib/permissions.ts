@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Intake edit permissions (parity/specs/intake.md INT-026). Pure: who may
@@ -7,7 +7,7 @@
 // creator edit; a guest creator is limited to the content; everyone else
 // reads; resolved requests are read-only for every viewer.
 
-import { INTAKE_STATUS } from "@pidash/api-client";
+import { INTAKE_STATUS } from "@open-dash/api-client";
 
 export interface IntakeStanding {
   /** Project admin standing. */

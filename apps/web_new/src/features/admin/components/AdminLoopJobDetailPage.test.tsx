@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Loop job detail page: loading skeleton, header with edit/delete
@@ -10,8 +10,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { LoopJobDetail, LoopTarget, Transport } from "@pidash/api-client";
-import { ToastHost } from "@pidash/kit";
+import type { LoopJobDetail, LoopTarget, Transport } from "@open-dash/api-client";
+import { ToastHost } from "@open-dash/kit";
 import {
   createMemoryHistory,
   createRootRoute,

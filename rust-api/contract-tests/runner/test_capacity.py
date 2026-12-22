@@ -11,9 +11,19 @@ import uuid
 
 import pytest
 
+from _harness.diffs import expect, is_rust
+
 from .conftest import DAEMON
 
 pytestmark = pytest.mark.contract
+
+# DIFF-38 (NEWPIDASH-241): the capacity endpoint is new-system-only, so
+# these cases exercise Rust alone. Django's side of the divergence (no
+# route, 404) is pinned once, on both backends, by
+# test_capacity.py::test_capacity_endpoint_is_new_system_only.
+rust_only = pytest.mark.skipif(
+    not is_rust(), reason="DIFF-38: capacity endpoint is new-system-only"
+)
 
 def _idem():
     return {"Idempotency-Key": str(uuid.uuid4())}
@@ -32,6 +42,17 @@ def _seed_protocol1(seeder, run_id):
     )
     return token
 
+def test_capacity_endpoint_is_new_system_only(machine_client, daemon_run):
+    """DIFF-38: Django has no capacity route; Rust validates the body."""
+    resp = machine_client.post(
+        f"{DAEMON}/runs/{daemon_run['id']}/capacity/",
+        json={"action": "waiting"},
+        headers=_idem(),
+    )
+    assert resp.status_code == expect("DIFF-38", django=404, rust=400), resp.text[:500]
+
+
+@rust_only
 def test_capacity_waiting_recorded(machine_client, machine_flow, daemon_run, seeder):
     token = _seed_protocol1(seeder, daemon_run["id"])
     sess = _open_session(machine_client, machine_flow["runner_id"])
@@ -49,6 +70,7 @@ def test_capacity_waiting_recorded(machine_client, machine_flow, daemon_run, see
     row = seeder.db.fetchone("SELECT capacity_wait FROM agent_run WHERE id=%s", (daemon_run["id"],))
     assert row["capacity_wait"]["phase"] == "waiting_for_capacity"
 
+@rust_only
 def test_capacity_admit_proceed(machine_client, machine_flow, daemon_run, seeder):
     token = _seed_protocol1(seeder, daemon_run["id"])
     sess = _open_session(machine_client, machine_flow["runner_id"])
@@ -63,6 +85,7 @@ def test_capacity_admit_proceed(machine_client, machine_flow, daemon_run, seeder
     assert data["decision"] == "proceed"
     assert data["admission_id"] == key
 
+@rust_only
 def test_capacity_validation_errors(machine_client, machine_flow, daemon_run):
     sess = _open_session(machine_client, machine_flow["runner_id"])
     # missing session_id
@@ -82,6 +105,7 @@ def test_capacity_validation_errors(machine_client, machine_flow, daemon_run):
     assert resp.status_code == 400
     assert resp.json()["error"] == "invalid_action"
 
+@rust_only
 def test_capacity_stale_assignment(machine_client, machine_flow, daemon_run, seeder):
     token = _seed_protocol1(seeder, daemon_run["id"])
     wrong = str(uuid.uuid4())
@@ -94,6 +118,7 @@ def test_capacity_stale_assignment(machine_client, machine_flow, daemon_run, see
     assert resp.status_code == 200, resp.text
     assert resp.json()["decision"] == "stale_assignment"
 
+@rust_only
 def test_capacity_defer_flow(machine_client, machine_flow, daemon_run, seeder):
     token = _seed_protocol1(seeder, daemon_run["id"])
     sess = _open_session(machine_client, machine_flow["runner_id"])
@@ -116,6 +141,7 @@ def test_capacity_defer_flow(machine_client, machine_flow, daemon_run, seeder):
     row = seeder.db.fetchone("SELECT capacity_wait FROM agent_run WHERE id=%s", (daemon_run["id"],))
     assert row["capacity_wait"]["phase"] == "waiting_for_capacity"
 
+@rust_only
 def test_capacity_admit_idempotent_same_key(machine_client, machine_flow, daemon_run, seeder):
     token = _seed_protocol1(seeder, daemon_run["id"])
     sess = _open_session(machine_client, machine_flow["runner_id"])
@@ -135,6 +161,7 @@ def test_capacity_admit_idempotent_same_key(machine_client, machine_flow, daemon
     assert r2.json()["decision"] == "proceed"
     assert r2.json()["admission_id"] == key
 
+@rust_only
 def test_capacity_reconcile_retains_protocol1(machine_client, machine_flow, daemon_run, seeder):
     token = _seed_protocol1(seeder, daemon_run["id"])
     sess = _open_session(machine_client, machine_flow["runner_id"])
@@ -149,6 +176,7 @@ def test_capacity_reconcile_retains_protocol1(machine_client, machine_flow, daem
     assert row["assignment_protocol"] == 1
     assert str(row["assignment_token"]) == token
 
+@rust_only
 def test_capacity_legacy_adoption(machine_client, machine_flow, daemon_run, seeder):
     # Legacy run (protocol 0, no token): reconcile adopts with fresh token.
     seeder.db.execute(
@@ -176,6 +204,7 @@ def test_capacity_legacy_adoption(machine_client, machine_flow, daemon_run, seed
     assert row["assignment_protocol"] == 1
     assert row["assignment_token"] is not None
 
+@rust_only
 def test_capacity_terminal_decision(machine_client, machine_flow, daemon_run, seeder):
     token = _seed_protocol1(seeder, daemon_run["id"])
     seeder.db.execute("UPDATE agent_run SET status='completed' WHERE id=%s", (daemon_run["id"],))

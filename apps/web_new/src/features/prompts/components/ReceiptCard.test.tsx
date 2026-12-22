@@ -1,21 +1,22 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Receipt card (parity/specs/agents.md §7, AGT-028-030).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { CompiledPrompt, ResolvedPromptSection } from "@pidash/api-client";
+import type { CompiledPrompt, ResolvedPromptSection } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 
 const { contractMocks } = vi.hoisted(() => ({ contractMocks: { previewPrompt: vi.fn() } }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contractMocks };
 });
 
@@ -87,7 +88,7 @@ describe("ReceiptCard", () => {
     expect(items).toHaveLength(2);
     expect(within(items[0] as HTMLElement).getByText("01")).toBeInTheDocument();
     expect(within(items[0] as HTMLElement).getByText("Intro")).toBeInTheDocument();
-    expect(within(items[0] as HTMLElement).getByText("Pi Dash default")).toBeInTheDocument();
+    expect(within(items[0] as HTMLElement).getByText(`${PRODUCT_NAME} default`)).toBeInTheDocument();
     expect(within(items[1] as HTMLElement).getByText("02")).toBeInTheDocument();
     expect(within(items[1] as HTMLElement).getByText("Your override")).toBeInTheDocument();
   });

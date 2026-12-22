@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Attachments widget (parity/specs/issues.md §15, ISS-187–191). Rows are
@@ -10,8 +10,8 @@
 // section renders only once a row exists; an empty issue is attached
 // from the widget root's action row, which opens this picker.
 
-import { Avatar, Button, Dialog, IconButton, Menu, Spinner, Tooltip } from "@pidash/kit";
-import type { IssueAttachment } from "@pidash/api-client";
+import { Avatar, Button, Dialog, IconButton, Menu, Spinner, Tooltip } from "@open-dash/kit";
+import type { IssueAttachment } from "@open-dash/api-client";
 import { Ellipsis, File, FileArchive, FileImage, FileSpreadsheet, FileText, Paperclip, Upload } from "lucide-react";
 import * as React from "react";
 

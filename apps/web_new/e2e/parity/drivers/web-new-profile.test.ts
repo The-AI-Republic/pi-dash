@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Unit coverage for the WebNewDriver profile-viewing methods
@@ -2136,7 +2136,7 @@ describe("settings upkeep and integrations (NEWFRONT-586, PROF-024..025)", () =>
       locator: (selector: string) =>
         selector === "h3"
           ? locator({ first: () => locator({ innerText: async () => "GitHub App" }) })
-          : locator({ first: () => locator({ innerText: async () => "Install the Pi Dash GitHub App for Acme." }) }),
+          : locator({ first: () => locator({ innerText: async () => "Install the Open Dash GitHub App for Acme." }) }),
     });
     const page = pageOf({
       locator: (selector: string) => {

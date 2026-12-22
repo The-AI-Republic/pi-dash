@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+ * Copyright (c) 2023-present AI Republic, Inc. and contributors
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
@@ -18,10 +18,6 @@ export type TUserMention = {
 
 export abstract class PageCoreService extends APIService {
   protected abstract basePath: string;
-
-  constructor() {
-    super();
-  }
 
   async fetchDetails(pageId: string): Promise<TPage> {
     try {

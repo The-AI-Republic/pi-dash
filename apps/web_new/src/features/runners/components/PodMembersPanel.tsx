@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pod members (Pi Dash Agent design §7, §11). Shown under the pod filter
@@ -8,8 +8,8 @@
 // the viewer's runners in the project, engines included. Writes go through
 // the owner-only runner PATCH; refusals toast their reason.
 
-import { Badge, Button, Menu, type MenuEntry } from "@pidash/kit";
-import type { Pod, Runner, RunnerPatch } from "@pidash/api-client";
+import { Badge, Button, Menu, type MenuEntry } from "@open-dash/kit";
+import type { Pod, Runner, RunnerPatch } from "@open-dash/api-client";
 import { Plus } from "lucide-react";
 import * as React from "react";
 

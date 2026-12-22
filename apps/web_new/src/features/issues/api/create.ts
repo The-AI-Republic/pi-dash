@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Work-item create submit (parity/specs/issues.md §11, ISS-117). One
@@ -9,9 +9,9 @@
 // list invalidation or removes the temp row again.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createIssue, type IssueCreateInput, type IssueCreateResult } from "@pidash/api-client";
+import { createIssue, type IssueCreateInput, type IssueCreateResult } from "@open-dash/api-client";
 
-import { showToast } from "@pidash/kit";
+import { showToast } from "@open-dash/kit";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { getToastManager, notifyError } from "../../../shared/shell/index.js";

@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Transport, TransportInit } from "@pidash/api-client";
+import type { Transport, TransportInit } from "@open-dash/api-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { SignUpCard } from "../index.js";
@@ -184,7 +184,7 @@ describe("SignUpCard", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByLabelText("Password")).toBeInTheDocument();
     expect(screen.queryByLabelText("Confirm password")).toBeNull();
-    expect(screen.getByRole("heading", { name: "Sign in to Pi Dash" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sign in to Open Dash" })).toBeInTheDocument();
   });
 
   it("refuses a weak secret without posting", async () => {

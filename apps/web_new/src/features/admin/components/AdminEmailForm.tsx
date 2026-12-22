@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // SMTP configuration form (ADM-019/020, from parity/specs/admin.md
@@ -10,7 +10,7 @@
 // opens from any valid form, saved or not, and hands the modal the
 // values on screen so the check grades what the admin entered
 // (NEWFRONT-477).
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import { Eye, EyeOff } from "lucide-react";
 import * as React from "react";
 

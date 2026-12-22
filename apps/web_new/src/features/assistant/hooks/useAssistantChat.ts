@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Live conversation state for one thread (parity/specs/agents.md §10/§11).
@@ -12,7 +12,7 @@
 // queued when they replay ahead of the stored page (AGT-046).
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AssistantEvent, AssistantMessage, AssistantSkippedServer } from "@pidash/api-client";
+import type { AssistantEvent, AssistantMessage, AssistantSkippedServer } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

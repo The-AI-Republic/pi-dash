@@ -44,7 +44,9 @@
 //! routes comes only from the shared `BaseAPIView.get_throttles`
 //! (`ApiKeyRateThrottle` / `ServiceTokenRateThrottle`,
 //! `api/views/base.py:118-131`), which is cross-cutting infrastructure
-//! outside this guard port.
+//! outside this guard port. The one exception is `tree/` (PDASHOSS01-405),
+//! which has no Django fallback in Cloud and so enforces the two classes
+//! itself through [`super::throttle`].
 //!
 //! Name resolution (verified against the imports): `views/issue.py:98`
 //! imports `ROLE` from `pi_dash.app.permissions`; the guard classes come
@@ -91,6 +93,24 @@ pub const UNAUTHENTICATED_BODY: &str =
 
 /// The agent-run header (`views/issue.py:1067`) every guard below reads.
 pub const RUN_ID_HEADER: &str = "X-Pi-Dash-Run-Id";
+/// The same header under the Open Dash name. The server accepts both
+/// (rename design P6: accept before emit); installed runners still send
+/// [`RUN_ID_HEADER`].
+pub const RUN_ID_HEADER_OPEN_DASH: &str = "X-Open-Dash-Run-Id";
+
+/// The agent-run header under either name. The Open Dash one wins when it
+/// carries a value; a blank or unreadable one never hides a usable
+/// [`RUN_ID_HEADER`], since callers treat a blank header as no header.
+pub fn run_id_header(headers: &axum::http::HeaderMap) -> Option<&axum::http::HeaderValue> {
+    let usable =
+        |value: &&axum::http::HeaderValue| value.to_str().is_ok_and(|text| !text.trim().is_empty());
+    let new = headers.get(RUN_ID_HEADER_OPEN_DASH);
+    let legacy = headers.get(RUN_ID_HEADER);
+    new.filter(usable)
+        .or(legacy.filter(usable))
+        .or(new)
+        .or(legacy)
+}
 
 /// [`ResolveRunError::NotUuid`] rendered as the move-PATCH 400 body
 /// (`views/issue.py:802-804`).
@@ -242,6 +262,9 @@ pub enum V1WorkItemsRoute {
     /// `IssueRelationGroupedAPIEndpoint` (`views/issue.py:3197`,
     /// gate inherited from `_IssueRelationAgentBase`, `:3151`).
     RelationGrouped,
+    /// `.../work-items/<id>/tree/` (GET): `IssueTreeAPIEndpoint`
+    /// (PDASHOSS01-405, gate inherited from `_IssueRelationAgentBase`).
+    Tree,
     /// `.../relations/relate/` (`:203`, POST):
     /// `IssueRelationRelateAPIEndpoint` (`views/issue.py:3220`).
     RelationRelate,
@@ -892,6 +915,7 @@ mod tests {
             ),
             (R::RelationList, &["GET", "POST"], G::ProjectEntity),
             (R::RelationGrouped, &["GET"], G::ProjectEntity),
+            (R::Tree, &["GET"], G::ProjectEntity),
             (R::RelationRelate, &["POST"], G::ProjectEntity),
             (R::RelationUnrelate, &["POST"], G::ProjectEntity),
             (R::Workpad, &["GET", "PATCH"], G::ProjectEntity),
@@ -909,8 +933,8 @@ mod tests {
             (R::PageDetail, &["GET", "PATCH"], G::ProjectEntity),
             (R::PageArchive, &["POST", "DELETE"], G::ProjectEntity),
         ];
-        // 12 deprecated twins + 27 work-items + 2 label + 3 page.
-        assert_eq!(cases.len(), 44);
+        // 12 deprecated twins + 28 work-items + 2 label + 3 page.
+        assert_eq!(cases.len(), 45);
         for (route, methods, gate) in cases {
             for method in *methods {
                 assert_eq!(gate_for(*route, method), *gate, "{route:?} {method}");
@@ -1571,5 +1595,24 @@ mod tests {
             ATTACHMENT_DOWNLOAD_DENIAL_BODY,
             r#"{"error":"You are not allowed to download this attachment"}"#
         );
+    }
+
+    /// Rename P6: the run header is read under either name, the Open Dash
+    /// one first.
+    #[test]
+    fn run_id_header_reads_either_name() {
+        use axum::http::{HeaderMap, HeaderValue};
+        let mut headers = HeaderMap::new();
+        assert!(run_id_header(&headers).is_none());
+        headers.insert(RUN_ID_HEADER, HeaderValue::from_static("old"));
+        assert_eq!(run_id_header(&headers).unwrap(), "old");
+        headers.insert(RUN_ID_HEADER_OPEN_DASH, HeaderValue::from_static("new"));
+        assert_eq!(run_id_header(&headers).unwrap(), "new");
+        // A blank Open Dash header does not hide the other one.
+        headers.insert(RUN_ID_HEADER_OPEN_DASH, HeaderValue::from_static("  "));
+        assert_eq!(run_id_header(&headers).unwrap(), "old");
+        // Blank and alone, it is still reported as present.
+        headers.remove(RUN_ID_HEADER);
+        assert_eq!(run_id_header(&headers).unwrap(), "  ");
     }
 }

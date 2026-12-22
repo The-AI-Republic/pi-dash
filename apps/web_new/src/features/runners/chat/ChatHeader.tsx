@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Chat header (NEWFRONT-549 RUN-032, close NEWFRONT-551 RUN-031). Names
@@ -10,7 +10,7 @@
 import { X } from "lucide-react";
 import * as React from "react";
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 
 import { RunnerStatusBadge } from "../components/RunnerStatusBadge.js";
 import type { ChatHeaderSummary } from "./chatState.js";

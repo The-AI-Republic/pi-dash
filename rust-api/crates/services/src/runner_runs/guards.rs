@@ -392,7 +392,7 @@ pub fn runner_visible_scheduler_exists(owner_id: Uuid, run_alias: &str) -> Simpl
 /// binding) to the issue's people — the only owners that can serve
 /// unattended issue work, and no human starter exists to be bypassed.
 /// The `owner_id` arm and the issue-involvement arm for human runs are
-/// gone, and every runner type uses this rule: the Pi Dash Agent
+/// gone, and every runner type uses this rule: the Open Dash Agent
 /// `engine_team_runs` special case no longer exists.
 ///
 /// Cross-domain tables are inlined as predicate SQL only (no code calls

@@ -390,7 +390,7 @@ unintended themselves" — bounded further by no delete tools and no cross-works
 - **Encryption:** `ASSISTANT_ENCRYPTION_KEY` is a **comma-separated list** of 32-byte urlsafe-b64
   keys consumed via `MultiFernet` — first key encrypts, all decrypt. Rotation = prepend new key,
   run management command `assistant_reencrypt_llm_keys`, then drop the old key. Cloud stores it in
-  SSM `/pidash/<env>/assistant-encryption-key` via the existing pipeline. OSS: documented in env
+  its own secret store via the existing pipeline. OSS: documented in env
   example; if unset, the config endpoint returns `503 assistant_not_configured` (never plaintext
   storage).
 - **Field validation (serializer):** `base_url` must be http(s), ≤ 500 chars, no userinfo;

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Modules list header model (parity/specs/modules.md §2.4–§2.7, §3.3,
@@ -7,7 +7,7 @@
 // predicates, the applied-chip groups, the member option shaping and the
 // no-match decision. Nothing here touches React, the router or storage.
 
-import type { ModuleRow, ModuleStatus, WorkspaceMember } from "@pidash/api-client";
+import type { ModuleRow, ModuleStatus, WorkspaceMember } from "@open-dash/api-client";
 
 import type { RangeValue } from "../../issues/index.js";
 

@@ -68,6 +68,7 @@ use pidash_services::domain::identity::{
     AGENT_USER_FIRST_NAME, AGENT_USER_LAST_NAME,
 };
 use pidash_services::domain::issues as domain_issues;
+use pidash_services::domain::scope::ScopedIssue;
 use pidash_services::orchestration::clock::ClockWrite;
 use pidash_services::orchestration::dispatch::{
     BounceOutcome, CandidateUser, ContinuationDispatchOutcome, DispatchError, DispatchSeam,
@@ -522,6 +523,15 @@ where
         let empty_json = serde_json::json!({});
         let empty_list: Vec<String> = Vec::new();
         let desc_stripped = description_stripped_for(Some(comment.comment_html.as_str()));
+        // The dispatch names the issue and project explicitly; the handle
+        // proves they belong together (NEWPIDASH-459) before the write.
+        let scope = ScopedIssue::resolve(
+            &pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
+            comment.issue_id,
+            comment.project_id,
+        )
+        .await
+        .map_err(|error| DispatchError::Db(error.to_string()))?;
         let rows = comment_domain::CommentRows {
             id: comment.id,
             description_id: comment.description_id,
@@ -529,9 +539,7 @@ where
             updated_at: comment.now,
             desc_created_at: comment.now,
             desc_updated_at: comment.now,
-            workspace_id: comment.workspace_id,
-            project_id: comment.project_id,
-            issue_id: comment.issue_id,
+            issue: scope,
             actor_id: Some(comment.actor_id),
             created_by: None,
             updated_by: None,
@@ -879,6 +887,7 @@ pub async fn bounce_issue_no_eligible_runner<H, P>(
     triggered_by: &str,
     reason: &str,
     reason_name: &str,
+    preserve_state: bool,
 ) -> Result<DispatchOutcome<BounceOutcome>, DispatchJobsError>
 where
     H: Fn(Uuid) -> bool + Clone + Send + Sync,
@@ -894,6 +903,7 @@ where
         reason_name,
         now,
         jitter_secs,
+        preserve_state,
     )
     .await?;
     let (tx, pool, dispatches, terminal_effects) = store.into_parts();
@@ -908,16 +918,54 @@ where
     })
 }
 
-dispatch_driver!(
-    preflight_eligibility_or_bounce,
-    pidash_services::orchestration::dispatch::preflight_eligibility_or_bounce,
-    PreflightOutcome,
-    |_: &PreflightOutcome| false,
+/// Open the insertion transaction, run
+/// [`preflight_eligibility_or_bounce`][pidash_services::orchestration::dispatch::preflight_eligibility_or_bounce],
+/// commit, then drain post-commit dispatch. (Explicit rather than
+/// macro-generated: `preserve_state` follows `jitter_secs` in the
+/// service signature, PDASHOSS01-366.)
+#[allow(clippy::too_many_arguments)]
+pub async fn preflight_eligibility_or_bounce<H, P>(
+    pool: &PgPool,
+    deps: StoreDeps<H, P>,
+    matcher: &dyn PodRunnerMatcher,
+    now: DateTime<Utc>,
+    jitter_secs: f64,
     issue_id: Uuid,
     run_creator: Option<Uuid>,
     pod_id: Uuid,
     triggered_by: &str,
-);
+    preserve_state: bool,
+) -> Result<DispatchOutcome<PreflightOutcome>, DispatchJobsError>
+where
+    H: Fn(Uuid) -> bool + Clone + Send + Sync,
+    P: Fn(Option<Uuid>) -> LlmProfile + Clone + Send + Sync,
+{
+    let tx = Transaction::begin(pool).await?;
+    let mut store = LiveCreationStore::new(tx, pool, deps);
+    let outcome: PreflightOutcome =
+        pidash_services::orchestration::dispatch::preflight_eligibility_or_bounce(
+            &mut store,
+            issue_id,
+            run_creator,
+            pod_id,
+            triggered_by,
+            matcher,
+            now,
+            jitter_secs,
+            preserve_state,
+        )
+        .await?;
+    let (tx, pool, dispatches, terminal_effects) = store.into_parts();
+    tx.commit().await?;
+    let dispatch_decisions = drain_dispatch(pool, dispatches, now).await?;
+    let dispatched = dispatch_decisions.iter().map(|(id, _)| *id).collect();
+    Ok(DispatchOutcome {
+        outcome,
+        dispatched,
+        dispatch_decisions,
+        terminal_effects,
+    })
+}
 
 dispatch_driver!(
     re_tick_ticker,
@@ -1499,7 +1547,7 @@ mod tests {
             db, "postgres",
             "never test against the shared postgres database"
         );
-        crate::queue::ensure_schema(&pool)
+        crate::queue::ensure_schema(&pidash_db::sea_orm_connection(&pool))
             .await
             .expect("queue schema");
         pool
@@ -2603,6 +2651,7 @@ mod tests {
             "tick",
             "no-eligible-runner",
             "",
+            false,
         )
         .await
         .expect("bounce");
@@ -2641,6 +2690,7 @@ mod tests {
             "tick",
             "no-eligible-runner",
             "",
+            false,
         )
         .await
         .expect("bounce");
@@ -2672,6 +2722,7 @@ mod tests {
             "tick",
             "no-eligible-runner",
             "",
+            false,
         )
         .await
         .unwrap_err();
@@ -2716,6 +2767,7 @@ mod tests {
             "tick",
             "no-eligible-runner",
             "",
+            false,
         )
         .await
         .expect("bounce");
@@ -2905,6 +2957,7 @@ mod tests {
             "tick",
             "no-eligible-runner",
             "",
+            false,
         )
         .await
         .expect("bounce");
@@ -3070,8 +3123,8 @@ mod tests {
         .expect("read agent user");
         assert_eq!(row.0, "pi_dash_agent");
         assert_eq!(row.1.as_deref(), Some("agent@example.com"));
-        assert_eq!(row.2, "Pi Dash Bot");
-        assert_eq!(row.3, "Pi Dash");
+        assert_eq!(row.2, "Open Dash Bot");
+        assert_eq!(row.3, "Open Dash");
         assert_eq!(row.4, "Bot");
         assert!(row.5);
         assert!(row.6);
@@ -3145,6 +3198,7 @@ mod tests {
             Some(graph.user),
             graph.pod,
             "run_ai",
+            false,
         )
         .await
         .expect("preflight");

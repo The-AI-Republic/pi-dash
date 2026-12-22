@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+ * Copyright (c) 2023-present AI Republic, Inc. and contributors
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
@@ -12,10 +12,6 @@ import { AppError } from "@/lib/errors";
 import { APIService } from "@/services/api.service";
 
 export class UserService extends APIService {
-  constructor() {
-    super();
-  }
-
   currentUserConfig() {
     return {
       url: `${this.baseURL}/api/users/me/`,

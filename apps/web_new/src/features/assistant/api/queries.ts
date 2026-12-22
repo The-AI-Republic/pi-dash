@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Assistant reads (parity/specs/agents.md §9). Every entry surface — the
@@ -9,7 +9,7 @@
 // the rail to stay empty without a placeholder (AGT-041).
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { getLlmConfig, listAssistantThreads, type ApiClient } from "@pidash/api-client";
+import { getLlmConfig, listAssistantThreads, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { LIST_STALE_TIME_MS, REFERENCE_STALE_TIME_MS } from "../../../core/query/client.js";

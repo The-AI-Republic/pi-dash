@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Live turn events (parity/specs/agents.md §10/§17, AGT-042). The backend
@@ -10,7 +10,7 @@
 // Frames that do not parse are reported, never dropped as if they were a
 // heartbeat.
 
-import { AssistantEvent, assistantEventsUrl, parseAssistantEventFrames, type ApiClient } from "@pidash/api-client";
+import { AssistantEvent, assistantEventsUrl, parseAssistantEventFrames, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { platform, type EventStream, type StreamInit } from "../../../core/platform/index.js";

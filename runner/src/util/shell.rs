@@ -17,7 +17,8 @@
 //! operator sees in their terminal.
 //!
 //! The script we pass to `-c` is:
-//!   `[ -n "${PIDASH_AGENT_CWD-}" ] && cd -- "$PIDASH_AGENT_CWD"; exec "$@"`
+//!   `[ -n "${PIDASH_AGENT_CWD-}" ] && builtin cd -- "$PIDASH_AGENT_CWD" >/dev/null; exec "$@"`
+//! (abridged: the real [`SHELL_SCRIPT`] also re-exports Open Dash's env).
 //!
 //! Two things earn their keep there:
 //!   * `cd -- "$PIDASH_AGENT_CWD"` re-asserts the caller's requested cwd
@@ -26,7 +27,13 @@
 //!     end of an rc file, or a tmux "open in default dir" hook) silently
 //!     overrides the `current_dir` that tokio set on the outer bash
 //!     process, and the agent starts in the wrong directory. The `--`
-//!     guards against cwd strings that start with a dash.
+//!     guards against cwd strings that start with a dash. `builtin` skips
+//!     any `cd` function or alias the rc files define (a common one runs
+//!     `ls` after every `cd`), and `>/dev/null` drops whatever `cd` itself
+//!     prints (`CDPATH` echoes the new directory). Both matter because
+//!     the agent's stdout is its protocol stream (Claude's stream-json,
+//!     for one): a stray line there breaks parsing (PDASHOSS01-459).
+//!     Errors still reach stderr.
 //!   * `exec "$@"` replaces bash with the target (so the spawned PID and
 //!     any signals we deliver hit the agent, not a lingering shell) and
 //!     preserves our structured argv without shell re-parsing of agent
@@ -139,13 +146,13 @@ pub const AGENT_NAME_ENV: &str = "PIDASH_AGENT_NAME";
 fn apply_run_env(cmd: &mut Command) {
     if let Ok(env) = RUN_ENV.try_with(|e| e.clone()) {
         cmd.env(RUN_ID_ENV, env.run_id.to_string());
-        if let Some(issue) = env.issue_identifier {
+        if let Some(issue) = &env.issue_identifier {
             cmd.env(ISSUE_IDENTIFIER_ENV, issue);
         }
-        if let Some(project) = env.project_identifier {
+        if let Some(project) = &env.project_identifier {
             cmd.env(PROJECT_ENV, project);
         }
-        if let Some(agent) = env.agent_name {
+        if let Some(agent) = &env.agent_name {
             cmd.env(AGENT_NAME_ENV, agent);
         }
         #[cfg(unix)]
@@ -203,35 +210,36 @@ fn apply_run_env_windows(cmd: &mut Command, env: &RunEnv) {
     }
 }
 
-/// Re-assert Pi Dash's environment *after* the login shell's rc files have run.
+/// Re-assert Open Dash's environment *after* the login shell's rc files have run.
 ///
 /// `bash -ilc` sources `~/.bash_profile` / `~/.bashrc`, which happens after the
 /// values we set with `Command::env` are applied — so a user with
 /// `export CODEX_HOME=...` or a `PATH` rewrite in their profile would silently
 /// win over the daemon. Passing our values under `PIDASH_*` names and
 /// re-exporting them here is the same trick the working directory has always
-/// used, extended to the Pi Dash Agent's environment and to the per-run
+/// used, extended to the Open Dash Agent's environment and to the per-run
 /// daemon pin (NEWPIDASH-363).
 ///
 /// Every clause is a no-op when its `PIDASH_*` variable is unset, so a
 /// run without that piece of per-run environment produces exactly the
 /// command line it always did.
 #[cfg(not(target_os = "windows"))]
-const SHELL_SCRIPT: &str = r#"[ -n "${PIDASH_AGENT_CWD-}" ] && cd -- "$PIDASH_AGENT_CWD"
+const SHELL_SCRIPT: &str = r#"[ -n "${PIDASH_AGENT_CWD-}" ] && builtin cd -- "$PIDASH_AGENT_CWD" >/dev/null
 [ -n "${PIDASH_CODEX_HOME-}" ] && export CODEX_HOME="$PIDASH_CODEX_HOME"
 [ -n "${PIDASH_AGENT_PATH_PREPEND-}" ] && export PATH="$PIDASH_AGENT_PATH_PREPEND:$PATH"
 [ -n "${PIDASH_RUNNER_BIN-}" ] && export PATH="$PIDASH_RUNNER_BIN:$PATH"
-[ -n "${PIDASH_AGENT_CONFIG_DIR-}" ] && export PIDASH_CONFIG_DIR="$PIDASH_AGENT_CONFIG_DIR"
-[ -n "${PIDASH_AGENT_DATA_DIR-}" ] && export PIDASH_DATA_DIR="$PIDASH_AGENT_DATA_DIR"
-[ -n "${PIDASH_AGENT_RUNNER_EXE-}" ] && export PIDASH_RUNNER_EXE="$PIDASH_AGENT_RUNNER_EXE"
+[ -n "${PIDASH_AGENT_CONFIG_DIR-}" ] && export PIDASH_CONFIG_DIR="$PIDASH_AGENT_CONFIG_DIR" OPENDASH_CONFIG_DIR="$PIDASH_AGENT_CONFIG_DIR"
+[ -n "${PIDASH_AGENT_DATA_DIR-}" ] && export PIDASH_DATA_DIR="$PIDASH_AGENT_DATA_DIR" OPENDASH_DATA_DIR="$PIDASH_AGENT_DATA_DIR"
+[ -n "${PIDASH_AGENT_RUNNER_EXE-}" ] && export PIDASH_RUNNER_EXE="$PIDASH_AGENT_RUNNER_EXE" OPENDASH_RUNNER_EXE="$PIDASH_AGENT_RUNNER_EXE"
 [ -n "${PIDASH_MODEL_TOKEN_FILE-}" ] && [ -r "$PIDASH_MODEL_TOKEN_FILE" ] &&   export PIDASH_GATEWAY_TOKEN="$(cat "$PIDASH_MODEL_TOKEN_FILE")"
+[ -n "${PIDASH_MODEL_TOKEN_FILE-}" ] && [ -r "$PIDASH_MODEL_TOKEN_FILE" ] && export OPENDASH_GATEWAY_TOKEN="$PIDASH_GATEWAY_TOKEN"
 exec "$@""#;
 
-/// Pi Dash-controlled environment for a spawned agent process.
+/// Open Dash-controlled environment for a spawned agent process.
 ///
 /// All fields are `None` for a user-enrolled runner, which is what keeps that
-/// path byte-identical. The Pi Dash Agent fills them from its `CodexSection`
-/// so the bundled engine reads Pi Dash's own config, finds the bundled CLI,
+/// path byte-identical. The Open Dash Agent fills them from its `CodexSection`
+/// so the bundled engine reads Open Dash's own config, finds the bundled CLI,
 /// and receives a credential that never touches `config.toml` or a command
 /// line.
 #[derive(Debug, Clone, Default)]
@@ -310,43 +318,59 @@ pub fn current_exe_canonical() -> Option<PathBuf> {
         .map(|p| p.canonicalize().unwrap_or(p))
 }
 
-/// Create [`daemon_bin_dir`] holding only a `pidash` symlink to this
-/// binary. Recreated on every call so it follows self-updates; a `read_link`
+/// Create [`daemon_bin_dir`] holding a link to this binary under both
+/// command names, `pidash` and `opendash`, whichever line the install is on.
+/// This directory is the daemon's own, prepended to agent runs' `PATH` only:
+/// it adds no command to the user's install (design §5 "P2, rev 5"). Agent
+/// guidance, skills and users' prompt overrides still say `pidash issue …`,
+/// so an `opendash` install's agents need a `pidash` that is this daemon.
+/// Recreated on every call so it follows self-updates; a `read_link`
 /// fast-path keeps steady-state calls (one per run) to a single syscall.
 /// Never fails the caller: on any error a warning is logged and the
 /// directory is still returned, leaving resolution exactly as it was before
-/// the pin existed.
+/// the pin existed. Either name resolves through [`self_exe`] to the
+/// install's own binary, so agent runs always get commands that are this
+/// daemon.
 pub fn ensure_daemon_pidash_link(data_dir: &Path) -> PathBuf {
+    ensure_daemon_links(data_dir, &super::self_exe::self_exe())
+}
+
+fn ensure_daemon_links(data_dir: &Path, target: &Path) -> PathBuf {
+    use super::self_exe::Line;
     let dir = daemon_bin_dir(data_dir);
     if let Err(e) = std::fs::create_dir_all(&dir) {
         tracing::warn!(dir = ?dir, error = %e, "could not create daemon bin dir");
         return dir;
     }
-    let Some(target) = current_exe_canonical() else {
-        tracing::warn!("could not resolve current exe for daemon pidash pin");
-        return dir;
-    };
-    let link = dir.join(daemon_bin_name());
-    if std::fs::read_link(&link).ok().as_deref() == Some(target.as_path()) {
-        return dir;
+    for name in Line::Pidash.bin_names() {
+        pin_link(&dir, name, target, "daemon command");
+    }
+    dir
+}
+
+/// Point `dir/name` at `target`, skipping the write when the existing link
+/// already does. Best-effort with a warning; never fails the caller.
+fn pin_link(dir: &Path, name: &str, target: &Path, what: &str) {
+    let link = dir.join(name);
+    if std::fs::read_link(&link).ok().as_deref() == Some(target) {
+        return;
     }
     // Best effort: drop a stale link (e.g. from before a self-update) before
     // recreating it. Removing a non-symlink that somehow landed here is
     // deliberate — this directory holds only the pin.
     let _ = std::fs::remove_file(&link);
     #[cfg(unix)]
-    let made = std::os::unix::fs::symlink(&target, &link);
+    let made = std::os::unix::fs::symlink(target, &link);
     #[cfg(target_os = "windows")]
-    let made = std::os::windows::fs::symlink_file(&target, &link);
+    let made = std::os::windows::fs::symlink_file(target, &link);
     #[cfg(not(any(unix, target_os = "windows")))]
     let made: std::io::Result<()> = Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "no symlink support",
     ));
     if let Err(e) = made {
-        tracing::warn!(link = ?link, target = ?target, error = %e, "could not pin daemon pidash");
+        tracing::warn!(link = ?link, target = ?target, error = %e, "could not pin {what}");
     }
-    dir
 }
 
 /// Compare two binary paths by canonical form, falling back to the raw path
@@ -392,7 +416,9 @@ pub fn warn_if_runner_exe_mismatch() {
     if runner_exe.is_none() {
         return;
     }
-    let current = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("pidash"));
+    // The alias resolves to its `pidash` sibling, so invoking the daemon's
+    // binary as `opendash` does not warn (design §5 P2).
+    let current = super::self_exe::self_exe();
     if let Some(msg) = runner_exe_mismatch_message(&current, runner_exe.as_deref(), true) {
         eprintln!("{msg}");
     }
@@ -458,6 +484,7 @@ pub fn login_shell_command_with_env(
             }
         }
     }
+    super::env_names::mirror_command_env(&mut cmd);
     cmd.args(args);
     cmd
 }
@@ -478,7 +505,7 @@ pub fn login_shell_command(program: &str, args: &[&str], cwd: Option<&Path>) -> 
     login_shell_command_with_env(program, args, cwd, &AgentEnv::default())
 }
 
-/// [`login_shell_command`] plus a Pi Dash-controlled environment for the agent.
+/// [`login_shell_command`] plus an Open Dash-controlled environment for the agent.
 ///
 /// The values are passed under `PIDASH_*` names and re-exported by
 /// [`SHELL_SCRIPT`] *after* the login shell's rc files run, so a user profile
@@ -508,6 +535,7 @@ pub fn login_shell_command_with_env(
     // files have no reason to touch `PIDASH_RUN_ID`, and `exec "$@"`
     // inherits it.
     apply_run_env(&mut cmd);
+    super::env_names::mirror_command_env(&mut cmd);
     cmd.arg("-ilc").arg(SHELL_SCRIPT).arg("bash").arg(program);
     cmd.args(args);
     cmd
@@ -941,6 +969,52 @@ mod tests {
         );
     }
 
+    #[cfg(not(target_os = "windows"))]
+    #[tokio::test]
+    async fn agent_cwd_ignores_rc_cd_function_and_alias() {
+        // PDASHOSS01-459: an rc file that wraps `cd` (a function that runs
+        // `ls` after every cd, or an alias) must neither print onto the
+        // agent's stdout, which carries its protocol stream, nor stop us
+        // from reaching the requested cwd.
+        for rc in [
+            "cd() { builtin cd \"$@\" && echo HOOK-LISTING; }\n",
+            "alias cd='echo HOOK-LISTING; builtin cd /'\n",
+            "export CDPATH=/\n",
+        ] {
+            let home = tempfile::tempdir().expect("tempdir for fake HOME");
+            let agent_cwd = tempfile::tempdir().expect("tempdir for agent cwd");
+            std::fs::write(
+                home.path().join(".bash_profile"),
+                "[ -f \"$HOME/.bashrc\" ] && . \"$HOME/.bashrc\"\n",
+            )
+            .expect("write .bash_profile");
+            std::fs::write(home.path().join(".bashrc"), rc).expect("write .bashrc");
+
+            let mut cmd = login_shell_command("pwd", &[], Some(agent_cwd.path()));
+            cmd.env("HOME", home.path());
+            cmd.env_remove("BASH_ENV");
+            cmd.kill_on_drop(true);
+            let out = cmd.output().await.expect("spawn pwd through login shell");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success(), "rc={rc:?} stdout={stdout:?}");
+            assert!(
+                !stdout.contains("HOOK-LISTING"),
+                "rc={rc:?}: cd hook leaked onto stdout: {stdout:?}"
+            );
+            // Last line, as in `agent_cwd_survives_bashrc_cd` (Ubuntu's
+            // /etc/bash.bashrc may print a banner first).
+            let observed = stdout
+                .lines()
+                .map(str::trim)
+                .rfind(|l| !l.is_empty())
+                .unwrap_or("");
+            let expected = std::fs::canonicalize(agent_cwd.path()).expect("canonicalize");
+            let observed = std::fs::canonicalize(observed)
+                .unwrap_or_else(|e| panic!("rc={rc:?} observed={observed:?}: {e}"));
+            assert_eq!(observed, expected, "rc={rc:?}: wrong cwd");
+        }
+    }
+
     // -----------------------------------------------------------------
     // Managed-runner environment (.ai_design/managed_runner/design.md §12.3)
     // -----------------------------------------------------------------
@@ -1291,6 +1365,7 @@ mod tests {
 
     #[test]
     fn ensure_daemon_pidash_link_creates_and_refreshes_symlink() {
+        use super::super::self_exe::alias_bin_name;
         let data_dir = tempfile::tempdir().expect("tempdir for data dir");
         let dir = ensure_daemon_pidash_link(data_dir.path());
         assert_eq!(dir, daemon_bin_dir(data_dir.path()));
@@ -1300,6 +1375,13 @@ mod tests {
             std::fs::read_link(&link).expect("pin symlink exists"),
             target,
             "pin does not point at the daemon binary"
+        );
+        // The opendash alias is pinned next to it (NEWPIDASH-451).
+        let alias = dir.join(alias_bin_name());
+        assert_eq!(
+            std::fs::read_link(&alias).expect("alias link exists"),
+            target,
+            "alias does not point at the daemon binary"
         );
         // Steady state is a single read_link: no error, same result.
         let again = ensure_daemon_pidash_link(data_dir.path());
@@ -1317,6 +1399,24 @@ mod tests {
             std::fs::read_link(&link).expect("pin recreated"),
             target,
             "stale pin was not refreshed"
+        );
+    }
+
+    #[test]
+    fn an_opendash_install_still_gives_agents_a_pidash() {
+        use super::super::self_exe::{opendash_bin_name, pidash_bin_name};
+        let data_dir = tempfile::tempdir().expect("tempdir for data dir");
+        let target = current_exe_canonical().expect("current exe resolves");
+        let dir = ensure_daemon_links(data_dir.path(), &target);
+        assert_eq!(
+            std::fs::read_link(dir.join(opendash_bin_name())).expect("opendash pin"),
+            target
+        );
+        // Agent guidance says `pidash issue …`: the daemon's private pin
+        // keeps that working on an `opendash` install.
+        assert_eq!(
+            std::fs::read_link(dir.join(pidash_bin_name())).expect("pidash pin"),
+            target
         );
     }
 
@@ -1360,6 +1460,33 @@ mod tests {
             None,
             "outside an agent run must print nothing"
         );
+    }
+
+    /// Rename P6: the agent sees every runner variable under both
+    /// spellings, including the ones the wrapper script re-exports.
+    #[cfg(not(target_os = "windows"))]
+    #[tokio::test]
+    async fn agent_env_carries_both_spellings() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let token_path = dir.path().join("model.token");
+        std::fs::write(&token_path, "tok\n").expect("write token");
+        let env = AgentEnv {
+            config_dir: Some(dir.path().join("cfg")),
+            data_dir: Some(dir.path().join("data")),
+            model_token_file: Some(token_path),
+            ..AgentEnv::default()
+        };
+        let script = "for n in CONFIG_DIR DATA_DIR GATEWAY_TOKEN AGENT_CWD; do \
+                      eval \"o=\\${PIDASH_$n-} p=\\${OPENDASH_$n-}\"; \
+                      [ -n \"$o\" ] && [ \"$o\" = \"$p\" ] || echo \"MISMATCH $n\"; done; \
+                      echo checked";
+        let mut cmd = login_shell_command_with_env("sh", &["-c", script], Some(dir.path()), &env);
+        cmd.env_remove("BASH_ENV");
+        cmd.kill_on_drop(true);
+        let out = cmd.output().await.expect("spawn");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(stdout.contains("checked"), "stdout={stdout}");
+        assert!(!stdout.contains("MISMATCH"), "stdout={stdout}");
     }
 
     #[cfg(not(target_os = "windows"))]

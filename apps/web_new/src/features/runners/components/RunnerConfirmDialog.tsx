@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runner row-action confirmation (NEWFRONT-540, RUN-010). One dialog serves
@@ -7,7 +7,7 @@
 // its working state, every dismissal path is inert, and a failure leaves the
 // dialog open for a retry while the caller toasts the reason.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export interface RunnerConfirmDialogProps {
@@ -33,11 +33,11 @@ export const REVOKE_RUNNER_BODY =
 
 export const REMOVE_PIDASH_AGENT_TITLE = "Remove from project?";
 export const REMOVE_PIDASH_AGENT_BODY =
-  "The Pi Dash Agent stops taking this project's work and its runner is revoked; runs queued for it go back to the pod for another runner. The Pi Dash Agent's folder on the computer is kept, so turning the Pi Dash Agent on for this project again picks up where it left off.";
+  "The Open Dash Agent stops taking this project's work and its runner is revoked; runs queued for it go back to the pod for another runner. The Open Dash Agent's folder on the computer is kept, so turning the Open Dash Agent on for this project again picks up where it left off.";
 /** Label of a Pi Dash Agent's remove action (design §11). */
 export const REMOVE_PIDASH_AGENT_LABEL = "Remove from project";
 export const DELETE_PIDASH_AGENT_BODY =
-  "The removed Pi Dash Agent's row is cleared from the list. Historic runs are preserved, with their runner reference cleared. The Pi Dash Agent's folder on the computer is kept.";
+  "The removed Open Dash Agent's row is cleared from the list. Historic runs are preserved, with their runner reference cleared. The Open Dash Agent's folder on the computer is kept.";
 
 export function runnerConfirmCopy(
   action: RunnerConfirmAction,

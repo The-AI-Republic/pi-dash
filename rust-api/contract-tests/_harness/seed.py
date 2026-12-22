@@ -175,12 +175,62 @@ class Seed:
                     "DELETE FROM modules WHERE workspace_id = ANY(%s)",
                     (workspaces,),
                 )
+                # Cycles the suite POSTs through the API (e.g. the DST
+                # create cases) are untracked and hold the project FK.
+                cur.execute(
+                    "DELETE FROM cycle_user_properties"
+                    " WHERE workspace_id = ANY(%s)",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM cycle_issues WHERE workspace_id = ANY(%s)",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM draft_issue_cycles WHERE workspace_id = ANY(%s)",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM cycles WHERE workspace_id = ANY(%s)",
+                    (workspaces,),
+                )
                 cur.execute(
                     "DELETE FROM user_favorites WHERE workspace_id = ANY(%s)",
                     (workspaces,),
                 )
                 cur.execute(
                     "DELETE FROM user_recent_visits WHERE workspace_id = ANY(%s)",
+                    (workspaces,),
+                )
+                # A worker next to the backend (Celery on Django, pidash-api
+                # worker on Rust) lands activity/subscriber/notification rows
+                # for the suite's own writes after the suite ran. Their
+                # issue FKs are non-cascading (IssueActivity is DO_NOTHING),
+                # so they must go before DELETE FROM issues or teardown
+                # fails with an issue_activities FK violation. Leaf tables
+                # first: activities reference issue_comments too.
+                cur.execute(
+                    "DELETE FROM issue_activities WHERE issue_id IN "
+                    "(SELECT id FROM issues WHERE workspace_id = ANY(%s))",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM issue_mentions WHERE issue_id IN "
+                    "(SELECT id FROM issues WHERE workspace_id = ANY(%s))",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM issue_subscribers WHERE issue_id IN "
+                    "(SELECT id FROM issues WHERE workspace_id = ANY(%s))",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM intake_issues WHERE issue_id IN "
+                    "(SELECT id FROM issues WHERE workspace_id = ANY(%s))",
+                    (workspaces,),
+                )
+                cur.execute(
+                    "DELETE FROM notifications WHERE workspace_id = ANY(%s)",
                     (workspaces,),
                 )
                 cur.execute(

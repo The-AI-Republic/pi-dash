@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Intake request create dialog (parity/specs/intake.md INT-013–017,
@@ -11,8 +11,8 @@
 // a notice instead of discarding the draft. Composing also feeds the
 // shared duplicate seam behind the cloud flag (INT-018).
 
-import { Button, Dialog, Input, Switch } from "@pidash/kit";
-import { ISSUE_DESCRIPTION_ENTITY_TYPE } from "@pidash/api-client";
+import { Button, Dialog, Input, Switch } from "@open-dash/kit";
+import { ISSUE_DESCRIPTION_ENTITY_TYPE } from "@open-dash/api-client";
 import * as React from "react";
 
 import { edition, ISSUE_DEDUPE_FLAG } from "../../../core/edition/index.js";

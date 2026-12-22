@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Stored description versions (parity/specs/issues.md §12, ISS-147). The
@@ -9,7 +9,7 @@
 // (NEWFRONT-871, size gate).
 
 import { queryOptions } from "@tanstack/react-query";
-import { getDescriptionVersion, listDescriptionVersions, type ApiClient } from "@pidash/api-client";
+import { getDescriptionVersion, listDescriptionVersions, type ApiClient } from "@open-dash/api-client";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";
 import { issueKeys } from "./keys.js";

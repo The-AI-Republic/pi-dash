@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Member account-type control (parity/specs/workspace-settings.md §12,
@@ -7,10 +7,10 @@
 // the stored role: a successful write refreshes the row, and a refused
 // write leaves the stored role showing, so no refused role ever paints.
 
-import { Button, Combobox } from "@pidash/kit";
+import { Button, Combobox } from "@open-dash/kit";
 import * as React from "react";
 
-import type { WorkspaceRosterMember } from "@pidash/api-client";
+import type { WorkspaceRosterMember } from "@open-dash/api-client";
 
 import { assignableRoles, roleLabelFor, roleValueForLabel } from "./roles.js";
 

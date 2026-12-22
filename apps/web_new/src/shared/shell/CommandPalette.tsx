@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Centered command-palette modal (Architecture > shared/shell; shell spec
@@ -20,7 +20,7 @@
 // button named "Clear context (Backspace)".
 
 import { useQuery } from "@tanstack/react-query";
-import { Dialog, Input, Spinner } from "@pidash/kit";
+import { Dialog, Input, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../core/api/index.js";

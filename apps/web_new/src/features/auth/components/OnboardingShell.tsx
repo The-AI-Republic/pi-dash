@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Onboarding shell (AUTH-029, AUTH-043). The stable composition every step
@@ -8,7 +8,7 @@
 // slices mount their steps here without reworking it. Written from
 // parity/specs/auth.md.
 
-import { Avatar, Button, IconButton, Menu } from "@pidash/kit";
+import { Avatar, Button, IconButton, Menu } from "@open-dash/kit";
 import { ChevronLeft } from "lucide-react";
 import * as React from "react";
 
@@ -67,7 +67,7 @@ export function OnboardingShell({
                 <ChevronLeft size={20} aria-hidden="true" />
               </IconButton>
             ) : null}
-            <span className="text-emphasis text-(--text)">Pi Dash</span>
+            <span className="text-emphasis text-(--text)">Open Dash</span>
           </div>
           <div className="flex items-center gap-(--space-4)">
             <span className="text-caption text-(--text-muted)" aria-hidden="true">

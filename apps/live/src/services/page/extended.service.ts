@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+ * Copyright (c) 2023-present AI Republic, Inc. and contributors
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
@@ -11,8 +11,4 @@ import { PageCoreService } from "./core.service";
  * It extends the core service and adds additional functionality.
  * Implementation for this is found in the enterprise repository.
  */
-export abstract class PageService extends PageCoreService {
-  constructor() {
-    super();
-  }
-}
+export abstract class PageService extends PageCoreService {}

@@ -1,6 +1,9 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 """Orchestration service.
 
@@ -80,9 +83,10 @@ class ContinuationOutcome:
     reason: str = ""
 
 
-def _active_run_for(issue: Issue) -> Optional[AgentRun]:
+def _active_run_for(issue: Issue, using: Optional[str] = None) -> Optional[AgentRun]:
+    manager = AgentRun.objects.using(using) if using else AgentRun.objects
     return (
-        AgentRun.objects.filter(work_item=issue)
+        manager.filter(work_item=issue)
         .filter(
             status__in=[
                 AgentRunStatus.QUEUED,

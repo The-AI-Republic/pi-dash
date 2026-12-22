@@ -2305,6 +2305,24 @@ pub async fn insert_tool_issue(
     insert_issue_row(db, tool_issue_row(insert)?).await
 }
 
+/// The first-run sample issue (`runner/services/sample.py`,
+/// `Issue.objects.create(...)`, PDASHOSS01-395): the agent-tool row shape
+/// with no `created_via` and the sample's `external_source` /
+/// `external_id` marker. The caller resolves sequence, sort order and
+/// state under its own project lock, like [`insert_tool_issue`].
+pub async fn insert_sample_issue(
+    db: &impl ConnectionTrait,
+    insert: &ToolIssueInsert<'_>,
+    external_source: &str,
+    external_id: &str,
+) -> Result<u64, sqlx::Error> {
+    let mut row = tool_issue_row(insert)?;
+    row.created_via = Set(None);
+    row.external_source = Set(Some(external_source.to_owned()));
+    row.external_id = Set(Some(external_id.to_owned()));
+    insert_issue_row(db, row).await
+}
+
 /// The `IssueSequence.objects.create(issue, sequence, project)`
 /// companion row of the agent-tool create (`issue.py:340`): the
 /// impersonated actor rides `created_by`, `updated_by` stays NULL (no

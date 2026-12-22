@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Apps page view (written from parity/specs/cloud.md §5, CLOUD-022 and
@@ -9,7 +9,7 @@
 // (HTTP or transport alike) renders an error panel with a retry. A
 // bounced connect outcome reports once and cleans its own address no
 // matter which state the gate lands in.
-import { Button, Spinner } from "@pidash/kit";
+import { Button, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { notifyError } from "../../../shared/shell/index.js";

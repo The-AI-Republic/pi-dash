@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Dev-machines screen (NEWFRONT-555, RUN-037–041; Pi Dash Agent design
@@ -8,7 +8,7 @@
 // own slice mounts the shared modal here without the page having to know
 // how that modal is built.
 
-import { isApiError, type DevMachine, type DevMachinePatch, type Runner } from "@pidash/api-client";
+import { isApiError, type DevMachine, type DevMachinePatch, type Runner } from "@open-dash/api-client";
 import * as React from "react";
 
 import { notifyError, useDocumentHead } from "../../../shared/shell/index.js";
@@ -33,10 +33,10 @@ export const MACHINE_ACTION_FAILED_BODY: Record<MachineAction, string> = {
 };
 export const MACHINE_SETTING_FAILED_BODY = {
   rename: "Could not rename the computer.",
-  renameUnsupported: "This server cannot rename computers yet. Update Pi Dash on the server and try again.",
-  pause: "Could not change the Pi Dash Agent's pause.",
+  renameUnsupported: "This server cannot rename computers yet. Update Open Dash on the server and try again.",
+  pause: "Could not change the Open Dash Agent's pause.",
   merge: "Could not merge the computers.",
-  removePidashAgent: "Could not remove the Pi Dash Agent from the project.",
+  removePidashAgent: "Could not remove the Open Dash Agent from the project.",
   forbidden: "Only the computer's owner can change this.",
 } as const;
 

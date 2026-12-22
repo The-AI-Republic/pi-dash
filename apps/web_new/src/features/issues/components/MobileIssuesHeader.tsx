@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Compact mobile issues header (parity/specs/issues.md §1, ISS-003). A
 // single bar with the layout menu (list, board, calendar) plus the Display
 // and analytics controls their slices provide. Shown under md only.
 
-import { Button, Menu } from "@pidash/kit";
+import { Button, Menu } from "@open-dash/kit";
 import * as React from "react";
 
 import { LAYOUT_LABELS, mobileOfferedLayouts, type LayoutKind } from "../layouts/kinds.js";

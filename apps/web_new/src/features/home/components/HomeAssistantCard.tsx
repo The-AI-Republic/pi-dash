@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Home assistant card (SHELL-007 card shell + NEWFRONT-603 quick entry,
@@ -16,8 +16,8 @@
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 
-import { Button, cn } from "@pidash/kit";
-import type { AssistantThread } from "@pidash/api-client";
+import { Button, cn } from "@open-dash/kit";
+import type { AssistantThread } from "@open-dash/api-client";
 
 import { hasLocalChat } from "../../../core/platform/local-chat.js";
 import { usePermissions } from "../../../core/session/index.js";
@@ -158,7 +158,7 @@ export function HomeAssistantCard({ workspaceSlug }: HomeAssistantCardProps): Re
               (Control/Command/Alt) never asks (AGT-049). */}
           <ChatInput
             label="Ask the assistant"
-            placeholder="Ask Pi Dash to do something…"
+            placeholder="Ask Open Dash to do something…"
             value={draft}
             onChange={setDraft}
             onSubmit={ask}

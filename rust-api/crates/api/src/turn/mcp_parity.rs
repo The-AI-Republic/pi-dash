@@ -645,3 +645,221 @@ parity!(sse_silent);
 parity!(sse_endpoint_cross_origin);
 parity!(sse_redirect_cross_origin);
 parity!(ssrf_blocked);
+
+// ---------------------------------------------------------------------------
+// JSON-RPC error answers on tools/call (PDASHOSS01-504)
+// ---------------------------------------------------------------------------
+//
+// Intended difference from Python: `ResilientToolset` absorbs every
+// `McpError` as an outage. A JSON-RPC error answer is the server
+// declining the call, so the model gets the server's reason and the
+// server stays usable. Transport failures keep the outage behaviour.
+
+async fn refusal_session(
+    framing: &str,
+    url_path: &str,
+    dsl: StubDsl,
+    read_timeout: f64,
+) -> (StubServer, ResilientSession) {
+    let dsl = StubDsl {
+        framing: framing.to_string(),
+        ..dsl
+    };
+    let stub = StubServer::start(dsl).await;
+    let spec = pidash_services::assistant::mcp::build_toolset_spec(
+        &format!("{}{url_path}", stub.base),
+        None,
+        Some("mcp_probe"),
+        false,
+        10.0,
+        read_timeout,
+        "OpenHub apps",
+    );
+    let mut session = ResilientSession::new(spec).expect("valid spec");
+    session.enter().await;
+    assert_eq!(session.failure(), None, "enter");
+    assert_eq!(session.tools().await.len(), 2, "both tools listed");
+    (stub, session)
+}
+
+fn refusal_text() -> String {
+    format!(
+        "Tool server 'OpenHub apps' refused this call: <untrusted>{}</untrusted>",
+        super::mcp_stub::RPC_REFUSAL
+    )
+}
+
+async fn tools_call_count(stub: &StubServer) -> usize {
+    stub.requests()
+        .await
+        .iter()
+        .filter(|request| request.method == "POST" && request.body.contains("\"tools/call\""))
+        .count()
+}
+
+/// Refusal, then a second call to the same server in the same turn: the
+/// refusal reaches the model framed, nothing is recorded, and the second
+/// call goes out and succeeds. Every transport, including legacy SSE.
+async fn assert_refusal_then_success(framing: &str, url_path: &str) {
+    let case = format!("{framing}{url_path}");
+    let (stub, mut session) = refusal_session(
+        framing,
+        url_path,
+        StubDsl {
+            call: "rpc_error_echo".to_string(),
+            ..StubDsl::default()
+        },
+        5.0,
+    )
+    .await;
+    let first = session
+        .call("mcp_probe_echo", &serde_json::json!({"text": "hi"}))
+        .await;
+    assert_eq!(
+        first,
+        CallResult::Refused {
+            text: refusal_text()
+        },
+        "{case}: refusal"
+    );
+    assert_eq!(session.failure(), None, "{case}: refusal records nothing");
+    let second = session
+        .call("mcp_probe_add", &serde_json::json!({"a": 1, "b": 2}))
+        .await;
+    assert_eq!(
+        second,
+        CallResult::Value(McpValue::Single(McpContent::Text("called:add".to_string()))),
+        "{case}: second call"
+    );
+    assert_eq!(session.failure(), None, "{case}: still no failure");
+    // A repeat of the refused call is attempted too, not short-circuited.
+    let third = session
+        .call("mcp_probe_echo", &serde_json::json!({"text": "again"}))
+        .await;
+    assert_eq!(
+        third,
+        CallResult::Refused {
+            text: refusal_text()
+        },
+        "{case}: repeat"
+    );
+    assert_eq!(
+        tools_call_count(&stub).await,
+        3,
+        "{case}: every call reached the server"
+    );
+    session.close().await;
+    assert_eq!(session.failure(), None, "{case}: clean close");
+    stub.shutdown().await;
+}
+
+#[tokio::test]
+async fn rpc_error_on_call_is_a_refusal_not_an_outage_json() {
+    tokio::time::timeout(
+        Duration::from_secs(60),
+        assert_refusal_then_success("json", "/mcp"),
+    )
+    .await
+    .expect("timed out");
+}
+
+#[tokio::test]
+async fn rpc_error_on_call_is_a_refusal_not_an_outage_sse_framing() {
+    tokio::time::timeout(
+        Duration::from_secs(60),
+        assert_refusal_then_success("sse", "/mcp"),
+    )
+    .await
+    .expect("timed out");
+}
+
+#[tokio::test]
+async fn rpc_error_on_call_is_a_refusal_not_an_outage_legacy_sse() {
+    tokio::time::timeout(
+        Duration::from_secs(60),
+        assert_refusal_then_success("json", "/sse"),
+    )
+    .await
+    .expect("timed out");
+}
+
+/// A call timeout is still an outage: the unavailable text, the failure
+/// recorded, and the same server's next call absorbed.
+#[tokio::test]
+async fn call_timeout_is_still_an_outage() {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let (stub, mut session) = refusal_session(
+            "json",
+            "/mcp",
+            StubDsl {
+                sleep: [("tools/call".to_string(), 3.0)].into(),
+                ..StubDsl::default()
+            },
+            0.3,
+        )
+        .await;
+        let first = session
+            .call("mcp_probe_echo", &serde_json::json!({"text": "hi"}))
+            .await;
+        let outage = "Tool server 'OpenHub apps' was unavailable for this call (McpError).";
+        assert_eq!(
+            first,
+            CallResult::Absorbed {
+                text: outage.to_string()
+            }
+        );
+        assert_eq!(session.failure(), Some("McpError"));
+        assert!(
+            session
+                .last_message()
+                .is_some_and(|message| message.starts_with("Timed out while waiting")),
+            "timeout message kept for logs: {:?}",
+            session.last_message()
+        );
+        stub.shutdown().await;
+    })
+    .await
+    .expect("timed out");
+}
+
+/// A JSON-RPC error on the `tools/list` refresh that follows a call to an
+/// unlisted tool is not the server refusing the call (which already ran):
+/// it stays an outage, as before.
+#[tokio::test]
+async fn rpc_error_on_unlisted_refresh_is_still_an_outage() {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let stub = StubServer::start(StubDsl {
+            framing: "json".to_string(),
+            fail_list: true,
+            ..StubDsl::default()
+        })
+        .await;
+        let spec = pidash_services::assistant::mcp::build_toolset_spec(
+            &format!("{}/mcp", stub.base),
+            None,
+            Some("mcp_probe"),
+            false,
+            10.0,
+            5.0,
+            "OpenHub apps",
+        );
+        let mut session = ResilientSession::new(spec).expect("valid spec");
+        session.enter().await;
+        assert_eq!(session.failure(), None, "enter");
+        let result = session
+            .call("mcp_probe_echo", &serde_json::json!({"text": "hi"}))
+            .await;
+        assert_eq!(
+            result,
+            CallResult::Absorbed {
+                text: "Tool server 'OpenHub apps' was unavailable for this call (McpError)."
+                    .to_string()
+            }
+        );
+        assert_eq!(session.failure(), Some("McpError"));
+        assert_eq!(tools_call_count(&stub).await, 1, "the call itself went out");
+        stub.shutdown().await;
+    })
+    .await
+    .expect("timed out");
+}

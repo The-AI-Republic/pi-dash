@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pods section (NEWFRONT-542, RUN-012). Every pod of the scope gets a tile
 // carrying its name, default marker and runner count; a tile toggles the
 // table filter; the tile menu opens the edit and delete dialogs; the last
 // entry creates a pod; a failed read replaces the tiles with its message.
-import type { Pod } from "@pidash/api-client";
+import type { Pod } from "@open-dash/api-client";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";

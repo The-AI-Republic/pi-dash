@@ -725,7 +725,7 @@ pub fn plan_track_archive_at(
     }
     let automated = python_truthy(requested.get("automation"));
     let (comment, new_value) = if automated {
-        ("Pi Dash has archived the issue", "archive")
+        ("Open Dash has archived the issue", "archive")
     } else {
         ("Actor has archived the issue", "manual_archive")
     };
@@ -742,7 +742,7 @@ pub fn plan_track_archive_at(
 /// `None` — the current side is never compared. `State.objects.get(pk=...,
 /// project_id=...)` (missing row raises, ported as [`TrackError::RowMissing`];
 /// the resolver closure owns the `project_id` scoping). The comment carries
-/// a trailing space — `"Pi Dash updated the state to "` — ported byte for
+/// a trailing space — `"Open Dash updated the state to "` — ported byte for
 /// byte; the row field is `"state"`.
 pub fn plan_track_closed_to(
     requested: &Value,
@@ -760,7 +760,7 @@ pub fn plan_track_closed_to(
     let mut row = draft(
         frame,
         "state",
-        "Pi Dash updated the state to ",
+        "Open Dash updated the state to ",
         None,
         Some(state.name.clone()),
     );
@@ -1477,7 +1477,7 @@ mod tests {
         assert_eq!(row.old_value, None);
         let auto = json!({"archived_at": "2026-09-28", "automation": true});
         let row = plan_track_archive_at(&auto, &open, &f).unwrap();
-        assert_eq!(row.comment, "Pi Dash has archived the issue");
+        assert_eq!(row.comment, "Open Dash has archived the issue");
         assert_eq!(row.new_value.as_deref(), Some("archive"));
         let row = plan_track_archive_at(&open, &archived, &f).unwrap();
         assert_eq!(row.comment, "has restored the issue");
@@ -1504,7 +1504,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(row.field, "state");
-        assert_eq!(row.comment, "Pi Dash updated the state to ");
+        assert_eq!(row.comment, "Open Dash updated the state to ");
         assert_eq!(row.old_value, None);
         assert_eq!(row.old_identifier, None);
         assert_eq!(row.new_value.as_deref(), Some("Done"));

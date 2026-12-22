@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pod membership model (Pi Dash Agent design §7, §11). A runner always
@@ -9,7 +9,7 @@
 // Only a runner's owner may do any of these, so non-owners see the
 // members without actions. Pure, so the panel stays thin.
 
-import { isApiError, type Pod, type Runner, type RunnerPatch, type RunnerPodDispatch } from "@pidash/api-client";
+import { isApiError, type Pod, type Runner, type RunnerPatch, type RunnerPodDispatch } from "@open-dash/api-client";
 
 import { isPidashAgentRunner } from "../../shared/lib/runnerIdentity.js";
 
@@ -68,7 +68,7 @@ export const RUNNER_UPDATE_FAILED_TITLE = "Couldn't change the runner's pod";
 export const RUNNER_UPDATE_FAILED = "The runner is unchanged. Try again.";
 export const RUNNER_BUSY_MESSAGE =
   "This runner has a run in progress or reserved for it. Wait for it to finish, or cancel it, then move the runner.";
-export const PIDASH_AGENT_PROJECT_FIXED_MESSAGE = "A Pi Dash Agent can only move between pods of its own project.";
+export const PIDASH_AGENT_PROJECT_FIXED_MESSAGE = "An Open Dash Agent can only move between pods of its own project.";
 
 /**
  * What to tell the owner when a pod change is refused. Busy runners and

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Archive/restore copy and the archived screen's decisions
@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { ArchivedModuleListItem } from "@pidash/api-client";
+import type { ArchivedModuleListItem } from "@open-dash/api-client";
 
 import {
   ARCHIVED_MODULE_FILTER_DIMENSIONS,

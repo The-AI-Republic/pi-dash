@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Display options header control (parity/specs/issues.md §9, ISS-075,
@@ -12,7 +12,7 @@
 // instead of hidden personal preferences.
 // The panel rides React.lazy so the route chunk carries only the trigger.
 
-import { Button, Popover } from "@pidash/kit";
+import { Button, Popover } from "@open-dash/kit";
 import { SlidersHorizontal } from "lucide-react";
 import * as React from "react";
 

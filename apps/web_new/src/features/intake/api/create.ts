@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Intake request creation (parity/specs/intake.md INT-013, Data layer).
@@ -8,7 +8,7 @@
 // the screen navigates to and the description assets attach under.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createIntakeIssue, type IntakeIssueCreateInput, type IntakeIssueDetail } from "@pidash/api-client";
+import { createIntakeIssue, type IntakeIssueCreateInput, type IntakeIssueDetail } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { intakeKeys } from "./keys.js";

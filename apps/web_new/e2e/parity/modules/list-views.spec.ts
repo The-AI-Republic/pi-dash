@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Parity scenarios (NEWFRONT-307): live modules list states — the
@@ -426,6 +426,10 @@ test(
       expect(await driver.modulesListCardDatesVisible(longName)).toBe(true);
       expect(await driver.modulesListCardFavoriteVisible(longName)).toBe(true);
       expect(await driver.modulesListCardQuickMenuVisible(longName)).toBe(true);
+    });
+
+    await test.step("quick menu trigger reaches full opacity on card hover", async () => {
+      expect(await driver.modulesListCardQuickMenuOpacityOnHover(longName)).toBe("1");
     });
   }
 );

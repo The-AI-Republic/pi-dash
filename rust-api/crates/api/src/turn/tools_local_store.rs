@@ -29,6 +29,7 @@ use pidash_services::assistant::agent::AssistantDeps;
 use pidash_services::domain::comments as comment_domain;
 use pidash_services::domain::issues as issue_domain;
 use pidash_services::domain::relations as relation_domain;
+use pidash_services::domain::scope::{ScopeError, ScopedIssue};
 
 // ---------------------------------------------------------------------------
 // Environment (injected settings + clock)
@@ -2667,6 +2668,7 @@ impl ToolStore for PgToolStore {
                             &matcher,
                             *now,
                             0.0,
+                            false,
                         )
                         .await
                         .map_err(|error| StoreError::Transition(error.to_string()))?;
@@ -2724,6 +2726,7 @@ impl ToolStore for PgToolStore {
                             &matcher,
                             *now,
                             0.0,
+                            false,
                         )
                         .await
                         .map_err(|error| StoreError::Transition(error.to_string()))?;
@@ -3024,6 +3027,7 @@ impl ToolStore for PgToolStore {
                         &matcher,
                         *now,
                         0.0,
+                        false,
                     )
                     .await
                     .map_err(|error| StoreError::Transition(error.to_string()))?;
@@ -3083,6 +3087,7 @@ impl ToolStore for PgToolStore {
                         &matcher,
                         *now,
                         0.0,
+                        false,
                     )
                     .await
                     .map_err(|error| StoreError::Transition(error.to_string()))?;
@@ -3187,6 +3192,20 @@ impl ToolStore for PgToolStore {
         // call (PIDASHCONV-1582) — this migration is error-to-success.
         let empty_json = Value::Object(serde_json::Map::new());
         let empty_list: Vec<String> = Vec::new();
+        // The tool names the issue and project explicitly; the handle
+        // proves they belong together (NEWPIDASH-459) before the write.
+        let scope = ScopedIssue::resolve(
+            &pidash_db::pool::sea_orm_connection(&self.pool),
+            input.issue_id,
+            input.project_id,
+        )
+        .await
+        .map_err(|error| match error {
+            ScopeError::NotFound => StoreError::Missing { model: "Issue" },
+            ScopeError::Db(error) => {
+                StoreError::Db(pidash_db::orm_tx::into_sqlx(error).to_string())
+            }
+        })?;
         let rows = comment_domain::CommentRows {
             id: comment_id,
             description_id: Uuid::new_v4(),
@@ -3194,9 +3213,7 @@ impl ToolStore for PgToolStore {
             updated_at: *now,
             desc_created_at: *now,
             desc_updated_at: *now,
-            workspace_id: input.workspace_id,
-            project_id: input.project_id,
-            issue_id: input.issue_id,
+            issue: scope,
             actor_id: Some(input.actor_id),
             created_by: Some(input.actor_id),
             updated_by: None,
@@ -3207,7 +3224,7 @@ impl ToolStore for PgToolStore {
             desc_stripped: desc_stripped.as_deref(),
             access: "INTERNAL",
             speaker_type: "agent",
-            speaker_label: "Pi Dash AI",
+            speaker_label: "Open Dash AI",
             speaker_agent_run_id: None,
             external_id: None,
             external_source: None,
@@ -3479,6 +3496,7 @@ impl pidash_services::orchestration::entries::PreflightSeam for FixedPreflight {
         _creator_id: Uuid,
         _pod_id: Uuid,
         _triggered_by: &str,
+        _preserve_state: bool,
     ) -> Result<bool, pidash_services::orchestration::creation::CreationError> {
         self.consulted = true;
         Ok(self.proceed)
@@ -3521,6 +3539,7 @@ where
         creator_id: Uuid,
         pod_id: Uuid,
         triggered_by: &str,
+        preserve_state: bool,
     ) -> Result<bool, pidash_services::orchestration::creation::CreationError> {
         use pidash_services::orchestration::creation::CreationError;
         let Some(deps) = self.deps.take() else {
@@ -3538,6 +3557,7 @@ where
             Some(creator_id),
             pod_id,
             triggered_by,
+            preserve_state,
         )
         .await
         .map_err(|error| CreationError::Db(error.to_string()))?;

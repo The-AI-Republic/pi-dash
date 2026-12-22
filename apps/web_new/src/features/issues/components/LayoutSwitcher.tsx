@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Header layout switcher (parity/specs/issues.md §1, ISS-001). A segmented
@@ -7,7 +7,7 @@
 // shows) and offer the registered layouts in canonical order; clicking
 // the active layout is a no-op.
 
-import { IconButton, Menu } from "@pidash/kit";
+import { IconButton, Menu } from "@open-dash/kit";
 import * as React from "react";
 
 import { LAYOUT_LABELS, LAYOUT_ORDER, type LayoutKind } from "../layouts/kinds.js";

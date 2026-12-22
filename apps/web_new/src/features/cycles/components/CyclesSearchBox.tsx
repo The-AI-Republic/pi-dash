@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Live-list search box (parity/specs/cycles.md §3, CYC-005). A collapsed
@@ -11,7 +11,7 @@
 // query is remembered per project, so navigating away and back restores
 // it into an open, unfocused box.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { Search, X } from "lucide-react";
 import * as React from "react";
 

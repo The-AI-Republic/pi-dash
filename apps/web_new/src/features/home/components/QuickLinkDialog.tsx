@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Saved-link add/edit dialog (SHELL-012; written from parity/specs/shell.md
@@ -9,8 +9,8 @@
 
 import * as React from "react";
 
-import type { QuickLink } from "@pidash/api-client";
-import { Button, Dialog, Input } from "@pidash/kit";
+import type { QuickLink } from "@open-dash/api-client";
+import { Button, Dialog, Input } from "@open-dash/kit";
 
 import { useCreateQuickLink, useUpdateQuickLink } from "../api/quicklinks.js";
 import { validateQuickLinkForm } from "../lib/quicklinks.js";

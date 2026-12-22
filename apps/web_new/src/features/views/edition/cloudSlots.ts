@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cloud slot values for the views area (parity/specs/views.md §14,
@@ -14,7 +14,7 @@ import {
   setProjectViewAccess,
   setWorkspaceViewAccess,
   unpublishProjectView,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import type {

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Within-project move picker (parity/specs/pages.md §12.2, PAGE-087). The
@@ -9,8 +9,8 @@
 // through. This is a different feature from the cross-project move
 // (PAGE-017) and never shares that dialog.
 
-import { Button, Dialog } from "@pidash/kit";
-import type { PageRow as PageRowData } from "@pidash/api-client";
+import { Button, Dialog } from "@open-dash/kit";
+import type { PageRow as PageRowData } from "@open-dash/api-client";
 import * as React from "react";
 
 import { pageDisplayTitle } from "../lib/pageList.js";

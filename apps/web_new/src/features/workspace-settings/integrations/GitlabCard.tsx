@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // GitLab provider card (parity/specs/workspace-settings.md §17, WSET-018).
@@ -7,10 +7,10 @@
 // optional self-hosted host) server-side; disconnecting removes that one
 // account, keeps its project bindings and stops their sync.
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import * as React from "react";
 
-import type { GitProviderAccount } from "@pidash/api-client";
+import type { GitProviderAccount } from "@open-dash/api-client";
 
 import { accountIdentity, GITLAB_PROVIDER_NAME, selectActiveGitlabAccount } from "./integrationQueries.js";
 import { ProviderCard } from "./ProviderCard.js";
@@ -26,7 +26,8 @@ export const GITLAB_LOADING_STATUS = "Loading GitLab accounts…";
 export const GITLAB_READ_FAILED_STATUS = "We could not load the GitLab accounts.";
 export const GITLAB_RETRY_LABEL = "Try again";
 export const GITLAB_CONNECTED_STATUS_PREFIX = "Connected as ";
-export const GITLAB_CONNECTED_HINT = "Bind repositories from each project's settings; syncs follow this account.";
+export const GITLAB_CONNECTED_HINT =
+  "Connected. Binding repositories isn’t available yet; syncs will follow this account.";
 export const GITLAB_CONNECTED_BADGE = "Verified";
 export const GITLAB_CONNECTED_NOTICE = "Connected";
 export const GITLAB_CONNECTED_NOTICE_BODY = "We verified the token with GitLab and registered the account.";

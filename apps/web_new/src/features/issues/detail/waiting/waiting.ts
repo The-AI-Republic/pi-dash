@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Waiting-run reads for the issue detail (hybrid assignment, design
 // §10.3 and §14.3). Pure: which active run waits for its runner, the
 // banner sentence that names the runner and the reason, and the
 // compact badge the execution-target trigger carries while waiting.
-import type { AgentRunSummary, DispatchWait, Issue } from "@pidash/api-client";
+import type { AgentRunSummary, DispatchWait, Issue } from "@open-dash/api-client";
 
 import { formatRunnerSeenAgo } from "../../../../shared/pickers/index.js";
 import { formatCountdown } from "../agent/agentStatus.js";
@@ -53,10 +53,10 @@ export function waitingReasonText(wait: WaitingReasonInput, nowMs: number = Date
       const reason = wait.pause_reason ?? null;
       if (reason === "dispatch_paused" || reason === "owner_paused") return "paused by its owner";
       if (reason === "wallet_empty") return "the wallet is empty";
-      if (reason === "engine_sign_in_required") return "Pi Dash Agent's sign-in expired";
+      if (reason === "engine_sign_in_required") return "Open Dash Agent's sign-in expired";
       if (reason === "gateway_session_revoked") return "the gateway session was revoked";
       if (reason === "profile_unavailable") return "the profile is unavailable";
-      if (reason === "engine_disabled") return "Pi Dash Agent is disabled";
+      if (reason === "engine_disabled") return "Open Dash Agent is disabled";
       return reason ? `paused: ${reason}` : "paused";
     }
     case "runner_busy":

@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runner edit dialog: the seed, a server-only rename, a machine-side model
 // change confirmed by the daemon, the daemon's refusal, and the lock while
 // the machine is offline.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { Runner, RunnerReconfigureStatus } from "@pidash/api-client";
+import type { Runner, RunnerReconfigureStatus } from "@open-dash/api-client";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
@@ -22,8 +22,8 @@ const notifySuccess = vi.fn();
 vi.mock("../api/mutations.js", () => ({ useUpdateRunner: () => ({ mutateAsync: updateRunner }) }));
 vi.mock("../addRunner/queries.js", () => ({ useRunnerModelCatalog: () => ({ data: undefined }) }));
 vi.mock("../../../core/api/client.js", () => ({ getAppClient: () => ({}) }));
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return {
     ...original,
     reconfigureRunner: (...args: [unknown, string, unknown]) => reconfigureRunner(...args),

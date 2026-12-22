@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -278,7 +278,7 @@ describe("ProjectViewsListScreen", () => {
     renderScreen();
     await waitFor(() => expect(screen.getByRole("button", { name: "Manage features" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Manage features" }));
-    expect(routerHarness.navigate).toHaveBeenCalledWith({ to: `/acme/settings/projects/${PROJECT_ID}/features/views` });
+    expect(routerHarness.navigate).toHaveBeenCalledWith({ to: `/acme/settings/projects/${PROJECT_ID}/features` });
   });
 
   it("disables the shortcut for members and guests", async () => {

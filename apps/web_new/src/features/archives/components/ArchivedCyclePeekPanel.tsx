@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Archived-cycle quick look (parity/specs/archives.md §4.1 and §5.6,
@@ -14,8 +14,8 @@
 // breakdown entries, and no rename commit. A skeleton covers the
 // load, and a failed read offers a retry instead of a blank panel.
 
-import { Avatar, Badge, Button, IconButton, Skeleton } from "@pidash/kit";
-import type { ArchivedCycleDetail } from "@pidash/api-client";
+import { Avatar, Badge, Button, IconButton, Skeleton } from "@open-dash/kit";
+import type { ArchivedCycleDetail } from "@open-dash/api-client";
 import { ExternalLink, Link2 } from "lucide-react";
 import * as React from "react";
 

@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared create/edit dialog for scheduler definitions (AGT-002/003/005).
 // The project-side author flow reuses this public component in NEWFRONT-584.
 
-import type { Scheduler } from "@pidash/api-client";
-import { Button, Dialog, Input, Switch, Textarea } from "@pidash/kit";
+import type { Scheduler } from "@open-dash/api-client";
+import { Button, Dialog, Input, Switch, Textarea } from "@open-dash/kit";
 import * as React from "react";
 
 import { schedulerFieldError, useCreateScheduler, useUpdateScheduler } from "./api.js";

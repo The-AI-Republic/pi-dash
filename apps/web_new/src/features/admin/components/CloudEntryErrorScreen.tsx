@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cloud retryable error screen (ADM-078, from parity/specs/admin.md
@@ -7,12 +7,12 @@
 // Retry re-runs the admin check. The heading and the retry label are
 // pinned by the parity scenario; the surrounding copy is fresh. Cloud
 // only: the OSS build never renders this screen.
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { useDocumentHead } from "../../../shared/shell/index.js";
 
-export const CLOUD_ENTRY_ERROR_TITLE = "Something went wrong — Pi Dash instance admin";
+export const CLOUD_ENTRY_ERROR_TITLE = "Something went wrong — Open Dash instance admin";
 
 export function CloudEntryErrorScreen({ onRetry }: { onRetry: () => void }): React.ReactElement {
   useDocumentHead({ title: CLOUD_ENTRY_ERROR_TITLE, robots: "noindex, nofollow" });

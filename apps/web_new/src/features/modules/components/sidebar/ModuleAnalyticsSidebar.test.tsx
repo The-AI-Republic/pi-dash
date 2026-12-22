@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // MOD-033 surface: the shared sidebar renders the module identity, dates,
@@ -10,7 +10,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ArchivedModuleDetail, ModuleDetail } from "@pidash/api-client";
+import type { ArchivedModuleDetail, ModuleDetail } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -40,7 +40,7 @@ vi.mock("../../../../shared/pickers/index.js", async (importOriginal) => {
 
 import { createAppClient, getAppClient, resetAppClient } from "../../../../core/api/client.js";
 import { notifyError, notifySuccess } from "../../../../shared/shell/toaster.js";
-import { getModule } from "@pidash/api-client";
+import { getModule } from "@open-dash/api-client";
 import {
   isArchivedRecord,
   MODULE_SIDEBAR_LOAD_FAILED,

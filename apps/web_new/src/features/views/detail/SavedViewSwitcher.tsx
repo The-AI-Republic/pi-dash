@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // View switcher (parity/specs/views.md §7, VIEW-023). The last breadcrumb
@@ -6,8 +6,8 @@
 // the list screen shows. It searches by name, marks the open view, and
 // navigates in the same tab on pick; nothing here writes.
 
-import type { SavedView } from "@pidash/api-client";
-import { Button, Combobox, type ComboboxOption } from "@pidash/kit";
+import type { SavedView } from "@open-dash/api-client";
+import { Button, Combobox, type ComboboxOption } from "@open-dash/kit";
 import { ChevronDown, Layers } from "lucide-react";
 import * as React from "react";
 

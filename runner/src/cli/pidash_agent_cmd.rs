@@ -1,11 +1,13 @@
-//! `pidash engine` — the Pi Dash Agent engine that ships with the CLI.
+//! `pidash engine` — the Open Dash Agent engine that ships with the CLI.
 //!
 //! - `pidash engine install` places this release's `engine/<version>/`
 //!   directory next to `pidash`. The cargo-dist shell and PowerShell
 //!   installers only install executables onto `PATH` and drop the rest of
-//!   the archive, so the `install.sh` / `install.ps1` wrappers run this right
-//!   after them (see `crate::pidash_agent::install`). The MSI places the engine
-//!   itself.
+//!   the archive, so the `install.sh` / `install.ps1` wrappers run
+//!   `pidash engine install --from <dir> --install-dir <dir>` from the new
+//!   pidash first: it verifies the release they downloaded and installs its
+//!   engine, and only then do they install pidash from the same bytes (see
+//!   `crate::pidash_agent::install`). The MSI places the engine itself.
 //! - `pidash engine path` prints where the daemon would find the engine.
 //! - `pidash engine pause` / `resume` set the per-machine "Pause the built-in
 //!   engine" switch on the server (`DevMachine.engine_paused_by_owner`,
@@ -13,6 +15,8 @@
 //! - `pidash engine status` prints the daemon's machine-level engine state.
 //! - `pidash __engine model-token` (hidden) is the engine's command-backed
 //!   auth helper: it asks the daemon for the model token it holds in memory.
+
+use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
@@ -29,18 +33,19 @@ pub struct PidashAgentArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum PidashAgentCommand {
-    /// Install the Pi Dash Agent of this pidash release next to pidash
-    /// (downloads this release's archive and verifies its checksum).
+    /// Install the Open Dash Agent of this pidash release next to pidash
+    /// (downloads this release's archive and verifies it against the
+    /// release's signed manifest).
     Install(InstallArgs),
     /// Print the engine binary the daemon would use, and exit non-zero if
     /// there is none.
     Path,
-    /// Pause the Pi Dash Agent on this computer: its runners take no new
-    /// work until `pidash engine resume`. Own-agent runners are unaffected.
+    /// Pause the Open Dash Agent on this computer: its runners take no new
+    /// work until `opendash engine resume`. Own-agent runners are unaffected.
     Pause,
-    /// Resume the Pi Dash Agent after `pidash engine pause`.
+    /// Resume the Open Dash Agent after `opendash engine pause`.
     Resume,
-    /// Show the Pi Dash Agent's state on this computer.
+    /// Show the Open Dash Agent's state on this computer.
     Status(StatusArgs),
 }
 
@@ -70,6 +75,17 @@ pub struct InstallArgs {
     /// (e.g. `0.1.30`).
     #[arg(long, value_name = "VERSION")]
     pub release: Option<String>,
+    /// Install from a release already downloaded into DIR (its
+    /// release-manifest.json, the manifest's Sigstore bundle and this
+    /// platform's archive) instead of downloading it. It is verified the
+    /// same way. `install.sh` and `install.ps1` use this before they install
+    /// pidash itself.
+    #[arg(long, value_name = "DIR")]
+    pub from: Option<PathBuf>,
+    /// Install for the pidash that lives (or will live) in DIR instead of
+    /// this executable. Only with `--from`.
+    #[arg(long, value_name = "DIR", requires = "from")]
+    pub install_dir: Option<PathBuf>,
 }
 
 pub async fn run(args: PidashAgentArgs, paths: &Paths) -> Result<()> {
@@ -100,7 +116,7 @@ pub async fn fetch_model_token(paths: &Paths) -> Result<String> {
     use crate::ipc::protocol::{Request, Response};
     let mut client = crate::ipc::client::Client::connect(paths.ipc_socket_path())
         .await
-        .context("the Pi Dash daemon is not running")?;
+        .context("the Open Dash daemon is not running")?;
     let resp = tokio::time::timeout(
         std::time::Duration::from_secs(20),
         client.call(Request::EngineModelToken),
@@ -120,7 +136,7 @@ pub async fn fetch_model_token(paths: &Paths) -> Result<String> {
 }
 
 /// Set the pause switch: through the daemon when it runs (so it caches the
-/// new state for `Hello` and `pidash engine status`), else straight to the
+/// new state for `Hello` and `opendash engine status`), else straight to the
 /// server.
 async fn set_paused(paths: &Paths, paused: bool) -> Result<()> {
     use crate::ipc::protocol::{Request, Response};
@@ -139,10 +155,10 @@ async fn set_paused(paths: &Paths, paused: bool) -> Result<()> {
     }
     if paused {
         println!(
-            "Paused the Pi Dash Agent on this computer. Its runners take no new work until `pidash engine resume`."
+            "Paused the Open Dash Agent on this computer. Its runners take no new work until `opendash engine resume`."
         );
     } else {
-        println!("Resumed the Pi Dash Agent on this computer.");
+        println!("Resumed the Open Dash Agent on this computer.");
     }
     if let Some(reason) = via_daemon.and_then(|st| st.auto_pause_reason) {
         println!("The server also paused it automatically: {reason}.");
@@ -152,12 +168,12 @@ async fn set_paused(paths: &Paths, paused: bool) -> Result<()> {
 
 async fn set_paused_direct(paths: &Paths, paused: bool) -> Result<()> {
     let cfg = crate::config::file::load_config_opt(paths)?.ok_or_else(|| {
-        anyhow::anyhow!("this computer is not signed in; run `pidash auth login`")
+        anyhow::anyhow!("this computer is not signed in; run `opendash auth login`")
     })?;
     let machine_id = cfg
         .daemon
         .dev_machine_id
-        .context("this computer has no dev-machine id yet; run `pidash auth login`")?;
+        .context("this computer has no dev-machine id yet; run `opendash auth login`")?;
     let token = cfg
         .cli
         .as_ref()
@@ -167,7 +183,7 @@ async fn set_paused_direct(paths: &Paths, paused: bool) -> Result<()> {
                 .map(|(_, t)| t)
                 .find(|t| t.starts_with("mt_"))
         })
-        .context("this computer holds no daemon credential; run `pidash auth login`")?;
+        .context("this computer holds no daemon credential; run `opendash auth login`")?;
     let api = pidash_agent::api::PidashAgentApi::new(&cfg.daemon.cloud_url)?;
     api.set_paused(&token, machine_id, paused)
         .await
@@ -194,7 +210,7 @@ async fn status(paths: &Paths, json: bool) -> Result<()> {
     Ok(())
 }
 
-/// One line for `pidash status` / `pidash engine status`.
+/// One line for `opendash status` / `opendash engine status`.
 pub fn describe_status(st: &crate::ipc::protocol::EngineStatusInfo) -> String {
     use crate::ipc::protocol::EngineState;
     let state = match st.state {
@@ -206,7 +222,7 @@ pub fn describe_status(st: &crate::ipc::protocol::EngineStatusInfo) -> String {
                 .unwrap_or_default()
         ),
         EngineState::SignedOut => format!(
-            "signed out ({}) — run `pidash login --engine`",
+            "signed out ({}) — run `opendash login --engine`",
             st.sign_in_state.as_str()
         ),
         EngineState::Unavailable => format!(
@@ -226,7 +242,7 @@ pub fn describe_status(st: &crate::ipc::protocol::EngineStatusInfo) -> String {
 fn describe_pause(st: &crate::ipc::protocol::EngineStatusInfo) -> String {
     let mut parts = Vec::new();
     if st.paused_by_owner == Some(true) {
-        parts.push("paused by you — `pidash engine resume` to resume".to_string());
+        parts.push("paused by you — `opendash engine resume` to resume".to_string());
     }
     if let Some(reason) = &st.auto_pause_reason {
         parts.push(format!("paused automatically ({reason})"));
@@ -240,6 +256,9 @@ fn describe_pause(st: &crate::ipc::protocol::EngineStatusInfo) -> String {
 
 async fn install(args: InstallArgs) -> Result<()> {
     let release = args.release.as_deref().unwrap_or(RUNNER_VERSION);
+    if let Some(dir) = &args.from {
+        return install_downloaded(dir, release, args.install_dir.as_deref()).await;
+    }
     let root = pidash_agent::install::install_root_for_current_exe()?;
     // This release's engine version is known without downloading anything.
     if release == RUNNER_VERSION {
@@ -254,12 +273,42 @@ async fn install(args: InstallArgs) -> Result<()> {
         }
     }
     println!(
-        "installing the Pi Dash Agent of pidash v{release} into {}",
+        "installing the Open Dash Agent of pidash v{release} into {}",
         root.display()
     );
     let outcome = pidash_agent::install::install_release(release, &root)
         .await
-        .context("installing the Pi Dash Agent")?;
+        .context("installing the Open Dash Agent")?;
+    for v in &outcome.installed {
+        println!("installed engine {v}");
+    }
+    for v in &outcome.already_present {
+        println!("engine {v} is already installed");
+    }
+    Ok(())
+}
+
+/// `opendash engine install --from <dir> [--install-dir <dir>]`: verify the
+/// downloaded release, always (no "already installed" shortcut: the install
+/// wrappers rely on this check before they install pidash), then install its
+/// Open Dash Agent.
+async fn install_downloaded(
+    dir: &std::path::Path,
+    release: &str,
+    install_dir: Option<&std::path::Path>,
+) -> Result<()> {
+    let root = match install_dir {
+        Some(bin_dir) => pidash_agent::locate::install_root(bin_dir, cfg!(windows)),
+        None => pidash_agent::install::install_root_for_current_exe()?,
+    };
+    println!(
+        "verifying pidash v{release} from {} and installing its Open Dash Agent into {}",
+        dir.display(),
+        root.display()
+    );
+    let outcome = pidash_agent::install::install_release_dir(dir, release, &root)
+        .await
+        .context("installing the Open Dash Agent")?;
     for v in &outcome.installed {
         println!("installed engine {v}");
     }

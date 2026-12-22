@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module favorite star (parity/specs/modules.md §4.4, MOD-016). The star
@@ -8,8 +8,8 @@
 // star — and neither do archived rows. The pressed state is the honest
 // reading: set while starred, clear otherwise.
 
-import { IconButton } from "@pidash/kit";
-import type { ModuleRow } from "@pidash/api-client";
+import { IconButton } from "@open-dash/kit";
+import type { ModuleRow } from "@open-dash/api-client";
 import { Star } from "lucide-react";
 import * as React from "react";
 

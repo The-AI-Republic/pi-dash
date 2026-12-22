@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Nested tree writes (parity/specs/pages.md §11.7, PAGE-084/087/088). Three
@@ -17,7 +17,7 @@ import {
   updatePage,
   type PageDetail,
   type PageRow as PageRowData,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { notifyError, notifySuccess } from "../../../shared/shell/toaster.js";

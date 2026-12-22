@@ -126,7 +126,7 @@ pub const WORKSPACE_NOT_FOUND_BODY: &str = r#"{"error":"workspace_not_found"}"#;
 /// the dict itself. Byte-identical to the merged D-06 twin
 /// (`crate::assistant::agent_profile::DESKTOP_DENIED_BODY`, asserted in
 /// tests); restated here so this module has no cross-domain code edge.
-pub const DESKTOP_DENIED_BODY: &str = "{\"error\":\"desktop_session_required\",\"detail\":\"This endpoint is available to the Pi Dash desktop app.\"}";
+pub const DESKTOP_DENIED_BODY: &str = "{\"error\":\"desktop_session_required\",\"detail\":\"This endpoint is available to the Open Dash desktop app.\"}";
 
 /// `RunnerProvisioning.DESKTOP_BUNDLED` value (`models.py:204-206`).
 /// `RunnerStatus.OFFLINE` value (the sign-out sweep target).
@@ -288,7 +288,7 @@ struct UpdateRequiredBody<'a> {
 fn update_required_body(floor: &str) -> String {
     serde_json::to_string(&UpdateRequiredBody {
         error: "desktop_update_required",
-        error_description: format!("Pi Dash Desktop {floor} or newer is required."),
+        error_description: format!("Open Dash Desktop {floor} or newer is required."),
     })
     .expect("json body")
 }
@@ -864,12 +864,12 @@ mod tests {
         assert_eq!(parsed["error"], "desktop_session_required");
         assert_eq!(
             parsed["detail"],
-            "This endpoint is available to the Pi Dash desktop app."
+            "This endpoint is available to the Open Dash desktop app."
         );
         assert!(parsed.get("Detail").is_none(), "lowercase key only");
         assert_eq!(
             DESKTOP_DENIED_BODY,
-            "{\"error\":\"desktop_session_required\",\"detail\":\"This endpoint is available to the Pi Dash desktop app.\"}"
+            "{\"error\":\"desktop_session_required\",\"detail\":\"This endpoint is available to the Open Dash desktop app.\"}"
         );
     }
 
@@ -905,7 +905,7 @@ mod tests {
         assert_eq!(rendered["error"], errors[2]["body"]["error"]);
         assert_eq!(
             rendered["error_description"],
-            "Pi Dash Desktop 0.5.0 or newer is required."
+            "Open Dash Desktop 0.5.0 or newer is required."
         );
         assert_eq!(errors[3]["status"], 404);
         assert_eq!(
@@ -927,7 +927,7 @@ mod tests {
         let body = update_required_body("  0.5.0\"quoted\"  ");
         assert_eq!(
             body,
-            "{\"error\":\"desktop_update_required\",\"error_description\":\"Pi Dash Desktop   0.5.0\\\"quoted\\\"   or newer is required.\"}"
+            "{\"error\":\"desktop_update_required\",\"error_description\":\"Open Dash Desktop   0.5.0\\\"quoted\\\"   or newer is required.\"}"
         );
     }
 

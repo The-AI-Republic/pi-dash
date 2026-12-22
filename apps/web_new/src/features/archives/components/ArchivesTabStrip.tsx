@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Archives tab strip (parity/specs/archives.md §1.2, ARCH-001). The
@@ -7,7 +7,7 @@
 // matching the route reads active. Gating lives in the tab model.
 
 import { Link } from "@tanstack/react-router";
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import * as React from "react";
 
 import type { ArchivesTab, ArchivesTabKey } from "../tabs.js";

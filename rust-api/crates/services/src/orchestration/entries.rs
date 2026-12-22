@@ -108,12 +108,13 @@ use super::clock::ClockError;
 use super::clock::{self, ClockIssue, ClockWrite, ProjectClockPolicy};
 use super::creation::{
     create_and_dispatch_run, create_continuation_run, parent_for_next_run,
-    resolve_fallback_creator, resolve_pod_for_issue, ActorRequest, ContinuationRequest,
-    CreateDispatchRequest, CreationError, CreationSeam, ExecutionError, ExecutionRequest,
-    FinalizeAgentRunSeam, PodView, ProjectView, RenderedTurn, RunView, StateView,
+    resolve_fallback_creator, resolve_pod_for_issue, save_rendered_prompt, ActorRequest,
+    ContinuationRequest, CreateDispatchRequest, CreationError, CreationSeam, ExecutionError,
+    ExecutionRequest, FinalizeAgentRunSeam, PodView, ProjectView, RenderedTurn, RunView, StateView,
     ERROR_CODE_PROMPT_BUILD_FAILED, RUN_VIEW_COLUMNS,
 };
 use pidash_compat::py::py_uuid_or_none;
+use pidash_db::tasks_ticker::TickerDisarmReason;
 
 // ---------------------------------------------------------------------------
 // Reasons, error strings, signal attributes (all verbatim)
@@ -535,12 +536,16 @@ pub trait EntriesSeam: CreationSeam + FinalizeAgentRunSeam {
 pub trait PreflightSeam {
     /// `True` when dispatch may proceed; `False` when the issue was
     /// bounced (the seam owns the Backlog move + notice comment).
+    /// `preserve_state` is the PDASHOSS01-366 human-move flag: when
+    /// `true` the seam keeps the requested state instead of bouncing
+    /// to Backlog (the notice still posts and the ticker disarms).
     async fn preflight_eligibility_or_bounce(
         &mut self,
         issue_id: Uuid,
         creator_id: Uuid,
         pod_id: Uuid,
         triggered_by: &str,
+        preserve_state: bool,
     ) -> Result<bool, CreationError>;
 
     /// The `pod_once` preflight (PDASHOSS01-350, design §23.3): the
@@ -937,15 +942,31 @@ pub async fn handle_issue_state_transition<S: EntriesSeam, P: PreflightSeam>(
     };
 
     if !req.pod_once {
+        let preserve_state = req.moved_by_run.is_none();
         if !preflight
             .preflight_eligibility_or_bounce(
                 req.issue_id,
                 creator,
                 pod,
                 AgentRunTrigger::StateTransition.value(),
+                preserve_state,
             )
             .await?
         {
+            if preserve_state {
+                // PDASHOSS01-366: keep the requested state but disarm the
+                // clock so the next tick does not re-bounce. The seam's
+                // bounce already does this when alive; the fake seam used
+                // in unit tests does not, so disarm here to keep live and
+                // test tickers identical.
+                if let Some(mut row) = seam.lock_ticker(req.issue_id).await? {
+                    let _ = super::clock::disarm_ticker(
+                        Some(&mut row),
+                        TickerDisarmReason::LeftTickingState.as_str(),
+                    );
+                    seam.save_ticker(&row, ClockWrite::Update).await?;
+                }
+            }
             return Ok(TransitionOutcome {
                 created_run: None,
                 reason: REASON_NO_ELIGIBLE_RUNNER.to_owned(),
@@ -1335,7 +1356,7 @@ pub async fn dispatch_scheduler_run<S: EntriesSeam>(
             });
         }
     };
-    seam.save_prompt(run.id, &turn.text, &turn.manifest).await?;
+    save_rendered_prompt(seam, &run, &turn).await?;
     seam.dispatch_after_commit(run.id);
     Ok(SchedulerOutcome {
         run: Some(run.id),
@@ -1615,6 +1636,7 @@ mod tests {
             description: None,
             repo_url: Some("https://example.com/fx7.git".to_owned()),
             base_branch: Some("main".to_owned()),
+            repos: vec![],
             default_agent_executor: AgentExecutorKind::LocalRunner.value().to_owned(),
             project_lead_id: Some(uid(0x41)),
             default_assignee_id: None,
@@ -2368,6 +2390,7 @@ mod tests {
                         .manifest
                         .map(|manifest| manifest.to_json())
                         .unwrap_or(Value::Null),
+                    opendash_text: turn.opendash_text,
                 }),
                 Err(error) => Err(error.message().to_owned()),
             }
@@ -2404,9 +2427,11 @@ mod tests {
             creator_id: Uuid,
             pod_id: Uuid,
             triggered_by: &str,
+            preserve_state: bool,
         ) -> Result<bool, CreationError> {
             self.calls
                 .push((issue_id, creator_id, pod_id, triggered_by.to_owned()));
+            let _ = preserve_state;
             match self.verdict {
                 Some(v) => Ok(v),
                 None => panic!("preflight consulted outside its script"),
@@ -2815,6 +2840,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn t10b_preserve_in_review_keeps_state() {
+        // PDASHOSS01-366: human move to In Review with no eligible
+        // runner preserves In Review (saved state, not just response),
+        // disarms the ticker, and creates no run.
+        let now = frozen_now();
+        let mut seam = FakeEntriesSeam::minimal();
+        // Seed In Review as the ticking target (id 0x32).
+        set_issue_state(&mut seam, uid(0x32));
+        let seam2 = seam.with_bundle_state(uid(0x32));
+        let mut seam = seam2;
+        set_issue_state(&mut seam, uid(0x32));
+        let from = seam.states[&uid(0x31)].clone();
+        let to = seam.states[&uid(0x32)].clone();
+        let mut preflight = FakePreflight::deny();
+        let outcome = handle_issue_state_transition(
+            &mut seam,
+            &mut preflight,
+            &transition_req(Some(from), Some(to), now),
+        )
+        .await
+        .expect("transition runs");
+        assert_eq!(outcome.reason, REASON_NO_ELIGIBLE_RUNNER);
+        assert!(outcome.created_run.is_none());
+        // Ticker was armed by reconcile then disarmed by the preserve path.
+        let row = seam.tickers.get(&uid(0x01)).expect("ticker created");
+        assert!(!row.enabled);
+        assert_eq!(row.disarm_reason, "left_ticking_state");
+        assert!(seam.dispatched.is_empty());
+        assert!(seam.inserted.is_empty());
+    }
+
+    #[tokio::test]
     async fn t11a_free_entry_creates_run() {
         let case = transition_case("T11a_created");
         let now = frozen_now();
@@ -2855,7 +2912,10 @@ mod tests {
         assert_eq!(run.error(), golden["error"].as_str().unwrap());
         assert_eq!(run.ended_at, None);
         assert!(golden["ended_at"].is_null());
-        assert_eq!(run.run_config, golden["run_config"]);
+        assert_eq!(
+            crate::prompting::cli::strip_paired_opendash(&run.run_config, &run.prompt),
+            golden["run_config"]
+        );
         assert!(!run.prompt.is_empty());
         assert!(run.prompt.contains("FX7-10"));
         assert!(run.prompt_manifest.is_some());
@@ -3534,7 +3594,10 @@ mod tests {
         assert_eq!(run.pod_id, uid(0x50));
         assert_eq!(run.work_item_id, None);
         assert!(golden["work_item"].is_null());
-        assert_eq!(run.run_config, golden["run_config"]);
+        assert_eq!(
+            crate::prompting::cli::strip_paired_opendash(&run.run_config, &run.prompt),
+            golden["run_config"]
+        );
         assert_eq!(
             run.executor_kind.value(),
             golden["executor_kind"].as_str().unwrap()

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One public issue in either surface (SPC-027-029, 031, 032). The list row
@@ -8,8 +8,8 @@
 // open action is a callback when the owner supplies one, with the address
 // as the link's ordinary fallback.
 
-import type { SpaceBoardIssue, SpaceBoardLabel, SpaceBoardState } from "@pidash/api-client";
-import { Tooltip } from "@pidash/kit";
+import type { SpaceBoardIssue, SpaceBoardLabel, SpaceBoardState } from "@open-dash/api-client";
+import { Tooltip } from "@open-dash/kit";
 import { AlertCircle, Ban, SignalHigh, SignalLow, SignalMedium } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import * as React from "react";

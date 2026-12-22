@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Sidebar collapse toggle (parity/specs/cycles.md §14, CYC-035). One
@@ -6,7 +6,7 @@
 // the trail row on narrow ones. The label and the expanded state follow
 // the panel so assistive tech announces the current side.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { PanelRight } from "lucide-react";
 import * as React from "react";
 

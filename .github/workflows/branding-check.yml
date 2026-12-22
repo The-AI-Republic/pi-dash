@@ -1,0 +1,35 @@
+name: Branding check
+
+# Fails when the upstream product name shows up in UI text or scripts.
+# Legal notices (license, copyright and README attribution) are never checked.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "deployments/**"
+      - "runner/**"
+      - "desktop/**"
+      - "setup.sh"
+      - ".github/scripts/check-branding*.mjs"
+      - ".github/workflows/branding-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  branding:
+    name: Branding check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Unit tests
+        run: node --test .github/scripts/check-branding.test.mjs
+      - name: Scan UI text and scripts
+        run: node .github/scripts/check-branding.mjs

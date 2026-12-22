@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycles feature gate (parity/specs/cycles.md §5, CYC-010). Replaces the
@@ -6,7 +6,7 @@
 // is visible to every role; the management shortcut stays rendered but
 // disabled without admin standing.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface CyclesFeatureGateProps {

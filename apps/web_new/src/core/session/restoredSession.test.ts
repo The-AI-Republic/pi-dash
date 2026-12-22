@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // PIDESKAPP-194: a desktop launch restores the persisted query cache before
@@ -7,7 +7,7 @@
 // the server, so an expired session reaches sign-in instead of bouncing
 // straight back into the stale app, and the expired account's rows must
 // not paint for the next account or restore on the next launch.
-import { ApiError, type Me, type Profile } from "@pidash/api-client";
+import { ApiError, type Me, type Profile } from "@open-dash/api-client";
 import type { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

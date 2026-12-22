@@ -1,10 +1,10 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Loop job modal pure helpers: create defaults, edit pre-fill, the
 // save gate, payload builders, the builtin slug lock, and the
 // save-failure message resolver.
-import type { LoopJob } from "@pidash/api-client";
+import type { LoopJob } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

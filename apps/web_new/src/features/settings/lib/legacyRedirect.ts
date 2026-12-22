@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Router glue for the legacy forwards (PROF-026; main#670): the final
@@ -12,7 +12,7 @@
 // to no workspace has nowhere to host account settings and continues to
 // workspace creation instead.
 
-import type { WorkspaceList } from "@pidash/api-client";
+import type { WorkspaceList } from "@open-dash/api-client";
 import { CREATE_WORKSPACE_PATH, selectWorkspace } from "../../../core/session/index.js";
 import { accountSettingsHref } from "./accountHref.js";
 import { legacySettingsTarget } from "./legacyForwards.js";
