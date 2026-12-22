@@ -239,6 +239,17 @@ pub const ANTIGRAVITY_KEYCHAIN_SERVICE: &str = "gemini";
 /// attribute is always set from [`ANTIGRAVITY_KEYCHAIN_SERVICE`] as well.
 pub const ANTIGRAVITY_KEYCHAIN_ATTRS: &[(&str, &str)] = &[("service", "gemini")];
 
+/// File `agy` keeps its Google sign-in in when it signs in from an SSH
+/// session (its log: "Using file-based token storage because SSH session
+/// detected"): `~/.gemini/antigravity-cli/antigravity-oauth-token`. `agy`
+/// reads it from any session later, including the daemon's, so it is a
+/// sign-in exactly like the keychain item.
+pub fn antigravity_token_file(home: &Path) -> PathBuf {
+    home.join(".gemini")
+        .join("antigravity-cli")
+        .join("antigravity-oauth-token")
+}
+
 pub const ANTIGRAVITY_FIX_HINT: &str = "run `agy` and sign in (or `agy acp --login` over SSH), or set GEMINI_API_KEY with modelProvider=gemini, for the daemon's user";
 
 pub const ANTIGRAVITY_KEYRING_LOCKED_HINT: &str =
@@ -261,25 +272,29 @@ pub fn antigravity_adc_present(agy_adc_auth: Option<&str>) -> bool {
     agy_adc_auth.is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
 }
 
-/// Pure presence check for tests: env values, the parsed settings file, and
-/// the keychain probe result.
+/// Pure presence check for tests: env values, the parsed settings file,
+/// whether the SSH sign-in token file exists, and the keychain probe result.
 ///
 /// Passes when the API key path holds, the ADC fallback is selected, the
-/// keychain holds an `agy` sign-in item (locked or unlocked — the daemon
+/// SSH sign-in token file exists, the keychain holds an `agy` sign-in item (locked or unlocked — the daemon
 /// may still reach it once the session unlocks the keyring), or the
 /// keychain did not answer (never block on a guess, the same as OpenClaw).
-/// Fails only when nothing is found: no key, no ADC credentials, and no
-/// keychain item.
+/// Fails only when nothing is found: no key, no ADC credentials, no token
+/// file, and no keychain item.
 pub fn antigravity_credentials_present(
     gemini_api_key: Option<&str>,
     model_provider_is_gemini: bool,
     agy_adc_auth: Option<&str>,
+    token_file: bool,
     keychain: KeychainPresence,
 ) -> bool {
     if antigravity_api_key_present(gemini_api_key, model_provider_is_gemini) {
         return true;
     }
     if antigravity_adc_present(agy_adc_auth) {
+        return true;
+    }
+    if token_file {
         return true;
     }
     match keychain {
@@ -296,6 +311,7 @@ pub fn antigravity_credentials_present(
 pub enum AntigravityAuthDetail {
     ApiKey,
     GoogleCloudCredentials,
+    TokenFile,
     KeychainItem,
     KeychainLocked,
     KeychainDidNotAnswer,
@@ -313,6 +329,10 @@ impl std::fmt::Display for AntigravityAuthDetail {
                 f,
                 "Antigravity credentials present (Google Cloud application default credentials)"
             ),
+            AntigravityAuthDetail::TokenFile => write!(
+                f,
+                "Antigravity sign-in found in ~/.gemini/antigravity-cli/antigravity-oauth-token"
+            ),
             AntigravityAuthDetail::KeychainItem => {
                 write!(f, "Antigravity sign-in found in the OS keychain")
             }
@@ -329,11 +349,14 @@ impl std::fmt::Display for AntigravityAuthDetail {
 }
 
 /// Pure detail decision for tests; priority is explicit config (API key,
-/// then ADC) over ambient state (keychain).
+/// then ADC) over ambient state (token file, then keychain). The token file
+/// comes before the keychain because `agy` reads it whether or not the
+/// keyring is unlocked.
 pub fn antigravity_auth_detail(
     gemini_api_key: Option<&str>,
     model_provider_is_gemini: bool,
     agy_adc_auth: Option<&str>,
+    token_file: bool,
     keychain: KeychainPresence,
 ) -> AntigravityAuthDetail {
     if antigravity_api_key_present(gemini_api_key, model_provider_is_gemini) {
@@ -341,6 +364,9 @@ pub fn antigravity_auth_detail(
     }
     if antigravity_adc_present(agy_adc_auth) {
         return AntigravityAuthDetail::GoogleCloudCredentials;
+    }
+    if token_file {
+        return AntigravityAuthDetail::TokenFile;
     }
     match keychain {
         KeychainPresence::Present { locked: false } => AntigravityAuthDetail::KeychainItem,
@@ -385,19 +411,32 @@ pub fn has_antigravity_credentials() -> bool {
 }
 
 /// Live version of [`antigravity_auth_detail`] for `pidash doctor`: names
-/// which setup was found (API key / Google Cloud credentials / keychain
-/// item / keychain locked / keychain didn't answer).
+/// which setup was found (API key / Google Cloud credentials / token file /
+/// keychain item / keychain locked / keychain didn't answer).
 pub fn antigravity_live_detail() -> AntigravityAuthDetail {
     let gemini_api_key = std::env::var(GEMINI_API_KEY_ENV).ok();
     let agy_adc_auth = std::env::var(AGY_ADC_AUTH_ENV).ok();
-    let model_provider_is_gemini = home_dir()
-        .map(|home| antigravity_model_provider_is_gemini(&home))
+    let home = home_dir();
+    let model_provider_is_gemini = home
+        .as_deref()
+        .map(antigravity_model_provider_is_gemini)
         .unwrap_or(false);
-    let keychain = keychain_item_present(ANTIGRAVITY_KEYCHAIN_SERVICE, ANTIGRAVITY_KEYCHAIN_ATTRS);
+    let token_file = home
+        .as_deref()
+        .map(|home| file_present(&antigravity_token_file(home)))
+        .unwrap_or(false);
+    // The keychain is probed only when nothing above decided: a sign-in in
+    // the token file must not wait on a slow Secret Service.
+    let keychain = if token_file {
+        KeychainPresence::Absent
+    } else {
+        keychain_item_present(ANTIGRAVITY_KEYCHAIN_SERVICE, ANTIGRAVITY_KEYCHAIN_ATTRS)
+    };
     antigravity_auth_detail(
         gemini_api_key.as_deref(),
         model_provider_is_gemini,
         agy_adc_auth.as_deref(),
+        token_file,
         keychain,
     )
 }
@@ -618,6 +657,7 @@ mod tests {
             Some("AIza-x"),
             true,
             None,
+            false,
             ABSENT
         ));
     }
@@ -629,6 +669,7 @@ mod tests {
             Some("AIza-x"),
             false,
             None,
+            false,
             ABSENT
         ));
     }
@@ -636,17 +677,21 @@ mod tests {
     #[test]
     fn antigravity_gemini_provider_without_key_fails() {
         // agy refuses to start in this state, so blocking it is safe.
-        assert!(!antigravity_credentials_present(None, true, None, ABSENT));
+        assert!(!antigravity_credentials_present(
+            None, true, None, false, ABSENT
+        ));
         assert!(!antigravity_credentials_present(
             Some(""),
             true,
             None,
+            false,
             ABSENT
         ));
         assert!(!antigravity_credentials_present(
             Some("   "),
             true,
             None,
+            false,
             ABSENT
         ));
     }
@@ -667,6 +712,7 @@ mod tests {
             None,
             false,
             Some("true"),
+            false,
             ABSENT
         ));
     }
@@ -686,29 +732,36 @@ mod tests {
     // passes, absent fails.
     #[test]
     fn antigravity_keychain_item_passes_locked_or_unlocked() {
-        assert!(antigravity_credentials_present(None, false, None, UNLOCKED));
-        assert!(antigravity_credentials_present(None, false, None, LOCKED));
+        assert!(antigravity_credentials_present(
+            None, false, None, false, UNLOCKED
+        ));
+        assert!(antigravity_credentials_present(
+            None, false, None, false, LOCKED
+        ));
     }
 
     #[test]
     fn antigravity_unanswered_keychain_never_blocks() {
         assert!(antigravity_credentials_present(
-            None, false, None, UNANSWERED
+            None, false, None, false, UNANSWERED
         ));
         // Even in the state agy itself refuses to start in: without an
         // answer there is nothing to prove missing.
         assert!(antigravity_credentials_present(
-            None, true, None, UNANSWERED
+            None, true, None, false, UNANSWERED
         ));
     }
 
     #[test]
     fn antigravity_nothing_found_fails() {
-        assert!(!antigravity_credentials_present(None, false, None, ABSENT));
+        assert!(!antigravity_credentials_present(
+            None, false, None, false, ABSENT
+        ));
         assert!(!antigravity_credentials_present(
             None,
             false,
             Some("false"),
+            false,
             ABSENT
         ));
     }
@@ -720,18 +773,21 @@ mod tests {
             Some("AIza-x"),
             true,
             None,
+            false,
             LOCKED
         ));
         assert!(antigravity_credentials_present(
             None,
             false,
             Some("true"),
+            false,
             ABSENT
         ));
         assert!(antigravity_credentials_present(
             Some("AIza-x"),
             false,
             None,
+            false,
             UNLOCKED
         ));
     }
@@ -740,27 +796,27 @@ mod tests {
     #[test]
     fn antigravity_detail_names_each_setup() {
         assert_eq!(
-            antigravity_auth_detail(Some("AIza-x"), true, None, ABSENT),
+            antigravity_auth_detail(Some("AIza-x"), true, None, false, ABSENT),
             AntigravityAuthDetail::ApiKey
         );
         assert_eq!(
-            antigravity_auth_detail(None, false, Some("true"), ABSENT),
+            antigravity_auth_detail(None, false, Some("true"), false, ABSENT),
             AntigravityAuthDetail::GoogleCloudCredentials
         );
         assert_eq!(
-            antigravity_auth_detail(None, false, None, UNLOCKED),
+            antigravity_auth_detail(None, false, None, false, UNLOCKED),
             AntigravityAuthDetail::KeychainItem
         );
         assert_eq!(
-            antigravity_auth_detail(None, false, None, LOCKED),
+            antigravity_auth_detail(None, false, None, false, LOCKED),
             AntigravityAuthDetail::KeychainLocked
         );
         assert_eq!(
-            antigravity_auth_detail(None, false, None, UNANSWERED),
+            antigravity_auth_detail(None, false, None, false, UNANSWERED),
             AntigravityAuthDetail::KeychainDidNotAnswer
         );
         assert_eq!(
-            antigravity_auth_detail(None, false, None, ABSENT),
+            antigravity_auth_detail(None, false, None, false, ABSENT),
             AntigravityAuthDetail::Missing
         );
     }
@@ -769,12 +825,12 @@ mod tests {
     fn antigravity_detail_prefers_explicit_config() {
         // API key wins over a locked keychain item.
         assert_eq!(
-            antigravity_auth_detail(Some("AIza-x"), true, None, LOCKED),
+            antigravity_auth_detail(Some("AIza-x"), true, None, false, LOCKED),
             AntigravityAuthDetail::ApiKey
         );
         // ADC wins over a keychain item.
         assert_eq!(
-            antigravity_auth_detail(None, false, Some("true"), UNLOCKED),
+            antigravity_auth_detail(None, false, Some("true"), false, UNLOCKED),
             AntigravityAuthDetail::GoogleCloudCredentials
         );
     }
@@ -815,15 +871,74 @@ mod tests {
             (AntigravityAuthDetail::Missing, None, false, None, ABSENT),
         ] {
             assert_eq!(
-                antigravity_auth_detail(key, provider, adc, keychain),
+                antigravity_auth_detail(key, provider, adc, false, keychain),
                 detail
             );
             assert_eq!(
-                antigravity_credentials_present(key, provider, adc, keychain),
+                antigravity_credentials_present(key, provider, adc, false, keychain),
                 detail != AntigravityAuthDetail::Missing,
                 "gate and detail disagree for {detail:?}"
             );
         }
+    }
+
+    // Token-file path: `agy` signed in over SSH keeps its sign-in in
+    // ~/.gemini/antigravity-cli/antigravity-oauth-token, not the keychain.
+    #[test]
+    fn antigravity_token_file_passes_with_empty_keychain() {
+        assert!(antigravity_credentials_present(
+            None, false, None, true, ABSENT
+        ));
+        assert_eq!(
+            antigravity_auth_detail(None, false, None, true, ABSENT),
+            AntigravityAuthDetail::TokenFile
+        );
+    }
+
+    #[test]
+    fn antigravity_token_file_priority() {
+        // Explicit config still wins over the token file.
+        assert_eq!(
+            antigravity_auth_detail(Some("AIza-x"), true, None, true, ABSENT),
+            AntigravityAuthDetail::ApiKey
+        );
+        assert_eq!(
+            antigravity_auth_detail(None, false, Some("true"), true, ABSENT),
+            AntigravityAuthDetail::GoogleCloudCredentials
+        );
+        // The token file wins over a locked keychain item: agy reads the
+        // file whether or not the keyring is unlocked.
+        assert_eq!(
+            antigravity_auth_detail(None, false, None, true, LOCKED),
+            AntigravityAuthDetail::TokenFile
+        );
+        assert_eq!(
+            antigravity_fix_hint(AntigravityAuthDetail::TokenFile),
+            ANTIGRAVITY_FIX_HINT
+        );
+    }
+
+    #[test]
+    fn antigravity_token_file_path_and_presence() {
+        let dir = TempDir::new().unwrap();
+        let home = empty_home(&dir);
+        let path = antigravity_token_file(&home);
+        assert!(path.ends_with(".gemini/antigravity-cli/antigravity-oauth-token"));
+        assert!(!file_present(&path));
+        // An empty file is not a sign-in.
+        write_file(&home, ".gemini/antigravity-cli/antigravity-oauth-token", "");
+        assert!(!file_present(&path));
+        write_file(
+            &home,
+            ".gemini/antigravity-cli/antigravity-oauth-token",
+            "{\"token\":\"x\"}",
+        );
+        assert!(file_present(&path));
+        assert!(
+            AntigravityAuthDetail::TokenFile
+                .to_string()
+                .contains("antigravity-oauth-token")
+        );
     }
 
     // Settings-file parser.
