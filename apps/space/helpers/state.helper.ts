@@ -13,7 +13,7 @@ import type { IState } from "@pi-dash/types";
 export const sortStates = (states: IState[]) => {
   if (!states || states.length === 0) return;
 
-  return states.toSorted((stateA, stateB) => {
+  return states.sort((stateA, stateB) => {
     if (stateA.group === stateB.group) {
       return stateA.sequence - stateB.sequence;
     }

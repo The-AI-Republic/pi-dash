@@ -72,9 +72,7 @@ function ProjectModulesPage({ params }: Route.ComponentProps) {
       <div className="flex h-full w-full items-center justify-center">
         <DetailedEmptyState
           title={t("Modules are not enabled for the project.")}
-          description={t(
-            "Modules are the building blocks of your project. Enable modules from project settings to start using them."
-          )}
+          description={t("Modules are the building blocks of your project. Enable modules from project settings to start using them.")}
           assetPath={resolvedPath}
           primaryButton={{
             text: t("Manage features"),

@@ -19,7 +19,9 @@ function ProjectSchedulersCalendarPage({ params }: Route.ComponentProps) {
   const { t } = useTranslation();
   const { getProjectById } = useProject();
   const project = getProjectById(projectId);
-  const pageTitle = project?.name ? `${project.name} - ${t("Schedulers")} (${t("Calendar")})` : t("Calendar");
+  const pageTitle = project?.name
+    ? `${project.name} - ${t("Schedulers")} (${t("Calendar")})`
+    : t("Calendar");
 
   return (
     <>

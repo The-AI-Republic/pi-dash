@@ -22,7 +22,10 @@ export function SchedulersProjectSettingsHeader() {
           <Breadcrumbs>
             <Breadcrumbs.Item
               component={
-                <BreadcrumbLink label={t("Schedulers")} icon={<CalendarClock className="size-4 text-tertiary" />} />
+                <BreadcrumbLink
+                  label={t("Schedulers")}
+                  icon={<CalendarClock className="size-4 text-tertiary" />}
+                />
               }
             />
           </Breadcrumbs>

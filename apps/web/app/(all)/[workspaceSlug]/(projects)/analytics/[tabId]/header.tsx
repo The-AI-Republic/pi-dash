@@ -23,7 +23,10 @@ export const WorkspaceAnalyticsHeader = observer(function WorkspaceAnalyticsHead
         <Breadcrumbs>
           <Breadcrumbs.Item
             component={
-              <BreadcrumbLink label={t("Analytics")} icon={<AnalyticsIcon className="h-4 w-4 text-tertiary" />} />
+              <BreadcrumbLink
+                label={t("Analytics")}
+                icon={<AnalyticsIcon className="h-4 w-4 text-tertiary" />}
+              />
             }
           />
         </Breadcrumbs>

@@ -7,4 +7,4 @@
 // The active frontend is apps/web_new/. Do not change or build on this file —
 // make the change in apps/web_new/ instead.
 
-
+export {};

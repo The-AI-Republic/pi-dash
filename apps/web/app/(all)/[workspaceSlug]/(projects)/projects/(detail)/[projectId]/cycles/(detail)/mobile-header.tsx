@@ -104,7 +104,9 @@ export const CycleIssuesMobileHeader = observer(function CycleIssuesMobileHeader
           maxHeight={"md"}
           className="flex flex-grow justify-center text-13 text-secondary"
           placement="bottom-start"
-          customButton={<span className="flex flex-grow justify-center text-13 text-secondary">{t("Layout")}</span>}
+          customButton={
+            <span className="flex flex-grow justify-center text-13 text-secondary">{t("Layout")}</span>
+          }
           customButtonClassName="flex flex-grow justify-center text-secondary text-13"
           closeOnSelect
         >

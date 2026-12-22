@@ -51,9 +51,7 @@ function ProjectInboxPage({ params }: Route.ComponentProps) {
       <div className="flex h-full w-full items-center justify-center">
         <DetailedEmptyState
           title={t("Intake is not enabled for the project.")}
-          description={t(
-            "Intake helps you manage incoming requests to your project and add them as work items in your workflow. Enable intake from project settings to manage requests."
-          )}
+          description={t("Intake helps you manage incoming requests to your project and add them as work items in your workflow. Enable intake from project settings to manage requests.")}
           assetPath={resolvedPath}
           primaryButton={{
             text: t("Manage features"),

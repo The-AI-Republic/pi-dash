@@ -32,7 +32,9 @@ export const WorkspaceDashboardHeader = observer(function WorkspaceDashboardHead
           <div className="flex items-center gap-2">
             <Breadcrumbs>
               <Breadcrumbs.Item
-                component={<BreadcrumbLink label={t("Home")} icon={<HomeIcon className="h-4 w-4 text-tertiary" />} />}
+                component={
+                  <BreadcrumbLink label={t("Home")} icon={<HomeIcon className="h-4 w-4 text-tertiary" />} />
+                }
               />
             </Breadcrumbs>
           </div>
