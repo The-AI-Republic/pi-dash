@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public comment composer (parity/specs/space.md §3.10, SPC-053/054).
@@ -11,7 +11,7 @@
 // retry; a refused upload drops only its own node. Typing @ opens the
 // board-member picker; Enter picks its first row, Escape dismisses it.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { ImagePlus } from "lucide-react";
 import * as React from "react";
 

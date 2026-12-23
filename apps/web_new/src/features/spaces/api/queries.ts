@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public-board reads (parity/specs/space.md §5.1). Every read goes through
@@ -29,7 +29,7 @@ import {
   type SpaceBoardSettings,
   type SpaceBoardState,
   type SpaceComment,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { isValidAnchor, type SpaceBoardFilters } from "../lib/address.js";
 import { isSpaceIssueId } from "../lib/peek.js";

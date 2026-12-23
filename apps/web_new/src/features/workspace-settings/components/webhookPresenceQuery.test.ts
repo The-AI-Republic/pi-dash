@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Webhook address check (WSET-036/038): one GET of the detail endpoint,
 // scoped to the workspace and shaped by the settings fetch policy.
 import { describe, expect, it } from "vitest";
 
-import { createClient } from "@pidash/api-client";
+import { createClient } from "@open-dash/api-client";
 import { workspaceScope } from "../../../core/query/index.js";
 import { WORKSPACE_SETTINGS_QUERY_POLICY } from "../lib/settingsQuery.js";
 import { workspaceWebhookPresenceKey, workspaceWebhookPresenceOptions } from "./webhookPresenceQuery.js";

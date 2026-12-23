@@ -396,14 +396,14 @@ impl CommentPlan {
     }
 
     /// Failure comment (`_post_failure_comment:390-399`): `SYSTEM` /
-    /// `"Pi Dash"` / run id.
+    /// `"Open Dash"` / run id.
     pub fn failure(comment_html: String, run_id: Uuid) -> Self {
         Self {
             comment_stripped: ml_strip_tags(&comment_html),
             description_stripped: django_strip_tags(&comment_html),
             comment_html,
             speaker: CommentSpeaker::System,
-            speaker_label: "Pi Dash".to_owned(),
+            speaker_label: "Open Dash".to_owned(),
             speaker_agent_run_id: Some(run_id),
         }
     }
@@ -1934,7 +1934,7 @@ mod tests {
         assert_eq!(failure.comment_stripped, "Run failed.boom detail");
         assert_eq!(failure.description_stripped, "Run failed.boom detail");
         assert_eq!(failure.speaker, CommentSpeaker::System);
-        assert_eq!(failure.speaker_label, "Pi Dash");
+        assert_eq!(failure.speaker_label, "Open Dash");
         assert_eq!(failure.speaker_agent_run_id, Some(Uuid::nil()));
     }
 
@@ -2682,7 +2682,7 @@ mod tests {
         );
         assert_eq!(
             gold["comment"].get("speaker_label").and_then(Value::as_str),
-            Some("Pi Dash")
+            Some("Open Dash")
         );
         assert_eq!(plan.speaker, CommentSpeaker::System);
         // Detail is stripped before render.

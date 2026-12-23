@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Priority option shaping (parity/specs/issues.md §17, ISS-210). Five
@@ -10,7 +10,7 @@
 import type { LucideIcon } from "lucide-react";
 import { AlertCircle, Ban, SignalHigh, SignalLow, SignalMedium } from "lucide-react";
 
-import { ISSUE_PRIORITIES } from "@pidash/api-client";
+import { ISSUE_PRIORITIES } from "@open-dash/api-client";
 
 export type PriorityLevel = (typeof ISSUE_PRIORITIES)[number];
 

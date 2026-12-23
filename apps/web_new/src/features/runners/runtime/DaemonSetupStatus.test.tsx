@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { act, render, screen } from "@testing-library/react";
@@ -19,7 +19,7 @@ describe("DaemonSetupStatus", () => {
   it("shows non-modal progress with no confirmation", () => {
     publishSetupStatus({ kind: "running", step: "engine" });
     render(<DaemonSetupStatus workspaceSlug="ws" />);
-    expect(screen.getByRole("status")).toHaveTextContent("installing the Pi Dash Agent");
+    expect(screen.getByRole("status")).toHaveTextContent("installing the Open Dash Agent");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     act(() => publishSetupStatus(null));

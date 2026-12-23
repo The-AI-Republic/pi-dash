@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Read-only version snapshot overlay (parity/specs/pages.md §4.5, §6.9,
@@ -13,8 +13,8 @@
 // write: the overlay never decides permission itself, it simply renders
 // the action it was handed (PAGE-053).
 
-import { Button, IconButton } from "@pidash/kit";
-import type { PageVersionDetail } from "@pidash/api-client";
+import { Button, IconButton } from "@open-dash/kit";
+import type { PageVersionDetail } from "@open-dash/api-client";
 import { X } from "lucide-react";
 import * as React from "react";
 

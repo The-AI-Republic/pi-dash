@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics created-vs-resolved section (parity/specs/analytics.md
@@ -7,7 +7,7 @@
 // labels, a bottom legend, and a hover tooltip. A skeleton covers
 // the fetch; a failed or empty read shows the guidance panel with
 // no plot, legend, or axis labels.
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

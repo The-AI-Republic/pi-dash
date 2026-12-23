@@ -157,8 +157,8 @@
     "values": ["local_runner", "cloud_agent", "managed_runner"],
     "labels": {
       "local_runner": "Local Runner",
-      "cloud_agent": "Pi Dash Cloud Agent",
-      "managed_runner": "Pi Dash Agent"
+      "cloud_agent": "Open Dash Cloud Agent",
+      "managed_runner": "Open Dash Agent"
     },
     "machine_executors": ["local_runner", "managed_runner"]
   },

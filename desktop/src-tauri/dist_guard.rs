@@ -1,4 +1,4 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
@@ -152,7 +152,7 @@ pub fn check_login_handoff(dist: &std::path::Path) -> Result<(), String> {
 }
 
 /// Heading of the sign-in screen in both frontends.
-const SIGNIN_ROUTE_MARKER: &str = "Sign in to Pi Dash";
+const SIGNIN_ROUTE_MARKER: &str = "Sign in to Open Dash";
 
 /// Native Tauri command that opens the system browser (main.rs).
 const NATIVE_OPENER: &str = "open_in_browser";
@@ -318,7 +318,7 @@ mod tests {
         write_chunk(
             dist.path(),
             "SignInCard-abc.js",
-            "h(\"Sign in to Pi Dash\")",
+            "h(\"Sign in to Open Dash\")",
         );
         write_chunk(
             dist.path(),
@@ -335,7 +335,7 @@ mod tests {
         write_chunk(
             dist.path(),
             "SignInCard-abc.js",
-            "h(\"Sign in to Pi Dash\")",
+            "h(\"Sign in to Open Dash\")",
         );
         // The pre-PIDESKAPP-183 shape: the plugin command the capabilities
         // never grant, while open_in_browser is used only for other links.
@@ -359,7 +359,7 @@ mod tests {
         write_chunk(
             dist.path(),
             "home-abc.js",
-            "isDesktop&&invoke(\"open_in_browser\");\"Sign in to Pi Dash\";\"desktop\"",
+            "isDesktop&&invoke(\"open_in_browser\");\"Sign in to Open Dash\";\"desktop\"",
         );
 
         assert_eq!(check_login_handoff(dist.path()), Ok(()));

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module picker (parity/specs/issues.md §17, ISS-213). Single-select
@@ -6,7 +6,7 @@
 // picks with a counted trigger; callers wanting chips render
 // ModuleChips. Search, selected-first sorting, no inline module
 // creation. Reads resolve lazily on open.
-import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@pidash/kit";
+import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@open-dash/kit";
 import { Package, X } from "lucide-react";
 import * as React from "react";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Modal description panel (parity/specs/issues.md §11, ISS-125/127).
@@ -12,7 +12,7 @@
 // the panel reports when it is still processing and the dialog refuses
 // to close until it settles (ISS-125).
 
-import { Button, Popover, cn } from "@pidash/kit";
+import { Button, Popover, cn } from "@open-dash/kit";
 import { Sparkle } from "lucide-react";
 import * as React from "react";
 
@@ -42,7 +42,7 @@ import {
   type EditorAnswer,
   type MentionSearchResults,
 } from "./createApi.js";
-import type { DescriptionAssetScope } from "@pidash/api-client";
+import type { DescriptionAssetScope } from "@open-dash/api-client";
 
 /** Accessible name of the description editor and its heading. */
 export const DESCRIPTION_LABEL = "Description";

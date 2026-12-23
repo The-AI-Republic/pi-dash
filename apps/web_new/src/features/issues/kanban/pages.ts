@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Board reads (parity/specs/issues.md §5, ISS-028/029, ISS-042). The board
@@ -24,7 +24,7 @@ import {
   type IssueListQuery,
   type IssueListResponse,
   type SubGroupedIssueListResponse,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import * as React from "react";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";

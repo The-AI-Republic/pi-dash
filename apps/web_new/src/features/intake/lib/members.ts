@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Member options for the intake assignee and created-by sections
@@ -16,7 +16,7 @@
 // INT-009 requires the same member list, the same checkbox behavior and
 // the selected-first order on both. The data layer stays shared.
 
-import type { ProjectMemberList, WorkspaceMemberList } from "@pidash/api-client";
+import type { ProjectMemberList, WorkspaceMemberList } from "@open-dash/api-client";
 
 import { selectMemberOptions } from "../../../shared/pickers/index.js";
 

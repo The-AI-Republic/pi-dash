@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Modules timeline writes (parity/specs/modules.md §6, MOD-021): bar moves
@@ -8,13 +8,13 @@
 // error notice on refusal, and a no-op drop writes nothing at all.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ updateModule: vi.fn() }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
+vi.mock("@open-dash/api-client", async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();
   return { ...original, updateModule: mocks.updateModule };
 });

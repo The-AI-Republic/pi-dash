@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public-board render crash (SPC-019). The boundary is scoped to the space
 // subtree, so a broken payload replaces only this screen and a reload with
 // a healthy payload returns the board.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { useDocumentHead } from "../../../shared/shell/document.js";
@@ -19,7 +19,7 @@ export function reloadSpaceCrash(): void {
 }
 
 export function SpaceCrashScreen(): React.ReactElement {
-  useDocumentHead({ title: "Pi Dash — Board error", robots: "noindex, nofollow" });
+  useDocumentHead({ title: "Open Dash — Board error", robots: "noindex, nofollow" });
   return (
     <main
       data-testid="space-crash"

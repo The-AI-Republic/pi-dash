@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Drafts empty states (parity/specs/issues.md §12, ISS-141). Two distinct
@@ -7,7 +7,7 @@
 // Both actions carry the same member-or-better gate, and a guest sees the
 // action disabled rather than missing.
 
-import { Button, EmptyState } from "@pidash/kit";
+import { Button, EmptyState } from "@open-dash/kit";
 import { FilePen } from "lucide-react";
 import * as React from "react";
 

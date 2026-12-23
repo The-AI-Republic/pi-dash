@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Optimistic state rules for the upkeep tab (parity/specs/profile.md §11,
@@ -6,7 +6,7 @@
 // server's answer is the source of truth afterwards; a failed write
 // restores the previous payload and reports.
 
-import type { UpkeepSettings } from "@pidash/api-client";
+import type { UpkeepSettings } from "@open-dash/api-client";
 
 import { UPKEEP_FAILED_FALLBACK } from "./copy.js";
 

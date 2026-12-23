@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace Apps catalog route (CLOUD-021/022). Thin mount: the
@@ -8,7 +8,7 @@
 // oracle serves both shapes as-is).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
-import type { OpenhubMarketplacePage, Profile } from "@pidash/api-client";
+import type { OpenhubMarketplacePage, Profile } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

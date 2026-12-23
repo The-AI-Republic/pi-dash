@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Gone-away view (parity/specs/modules.md §8.1, MOD-029): a missing,
@@ -6,7 +6,7 @@
 // view — never a generic 404, never the layout chrome, never an
 // auto-redirect — with a working route back to the modules list.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface ModuleGoneAwayProps {

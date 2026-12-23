@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project members roster model (parity/specs/project-settings-members.md
@@ -13,7 +13,7 @@
 // an unknown id still renders a row so the roster never silently drops a
 // member.
 
-import type { ProjectMemberList, WorkspaceMember, WorkspaceMemberList } from "@pidash/api-client";
+import type { ProjectMemberList, WorkspaceMember, WorkspaceMemberList } from "@open-dash/api-client";
 
 import { ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER } from "../../../core/session/permissions.js";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Section card (parity/specs/agents.md §6, AGT-023, AGT-033). One card
@@ -7,7 +7,7 @@
 // controls the viewer's tier and role allow. Opening the editor swaps
 // the body for the editor at that scope.
 
-import { Badge, Button } from "@pidash/kit";
+import { Badge, Button } from "@open-dash/kit";
 import * as React from "react";
 
 import {

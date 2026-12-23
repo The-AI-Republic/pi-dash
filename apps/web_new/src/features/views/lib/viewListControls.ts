@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project views list controls (parity/specs/views.md §4, VIEW-004-007).
@@ -7,7 +7,7 @@
 // chip descriptors and the single-value removal rules. Everything here is
 // computed on the fetched list; none of it writes to the server.
 
-import type { SavedView, WorkspaceMember } from "@pidash/api-client";
+import type { SavedView, WorkspaceMember } from "@open-dash/api-client";
 
 import type { RangeValue } from "../../issues/index.js";
 import { VIEW_ACCESS_SHARED, viewAccessLabel } from "./projectViews.js";

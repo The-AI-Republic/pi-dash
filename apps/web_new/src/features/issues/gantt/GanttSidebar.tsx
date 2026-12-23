@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Timeline sidebar (parity/specs/issues.md §6, ISS-049/059/116). The
@@ -16,7 +16,7 @@
 // not mounted at all. Bulk builds add a selection checkbox per eligible
 // row, and a pulsing sentinel trails the list while the server holds more.
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import * as React from "react";
 
 import { RowSelectionCheckbox, SELECTION_ROW_ATTR } from "../bulk/index.js";

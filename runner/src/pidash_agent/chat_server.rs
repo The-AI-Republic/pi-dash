@@ -1,4 +1,4 @@
-//! One shared engine app-server for Pi Dash Agent chat (NEWPIDASH-333, part
+//! One shared engine app-server for Open Dash Agent chat (NEWPIDASH-333, part
 //! of NEWPIDASH-328).
 //!
 //! Every desktop "This computer" chat used to spawn its own
@@ -109,7 +109,7 @@ pub fn spawn_production_child(config: crate::config::schema::RunnerConfig) -> Sp
         Box::pin(async move {
             let prepared = crate::pidash_agent::agent::prepare(&config).with_context(|| {
                 format!(
-                    "{}: the Pi Dash Agent cannot start shared chat",
+                    "{}: the Open Dash Agent cannot start shared chat",
                     super::api::reason::PROFILE_PENDING
                 )
             })?;
@@ -1427,7 +1427,7 @@ impl EngineChatServer {
                 return TurnTerminal::Failed {
                     code: ENGINE_BUSY.into(),
                     detail: Some(format!(
-                        "the Pi Dash Agent is busy ({} turns running); try again shortly",
+                        "the Open Dash Agent is busy ({} turns running); try again shortly",
                         MAX_RUNNING_CHAT_TURNS
                     )),
                 };
@@ -2106,16 +2106,16 @@ done
             .collect();
         assert_eq!(turns.len(), 2, "two turn/start prompts logged");
         assert!(
-            turns[0].contains("## Pi Dash CLI") && turns[0].contains("list the open issues"),
+            turns[0].contains("## Open Dash CLI") && turns[0].contains("list the open issues"),
             "first turn carries guidance plus user text"
         );
         assert!(
-            !turns[1].contains("## Pi Dash CLI") && turns[1].contains("second question"),
+            !turns[1].contains("## Open Dash CLI") && turns[1].contains("second question"),
             "second turn sends the user's text verbatim"
         );
         let seen: String = format!("{:?}", (sink.started.clone(), sink.messages.clone()));
         assert!(
-            !seen.contains("## Pi Dash CLI"),
+            !seen.contains("## Open Dash CLI"),
             "sinks stay free of guidance"
         );
     }

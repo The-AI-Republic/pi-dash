@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace active cycles (parity/specs/cycles.md §16, CYC-043). The
@@ -11,7 +11,7 @@
 // upsell. A cloud view, when wanted, arrives behind a new inventory
 // row and oracle scenario first.
 
-import { UpgradePill } from "@pidash/kit";
+import { UpgradePill } from "@open-dash/kit";
 import * as React from "react";
 
 /** Snapshots heading pinned by the oracle. */

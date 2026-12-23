@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Registration entry for the AI-assistant tab (parity/specs/profile.md §5
@@ -6,7 +6,7 @@
 // tab's code only when the member opens it, so the shell's own chunk never
 // carries the assistant forms.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 const LazyAssistantSettingsPage = React.lazy(() =>

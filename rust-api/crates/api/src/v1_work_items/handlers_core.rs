@@ -1792,8 +1792,7 @@ pub(super) async fn patch_issue_inner(
     // caller's active run, a malformed id 400s. The resolved run id
     // stamps `MOVED_BY_RUN_ATTR` for the post-save orchestration
     // signal (PIDASHCONV-804); it has no wire effect on its own.
-    let header = headers
-        .get("X-Pi-Dash-Run-Id")
+    let header = super::perms::run_id_header(headers)
         .map(|value| value.to_str().unwrap_or("\u{fffd}").to_owned());
     let header_ref = header.as_deref();
     let run_by_id = match header_ref.map(str::trim).filter(|h| !h.is_empty()) {

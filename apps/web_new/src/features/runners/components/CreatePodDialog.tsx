@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // New-pod dialog (NEWFRONT-542, RUN-013). A pod lives under one project and
@@ -7,7 +7,7 @@
 // back. The form mounts fresh on every open, which both resets its values
 // and holds the project read until the dialog is actually needed.
 
-import { Button, Combobox, Dialog, Input } from "@pidash/kit";
+import { Button, Combobox, Dialog, Input } from "@open-dash/kit";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

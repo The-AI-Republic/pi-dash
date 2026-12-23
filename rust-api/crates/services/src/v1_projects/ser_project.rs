@@ -136,13 +136,13 @@ pub const UNSET_DEFAULT_BODY: &str = r#"{"non_field_errors":["Default project ca
 /// DRF renders the dict value list-wrapped; the fixture shows the raw
 /// string shorthand.
 pub const MANAGED_RUNNER_DISABLED_BODY: &str =
-    r#"{"default_agent_executor":["Pi Dash Agent is not enabled on this instance"]}"#;
+    r#"{"default_agent_executor":["Open Dash Agent is not enabled on this instance"]}"#;
 /// `ProjectSerializer.validate()` html branch (`:319-327`): Python raises
 /// `ValidationError({"error": ...})`, which DRF renders list-wrapped.
 pub const HTML_INVALID_BODY: &str = r#"{"error":["html content is not valid"]}"#;
 /// `CloudAgentUnavailableAPI` (`cloud_agent/api.py:5-8`): status 409, keys
 /// in definition order (`error`, then `code`).
-pub const CLOUD_AGENT_UNAVAILABLE_BODY: &str = r#"{"error":"Pi Dash Cloud Agent is not currently available","code":"cloud_agent_unavailable"}"#;
+pub const CLOUD_AGENT_UNAVAILABLE_BODY: &str = r#"{"error":"Open Dash Cloud Agent is not currently available","code":"cloud_agent_unavailable"}"#;
 /// Status of the cloud-agent-unavailable response.
 pub const CLOUD_AGENT_UNAVAILABLE_STATUS: u16 = 409;
 /// Unhandled-exception branch of `BaseAPIView.handle_exception`

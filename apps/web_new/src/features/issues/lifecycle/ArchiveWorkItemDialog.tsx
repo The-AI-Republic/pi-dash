@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Archive confirmation (parity/specs/issues.md §11, ISS-134). A centered
@@ -6,7 +6,7 @@
 // restored later; confirming posts the archive stamp, toasts and closes.
 // Cancel and Escape close without a request.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";

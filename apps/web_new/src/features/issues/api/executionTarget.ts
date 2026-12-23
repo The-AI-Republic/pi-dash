@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Execution-target writes (parity/specs/issues.md §17, ISS-218). One
@@ -9,7 +9,7 @@
 // a toast.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { isApiError, updateIssue } from "@pidash/api-client";
+import { isApiError, updateIssue } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

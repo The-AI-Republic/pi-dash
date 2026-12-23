@@ -49,7 +49,7 @@ impl RunnerSpawnCtx {
             .ok_or_else(|| anyhow::anyhow!("no configured runner named {runner:?}"))?;
         if block.agent.kind != AgentKind::PidashAgent {
             anyhow::bail!(
-                "runner {runner:?} is not a Pi Dash Agent runner; use `pidash runner remove {runner}`"
+                "runner {runner:?} is not an Open Dash Agent runner; use `pidash runner remove {runner}`"
             );
         }
         let token = self
@@ -75,13 +75,13 @@ impl RunnerSpawnCtx {
         let _engine_ops = self.engine_ops_lock.lock().await;
         let machine_id = self
             .dev_machine_id()
-            .context("this computer has no dev-machine id yet; run `pidash auth login`")?;
+            .context("this computer has no dev-machine id yet; run `opendash auth login`")?;
         let (_, token) = self
             .tokens
             .session_candidates()
             .into_iter()
             .next()
-            .context("this computer holds no daemon credential; run `pidash auth login`")?;
+            .context("this computer holds no daemon credential; run `opendash auth login`")?;
         self.engine
             .set_paused(&token, machine_id, paused)
             .await

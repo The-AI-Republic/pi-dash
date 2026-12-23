@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Standalone workspace creation (AUTH-040, AUTH-041). Signed-in-only:
@@ -9,7 +9,7 @@
 // with no invite step. When the instance config disables creation, the
 // admin-only screen replaces the form. Written from parity/specs/auth.md.
 
-import { Spinner, ToastHost } from "@pidash/kit";
+import { Spinner, ToastHost } from "@open-dash/kit";
 import { createFileRoute, Link, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import * as React from "react";
 
@@ -74,7 +74,7 @@ export function CreateWorkspaceScreen(): React.ReactElement {
     <main className="flex min-h-screen flex-col bg-(--bg)">
       <header className="flex w-full items-center justify-between gap-(--space-4) px-(--space-6) py-(--space-3)">
         <Link to="/" className="text-emphasis text-(--text)">
-          Pi Dash
+          Open Dash
         </Link>
         <span className="text-caption text-(--text-muted)">{account.email}</span>
       </header>

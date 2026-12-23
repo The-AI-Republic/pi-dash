@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Headings for the pending-approval queue (NEWFRONT-547, RUN-023). One
 // short label per request kind; the chat prompts carry their own
 // sentence-shaped wording, so this module stays queue-specific.
 
-import type { ApprovalKind } from "@pidash/api-client";
+import type { ApprovalKind } from "@open-dash/api-client";
 
 /** Card heading per approval kind. */
 export const APPROVAL_KIND_LABELS: Record<ApprovalKind, string> = {

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public-board message catalog (parity/specs/space.md SPC-065). Every
@@ -15,6 +15,7 @@
 // after copying the link, an error notice after a failed post),
 // never the sentences below.
 import { readStoredLanguage } from "../../../core/i18n/locales.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 
 /** Stable identifiers for every public-chrome string. */
 export const SPACE_MESSAGE_KEYS = [
@@ -122,16 +123,16 @@ const ENGLISH: Record<SpaceMessageKey, string> = {
   "account.signOut": "Sign out",
   "account.fallbackName": "Account",
   "badge.lead": "Built with",
-  "badge.product": "Pi Dash Publish",
+  "badge.product": "Open Dash Publish",
   "progress.loading": "Loading",
   "loading.board": "Loading board",
   "loading.legacy": "Resolving board",
   "loading.instance": "Loading instance",
-  "failure.anchor.docTitle": "Pi Dash — Board not found",
+  "failure.anchor.docTitle": `${PRODUCT_NAME} — Board not found`,
   "failure.anchor.heading": "We couldn't find this board",
   "failure.anchor.body": "The board may have been withdrawn or the address may be mistyped.",
   "failure.anchor.art": "An empty notice board",
-  "failure.board.docTitle": "Pi Dash — Board error",
+  "failure.board.docTitle": "Open Dash — Board error",
   "failure.board.heading": "We couldn't load this board",
   "failure.board.body": "The board data did not arrive. Reload the page or come back in a moment.",
   "failure.board.art": "An unavailable server",

@@ -362,6 +362,13 @@ results: [...]}`; while `next_page_results` is `true`, pass
   page (and `pidash page unarchive <page-id> --project <PROJ-or-UUID>` to
   restore it). Do **not** archive a page you did not create unless the
   issue asks you to.
+- `pidash page move <page-id> --project <PROJ-or-UUID> --to <PROJ-or-UUID>` —
+  move a page, with its sub-pages, to another project of the workspace.
+  The page keeps its id, owner, body and history; a sub-page moved on its
+  own becomes a top-level page. Prints the page as seen in the target.
+  You must be a member (or admin) of both projects (exit 3 otherwise); a
+  locked page or an archived target exits 2. Only move a page when the
+  issue asks you to.
 
 ## Label
 

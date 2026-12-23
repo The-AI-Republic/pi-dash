@@ -161,7 +161,7 @@ fn read_regular_file_no_follow(path: &PathBuf) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
 
-    const EXPECTED: &str = "Hello from Pi Dash! Run 1234";
+    const EXPECTED: &str = "Hello from Open Dash! Run 1234";
 
     fn spec() -> SampleSpec {
         SampleSpec {

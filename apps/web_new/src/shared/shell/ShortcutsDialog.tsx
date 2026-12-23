@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shortcut reference dialog (shell spec, SHELL-094). Lists every bound
@@ -10,7 +10,7 @@
 // input placeholder is "Search for shortcuts"; family headings are plain
 // text; rows show the command title beside its binding chips.
 
-import { Dialog, Input, Kbd } from "@pidash/kit";
+import { Dialog, Input, Kbd } from "@open-dash/kit";
 import * as React from "react";
 
 import { listBoundCommands, type PidashCommand } from "../commands/index.js";

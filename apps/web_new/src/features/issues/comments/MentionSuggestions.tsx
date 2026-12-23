@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Comment @-mention picker (parity/specs/comments.md §6.1, CMT-019).
@@ -8,7 +8,7 @@
 // inserts the stored mention at the caret; Enter picks the first row
 // and Escape dismisses the popup until the query changes.
 
-import { Avatar } from "@pidash/kit";
+import { Avatar } from "@open-dash/kit";
 import * as React from "react";
 
 import type { RichTextEditorHandle } from "../../../shared/editor/index.js";

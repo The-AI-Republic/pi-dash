@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // What this suite owns is the mount: dashboard pages render inside
 // the guard plus shell with their content in the outlet.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
-import type { AdminSession, Transport } from "@pidash/api-client";
+import type { AdminSession, Transport } from "@open-dash/api-client";
 import {
   createMemoryHistory,
   createRootRoute,

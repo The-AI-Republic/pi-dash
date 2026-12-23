@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycle freshness (parity/specs/cycles.md §18, CYC-045). Mutations
@@ -8,7 +8,7 @@
 // archived list stays out of every automatic refetch (see queries.ts).
 
 import type { QueryClient } from "@tanstack/react-query";
-import { CYCLE_ANALYTICS_TYPES } from "@pidash/api-client";
+import { CYCLE_ANALYTICS_TYPES } from "@open-dash/api-client";
 
 import { cycleKeys } from "./keys.js";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace export writes (parity/specs/exports.md §2, EXP-005/EXP-006). The
@@ -7,7 +7,7 @@
 // oracle scenario, so it is behavior rather than old-app wording.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createWorkspaceExport } from "@pidash/api-client";
+import { createWorkspaceExport } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";

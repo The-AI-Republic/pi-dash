@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // What a scheduler install does with its findings (parity/specs/agents.md
@@ -6,7 +6,7 @@
 // filing issues is the default. The same field serves the install, edit
 // and bulk dialogs.
 
-import type { SchedulerBinding } from "@pidash/api-client";
+import type { SchedulerBinding } from "@open-dash/api-client";
 import * as React from "react";
 
 export type OutcomeMode = SchedulerBinding["outcome_mode"];

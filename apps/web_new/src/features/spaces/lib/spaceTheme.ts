@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Visitor theme for public boards (parity/specs/space.md SPC-011). A
@@ -8,7 +8,7 @@
 // and clearing the key returns the next load to the OS default. The
 // document pin always names the resolved theme, so the toggle state and
 // the rendered board agree at all times.
-import { applyTheme, resolveTheme, watchSystemTheme } from "@pidash/kit";
+import { applyTheme, resolveTheme, watchSystemTheme } from "@open-dash/kit";
 import * as React from "react";
 
 export type SpaceTheme = "light" | "dark";

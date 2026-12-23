@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Issue Execution-tab rules (parity/specs/project-settings-general.md
@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { ProjectSettingsDetail } from "@pidash/api-client";
+import type { ProjectSettingsDetail } from "@open-dash/api-client";
 import {
   budgetOnSave,
   buildIssueExecutionPayload,

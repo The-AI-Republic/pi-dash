@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Section routes (WSET-001/019/022/036): the unclaimed addresses mount a
@@ -16,7 +16,7 @@ import * as React from "react";
 import type { RouteComponent } from "@tanstack/react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Transport } from "@pidash/api-client";
+import type { Transport } from "@open-dash/api-client";
 import {
   ExportsSettingsPage,
   getWorkspaceExportsGuide,

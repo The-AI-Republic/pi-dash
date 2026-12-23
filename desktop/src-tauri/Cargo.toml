@@ -1,7 +1,7 @@
 [package]
-name = "pi-dash-desktop"
-version = "0.3.4"
-description = "Pi Dash desktop app (Tauri v2)"
+name = "open-dash-desktop"
+version = "0.4.0"
+description = "Open Dash desktop app (Tauri v2)"
 edition = "2024"
 rust-version = "1.93"
 publish = false
@@ -23,7 +23,7 @@ anyhow = "1"
 # The desktop depends on this lightweight crate — NOT the whole runner — which
 # is what the workspace `exclude = ["desktop"]` split protects. It is also the
 # foundation the direct-chat client (PDASHOSS01-159) builds on.
-pidash-ipc = { path = "../../pidash-ipc" }
+pidash-ipc = { path = "../../pidash-ipc", package = "opendash-ipc" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-deep-link = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }

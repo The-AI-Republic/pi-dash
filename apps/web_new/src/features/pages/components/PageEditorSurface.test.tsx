@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Editable page canvas (parity/specs/pages.md §5, PAGE-026–032): the
@@ -37,8 +37,8 @@ const pageAssets = vi.hoisted(() => ({
   duplicatePageAsset: vi.fn(),
   searchEntityPreviews: vi.fn(),
 }));
-vi.mock("@pidash/api-client", async (original) => {
-  const actual = await original<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (original) => {
+  const actual = await original<typeof import("@open-dash/api-client")>();
   return {
     ...actual,
     uploadPageAsset: pageAssets.uploadPageAsset,

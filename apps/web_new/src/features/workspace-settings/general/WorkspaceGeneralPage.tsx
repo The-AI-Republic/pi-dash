@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace-settings general page (parity/specs/workspace-settings.md
@@ -9,7 +9,7 @@
 // that members see a dimmed, inert page. Reads share the frame's details
 // key and follow the mount-only policy (§38).
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

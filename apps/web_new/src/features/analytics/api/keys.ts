@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics query keys (parity/specs/analytics.md §16.6). Every key
@@ -6,7 +6,7 @@
 // clears one subtree; the picker selection is part of every key so
 // each scope caches separately.
 
-import type { AnalyticsChartQuery, AnalyticsXAxis, AnalyticsYAxis } from "@pidash/api-client";
+import type { AnalyticsChartQuery, AnalyticsXAxis, AnalyticsYAxis } from "@open-dash/api-client";
 
 import { workspaceScope } from "../../../core/query/client.js";
 

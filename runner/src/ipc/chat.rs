@@ -1,8 +1,8 @@
 //! Daemon-side handler for the local-chat IPC surface (PDASHOSS01-159,
 //! slice 1b).
 //!
-//! The desktop host drives the Pi Dash Agent engine *directly* over the
-//! daemon's local IPC socket rather than relaying chat through the Pi Dash
+//! The desktop host drives the Open Dash Agent engine *directly* over the
+//! daemon's local IPC socket rather than relaying chat through the Open Dash
 //! cloud. This module is the runner-side of that surface: it services the
 //! `Chat{Warm,Send,Cancel,Close,Decide}` requests added to `pidash-ipc` in
 //! slice 1a, spawning/driving an [`AgentBridge`] and streaming the turn's
@@ -12,7 +12,7 @@
 //!
 //! The cloud chat runtime (`daemon/supervisor.rs::ChatWorker`) is bound to a
 //! [`RunnerOut`](crate::daemon::runner_out::RunnerOut) sink that emits
-//! `ClientMsg::Chat*` frames to the Pi Dash server. Reusing it here would mean
+//! `ClientMsg::Chat*` frames to the Open Dash server. Reusing it here would mean
 //! abstracting that concrete sink and teeing its output onto the IPC socket —
 //! surgery on the live cloud path, at the cost of the "existing cloud chat is
 //! unchanged" acceptance criterion. Instead this is a **self-contained lane**

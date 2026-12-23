@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Archived-cycles zero state (parity/specs/archives.md §4.4,
@@ -9,7 +9,7 @@
 // the copy must keep the heading exact and the line must keep naming
 // archiving.
 
-import { emptyStateImagePath } from "@pidash/kit";
+import { emptyStateImagePath } from "@open-dash/kit";
 import * as React from "react";
 
 /** Pinned heading; the parity driver matches the archived card on it. */

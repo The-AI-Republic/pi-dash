@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycle palette entries mount (parity/specs/cycles.md §11, CYC-030).
@@ -10,7 +10,7 @@
 // register nothing; guests keep copy-URL only.
 
 import { useQueryClient } from "@tanstack/react-query";
-import type { CycleRow as CycleRowData } from "@pidash/api-client";
+import type { CycleRow as CycleRowData } from "@open-dash/api-client";
 import * as React from "react";
 
 import { ROLE_GUEST } from "../../../core/session/permissions.js";

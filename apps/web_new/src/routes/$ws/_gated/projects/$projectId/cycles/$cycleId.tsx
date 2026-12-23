@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycle detail route (parity/specs/cycles.md §13, CYC-032–034; §14,
@@ -7,8 +7,8 @@
 // loads with its own chunk (size gate).
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { isApiError } from "@pidash/api-client";
-import { Button } from "@pidash/kit";
+import { isApiError } from "@open-dash/api-client";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { CycleDetailGate } from "../../../../../../features/cycles/components/CycleDetailGate.js";

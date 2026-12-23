@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // CLI install section (NEWFRONT-555, RUN-041). Three platform blocks, each
 // with its own copy control that confirms for a couple of seconds and toasts
 // when the clipboard refuses. The MSI block additionally links the download.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { Check, Copy, Download } from "lucide-react";
 import * as React from "react";
 

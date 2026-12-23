@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Home queries. The assistant card reads its threads and model config
@@ -7,7 +7,7 @@
 // roles that never see it.
 
 import { useQuery } from "@tanstack/react-query";
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { assistantConfigQueryOptions, assistantThreadsQueryOptions } from "../../assistant/index.js";

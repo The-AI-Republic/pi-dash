@@ -180,6 +180,9 @@ def test_webhook_send_success(db_conn, broker_url, webhook_sink):
     # drops — the POST arrives without them (verified wire-level against
     # requests 2.32/2.33). The Rust port must reproduce the wire bytes,
     # so the oracle pins absence here, not presence.
+    # Since #3724 the Rust worker sends valid X-Open-Dash-* names instead, so
+    # headers and body arrive there; this Django oracle intentionally keeps
+    # the old behavior (Django is frozen and no CI job runs it).
     assert delivery["headers"].get("Content-Type") == "application/json"
     assert delivery["headers"].get("User-Agent") == "Autopilot"
     assert "X-Pi Dash-Event" not in delivery["headers"]

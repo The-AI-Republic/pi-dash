@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Expanding projects-list search (SHELL-031). A magnifier opens the
@@ -7,7 +7,7 @@
 // the clear button resets and collapses. Written from
 // parity/specs/shell.md §3.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { Search, X } from "lucide-react";
 import * as React from "react";
 

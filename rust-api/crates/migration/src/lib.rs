@@ -69,8 +69,15 @@ pub const FORWARDS: &[(&str, &str)] = &[
 /// (NEWPIDASH-379 decision part 3: Django follows passively; new schema
 /// changes are written as Rust migrations only). Ordered after the forward
 /// ports. First is the `ensure_schema` upgrade (boot-time DDL moved into
-/// the migration set).
-pub const NATIVE: &[(&str, &str)] = &[("rust", "0002_ensure_schema_tables")];
+/// the migration set). Second is the Open Dash rename of the agent system
+/// user's display name (NEWPIDASH-456), a data-only step. Third is the same
+/// rename for the remaining bot names (the agent's first name, workspace-seed
+/// bots), also data-only.
+pub const NATIVE: &[(&str, &str)] = &[
+    ("rust", "0002_ensure_schema_tables"),
+    ("rust", "0003_agent_display_name_open_dash"),
+    ("rust", "0004_bot_names_open_dash"),
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Status {
@@ -434,11 +441,12 @@ impl MigrationName for PortNative {
 #[async_trait::async_trait]
 impl MigrationTrait for PortNative {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        // Native-only upgrades: additive, idempotent DDL with no Django
-        // history row. Existing databases adopt what boot-time `ensure_schema`
-        // already created; fresh installs get the tables from the migration.
-        // The manager connection works in any context (pooled connection or
-        // open transaction): the ensure fns are generic over it.
+        // Native-only upgrades with no Django history row, each idempotent:
+        // additive DDL (index 0: existing databases adopt what boot-time
+        // `ensure_schema` already created; fresh installs get the tables
+        // from the migration) or a data update (index 1: the agent bot's
+        // display name; index 2: the remaining bot names). The manager connection works in any context
+        // (pooled connection or open transaction): the fns are generic over it.
         match self.index {
             0 => {
                 crate::ensure::ensure_rust_tables(manager.get_connection())
@@ -446,7 +454,12 @@ impl MigrationTrait for PortNative {
                     .map_err(|source| DbErr::Custom(format!("rust-owned tables: {source}")))?;
                 Ok(())
             }
-            _ => Err(DbErr::Custom("No native migrations registered yet".into())),
+            1 => rename_agent_display_name(manager.get_connection()).await,
+            2 => rename_bot_names(manager.get_connection()).await,
+            _ => Err(DbErr::Custom(format!(
+                "No native migration registered at index {}",
+                self.index
+            ))),
         }
     }
 
@@ -455,6 +468,33 @@ impl MigrationTrait for PortNative {
             "Forward-only migration: applied migrations are never reversed".into(),
         ))
     }
+}
+
+/// Native `rust/0003` (NEWPIDASH-456): rename the reserved agent system
+/// user's display name from "Pi Dash Bot" to "Open Dash Bot". NEWPIDASH-455
+/// changed the name the create path writes; this renames the row existing
+/// databases already have. It ships in the same release as that code, so it
+/// never runs against a server that still writes the old name. The write
+/// lives in the identity domain service (ORM write rule, design D7).
+async fn rename_agent_display_name(db: &impl ConnectionTrait) -> Result<(), DbErr> {
+    pidash_services::domain::identity::rename_agent_display_name_to_open_dash(db)
+        .await
+        .map_err(|source| DbErr::Custom(format!("agent display name: {source}")))?;
+    Ok(())
+}
+
+/// Native `rust/0004`: rename the bot rows still named "Pi Dash" to
+/// "Open Dash" (the agent system user's first name; workspace-seed bots'
+/// first and display name). It ships in the same release as the create-path
+/// change, but runs once: a bot created under the old name afterwards (a
+/// server from before this change still serving during the rollout, or the
+/// Django path) keeps it until the migration is re-applied. See the domain
+/// function for the procedure.
+async fn rename_bot_names(db: &impl ConnectionTrait) -> Result<(), DbErr> {
+    pidash_services::domain::identity::rename_bot_names_to_open_dash(db)
+        .await
+        .map_err(|source| DbErr::Custom(format!("bot names: {source}")))?;
+    Ok(())
 }
 
 /// Error type for the `run_*` entry points (and the CLI): configuration
@@ -731,7 +771,9 @@ mod tests {
                 version(0),
                 version(1),
                 version(2),
-                native_version(0)
+                native_version(0),
+                native_version(1),
+                native_version(2)
             ]
         );
         // Only migrations that also have a Django half land as ports.
@@ -743,7 +785,14 @@ mod tests {
                 ("license", "0007_instance_setup_proof")
             ]
         );
-        assert_eq!(NATIVE, &[("rust", "0002_ensure_schema_tables")]);
+        assert_eq!(
+            NATIVE,
+            &[
+                ("rust", "0002_ensure_schema_tables"),
+                ("rust", "0003_agent_display_name_open_dash"),
+                ("rust", "0004_bot_names_open_dash")
+            ]
+        );
     }
 
     #[test]

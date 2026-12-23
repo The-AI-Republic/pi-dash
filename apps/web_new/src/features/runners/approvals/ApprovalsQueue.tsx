@@ -1,14 +1,14 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pending-approval queue list (NEWFRONT-547, RUN-023). Cards stack
 // newest first as the server sends them; the empty marker exists only
 // once loading has finished so waiters never settle on a spinner.
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import * as React from "react";
 
-import type { ApprovalDecision, ApprovalRequest } from "@pidash/api-client";
+import type { ApprovalDecision, ApprovalRequest } from "@open-dash/api-client";
 import { ApprovalCard } from "./ApprovalCard.js";
 
 export interface ApprovalsQueueProps {

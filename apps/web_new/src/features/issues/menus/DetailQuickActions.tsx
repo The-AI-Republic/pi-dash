@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Detail and peek header actions (parity/specs/issues.md §7, ISS-066).
@@ -7,7 +7,7 @@
 // editing and its own copy-link control. The peek mounts the same
 // control with its own copy button beside it, so both read one menu.
 
-import { IconButton, Menu } from "@pidash/kit";
+import { IconButton, Menu } from "@open-dash/kit";
 import { Ellipsis } from "lucide-react";
 import * as React from "react";
 import { createPortal } from "react-dom";

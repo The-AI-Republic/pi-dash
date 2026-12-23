@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // AI settings route (ADM-046–048): the page mounts inside the
@@ -9,7 +9,7 @@
 // screen with no skeleton — and the sidebar exposes no image entry.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
-import type { AdminSession, ApiClient, Transport } from "@pidash/api-client";
+import type { AdminSession, ApiClient, Transport } from "@open-dash/api-client";
 import {
   createMemoryHistory,
   createRootRoute,

@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Members skeleton (parity/specs/project-settings-members.md §"Loading and
 // failure states"; PSET-027). Stands in until the membership and directory
 // reads settle; it carries a status role so assistive tech hears the wait.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 /** Placeholder rows while the roster is unfetched. */

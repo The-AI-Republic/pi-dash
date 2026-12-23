@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Execution section (PSET-009): the cadence choice list, the runs-on note
@@ -16,7 +16,7 @@ import {
   issueExecutionFormFrom,
   type IssueExecutionFormValues,
 } from "../rules.js";
-import type { ProjectSettingsDetail } from "@pidash/api-client";
+import type { ProjectSettingsDetail } from "@open-dash/api-client";
 import { cadenceChoices, ExecutionSection } from "./ExecutionSection.js";
 
 function stored(overrides: Partial<ProjectSettingsDetail> = {}): ProjectSettingsDetail {

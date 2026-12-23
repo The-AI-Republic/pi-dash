@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The reconciliation supervisor (desktop_unified_signin §6.2): each check
@@ -229,7 +229,7 @@ describe("AuthSyncSupervisor", () => {
     await vi.waitFor(() =>
       expect(harness.notifyInfo).toHaveBeenCalledWith(
         "Signed out from this computer",
-        "You were signed out because Pi Dash on this computer was signed out."
+        "You were signed out because Open Dash on this computer was signed out."
       )
     );
     expect(harness.performSignOut).toHaveBeenCalledWith(expect.objectContaining({ skipRuntimeConfirm: true }));

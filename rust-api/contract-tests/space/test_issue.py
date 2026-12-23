@@ -19,6 +19,8 @@ import uuid
 
 import pytest
 
+from _harness.diffs import expect, is_rust
+
 pytestmark = pytest.mark.contract
 
 BASE = "/api/public"
@@ -129,9 +131,22 @@ def test_comment_create_on_soft_deleted_issue_returns_201(user_client, world, db
     # (views/issue.py:257-294), so a comment posted after the issue was
     # soft-deleted is still a 201 with issue_detail, plus the activity and
     # the public-member row — never a 500 with committed orphan rows.
+    # DIFF-80 (NEWPIDASH-459): the new system scopes the issue to the
+    # board's project first (live rows only), so the soft-deleted issue
+    # answers 404 with nothing written instead.
     db.execute("UPDATE issues SET deleted_at = now() WHERE id = %s", (world["issue"]["id"],))
+    before_comments = db.fetchone("SELECT count(*) AS n FROM issue_comments")["n"]
     response = user_client.post(_comments_url(world), json={"comment_html": "<p>late note</p>"})
-    assert response.status_code == 201
+    assert response.status_code == expect("DIFF-80", django=201, rust=404)
+    if is_rust():
+        assert response.json() == {"error": "The required object does not exist."}
+        assert db.fetchone("SELECT count(*) AS n FROM issue_comments")["n"] == before_comments
+        member = db.fetchone(
+            "SELECT id FROM project_public_members WHERE project_id = %s AND member_id = %s",
+            (world["project"]["id"], world["owner"]["id"]),
+        )
+        assert member is None
+        return
     body = response.json()
     assert body["issue_detail"]["id"] == world["issue"]["id"]
     member = db.fetchone(
@@ -148,14 +163,20 @@ def test_comment_create_on_missing_issue_is_invalid_payload(user_client, world, 
     # and handle_exception maps it to 400 (base.py:74-78). Rust must map
     # its tx.commit() failure the same way — never a 500 — and roll the
     # comment, description and link writes back together.
+    # DIFF-80 (NEWPIDASH-459): the new system scopes the issue to the
+    # board's project first, so a bogus id answers 404 with nothing
+    # written instead.
     missing = str(uuid.uuid4())
     assert missing != world["issue"]["id"]
     url = f"{BASE}/anchor/{world['anchor']}/issues/{missing}/comments/"
     before_comments = db.fetchone("SELECT count(*) AS n FROM issue_comments")["n"]
     before_descriptions = db.fetchone("SELECT count(*) AS n FROM descriptions")["n"]
     response = user_client.post(url, json={"comment_html": "<p>x</p>"})
-    assert response.status_code == 400
-    assert response.content == b'{"error":"The payload is not valid"}'
+    assert response.status_code == expect("DIFF-80", django=400, rust=404)
+    if is_rust():
+        assert response.json() == {"error": "The required object does not exist."}
+    else:
+        assert response.content == b'{"error":"The payload is not valid"}'
     after_comments = db.fetchone("SELECT count(*) AS n FROM issue_comments")["n"]
     after_descriptions = db.fetchone("SELECT count(*) AS n FROM descriptions")["n"]
     assert after_comments == before_comments

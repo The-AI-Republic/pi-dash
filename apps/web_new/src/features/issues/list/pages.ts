@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // List paging (parity/specs/issues.md §2, ISS-010). The flat list appends
@@ -20,7 +20,7 @@ import {
   type ApiClient,
   type GroupedIssueListResponse,
   type IssueListResponse,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

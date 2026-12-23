@@ -1,7 +1,7 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 import { getAppClient } from "../../../core/api/client.js";
 import { platform } from "../../../core/platform/index.js";
@@ -10,11 +10,11 @@ import { setUpDaemon, type DaemonSetUpStep } from "./service.js";
 import { getSetupStatus, subscribeSetupStatus } from "./setupStatus.js";
 
 export const SETUP_STEP_TEXT: Record<DaemonSetUpStep, string> = {
-  install_cli: "Setting up Pi Dash: installing the command-line tool…",
-  sign_in: "Setting up Pi Dash: signing in…",
-  service: "Setting up Pi Dash: starting the background service…",
-  engine: "Setting up Pi Dash: installing the Pi Dash Agent…",
-  done: "Pi Dash is ready.",
+  install_cli: "Setting up Open Dash: installing the command-line tool…",
+  sign_in: "Setting up Open Dash: signing in…",
+  service: "Setting up Open Dash: starting the background service…",
+  engine: "Setting up Open Dash: installing the Open Dash Agent…",
+  done: "Open Dash is ready.",
 };
 
 export function DaemonSetupStatus({ workspaceSlug }: { workspaceSlug: string }): React.ReactElement | null {
@@ -26,7 +26,7 @@ export function DaemonSetupStatus({ workspaceSlug }: { workspaceSlug: string }):
         <p role="status">{SETUP_STEP_TEXT[status.step]}</p>
       ) : (
         <>
-          <p role="alert">Pi Dash setup failed: {agentFailureMessage(status.error)}</p>
+          <p role="alert">Open Dash setup failed: {agentFailureMessage(status.error)}</p>
           <Button
             onClick={() =>
               void setUpDaemon({

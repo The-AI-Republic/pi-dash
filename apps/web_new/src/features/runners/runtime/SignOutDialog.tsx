@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The desktop's sign-out confirmation.
@@ -8,7 +8,7 @@
 // opt-in left is "Also delete chat history" (unticked every time the
 // dialog opens); the computer logout is not optional any more.
 
-import { Button, Dialog, Switch } from "@pidash/kit";
+import { Button, Dialog, Switch } from "@open-dash/kit";
 import * as React from "react";
 
 import type { RuntimeSignOutChoice } from "../../../core/session/index.js";
@@ -44,7 +44,7 @@ export function RuntimeSignOutDialog(): React.ReactElement {
   return (
     <Dialog
       title="Sign out?"
-      description="Signing out removes this account's credentials from this computer. Its chats with the Pi Dash Agent stay on this computer, hidden until the account signs in again."
+      description="Signing out removes this account's credentials from this computer. Its chats with the Open Dash Agent stay on this computer, hidden until the account signs in again."
       open={isOpen}
       onOpenChange={() => settle(null)}
       actions={

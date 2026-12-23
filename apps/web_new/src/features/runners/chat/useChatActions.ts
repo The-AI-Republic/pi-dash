@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Chat write verbs (NEWFRONT-551, RUN-027/030/031). Sending reuses the open
@@ -10,7 +10,7 @@
 // sessions, stop and close re-read sessions.
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { ChatSession } from "@pidash/api-client";
+import type { ChatSession } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { notifyError } from "../../../shared/shell/index.js";

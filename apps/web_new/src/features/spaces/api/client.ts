@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public board runtime. A visitor has no workspace session, so this client
@@ -6,7 +6,7 @@
 // middleware: a 401 here means "anonymous", never "session expired".
 
 import { QueryClient } from "@tanstack/react-query";
-import { createClient, type ApiClient, type Transport } from "@pidash/api-client";
+import { createClient, type ApiClient, type Transport } from "@open-dash/api-client";
 
 import { platform, toApiTransport } from "../../../core/platform/index.js";
 
@@ -28,6 +28,8 @@ export function createSpaceRuntime(baseUrl: string = publicBaseUrl(), transport?
   const client = createClient({
     baseUrl,
     transport: transport ?? toApiTransport(platform),
+    // Contracts are checked in dev and tests only, never in production.
+    validate: !import.meta.env.PROD,
   });
   return {
     client,

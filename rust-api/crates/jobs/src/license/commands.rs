@@ -854,7 +854,7 @@ pub async fn register_instance<E: Env, S: InstanceStore>(
             let instance_id = generate_instance_token();
             store
                 .create(InstanceInput {
-                    instance_name: "Pi Dash Community Edition".to_string(),
+                    instance_name: "Open Dash Community Edition".to_string(),
                     instance_id: instance_id.clone(),
                     current_version: current_version.clone(),
                     latest_version: Some(latest_version.clone()),

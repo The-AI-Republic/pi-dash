@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Auth-method card (ADM-024, ADM-026, from parity/specs/admin.md
@@ -7,7 +7,7 @@
 // magic-link and password cards, a configure link until an OAuth
 // card's credentials land, then an edit link plus the enable toggle.
 // The GitHub mark swaps with the resolved console theme.
-import { resolveTheme, Switch } from "@pidash/kit";
+import { resolveTheme, Switch } from "@open-dash/kit";
 import { GitBranch, Globe, Lock, Mail, Server } from "lucide-react";
 import * as React from "react";
 

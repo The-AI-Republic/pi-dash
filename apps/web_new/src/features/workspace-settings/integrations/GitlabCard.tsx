@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // GitLab provider card (parity/specs/workspace-settings.md §17, WSET-018).
@@ -7,10 +7,10 @@
 // optional self-hosted host) server-side; disconnecting removes that one
 // account, keeps its project bindings and stops their sync.
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import * as React from "react";
 
-import type { GitProviderAccount } from "@pidash/api-client";
+import type { GitProviderAccount } from "@open-dash/api-client";
 
 import { accountIdentity, GITLAB_PROVIDER_NAME, selectActiveGitlabAccount } from "./integrationQueries.js";
 import { ProviderCard } from "./ProviderCard.js";

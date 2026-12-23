@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Push-to-talk dictation for a composer (RUN-027; the shared capture the
@@ -9,7 +9,7 @@
 // stream cleanup — so a composer only decides when to start and stop.
 
 import * as React from "react";
-import { transcribeAudio } from "@pidash/api-client";
+import { transcribeAudio } from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 

@@ -1,17 +1,17 @@
-# Pi Dash Wiki
+# Open Dash Wiki
 
-Internal reference docs for contributors and operators of Pi Dash — the AI agent orchestration platform.
+Internal reference docs for contributors and operators of Open Dash — the AI agent orchestration platform.
 
 These pages explain how the system fits together. They complement (not replace) the top-level `README.md` (user-facing install + product pitch) and `CLAUDE.md` (terse repo cheatsheet for coding agents).
 
-> **New to Pi Dash as a user?** Jump straight to **[02 — Pi Dash Cloud Quickstart](./02-cloud-quickstart.md)** — a 15-minute, task-oriented walkthrough from "I just signed up" to "my first agent run shipped a diff." The rest of this wiki is for contributors who want to understand or change the codebase.
+> **New to Open Dash as a user?** Jump straight to **[02 — Open Dash Cloud Quickstart](./02-cloud-quickstart.md)** — a 15-minute, task-oriented walkthrough from "I just signed up" to "my first agent run shipped a diff." The rest of this wiki is for contributors who want to understand or change the codebase.
 
 ## Start here
 
 | Doc                                                         | What it covers                                                                 |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| [01 — Architecture overview](./01-architecture-overview.md) | The three Pi Dash components, how a task flows end-to-end, where the seams are |
-| [02 — Pi Dash Cloud Quickstart](./02-cloud-quickstart.md)   | User-facing: sign up → install CLI → connect runner → first agent run          |
+| [01 — Architecture overview](./01-architecture-overview.md) | The three Open Dash components, how a task flows end-to-end, where the seams are |
+| [02 — Open Dash Cloud Quickstart](./02-cloud-quickstart.md)   | User-facing: sign up → install CLI → connect runner → first agent run          |
 | [03 — Repository layout](./03-repository-layout.md)         | Polyglot monorepo tour: `apps/`, `packages/`, `rust-api/`, `runner/`, `deployments/` |
 | [04 — Getting started locally](./04-getting-started.md)     | First-time `setup.sh`, `docker compose`, cargo `serve`/`worker`, key URLs, god-mode |
 
@@ -27,7 +27,7 @@ These pages explain how the system fits together. They complement (not replace) 
 | [10 — Realtime collaboration](./10-realtime-collaboration.md) | `apps/live` Yjs/Hocuspocus server and the Tiptap editor                               |
 | [11 — Authentication](./11-authentication.md)                 | Instance admin, OIDC, device-code login, runner enrollment & token rotation           |
 
-## Operating Pi Dash
+## Operating Open Dash
 
 | Doc                                                       | What it covers                                                           |
 | --------------------------------------------------------- | ------------------------------------------------------------------------ |

@@ -1,8 +1,8 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
-//! The app as a client of the computer's Pi Dash daemon
+//! The app as a client of the computer's Open Dash daemon
 //! (`.ai_design/built_engine_as_runner/design.md` §4.1, §4.4).
 //!
 //! One computer has one daemon: the `pidash` CLI's, installed as a user
@@ -56,7 +56,10 @@ const ENROL_TIMEOUT: Duration = Duration::from_secs(90);
 // ---------------------------------------------------------------------------
 
 /// The standard daemon's directories, resolved exactly as the CLI resolves
-/// them with no override: `ProjectDirs("so", "pidash", "pidash")`.
+/// them with no override (`runner/src/util/paths.rs`): the Open Dash
+/// folders `ProjectDirs("so", "opendash", "opendash")`, or the legacy
+/// `ProjectDirs("so", "pidash", "pidash")` while those still hold the install.
+/// The runtime directory, which holds the socket, keeps its legacy name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DaemonPaths {
     pub config_dir: PathBuf,
@@ -64,17 +67,36 @@ pub struct DaemonPaths {
     pub runtime_dir: PathBuf,
 }
 
+/// The daemon's rule for a default folder (`prefer_existing` in the
+/// runner): a legacy folder that still holds an install (a directory with
+/// something in it, followed through a link the user made) is the one in
+/// use; otherwise the Open Dash folder, which is the case after the move
+/// (the legacy path is then a link to it) and on a fresh machine.
+fn prefer_existing(new: &Path, legacy: &Path) -> PathBuf {
+    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let holds_an_install = std::fs::metadata(legacy).is_ok_and(|meta| meta.is_dir())
+        && std::fs::read_dir(legacy).is_ok_and(|mut entries| entries.next().is_some())
+        && canon(legacy) != canon(new);
+    if holds_an_install {
+        legacy.to_path_buf()
+    } else {
+        new.to_path_buf()
+    }
+}
+
 impl DaemonPaths {
     pub fn standard() -> Result<Self, String> {
-        let dirs = directories::ProjectDirs::from("so", "pidash", "pidash")
-            .ok_or("unable to resolve the standard Pi Dash directories")?;
-        let data_dir = dirs.data_dir().to_path_buf();
-        let runtime_dir = dirs
+        const UNRESOLVED: &str = "unable to resolve the standard Open Dash directories";
+        let dirs =
+            directories::ProjectDirs::from("so", "opendash", "opendash").ok_or(UNRESOLVED)?;
+        let legacy = directories::ProjectDirs::from("so", "pidash", "pidash").ok_or(UNRESOLVED)?;
+        let data_dir = prefer_existing(dirs.data_dir(), legacy.data_dir());
+        let runtime_dir = legacy
             .runtime_dir()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| data_dir.join("runtime"));
         Ok(Self {
-            config_dir: dirs.config_dir().to_path_buf(),
+            config_dir: prefer_existing(dirs.config_dir(), legacy.config_dir()),
             data_dir,
             runtime_dir,
         })
@@ -147,8 +169,8 @@ pub enum CallError {
 impl CallError {
     pub fn message(&self) -> String {
         match self {
-            Self::Unreachable(e) => format!("Pi Dash is not running on this computer ({e})"),
-            Self::NoAnswer(e) => format!("Pi Dash on this computer is not answering ({e})"),
+            Self::Unreachable(e) => format!("Open Dash is not running on this computer ({e})"),
+            Self::NoAnswer(e) => format!("Open Dash on this computer is not answering ({e})"),
             Self::Failed(e) => e.clone(),
         }
     }
@@ -165,7 +187,7 @@ pub async fn call_at(
         .map_err(classify_connect_error)?;
     match tokio::time::timeout(timeout, client.call(req)).await {
         Err(_) => Err(CallError::NoAnswer(
-            "the Pi Dash daemon did not answer in time".into(),
+            "the Open Dash daemon did not answer in time".into(),
         )),
         Ok(Err(e)) => Err(CallError::Failed(format!("{e:#}"))),
         Ok(Ok(Response::Error(err))) => Err(CallError::Failed(err.message)),
@@ -281,12 +303,15 @@ pub struct CliInfo {
     pub path: Option<PathBuf>,
     pub version: Option<String>,
     /// Whether the app can replace the installed CLI with the copy it
-    /// carries ("Update Pi Dash on this computer"). `false` for an install
+    /// carries ("Update Open Dash on this computer"). `false` for an install
     /// under a system location (an MSI under `Program Files`, `/usr/…`).
     pub updatable: bool,
     /// Why it cannot, in the user's words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update_hint: Option<String>,
+    /// The install's release line (`opendash` or `pidash`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<crate::pidash_cli::Line>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -323,7 +348,7 @@ pub enum Discovery {
         /// How to name the daemon's account to the user.
         daemon_account: String,
         daemon_cloud_url: String,
-        /// Whether the daemon hosts runners; "Sign Pi Dash on this computer
+        /// Whether the daemon hosts runners; "Sign Open Dash on this computer
         /// in as me" is offered only when it hosts none.
         hosts_runners: bool,
     },
@@ -382,7 +407,7 @@ pub fn evaluate(probe: HelloProbe, app: &AppIdentity, cli: CliInfo) -> Discovery
     Discovery::Compatible { hello }
 }
 
-/// Same Pi Dash cloud: scheme, host and port, whatever the path or a
+/// Same Open Dash cloud: scheme, host and port, whatever the path or a
 /// trailing slash.
 pub fn same_cloud(a: &str, b: &str) -> bool {
     match (Url::parse(a.trim()), Url::parse(b.trim())) {
@@ -432,8 +457,9 @@ pub fn cli_update_offer(cli: Option<&Path>) -> (bool, Option<String>) {
         return (
             false,
             Some(format!(
-                "Pi Dash is installed in {}, which this app cannot update. Update it the way it was installed (for example `pidash update`, or a new installer).",
-                dir.display()
+                "Open Dash is installed in {}, which this app cannot update. Update it the way it was installed (for example `{} update`, or a new installer).",
+                dir.display(),
+                crate::pidash_cli::command_of(cli)
             )),
         );
     }
@@ -455,15 +481,26 @@ fn dir_writable(dir: &Path) -> bool {
     std::fs::metadata(dir).is_ok_and(|m| !m.permissions().readonly())
 }
 
-fn cli_info() -> CliInfo {
+/// The installed CLI and whether the app, carrying `bundled`, can update
+/// it: the same decision `setup::daemon_update_cli` makes on the click.
+fn cli_info(bundled: Option<PathBuf>) -> CliInfo {
     let status = crate::pidash_cli::detect_pidash_cli_sync();
-    let (updatable, update_hint) = cli_update_offer(status.path.as_deref());
+    let (mut updatable, mut update_hint) = cli_update_offer(status.path.as_deref());
+    if updatable
+        && status.installed
+        && let Err(blocked) = crate::pidash_cli::check_update(&status, bundled.as_deref())
+    {
+        updatable = false;
+        // "Nothing to update" is not a reason to show the user.
+        update_hint = blocked.show_as_hint.then_some(blocked.message);
+    }
     CliInfo {
         installed: status.installed,
         path: status.path,
         version: status.version,
         updatable,
         update_hint,
+        line: status.line,
     }
 }
 
@@ -480,9 +517,13 @@ fn cli_info() -> CliInfo {
 
 /// Find the computer's daemon and say whether the app can work with it.
 #[tauri::command]
-pub async fn daemon_discover(app_identity: AppIdentity) -> Result<Discovery, String> {
+pub async fn daemon_discover<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    app_identity: AppIdentity,
+) -> Result<Discovery, String> {
     let probe = probe_hello(&socket()?).await;
-    let cli = tauri::async_runtime::spawn_blocking(cli_info)
+    let bundled = crate::pidash_cli::bundled_cli(&app);
+    let cli = tauri::async_runtime::spawn_blocking(move || cli_info(bundled))
         .await
         .map_err(|e| format!("detecting the CLI: {e}"))?;
     Ok(evaluate(probe, &app_identity, cli))
@@ -506,7 +547,7 @@ pub async fn daemon_hello() -> Result<HelloInfo, String> {
             }
             Ok(*hello)
         }
-        HelloProbe::Unreachable => Err("Pi Dash is not running on this computer".to_string()),
+        HelloProbe::Unreachable => Err("Open Dash is not running on this computer".to_string()),
         HelloProbe::NoHello(_) => Err("the daemon is too old".to_string()),
         HelloProbe::NoAnswer(reason) => Err(reason),
     }
@@ -563,7 +604,7 @@ pub async fn daemon_engine_status() -> Result<EngineStatusInfo, String> {
     }
 }
 
-/// The owner's "Pause the Pi Dash Agent" switch for this computer
+/// The owner's "Pause the Open Dash Agent" switch for this computer
 /// (design §8). The daemon asks the server and answers with the engine
 /// status, pause state included.
 #[tauri::command]
@@ -598,7 +639,7 @@ pub async fn daemon_engine_settings_set(
     }
 }
 
-/// Turn the Pi Dash Agent on for a project (design §5).
+/// Turn the Open Dash Agent on for a project (design §5).
 #[tauri::command]
 pub async fn daemon_engine_runner_add(
     workspace: String,
@@ -661,7 +702,7 @@ pub struct LocalRunner {
     pub workspace_slug: Option<String>,
     pub project_slug: Option<String>,
     pub working_dir: PathBuf,
-    /// `agent.kind`: `engine` for the Pi Dash Agent.
+    /// `agent.kind`: `engine` for the Open Dash Agent.
     pub agent: String,
 }
 
@@ -760,7 +801,7 @@ pub(crate) async fn set_runner_working_dir(runner: String, folder: PathBuf) -> R
 }
 
 fn unexpected(resp: &Response) -> String {
-    format!("unexpected answer from the Pi Dash daemon: {resp:?}")
+    format!("unexpected answer from the Open Dash daemon: {resp:?}")
 }
 
 #[cfg(test)]

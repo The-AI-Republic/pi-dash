@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Page creation, duplication and the shared favourite write
@@ -18,7 +18,7 @@ import {
   type PageCreateInput,
   type PageDuplicateResult,
   type PageRow as PageRowData,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { applyOptimisticUpdate, type Rollback } from "../../../core/query/optimistic.js";

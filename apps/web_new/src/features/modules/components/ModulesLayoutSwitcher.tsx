@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Layout switcher (parity/specs/modules.md §3.4 and §13.3.1, MOD-011). An
@@ -8,7 +8,7 @@
 // labels. The active entry is pressed; choosing it again does nothing.
 // Switching is pure display state: no read, no write to the server.
 
-import { IconButton, Menu } from "@pidash/kit";
+import { IconButton, Menu } from "@open-dash/kit";
 import * as React from "react";
 
 import { useNarrowViewport } from "../../../shared/shell/index.js";

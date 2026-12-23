@@ -1,5 +1,5 @@
 [package]
-name = "pidash-api-bin"
+name = "opendash-api-bin"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
@@ -10,15 +10,15 @@ name = "pidash-api"
 path = "src/main.rs"
 
 [dependencies]
-pidash-types = { path = "../../crates/types" }
-pidash-db = { path = "../../crates/db" }
-pidash-auth = { path = "../../crates/auth" }
-pidash-services = { path = "../../crates/services" }
-pidash-api = { path = "../../crates/api" }
-pidash-jobs = { path = "../../crates/jobs" }
+pidash-types = { path = "../../crates/types", package = "opendash-types" }
+pidash-db = { path = "../../crates/db", package = "opendash-db" }
+pidash-auth = { path = "../../crates/auth", package = "opendash-auth" }
+pidash-services = { path = "../../crates/services", package = "opendash-services" }
+pidash-api = { path = "../../crates/api", package = "opendash-api" }
+pidash-jobs = { path = "../../crates/jobs", package = "opendash-jobs" }
 # D-37 ops CLI (PIDASHCONV-919): the ops command set lives in the shared
 # library crate so the cloud binary embeds the same argv/dispatch.
-pidash-ops = { path = "../../crates/ops" }
+pidash-ops = { path = "../../crates/ops", package = "opendash-ops" }
 # Native schema migrator (NEWPIDASH-380): `pidash-api migrate` owns the
 # schema. Top-level command, not under `ops` (it replaces `ops
 # wait_for_migrations` in the entrypoints and the Django migrator step).

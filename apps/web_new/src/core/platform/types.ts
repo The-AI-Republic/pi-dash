@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Platform contract (Platform and editions page). Features program against
@@ -70,7 +70,7 @@ export interface MenuApi {
   setCommands(commands: MenuCommand[]): void;
 }
 
-/** pidash:// deep links (desktop only). */
+/** opendash:// and pidash:// deep links (desktop only). */
 export interface DeepLinkApi {
   onOpenUrl(callback: (url: string) => void): Unsubscribe;
 }

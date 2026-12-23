@@ -429,7 +429,7 @@ fn issue_triggerer_admitted(run_alias: &str) -> Condition {
 /// they apply only in `project_members` mode (NEWPIDASH-261); scheduler
 /// runs (no work item) keep the current rule.
 ///
-/// Pi Dash Agent runners without `engine_team_runs` use the narrower
+/// Open Dash Agent runners without `engine_team_runs` use the narrower
 /// PO-3 rule (#2903): owner-created runs (in default mode only on an
 /// issue the owner created or is assigned to), plus *automatic* runs
 /// (`trigger NOT IN HUMAN_TRIGGERS`) on owner issues or from
@@ -463,7 +463,7 @@ pub fn runs_usable_by_runner_predicate(
         // in `project_members` mode the owner may run any project issue
         // (`triggerer`); in the default `creator_and_assignees` mode only
         // one they created or are assigned to (`issue`). Without the
-        // `issue` half the default mode stranded every run a Pi Dash Agent
+        // `issue` half the default mode stranded every run an Open Dash Agent
         // owner started on their own issue (it queued forever, while
         // `runner_may_take` reported it dispatchable). The arms are
         // grouped so the `issue` EXISTS subquery appears once:
@@ -1018,8 +1018,8 @@ mod tests {
             .is_empty());
     }
 
-    /// The PO-3 Pi Dash Agent predicate executed against Postgres (only the
-    /// five tables it reads). A Pi Dash Agent owner's own click on their own issue
+    /// The PO-3 Open Dash Agent predicate executed against Postgres (only the
+    /// five tables it reads). An Open Dash Agent owner's own click on their own issue
     /// in default `issue_run_policy` mode is takable; the cases
     /// NEWPIDASH-261 meant to exclude stay excluded.
     #[tokio::test]
@@ -1112,7 +1112,7 @@ mod tests {
             ),
         ];
         let predicate = runs_usable_by_runner_predicate(0, owner, "agent_run", true, false)
-            .expect("private Pi Dash Agent");
+            .expect("private Open Dash Agent");
         // Collect mismatches and drop the scratch schema before asserting,
         // so a failing case does not leak the schema into the database.
         let mut mismatches = Vec::new();

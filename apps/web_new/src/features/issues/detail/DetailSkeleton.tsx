@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Detail loading skeleton (parity/specs/issues.md §13, ISS-142/144).
@@ -7,7 +7,7 @@
 // Narrow stacking matches the live layout (NEWPIDASH-233): the sidebar
 // bars sit between the main column and the activity placeholder.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import { useNarrowViewport } from "../../../shared/shell/narrowViewport.js";
