@@ -1515,6 +1515,8 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
                 return tasks;
             }
         };
+        let rename_instances = ctx.instances.clone();
+        let rename_runner_id = inst.runner_id;
         let http_loop = HttpLoop::new(
             client.clone(),
             inst.mailbox_tx.clone(),
@@ -1525,6 +1527,14 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
             attach_body_for_instance(inst, attach_working_dir),
         )
         .with_state(inst.state.clone())
+        .with_paths(ctx.paths.clone())
+        .with_on_project_renamed(move |new_slug| {
+            if let Ok(mut guard) = rename_instances.write()
+                && let Some(entry) = guard.get_mut(&rename_runner_id)
+            {
+                entry.config.project_slug = Some(new_slug.to_string());
+            }
+        })
         .with_teardown_rx(inst.remove_tx.subscribe())
         .with_reconnect_kick(inst.state.reconnect_notified())
         .with_receipt_store(ctx.run_receipt.clone())
@@ -1569,6 +1579,18 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
                         runner = %runner_name,
                         "this computer was removed on the web; signed out"
                     );
+                    return;
+                }
+                if let TransportError::ProjectMismatch { expected } = &e {
+                    // Server confirmed this runner belongs to a different
+                    // project (`OPENDASH-510`): stop reconnecting and surface
+                    // the readiness/disconnect message without tearing down
+                    // the daemon or other runners.
+                    let msg =
+                        crate::daemon::readiness::project_mismatch_message(expected.as_deref());
+                    local_state.mark_readiness_project_mismatch(expected.as_deref());
+                    local_state.note_fatal_disconnect(msg).await;
+                    tracing::error!(runner = %runner_name, "{e}");
                     return;
                 }
                 if let TransportError::RunnerDeletedInCloud { confirmations } = e {
@@ -5587,7 +5609,10 @@ impl AssignWorker {
         // this run writes.
         containment::discard_stale_hook(&workspace_path);
         guard.set_workspace(workspace_path.clone());
-        if let Some(project_ref) = self.runner_config.project_slug.as_deref()
+        let live_project_slug = self.state.project_slug().await;
+        if let Some(project_ref) = live_project_slug
+            .as_deref()
+            .or(self.runner_config.project_slug.as_deref())
             && let Err(err) = crate::cli::context::write_context_for_project(
                 &self.daemon_paths,
                 &workspace_path,

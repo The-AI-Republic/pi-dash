@@ -105,6 +105,7 @@ pub use super::pages::Entity as Pages;
 pub use super::pod::Entity as Pod;
 pub use super::profiles::Entity as Profiles;
 pub use super::project_deploy_boards::Entity as ProjectDeployBoards;
+pub use super::project_identifier_history::Entity as ProjectIdentifierHistory;
 pub use super::project_identifiers::Entity as ProjectIdentifiers;
 pub use super::project_issue_types::Entity as ProjectIssueTypes;
 pub use super::project_member_invites::Entity as ProjectMemberInvites;

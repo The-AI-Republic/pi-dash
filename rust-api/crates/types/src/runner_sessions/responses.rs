@@ -73,7 +73,8 @@ fn spaced(status: u16, body: Map<String, Value>) -> HttpResponse {
 /// `POST /runners/<rid>/sessions/` 201 body
 /// (`views/sessions.py:266-285`).
 ///
-/// Top-level key order is `session_id, welcome, resume_ack, redeliver`;
+/// Top-level key order is `session_id, welcome, resume_ack, redeliver`
+/// with `project_identifier` appended when present (`OPENDASH-510`);
 /// the welcome runs `type, rid, server_time, long_poll_interval_secs,
 /// protocol_version` with `latest_runner_version` /
 /// `min_runner_version` appended only when the corresponding setting is
@@ -89,6 +90,7 @@ pub fn runner_open_201(
     min_runner_version: Option<&str>,
     resume_ack: Option<&Value>,
     redeliver: Option<&Value>,
+    project_identifier: Option<&str>,
 ) -> HttpResponse {
     let mut welcome = Map::with_capacity(7);
     welcome.insert("type".to_string(), Value::String("welcome".to_string()));
@@ -124,7 +126,7 @@ pub fn runner_open_201(
         "capabilities".to_string(),
         Value::Array(vec![Value::String("machine_run_queue_v1".to_string())]),
     );
-    let mut body = Map::with_capacity(4);
+    let mut body = Map::with_capacity(5);
     body.insert(
         "session_id".to_string(),
         Value::String(session_id.to_string()),
@@ -138,6 +140,12 @@ pub fn runner_open_201(
         "redeliver".to_string(),
         redeliver.cloned().unwrap_or(Value::Null),
     );
+    if let Some(identifier) = project_identifier.filter(|s| !s.is_empty()) {
+        body.insert(
+            "project_identifier".to_string(),
+            Value::String(identifier.to_string()),
+        );
+    }
     compact(STATUS_CREATED, body)
 }
 
@@ -411,6 +419,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         );
         assert_eq!(
             out.status,
@@ -453,6 +462,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         );
         assert_eq!(out.status, wire["status"].as_u64().expect("status") as u16);
         assert_eq!(out.body, bytes);
@@ -475,6 +485,7 @@ mod tests {
             welcome["min_runner_version"].as_str(),
             None,
             None,
+            None,
         );
         let parsed: Value = serde_json::from_str(&out.body).expect("parses");
         assert_eq!(parsed["welcome"], *welcome);
@@ -483,9 +494,40 @@ mod tests {
             as_str_list(sample.get("welcome_key_order").expect("key order"))
         );
         // Absent settings omit both keys.
-        let bare = runner_open_201("sid", "rid", "t", 25, 4, None, None, None, None);
+        let bare = runner_open_201("sid", "rid", "t", 25, 4, None, None, None, None, None);
         assert!(!bare.body.contains("latest_runner_version"));
         assert!(!bare.body.contains("min_runner_version"));
+    }
+
+    #[test]
+    fn runner_open_201_appends_project_identifier() {
+        let with_id = runner_open_201(
+            "sid",
+            "rid",
+            "t",
+            25,
+            4,
+            None,
+            None,
+            None,
+            None,
+            Some("OPENDASH"),
+        );
+        let parsed: Value = serde_json::from_str(&with_id.body).expect("parses");
+        assert_eq!(parsed["project_identifier"], "OPENDASH");
+        assert_eq!(
+            keys_of(parsed.as_object().expect("object")),
+            vec![
+                "session_id",
+                "welcome",
+                "resume_ack",
+                "redeliver",
+                "project_identifier",
+            ]
+        );
+        // Blank identifier is omitted.
+        let blank = runner_open_201("sid", "rid", "t", 25, 4, None, None, None, None, Some(""));
+        assert!(!blank.body.contains("project_identifier"));
     }
 
     /// `machine_open_201`, replayed byte-exact: the session id is read

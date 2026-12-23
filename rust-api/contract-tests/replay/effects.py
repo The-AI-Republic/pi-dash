@@ -201,6 +201,10 @@ SKIP_TABLES = frozenset(
         # only; it records which Rust migrations ran, never product
         # state, so it has no Django counterpart to compare against.
         "pidash_schema_migrations",
+        # Rust-owned project identifier rename log (OPENDASH-510):
+        # created by native migration `rust/0005_project_identifier_history`
+        # with no Django counterpart.
+        "project_identifier_history",
     }
 )
 

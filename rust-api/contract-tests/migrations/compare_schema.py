@@ -38,7 +38,12 @@ SKIP_TABLES = {"pidash_schema_migrations"}
 # creates them, and a fallback Django runs fine with them present, so the
 # Django-leaf comparison excludes them; their shape is pinned by the
 # migration crate's own tests instead.
-RUST_ONLY_TABLES = {"rust_job_queue", "rust_job_schedule", "rust_runner_model_catalog"}
+RUST_ONLY_TABLES = {
+    "rust_job_queue",
+    "rust_job_schedule",
+    "rust_runner_model_catalog",
+    "project_identifier_history",
+}
 # Columns whose values depend on the run wall-clock or are generated fresh
 # on every install. The payloads are still compared exactly:
 # - `django_migrations.applied` (run time) and `django_migrations.id`

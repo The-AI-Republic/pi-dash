@@ -1214,27 +1214,60 @@ fn project_slug_mismatch(slug: &Value, expected: Option<String>) -> Option<Strin
     (py_str(slug) != expected).then_some(expected)
 }
 
-/// `resolve_runner_project_slug` (`session_service.py:462-470`) as
-/// data: `None` when the join finds no row, the runner has no pod,
-/// or the project partner is missing.
-async fn resolve_project_slug(pool: &PgPool, runner_id: Uuid) -> Result<Option<String>, Response> {
+/// `resolve_runner_project_slug` (`session_service.py:462-470`) plus
+/// the resolved `project_id` (`OPENDASH-510`): `None` when the join
+/// finds no row, the runner has no pod, or the project identifier is
+/// missing/empty.
+async fn resolve_runner_project(
+    pool: &PgPool,
+    runner_id: Uuid,
+) -> Result<Option<(Uuid, String)>, Response> {
     let row = statements::resolve_runner_slug_select(runner_id)
         .one(&pidash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| server_error())?;
-    let Some((pod_id, identifier)) = row else {
-        return Ok(session_kernel::resolve_slug(&session_kernel::SlugFacts {
-            row_found: false,
-            pod_id: None,
-            project_identifier: None,
-        }));
+    let Some((pod_id, project_id, identifier)) = row else {
+        return Ok(None);
     };
     let facts = session_kernel::SlugFacts {
         row_found: true,
         pod_id: Some(pod_id),
         project_identifier: identifier,
     };
-    Ok(session_kernel::resolve_slug(&facts))
+    Ok(session_kernel::resolve_slug(&facts)
+        .filter(|ident| !ident.is_empty())
+        .map(|ident| (project_id, ident)))
+}
+
+/// Validate a runner's sent `project_slug` against its project's
+/// current identifier and rename history (`OPENDASH-510`).
+///
+/// - `sent == current` (exact case, as before) -> `Ok(())`.
+/// - `sent` is an `old_identifier` in `project_identifier_history` for
+///   this `project_id` (covering chains `AA -> BB -> CC`) -> `Ok(())`.
+/// - Otherwise -> `Err(project_mismatch_drf(current))`.
+async fn check_project_slug(
+    pool: &PgPool,
+    slug: &Value,
+    resolved: Option<&(Uuid, String)>,
+) -> Result<(), Response> {
+    let Some((project_id, expected)) = resolved else {
+        return Ok(());
+    };
+    let Some(expected) = project_slug_mismatch(slug, Some(expected.clone())) else {
+        return Ok(());
+    };
+    let sent = py_str(slug);
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    let in_history =
+        pidash_services::domain::projects::project_had_identifier(&db, *project_id, &sent)
+            .await
+            .map_err(|_| server_error())?;
+    if in_history {
+        Ok(())
+    } else {
+        Err(render(project_mismatch_drf(&expected)))
+    }
 }
 
 /// `build_resume_ack` (`:473-508`) as data. `run_id` echoes the
@@ -1435,14 +1468,15 @@ async fn runner_session_open_inner(
         other if py_truthy(&other) => return server_error(),
         _ => Map::new(),
     };
+    let resolved_project = match resolve_runner_project(&pool, runner_id).await {
+        Ok(project) => project,
+        Err(response) => return response,
+    };
     if let Some(slug) = body.get("project_slug") {
         if py_truthy(slug) {
-            let expected = match resolve_project_slug(&pool, runner_id).await {
-                Ok(expected) => expected,
-                Err(response) => return response,
-            };
-            if let Some(expected) = project_slug_mismatch(slug, expected) {
-                return render(project_mismatch_drf(&expected));
+            if let Err(response) = check_project_slug(&pool, slug, resolved_project.as_ref()).await
+            {
+                return response;
             }
         }
     }
@@ -1556,6 +1590,9 @@ async fn runner_session_open_inner(
         .min_runner_version
         .as_deref()
         .filter(|version| !version.is_empty());
+    let current_project_identifier = resolved_project
+        .as_ref()
+        .map(|(_, identifier)| identifier.as_str());
     render(runner_open_201(
         &new_sid_str,
         &rid_str,
@@ -1566,6 +1603,7 @@ async fn runner_session_open_inner(
         min,
         resume_ack.as_ref(),
         redeliver.as_ref(),
+        current_project_identifier,
     ))
 }
 
@@ -2099,5 +2137,97 @@ mod tests {
         );
         assert_eq!(opened, Ok(Some(prior_sid.to_string())), "open failed");
         assert_eq!(active, vec![new_sid], "exactly the new session is active");
+    }
+
+    /// OPENDASH-510: session-open slug check accepts the current
+    /// identifier and any historical identifier of THIS project (including
+    /// multi-hop chains `AA -> BB -> CC`), and refuses unrelated or
+    /// other-project identifiers in the same workspace with 409
+    /// `project_mismatch` + `expected`.
+    #[tokio::test]
+    async fn check_project_slug_accepts_history_chain_and_rejects_foreign_slugs() {
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping live-db test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&url)
+            .await
+            .expect("connect scratch DB");
+        sqlx::query(
+            "CREATE TEMPORARY TABLE project_identifier_history (
+                id UUID PRIMARY KEY,
+                workspace_id UUID NOT NULL,
+                project_id UUID NOT NULL,
+                old_identifier TEXT NOT NULL,
+                new_identifier TEXT NOT NULL,
+                changed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                changed_by_id UUID
+            )",
+        )
+        .execute(&pool)
+        .await
+        .expect("temp history table");
+
+        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let ws = Uuid::new_v4();
+        let p1 = Uuid::new_v4();
+        let p2 = Uuid::new_v4();
+        let now = Utc::now();
+
+        // p1: AA -> BB -> CC
+        pidash_services::domain::projects::record_identifier_rename(
+            &db, ws, p1, "AA", "BB", now, None,
+        )
+        .await
+        .expect("AA->BB");
+        pidash_services::domain::projects::record_identifier_rename(
+            &db, ws, p1, "BB", "CC", now, None,
+        )
+        .await
+        .expect("BB->CC");
+        // p2 in the same workspace: OLD2 -> CUR2
+        pidash_services::domain::projects::record_identifier_rename(
+            &db, ws, p2, "OLD2", "CUR2", now, None,
+        )
+        .await
+        .expect("OLD2->CUR2");
+
+        let resolved = (p1, "CC".to_owned());
+
+        // Matching current identifier -> Ok
+        assert!(
+            check_project_slug(&pool, &serde_json::json!("CC"), Some(&resolved))
+                .await
+                .is_ok()
+        );
+        // Historical identifiers along chain AA -> BB -> CC -> Ok
+        assert!(
+            check_project_slug(&pool, &serde_json::json!("BB"), Some(&resolved))
+                .await
+                .is_ok()
+        );
+        assert!(
+            check_project_slug(&pool, &serde_json::json!("AA"), Some(&resolved))
+                .await
+                .is_ok()
+        );
+
+        // Unrelated, other project's current, and other project's retired
+        // identifiers all return 409 project_mismatch with expected="CC".
+        for rejected in ["NEVER", "CUR2", "OLD2"] {
+            let err_resp = check_project_slug(&pool, &serde_json::json!(rejected), Some(&resolved))
+                .await
+                .expect_err("must reject foreign/unknown slug");
+            let (status, text) = body_text(err_resp).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{rejected}");
+            let body: Value = serde_json::from_str(&text).expect("json");
+            assert_eq!(
+                body,
+                serde_json::json!({"error": "project_mismatch", "expected": "CC"}),
+                "{rejected}"
+            );
+        }
     }
 }
