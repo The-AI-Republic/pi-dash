@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Edition contract (Platform and editions page). The cloud build provides
 // its own module through the single @pidash/edition alias; everything else
 // programs against this interface.
 
-import type { Middleware } from "@pidash/api-client";
+import type { Middleware } from "@open-dash/api-client";
 import type { ComponentType } from "react";
 
 /**
@@ -51,13 +51,6 @@ export const ISSUE_DEDUPE_FLAG = "issue-dedupe";
  */
 export const INTAKE_SOURCE_PILL_FLAG = "intake-source-pill";
 /**
- * Cross-project page move (PAGE-017, parity/specs/pages.md §3.8 and
- * §11.1). Editions whose server serves `pages/{id}/move/` set this; the
- * community edition leaves it absent, so the pages row menu carries no
- * move entry and no dialog ever mounts.
- */
-export const PAGE_MOVE_FLAG = "page-move";
-/**
  * Page editor assistant (PAGE-075, parity/specs/pages.md §9.3; Decisions
  * D26). Editions whose server serves the workspace editor-task endpoint
  * with a configured model set this; the community edition leaves it
@@ -102,7 +95,7 @@ export interface SlotComponents {
    * server implements the desktop hand-off fill this with their
    * browser-opening card; the OSS edition leaves it absent and the desktop
    * entry renders the unavailable card instead. The edition card is
-   * recognized by the "Sign in to Pi Dash" heading; the community card
+   * recognized by the "Sign in to Open Dash" heading; the community card
    * deliberately avoids that wording so a misbuilt bundle fails its build
    * check instead of passing silently.
    */

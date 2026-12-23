@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Conversation gate (AGT-039/AGT-040 + the AGT-038 handoff): the setup
@@ -15,7 +15,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { render, screen, waitFor } from "@testing-library/react";
-import type { AssistantMessage, AssistantSendResponse, LlmConfig } from "@pidash/api-client";
+import type { AssistantMessage, AssistantSendResponse, LlmConfig } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

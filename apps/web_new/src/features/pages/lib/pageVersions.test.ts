@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Version timeline model (parity/specs/pages.md §6.9, PAGE-051): the live
@@ -6,7 +6,7 @@
 // newest-first with their saved-at text and author, and an unanswered
 // directory never invents an author.
 
-import type { PageVersion } from "@pidash/api-client";
+import type { PageVersion } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { PAGE_DEACTIVATED_USER, type PageActorMember } from "./pagePane.js";

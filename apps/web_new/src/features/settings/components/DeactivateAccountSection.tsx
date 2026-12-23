@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // General-tab danger zone (parity/specs/profile.md §6, PROF-014). The
@@ -6,7 +6,7 @@
 // account and the auth flow signs the member out to the signed-out entry.
 // Cancelling leaves the account untouched.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export const DEACTIVATE_DESCRIPTION =

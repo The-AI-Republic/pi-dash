@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Request detail header (INT-024/027): chevron steps, the copy/open
 // split between open and resolved requests, and the slice E slot.
 
-import { ToastHost } from "@pidash/kit";
-import { INTAKE_STATUS } from "@pidash/api-client";
+import { ToastHost } from "@open-dash/kit";
+import { INTAKE_STATUS } from "@open-dash/api-client";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";

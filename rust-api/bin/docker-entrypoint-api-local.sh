@@ -1,8 +1,9 @@
 #!/bin/bash
 set -e
 pidash-api ops wait_for_db
-# Fail fast on pending migrations (no waiting: the release migrator owns DDL)
-pidash-api ops check_migrations
+# Fail fast when the schema is not current (NEWPIDASH-380): the release
+# migrator owns upgrades; services never wait for migrations and never run DDL.
+pidash-api migrate check
 
 # Create the default bucket
 #!/bin/bash

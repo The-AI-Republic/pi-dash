@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public comment writes (parity/specs/space.md §3.10, SPC-053–057). The
@@ -23,7 +23,7 @@ import {
   type ApiClient,
   type SpaceAssetByteUpload,
   type SpaceComment,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import * as React from "react";
 
 import { rollbackSnapshots, snapshotQueries, type QuerySnapshot } from "../../../core/query/optimistic.js";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Startup-gate decision (parity/specs/workspace-settings.md §34-35,
@@ -10,7 +10,7 @@
 // both the workspace gate and the public space gate need the same answer,
 // and a feature may only reach another feature through its barrel.
 
-import type { InstanceBootstrapState } from "@pidash/api-client";
+import type { InstanceBootstrapState } from "@open-dash/api-client";
 
 export type AppInstanceBranch = "loading" | "maintenance" | "not-ready" | "ready";
 

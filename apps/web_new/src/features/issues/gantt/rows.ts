@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Timeline rows (parity/specs/issues.md §6, ISS-044/049/056). Every listed
@@ -7,7 +7,7 @@
 // an undated row keeps its row so the add-block affordance can live
 // there. Bars are day-snapped: both ends cover their whole column.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 import { isTempRowId } from "../freshness/fresh.js";
 

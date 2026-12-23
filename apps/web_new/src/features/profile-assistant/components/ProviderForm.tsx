@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The language-model form (parity/specs/profile.md §10, PROF-021). The
@@ -9,8 +9,8 @@
 // stored one where a blank field simply keeps it, so a save can never
 // create a config without a secret.
 
-import type { LlmConfig } from "@pidash/api-client";
-import { Button } from "@pidash/kit";
+import type { LlmConfig } from "@open-dash/api-client";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import {

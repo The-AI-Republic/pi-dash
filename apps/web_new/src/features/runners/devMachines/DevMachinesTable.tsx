@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Dev-machines table (NEWFRONT-555, RUN-037; Pi Dash Agent design §4.11,
@@ -9,8 +9,8 @@
 // failure and empty each occupy a full-width row inside the same table,
 // so the page chrome never collapses while the list is unsettled.
 
-import { Badge, Button, IconButton, Switch } from "@pidash/kit";
-import type { DevMachine, Runner } from "@pidash/api-client";
+import { Badge, Button, IconButton, Switch } from "@open-dash/kit";
+import type { DevMachine, Runner } from "@open-dash/api-client";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import * as React from "react";
 
@@ -50,15 +50,15 @@ export const MACHINE_DETAILS_SHOW = "Show runners and settings";
 export const MACHINE_DETAILS_HIDE = "Hide runners and settings";
 export const MACHINE_PIDASH_AGENT_HEADING = PIDASH_AGENT_NAME;
 export const MACHINE_OWN_AGENTS_HEADING = "Own-agent runners";
-export const MACHINE_PIDASH_AGENT_NONE = "The Pi Dash Agent is not turned on for any project on this computer.";
+export const MACHINE_PIDASH_AGENT_NONE = "The Open Dash Agent is not turned on for any project on this computer.";
 export const MACHINE_OWN_AGENTS_NONE = "No own-agent runners on this computer.";
 export const MACHINE_RUNNERS_LOADING = "Loading runners…";
 export const MACHINE_RENAME_LABEL = "Rename";
-export const MACHINE_PAUSE_LABEL = "Pause the Pi Dash Agent";
-export const MACHINE_RESUME_LABEL = "Resume the Pi Dash Agent";
+export const MACHINE_PAUSE_LABEL = "Pause the Open Dash Agent";
+export const MACHINE_RESUME_LABEL = "Resume the Open Dash Agent";
 export const MACHINE_TEAM_RUNS_LABEL = "Teammates can start runs on my issues";
 export const MACHINE_TEAM_RUNS_HINT =
-  "Off: only your own runs, and automatic runs on your issues, use this computer's Pi Dash Agent and your wallet.";
+  "Off: only your own runs, and automatic runs on your issues, use this computer's Open Dash Agent and your wallet.";
 
 /** "Replaced by <machine>": the merge offer for a wiped computer. */
 export function replacedByLabel(targetName: string): string {
@@ -75,7 +75,7 @@ export type MachineSettingRequest =
 
 /** Accessible name of one engine's "Remove from project" button on the machine row. */
 export function removePidashAgentLabel(projectIdentifier: string): string {
-  return `Remove the Pi Dash Agent from ${projectIdentifier}`;
+  return `Remove the Open Dash Agent from ${projectIdentifier}`;
 }
 
 export interface DevMachinesTableProps {

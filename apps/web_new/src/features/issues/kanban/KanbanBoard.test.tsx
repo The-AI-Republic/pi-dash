@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Board layout (parity/specs/issues.md §5, ISS-028–043): the flat columns
@@ -256,7 +256,7 @@ vi.mock("@tanstack/react-query", async (importOriginal) => ({
   useSuspenseQuery: () => ({ data: mocks.prefs }),
 }));
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 import { FULL_SCREEN_PORTAL_ID } from "../../../shared/shell/document.js";
 import { edition } from "../../../core/edition/index.js";

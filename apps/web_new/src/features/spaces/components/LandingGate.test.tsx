@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import { createClient, type Transport } from "@pidash/api-client";
+import { createClient, type Transport } from "@open-dash/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -84,7 +84,7 @@ function instanceWith(config: Record<string, unknown>) {
       created_by: null,
       updated_by: null,
       deleted_at: null,
-      instance_name: "Pi Dash",
+      instance_name: "Open Dash",
       whitelist_emails: null,
       instance_id: "instance-1",
       current_version: "1.0.0",
@@ -186,7 +186,7 @@ describe("LandingGate", () => {
     };
     renderGate({}, hanging);
     expect(screen.getByTestId("space-landing")).toHaveAttribute("role", "status");
-    expect(screen.getByAltText("Pi Dash")).toHaveAttribute("src", "/icon.svg");
+    expect(screen.getByAltText("Open Dash")).toHaveAttribute("src", "/icon.svg");
     expect(screen.getByText("Loading public boards")).toBeInTheDocument();
   });
 

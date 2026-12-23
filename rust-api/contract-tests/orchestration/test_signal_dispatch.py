@@ -43,12 +43,14 @@ def test_enter_bucket_arms_ticker_without_runner_dispatch(api_client):
     assert db.fetchone(get_database_url(), "SELECT count(*) AS n FROM agent_run")["n"] == before_runs
 
 
-def test_enter_bucket_bounces_to_backlog_when_pod_has_no_runner(api_client):
-    """Backlog → In Progress with a (runnerless) default pod: loud bounce.
+def test_enter_bucket_keeps_human_move_when_pod_has_no_runner(api_client):
+    """Backlog → In Progress (human) with a runnerless default pod.
 
-    The preflight finds no eligible runner, so the issue is moved back to
-    Backlog, a system comment explains why, and the ticker disarms with
-    `left_ticking_state` (leaving the bucket disarms; the pool is kept).
+    PDASHOSS01-366 (#3274): an explicit human state change is preserved.
+    The preflight finds no eligible runner, so the issue stays In Progress
+    (no bounce to Backlog), a system comment explains why, the ticker is
+    disarmed with `left_ticking_state` so the next tick stays calm, and no
+    AgentRun is created.
     """
     w, client = api_client
     world.make_pod(w.workspace_id, w.project_id, is_default=True)
@@ -60,12 +62,14 @@ def test_enter_bucket_bounces_to_backlog_when_pod_has_no_runner(api_client):
                            {"state": w.states["In Progress"]["id"]})
     assert r.status_code == 200, r.text
 
-    assert _issue_state(issue) == w.states["Backlog"]["id"]
+    assert _issue_state(issue) == w.states["In Progress"]["id"]
     tick = _ticker(issue)
     assert tick is not None
     assert tick["enabled"] is False
     assert tick["disarm_reason"] == "left_ticking_state"
     assert tick["next_run_at"] is None
+    assert db.fetchone(get_database_url(),
+        "SELECT count(*) AS n FROM agent_run WHERE work_item_id=%s", (issue,))["n"] == 0
     comments = db.fetchall(get_database_url(), 
         "SELECT comment_html FROM issue_comments WHERE issue_id=%s ORDER BY created_at",
         (issue,))
@@ -295,9 +299,10 @@ def test_v1_leave_bucket_disarms(api_client):
     assert (tick["used"], tick["granted"], tick["waited"]) == (3, 0, 0)
 
 
-def test_web_enter_bucket_bounces_without_runner(web_client):
-    """Web PATCH Backlog → In Progress with a runnerless pod: the preflight
-    bounces the issue back to Backlog, comments, and disarms the ticker."""
+def test_web_enter_bucket_keeps_human_move_without_runner(web_client):
+    """Web PATCH Backlog → In Progress with a runnerless pod: PDASHOSS01-366
+    (#3274) keeps the human-chosen state, comments, disarms the ticker and
+    creates no AgentRun."""
     w, client = web_client
     world.make_pod(w.workspace_id, w.project_id, is_default=True)
     issue = world.make_issue(w, "webbounce", "Backlog")
@@ -313,11 +318,16 @@ def test_web_enter_bucket_bounces_without_runner(web_client):
     )
     assert r.status_code == 204, r.text
 
-    assert _issue_state(issue) == w.states["Backlog"]["id"]
+    assert _issue_state(issue) == w.states["In Progress"]["id"]
     tick = _ticker(issue)
     assert tick is not None
     assert tick["enabled"] is False
     assert tick["disarm_reason"] == "left_ticking_state"
+    assert db.fetchone(
+        get_database_url(),
+        "SELECT count(*) AS n FROM agent_run WHERE work_item_id=%s",
+        (issue,),
+    )["n"] == 0
     comments = db.fetchall(
         get_database_url(),
         "SELECT comment_html FROM issue_comments WHERE issue_id=%s ORDER BY created_at",

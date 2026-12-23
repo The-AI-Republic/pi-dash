@@ -21,7 +21,7 @@ use sea_orm::{
 };
 use sea_query::{Alias, Expr, OnConflict, Query};
 
-use crate::entity::{pod, projects, scheduler_bindings, workspaces};
+use crate::entity::{instance_admins, instances, pod, projects, scheduler_bindings, workspaces};
 use crate::orm_tx::into_sqlx;
 use crate::pool::sea_orm_connection;
 
@@ -296,6 +296,71 @@ pub async fn fetch_dry_run_rows(
         .await
         .map_err(into_sqlx)?;
     rows.iter().map(map_dry_run_row).collect()
+}
+
+// ---------------------------------------------------------------------------
+// rotate_setup_proof (PDASHOSS01-390)
+// ---------------------------------------------------------------------------
+
+/// What [`rotate_setup_proof`] found under the instance lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupProofRotation {
+    /// No instance row (`Instance.objects.first()` is `None`).
+    NoInstance,
+    /// `is_setup_done`, or the instance already has an admin.
+    SetupDone,
+    /// The new digest replaced any earlier one.
+    Rotated,
+}
+
+/// `rotate_setup_proof.py`: in one transaction, lock
+/// `Instance.objects.select_for_update().first()` (`-created_at` over the
+/// soft-deletion manager, the row the claim locks), refuse when setup is
+/// done or an `InstanceAdmin` exists for it, else store `digest` with
+/// `setup_proof_issued_at = updated_at = now`. Holding the claim's lock
+/// means a rotation cannot interleave with a claim.
+pub async fn rotate_setup_proof(
+    pool: &sqlx::PgPool,
+    digest: &str,
+    now: DateTime<Utc>,
+) -> Result<SetupProofRotation, sqlx::Error> {
+    use sea_orm::{ActiveModelTrait as _, ActiveValue::Set, TransactionTrait as _};
+
+    let db = sea_orm_connection(pool);
+    let txn = db.begin().await.map_err(into_sqlx)?;
+    let Some(instance) = instances::Entity::find()
+        .filter(instances::Column::DeletedAt.is_null())
+        .order_by_desc(instances::Column::CreatedAt)
+        .lock_exclusive()
+        .one(&txn)
+        .await
+        .map_err(into_sqlx)?
+    else {
+        return Ok(SetupProofRotation::NoInstance);
+    };
+    let has_admin = instance_admins::Entity::find()
+        .filter(instance_admins::Column::InstanceId.eq(instance.id))
+        .filter(instance_admins::Column::DeletedAt.is_null())
+        .one(&txn)
+        .await
+        .map_err(into_sqlx)?
+        .is_some();
+    if instance.is_setup_done || has_admin {
+        return Ok(SetupProofRotation::SetupDone);
+    }
+    let now = now.fixed_offset();
+    instances::ActiveModel {
+        id: Set(instance.id),
+        setup_proof_hash: Set(Some(digest.to_owned())),
+        setup_proof_issued_at: Set(Some(now)),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .update(&txn)
+    .await
+    .map_err(into_sqlx)?;
+    txn.commit().await.map_err(into_sqlx)?;
+    Ok(SetupProofRotation::Rotated)
 }
 
 #[cfg(test)]

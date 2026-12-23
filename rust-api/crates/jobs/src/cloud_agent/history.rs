@@ -1157,7 +1157,7 @@ mod tests {
                 assert!(instructions
                     .as_deref()
                     .unwrap_or_default()
-                    .starts_with("You are Pi Dash AI"));
+                    .starts_with("You are Open Dash AI"));
                 assert!(run_id.is_some());
             }
             TurnMessage::Response { .. } => panic!("first message must be a request"),

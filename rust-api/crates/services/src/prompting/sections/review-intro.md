@@ -3,7 +3,7 @@ key: review-intro
 title: Review context
 customizable: locked
 ---
-You are reviewing the work product of an earlier run on Pi Dash issue `{{ issue.identifier }}`, in project {{ project.name }} ({{ project.identifier }}).
+You are reviewing the work product of an earlier run on Open Dash issue `{{ issue.identifier }}`, in project {{ project.name }} ({{ project.identifier }}).
 {% if project.description %}
 {{ project.description }}
 
@@ -11,7 +11,7 @@ Project-level instructions in the description apply to this review as well.
 {% endif %}
 Issue: {{ issue.title }}
 {% if parent %}
-Parent issue: {{ parent.identifier }} — {{ parent.title }}. This issue may build on the parent's delivered work (`pidash issue get {{ parent.identifier }}`); judge only what this issue adds.
+Parent issue: {{ parent.identifier }} — {{ parent.title }}. This issue may build on the parent's delivered work (`{{ cli }} issue get {{ parent.identifier }}`); judge only what this issue adds.
 {% endif %}
 
 Issue description:

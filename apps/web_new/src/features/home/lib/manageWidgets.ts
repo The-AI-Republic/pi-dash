@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Manage-widgets dialog rules (SHELL-018–019; written from
@@ -11,7 +11,7 @@
 // one-wide gap ties with its lower neighbor; only two surfaced rows
 // exist, so every real drop lands on an end and stays exact.
 
-import type { HomePreference, HomePreferenceList, HomeWidgetKey } from "@pidash/api-client";
+import type { HomePreference, HomePreferenceList, HomeWidgetKey } from "@open-dash/api-client";
 
 import { orderWidgetPrefs, widgetSectionKind } from "./widgets.js";
 

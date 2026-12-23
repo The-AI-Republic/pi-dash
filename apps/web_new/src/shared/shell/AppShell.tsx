@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // App shell (Architecture > shared/shell). Pure layout plus the three
@@ -8,7 +8,7 @@
 // slide-over and dialog slots stay mounted by the shell so sibling slices
 // fill them without reworking this composition.
 
-import { ToastHost } from "@pidash/kit";
+import { ToastHost } from "@open-dash/kit";
 import * as React from "react";
 
 import {

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Product-updates dialog (SHELL-060, from parity/specs/shell.md §4).
@@ -7,7 +7,7 @@
 // visit-the-changelog prompt when unconfigured, slow or broken. Docs,
 // full-changelog and support links foot the dialog. Escape never
 // dismisses: the close path is the overlay click or the close button.
-import { Badge, Button, Dialog, Spinner } from "@pidash/kit";
+import { Badge, Button, Dialog, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 // Lazy-only catalog import: this dialog loads through React.lazy, so the

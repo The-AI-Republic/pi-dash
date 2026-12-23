@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Address guard for a profile tab the instance may withhold
@@ -10,7 +10,7 @@
 // request succeeding.
 
 import type { QueryClient } from "@tanstack/react-query";
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 
 import { instanceConfigQueryOptions } from "../../../core/session/queries.js";
 import type { ProfileSettingsTabId } from "./tabNavigation.js";

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -72,7 +72,7 @@ function sidebarInRouter(overrides: Partial<SidebarProps> = {}) {
 describe("Sidebar", () => {
   it("renders the brand and the account row", () => {
     render(sidebar());
-    expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("Pi Dash");
+    expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("Open Dash");
     expect(screen.getByText("Ada Lovelace")).toBeInTheDocument();
     expect(screen.getByText("ada@example.com")).toBeInTheDocument();
   });

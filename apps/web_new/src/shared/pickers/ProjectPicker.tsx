@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project picker (parity/specs/issues.md §17, ISS-211). Single- or
@@ -12,7 +12,7 @@
 // the expiry layer) is not a load failure: the popup says the session
 // ended and points at sign-in, while transport, timeout and server
 // failures keep the plain "couldn't load" wording (CLOUD-015).
-import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@pidash/kit";
+import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@open-dash/kit";
 import { Layers } from "lucide-react";
 import * as React from "react";
 

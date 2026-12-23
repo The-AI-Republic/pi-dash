@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import type { Pod, Runner } from "@pidash/api-client";
+import type { Pod, Runner } from "@open-dash/api-client";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
@@ -49,7 +49,7 @@ describe("PodMembersPanel", () => {
     const onUpdate = setup([elsewhere]);
     expect(screen.getByText(POD_MEMBERS_EMPTY)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: POD_ADD_RUNNER_LABEL }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: /Pi Dash Agent · Work laptop/ }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Open Dash Agent · Work laptop/ }));
     expect(onUpdate).toHaveBeenCalledWith("r-engine", { pod: "pod-a", pod_dispatch: "pod_member" });
   });
 

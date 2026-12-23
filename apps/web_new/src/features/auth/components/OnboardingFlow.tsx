@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Onboarding flow (AUTH-029, AUTH-043). The stateful counterpart to the
@@ -10,8 +10,8 @@
 // Written from parity/specs/auth.md.
 
 import { useNavigate } from "@tanstack/react-router";
-import type { WorkspaceInvitationList, WorkspaceJoinRequestList } from "@pidash/api-client";
-import { Spinner } from "@pidash/kit";
+import type { WorkspaceInvitationList, WorkspaceJoinRequestList } from "@open-dash/api-client";
+import { Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { platform } from "../../../core/platform/index.js";

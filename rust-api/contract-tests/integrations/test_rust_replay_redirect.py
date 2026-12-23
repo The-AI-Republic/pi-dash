@@ -1,4 +1,4 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
@@ -153,5 +153,5 @@ def test_rust_post_completion_comment_follows_307(
         database_url, sync_id, table="git_issue_syncs", expect_id=str(oracle.COMMENT_ID)
     )
     oracle.assert_post_reached_stub(
-        redirect_stub.snapshot(), body_marker="completed in Pi Dash"
+        redirect_stub.snapshot(), body_marker="completed in Open Dash"
     )

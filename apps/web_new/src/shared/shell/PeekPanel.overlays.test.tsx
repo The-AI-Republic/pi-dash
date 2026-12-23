@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Overlays opened inside the peek must paint above the peek panel
@@ -11,7 +11,7 @@
 // paints from: every overlay's portalled element carries the popover
 // tier, and every peek stack level stays below it.
 import { fireEvent, render, screen } from "@testing-library/react";
-import { Button, Combobox, Dialog, Menu } from "@pidash/kit";
+import { Button, Combobox, Dialog, Menu } from "@open-dash/kit";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as React from "react";

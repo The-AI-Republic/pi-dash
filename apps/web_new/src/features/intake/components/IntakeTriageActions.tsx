@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Triage action area (parity/specs/intake.md INT-020–023, 025). The
@@ -10,7 +10,7 @@
 // one controls object the detail builds, so buttons and menu share a
 // single dialog state.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { WorkItemCreateDialog } from "../../issues/index.js";

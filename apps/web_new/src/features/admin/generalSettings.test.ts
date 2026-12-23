@@ -1,9 +1,9 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
 
-import type { InstanceAdminList, InstanceBootstrap, InstanceDetails } from "@pidash/api-client";
+import type { InstanceAdminList, InstanceBootstrap, InstanceDetails } from "@open-dash/api-client";
 
 import {
   firstAdminEmail,
@@ -53,7 +53,7 @@ function storedRow(overrides: Partial<InstanceDetails> = {}): InstanceDetails {
     created_by: null,
     updated_by: null,
     deleted_at: null,
-    instance_name: "Pi Dash",
+    instance_name: "Open Dash",
     whitelist_emails: null,
     instance_id: "instance-1",
     current_version: "1.0.0",
@@ -90,7 +90,7 @@ describe("general settings copy", () => {
 
 describe("isGeneralNameValid", () => {
   it("accepts a non-blank name", () => {
-    expect(isGeneralNameValid("Pi Dash")).toBe(true);
+    expect(isGeneralNameValid("Open Dash")).toBe(true);
   });
 
   it("rejects an empty name", () => {

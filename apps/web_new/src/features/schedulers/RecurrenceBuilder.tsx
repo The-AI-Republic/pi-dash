@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Recurrence widget for the schedule editor (parity/specs/agents.md §14,
@@ -15,7 +15,7 @@
 
 import * as React from "react";
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import {
   DEFAULT_AFTER_COUNT,
   REPEAT_UNITS,

@@ -153,6 +153,7 @@ use crate::state::AppState;
 use pidash_compat::py::{py_is_space, py_strip};
 use pidash_compat::response::json_response;
 pub use pidash_compat::response::SERVER_ERROR_BODY;
+use pidash_services::domain::{self, pages as page_domain, WriteActor, WriteCtx};
 
 use pidash_db::entity::{
     labels, page_labels, page_logs, pages, project_members, project_pages, projects,
@@ -5236,10 +5237,11 @@ pub async fn page_move(
         Ok(id) => id,
         Err(denial) => return denial.into_response(),
     };
-    // Source gate: the caller must be able to VIEW the source page. `GET`
-    // with the page id carries the guest/owner matrix (private non-owners
-    // deny). A source archived project still views via this gate — the
-    // archived check is intentionally skipped for move, the one exception.
+    // Source page gate: the caller must be able to VIEW the source page.
+    // `GET` with the page id carries the guest/owner matrix (private
+    // non-owners deny). A source archived project still views via this
+    // gate — the archived check is intentionally skipped for move, the one
+    // exception. The edit gate below then requires source membership.
     let source_gate = match gate::resolve_gate(
         &state,
         "GET",
@@ -5253,6 +5255,21 @@ pub async fn page_move(
         Ok(gate) => gate,
         Err(denial) => return denial.into_response(),
     };
+    // Source edit gate (PDASHOSS01-347): viewing is not enough; the caller
+    // must be an ADMIN/MEMBER of the source project, the same `POST` gate
+    // the target uses. A guest or viewer of the source is refused here.
+    if let Err(denial) = gate::resolve_gate(
+        &state,
+        "POST",
+        &slug,
+        &source_project_id,
+        None,
+        extension.clone(),
+    )
+    .await
+    {
+        return denial.into_response();
+    }
     if let Err(denial) = require_live_project(pool, &source_project_id).await {
         return denial.into_response();
     }
@@ -5375,76 +5392,53 @@ pub async fn page_move(
     if source_link.is_none() {
         return Denial::ObjectNotFound.into_response();
     }
-    // Re-point: if the target link already exists, drop the source row
-    // (soft delete); otherwise update the source row's `project_id` to the
-    // target. The `pages` row, `page_versions` and `page_logs` are
-    // untouched. One conditional `update_many` runs per call, so no
-    // explicit transaction is needed; each statement is atomic on its own.
     // A self-move (target == source) is a no-op: the page is already
-    // linked, so the write is skipped entirely below — otherwise the
-    // soft-delete branch would unlink the page from its only project
-    // and the read-back would 404.
-    let existing_target: Option<uuid::Uuid> = match project_pages::Entity::find()
-        .select_only()
-        .column(project_pages::Column::Id)
-        .filter(project_pages::Column::PageId.eq(page_id))
-        .filter(project_pages::Column::ProjectId.eq(target_project_id))
-        .filter(project_pages::Column::DeletedAt.is_null())
-        .into_tuple()
-        .one(&orm(pool))
-        .await
-    {
-        Ok(row) => row,
-        Err(_) => return Denial::ServerError.into_response(),
-    };
-    let now = chrono::Utc::now().fixed_offset();
-    if target_project_id == source_project_id {
-        // No-op: page stays linked; fall through to the read-back.
-    } else if existing_target.is_some() {
-        if project_pages::Entity::update_many()
-            .col_expr(
-                project_pages::Column::DeletedAt,
-                sea_orm::sea_query::Expr::value(Some(now)),
-            )
-            .col_expr(
-                project_pages::Column::UpdatedAt,
-                sea_orm::sea_query::Expr::value(now),
-            )
-            .col_expr(
-                project_pages::Column::UpdatedById,
-                sea_orm::sea_query::Expr::value(Some(source_gate.user_id)),
-            )
-            .filter(project_pages::Column::PageId.eq(page_id))
-            .filter(project_pages::Column::ProjectId.eq(source_project_id))
-            .filter(project_pages::Column::DeletedAt.is_null())
-            .exec(&orm(pool))
+    // linked, so nothing is written and the read-back answers it as is.
+    // Otherwise the shared domain write moves the page and its live
+    // sub-pages in one transaction (PDASHOSS01-347).
+    if target_project_id != source_project_id {
+        let workspace_id: Option<uuid::Uuid> = match pages::Entity::find_by_id(page_id)
+            .select_only()
+            .column(pages::Column::WorkspaceId)
+            .into_tuple()
+            .one(&orm(pool))
             .await
-            .is_err()
         {
-            return Denial::ServerError.into_response();
-        }
-    } else {
-        if project_pages::Entity::update_many()
-            .col_expr(
-                project_pages::Column::ProjectId,
-                sea_orm::sea_query::Expr::value(target_project_id),
-            )
-            .col_expr(
-                project_pages::Column::UpdatedAt,
-                sea_orm::sea_query::Expr::value(now),
-            )
-            .col_expr(
-                project_pages::Column::UpdatedById,
-                sea_orm::sea_query::Expr::value(Some(source_gate.user_id)),
-            )
-            .filter(project_pages::Column::PageId.eq(page_id))
-            .filter(project_pages::Column::ProjectId.eq(source_project_id))
-            .filter(project_pages::Column::DeletedAt.is_null())
-            .exec(&orm(pool))
-            .await
-            .is_err()
-        {
-            return Denial::ServerError.into_response();
+            Ok(row) => row,
+            Err(_) => return Denial::ServerError.into_response(),
+        };
+        let Some(workspace_id) = workspace_id else {
+            return Denial::ObjectNotFound.into_response();
+        };
+        let ctx = WriteCtx::new(WriteActor {
+            user_id: source_gate.user_id,
+            timezone: None,
+        });
+        let input = page_domain::PageMove {
+            page_id,
+            workspace_id,
+            source_project_id,
+            target_project_id,
+        };
+        let now = chrono::Utc::now();
+        let now =
+            now - chrono::Duration::nanoseconds(i64::from(now.timestamp_subsec_nanos() % 1000));
+        let db = orm(pool);
+        let outcome = domain::run(&ctx, &db, |txn| {
+            let ctx = ctx.clone();
+            Box::pin(async move { page_domain::move_to_project(&ctx, txn, input, now).await })
+        })
+        .await;
+        match outcome {
+            Ok(Ok(_)) => {}
+            Ok(Err(page_domain::MoveRefusal::Locked)) => {
+                return Denial::BadError(page_domain::LOCKED_MESSAGE.to_owned()).into_response();
+            }
+            Ok(Err(_)) => return Denial::Forbidden.into_response(),
+            Err(error) => {
+                tracing::warn!(%error, "app page move failed");
+                return Denial::ServerError.into_response();
+            }
         }
     }
     // Read back the moved page in the target project and answer the detail

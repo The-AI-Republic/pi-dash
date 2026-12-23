@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics project-stats reads (parity/specs/analytics.md §16.4,
@@ -8,7 +8,7 @@
 // §7) and requests only the two valid fields the list consumes.
 import { useQuery } from "@tanstack/react-query";
 import { queryOptions } from "@tanstack/react-query";
-import { getProjectStats, type ApiClient, type ProjectStatField, type ProjectStats } from "@pidash/api-client";
+import { getProjectStats, type ApiClient, type ProjectStatField, type ProjectStats } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { normalizeAnalyticsScope } from "../lib/scope.js";

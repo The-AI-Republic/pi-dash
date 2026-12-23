@@ -602,6 +602,22 @@ pub async fn revoke_machine_token_by_id_if_active(
     .await
 }
 
+/// Revoke every live machine token with the caller's clock
+/// (`https_cutover`: `MachineToken.objects.filter(revoked_at__isnull=True)
+/// .update(revoked_at=now)`). Returns the rows changed.
+pub async fn revoke_all_live_machine_tokens(
+    db: &impl ConnectionTrait,
+    now: DateTime<Utc>,
+) -> Result<u64, sqlx::Error> {
+    stamp_machine_tokens(
+        db,
+        machine_token::Column::RevokedAt,
+        Expr::value(now),
+        sea_orm::Condition::all().add(machine_token::Column::RevokedAt.is_null()),
+    )
+    .await
+}
+
 /// Workspace machine-token revoke filter (`ee-overlay`
 /// `service.py:462-467`, `token_qs.update(revoked_at=now)`): live rows in
 /// the workspace, optionally only one user's.

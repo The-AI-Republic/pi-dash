@@ -1,5 +1,10 @@
 # Contract tests: Django behavior oracle for the Rust port
 
+> **Django runs are paused.** The Django backend is officially deprecated.
+> Run these suites against the Rust server only. Do not run new or changed
+> cases against Django, and do not require it in acceptance criteria. The
+> Django (oracle) setup below is kept for reference.
+
 Each `<domain>/` suite pins the live Django backend's behavior —
 same URL paths, same bytes — so the Rust server can be checked against
 the same suite through the proxy. Never import Django or use its test
@@ -210,6 +215,26 @@ CONTRACT_SECRET_KEY=<same SECRET_KEY> \
 CONTRACT_WEB_URL=http://127.0.0.1:8123 \
 .venv/bin/pytest v1_cli_auth -q
 ```
+
+## Run against Rust (DB-backed domains)
+
+NEWPIDASH-380: the Rust migrator owns the schema. `pidash-api serve`
+and `pidash-api worker` gate startup on the read-only `migrate check`
+and never run DDL, so after `manage.py migrate` above, run the release
+migrator once on the same database before starting the Rust service:
+
+```sh
+cd ../../rust-api
+export MIGRATOR_DATABASE_URL="postgresql://<user>@/pidash_contract_80?host=/tmp"
+./target/debug/pidash-api migrate up
+```
+
+`MIGRATOR_DATABASE_URL` is the owner URL (DDL credentials); it must
+target the same database as `DATABASE_URL`. On a Django-migrated
+database `up` imports the baseline from `django_migrations` without
+rerunning it, then applies the Rust-only migrations — the same step
+every `rust-api-*` contract workflow runs between its build and start
+steps.
 
 Env contract:
 
@@ -695,7 +720,7 @@ assertions. Behavioural DB/sink coverage per group:
   via the SMTP sink; stack redelivery sends nothing twice.
 - webhooks: POST success (headers, HMAC signature, `create` mapping,
   `webhook_logs` row), first-failure `retry_count=0` row, redelivery with
-  distinct `X-Pi Dash-Delivery` ids, `model_activity → webhook_activity →
+  distinct `X-Open-Dash-Delivery` ids (Rust; Django's space-named headers never reached the wire), `model_activity → webhook_activity →
 webhook_send_task` chain, deactivation mail, `process_logs` Postgres
   fallback row; `track_event` and light tasks consumed + acked.
 - cleanup: all five deletes behaviourally (page versions keep newest 20),

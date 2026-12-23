@@ -1,4 +1,4 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
@@ -27,6 +27,24 @@ pub fn scan_text_assets(dir: &std::path::Path, expected: &str, saw_expected: &mu
             *saw_expected = true;
         }
     }
+}
+
+/// Resolve the web origin the SPA was baked with, preferring
+/// `VITE_WEB_BASE_URL` over `PI_DASH_URL`.
+///
+/// Empty and whitespace-only values count as unset — matching
+/// `dev-prep.sh` (`${VAR:-...}`) and `main.rs`'s trim-filter for
+/// `VITE_WEB_BASE_URL` — and the winner is returned trimmed, so the
+/// subsequent [`scan_text_assets`] check compares the same origin
+/// `main.rs` parses. Returns `""` when neither has a usable value;
+/// the caller panics in release with "neither is set".
+pub fn resolve_web_base(vite: Option<String>, pi: Option<String>) -> String {
+    fn non_empty_trimmed(value: Option<String>) -> Option<String> {
+        value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
+    }
+    non_empty_trimmed(vite)
+        .or_else(|| non_empty_trimmed(pi))
+        .unwrap_or_default()
 }
 
 // Same extensions dev-prep.sh and the release pipeline grep. `txt` is
@@ -134,7 +152,7 @@ pub fn check_login_handoff(dist: &std::path::Path) -> Result<(), String> {
 }
 
 /// Heading of the sign-in screen in both frontends.
-const SIGNIN_ROUTE_MARKER: &str = "Sign in to Pi Dash";
+const SIGNIN_ROUTE_MARKER: &str = "Sign in to Open Dash";
 
 /// Native Tauri command that opens the system browser (main.rs).
 const NATIVE_OPENER: &str = "open_in_browser";
@@ -300,7 +318,7 @@ mod tests {
         write_chunk(
             dist.path(),
             "SignInCard-abc.js",
-            "h(\"Sign in to Pi Dash\")",
+            "h(\"Sign in to Open Dash\")",
         );
         write_chunk(
             dist.path(),
@@ -317,7 +335,7 @@ mod tests {
         write_chunk(
             dist.path(),
             "SignInCard-abc.js",
-            "h(\"Sign in to Pi Dash\")",
+            "h(\"Sign in to Open Dash\")",
         );
         // The pre-PIDESKAPP-183 shape: the plugin command the capabilities
         // never grant, while open_in_browser is used only for other links.
@@ -341,7 +359,7 @@ mod tests {
         write_chunk(
             dist.path(),
             "home-abc.js",
-            "isDesktop&&invoke(\"open_in_browser\");\"Sign in to Pi Dash\";\"desktop\"",
+            "isDesktop&&invoke(\"open_in_browser\");\"Sign in to Open Dash\";\"desktop\"",
         );
 
         assert_eq!(check_login_handoff(dist.path()), Ok(()));
@@ -357,5 +375,74 @@ mod tests {
         );
 
         assert!(check_login_handoff(dist.path()).is_err());
+    }
+
+    #[test]
+    fn web_base_prefers_present_vite_over_pi() {
+        assert_eq!(
+            resolve_web_base(
+                Some("https://vite.example".to_owned()),
+                Some("https://pi.example".to_owned())
+            ),
+            "https://vite.example"
+        );
+    }
+
+    #[test]
+    fn web_base_falls_back_to_pi_when_vite_is_empty() {
+        // Scanner case: VITE_WEB_BASE_URL="" with a valid PI_DASH_URL.
+        // Expected is the PI value (dev-prep.sh bakes it), not "".
+        assert_eq!(
+            resolve_web_base(
+                Some(String::new()),
+                Some("https://pidash.example.com".to_owned())
+            ),
+            "https://pidash.example.com"
+        );
+    }
+
+    #[test]
+    fn web_base_falls_back_to_pi_when_vite_is_whitespace_only() {
+        assert_eq!(
+            resolve_web_base(
+                Some("   \t  ".to_owned()),
+                Some("https://pidash.example.com".to_owned())
+            ),
+            "https://pidash.example.com"
+        );
+    }
+
+    #[test]
+    fn web_base_falls_back_to_pi_when_vite_is_unset() {
+        assert_eq!(
+            resolve_web_base(None, Some("https://pidash.example.com".to_owned())),
+            "https://pidash.example.com"
+        );
+    }
+
+    #[test]
+    fn web_base_trims_surrounding_whitespace() {
+        assert_eq!(
+            resolve_web_base(
+                Some("  https://vite.example  ".to_owned()),
+                Some("https://pi.example".to_owned())
+            ),
+            "https://vite.example"
+        );
+    }
+
+    #[test]
+    fn web_base_is_empty_when_neither_value_is_non_empty() {
+        assert_eq!(resolve_web_base(None, None), "");
+        assert_eq!(
+            resolve_web_base(Some(String::new()), Some(String::new())),
+            ""
+        );
+        assert_eq!(
+            resolve_web_base(Some("   ".to_owned()), Some(" ".to_owned())),
+            ""
+        );
+        assert_eq!(resolve_web_base(None, Some(String::new())), "");
+        assert_eq!(resolve_web_base(Some(String::new()), None), "");
     }
 }

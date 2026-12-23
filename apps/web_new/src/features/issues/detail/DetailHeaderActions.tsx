@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Detail header action row (parity/specs/issues.md §13, ISS-160–163):
@@ -6,7 +6,7 @@
 // subscribe toggle, and the detail quick-action menu the peek reuses.
 // The menu state arrives from the mounting route, which owns the
 // quick-action side effects and their navigation.
-import type { Issue } from "@pidash/api-client";
+import type { Issue } from "@open-dash/api-client";
 import * as React from "react";
 
 import { CopyWorkItemLinkButton } from "../../../shared/shell/CopyWorkItemLinkButton.js";

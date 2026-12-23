@@ -22,4 +22,4 @@ Your comment for people, when you move the issue on: one or two lines on what yo
 
 ### Step 8 — Finish
 
-Update the workpad one last time, then end the run with `pidash run finish` as "Lifecycle" describes.
+Update the workpad one last time, then end the run with `{{ cli }} run finish` as "Lifecycle" describes.

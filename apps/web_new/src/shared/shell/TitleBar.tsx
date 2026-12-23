@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Title bar area (Architecture > shared/shell). Brand and workspace crumb
@@ -8,7 +8,7 @@
 // the location in the native window title. The web build renders plain
 // chrome with no title sync.
 
-import { Avatar } from "@pidash/kit";
+import { Avatar } from "@open-dash/kit";
 import * as React from "react";
 
 import { platform } from "../../core/platform/index.js";
@@ -35,7 +35,7 @@ export function TitleBar({
   onSelectSearchResult,
 }: TitleBarProps): React.ReactElement {
   const desktop = platform.window;
-  const title = section ? `${section} — Pi Dash` : "Pi Dash";
+  const title = section ? `${section} — Open Dash` : "Open Dash";
 
   useWindowTitle(title);
 
@@ -46,7 +46,7 @@ export function TitleBar({
       }`}
     >
       <div className="flex min-w-0 items-center gap-(--space-2)" aria-label="Location">
-        <span className="text-emphasis text-(--text)">Pi Dash</span>
+        <span className="text-emphasis text-(--text)">Open Dash</span>
         <span aria-hidden="true" className="text-(--text-muted)">
           /
         </span>

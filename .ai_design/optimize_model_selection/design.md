@@ -1,8 +1,8 @@
 # Design: model selection for the assistant and the Pi Dash Agent
 
 - **Status:** revision 2 (2026-11-22), implementation-ready draft. Decisions D-1 to D-12 (section 3) were made by the product owner on 2026-11-21/22. Revision 2 is the design review against the code; its changes are listed in section 13.
-- **Code baseline:** pi-dash `origin/main` at `ed077eaf5`; private-pi-dash `origin/main` at `e6e83f2`. Paths are relative to each repo. Read from the code; nothing was run.
-- **Scope:** server changes target the Rust API only (`rust-api/` in OSS, `rust-cloud/` in private). Django code is out of scope; Django migration files are touched only if the schema-ownership work has not landed (section 9.1).
+- **Code baseline:** pi-dash `origin/main` at `ed077eaf5`; cloud edition at the same date. Paths are OSS-relative. Read from the code; nothing was run.
+- **Scope:** server changes target the Rust API only (`rust-api/` in OSS, and the cloud edition's Rust server). Django code is out of scope; Django migration files are touched only if the schema-ownership work has not landed (section 9.1).
 - **Terms:**
   - **Surface:** where a model is used: `web_assistant` (assistant chat in the browser), `desktop_assistant` (assistant chat in the desktop app) and `agent` (the Pi Dash Agent, the built-in engine run by the desktop daemon, for both its chats and the issue runs it executes).
   - **Catalog:** the god-mode "OpenHub (assistant models)" section of the Runner Models page (`rust_runner_model_catalog` rows with `agent = openhub`).
@@ -22,19 +22,19 @@
 
 ### 2.1 The model list
 
-- `model_options_with_catalog` (`private-pi-dash/rust-cloud/crates/cloud-api/src/openhub/llm.rs:132`): enabled catalog rows in `sort_order`; if there are none, `OPENHUB_ASSISTANT_MODELS`, then the hardcoded three (`crates/cloud-db/src/config.rs:422`).
-- `default_model_with_catalog` (`llm.rs:145`): the preselected catalog row, else `OPENHUB_DEFAULT_MODEL` (default `openhub_free_llm`), else the first option.
-- The list reaches the browser as `openhub_model_options` (IDs only) in the connections list response (`crates/cloud-api/src/assistant/connections_routes.rs:498`).
+- `model_options_with_catalog` (cloud edition): enabled catalog rows in `sort_order`; if there are none, `OPENHUB_ASSISTANT_MODELS`, then the hardcoded three.
+- `default_model_with_catalog`: the preselected catalog row, else `OPENHUB_DEFAULT_MODEL` (default `openhub_free_llm`), else the first option.
+- The list reaches the browser as `openhub_model_options` (IDs only) in the connections list response.
 - **The catalog `label` is not shown.** The picker calls `modelChoices(models, {}, OPENHUB_MODEL_DESCRIPTIONS, current)` (`apps/web_new/src/features/cloud-assistant/lib/rows.ts:258`, `assistant/components/OpenHubModelPicker.tsx:73`) with an empty labels map, so names come from the hardcoded `OPENHUB_MODEL_DESCRIPTIONS` (`rows.ts:48`). Codex already has the pattern to copy: `codex_model_labels` next to `codex_model_options`.
 
 ### 2.2 The selection
 
-- `cloud_assistant_user_llm_connection` (`private-pi-dash/pi_dash_cloud/assistant/models.py`): one OpenHub row and at most one Codex row per user (unique constraints), any number of BYOK rows, each with **one** `model_name`. Exactly one row has `is_selected`.
-- `select_in` (`crates/cloud-api/src/assistant/connections.rs:721`) selects a row, deselects the others, and mirrors the choice into single-slot stores: BYOK is copied into the OSS `assistant_user_llm_config`; Codex marks the codex credential active; OpenHub clears both.
-- The composer's `OpenHubModelPicker` writes the OpenHub row's model through the PATCH connection-detail endpoint (`update_model`, `connections.rs:946`).
+- `cloud_assistant_user_llm_connection` (cloud edition): one OpenHub row and at most one Codex row per user (unique constraints), any number of BYOK rows, each with **one** `model_name`. Exactly one row has `is_selected`.
+- `select_in` selects a row, deselects the others, and mirrors the choice into single-slot stores: BYOK is copied into the OSS `assistant_user_llm_config`; Codex marks the codex credential active; OpenHub clears both.
+- The composer's `OpenHubModelPicker` writes the OpenHub row's model through the PATCH connection-detail endpoint.
 - Everything resolves from that one selection:
-  - turns and titles: `llm_selection` (`provider.rs:324`), `resolve_model_for_user` (`:736`), `generate_title_for_user` (`:813`), `model_label_for_user` (`:904`), `CloudTurnSeam::resolve_model` (`:1856`) and `model_label` (`:1994`);
-  - the desktop agent: `agent_model_profile_for_user` (`provider.rs:1216`) → `openhub_model_for` (`connections.rs:1169`).
+  - turns and titles: `llm_selection`, `resolve_model_for_user`, `generate_title_for_user`, `model_label_for_user`, `CloudTurnSeam::resolve_model` and `model_label`;
+  - the desktop agent: `agent_model_profile_for_user` → `openhub_model_for`.
 - **Consequence:** one choice drives all three surfaces. A user who selects BYOK for web chat also breaks the desktop agent (`byok_not_supported_on_desktop`).
 
 ### 2.3 Other callers of the same gates
@@ -55,13 +55,13 @@ The "is an LLM configured" gate and the agent profile are also read outside assi
 ### 2.5 BYOK writes and the connection test
 
 - **OSS:** `GET/PUT/DELETE /api/users/me/ai-assistant/config/` and `POST .../config/test/` (`rust-api/crates/api/src/assistant/llm_config.rs:76-78`) on the one-row-per-user `assistant_user_llm_config`.
-- **Cloud has two write paths:** the connections API (`connections_routes.rs:121-134`: list/create, detail PATCH/DELETE, `select`, `disconnect`) and a cloud override of the same `/config/` endpoints (`crates/cloud-api/src/assistant/config.rs`, "credential-mode" config; its test endpoint is throttled to **6/minute**).
+- **Cloud has two write paths:** the connections API (list/create, detail PATCH/DELETE, `select`, `disconnect`) and a cloud override of the same `/config/` endpoints ("credential-mode" config; its test endpoint is throttled to **6/minute**).
 - **The probe** (`rust-api/crates/services/src/assistant/probe.rs`, used by both builds): one chat request `"Reply with the single word: ok"` with `max_tokens: 16`, a 60 s timeout, no redirects. `classify_probe` (`:43`) maps the result by keywords to three codes: `provider_auth_failed` (401 / "api key"…), `model_invalid` ("model" / "not found"…), `provider_unreachable` (timeouts, connection errors, and everything else, including 429 and 5xx).
 
 ### 2.6 Where user preferences live
 
 - `profiles.settings` (JSONB, `rust-api/crates/db/src/entity/profiles.rs:47`) is a namespaced bag `{namespace: {key: value}}` (`rust-api/crates/services/src/user_settings.rs`).
-- The profile PATCH validates a client patch against a declared schema and **rejects unknown namespaces** (`validate_settings_patch`, `:169`); `merge_settings` (`:220`) keeps every stored namespace whose value is an object, declared or not. OSS declares no namespaces; the cloud adds its own (`rust-cloud/crates/cloud-api/src/assistant/user_settings.rs`).
+- The profile PATCH validates a client patch against a declared schema and **rejects unknown namespaces** (`validate_settings_patch`, `:169`); `merge_settings` (`:220`) keeps every stored namespace whose value is an object, declared or not. OSS declares no namespaces; the cloud adds its own.
 
 ### 2.7 Out of scope: editor AI
 
@@ -69,19 +69,19 @@ The page/editor AI endpoints (`/api/workspaces/{slug}/ai-assistant/`, `/rephrase
 
 ## 3. Decisions
 
-| ID | Decision |
-|---|---|
-| D-1 | One catalog, edited in god mode, feeds all three surfaces. |
-| D-2 | Each surface has its own saved choice. The list is shared; the choice is not. |
-| D-3 | The choice is stored on `profiles` as JSONB (revision 2: in the existing `profiles.settings` bag, section 4.1). |
-| D-4 | Changing the model in the composer picker changes that surface's default. No per-conversation model. |
-| D-5 | All three choices are made in Assistant Settings. The desktop agent's status area links there. |
-| D-6 | BYOK model IDs are typed by the user. No provider model discovery. |
-| D-7 | A BYOK key holds a list of model IDs. A new key cannot be saved without at least one. |
-| D-8 | Removing a model is always allowed. Removing the last one asks for confirmation and then deletes the key. |
-| D-9 | Every added model ID is smoke-tested before it is saved. |
-| D-10 | The assistant picker shows catalog and BYOK models in one list. The same model ID through two connections is two choices. |
-| D-11 | An invalid saved choice falls back to the catalog default. |
+| ID   | Decision                                                                                                                                                                                        |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D-1  | One catalog, edited in god mode, feeds all three surfaces.                                                                                                                                      |
+| D-2  | Each surface has its own saved choice. The list is shared; the choice is not.                                                                                                                   |
+| D-3  | The choice is stored on `profiles` as JSONB (revision 2: in the existing `profiles.settings` bag, section 4.1).                                                                                 |
+| D-4  | Changing the model in the composer picker changes that surface's default. No per-conversation model.                                                                                            |
+| D-5  | All three choices are made in Assistant Settings. The desktop agent's status area links there.                                                                                                  |
+| D-6  | BYOK model IDs are typed by the user. No provider model discovery.                                                                                                                              |
+| D-7  | A BYOK key holds a list of model IDs. A new key cannot be saved without at least one.                                                                                                           |
+| D-8  | Removing a model is always allowed. Removing the last one asks for confirmation and then deletes the key.                                                                                       |
+| D-9  | Every added model ID is smoke-tested before it is saved.                                                                                                                                        |
+| D-10 | The assistant picker shows catalog and BYOK models in one list. The same model ID through two connections is two choices.                                                                       |
+| D-11 | An invalid saved choice falls back to the catalog default.                                                                                                                                      |
 | D-12 | The Pi Dash Agent stays OpenHub-only (BYOK keys are never sent to a client). OSS gets the same multi-model BYOK list and per-surface choice. Temporary smoke-test failures may be saved anyway. |
 
 ## 4. Data model
@@ -93,9 +93,9 @@ Stored in the existing bag under the namespace `assistant_models`:
 ```json
 {
   "assistant_models": {
-    "web_assistant":     { "model": "moonshotai/kimi-k3", "connection_id": "6f1c…" },
+    "web_assistant": { "model": "moonshotai/kimi-k3", "connection_id": "6f1c…" },
     "desktop_assistant": { "model": "gpt-6", "connection_id": "a93e…" },
-    "agent":             { "model": "deepseek/deepseek-v4-pro" }
+    "agent": { "model": "deepseek/deepseek-v4-pro" }
   }
 }
 ```
@@ -160,15 +160,15 @@ One resolver per build: `(user, surface) → Resolution { effective: Choice | No
 
 `AssistantModelSeam` (`rust-api/crates/services/src/extensions.rs:173`) and `TurnSeam` (`rust-api/crates/jobs/src/assistant/run_turn.rs`):
 
-| Method | Change |
-|---|---|
-| `has_usable_llm_config(user_id, has_api_key)` | gains `surface`. True when the resolver finds a choice. |
-| `pidash_agent_profile(…)` / `pidash_agent_credential(…)` | resolve with `Surface::Agent`. |
-| `model_label(…)` | gains `surface`. |
-| `generate_title(TitleRequest)` | `TitleRequest` gains `surface`. |
-| new `resolve_choice(user_id, surface)` | returns the `Resolution` (used by section 6.1 GET). |
-| new `validate_choice(user_id, surface, entry)` | section 6.1 PUT validation. |
-| `TurnSeam::resolve_model` / `model_label` | read `ctx.surface`. |
+| Method                                                   | Change                                                  |
+| -------------------------------------------------------- | ------------------------------------------------------- |
+| `has_usable_llm_config(user_id, has_api_key)`            | gains `surface`. True when the resolver finds a choice. |
+| `pidash_agent_profile(…)` / `pidash_agent_credential(…)` | resolve with `Surface::Agent`.                          |
+| `model_label(…)`                                         | gains `surface`.                                        |
+| `generate_title(TitleRequest)`                           | `TitleRequest` gains `surface`.                         |
+| new `resolve_choice(user_id, surface)`                   | returns the `Resolution` (used by section 6.1 GET).     |
+| new `validate_choice(user_id, surface, entry)`           | section 6.1 PUT validation.                             |
+| `TurnSeam::resolve_model` / `model_label`                | read `ctx.surface`.                                     |
 
 All callers in section 2.3 pass `Surface::Agent`. The direct CE call at `v1_work_items/handlers_actions.rs:1032` moves behind the seam, so the cloud build answers it. **Check during implementation** whether that direct call is already wrong in cloud today (it ignores the OpenHub lane); if so, fix it in the same change.
 
@@ -192,12 +192,12 @@ All callers in section 2.3 pass `Surface::Agent`. The direct CE call at `v1_work
 {
   "surfaces": {
     "web_assistant": {
-      "saved":     { "model": "modelC", "connection_id": "a93e…" },
+      "saved": { "model": "modelC", "connection_id": "a93e…" },
       "effective": { "model": "openhub_free_llm", "connection_id": "6f1c…" },
       "fallback_reason": "model_removed"
     },
     "desktop_assistant": { "saved": null, "effective": { "…": "…" }, "fallback_reason": "none_saved" },
-    "agent":             { "saved": null, "effective": null, "fallback_reason": "lane_unavailable" }
+    "agent": { "saved": null, "effective": null, "fallback_reason": "lane_unavailable" }
   }
 }
 ```
@@ -228,11 +228,18 @@ All three write paths: OSS `/config/`, cloud `/config/` override, cloud `/connec
 - Every write runs the smoke test (section 7.2) and returns per-ID results:
 
 ```json
-{ "models": [
-    { "model": "gpt-6",   "status": "verified" },
-    { "model": "gpt-6.3", "status": "failed", "code": "model_invalid", "detail": "Model not accepted by the provider." },
+{
+  "models": [
+    { "model": "gpt-6", "status": "verified" },
+    {
+      "model": "gpt-6.3",
+      "status": "failed",
+      "code": "model_invalid",
+      "detail": "Model not accepted by the provider."
+    },
     { "model": "gpt-6.2", "status": "unverified", "code": "provider_unreachable" }
-] }
+  ]
+}
 ```
 
 - A write is rejected (`400 model_test_failed`, same per-ID body, nothing saved) when any new ID is `failed`, or when an ID is `unverified` and the body did not set `"save_unverified": true` ("Save anyway").
@@ -260,11 +267,11 @@ The picker marks the effective choice. When `fallback_reason` is set and `saved`
 - **What:** the existing probe (`probe.rs`), unchanged prompt and `max_tokens: 16`, after the existing base-URL SSRF check. At most **4 probes in parallel** per request and a **20 s** per-probe timeout for save-time tests (the 60 s timeout stays for the single-model test button), so a 20-model save finishes in about 100 s at worst. The frontend shows per-ID progress.
 - **Result mapping** (on the existing `classify_probe` codes):
 
-| Probe code | Status | Save |
-|---|---|---|
-| success | `verified` | saved, `model_verified_at[id] = now` |
-| `provider_auth_failed`, `model_invalid` | `failed` | blocked; the form shows the detail next to the ID |
-| `provider_unreachable` | `unverified` | "Save anyway"; saved without a `model_verified_at` entry |
+| Probe code                              | Status       | Save                                                     |
+| --------------------------------------- | ------------ | -------------------------------------------------------- |
+| success                                 | `verified`   | saved, `model_verified_at[id] = now`                     |
+| `provider_auth_failed`, `model_invalid` | `failed`     | blocked; the form shows the detail next to the ID        |
+| `provider_unreachable`                  | `unverified` | "Save anyway"; saved without a `model_verified_at` entry |
 
 - `provider_unreachable` also covers a wrong base URL, so "Save anyway" can save a dead endpoint. That is accepted: the model shows "not verified" and the first turn shows the provider error with the model and connection named.
 - A new key is saved only if no new ID is `failed` (the user fixes or removes those first).
@@ -294,18 +301,18 @@ The picker marks the effective choice. When `fallback_reason` is set and `saved`
 
 ## 8. OSS and cloud split
 
-| Piece | OSS (`pi-dash`) | Cloud (`private-pi-dash`) |
-|---|---|---|
-| `Surface` type, seam signature changes | ✓ | implement the new signatures |
-| `assistant_turn.surface`, `TurnContext.surface`, stamping in `post_message` | ✓ | |
-| `settings.assistant_models` read/write helpers | ✓ | uses them through `pidash-sdk` |
-| `model-selection` endpoints | ✓ route + OSS validation | `validate_choice` / `resolve_choice` |
-| Resolver | OSS (config only) | `provider.rs` / `connections.rs` |
-| Agent gates in section 2.3 pass `Surface::Agent` | ✓ | follows from the seam |
-| BYOK `models` / `model_verified_at` | `assistant_user_llm_config` + `/config/` | connection row + `/connections/` + `/config/` override |
-| Smoke test on save, per-model test | `llm_config.rs`, `probe.rs` (parallel cap, save timeout) | `connections_routes.rs`, `config.rs` |
-| `openhub_model_labels` | | connections list |
-| Merged picker, Settings "Models", BYOK editor | `web_new` (both editions) | |
+| Piece                                                                       | OSS (`pi-dash`)                                          | Cloud (`private-pi-dash`)                              |
+| --------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------ |
+| `Surface` type, seam signature changes                                      | ✓                                                        | implement the new signatures                           |
+| `assistant_turn.surface`, `TurnContext.surface`, stamping in `post_message` | ✓                                                        |                                                        |
+| `settings.assistant_models` read/write helpers                              | ✓                                                        | uses them through `pidash-sdk`                         |
+| `model-selection` endpoints                                                 | ✓ route + OSS validation                                 | `validate_choice` / `resolve_choice`                   |
+| Resolver                                                                    | OSS (config only)                                        | `provider.rs` / `connections.rs`                       |
+| Agent gates in section 2.3 pass `Surface::Agent`                            | ✓                                                        | follows from the seam                                  |
+| BYOK `models` / `model_verified_at`                                         | `assistant_user_llm_config` + `/config/`                 | connection row + `/connections/` + `/config/` override |
+| Smoke test on save, per-model test                                          | `llm_config.rs`, `probe.rs` (parallel cap, save timeout) | `connections_routes.rs`, `config.rs`                   |
+| `openhub_model_labels`                                                      |                                                          | connections list                                       |
+| Merged picker, Settings "Models", BYOK editor                               | `web_new` (both editions)                                |                                                        |
 
 ## 9. Implementation plan
 
@@ -314,7 +321,7 @@ The picker marks the effective choice. When `fallback_reason` is set and `saved`
 Schema ownership is moving from Django to a native Rust migrator (NEWPIDASH-379 design, PR #3463; migrator NEWPIDASH-380, PR #3468).
 
 - If NEWPIDASH-380 has merged when this starts: add the OSS columns (sections 4.3, 4.4) as Rust migrations, and the cloud columns through the cloud's migration path that 380 defines.
-- If not: add Django migrations (`apps/api/pi_dash/assistant/migrations/0005_…`; `pi_dash_cloud/assistant/migrations/…`) plus the matching cloud migration port (`cloud-migration` PORTS), as the schema-ownership doc describes for the transition window.
+- If not: add Django migrations (`apps/api/pi_dash/assistant/migrations/0005_…`, and the cloud edition's) plus the matching cloud migration port, as the schema-ownership doc describes for the transition window.
 - `profiles` needs no migration (section 4.1).
 
 ### 9.2 Order
@@ -338,7 +345,7 @@ Each slice ships alone: after 1 to 3 the OSS build is complete; after 4 and 5 th
 - BYOK validation: trim, duplicates, 255 characters, 20-ID cap, empty list rejected, `model_name`-only bodies still work; backfill.
 - Smoke test: each probe code maps to `verified` / `failed` / `unverified`; "Save anyway" required for `unverified`; key or base-URL change re-tests every ID; parallel cap respected.
 - Frontend: merged order and labels, fallback notice, last-model confirmation calls DELETE, composer writes only its own surface.
-- Contract tests under `rust-api/contract-tests/assistant/` and `rust-cloud/contract-tests/assistant/` for new and changed endpoints.
+- Contract tests under `rust-api/contract-tests/assistant/` and the cloud edition's contract tests for new and changed endpoints.
 
 ## 11. Follow-ups (not in this design)
 
@@ -352,7 +359,7 @@ Each slice ships alone: after 1 to 3 the OSS build is complete; after 4 and 5 th
 
 None. Resolved in revision 2:
 
-- **Free plan and BYOK** (product owner, 2026-11-22): BYOK is allowed on every cloud plan. Checked in code: the quota middleware (`rust-cloud/crates/cloud-api/src/quotas.rs`) limits only project and work-item creation paths (`CREATE_LIMITED_PATHS`, `:88`), and the connection and `/config/` handlers (`assistant/connections_routes.rs`, `assistant/config.rs`) have no plan check. The only plan rule on models stays the free-plan rule on paid OpenHub models (section 5 step 1).
+- **Free plan and BYOK** (product owner, 2026-11-22): BYOK is allowed on every cloud plan. Checked in code: the cloud quota middleware limits only project and work-item creation paths, and the connection and `/config/` handlers have no plan check. The only plan rule on models stays the free-plan rule on paid OpenHub models (section 5 step 1).
 
 ## 13. Revision 2: review changes
 

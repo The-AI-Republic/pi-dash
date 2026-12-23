@@ -19,7 +19,7 @@
 //!
 //! The archive is fetched from the same GitHub release as `pidash`, at its
 //! immutable tag, and only after the release's signed manifest verified; the
-//! archive must match its signed digest and its Pi Dash Agent payload must be
+//! archive must match its signed digest and its Open Dash Agent payload must be
 //! complete before anything is installed (`crate::release`). Only the
 //! archive's `engine/` tree is used here; `pidash update` also installs the
 //! archive's `pidash` from the same verified bytes.
@@ -34,7 +34,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-/// Base of the release download URLs: `<base>/pidash-v<version>/<asset>`.
+/// Base of the release download URLs: `<base>/<tag>/<asset>`, where the tag
+/// is `opendash-v<version>` or the legacy `pidash-v<version>`
+/// (`crate::release::tags_for`).
 pub const DEFAULT_RELEASE_DOWNLOAD_URL: &str =
     concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/download");
 
@@ -46,13 +48,10 @@ pub const RELEASE_DOWNLOAD_URL_ENV: &str = "PIDASH_RELEASE_DOWNLOAD_URL";
 /// Target triple this binary was built for (`build.rs`).
 pub const BUILD_TARGET: &str = env!("PIDASH_BUILD_TARGET");
 
-/// cargo-dist's archive name for a target.
+/// cargo-dist's `pidash-v` archive name for a target. An install's own
+/// archive depends on its line: [`crate::util::self_exe::Line::archive_name`].
 pub fn archive_name(target: &str) -> String {
-    if target.contains("windows") {
-        format!("pidash-{target}.zip")
-    } else {
-        format!("pidash-{target}.tar.xz")
-    }
+    crate::util::self_exe::Line::Pidash.archive_name(target)
 }
 
 /// `std::fs::canonicalize` returns `\\?\C:\...` verbatim paths on Windows,
@@ -134,7 +133,7 @@ pub fn is_installed(root: &Path, version: &str, windows: bool, linux: bool) -> b
 }
 
 /// Download the signed release `cli_version` for this build's target, verify
-/// it (`crate::release`), and install its Pi Dash Agent version directories
+/// it (`crate::release`), and install its Open Dash Agent version directories
 /// under `root`. A release that fails verification installs nothing.
 pub async fn install_release(cli_version: &str, root: &Path) -> Result<InstallOutcome> {
     let downloads = env_or(RELEASE_DOWNLOAD_URL_ENV, DEFAULT_RELEASE_DOWNLOAD_URL);
@@ -144,6 +143,7 @@ pub async fn install_release(cli_version: &str, root: &Path) -> Result<InstallOu
         BUILD_TARGET,
         root,
         &crate::release::Signatures::Sigstore,
+        crate::util::self_exe::install_line(),
     )
     .await
 }
@@ -154,24 +154,132 @@ async fn install_release_from(
     target: &str,
     root: &Path,
     signatures: &crate::release::Signatures,
+    line: crate::util::self_exe::Line,
 ) -> Result<InstallOutcome> {
     let windows = target.contains("windows");
     let linux = target.contains("linux");
     let staging = create_staging(root).await?;
     let result = async {
-        let staged =
-            crate::release::fetch_and_stage(base, cli_version, target, staging.path(), signatures)
-                .await?;
+        let staged = crate::release::fetch_and_stage(
+            base,
+            cli_version,
+            target,
+            staging.path(),
+            signatures,
+            line,
+        )
+        .await?;
         let root = root.to_path_buf();
         let tag = staged.tag.clone();
         blocking(move || install_from_extracted(&staged.extracted, &root, windows, linux))
             .await
-            .with_context(|| format!("installing the Pi Dash Agent from {tag}"))
+            .with_context(|| format!("installing the Open Dash Agent from {tag}"))
     }
     .await;
     // Dropping the staging directory removes it; do that off the runtime too.
     let _ = tokio::task::spawn_blocking(move || drop(staging)).await;
     result
+}
+
+/// Verify a release the caller already downloaded into `dir` (its signed
+/// manifest, the manifest's Sigstore bundle and this target's archive, by
+/// their asset names) exactly as [`install_release`] verifies a download, and
+/// install its Open Dash Agent under `root`. `install.sh` and `install.ps1` run
+/// this from the new `pidash` before they install it, so a release that fails
+/// any check changes nothing. `dir` is only read.
+pub async fn install_release_dir(
+    dir: &Path,
+    cli_version: &str,
+    root: &Path,
+) -> Result<InstallOutcome> {
+    install_from_release_dir(
+        dir,
+        cli_version,
+        BUILD_TARGET,
+        root,
+        &crate::release::Signatures::Sigstore,
+        crate::util::self_exe::install_line(),
+    )
+    .await
+}
+
+async fn install_from_release_dir(
+    dir: &Path,
+    cli_version: &str,
+    target: &str,
+    root: &Path,
+    signatures: &crate::release::Signatures,
+    line: crate::util::self_exe::Line,
+) -> Result<InstallOutcome> {
+    let windows = target.contains("windows");
+    let linux = target.contains("linux");
+    // On a fresh machine the engine root and some of its parents do not
+    // exist yet. The staging directory has to live inside the root (the
+    // engine is moved into place with a rename), so they are created here
+    // and removed again if the release is refused.
+    let created_from = first_missing_ancestor(root);
+    let staging = create_staging(root).await?;
+    let result = async {
+        // Copy into the staging directory inside `root`: the engine is moved
+        // into place with a rename, and `dir` (a temp directory) may be on
+        // another filesystem. A file missing here is reported by the
+        // verification below, which names it.
+        let (manifest_name, bundle_name) = crate::release::manifest_files(line);
+        let names = [
+            manifest_name.to_string(),
+            bundle_name.to_string(),
+            line.archive_name(target),
+        ];
+        {
+            let (dir, staging) = (dir.to_path_buf(), staging.path().to_path_buf());
+            blocking(move || {
+                for name in names {
+                    let src = dir.join(&name);
+                    if src.is_file() {
+                        std::fs::copy(&src, staging.join(&name))
+                            .with_context(|| format!("copying {}", src.display()))?;
+                    }
+                }
+                Ok(())
+            })
+            .await?;
+        }
+        let staged =
+            crate::release::stage_from_dir(staging.path(), cli_version, target, signatures, line)
+                .await?;
+        let root = root.to_path_buf();
+        let tag = staged.tag.clone();
+        blocking(move || install_from_extracted(&staged.extracted, &root, windows, linux))
+            .await
+            .with_context(|| format!("installing the Open Dash Agent from {tag}"))
+    }
+    .await;
+    let _ = tokio::task::spawn_blocking(move || drop(staging)).await;
+    if result.is_err()
+        && let Some(top) = created_from
+    {
+        remove_empty_dirs(root, &top);
+    }
+    result
+}
+
+/// The highest ancestor of `path` (or `path` itself) that does not exist,
+/// or `None` when `path` already exists.
+fn first_missing_ancestor(path: &Path) -> Option<PathBuf> {
+    path.ancestors()
+        .take_while(|p| !p.as_os_str().is_empty() && !p.exists())
+        .last()
+        .map(Path::to_path_buf)
+}
+
+/// Remove `path` and its parents up to and including `top`, stopping at the
+/// first one that is not empty (another installer may have written there).
+fn remove_empty_dirs(path: &Path, top: &Path) {
+    for dir in path.ancestors() {
+        if std::fs::remove_dir(dir).is_err() || dir == top {
+            break;
+        }
+    }
 }
 
 /// A staging directory inside `root` (created if needed), removed on drop.
@@ -201,7 +309,7 @@ where
 /// Every `engine/<version>/` in an extracted release archive, each checked
 /// to hold a regular engine binary and every sandbox helper for the
 /// platform. An archive with no engine version, or with an incomplete one,
-/// is refused: this is the Pi Dash Agent payload check that runs before
+/// is refused: this is the Open Dash Agent payload check that runs before
 /// anything is installed.
 pub(crate) fn payload_versions(
     extracted: &Path,
@@ -209,7 +317,7 @@ pub(crate) fn payload_versions(
     linux: bool,
 ) -> Result<Vec<(String, PathBuf)>> {
     let engine_dir = find_engine_dir(extracted)
-        .context("the Pi Dash Agent payload is missing from the release archive")?;
+        .context("the Open Dash Agent payload is missing from the release archive")?;
     let binary_name = super::binary_name(windows);
 
     let mut versions: Vec<(String, PathBuf)> = Vec::new();
@@ -873,6 +981,16 @@ mod tests {
     /// the base URL. Enough of a server for reqwest's GETs.
     #[cfg(unix)]
     async fn serve(files: Vec<(String, Vec<u8>)>) -> String {
+        serve_with_status(files, Vec::new()).await
+    }
+
+    /// [`serve`], but every path in `statuses` answers with that status line
+    /// and an empty body.
+    #[cfg(unix)]
+    async fn serve_with_status(
+        files: Vec<(String, Vec<u8>)>,
+        statuses: Vec<(String, &'static str)>,
+    ) -> String {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -882,15 +1000,21 @@ mod tests {
                     return;
                 };
                 let files = files.clone();
+                let statuses = statuses.clone();
                 tokio::spawn(async move {
                     let mut buf = vec![0u8; 8192];
                     let n = sock.read(&mut buf).await.unwrap_or(0);
                     let req = String::from_utf8_lossy(&buf[..n]).to_string();
                     let path = req.split_whitespace().nth(1).unwrap_or("").to_string();
-                    let (status, body) = match files.iter().find(|(p, _)| *p == path) {
-                        Some((_, b)) => ("200 OK", b.clone()),
-                        None => ("404 Not Found", Vec::new()),
-                    };
+                    let (status, body) =
+                        if let Some((_, s)) = statuses.iter().find(|(p, _)| *p == path) {
+                            (*s, Vec::new())
+                        } else {
+                            match files.iter().find(|(p, _)| *p == path) {
+                                Some((_, b)) => ("200 OK", b.clone()),
+                                None => ("404 Not Found", Vec::new()),
+                            }
+                        };
                     let head = format!(
                         "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
                         body.len()
@@ -904,7 +1028,7 @@ mod tests {
         format!("http://{addr}")
     }
 
-    /// The files of a runner release `pidash-v<cli_version>` carrying
+    /// The files of a runner release `opendash-v<cli_version>` carrying
     /// `body` as this target's archive, served at `/<tag>/<name>`, with a
     /// manifest over `signed` (the archive's bytes as the release signed
     /// them).
@@ -916,11 +1040,24 @@ mod tests {
         signed: &[u8],
     ) -> Vec<(String, Vec<u8>)> {
         let tag = crate::release::tag_for(cli_version);
+        release_files_at(&tag, &tag, target, body, signed)
+    }
+
+    /// [`release_files`] served at `/<tag>/<name>`, with a manifest that
+    /// names `manifest_tag`.
+    #[cfg(unix)]
+    fn release_files_at(
+        tag: &str,
+        manifest_tag: &str,
+        target: &str,
+        body: Vec<u8>,
+        signed: &[u8],
+    ) -> Vec<(String, Vec<u8>)> {
         let manifest = serde_json::json!({
             "schema": 1,
             "family": "runner",
             "repository": crate::release::repository(),
-            "tag": tag,
+            "tag": manifest_tag,
             "commit": "0123456789abcdef0123456789abcdef01234567",
             "assets": {
                 archive_name(target): {
@@ -977,6 +1114,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap();
@@ -1011,6 +1149,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap_err();
@@ -1036,6 +1175,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::RejectAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap_err();
@@ -1069,6 +1209,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap_err();
@@ -1077,6 +1218,153 @@ mod tests {
             "{err:#}"
         );
         assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn install_release_fetches_the_opendash_tag_first() {
+        // Both tags are published; the Open Dash one is used. The legacy
+        // release here would fail its digest check, so using it would fail.
+        let target = "x86_64-unknown-linux-gnu";
+        let body = tarball_with_pidash(target, "0.153.4");
+        let mut files = release_files("0.1.40", target, body.clone(), &body);
+        let legacy = crate::release::legacy_tag_for("0.1.40");
+        files.extend(release_files_at(&legacy, &legacy, target, body, b"other"));
+        let base = serve(files).await;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("engine");
+        let outcome = install_release_from(
+            &base,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome.installed, vec!["0.153.4".to_string()]);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn install_release_falls_back_to_the_legacy_tag_on_404() {
+        // A release published only under `pidash-v<version>`.
+        let target = "x86_64-unknown-linux-gnu";
+        let body = tarball_with_pidash(target, "0.153.4");
+        let legacy = crate::release::legacy_tag_for("0.1.40");
+        let base = serve(release_files_at(
+            &legacy,
+            &legacy,
+            target,
+            body.clone(),
+            &body,
+        ))
+        .await;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("engine");
+        let outcome = install_release_from(
+            &base,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome.installed, vec!["0.153.4".to_string()]);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn install_release_does_not_fall_back_on_other_errors() {
+        // Only a 404 means "no release at this tag". A server error at the
+        // Open Dash tag stops the install, though the legacy tag is good.
+        let target = "x86_64-unknown-linux-gnu";
+        let body = tarball_with_pidash(target, "0.153.4");
+        let legacy = crate::release::legacy_tag_for("0.1.40");
+        let manifest_path = format!(
+            "/{}/{}",
+            crate::release::tag_for("0.1.40"),
+            crate::release::MANIFEST_NAME
+        );
+        let base = serve_with_status(
+            release_files_at(&legacy, &legacy, target, body.clone(), &body),
+            vec![(manifest_path, "500 Internal Server Error")],
+        )
+        .await;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("engine");
+        let err = install_release_from(
+            &base,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("500"), "{err:#}");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn install_release_wants_the_manifest_of_the_tag_it_fetched() {
+        // The legacy release's manifest served under the Open Dash tag: the
+        // signed tag must be the one the files were downloaded from.
+        let target = "x86_64-unknown-linux-gnu";
+        let body = tarball_with_pidash(target, "0.153.4");
+        let base = serve(release_files_at(
+            &crate::release::tag_for("0.1.40"),
+            &crate::release::legacy_tag_for("0.1.40"),
+            target,
+            body.clone(),
+            &body,
+        ))
+        .await;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("engine");
+        let err = install_release_from(
+            &base,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("wrong tag"), "{err:#}");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn install_release_reports_both_tags_when_neither_has_a_release() {
+        let base = serve(Vec::new()).await;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("engine");
+        let err = install_release_from(
+            &base,
+            "0.1.40",
+            "x86_64-unknown-linux-gnu",
+            &root,
+            &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
+        )
+        .await
+        .unwrap_err();
+        let err = format!("{err:#}");
+        for tag in crate::release::tags_for("0.1.40") {
+            assert!(err.contains(&tag), "{err}");
+        }
     }
 
     #[cfg(unix)]
@@ -1099,6 +1387,7 @@ mod tests {
             target,
             &root,
             &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
         )
         .await
         .unwrap();
@@ -1108,6 +1397,184 @@ mod tests {
             b"running engine"
         );
         assert_eq!(fs::read(root.join("0.153.4/bwrap")).unwrap(), b"helper");
+    }
+
+    /// Write a release's files into `dir` by asset name, the way install.sh
+    /// and install.ps1 leave them before `pidash engine install --from`.
+    #[cfg(unix)]
+    fn write_release_dir(dir: &Path, files: Vec<(String, Vec<u8>)>) {
+        fs::create_dir_all(dir).unwrap();
+        for (url_path, bytes) in files {
+            let name = url_path.rsplit('/').next().unwrap();
+            fs::write(dir.join(name), bytes).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_downloaded_release_is_verified_and_its_agent_installed() {
+        let target = "x86_64-unknown-linux-gnu";
+        let body = tarball_with_pidash(target, "0.153.4");
+        let tmp = tempfile::tempdir().unwrap();
+        let downloaded = tmp.path().join("download");
+        write_release_dir(
+            &downloaded,
+            release_files("0.1.40", target, body.clone(), &body),
+        );
+        // The engine root is on another path than the download (install.sh
+        // downloads into a temp dir and installs under ~/.local).
+        let root = tmp.path().join("home/.local/lib/pidash/engine");
+
+        let outcome = install_from_release_dir(
+            &downloaded,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome.installed, vec!["0.153.4".to_string()]);
+        assert!(root.join("0.153.4/pidash-agent-engine").is_file());
+        // The download is left for the caller, unchanged.
+        assert!(downloaded.join(archive_name(target)).is_file());
+        assert!(!downloaded.join("x").exists());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_downloaded_release_with_a_mixed_archive_installs_nothing() {
+        let target = "x86_64-unknown-linux-gnu";
+        let body = tarball_with_pidash(target, "0.153.4");
+        let tmp = tempfile::tempdir().unwrap();
+        let downloaded = tmp.path().join("download");
+        write_release_dir(
+            &downloaded,
+            release_files("0.1.40", target, body, b"other build"),
+        );
+        // As on a fresh machine: none of the engine root's parents exist.
+        let root = tmp.path().join("lib/pidash/engine");
+
+        let err = install_from_release_dir(
+            &downloaded,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("digest mismatch"), "{err:#}");
+        // A rejected release leaves no directory behind, parents included.
+        assert!(!tmp.path().join("lib").exists(), "lib/ was left behind");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_unsigned_downloaded_release_installs_nothing() {
+        let target = "x86_64-unknown-linux-gnu";
+        let body = tarball_with_pidash(target, "0.153.4");
+        let tmp = tempfile::tempdir().unwrap();
+        let downloaded = tmp.path().join("download");
+        write_release_dir(
+            &downloaded,
+            release_files("0.1.40", target, body.clone(), &body),
+        );
+        let root = tmp.path().join("engine");
+
+        let err = install_from_release_dir(
+            &downloaded,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::RejectAll,
+            crate::util::self_exe::Line::Pidash,
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("does not verify"), "{err:#}");
+        // A rejected release on a fresh machine leaves no engine directory.
+        assert!(!root.exists(), "{} was left behind", root.display());
+
+        // And with no bundle at all.
+        fs::remove_file(downloaded.join(crate::release::BUNDLE_NAME)).unwrap();
+        let err = install_from_release_dir(
+            &downloaded,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            format!("{err:#}").contains(crate::release::BUNDLE_NAME),
+            "{err:#}"
+        );
+        // A rejected release on a fresh machine leaves no engine directory.
+        assert!(!root.exists(), "{} was left behind", root.display());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn runner_assets_pass_but_the_agent_payload_fails_and_the_active_engine_stays() {
+        let target = "x86_64-unknown-linux-gnu";
+        // A signed archive whose pidash is fine but whose engine directory
+        // lacks the sandbox helpers.
+        let src_tmp = tempfile::tempdir().unwrap();
+        let top = src_tmp.path().join("src").join(format!("pidash-{target}"));
+        let engine = top.join("engine/0.160.0");
+        fs::create_dir_all(&engine).unwrap();
+        fs::write(engine.join("pidash-agent-engine"), b"new engine").unwrap();
+        fs::write(top.join("pidash"), b"pidash").unwrap();
+        let archive = src_tmp.path().join("a.tar.gz");
+        assert!(
+            std::process::Command::new("tar")
+                .arg("-czf")
+                .arg(&archive)
+                .arg("-C")
+                .arg(src_tmp.path().join("src"))
+                .arg(format!("pidash-{target}"))
+                .status()
+                .unwrap()
+                .success()
+        );
+        let body = fs::read(&archive).unwrap();
+
+        let tmp = tempfile::tempdir().unwrap();
+        let downloaded = tmp.path().join("download");
+        write_release_dir(
+            &downloaded,
+            release_files("0.1.40", target, body.clone(), &body),
+        );
+        let root = tmp.path().join("engine");
+        let active = stage_archive_tree(&tmp.path().join("active"), "0.153.4", false, true);
+        fs::create_dir_all(&root).unwrap();
+        fs::rename(&active, root.join("0.153.4")).unwrap();
+
+        let err = install_from_release_dir(
+            &downloaded,
+            "0.1.40",
+            target,
+            &root,
+            &crate::release::Signatures::AcceptAll,
+            crate::util::self_exe::Line::Pidash,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            format!("{err:#}").contains("Open Dash Agent payload"),
+            "{err:#}"
+        );
+        let names: Vec<_> = fs::read_dir(&root)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(names, vec!["0.153.4".to_string()]);
+        assert!(version_dir_complete(&root.join("0.153.4"), false, true));
     }
 
     #[test]

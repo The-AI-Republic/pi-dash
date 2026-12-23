@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Live event feed for one chat session (NEWFRONT-551, RUN-029). Subscribes
@@ -11,7 +11,7 @@
 
 import * as React from "react";
 
-import type { ChatEvent, ChatMessage } from "@pidash/api-client";
+import type { ChatEvent, ChatMessage } from "@open-dash/api-client";
 
 import {
   activityRows,

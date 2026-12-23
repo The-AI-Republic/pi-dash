@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public engagement cache writes (parity/specs/space.md §3.8, SPC-047/048).
@@ -8,7 +8,7 @@
 // before the reconcile refetch lands.
 
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
-import type { SpaceBoardIssue, SpaceBoardIssueDetail, SpaceBoardIssuePage } from "@pidash/api-client";
+import type { SpaceBoardIssue, SpaceBoardIssueDetail, SpaceBoardIssuePage } from "@open-dash/api-client";
 
 import { spaceKeys } from "../api/keys.js";
 

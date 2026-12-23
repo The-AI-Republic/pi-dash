@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Worklog sidebar section (parity/specs/issues.md §16, ISS-206, cloud
@@ -8,8 +8,8 @@
 // anyone's; everyone else reads. A failed read offers a retry instead
 // of an empty section.
 
-import { Button, Dialog, IconButton, Skeleton } from "@pidash/kit";
-import type { WorklogEntry } from "@pidash/api-client";
+import { Button, Dialog, IconButton, Skeleton } from "@open-dash/kit";
+import type { WorklogEntry } from "@open-dash/api-client";
 import { Pencil, X } from "lucide-react";
 import * as React from "react";
 

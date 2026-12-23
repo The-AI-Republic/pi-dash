@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Oracle scenarios (NEWFRONT-179): the add-runner modal — entries in both
@@ -577,7 +577,7 @@ test(
         expect(await driver.addRunnerShellOptions()).toEqual(["macOS/Linux", "PowerShell", "Command Prompt"]);
         expect(await driver.addRunnerActiveShell()).toBe("macOS/Linux");
         const posix = (await driver.addRunnerCommandText()) ?? "";
-        expect(posix).toContain("pidash runner add \\");
+        expect(posix).toContain("opendash runner add \\");
         expect(posix.split("\n").length).toBeGreaterThan(1);
         expect(posix).toContain(`--project ${identifier}`);
         expect(posix).toContain(`--pod ${pod.name}`);
@@ -593,7 +593,7 @@ test(
         expect(await driver.addRunnerActiveShell()).toBe("PowerShell");
         const ps = (await driver.addRunnerCommandText()) ?? "";
         expect(ps).not.toContain("\n");
-        expect(ps).toContain("pidash runner add --url ");
+        expect(ps).toContain("opendash runner add --url ");
         expect(ps).toContain("--working-dir '/tmp/parity work'");
         await driver.addRunnerPickShell("Command Prompt");
         expect(await driver.addRunnerActiveShell()).toBe("Command Prompt");

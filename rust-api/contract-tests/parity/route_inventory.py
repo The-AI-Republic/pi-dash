@@ -1,4 +1,4 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
@@ -431,14 +431,6 @@ def _gap_for_unmatched(dj: dict) -> str:
         }
     ):
         return "G7"
-    if path == "/api/v1/workspaces/{slug}/projects/{project_id}/work-items/{issue_id}/tree/":
-        # PDASHOSS01-405: Django side merged (#3490); the Rust port is the
-        # open new-system PR #3491, which deletes this rule and its row.
-        return "G8"
-    if path == "/api/runners/{runner_id}/sample/":
-        # PDASHOSS01-395: Django side merged (#3561); the Rust port is the
-        # open new-system PR #3564, which deletes this rule and its row.
-        return "G9"
     return "G0"
 
 

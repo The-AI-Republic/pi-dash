@@ -1,10 +1,10 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Inbox stream tabs (written from parity/specs/notifications.md §2,
 // NTF-002). Exactly two tabs; each badge mirrors its server total and
 // hides at zero. Tab state lives in the inbox view, never in the address.
-import { Badge } from "@pidash/kit";
+import { Badge } from "@open-dash/kit";
 import * as React from "react";
 
 import { NOTIFICATION_TABS, type NotificationTab } from "../lib/stream.js";

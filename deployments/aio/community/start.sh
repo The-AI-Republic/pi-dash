@@ -7,14 +7,15 @@ print_header(){
         clear || true
     fi
     echo "------------------------------------------------"
-    echo "Pi Dash Community (All-In-One)"
+    echo "Open Dash Community (All-In-One)"
     echo "------------------------------------------------"
     echo ""
     echo "You are required to pass below environment variables to the script"
-    echo "    DOMAIN_NAME, DATABASE_URL, REDIS_URL, AMQP_URL"
+    echo "    DOMAIN_NAME, DATABASE_URL, REDIS_URL"
     echo "    AWS_REGION, AWS_ACCESS_KEY_ID"
     echo "    AWS_SECRET_ACCESS_KEY, AWS_S3_BUCKET_NAME"
     echo "    SECRET_KEY, LIVE_SERVER_SECRET_KEY  (generate with: openssl rand -hex 32)"
+    echo "    ASSISTANT_ENCRYPTION_KEY  (generate with: python3 -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\")"
     echo ""
     echo "Other optional environment variables: "
     echo "    SITE_ADDRESS (default: ':80')"
@@ -28,9 +29,9 @@ print_header(){
 
 check_required_env(){
     echo "Checking required environment variables..."
-    local keys=("DOMAIN_NAME" "DATABASE_URL" "REDIS_URL" "AMQP_URL"
+    local keys=("DOMAIN_NAME" "DATABASE_URL" "REDIS_URL"
                 "AWS_REGION" "AWS_ACCESS_KEY_ID" "AWS_SECRET_ACCESS_KEY" "AWS_S3_BUCKET_NAME"
-                "SECRET_KEY" "LIVE_SERVER_SECRET_KEY")
+                "SECRET_KEY" "LIVE_SERVER_SECRET_KEY" "ASSISTANT_ENCRYPTION_KEY")
     
     local missing_keys=()
     # Check if the environment variable is set and not empty
@@ -55,20 +56,24 @@ update_env_value(){
     local value="$2"
 
     # check if the file exists
-    if [ ! -f "pi_dash.env" ]; then
-        echo "pi_dash.env file not found"
+    if [ ! -f "open_dash.env" ]; then
+        echo "open_dash.env file not found"
         exit 1
     fi
 
     # check if the key exists and add it if it doesn't
-    if ! grep -q "^$key=.*" pi_dash.env; then
-        echo "${key}=${value}" >> pi_dash.env
+    if ! grep -q "^$key=.*" open_dash.env; then
+        echo "${key}=${value}" >> open_dash.env
         return 0
     fi
 
-    # if key and value are not empty, update the value
+    # if key and value are not empty, update the value. Escape the
+    # characters sed treats specially in the replacement (\\, & and the |
+    # delimiter) so the value is written verbatim.
     if [ -n "$key" ] && [ -n "$value" ]; then
-        sed -i "s|^$key=.*|$key=$value|" pi_dash.env
+        local escaped
+        escaped=$(printf '%s' "$value" | sed -e 's/[\\&|]/\\&/g')
+        sed -i "s|^$key=.*|$key=$escaped|" open_dash.env
         return 0
     fi
 
@@ -78,13 +83,13 @@ check_pre_requisites(){
     check_required_env
 
     # check if the file exists
-    if [ ! -f "pi_dash.env" ]; then
-        echo "pi_dash.env file not found"
+    if [ ! -f "open_dash.env" ]; then
+        echo "open_dash.env file not found"
         exit 1
     fi
     # add a new line to the end of the file
-    echo "" >> pi_dash.env
-    echo "" >> pi_dash.env
+    echo "" >> open_dash.env
+    echo "" >> open_dash.env
     echo "✅ Pre-requisites checked"
     echo ""
     
@@ -141,13 +146,25 @@ update_env_file(){
         update_env_value "SITE_ADDRESS" ":80"
     fi
     update_env_value "WEB_URL" "$web_url"
-    update_env_value "CORS_ALLOWED_ORIGINS" "$web_url,http://$DOMAIN_NAME,https://$DOMAIN_NAME"
+    if [ "$app_protocol" == "https" ]; then
+        # No http: origin, or the session and CSRF cookies lose Secure.
+        update_env_value "CORS_ALLOWED_ORIGINS" "$web_url,https://$DOMAIN_NAME"
+    else
+        update_env_value "CORS_ALLOWED_ORIGINS" "$web_url,http://$DOMAIN_NAME,https://$DOMAIN_NAME"
+    fi
+    # TLS settings from the environment (docker-compose.https.yml); the
+    # exported open_dash.env would otherwise reset them to its defaults.
+    update_env_value "MINIO_ENDPOINT_SSL" "${MINIO_ENDPOINT_SSL:-0}"
+    if [ -n "$CERT_EMAIL" ]; then
+        # "email <address>" has a space, which the export below would split;
+        # drop the file's empty default so the environment's value stays.
+        sed -i '/^CERT_EMAIL=/d' open_dash.env
+    fi
 
     # update database url
     update_env_value "DATABASE_URL" "$DATABASE_URL"
     update_env_value "REDIS_URL" "$REDIS_URL"
-    update_env_value "AMQP_URL" "$AMQP_URL"
-    
+
     # update aws credentials
     update_env_value "AWS_REGION" "$AWS_REGION"
     update_env_value "AWS_ACCESS_KEY_ID" "$AWS_ACCESS_KEY_ID"
@@ -160,6 +177,7 @@ update_env_file(){
 
     update_env_value "SECRET_KEY" "$SECRET_KEY"
     update_env_value "LIVE_SERVER_SECRET_KEY" "$LIVE_SERVER_SECRET_KEY"
+    update_env_value "ASSISTANT_ENCRYPTION_KEY" "$ASSISTANT_ENCRYPTION_KEY"
 
     # Optional environment variables
     local file_size_limit=${FILE_SIZE_LIMIT:-5242880}
@@ -179,15 +197,36 @@ update_env_file(){
     echo ""
 }
 
+# Migration is an install/upgrade step that runs once, before any service
+# starts: if it fails, the container exits nonzero and starts nothing.
+# The native Rust migrator (NEWPIDASH-380): no Python. A database migrated
+# by the old Django stack is adopted in place.
+run_migrations(){
+    echo "Running database migrations..."
+    # `migrate up` runs DDL only with MIGRATOR_DATABASE_URL (never the
+    # runtime URL); the AIO install uses the same user for both by default.
+    if pidash-api ops wait_for_db \
+        && MIGRATOR_DATABASE_URL="${MIGRATOR_DATABASE_URL:-$DATABASE_URL}" pidash-api migrate up; then
+        echo "✅ Migrations completed"
+    else
+        echo ""
+        echo "❌ Migration failed — fix the error above and restart. Nothing was started."
+        exit 1
+    fi
+    echo ""
+}
+
 main(){
     print_header
     check_pre_requisites
     update_env_file
 
-    # load pi_dash.env as exported variables
-    export $(grep -v '^#' pi_dash.env | xargs)
+    # load open_dash.env as exported variables (the migrator reads them too)
+    export $(grep -v '^#' open_dash.env | xargs)
 
-    /usr/local/bin/supervisord -c /etc/supervisor/conf.d/supervisor.conf
+    run_migrations
+
+    /usr/bin/supervisord -c /etc/supervisor/conf.d/supervisor.conf
 }
 
 # Sourcing (the bundle tests) only defines the functions.

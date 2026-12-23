@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One project's installed schedulers (parity/specs/agents.md §2, AGT-007).
@@ -9,8 +9,8 @@
 // while the switch and the action cell never navigate. The same panel
 // backs the project tab and the project-settings variant.
 
-import type { SchedulerBinding } from "@pidash/api-client";
-import { Button, Skeleton, Switch } from "@pidash/kit";
+import type { SchedulerBinding } from "@open-dash/api-client";
+import { Button, Skeleton, Switch } from "@open-dash/kit";
 import { CalendarClock, Plus } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";

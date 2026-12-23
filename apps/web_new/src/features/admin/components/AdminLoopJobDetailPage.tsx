@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Loop job detail page (ADM-058/059/060/061/073, from
@@ -30,8 +30,8 @@
 // failure toasts "Delete failed" / "Could not delete the job." and
 // stays.
 import { useNavigate } from "@tanstack/react-router";
-import { Button, FieldScaffold, Skeleton } from "@pidash/kit";
-import type { LoopJobDetail, LoopJobStats, LoopTargetsPage } from "@pidash/api-client";
+import { Button, FieldScaffold, Skeleton } from "@open-dash/kit";
+import type { LoopJobDetail, LoopJobStats, LoopTargetsPage } from "@open-dash/api-client";
 import * as React from "react";
 
 import { notifySuccess } from "../../../shared/shell/index.js";

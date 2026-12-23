@@ -72,6 +72,11 @@ jobs:
       - name: Test release engine staging
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
 
+      # install.sh against a fake release: it installs only the pinned,
+      # verified bytes and replaces nothing when any check fails.
+      - name: Test install.sh
+        run: sh tests/install_sh_test.sh
+
       # The engine ships renamed to pidash-agent-engine; Codex re-execs helper
       # copies of itself (arg0 / current_exe) to build its sandbox. If the
       # rename broke that self-location the sandbox would silently not engage.
@@ -84,6 +89,60 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/sandbox_rename_smoke.py --stage
+
+  install-sh-cargo-dist:
+    # install.sh hands the verified archive to cargo-dist's installer through
+    # INSTALLER_DOWNLOAD_URL=file://. Run the installer cargo-dist really
+    # generates for this repo (stub archives, --artifacts=lies) under the
+    # wrapper on Linux and macOS: pidash must land where the wrapper looks,
+    # with its install receipt.
+    name: install.sh with the generated cargo-dist installer (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            dist: cargo-dist-x86_64-unknown-linux-gnu
+            sha256: 772bd100cb51335462cee66fc336252e6b12123cde8e761c07bbc410ada43ad7
+          - os: macos-latest
+            dist: cargo-dist-aarch64-apple-darwin
+            sha256: a1a76d7c2e93af7380e00a3662c463f5c70b3e8f0e8e9be30194843ee5920cb7
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install cargo-dist 0.22.1
+        env:
+          DIST: ${{ matrix.dist }}
+          DIST_SHA256: ${{ matrix.sha256 }}
+        run: |
+          set -eu
+          archive="$RUNNER_TEMP/$DIST.tar.xz"
+          curl --proto '=https' --tlsv1.2 -LsSf -o "$archive" \
+            "https://github.com/axodotdev/cargo-dist/releases/download/v0.22.1/$DIST.tar.xz"
+          if command -v sha256sum >/dev/null 2>&1; then
+            actual="$(sha256sum "$archive" | cut -d' ' -f1)"
+          else
+            actual="$(shasum -a 256 "$archive" | cut -d' ' -f1)"
+          fi
+          [ "$actual" = "$DIST_SHA256" ] || { echo "cargo-dist checksum mismatch: $actual"; exit 1; }
+          tar -xJf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$DIST" >>"$GITHUB_PATH"
+
+      # See the install-ps1 job: the archives include runner/dist-engine/engine.
+      - name: Stage a placeholder built-in engine
+        run: |
+          mkdir -p runner/dist-engine/engine
+          echo 'placeholder for cargo dist build --artifacts=lies' >runner/dist-engine/engine/README.txt
+
+      - name: Generate cargo-dist installer with stub artifacts
+        run: cargo dist build --artifacts=lies
+
+      - name: Test install.sh with the generated installer
+        env:
+          CARGO_DIST_INSTALLER: target/distrib/pidash-installer.sh
+        run: sh runner/tests/install_sh_test.sh
 
   install-ps1:
     # install.ps1 is documented as `irm .../install.ps1 | iex`, which runs it
@@ -136,4 +195,4 @@ jobs:
 
       - name: Test install.ps1 under irm | iex
         shell: pwsh
-        run: ./runner/tests/install_ps1_test.ps1
+        run: ./runner/tests/install_ps1_test.ps1 -GeneratedInstaller ./target/distrib/pidash-installer.ps1

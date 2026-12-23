@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Page upload paths (parity/specs/pages.md §11.4, PAGE-034/039): one
@@ -9,7 +9,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 
 import {
   clonePageImage,
@@ -25,8 +25,8 @@ const FILE = new File(["bytes"], "shot.png", { type: "image/png" });
 
 const pageAssets = vi.hoisted(() => ({ uploadPageAsset: vi.fn(), duplicatePageAsset: vi.fn(), pageAssetUrl: vi.fn() }));
 
-vi.mock("@pidash/api-client", async (original) => {
-  const actual = await original<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (original) => {
+  const actual = await original<typeof import("@open-dash/api-client")>();
   return {
     ...actual,
     uploadPageAsset: pageAssets.uploadPageAsset,

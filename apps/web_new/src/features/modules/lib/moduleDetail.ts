@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module detail screen model (parity/specs/modules.md §8.1, §10.3,
@@ -6,7 +6,7 @@
 // one read-outcome decision the detail gate renders, and the pinned
 // work-item badge tooltip the detail frame renders.
 
-import { isApiError } from "@pidash/api-client";
+import { isApiError } from "@open-dash/api-client";
 
 import { decideProjectDenial, type ProjectAccessWallKind } from "../../auth/index.js";
 import { moduleDetailHref } from "./moduleList.js";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Integrations tab (parity/specs/profile.md §11, PROF-025). A member with
@@ -10,7 +10,7 @@
 // (PROF-027); the panel reads the signed-in member's admin scope only
 // (PROF-028).
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import { useRouterState } from "@tanstack/react-router";
 import * as React from "react";
 

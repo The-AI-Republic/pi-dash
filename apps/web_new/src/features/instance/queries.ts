@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // App-startup instance read (parity/specs/workspace-settings.md §34-35,
@@ -15,7 +15,7 @@
 // validating every provisioned answer against the shared contract.
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { getInstanceBootstrapForStartup, type ApiClient, type InstanceBootstrapState } from "@pidash/api-client";
+import { getInstanceBootstrapForStartup, type ApiClient, type InstanceBootstrapState } from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // JSON calls behind the spaces auth card (parity/specs/space.md §5.4):
@@ -15,7 +15,7 @@ import {
   getCsrfToken,
   isApiError,
   type ApiClient,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import * as React from "react";
 
 import type { SpaceAuthCheckAnswer } from "./spaceAuthMachine.js";
@@ -60,7 +60,7 @@ function defaultOrigin(): string {
 
 /** Default services over a fresh public-safe client. */
 export function createDefaultSpaceAuthServices(): SpaceAuthServices {
-  return createSpaceAuthServices(createClient({ baseUrl: defaultOrigin() }));
+  return createSpaceAuthServices(createClient({ baseUrl: defaultOrigin(), validate: !import.meta.env.PROD }));
 }
 
 export interface SpaceCsrfToken {

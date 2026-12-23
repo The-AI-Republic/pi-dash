@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Logo dialog (parity/specs/workspace-settings.md §4, WSET-004). One image,
@@ -9,7 +9,7 @@
 // Upload and removal both close the dialog on success; a failure keeps it
 // open and toasts through the mutation. Escape and the backdrop dismiss.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import { ImagePlus } from "lucide-react";
 import * as React from "react";
 

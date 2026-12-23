@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public comment thread in the issue overlay (parity/specs/space.md
@@ -9,8 +9,8 @@
 // neither. Each row manages its own write controls (owner menu, inline
 // edit, reactions) through the item below.
 
-import { Button, Skeleton } from "@pidash/kit";
-import type { SpaceComment } from "@pidash/api-client";
+import { Button, Skeleton } from "@open-dash/kit";
+import type { SpaceComment } from "@open-dash/api-client";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

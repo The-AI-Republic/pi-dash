@@ -73,6 +73,15 @@ pub struct ThreadStartParams {
     pub model: Option<String>,
     pub sandbox: String,
     pub approval_policy: String,
+    /// Do not persist the thread (it cannot be resumed). Set for sample
+    /// runs; omitted otherwise so older engines see the old shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ephemeral: Option<bool>,
+    /// Per-thread config overrides, applied over the local `config.toml`.
+    /// Set for sample runs (`crate::sample::policy::CodexSamplePolicy`);
+    /// omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<serde_json::Value>,
 }
 
 /// Resume an existing thread on a fresh app-server process. The minimal

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace-draft rules (parity/specs/issues.md §12, ISS-137–141).
@@ -7,7 +7,7 @@
 // starts from, who may delete a row, and when a due day reads overdue.
 // The network stays in api.ts and the page owns the React state.
 
-import type { DraftIssue, DraftIssueCreateInput, ProjectDetails } from "@pidash/api-client";
+import type { DraftIssue, DraftIssueCreateInput, ProjectDetails } from "@open-dash/api-client";
 
 import { PRIORITY_LEVELS, type PriorityLevel } from "../../../shared/pickers/priorities.js";
 import { visibleDescriptionHtml } from "../create/createForm.js";

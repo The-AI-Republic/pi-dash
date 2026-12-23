@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project views list header (parity/specs/views.md §3, VIEW-001). Trail
@@ -6,7 +6,7 @@
 // button renders for every role that reached the list, guests included;
 // creation itself is left to the server (VIEW-003).
 
-import { Breadcrumbs, Button } from "@pidash/kit";
+import { Breadcrumbs, Button } from "@open-dash/kit";
 import { Plus } from "lucide-react";
 import * as React from "react";
 

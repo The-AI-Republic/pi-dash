@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // First-run product tour overlay (AUTH-042). The welcome stop (concept
@@ -9,7 +9,7 @@
 // (WorkspaceHomeTour) gates it on the profile flag and wires completion.
 // Written from parity/specs/auth.md.
 
-import { Button, IconButton } from "@pidash/kit";
+import { Button, IconButton } from "@open-dash/kit";
 import { Bot, FileText, ListTodo, MessagesSquare, StickyNote, X } from "lucide-react";
 import * as React from "react";
 
@@ -76,7 +76,7 @@ export function ProductTour({ firstName, onComplete, onCreateProject }: ProductT
           <div className="aspect-video w-full bg-(--subtle)">
             <iframe
               src={TOUR_VIDEO_EMBED_URL}
-              title="Pi Dash core concept video"
+              title="Open Dash core concept video"
               className="h-full w-full border-0"
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
               sandbox="allow-scripts allow-same-origin allow-presentation"

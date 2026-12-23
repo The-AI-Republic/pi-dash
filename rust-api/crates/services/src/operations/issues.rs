@@ -3375,8 +3375,9 @@ async fn render_write_response(
     decoded: &DecodedIssue,
     tz: &Tz,
     web_base: Option<&str>,
+    actor: Uuid,
 ) -> Result<Value, Error> {
-    read::render_write_response(pool, decoded, tz, web_base)
+    read::render_write_response_as(pool, decoded, tz, web_base, actor)
         .await
         .map_err(|error| match error {
             read::Error::NotFound | read::Error::Failed(_) => Error::ServerError,
@@ -3638,8 +3639,14 @@ pub async fn create(
     decoded.created_at = pidash_compat::datetime::render_datetime_in(&created_at, &tz);
     decoded.created_at_dt = created_at;
     decoded.created_by = Some(ctx.actor.user_id.to_string());
-    let rendered =
-        render_write_response(&deps.pool, &decoded, &tz, write.web_base.as_deref()).await?;
+    let rendered = render_write_response(
+        &deps.pool,
+        &decoded,
+        &tz,
+        write.web_base.as_deref(),
+        ctx.actor.user_id,
+    )
+    .await?;
     Ok(Outcome::created(
         serde_json::to_string(&rendered).map_err(|_| Error::ServerError)?,
     ))
@@ -3964,8 +3971,14 @@ pub async fn update(
         .map_err(|_| Error::ServerError)?;
     }
     let decoded = fetch_issue_for_write(&deps.pool, slug, &project_id, &pk, &tz).await?;
-    let rendered =
-        render_write_response(&deps.pool, &decoded, &tz, write.web_base.as_deref()).await?;
+    let rendered = render_write_response(
+        &deps.pool,
+        &decoded,
+        &tz,
+        write.web_base.as_deref(),
+        ctx.actor.user_id,
+    )
+    .await?;
     let mut outcome =
         Outcome::ok(serde_json::to_string(&rendered).map_err(|_| Error::ServerError)?);
     outcome.drain_pod = drain_pod;
@@ -4259,6 +4272,12 @@ async fn render_moved_issue_api(
     let assigned_runner_detail = fetch_assigned_runner_detail(pool, issue.assigned_runner_id)
         .await
         .map_err(|_| Error::ServerError)?;
+    let state_detail = crate::read::fetch_state_detail_parts(
+        &pidash_db::pool::sea_orm_connection(pool),
+        issue.state_id,
+    )
+    .await
+    .map_err(|_| Error::ServerError)?;
     let created_by = issue.created_by_id.map(|id| id.to_string());
     let updated_by = issue.updated_by_id.map(|id| id.to_string());
     let url = crate::v1_work_items::shape_issue::issue_url(
@@ -4306,6 +4325,9 @@ async fn render_moved_issue_api(
         assigned_runner: assigned_runner.as_deref(),
         assigned_runner_detail: assigned_runner_detail.as_ref(),
         dispatch_wait: None,
+        state_detail: state_detail
+            .as_ref()
+            .map(|(name, group)| crate::v1_work_items::shape_issue::StateDetail { name, group }),
     };
     let input = RepresentationInput {
         row: &row,

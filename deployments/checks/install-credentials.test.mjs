@@ -1,16 +1,16 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// The community installer's credential preflight. Postgres and RabbitMQ
-// only read their user, password and database/vhost when a volume is first
-// created, so an install whose volumes predate a credential change (older
+// The community installer's credential preflight. Postgres only reads its
+// user, password and database when its volume is first created, so an install whose volumes predate a credential change (older
 // templates shipped `pi dash`) must stop with a clear message before the
 // API starts, instead of failing later with an authentication error.
 //
 // This file covers install.sh's side: which services it probes, how it runs
-// the probe (a one-off `api` container, probe source on stdin) and what it
-// does with each result. The probe itself (URL parsing, logins, timeouts)
-// is tested against the app's client libraries in credential_probe_test.py.
+// the probe (a one-off `api` container, bash probe source on stdin) and what
+// it does with each result. The probe itself (URL parsing, classification,
+// timeouts) is tested in credential_probe_test.py, and against real
+// PostgreSQL volumes in credential-preflight-e2e.sh.
 //
 // Runs install.sh's functions against a stub compose command; no Docker.
 //
@@ -39,7 +39,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$1" in
-  config) printf '%s\\n' \${STUB_SERVICES:-pi-dash-db pi-dash-mq api}; exit 0 ;;
+  config) printf '%s\\n' \${STUB_SERVICES:-open-dash-db api}; exit 0 ;;
   up) [ -n "$STUB_UP_FAIL" ] && exit 1; exit 0 ;;
   run)
     cat > "$STUB_STDIN"
@@ -50,7 +50,7 @@ esac
 echo "unexpected: $*" >&2; exit 99
 `;
 
-const OK = "credential-check\\tOK\\tPostgreSQL\\t\\ncredential-check\\tOK\\tRabbitMQ\\t\\n";
+const OK = "credential-check\\tOK\\tPostgreSQL\\t\\n";
 
 /** Source install.sh in a scratch dir and run one of its functions. */
 function runCheck({ probe = OK, extra = {}, fn = "checkBundledCredentials" } = {}) {
@@ -58,7 +58,7 @@ function runCheck({ probe = OK, extra = {}, fn = "checkBundledCredentials" } = {
   const stub = join(dir, "compose-stub");
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
-  const envFile = join(dir, "pi_dash.env");
+  const envFile = join(dir, "open_dash.env");
   writeFileSync(envFile, "");
   const log = join(dir, "calls.log");
   writeFileSync(log, "");
@@ -91,11 +91,10 @@ function runCheck({ probe = OK, extra = {}, fn = "checkBundledCredentials" } = {
 }
 
 describe("install.sh credential preflight", () => {
-  it("passes when the probe accepts both services, and says so", () => {
+  it("passes when the probe accepts the database, and says so", () => {
     const { status, out } = runCheck();
     assert.equal(status, 0, out);
     assert.match(out, /PostgreSQL accepts the app's credentials/);
-    assert.match(out, /RabbitMQ accepts the app's credentials/);
   });
 
   it("runs the probe in a one-off api container with its source on stdin", () => {
@@ -104,33 +103,31 @@ describe("install.sh credential preflight", () => {
     assert.ok(run, calls);
     // No dependencies started, no TTY, the app's own image and environment.
     assert.match(run, / run --rm --no-deps -T /);
-    assert.match(run, /-e CREDENTIAL_CHECK_SERVICES=db mq /);
+    assert.match(run, /-e CREDENTIAL_CHECK_SERVICES=db /);
     assert.match(run, /-e CREDENTIAL_CHECK_SECONDS=120 /);
-    assert.match(run, / api python3 -$/);
-    assert.ok(stdin?.includes("def check_postgres()"), "probe source was not sent on stdin");
-    assert.ok(stdin?.includes("def check_rabbitmq()"), "probe source was not sent on stdin");
+    assert.match(run, / api bash -s$/);
+    assert.ok(stdin?.includes("pidash-api migrate status"), "probe source was not sent on stdin");
   });
 
-  it("only asks the probe about the bundled services the compose file defines", () => {
-    const { calls } = runCheck({ extra: { STUB_SERVICES: "pi-dash-db api" } });
+  it("never probes a broker: the active system has none", () => {
+    const { calls } = runCheck({ extra: { STUB_SERVICES: "open-dash-db open-dash-mq api" } });
     assert.match(calls, /-e CREDENTIAL_CHECK_SERVICES=db -e/);
   });
 
-  it("does not probe when the compose file has no bundled database or broker", () => {
+  it("does not probe when the compose file has no bundled database", () => {
     const { status, out, calls } = runCheck({ extra: { STUB_SERVICES: "api" } });
     assert.equal(status, 0, out);
     assert.doesNotMatch(calls, / run /);
   });
 
   it("does not probe when the compose file has no api service", () => {
-    const { status, out, calls } = runCheck({ extra: { STUB_SERVICES: "pi-dash-db pi-dash-mq" } });
+    const { status, out, calls } = runCheck({ extra: { STUB_SERVICES: "open-dash-db" } });
     assert.equal(status, 0, out);
     assert.doesNotMatch(calls, / run /);
   });
 
   it("stops clearly when the Postgres volume refuses the app's login", () => {
-    const probe =
-      'credential-check\\tMISMATCH\\tPostgreSQL\\trole "pi-dash" does not exist\\ncredential-check\\tOK\\tRabbitMQ\\t\\n';
+    const probe = 'credential-check\\tMISMATCH\\tPostgreSQL\\trole "pi-dash" does not exist\\n';
     const { status, out } = runCheck({ probe });
     assert.notEqual(status, 0, out);
     assert.match(out, /PostgreSQL: role "pi-dash" does not exist/);
@@ -139,24 +136,11 @@ describe("install.sh credential preflight", () => {
     assert.match(out, /README/);
   });
 
-  it("stops clearly when the RabbitMQ volume refuses the app's login", () => {
-    const probe =
-      "credential-check\\tOK\\tPostgreSQL\\t\\ncredential-check\\tMISMATCH\\tRabbitMQ\\tNOT_ALLOWED - access to vhost 'pi-dash' refused\\n";
-    const { status, out } = runCheck({ probe });
-    assert.notEqual(status, 0, out);
-    assert.match(out, /RabbitMQ: NOT_ALLOWED/);
-    assert.match(out, /AMQP_URL/);
-  });
-
-  it("warns and carries on when a service is slow to become ready", () => {
-    // A healthy database still in crash recovery is no credential problem;
-    // the API retries its own connection, as it did before the preflight.
-    const probe =
-      "credential-check\\tNOTREADY\\tPostgreSQL\\tConnection refused\\ncredential-check\\tOK\\tRabbitMQ\\t\\n";
+  it("warns and carries on when the database is slow to become ready", () => {
+    const probe = "credential-check\\tNOTREADY\\tPostgreSQL\\tno answer within 120s\\n";
     const { status, out } = runCheck({ probe });
     assert.equal(status, 0, out);
     assert.match(out, /PostgreSQL is not ready yet/);
-    assert.doesNotMatch(out, /credentials the volume/);
   });
 
   it("warns and carries on when the probe cannot run", () => {
@@ -174,15 +158,6 @@ describe("install.sh credential preflight", () => {
     assert.match(out, /DATABASE_URL/);
   });
 
-  it("warns about a service whose check errored, and carries on", () => {
-    const probe =
-      "credential-check\\tOK\\tPostgreSQL\\t\\ncredential-check\\tERROR\\tRabbitMQ\\tValueError: bad port\\n";
-    const { status, out } = runCheck({ probe });
-    assert.equal(status, 0, out);
-    assert.match(out, /RabbitMQ could not be checked/);
-    assert.match(out, /ValueError: bad port/);
-  });
-
   it("says how to fix a role that may not connect to its database", () => {
     const probe =
       'credential-check\\tMISMATCH\\tPostgreSQL\\tpermission denied for database "pi-dash" DETAIL: User does not have CONNECT privilege.\\n';
@@ -192,19 +167,8 @@ describe("install.sh credential preflight", () => {
     assert.match(out, /GRANT CONNECT/);
   });
 
-  it("says how to fix a RabbitMQ user without permissions on its vhost", () => {
-    // Login and vhost are right; only the user's permissions are missing.
-    const probe =
-      "credential-check\\tOK\\tPostgreSQL\\t\\ncredential-check\\tMISMATCH\\tRabbitMQ\\tConnection.open: (530) NOT_ALLOWED - access to vhost 'pi-dash' refused for user 'nopriv'\\n";
-    const { status, out } = runCheck({ probe });
-    assert.notEqual(status, 0, out);
-    assert.match(out, /NOT_ALLOWED - access to vhost/);
-    assert.match(out, /rabbitmqctl set_permissions/);
-    assert.doesNotMatch(out, /created with other values/);
-  });
-
   it("ignores other output from the container", () => {
-    const probe = `Creating pi-dash-api-run ... done\nWARNING: something\n${OK}`;
+    const probe = `Creating open-dash-api-run ... done\nWARNING: something\n${OK}`;
     const { status, out } = runCheck({ probe });
     assert.equal(status, 0, out);
     assert.doesNotMatch(out, /⚠️|❌/);
@@ -212,17 +176,17 @@ describe("install.sh credential preflight", () => {
 });
 
 describe("install.sh env file values", () => {
-  // Upgrades carry every value from the old pi_dash.env into the new one
+  // Upgrades carry every value from the old open_dash.env into the new one
   // (syncEnvFile). A connection URL must survive byte for byte, including
   // characters that are special to cut and sed.
-  const URL_VALUE = "postgresql://pi-dash:a=b&c\\d/e|f@pi-dash-db:5432/pi-dash?sslmode=disable&x=1";
+  const URL_VALUE = "postgresql://pi-dash:a=b&c\\d/e|f@open-dash-db:5432/open-dash?sslmode=disable&x=1";
 
   /** Source install.sh in a scratch dir, run `body`, return the env file. */
   function runEnv(body, { env = "", backup = null, osName = "Linux" } = {}) {
     const dir = mkdtempSync(join(tmpdir(), "pidash-env-"));
-    const envFile = join(dir, "pi_dash.env");
+    const envFile = join(dir, "open_dash.env");
     writeFileSync(envFile, env);
-    if (backup !== null) writeFileSync(join(dir, "pi_dash.env.bak"), backup);
+    if (backup !== null) writeFileSync(join(dir, "open_dash.env.bak"), backup);
     const script = [
       `cd ${JSON.stringify(dir)}`,
       `SETUP_SH_SOURCE_ONLY=1 source ${JSON.stringify(INSTALL_SH)}`,
@@ -239,7 +203,7 @@ describe("install.sh env file values", () => {
       file: readFileSync(envFile, "utf8"),
       mode: statSync(envFile).mode & 0o777,
       // Temporary copies updateEnvFile would leave beside the env file.
-      leftovers: readdirSync(dir).filter((name) => name.startsWith(".pi_dash.env.")),
+      leftovers: readdirSync(dir).filter((name) => name.startsWith(".open_dash.env.")),
     };
   }
 
@@ -336,7 +300,7 @@ updateEnvFile DATABASE_URL new "$DOCKER_ENV_PATH"`,
     const { status, out } = runEnv(
       `updateEnvFile() { return 1; }
 syncEnvFile; echo "status=$?"`,
-      { env: "DATABASE_URL=\n", backup: "DATABASE_URL=postgresql://u:p@pi-dash-db/db\n" }
+      { env: "DATABASE_URL=\n", backup: "DATABASE_URL=postgresql://u:p@open-dash-db/db\n" }
     );
     assert.equal(status, 0, out);
     assert.match(out, /status=[1-9]/);
@@ -345,10 +309,10 @@ syncEnvFile; echo "status=$?"`,
   });
 
   // Upgrade: the downloaded template is merged with the old values while
-  // staged, and becomes the active pi_dash.env only once the merge worked.
+  // staged, and becomes the active open_dash.env only once the merge worked.
   function runUpgradeEnv(body, { env, template, envMode, stagedMode }) {
     const dir = mkdtempSync(join(tmpdir(), "pidash-upgrade-"));
-    const envFile = join(dir, "pi_dash.env");
+    const envFile = join(dir, "open_dash.env");
     writeFileSync(envFile, env);
     if (envMode !== undefined) chmodSync(envFile, envMode);
     const staged = join(dir, "variables-upgrade.env");
@@ -370,19 +334,19 @@ syncEnvFile; echo "status=$?"`,
       status: result.status,
       out: `${result.stdout}${result.stderr}`,
       file: readFileSync(envFile, "utf8"),
-      fileMode: mode("pi_dash.env"),
+      fileMode: mode("open_dash.env"),
       stagedMode: mode("variables-upgrade.env"),
-      backup: read("pi_dash.env.bak"),
+      backup: read("open_dash.env.bak"),
       staged: read("variables-upgrade.env"),
     };
   }
 
-  const OLD_ENV = `APP_RELEASE=v1\nDATABASE_URL=${URL_VALUE}\nAMQP_URL=amqp://u:p@pi-dash-mq:5672/v\n`;
+  const OLD_ENV = `APP_RELEASE=v1\nDATABASE_URL=${URL_VALUE}\nAMQP_URL=amqp://u:p@open-dash-mq:5672/v\n`;
   const TEMPLATE = "APP_RELEASE=stable\nDATABASE_URL=\nAMQP_URL=\nNEW_KEY=x\n";
 
   it("leaves the active env file intact when the upgrade merge fails", () => {
     // Only the second value fails to carry over: a partial merge must not
-    // become pi_dash.env, and a retry must still back up the original.
+    // become open_dash.env, and a retry must still back up the original.
     const { file, backup, out } = runUpgradeEnv(
       `updateCustomVariables() { :; }
 eval "orig_$(declare -f updateEnvFile)"
@@ -442,7 +406,7 @@ installUpgradeEnvFile "$PI_DASH_INSTALL_DIR/variables-upgrade.env"; echo "status
     assert.match(out, /status=0/);
     assert.equal(
       file,
-      `APP_RELEASE=v1\nDATABASE_URL=${URL_VALUE}\nAMQP_URL=amqp://u:p@pi-dash-mq:5672/v\nNEW_KEY=x\n`,
+      `APP_RELEASE=v1\nDATABASE_URL=${URL_VALUE}\nAMQP_URL=amqp://u:p@open-dash-mq:5672/v\nNEW_KEY=x\n`,
       out
     );
     assert.equal(backup, OLD_ENV);
@@ -460,9 +424,9 @@ installUpgradeEnvFile "$PI_DASH_INSTALL_DIR/variables-upgrade.env"; echo "status
   it("carries a connection URL from the backup into the new env file on upgrade", () => {
     const { file, out } = runEnv("syncEnvFile", {
       env: "APP_RELEASE=stable\nDATABASE_URL=\nAMQP_URL=\n",
-      backup: `APP_RELEASE=v1\nDATABASE_URL=${URL_VALUE}\nAMQP_URL=amqp://u:p=q@pi-dash-mq:5672/v\n`,
+      backup: `APP_RELEASE=v1\nDATABASE_URL=${URL_VALUE}\nAMQP_URL=amqp://u:p=q@open-dash-mq:5672/v\n`,
     });
-    assert.equal(file, `APP_RELEASE=v1\nDATABASE_URL=${URL_VALUE}\nAMQP_URL=amqp://u:p=q@pi-dash-mq:5672/v\n`, out);
+    assert.equal(file, `APP_RELEASE=v1\nDATABASE_URL=${URL_VALUE}\nAMQP_URL=amqp://u:p=q@open-dash-mq:5672/v\n`, out);
   });
 });
 

@@ -1,6 +1,6 @@
 # Pi Dash Managed Runner (Desktop built-in agent engine) — Design
 
-- **Status:** Implementation under end-to-end validation — local Linux native enrollment and lifecycle are verified; live model execution and the remaining §23/§24 acceptance/release gates are still open. See `private-pi-dash/desktop/tests/README.md` for current evidence.
+- **Status:** Implementation under end-to-end validation — local Linux native enrollment and lifecycle are verified; live model execution and the remaining §23/§24 acceptance/release gates are still open. Current evidence is kept with the cloud edition.
 - **Date:** 2026-09-06
 - **Scope:** A zero-setup agent execution path for the Pi Dash desktop app: a Pi Dash-provisioned local runner that ships inside the desktop bundle with a pinned upstream Codex binary, a Pi Dash-managed Codex configuration, Pi Dash tooling, and model access through the user's existing Pi Dash login. Introduces a third `AgentExecutorKind`, `managed_runner`.
 
@@ -124,7 +124,7 @@ and nothing more:
   (`git_support_generalization/design.md`).
 - _OpenHub wallet balance._ Every OpenHub-lane run bills the wallet; an
   empty wallet is the existing `OpenHubWalletEmpty` 402
-  (`pi_dash_cloud/openhub/llm.py:classify_exception`).
+  in the cloud edition.
 
 ## 5. Conceptual model
 
@@ -738,7 +738,7 @@ The managed runner reuses this unchanged: the bundled `pidash` is on the
 **v2 option — MCP.** Codex's `mcp_servers` supports `streamable_http` with
 `bearer_token_env_var` and `stdio` with `command`/`env`
 (`config/src/mcp_types.rs:533`). OpenHub already exposes an MCP endpoint
-that Pi Dash AI consumes (`pi_dash_cloud/openhub/mcp.py:build_toolset`).
+that Pi Dash AI consumes.
 Registering it in the managed config is a configuration change with no
 runner work, and can ship independently of this design.
 
@@ -789,14 +789,13 @@ desktop engine. The user configures it once in Pi Dash settings
 (`users/me/ai-assistant/config/`, `assistant/views/llm_config.py`); the
 engine never has a model setting of its own.
 
-Pi Dash Cloud resolves that setting in one place —
-`ee-overlay/…/ee/assistant/model_provider.py:resolve_model_for_user` —
+Pi Dash Cloud resolves that setting in one place (`resolve_model_for_user`)
 into two user-facing lanes (a third, `UserCodexCredential`, exists in code;
 §13.1):
 
 | Lane                                                      | Setting                                                                                                    | How Pi Dash AI / Cloud Agent call the model today                                |
 | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| **OpenHub** (default for cloud users with gateway scopes) | selected in settings; model via `openhub_model_for(user)`                                                  | OpenHub gateway, OIDC-derived gateway token (`pi_dash_cloud/openhub/llm.py`)     |
+| **OpenHub** (default for cloud users with gateway scopes) | selected in settings; model via `openhub_model_for(user)`                                                  | OpenHub gateway, OIDC-derived gateway token                                      |
 | **BYOK**                                                  | `UserLLMConfig`: `provider_kind ∈ {openai_compatible, anthropic}`, `base_url`, `model_name`, encrypted key | pydantic-ai directly against the vendor (`assistant/runtime/llm.py:build_model`) |
 
 **Decision (MVP): the desktop engine supports the OpenHub lane only.**
@@ -885,7 +884,7 @@ after rc files (`util/shell.rs:56`).
 Extend the same mechanism:
 
 ```
-[ -n "${PIDASH_AGENT_CWD-}" ]      && cd -- "$PIDASH_AGENT_CWD"
+[ -n "${PIDASH_AGENT_CWD-}" ]      && builtin cd -- "$PIDASH_AGENT_CWD" >/dev/null
 [ -n "${PIDASH_CODEX_HOME-}" ]     && export CODEX_HOME="$PIDASH_CODEX_HOME"
 [ -n "${PIDASH_AGENT_PATH_PREPEND-}" ] && export PATH="$PIDASH_AGENT_PATH_PREPEND:$PATH"
 exec "$@"
@@ -948,7 +947,7 @@ unreproducible support surface.
 the desktop engine does not support in the MVP (§12.2). The code also
 carries a `UserCodexCredential` lane — a Codex subscription access token
 or minted API key the user connected to Pi Dash
-(`pi_dash_cloud/assistant/services.py:73`). Neither is surfaced on the
+(cloud edition). Neither is surfaced on the
 desktop in v1; if either ever is, it must be delivered through a
 deliberate credential endpoint (§21), never by reading the user's
 `~/.codex`.
@@ -1010,7 +1009,7 @@ No OpenAI key, no ChatGPT credential, no BYOK key, no `auth.json`.
 
 **What the gateway token is.** `get_gateway_token(user)` returns the
 user's live **AI Republic (home-page) access token**
-(`pi_dash_cloud/openhub/tokens.py:31` → `token_store.get_valid_access_token`),
+(cloud edition),
 refreshed server-side from the stored refresh token. Delivering it to the
 desktop means the user's own IdP access token sits on the user's own
 machine for its TTL — the same class of exposure as the webview's session
@@ -1244,23 +1243,23 @@ cloud runs.
 
 ## 22. Implementation map
 
-| #   | Change                                                                                                                                                                                                               | Files                                                                                                                                                                                      |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Enum value; check-constraint migration; `Runner.provisioning`, `DevMachine.provisioning`; `RunnerProvisioning`                                                                                                       | `core/agent_execution.py`, `runner/models.py`, `db/migrations/…`                                                                                                                           |
-| 2   | Settings + registry                                                                                                                                                                                                  | `config/registry.py`, `settings/common.py`                                                                                                                                                 |
-| 3   | New package `managed_runner/` (`policy.py` with `managed_runner_availability`, `errors.py`, `checks.py`); `resolve_executor_kind` gate; `execution_fields` returns `pinned_runner_id`; creation sites forward it     | `pi_dash/managed_runner/`, `cloud_agent/policy.py`, `cloud_agent/creation.py`, `orchestration/service.py:428,725,900`                                                                      |
-| 4   | `agent_executor_options` three-way via `managed_runner_availability`; local excludes bundled; `MAX_PER_USER` accounting                                                                                              | `core/agent_execution.py`, `runner/services/…count_active`                                                                                                                                 |
-| 5   | Matcher exclusions; preflight executor-awareness                                                                                                                                                                     | `runner/services/matcher.py`                                                                                                                                                               |
-| 6   | Scheduler: structural bounce vs visible queue; stale-queued sweep; literal fixes                                                                                                                                     | `orchestration/scheduling.py:515,674,742`, new periodic task, `orchestration/service.py:549,844,890`                                                                                       |
-| 7   | `MANAGED_RECIPES`; `recipe_for(kind, executor_kind=…)`; `compose(executor_kind=…)`; startup loop; validation                                                                                                         | `prompting/recipes.py`, `prompting/composer.py:304`, `prompting/apps.py:35`, `prompting/validation.py:231`                                                                                 |
-| 8   | Serializer acceptance + messages                                                                                                                                                                                     | `app/serializers/issue.py`, `api/serializers/project.py`                                                                                                                                   |
-| 9   | `desktop-enroll` (POST/DELETE) endpoint; `RunnerCreateEndpoint` sets provisioning from the machine, enforces the managed cap; hide bundled runners from modal/CLI listings by default                                | `runner/views/register.py`, `runner/views/enrollment.py`, `runner/views/runners.py`, `runner/urls.py`                                                                                      |
-| 9a  | `agent-profile` (GET) and `agent-token` (POST) endpoints; `IsDesktopSession`; `mint_pair(client=…)` on the desktop exchange                                                                                          | OSS: `assistant/views/`, `ee/assistant/model_provider.py` seam; private: `ee-overlay/…/model_provider.py`, `pi_dash_cloud/airepublic/{views,tokens}.py`, `pi_dash_cloud/openhub/tokens.py` |
-| 10  | `dev_metadata.codex_version` whitelist                                                                                                                                                                               | `runner/services/session_service.py`                                                                                                                                                       |
-| 11  | Doctor check `managed.E001`; `startup checks`                                                                                                                                                                        | `cloud_agent/checks.py`-style module `managed_runner/checks.py`                                                                                                                            |
-| 12  | Runner: `CodexSection.{codex_home,path_prepend,model_token_file}`; wrapper-script re-assert + `PIDASH_CONFIG_DIR`/`PIDASH_DATA_DIR` injection; Windows env; `engine_version` in session-open; `\_\_managed bootstrap | enroll                                                                                                                                                                                     | remove` subcommands | `runner/src/config/schema.rs`, `runner/src/util/shell.rs`, `runner/src/codex/app_server.rs`, `runner/src/cloud/protocol.rs`, `runner/src/cli/managed.rs` (new) |
-| 13  | Desktop: bundle resources; host controller (spawn `__run`, `__managed`, token file, graceful stop); overlay JS (enroll/profile/token calls, Run affordance, first-run copy); existing-Codex detector; About/licenses | `desktop/src-tauri/…`, `tauri.conf.json`, `desktop-overlay/apps/web/…` (OSS); `release-desktop.yml` (cloud release)                                                                        |
-| 14  | Web: executor picker third option + reason copy; "Runs on this computer" affordance; project setting                                                                                                                 | `apps/web` (OSS) + overlay                                                                                                                                                                 |
+| #   | Change                                                                                                                                                                                                               | Files                                                                                                                  |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Enum value; check-constraint migration; `Runner.provisioning`, `DevMachine.provisioning`; `RunnerProvisioning`                                                                                                       | `core/agent_execution.py`, `runner/models.py`, `db/migrations/…`                                                       |
+| 2   | Settings + registry                                                                                                                                                                                                  | `config/registry.py`, `settings/common.py`                                                                             |
+| 3   | New package `managed_runner/` (`policy.py` with `managed_runner_availability`, `errors.py`, `checks.py`); `resolve_executor_kind` gate; `execution_fields` returns `pinned_runner_id`; creation sites forward it     | `pi_dash/managed_runner/`, `cloud_agent/policy.py`, `cloud_agent/creation.py`, `orchestration/service.py:428,725,900`  |
+| 4   | `agent_executor_options` three-way via `managed_runner_availability`; local excludes bundled; `MAX_PER_USER` accounting                                                                                              | `core/agent_execution.py`, `runner/services/…count_active`                                                             |
+| 5   | Matcher exclusions; preflight executor-awareness                                                                                                                                                                     | `runner/services/matcher.py`                                                                                           |
+| 6   | Scheduler: structural bounce vs visible queue; stale-queued sweep; literal fixes                                                                                                                                     | `orchestration/scheduling.py:515,674,742`, new periodic task, `orchestration/service.py:549,844,890`                   |
+| 7   | `MANAGED_RECIPES`; `recipe_for(kind, executor_kind=…)`; `compose(executor_kind=…)`; startup loop; validation                                                                                                         | `prompting/recipes.py`, `prompting/composer.py:304`, `prompting/apps.py:35`, `prompting/validation.py:231`             |
+| 8   | Serializer acceptance + messages                                                                                                                                                                                     | `app/serializers/issue.py`, `api/serializers/project.py`                                                               |
+| 9   | `desktop-enroll` (POST/DELETE) endpoint; `RunnerCreateEndpoint` sets provisioning from the machine, enforces the managed cap; hide bundled runners from modal/CLI listings by default                                | `runner/views/register.py`, `runner/views/enrollment.py`, `runner/views/runners.py`, `runner/urls.py`                  |
+| 9a  | `agent-profile` (GET) and `agent-token` (POST) endpoints; `IsDesktopSession`; `mint_pair(client=…)` on the desktop exchange                                                                                          | OSS: `assistant/views/`, `ee/assistant/model_provider.py` seam; cloud edition: its model provider and desktop exchange |
+| 10  | `dev_metadata.codex_version` whitelist                                                                                                                                                                               | `runner/services/session_service.py`                                                                                   |
+| 11  | Doctor check `managed.E001`; `startup checks`                                                                                                                                                                        | `cloud_agent/checks.py`-style module `managed_runner/checks.py`                                                        |
+| 12  | Runner: `CodexSection.{codex_home,path_prepend,model_token_file}`; wrapper-script re-assert + `PIDASH_CONFIG_DIR`/`PIDASH_DATA_DIR` injection; Windows env; `engine_version` in session-open; `\_\_managed bootstrap | enroll                                                                                                                 | remove` subcommands | `runner/src/config/schema.rs`, `runner/src/util/shell.rs`, `runner/src/codex/app_server.rs`, `runner/src/cloud/protocol.rs`, `runner/src/cli/managed.rs` (new) |
+| 13  | Desktop: bundle resources; host controller (spawn `__run`, `__managed`, token file, graceful stop); overlay JS (enroll/profile/token calls, Run affordance, first-run copy); existing-Codex detector; About/licenses | `desktop/src-tauri/…`, `tauri.conf.json`, `desktop-overlay/apps/web/…` (OSS); `release-desktop.yml` (cloud release)    |
+| 14  | Web: executor picker third option + reason copy; "Runs on this computer" affordance; project setting                                                                                                                 | `apps/web` (OSS) + overlay                                                                                             |
 
 Order: 1 → 2 → 7 (boot must pass) → 3–6, 8–11 in any order → 12 → 13 → 14.
 Rows 1–11 ship inert behind `MANAGED_RUNNER_ENABLED=false`; row 12 is a
@@ -1365,9 +1364,7 @@ backward-compatible `pidash` release; row 13 depends on 9, 9a and 12.
   `runner/src/ipc/protocol.rs`, `runner/src/cloud/protocol.rs`.
 - `desktop/README.md`, `desktop/src-tauri/src/main.rs`,
   `desktop/src-tauri/src/pidash_cli.rs`,
-  `pi_dash_cloud/airepublic/views.py` (desktop exchange),
-  `pi_dash_cloud/openhub/{llm,tokens,mcp}.py`,
-  `ee-overlay/…/ee/assistant/model_provider.py`.
+  and the cloud edition's desktop exchange, gateway and model provider.
 - Upstream Codex at `5c0e582c59`: `codex-rs/Cargo.toml` (`[patch]`),
   `config/src/config_toml.rs`, `config/src/mcp_types.rs`,
   `model-provider-info/src/lib.rs`, `utils/home-dir/src/lib.rs`,

@@ -31,6 +31,8 @@ pub struct Model {
     pub deleted_at: Option<DateTimeWithTimeZone>,
     pub is_test: bool,
     pub is_current_version_deprecated: bool,
+    pub setup_proof_hash: Option<String>,
+    pub setup_proof_issued_at: Option<DateTimeWithTimeZone>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

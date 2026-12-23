@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace display preference writes (parity/specs/shell.md §6,
@@ -10,7 +10,7 @@
 // back on failure with an error toast, and re-read after settling.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateWorkspaceUserProperties, type WorkspaceUserProperties } from "@pidash/api-client";
+import { updateWorkspaceUserProperties, type WorkspaceUserProperties } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { applyOptimisticUpdate } from "../../../core/query/optimistic.js";

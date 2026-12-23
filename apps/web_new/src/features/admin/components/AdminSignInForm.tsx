@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Admin sign-in form (ADM-007-008, from parity/specs/admin.md §1.7-1.8):
@@ -8,7 +8,7 @@
 // (numeric codes, client copy); the mapped link returns to the entry
 // (NEWFRONT-458 intent).
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import { Eye, EyeOff } from "lucide-react";
 import * as React from "react";
 
@@ -18,7 +18,7 @@ import { useAdminCsrfToken } from "../hooks.js";
 import type { AdminEntrySearch } from "./AdminEntryGate.js";
 
 export const SIGN_IN_POST_PATH = "/api/instances/admins/sign-in/";
-export const SIGN_IN_TITLE = "Sign in — Pi Dash instance admin";
+export const SIGN_IN_TITLE = "Sign in — Open Dash instance admin";
 
 export function AdminSignInForm({ search }: { search: AdminEntrySearch }): React.ReactElement {
   useDocumentHead({ title: SIGN_IN_TITLE, robots: "noindex, nofollow" });
@@ -44,7 +44,7 @@ export function AdminSignInForm({ search }: { search: AdminEntrySearch }): React
           <h1 data-testid="admin-sign-in-heading" className="text-h2 text-(--text)">
             Sign in to instance admin
           </h1>
-          <p className="text-body text-(--text-muted)">Manage this Pi Dash instance and its settings.</p>
+          <p className="text-body text-(--text-muted)">Manage this Open Dash instance and its settings.</p>
         </div>
         {banners.generic !== null ? (
           <div

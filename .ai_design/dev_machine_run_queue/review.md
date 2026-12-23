@@ -1,6 +1,6 @@
 # Code-grounded design review
 
-Original review: 2026-11-13 at `24b546d2d`; scope rechecked 2026-11-15 against OSS `5852f02e7` and private `d3ad2a3`. Reviewed artifact: [design.md](design.md).
+Original review: 2026-11-13 at `24b546d2d`; scope rechecked 2026-11-15 against OSS `5852f02e7` and the private repository at the same date. Reviewed artifact: [design.md](design.md).
 
 Verdict: the two-queue architecture fits current cloud runner selection. The initial draft understated delivery, ownership and teardown work; those findings are now resolved at specification level by [implementation.md](implementation.md). [tasks.md](tasks.md) maps the remaining work to implementation and validation. No product code has been changed or runtime guarantees verified by this review. Python citations below record historical evidence, not implementation targets; current scope is Rust API/native cloud migrations plus daemon and new frontend.
 
@@ -78,7 +78,7 @@ Correction: keep one live coordinator authoritative for the effective limit, use
 
 ## Closure and implementation validation obligations
 
-2026-11-15 scope correction: repository inspection confirms that the private Rust release uses `pidash-migrate up` from its own image (`rust-cloud/migrations.md`, `docker-compose.rust.ecr.yaml`). Earlier “Django owns schema until switchover” project text does not justify a Python runtime implementation. The revised contract requires a native-only migration registry extension and Rust runtime/new-frontend delivery; historical Django sources remain verification inputs only. No Python feature-parity or old-web delivery gate remains.
+2026-11-15 scope correction: repository inspection confirms that the private Rust release uses `pidash-migrate up` from its own image. Earlier “Django owns schema until switchover” project text does not justify a Python runtime implementation. The revised contract requires a native-only migration registry extension and Rust runtime/new-frontend delivery; historical Django sources remain verification inputs only. No Python feature-parity or old-web delivery gate remains.
 
 Latest-main correction: NEWPIDASH-262 adds an assigned-never-started sweep and scheduler in-flight exemption after 180 seconds. The queue must amend both rules for authenticated fresh capacity waits, while preserving poll-only heartbeat liveness and recovery for stale attempts. These requirements and tests are now included in implementation.md §3 and tasks T2.
 

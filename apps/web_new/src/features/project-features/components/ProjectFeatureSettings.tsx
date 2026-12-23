@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One dedicated feature tab (parity/specs/project-settings-part-f.md,
@@ -8,7 +8,7 @@
 // under a pending notice that settles into success or failure; a failed
 // write leaves the switch on the value the server last stored.
 
-import { Switch } from "@pidash/kit";
+import { Switch } from "@open-dash/kit";
 import * as React from "react";
 
 import { useProjectSettings } from "../../project-settings/index.js";

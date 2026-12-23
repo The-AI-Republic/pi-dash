@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Webhook reads and writes (parity/specs/workspace-settings.md §18-§24,
@@ -23,7 +23,7 @@ import {
   type UpdateWorkspaceWebhookInput,
   type WorkspaceWebhook,
   type WorkspaceWebhookList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { workspaceScope } from "../../../core/query/index.js";

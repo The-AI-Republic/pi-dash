@@ -1,20 +1,27 @@
-# Releasing Pi Dash
+# Releasing Open Dash
 
-Pi Dash ships two independently-versioned components, each with its own
+Open Dash ships two independently-versioned components, each with its own
 release pipeline. Both go through the publication gate
 (`.github/publication-gate/README.md`): you start a workflow with a commit
 that is already on `main`, CI builds, finishes, scans and tests the candidate,
 and after a release owner approves the `release-publisher` environment the
-publisher creates the tag and publishes exactly what was scanned. Do not push
+publisher creates the tag (two, for the runner) and publishes exactly what was scanned. Do not push
 release tags yourself; the tag ruleset refuses them, and a tag push no longer
 starts any workflow.
 
 ## Tag scheme
 
-| Component                                          | Tag prefix           | Workflow (`workflow_dispatch`)                         | Builds                                                                                                                                                                    |
-| -------------------------------------------------- | -------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Runner CLI** (the `pidash` command)              | `pidash-v<semver>`   | `.github/workflows/release.yml` (cargo-dist)           | Cross-platform binaries (macOS arm64, Linux arm64/x86_64), Homebrew formula, GitHub Release with installer scripts                                                        |
-| **Pi Dash platform** (the 6 service Docker images) | `v<semver>`          | `.github/workflows/build-branch.yml` (Branch Build CE) | Multi-arch Docker images pushed to `airepublic/pi-dash-{frontend,backend,space,admin,live,proxy}`, GitHub Release with `setup.sh` + `docker-compose.yml` for self-hosters |
+| Component                                          | Tag prefix                                                                                      | Workflow (`workflow_dispatch`)                         | Builds                                                                                                                                                                                                                  |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Runner CLI** (the `pidash` command)              | `opendash-v<semver>` and `pidash-v<semver>` (both, same build; see `docs/wiki/15-releasing.md`) | `.github/workflows/release.yml` (cargo-dist)           | Cross-platform binaries (macOS arm64, Linux arm64/x86_64), Homebrew formula, GitHub Release with installer scripts                                                                                                      |
+| **Pi Dash platform** (the 5 service Docker images) | `v<semver>`                                                                                     | `.github/workflows/build-branch.yml` (Branch Build CE) | Multi-arch Docker images pushed to `airepublic/open-dash-{web-new,api,live,proxy}` (plus `open-dash-aio-community` when `aio_build` is set), GitHub Release with `setup.sh` + `docker-compose.yml` for self-hosters |
+
+The active system is `open-dash-web-new`, `open-dash-api` (the Rust API, worker
+and migrator, one image) and `open-dash-live`, behind `open-dash-proxy`.
+`pi-dash-backend` is the frozen Django fallback (NEWPIDASH-379): it is still
+released, gated by the `django_schema_gate` job, but no self-host install
+runs it. The old frontends (`pi-dash-frontend`, `pi-dash-space`,
+`pi-dash-admin`) are no longer built.
 
 Versions are independent. The runner is currently `0.1.x`; the platform
 follows `package.json` (`1.x.x`). Don't try to align them — each component
@@ -34,16 +41,18 @@ gets a fix or feature on its own cadence.
    ```bash
    git fetch origin
    gh workflow run Release --ref main \
-     -f tag=pidash-v0.1.2 \
+     -f tag=opendash-v0.1.2 \
      -f sha="$(git rev-parse origin/main)"
    gh run watch
    ```
 4. CI builds, finishes and scans the candidate, then waits for a release
    owner to approve the `release-publisher` environment. The publisher then
-   creates `pidash-v0.1.2` at that commit and publishes the scanned files.
-5. When green, the GitHub Release will be at
-   `https://github.com/The-AI-Republic/pi-dash/releases/tag/pidash-v0.1.2`
-   with a `pidash-installer.sh` and platform-specific archives.
+   creates `opendash-v0.1.2` and `pidash-v0.1.2` at that commit and
+   publishes the scanned files under both (the `pidash-v` tag keeps
+   runners installed before 0.1.39 updating; see `docs/wiki/15-releasing.md`).
+5. When green, the GitHub Releases will be at
+   `https://github.com/The-AI-Republic/pi-dash/releases/tag/opendash-v0.1.2`
+   (and `.../tag/pidash-v0.1.2`) with a `pidash-installer.sh` and platform-specific archives.
 6. The release workflow automatically writes
    `LATEST_RUNNER_VERSION=0.1.2` to the Cloud SSM parameters for test and
    prod. It does not restart or redeploy the API; the currently running
@@ -98,7 +107,7 @@ provides.
      archives, and scans them with the self-host assets
    - After a release owner approves `release-publisher`, pushes the scanned
      images to Docker Hub with three tags each: `:v1.4.0`, `:stable`, `:latest`
-   - Builds the AIO image (if the `airepublic/pi-dash-aio-community` repo
+   - Builds the AIO image (if the `airepublic/open-dash-aio-community` repo
      exists; CI will fail this single job otherwise without affecting the
      other 6)
    - Creates the `v1.4.0` tag and a GitHub Release with the platform `setup.sh` and current
@@ -123,7 +132,10 @@ publication gate's one-time setup below is in place.
 ## Prereleases
 
 Suffix the version with anything starting with `-` followed by a letter,
-for example `-f tag=pidash-v0.1.2-rc.1` or `-f releaseVersion=v1.4.0-beta.2`.
+for example `-f tag=opendash-v0.1.2-rc.1` or `-f releaseVersion=v1.4.0-beta.2`.
+A platform `releaseVersion` is published unchanged as the git and Docker tag,
+so the suffix may use only letters, digits, `.` and `-` (no `+` build
+metadata); anything else fails the release instead of being rewritten.
 
 Both pipelines treat any `-<alpha>` suffix as a prerelease — the GitHub
 Release is marked as a prerelease, and Docker images skip the `:stable` /
@@ -154,10 +166,9 @@ For platform releases (cargo-dist runner releases already work):
      `airepublic/*` repos
    - Set at: <https://github.com/The-AI-Republic/pi-dash/settings/environments>
 
-2. **The 6 Docker Hub repos must exist** under the `airepublic` namespace:
-   `pi-dash-frontend`, `pi-dash-backend`, `pi-dash-space`, `pi-dash-admin`,
-   `pi-dash-live`, `pi-dash-proxy`. Use `scripts/register-dockerhub-repos.sh`
-   if you need to recreate any.
+2. **The Docker Hub repos must exist** under the `airepublic` namespace:
+   `open-dash-web-new`, `open-dash-api`, `open-dash-live`, `open-dash-proxy` and
+   `pi-dash-backend`, plus `open-dash-aio-community` for AIO builds.
 
 ## Smoke-testing the platform pipeline before tagging
 
@@ -186,9 +197,9 @@ Docker Hub:
 
 ```bash
 # Re-tag the previous version's manifest as :latest
-docker buildx imagetools create -t airepublic/pi-dash-frontend:latest \
-  airepublic/pi-dash-frontend:v1.3.0
-# Repeat for each of the 6 images.
+docker buildx imagetools create -t airepublic/open-dash-api:latest \
+  airepublic/open-dash-api:v1.3.0
+# Repeat for each of the 5 images (and open-dash-aio-community if released).
 ```
 
 GitHub Release: edit the release page, mark as draft, or delete entirely.

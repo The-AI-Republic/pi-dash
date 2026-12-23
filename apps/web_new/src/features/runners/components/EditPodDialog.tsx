@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pod settings dialog (NEWFRONT-542, RUN-014). The name field carries only
@@ -8,10 +8,10 @@
 // switch is one-way: the project's current default cannot switch itself off
 // there, because the only way to move the flag is to promote another pod.
 
-import { Button, Dialog, Input, Switch } from "@pidash/kit";
+import { Button, Dialog, Input, Switch } from "@open-dash/kit";
 import * as React from "react";
 
-import type { Pod } from "@pidash/api-client";
+import type { Pod } from "@open-dash/api-client";
 import { notifyError } from "../../../shared/shell/index.js";
 import { useUpdatePod } from "../api/pods.js";
 import {

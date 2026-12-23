@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Uninstall confirmation (parity/specs/agents.md §3, AGT-012). Removing an
@@ -6,8 +6,8 @@
 // workspace definition stays in the catalog and can be installed again.
 // A failed removal keeps the dialog and its explanation in place.
 
-import type { SchedulerBinding } from "@pidash/api-client";
-import { Button, Dialog } from "@pidash/kit";
+import type { SchedulerBinding } from "@open-dash/api-client";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { useUninstallSchedulerBinding } from "./installData.js";

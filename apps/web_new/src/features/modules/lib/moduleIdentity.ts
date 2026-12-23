@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Row and card identity rules (parity/specs/modules.md §3.5, §3.6, §5,
@@ -7,7 +7,7 @@
 // mix splits into bar segments, and whether the lead slot shows an avatar
 // or the no-lead marker. Nothing here touches the network.
 
-import type { ModuleRow, WorkspaceMember } from "@pidash/api-client";
+import type { ModuleRow, WorkspaceMember } from "@open-dash/api-client";
 
 /** The three shapes a row's progress marker can take (§3.5). */
 export type ModuleProgressMarker = { kind: "check" } | { kind: "alert" } | { kind: "percent"; percent: number };

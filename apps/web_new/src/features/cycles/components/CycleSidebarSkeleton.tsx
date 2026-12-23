@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared cycle sidebar skeleton (parity/specs/cycles.md §14, CYC-040).
@@ -8,7 +8,7 @@
 // detail read lands. The minimum height keeps the layout from jumping
 // when the content replaces it.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 export interface CycleSidebarSkeletonProps {

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Notification query keys (Data layer; written from
@@ -10,7 +10,7 @@
 // so they hang off a user-level root instead (sign-out clears the whole
 // cache, so no stale user survives). The shell reads only the unread count
 // through these.
-import type { NotificationListQuery } from "@pidash/api-client";
+import type { NotificationListQuery } from "@open-dash/api-client";
 
 import { workspaceScope } from "../../../core/query/client.js";
 

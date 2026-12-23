@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One sub-issue row (parity/specs/issues.md §15, ISS-174/176/177/238).
@@ -9,8 +9,8 @@
 // child or deletes it behind a confirm. A row that just wrote shows its
 // busy state until the write settles.
 
-import { Avatar, IconButton, Menu, type MenuEntry, Spinner } from "@pidash/kit";
-import type { SubIssueItem } from "@pidash/api-client";
+import { Avatar, IconButton, Menu, type MenuEntry, Spinner } from "@open-dash/kit";
+import type { SubIssueItem } from "@open-dash/api-client";
 import { ChevronRight, Copy, MoreHorizontal, Trash2, Unlink } from "lucide-react";
 import * as React from "react";
 

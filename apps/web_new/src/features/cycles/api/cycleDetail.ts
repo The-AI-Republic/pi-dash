@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Single-cycle detail read (NEWFRONT-859). The cycle detail route
@@ -8,7 +8,7 @@
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
 
-import type { ApiClient, CycleRow } from "@pidash/api-client";
+import type { ApiClient, CycleRow } from "@open-dash/api-client";
 import { getAppClient } from "../../../core/api/client.js";
 import { REFERENCE_STALE_TIME_MS, workspaceScope } from "../../../core/query/index.js";
 
@@ -24,7 +24,7 @@ export function cycleDetailQueryOptions(client: ApiClient, workspaceSlug: string
     // this module, and a static contract import would put the whole cycles
     // schema set on the initial chain (NEWFRONT-871, size gate).
     queryFn: async () => {
-      const { getCycle } = await import("@pidash/api-client");
+      const { getCycle } = await import("@open-dash/api-client");
       return getCycle(client, workspaceSlug, projectId, cycleId);
     },
     staleTime: REFERENCE_STALE_TIME_MS,

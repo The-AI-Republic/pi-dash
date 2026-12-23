@@ -1,4 +1,4 @@
-//! The machine's Pi Dash Agent, as the daemon holds it (design §4.3).
+//! The machine's Open Dash Agent, as the daemon holds it (design §4.3).
 //!
 //! - **Engine credential** (`ec_`, 14 days): read from `config.toml` /
 //!   the keychain through the daemon's [`WorkspaceTokens`] store, so a
@@ -280,13 +280,13 @@ impl PidashAgentManager {
         let Some(credential) = self.tokens.engine_credential() else {
             return Err(ModelTokenError {
                 reason_code: reason::ENGINE_SIGN_IN_REQUIRED.into(),
-                message: "the Pi Dash Agent is not signed in on this computer; run `pidash login --engine`".into(),
+                message: "the Open Dash Agent is not signed in on this computer; run `opendash login --engine`".into(),
             });
         };
         if credential.expires_at.is_some_and(|e| e <= Utc::now()) {
             return Err(ModelTokenError {
                 reason_code: reason::ENGINE_SIGN_IN_REQUIRED.into(),
-                message: "the engine credential expired; run `pidash login --engine`".into(),
+                message: "the engine credential expired; run `opendash login --engine`".into(),
             });
         }
         let Some(api) = self.api.as_ref() else {

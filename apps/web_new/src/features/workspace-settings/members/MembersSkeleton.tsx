@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Roster skeleton (parity/specs/workspace-settings.md §9, WSET-014). The
@@ -6,7 +6,7 @@
 // invitations reads resolve; the old app's loader could never pass its
 // guard (bug NEWFRONT-422), so this is the intended behavior.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 /** Placeholder lines, each a share of the card's width. */

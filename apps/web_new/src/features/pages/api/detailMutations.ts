@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Detail record writes owned by this slice (parity/specs/pages.md
@@ -12,7 +12,7 @@
 // behind it, so a burst of keystrokes cannot leave an older PATCH
 // arriving last (NEWFRONT-358).
 
-import { updatePage, type PageDetail, type PageMark, type PageRow } from "@pidash/api-client";
+import { updatePage, type PageDetail, type PageMark, type PageRow } from "@open-dash/api-client";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import * as React from "react";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics active-projects section (parity/specs/analytics.md §7,
@@ -7,7 +7,7 @@
 // with its full form on hover, and a completion badge whose tone
 // flips above the halfway mark. Placeholder rows cover the fetch;
 // an empty or failed read shows the header with an empty list.
-import { Badge, Skeleton, Tooltip } from "@pidash/kit";
+import { Badge, Skeleton, Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import { ProjectMark } from "../../../shared/pickers/ProjectMark.js";

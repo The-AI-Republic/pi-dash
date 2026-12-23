@@ -1,6 +1,7 @@
 //! The `ops instance` group (PIDASHCONV-809): `configure_instance`,
-//! `register_instance`, `ensure_project_pods`, `test_email` and
-//! `dry_run_scheduler_migration`.
+//! `register_instance`, `ensure_project_pods`, `test_email`,
+//! `dry_run_scheduler_migration` and `rotate_setup_proof`
+//! (PDASHOSS01-390).
 //!
 //! `configure_instance` and `register_instance` execute the D-01 logic
 //! (`pidash_jobs::license::commands`) over its Postgres stores; this
@@ -58,6 +59,10 @@ pub enum InstanceCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Issue a new one-time setup proof for the first-admin claim and
+    /// invalidate the previous one. Prints the proof once, to an
+    /// interactive terminal only.
+    RotateSetupProof,
 }
 
 pub async fn run(command: InstanceCommand) -> Result<(), InstanceFailure> {
@@ -70,6 +75,39 @@ pub async fn run(command: InstanceCommand) -> Result<(), InstanceFailure> {
         InstanceCommand::TestEmail { to_email } => test_email(&to_email).await,
         InstanceCommand::DryRunSchedulerMigration { workspace, json } => {
             dry_run_scheduler_migration(workspace.as_deref(), json).await
+        }
+        InstanceCommand::RotateSetupProof => {
+            rotate_setup_proof(std::io::IsTerminal::is_terminal(&std::io::stdout())).await
+        }
+    }
+}
+
+/// `rotate_setup_proof.py` (PDASHOSS01-390). The tty refusal comes before
+/// anything is generated or read, so the proof never reaches a pipe, a
+/// log file or CI output.
+async fn rotate_setup_proof(stdout_is_tty: bool) -> Result<(), InstanceFailure> {
+    if !stdout_is_tty {
+        return Err(InstanceFailure::Command(
+            shapes::SETUP_PROOF_NOT_A_TTY.to_owned(),
+        ));
+    }
+    let pool = connect_primary().await?;
+    let (proof, digest) = shapes::new_setup_proof();
+    let outcome = db_ops::rotate_setup_proof(&pool, &digest, chrono::Utc::now())
+        .await
+        .map_err(|error| InstanceFailure::Fatal(error.to_string()))?;
+    match outcome {
+        db_ops::SetupProofRotation::NoInstance => Err(InstanceFailure::Command(
+            shapes::SETUP_PROOF_NO_INSTANCE.to_owned(),
+        )),
+        db_ops::SetupProofRotation::SetupDone => Err(InstanceFailure::Command(
+            shapes::SETUP_PROOF_SETUP_DONE.to_owned(),
+        )),
+        db_ops::SetupProofRotation::Rotated => {
+            println!("{}", shapes::SETUP_PROOF_HEADER);
+            println!("{proof}");
+            println!("{}", shapes::SETUP_PROOF_FOOTER);
+            Ok(())
         }
     }
 }

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Execution pod for one install (parity/specs/agents.md §4, AGT-019).
@@ -7,7 +7,7 @@
 // longer exists reads as the default and is reported back as such, so a
 // save never hands the server a pod id the project can no longer resolve.
 
-import { listPods, type ApiClient, type Pod } from "@pidash/api-client";
+import { listPods, type ApiClient, type Pod } from "@open-dash/api-client";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

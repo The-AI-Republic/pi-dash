@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics project-insights section (parity/specs/analytics.md §6,
@@ -8,7 +8,7 @@
 // covers the fetch, a guidance panel covers a successful-but-empty
 // read, and a failed read keeps the headers with neither plot,
 // summary rows, nor guidance.
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import { RadarChart } from "../../../shared/charts/index.js";

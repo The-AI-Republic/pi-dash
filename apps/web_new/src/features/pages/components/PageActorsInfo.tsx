@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Attribution rows (parity/specs/pages.md §6.9, §13.3, PAGE-050). Who
@@ -7,7 +7,7 @@
 // member keeps the row and its address but shows a neutral label instead
 // of a name, so nothing breaks when the directory no longer lists them.
 
-import { Avatar } from "@pidash/kit";
+import { Avatar } from "@open-dash/kit";
 import { Link } from "@tanstack/react-router";
 import * as React from "react";
 

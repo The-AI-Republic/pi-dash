@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycle query keys (parity/specs/cycles.md §18, CYC-045). Every key
@@ -7,7 +7,7 @@
 // NEWFRONT-859 detail read so the shell, the peek and the detail page
 // share one cache entry per cycle instead of forking it.
 
-import type { CycleAnalyticsType } from "@pidash/api-client";
+import type { CycleAnalyticsType } from "@open-dash/api-client";
 
 import { workspaceScope } from "../../../core/query/client.js";
 

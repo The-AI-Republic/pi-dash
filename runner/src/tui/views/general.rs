@@ -482,7 +482,7 @@ impl GeneralTab {
                     .fg(Color::Yellow)
                     .add_modifier(Modifier::BOLD),
             )),
-            Line::from("Recommended setup: run `pidash auth login --url <URL>` outside the TUI,"),
+            Line::from("Recommended setup: run `opendash auth login --url <URL>` outside the TUI,"),
             Line::from("then run `pidash runner add --project <PROJECT>`."),
             Line::from("Use this legacy token form only for compatibility/revive flows."),
             Line::raw(""),
@@ -784,7 +784,7 @@ fn update_advisory_line(adv: &crate::ipc::protocol::UpdateAdvisory) -> Option<Li
         } else if adv.auto_update_enabled {
             format!("⛔ Update required: cloud floor v{min}; swap pending")
         } else {
-            format!("⛔ Update required: cloud floor v{min} — run `pidash update --restart`")
+            format!("⛔ Update required: cloud floor v{min} — run `opendash update --restart`")
         };
         return Some(Line::from(Span::styled(
             msg,
@@ -800,7 +800,7 @@ fn update_advisory_line(adv: &crate::ipc::protocol::UpdateAdvisory) -> Option<Li
         } else if adv.auto_update_enabled {
             format!("⚠ Update v{latest} pending swap (running v{running})")
         } else {
-            format!("⚠ Update v{latest} available — run `pidash update --restart`")
+            format!("⚠ Update v{latest} available — run `opendash update --restart`")
         };
         return Some(Line::from(Span::styled(
             msg,

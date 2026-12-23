@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pod filter selection (NEWFRONT-540 groundwork, RUN-012). The overview owns
 // the client-side filter state; this suite pins the row selection, the tile
 // toggle and the self-healing clear.
 import { act, renderHook } from "@testing-library/react";
-import type { Pod, Runner } from "@pidash/api-client";
+import type { Pod, Runner } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { filterRunnersByPod, selectPod, useRunnerPodFilter } from "./podFilter.js";

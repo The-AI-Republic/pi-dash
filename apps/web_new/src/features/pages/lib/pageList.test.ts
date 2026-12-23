@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pure pages list rules: PAGE-002 tabs and URL, PAGE-003 search,
@@ -50,13 +50,11 @@ describe("parsePageListSearch and pageTabHref", () => {
     expect(parsePageListSearch({ type: "archived" })).toEqual({ type: "archived" });
   });
 
-  it("writes the shareable query and feature leaf", () => {
+  it("writes the shareable query and merged Features address", () => {
     expect(pageTabHref("acme", PAGES_PROJECT_ID, "private")).toBe(
       `/acme/projects/${PAGES_PROJECT_ID}/pages?type=private`
     );
-    expect(pagesFeatureHref("acme", PAGES_PROJECT_ID)).toBe(
-      `/acme/settings/projects/${PAGES_PROJECT_ID}/features/pages`
-    );
+    expect(pagesFeatureHref("acme", PAGES_PROJECT_ID)).toBe(`/acme/settings/projects/${PAGES_PROJECT_ID}/features`);
   });
 
   it("keeps the trailing slash on the plain collection address", () => {

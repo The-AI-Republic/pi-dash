@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module create/update dialog chrome (parity/specs/modules.md §7.1, §7.2,
@@ -9,8 +9,8 @@
 // Escape and Cancel close without writing; while a write flies, an
 // outside press is swallowed so the form cannot be lost mid-submit.
 
-import type { ModuleRow } from "@pidash/api-client";
-import { Dialog } from "@pidash/kit";
+import type { ModuleRow } from "@open-dash/api-client";
+import { Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { moduleDialogHeading, saveDialogDismisses, type ModuleDialogMode } from "../../lib/moduleForm.js";

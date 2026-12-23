@@ -5,9 +5,15 @@ The runner runs (`/api/runners/runs/`) follow the project's
 assignees; `project_members` allows any Member/Admin. Django has no
 such gate (the setting is Rust-only; Django stores the bag
 unvalidated), so the member-denied cases pin both behaviours via
-DIFF-53: Django proceeds (201/200), Rust answers 403
-`not_issue_runner` and writes nothing. Covers cancel, release-pin,
-direct creation, app Run AI (`triggered_by=run_ai`) and Comment & Run
+DIFF-53: Django keeps its own rules, Rust answers 403
+`not_issue_runner` and writes nothing. Django's own rules: cancel and
+release are for the run creator, the runner owner, the issue's creator
+and assignees, or a workspace admin, so a plain Member gets 404
+`not found` in either mode; direct creation has no gate (a Guest gets
+201); pod_once keeps the three-owner rule (403 `pod_once_not_allowed`).
+
+Covers cancel, release-pin, direct creation, app Run AI
+(`triggered_by=run_ai`) and Comment & Run
 (`triggered_by=comment_and_run`), plus the pod_once carve-out (D1):
 in `project_members` a non-creator Member may use pod_once on a
 dedicated-runner issue.
@@ -25,11 +31,50 @@ pytestmark = pytest.mark.contract
 WEB = "/api/runners"
 
 REASON = "not_issue_runner"
+NOT_FOUND = {"error": "not found"}
+POD_ONCE_NOT_ALLOWED = {
+    "error": "only the issue's creator and assignees may use pod_once",
+    "code": "pod_once_not_allowed",
+}
 MESSAGE = (
     "Only the issue's creator and assignees can do this in this project. "
     "Ask the creator to assign you, or ask a project admin to change the "
     "project's 'Who can run issues' setting."
 )
+
+
+class KnownRust429(Exception):
+    """Rust's tracked PDASHOSS01-429 answer, and nothing else.
+
+    A project_members Member cancelling or releasing a run gets 404
+    `not found` on Rust: the policy gate admits them, then the arm
+    proxies to Django, whose ownership check refuses
+    (`rust-api/crates/api/src/runner_runs/runs.rs` `cancel_locked`).
+    """
+
+
+# Scoped to the two PDASHOSS01-429 cases instead of a suite-level
+# KNOWN_RUST_FAILURES.md entry, so no other runner failure is excused.
+# Only the exact known answer raises KnownRust429; any other wrong answer
+# is an AssertionError and fails. strict: once Rust answers 200 the
+# XPASS fails, and the PDASHOSS01-429 fix must drop the marker.
+pdashoss01_429 = pytest.mark.xfail(
+    condition=is_rust(),
+    raises=KnownRust429,
+    strict=True,
+    reason="PDASHOSS01-429: Rust proxies project_members cancel/release to Django (404)",
+)
+
+
+def _raise_if_known_rust_429(resp, *, row_unchanged):
+    """Raise KnownRust429 only for PDASHOSS01-429's exact 404 on Rust."""
+    if (
+        is_rust()
+        and resp.status_code == 404
+        and resp.json() == NOT_FOUND
+        and row_unchanged
+    ):
+        raise KnownRust429(resp.text[:200])
 
 
 def _ticking_issue(seeder, daemon_world):
@@ -149,7 +194,8 @@ def _delete_created_runs(seeder):
 
 
 def test_cancel_denied_for_other_member(settings, seeder, daemon_world, machine_flow):
-    # DIFF-53: Django cancels (200), Rust refuses (403, whole change).
+    # DIFF-53: Django's cancel rule refuses a plain Member (404), Rust
+    # refuses with the run-policy body (403, whole change).
     issue = _ticking_issue(seeder, daemon_world)
     _set_creator(seeder, issue["id"], daemon_world["owner"]["id"])
     run = seeder.create_agent_run(
@@ -168,9 +214,16 @@ def test_cancel_denied_for_other_member(settings, seeder, daemon_world, machine_
     ctx, client = _member_client(settings, member)
     try:
         resp = web_post(client, f"{WEB}/runs/{run['id']}/cancel/", {})
-        assert resp.status_code == expect("DIFF-53", django=200, rust=403), (
+        assert resp.status_code == expect("DIFF-53", django=404, rust=403), (
             resp.text[:500]
         )
+        assert resp.json() == expect(
+            "DIFF-53", django=NOT_FOUND, rust={"error": MESSAGE, "reason": REASON}
+        )
+        status = seeder.db.fetchval(
+            "SELECT status FROM agent_run WHERE id = %s", (run["id"],)
+        )
+        assert status == "running"
         if is_rust():
             assert resp.json() == {"error": MESSAGE, "reason": REASON}
             status = seeder.db.fetchval(
@@ -208,6 +261,7 @@ def test_cancel_allowed_for_creator(settings, seeder, daemon_world, machine_flow
         assert resp.status_code == 200, resp.text[:500]
 
 
+@pdashoss01_429
 def test_cancel_allowed_in_project_members(settings, seeder, daemon_world, machine_flow):
     issue = _ticking_issue(seeder, daemon_world)
     _set_creator(seeder, issue["id"], daemon_world["owner"]["id"])
@@ -227,7 +281,17 @@ def test_cancel_allowed_in_project_members(settings, seeder, daemon_world, machi
     ctx, client = _member_client(settings, member)
     try:
         resp = web_post(client, f"{WEB}/runs/{run['id']}/cancel/", {})
-        assert resp.status_code == 200, resp.text[:500]
+        status = seeder.db.fetchval(
+            "SELECT status FROM agent_run WHERE id = %s", (run["id"],)
+        )
+        _raise_if_known_rust_429(resp, row_unchanged=status == "running")
+        # DIFF-53: project_members lets any Member cancel on Rust; Django
+        # has no such mode and keeps refusing a plain Member (404).
+        assert resp.status_code == expect("DIFF-53", django=404, rust=200), (
+            resp.text[:500]
+        )
+        if not is_rust():
+            assert resp.json() == NOT_FOUND
     finally:
         ctx.__exit__(None, None, None)
 
@@ -238,7 +302,8 @@ def test_cancel_allowed_in_project_members(settings, seeder, daemon_world, machi
 
 
 def test_release_denied_for_other_member(settings, seeder, daemon_world, machine_flow):
-    # DIFF-53: Django releases (200), Rust refuses (403, nothing written).
+    # DIFF-53: Django's release rule refuses a plain Member (404), Rust
+    # refuses with the run-policy body (403); nothing is written.
     issue = _ticking_issue(seeder, daemon_world)
     _set_creator(seeder, issue["id"], daemon_world["owner"]["id"])
     run = seeder.create_daemon_run(
@@ -256,19 +321,21 @@ def test_release_denied_for_other_member(settings, seeder, daemon_world, machine
     ctx, client = _member_client(settings, member)
     try:
         resp = web_post(client, f"{WEB}/runs/{run['id']}/release-pin/", {})
-        assert resp.status_code == expect("DIFF-53", django=200, rust=403), (
+        assert resp.status_code == expect("DIFF-53", django=404, rust=403), (
             resp.text[:500]
         )
-        if is_rust():
-            assert resp.json() == {"error": MESSAGE, "reason": REASON}
-            pinned = seeder.db.fetchval(
-                "SELECT pinned_runner_id FROM agent_run WHERE id = %s", (run["id"],)
-            )
-            assert pinned is not None
+        assert resp.json() == expect(
+            "DIFF-53", django=NOT_FOUND, rust={"error": MESSAGE, "reason": REASON}
+        )
+        pinned = seeder.db.fetchval(
+            "SELECT pinned_runner_id FROM agent_run WHERE id = %s", (run["id"],)
+        )
+        assert pinned is not None
     finally:
         ctx.__exit__(None, None, None)
 
 
+@pdashoss01_429
 def test_release_allowed_in_project_members(settings, seeder, daemon_world, machine_flow):
     issue = _ticking_issue(seeder, daemon_world)
     _set_creator(seeder, issue["id"], daemon_world["owner"]["id"])
@@ -288,13 +355,20 @@ def test_release_allowed_in_project_members(settings, seeder, daemon_world, mach
     ctx, client = _member_client(settings, member)
     try:
         resp = web_post(client, f"{WEB}/runs/{run['id']}/release-pin/", {})
-        assert resp.status_code == 200, resp.text[:500]
-        assert (
-            seeder.db.fetchval(
-                "SELECT pinned_runner_id FROM agent_run WHERE id = %s", (run["id"],)
-            )
-            is None
+        pinned = seeder.db.fetchval(
+            "SELECT pinned_runner_id FROM agent_run WHERE id = %s", (run["id"],)
         )
+        _raise_if_known_rust_429(resp, row_unchanged=pinned is not None)
+        # DIFF-53: project_members lets any Member release on Rust; Django
+        # keeps refusing a plain Member (404) and the pin stays.
+        assert resp.status_code == expect("DIFF-53", django=404, rust=200), (
+            resp.text[:500]
+        )
+        if is_rust():
+            assert pinned is None
+        else:
+            assert resp.json() == NOT_FOUND
+            assert pinned is not None
     finally:
         ctx.__exit__(None, None, None)
 
@@ -391,9 +465,15 @@ def test_direct_guest_denied(settings, seeder, daemon_world):
                 "work_item": issue["id"],
             },
         )
-        assert resp.status_code == 403, resp.text[:500]
+        # DIFF-53: Rust refuses a Guest in every mode; Django's direct
+        # creation has no gate and queues the run (201).
+        assert resp.status_code == expect("DIFF-53", django=201, rust=403), (
+            resp.text[:500]
+        )
         if is_rust():
             assert resp.json() == {"error": MESSAGE, "reason": REASON}
+        else:
+            assert resp.json()["status"] == "queued"
     finally:
         ctx.__exit__(None, None, None)
 
@@ -491,8 +571,9 @@ def test_comment_and_run_allowed_in_project_members(
 
 def test_pod_once_allowed_in_project_members(settings, seeder, daemon_world, machine_flow):
     # D1: in project_members a non-creator Member may use pod_once.
-    # Rust must proceed past the auth (any non-not_issue_runner outcome);
-    # Django (no gate) also proceeds.
+    # Rust must proceed past the auth (any non-not_issue_runner outcome).
+    # DIFF-53: Django has no project_members mode and keeps the
+    # three-owner pod_once rule (403 pod_once_not_allowed).
     # Dedicated-runner issue: pin the dedicated runner onto the issue.
     issue = _ticking_issue(seeder, daemon_world)
     _set_creator(seeder, issue["id"], daemon_world["owner"]["id"])
@@ -514,6 +595,10 @@ def test_pod_once_allowed_in_project_members(settings, seeder, daemon_world, mac
                 "pin": "pod_once",
             },
         )
+        if not is_rust():
+            assert resp.status_code == 403, resp.text[:500]
+            assert resp.json() == POD_ONCE_NOT_ALLOWED
+            return
         # Allowed: must not be the policy refusal or pod_once refusal.
         assert resp.status_code != 403 or (
             resp.json().get("reason") not in (REASON, "pod_once_not_allowed")
@@ -554,10 +639,12 @@ def test_pod_once_denied_in_default_mode(settings, seeder, daemon_world, machine
                 "pin": "pod_once",
             },
         )
-        assert resp.status_code == expect("DIFF-53", django=201, rust=403), (
-            resp.text[:500]
-        )
-        if is_rust():
+        # Both refuse: Django with its three-owner pod_once rule, Rust
+        # with the pod_once or the run-policy gate.
+        assert resp.status_code == 403, resp.text[:500]
+        if not is_rust():
+            assert resp.json() == POD_ONCE_NOT_ALLOWED
+        else:
             body = resp.json()
             # Either the policy gate or the pod_once gate refuses; both
             # mean no run. The direct tail gates on policy first, so

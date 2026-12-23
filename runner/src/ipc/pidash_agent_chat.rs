@@ -156,7 +156,7 @@ pub(crate) fn resolve_engine_chat_folder(
     runner_dirs: &[(String, PathBuf)],
 ) -> Result<PathBuf> {
     let Some(raw) = cwd.filter(|s| !s.is_empty()) else {
-        anyhow::bail!("chat on the Pi Dash Agent needs an absolute chat folder (`cwd`)");
+        anyhow::bail!("chat on the Open Dash Agent needs an absolute chat folder (`cwd`)");
     };
     let requested = PathBuf::from(raw);
     if !requested.is_absolute() {
@@ -179,7 +179,7 @@ pub(crate) fn resolve_engine_chat_folder(
         let dir = canonical_for_compare(dir);
         if folder.starts_with(&dir) {
             anyhow::bail!(
-                "chat folder {} is inside runner {runner:?}'s working dir ({}); chat on the Pi Dash Agent must use a folder outside every task folder",
+                "chat folder {} is inside runner {runner:?}'s working dir ({}); chat on the Open Dash Agent must use a folder outside every task folder",
                 folder.display(),
                 dir.display()
             );

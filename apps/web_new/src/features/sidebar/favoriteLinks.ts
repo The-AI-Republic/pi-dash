@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Favorite entry links (parity/specs/shell.md §4, SHELL-057). Pure:
@@ -6,7 +6,7 @@
 // types land on their target; anything unrecognized (or missing its
 // identifiers) falls back to the workspace root without crashing.
 
-import type { Favorite } from "@pidash/api-client";
+import type { Favorite } from "@open-dash/api-client";
 
 /** Row glyph per favorite kind; the component maps these to icons. */
 export type FavoriteIconKind = "project" | "page" | "view" | "module" | "cycle" | "folder" | "fallback";

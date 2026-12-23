@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Card writes (parity/specs/notifications.md §9, NTF-018/019/020): the
@@ -11,7 +11,7 @@
 // in one pass and refetches the unread totals (§7, NTF-014).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
-import type { NotificationItem, NotificationListResponse, TransportResponse } from "@pidash/api-client";
+import type { NotificationItem, NotificationListResponse, TransportResponse } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

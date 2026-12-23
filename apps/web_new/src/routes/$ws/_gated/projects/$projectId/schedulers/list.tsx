@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project schedulers, list tab (parity/specs/agents.md §2–§3, AGT-007,
@@ -15,7 +15,7 @@ import { EditInstallDialog } from "../../../../../../features/schedulers/EditIns
 import { InstallsList } from "../../../../../../features/schedulers/InstallsList.js";
 import { UninstallInstallDialog } from "../../../../../../features/schedulers/UninstallInstallDialog.js";
 import { useSchedulerBindings } from "../../../../../../features/schedulers/installData.js";
-import type { SchedulerBinding } from "@pidash/api-client";
+import type { SchedulerBinding } from "@open-dash/api-client";
 
 export const Route = createFileRoute("/$ws/_gated/projects/$projectId/schedulers/list")({
   component: ProjectSchedulersListComponent,

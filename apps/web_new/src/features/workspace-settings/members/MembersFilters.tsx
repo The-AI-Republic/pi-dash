@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Role filter (parity/specs/workspace-settings.md §7, WSET-008). Four
@@ -6,7 +6,7 @@
 // the roster together with the search. A toggle stays open across picks,
 // and an applied filter paints a dot on the trigger.
 
-import { Button, Popover, cn } from "@pidash/kit";
+import { Button, Popover, cn } from "@open-dash/kit";
 import { Check, Filter } from "lucide-react";
 import * as React from "react";
 

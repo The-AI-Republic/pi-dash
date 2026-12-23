@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Activity block on the issue detail (parity/specs/issues.md §16,
@@ -11,8 +11,8 @@
 // that card into view on arrival and keeps a highlight on it for a few
 // seconds.
 
-import { cn } from "@pidash/kit";
-import type { IssueComment } from "@pidash/api-client";
+import { cn } from "@open-dash/kit";
+import type { IssueComment } from "@open-dash/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 

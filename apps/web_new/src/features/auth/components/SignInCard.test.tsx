@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Transport, TransportInit } from "@pidash/api-client";
+import type { Transport, TransportInit } from "@open-dash/api-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 import { authKeys, isValidEmail, SignInCard } from "../index.js";
 import type { SignInCardProps } from "../index.js";
 
@@ -162,8 +163,8 @@ describe("SignInCard", () => {
     await user.type(screen.getByLabelText("Work email"), "ada@example.com");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByLabelText("Password")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Sign in to Pi Dash" })).toBeInTheDocument();
-    expect(screen.getByText(/Welcome back to Pi Dash/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sign in to Open Dash" })).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`Welcome back to ${PRODUCT_NAME}`))).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /with google/i })).toBeNull();
   });
 
@@ -578,7 +579,7 @@ describe("SignInCard", () => {
     await user.click(screen.getByRole("button", { name: "Clear email" }));
     expect(assign).toHaveBeenCalledWith("/");
     expect(screen.getByLabelText("Work email")).toHaveValue("");
-    expect(screen.getByRole("heading", { name: "Sign in to Pi Dash" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sign in to Open Dash" })).toBeInTheDocument();
   });
 
   it("completes password sign-in through the server landing URL", async () => {
@@ -1014,7 +1015,7 @@ describe("SignInCard", () => {
       }),
       { invitationId: "invite-1", invitationSlug: "acme", initialEmail: "someone-else@example.com" }
     );
-    expect(await screen.findByRole("heading", { name: "Sign in to Pi Dash" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in to Open Dash" })).toBeInTheDocument();
     const field = screen.getByLabelText("Work email");
     await user.clear(field);
     await user.type(field, "ada@example.com");
@@ -1068,7 +1069,7 @@ describe("SignInCard", () => {
       }),
       { invitationId: "invite-1", invitationSlug: "acme", initialEmail: "ada@example.com" }
     );
-    expect(await screen.findByRole("heading", { name: "Sign in to Pi Dash" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in to Open Dash" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -1105,7 +1106,7 @@ describe("SignInCard", () => {
       { invitationId: "invite-1", invitationSlug: "acme", initialEmail: "ada@example.com" },
       queryClient
     );
-    expect(await screen.findByRole("heading", { name: "Sign in to Pi Dash" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in to Open Dash" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /join acme/i })).toBeNull();
   });
 
@@ -1119,7 +1120,7 @@ describe("SignInCard", () => {
       }),
       { invitationSlug: "acme" }
     );
-    expect(await screen.findByRole("heading", { name: "Sign in to Pi Dash" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in to Open Dash" })).toBeInTheDocument();
   });
 
   it("preloads a server error code from the URL on the fixing step", async () => {
@@ -1212,7 +1213,7 @@ describe("SignInCard", () => {
     await user.click(screen.getByRole("button", { name: "Create account" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/already exists/i);
     expect(screen.getByLabelText("Work email")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Sign in to Pi Dash" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sign in to Open Dash" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/?email=ada%40example.com");
   });
 

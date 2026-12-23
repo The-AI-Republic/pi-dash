@@ -1,10 +1,12 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Install-callback parsing (parity/specs/profile.md §11, PROF-025): the
 // host's result marker becomes a notice, the named workspace becomes the
 // selection, and only the marker keys leave the address.
 import { describe, expect, it } from "vitest";
+
+import { PRODUCT_NAME } from "../../instance/index.js";
 
 import { CALLBACK_FAILED_FALLBACK } from "./copy.js";
 import { readInstallCallback, scrubInstallCallback, scrubbedAddress } from "./callback.js";
@@ -37,13 +39,13 @@ describe("readInstallCallback", () => {
     expect(readInstallCallback("?github_app=failed&error=actor_mismatch")).toEqual({
       ok: false,
       workspaceSlug: null,
-      message: "This install session was started by a different Pi Dash user.",
+      message: `This install session was started by a different ${PRODUCT_NAME} user.`,
     });
     expect(readInstallCallback("?github_app=failed&error=workspace_admin_required")?.message).toBe(
       "You must be a workspace admin to connect GitHub."
     );
     expect(readInstallCallback("?github_app=failed&error=login_required")?.message).toBe(
-      "Sign in to Pi Dash and start the GitHub App install again."
+      `Sign in to ${PRODUCT_NAME} and start the GitHub App install again.`
     );
   });
 
