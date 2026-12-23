@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 {
@@ -34,10 +34,10 @@
       // this affects tsc only.
       "react": ["./node_modules/@types/react"],
       "react/*": ["./node_modules/@types/react/*"],
-      "@pidash/edition": ["./src/core/edition/oss.ts"],
+      "@open-dash/edition": ["./src/core/edition/oss.ts"],
       "@pidash/platform-target": ["./src/core/platform/web.ts"],
-      "@pidash/api-client": ["../../packages/api-client/src/index.ts"],
-      "@pidash/kit": ["../../packages/kit/src/index.ts"]
+      "@open-dash/api-client": ["../../packages/api-client/src/index.ts"],
+      "@open-dash/kit": ["../../packages/kit/src/index.ts"]
     }
   },
   "include": ["src", "vite.config.ts", "vitest.config.ts"]

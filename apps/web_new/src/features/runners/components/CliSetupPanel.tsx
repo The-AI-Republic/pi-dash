@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // In-app command-line setup entry (DESK-021, parity/specs/desktop.md §5).
@@ -8,7 +8,7 @@
 // grant this signed-in app starts and approves itself. Builds without the
 // native tool capability render nothing at all.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/index.js";

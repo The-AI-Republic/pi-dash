@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Loading placeholder sized to the active layout (parity/specs/modules.md
@@ -8,7 +8,7 @@
 // never shares a commit with rows, cards, bars or an empty state, and a
 // background refetch never brings it back.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import type { ModulesLayout } from "../lib/moduleLayouts.js";

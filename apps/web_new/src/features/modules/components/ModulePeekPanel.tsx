@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The module quick look (parity/specs/modules.md §5, MOD-019). One panel
@@ -19,8 +19,8 @@
 // (never a blank panel), while the address stays reachable so the reader
 // can close it.
 
-import { Skeleton } from "@pidash/kit";
-import type { ApiClient, ModuleDetail, ArchivedModuleDetail } from "@pidash/api-client";
+import { Skeleton } from "@open-dash/kit";
+import type { ApiClient, ModuleDetail, ArchivedModuleDetail } from "@open-dash/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircle } from "lucide-react";
 import * as React from "react";

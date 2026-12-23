@@ -44,7 +44,7 @@
       },
       "comments_added": 1,
       "comment_html": [
-        "<p><strong>Agent run skipped \u2014 no AI provider configured.</strong></p><p>This project uses the Pi Dash Cloud Agent, which runs against the triggering user's AI provider. Configure one in Pi Dash AI settings, or assign this issue to a member who has one configured.</p>"
+        "<p><strong>Agent run skipped \u2014 no AI provider configured.</strong></p><p>This project uses the Open Dash Cloud Agent, which runs against the triggering user's AI provider. Configure one in Open Dash AI settings, or assign this issue to a member who has one configured.</p>"
       ],
       "logs": [
         {

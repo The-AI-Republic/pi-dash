@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Edit and uninstall mutations (parity/specs/agents.md §3, AGT-010/012):
@@ -7,7 +7,7 @@
 // failure notice, and the server's field detail wins over a generic line.
 import { QueryClient, QueryClientProvider, type InvalidateQueryFilters } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
-import { ApiError, type SchedulerBinding } from "@pidash/api-client";
+import { ApiError, type SchedulerBinding } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
@@ -18,8 +18,8 @@ const { contracts, notify } = vi.hoisted(() => ({
   notify: { error: vi.fn(), success: vi.fn() },
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contracts };
 });
 vi.mock("../../shared/shell/index.js", () => ({ notifyError: notify.error, notifySuccess: notify.success }));

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One calendar day tile (parity/specs/issues.md §4, ISS-021/024/026/027).
@@ -6,8 +6,8 @@
 // compact face selects the day and renders no blocks at all, so touch
 // layouts cannot drag or hover one.
 
-import { Menu } from "@pidash/kit";
-import type { IssueListItem } from "@pidash/api-client";
+import { Menu } from "@open-dash/kit";
+import type { IssueListItem } from "@open-dash/api-client";
 import { Plus } from "lucide-react";
 import * as React from "react";
 

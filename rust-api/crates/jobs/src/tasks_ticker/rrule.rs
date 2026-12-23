@@ -75,7 +75,7 @@ impl fmt::Display for CronConversionError {
 
 impl std::error::Error for CronConversionError {}
 
-/// Raised when an RRULE string violates Pi Dash's constraints.
+/// Raised when an RRULE string violates Open Dash's constraints.
 ///
 /// Mirrors `RRuleValidationError(ValueError)`; the message text matches the
 /// Python raise sites byte for byte.

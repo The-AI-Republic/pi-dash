@@ -1,6 +1,8 @@
 {
   "/api/v1/assets/user-assets/": ["post"],
   "/api/v1/assets/user-assets/{asset_id}/": ["delete", "patch"],
+  "/api/v1/auth/desktop-handoff/": ["post"],
+  "/api/v1/auth/desktop-handoff/redeem/": ["post"],
   "/api/v1/auth/device/approve/": ["post"],
   "/api/v1/auth/device/start/": ["post"],
   "/api/v1/auth/device/token/": ["post"],

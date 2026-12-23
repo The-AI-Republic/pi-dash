@@ -8,7 +8,7 @@
 //! - [`queue`]: the `rust_job_queue` table with transactional enqueue
 //!   (inside the F-04 [`Transaction`][pidash_db::tx::Transaction]) and
 //!   `SKIP LOCKED` claiming.
-//! - [`worker`]: the poll loop with a handler registry. Every Pi Dash task
+//! - [`worker`]: the poll loop with a handler registry. Every Open Dash task
 //!   name has a registered handler; an unknown name parks as failed
 //!   (`unknown task <name>`), never forwarded to Python.
 //! - [`schedule`] + [`scheduler`]: the beat-equivalent loop over the 26

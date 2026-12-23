@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Unit tests for the NEWFRONT-265 seed-settling block appended to ./api.ts:
@@ -49,10 +49,10 @@ describe("isWorkspaceSeedProject", () => {
   });
 
   it("does not match the seed file's demo title", () => {
-    // The seed file calls its project "Pi Dash Demo Project", but the seed
+    // The seed file calls its project "Open Dash Demo Project", but the seed
     // task discards that title and names the created project after the
     // workspace instead: matching the demo title would never drain.
-    expect(isWorkspaceSeedProject("Pi Dash Demo Project", "Empty WS abc123")).toBe(false);
+    expect(isWorkspaceSeedProject("Open Dash Demo Project", "Empty WS abc123")).toBe(false);
   });
 
   it("does not match scenario projects", () => {

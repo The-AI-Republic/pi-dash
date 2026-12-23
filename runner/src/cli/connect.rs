@@ -25,7 +25,7 @@ const REVOKE_TRANSPORT_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, ClapArgs)]
 pub struct Args {
-    /// Pi Dash cloud base URL (e.g. ``https://pidash.example.com``).
+    /// Open Dash cloud base URL (e.g. ``https://pidash.example.com``).
     #[arg(long)]
     pub url: String,
 
@@ -74,8 +74,8 @@ pub struct Args {
 
 pub async fn run(args: Args, paths: &Paths) -> Result<()> {
     eprintln!(
-        "Warning: `pidash connect` is deprecated and hidden from normal help. \
-         For new runners, run `pidash auth login --url <URL>` and then \
+        "Warning: `opendash connect` is deprecated and hidden from normal help. \
+         For new runners, run `opendash auth login --url <URL>` and then \
          `pidash runner add --project <PROJECT>`. This command remains only \
          for existing one-time enrollment or revive tokens."
     );
@@ -106,7 +106,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
     {
         anyhow::bail!(
             "this machine is already enrolled with cloud {} — refusing to add a runner pointing at {}. \
-             Run `pidash remove` first if you want to re-enroll against a different cloud.",
+             Run `opendash remove` first if you want to re-enroll against a different cloud.",
             cfg.daemon.cloud_url,
             args.url
         );
@@ -176,7 +176,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
             if let Some(detail) = outcome.detail {
                 println!("\n{detail}");
             }
-            println!("\nThe new credentials were written. Try `pidash restart` manually.");
+            println!("\nThe new credentials were written. Try `opendash restart` manually.");
         }
         return Ok(());
     }
@@ -290,7 +290,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
                 println!("\n{detail}");
             }
             println!(
-                "\nThe runner config was written successfully. Try `pidash restart` manually."
+                "\nThe runner config was written successfully. Try `opendash restart` manually."
             );
             // Don't return Err — the cloud-side enrollment + local
             // config write succeeded; the restart hiccup is recoverable
@@ -626,7 +626,7 @@ pub async fn revoke_additional_runner(
     Ok(())
 }
 
-/// Hook left for symmetry with future ``pidash connect --read-stdin`` flows.
+/// Hook left for symmetry with future ``opendash connect --read-stdin`` flows.
 #[allow(dead_code)]
 fn read_line() -> Option<String> {
     if !std::io::stdin().is_terminal() {

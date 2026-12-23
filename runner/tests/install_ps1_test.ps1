@@ -11,7 +11,7 @@
 # (no release tag) refuses to run; an archive or a cargo-dist installer that
 # does not match the digests stamped into the wrapper, or a release without
 # its signature, installs nothing; and when the new pidash rejects the
-# release (`pidash engine install --from` fails: bad signature or Pi Dash
+# release (`pidash engine install --from` fails: bad signature or Open Dash
 # Agent payload), nothing is replaced.
 #
 # Each case runs in a fresh child shell against a fake release on disk (via
@@ -70,7 +70,16 @@ $fakeExe = Join-Path $work 'fake-pidash.exe'
 $fakeSource = @'
 public static class FakePidash {
     public static int Main(string[] args) {
-        System.Console.WriteLine("fake-pidash: " + string.Join(" ", args));
+        string joined = string.Join(" ", args);
+        string me = System.Diagnostics.Process.GetCurrentProcess().ProcessName;
+        System.Console.WriteLine("fake-pidash: " + joined);
+        System.Console.WriteLine("fake-exe: " + me + " " + joined);
+        string dir = System.IO.Path.GetDirectoryName(System.Reflection.Assembly.GetEntryAssembly().Location);
+        if (joined == "install" && System.IO.File.Exists(System.IO.Path.Combine(dir, "pidash.exe")) && me != "pidash") {
+            System.Console.WriteLine("fake-exe: " + me + " install SAW-PIDASH-BESIDE");
+        }
+        string fail = System.Environment.GetEnvironmentVariable("FAKE_FAIL_COMMAND");
+        if (!string.IsNullOrEmpty(fail) && (me + " " + joined).StartsWith(fail)) { return 9; }
         string name = (args.Length > 0 && args[0] == "engine") ? "FAKE_PIDASH_ENGINE_EXIT" : "FAKE_PIDASH_EXIT";
         string code = System.Environment.GetEnvironmentVariable(name);
         return string.IsNullOrEmpty(code) ? 0 : int.Parse(code);
@@ -85,15 +94,19 @@ if (-not (Test-Path $fakeExe)) { throw "could not build $fakeExe" }
 $python = @(Get-Command python.exe, python3.exe -CommandType Application -ErrorAction SilentlyContinue)[0]
 if (-not $python) { throw 'these tests need Python to stamp install.ps1 (runner/scripts/pin_install_wrappers.py)' }
 $pinScript = (Resolve-Path (Join-Path $PSScriptRoot '..\scripts\pin_install_wrappers.py')).Path
-$releaseTag = 'pidash-v0.1.40'
+# The pidash line (pidash-v): its archive holds pidash.exe and opendash.exe
+# (rename design §5 "P2, rev 5"). The opendash line (opendash-v, opendash.exe
+# only) and its takeover of a pidash install have their own cases below.
+$releaseTag = 'pidash-v0.1.41'
 $archiveName = 'pidash-x86_64-pc-windows-msvc.zip'
 
-# The archive: pidash.exe at the top, as cargo-dist zips it.
+# The archive: pidash.exe and opendash.exe at the top, as cargo-dist zips them.
 $zipSource = Join-Path $work 'zip-source'
 New-Item -ItemType Directory -Path $zipSource | Out-Null
 Copy-Item -LiteralPath $fakeExe -Destination (Join-Path $zipSource 'pidash.exe')
+Copy-Item -LiteralPath $fakeExe -Destination (Join-Path $zipSource 'opendash.exe')
 $fakeArchive = Join-Path $work $archiveName
-Compress-Archive -Path (Join-Path $zipSource 'pidash.exe') -DestinationPath $fakeArchive
+Compress-Archive -Path (Join-Path $zipSource 'pidash.exe'), (Join-Path $zipSource 'opendash.exe') -DestinationPath $fakeArchive
 
 # Mirrors cargo-dist's generated installer: it installs from the archive at
 # -ArtifactDownloadUrl, placing the binary in CARGO_DIST_FORCE_INSTALL_DIR
@@ -110,10 +123,18 @@ Expand-Archive -LiteralPath $src -DestinationPath $tmp
 Write-Host "fake-installer: PIDASH_INSTALL_DIR=$env:PIDASH_INSTALL_DIR CARGO_DIST_FORCE_INSTALL_DIR=$env:CARGO_DIST_FORCE_INSTALL_DIR"
 $dest = if ($env:CARGO_DIST_FORCE_INSTALL_DIR) { $env:CARGO_DIST_FORCE_INSTALL_DIR } else { Join-Path $HOME '.local\bin' }
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
-Copy-Item -LiteralPath (Join-Path $tmp 'pidash.exe') -Destination (Join-Path $dest 'pidash.exe') -Force
+foreach ($exe in Get-ChildItem -LiteralPath $tmp -Filter '*.exe') {
+    Copy-Item -LiteralPath $exe.FullName -Destination (Join-Path $dest $exe.Name) -Force
+}
 Remove-Item -Recurse -Force -LiteralPath $tmp
 Write-Host "fake-installer: installed from $ArtifactDownloadUrl"
 '@
+# The opendash line's archive and installer: opendash.exe alone.
+$opendashTag = 'opendash-v0.1.41'
+$opendashArchiveName = 'opendash-x86_64-pc-windows-msvc.zip'
+$opendashArchive = Join-Path $work $opendashArchiveName
+Compress-Archive -Path (Join-Path $zipSource 'opendash.exe') -DestinationPath $opendashArchive
+$opendashInstallerOk = $installerOk.Replace($archiveName, $opendashArchiveName)
 $installerFails = @'
 param([string] $ArtifactDownloadUrl, [switch] $NoModifyPath)
 $InformationPreference = "Continue"
@@ -141,6 +162,19 @@ function New-FakeRelease([string] $installerBody) {
     Set-Content -LiteralPath (Join-Path $dir 'release-manifest.json') -Value '{"schema":1}' -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $dir 'release-manifest.json.sigstore.json') -Value '{}' -Encoding ASCII
     & $python.Source -I $pinScript --tag $releaseTag --assets $dir $installPs1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "could not stamp install.ps1 for $dir" }
+    return [pscustomobject]@{ Base = $base; Dir = $dir; Wrapper = (Join-Path $dir 'install.ps1') }
+}
+# The same for an opendash-v release.
+function New-OpendashRelease {
+    $base = Join-Path $work "releases-$([guid]::NewGuid())"
+    $dir = Join-Path $base $opendashTag
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    Copy-Item -LiteralPath $opendashArchive -Destination (Join-Path $dir $opendashArchiveName)
+    Set-Content -LiteralPath (Join-Path $dir 'opendash-installer.ps1') -Value $opendashInstallerOk -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $dir 'opendash-release-manifest.json') -Value '{"schema":1}' -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $dir 'opendash-release-manifest.json.sigstore.json') -Value '{}' -Encoding ASCII
+    & $python.Source -I $pinScript --tag $opendashTag --assets $dir $installPs1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "could not stamp install.ps1 for $dir" }
     return [pscustomobject]@{ Base = $base; Dir = $dir; Wrapper = (Join-Path $dir 'install.ps1') }
 }
@@ -255,6 +289,31 @@ function Test-DriveRootPathUpdate {
     }
 }
 
+# Windows PowerShell 5.1 on an older .NET Framework defaults to SSL 3 and
+# TLS 1.0, which GitHub refuses, so its downloads fail with a bare "could not
+# download". The wrapper must add TLS 1.2 to what the session already allows
+# before it downloads anything, without taking away a protocol (TLS 1.3 where
+# present), and must leave the OS default (SystemDefault, 0) alone. The child
+# presets the session's protocols, runs the wrapper like `irm | iex` against
+# an unreachable mirror (so it gets as far as downloading) and reports them.
+function Test-TlsCase([string] $shell, [string] $name, [string] $preset, [scriptblock] $check) {
+    $release = New-FakeRelease $installerOk
+    Set-CaseEnv $unreachable 0 ''
+    $cmd = @"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]($preset)
+try { Get-Content -Raw -LiteralPath '$($release.Wrapper)' | Invoke-Expression } catch { Write-Host "UNCAUGHT: `$_" }
+Write-Host "SESSION-TLS <`$([int][Net.ServicePointManager]::SecurityProtocol)>"
+"@
+    $r = Invoke-Child $shell $cmd
+    if ($r.Output -notmatch 'SESSION-TLS <(-?\d+)>') {
+        Assert-Case "$name / protocols reported" $false $r.Output
+        return
+    }
+    $after = [int]$Matches[1]
+    Assert-Case "$name / reached the download" ($r.Output -match 'Could not download') $r.Output
+    Assert-Case "$name / protocols after the run ($after)" (& $check $after) $r.Output
+}
+
 # -Release: a release from New-FakeRelease (its wrapper is what runs, unless
 # -Wrapper names another). -Tamper runs on the release after stamping.
 # -ExpectUntouched: an older pidash.exe is installed first and must be left
@@ -264,7 +323,8 @@ function Test-IexCase([string] $shell, [string] $name, [string] $installerBody, 
                       [string] $InstallDir, [switch] $MsiCopy, [switch] $ExpectOnPath,
                       [string[]] $RejectText, [switch] $DifferentUserProfile,
                       [int] $EngineExit = 0, [scriptblock] $Tamper, [string] $Wrapper,
-                      [string] $ReleaseBase, [switch] $ExpectUntouched) {
+                      [string] $ReleaseBase, [switch] $ExpectUntouched, [string] $ServerUrl) {
+    if ($ServerUrl) { $env:PIDASH_URL = $ServerUrl } else { Remove-Item Env:\PIDASH_URL -ErrorAction SilentlyContinue }
     $release = New-FakeRelease $installerBody
     if ($Tamper) { & $Tamper $release }
     $base = if ($ReleaseBase) { $ReleaseBase } else { $release.Base }
@@ -323,6 +383,83 @@ function Test-IexCase([string] $shell, [string] $name, [string] $installerBody, 
     }
 }
 
+# The pidash line installs both commands from its archive; the wrapper
+# creates neither (no alias copy since rev 5).
+function Test-PidashLineInstallsBothCommands([string] $shell, [string] $installerBody) {
+    $release = New-FakeRelease $installerBody
+    Set-CaseEnv $release.Base 0 ''
+    $expectedDir = Join-Path $script:caseHome '.local\bin'
+    $r = Invoke-ViaIex $shell $release.Wrapper
+    $both = (Test-Path -PathType Leaf -LiteralPath (Join-Path $expectedDir 'pidash.exe')) -and `
+        (Test-Path -PathType Leaf -LiteralPath (Join-Path $expectedDir 'opendash.exe'))
+    Assert-Case "install / pidash.exe and opendash.exe from the archive" $both $r.Output
+    $noCopy = -not ($r.Output -match 'Could not write opendash.exe')
+    Assert-Case "install / the wrapper writes no alias" $noCopy $r.Output
+}
+
+# The opendash line: a fresh install gets opendash.exe alone; over a pidash
+# install it takes over (pidash stops only once opendash.exe is in, the
+# service moves, then pidash.exe goes); if moving the service fails, pidash
+# is started again and kept. A pidash elsewhere on PATH is refused, and the
+# pidash line refuses to replace an opendash install.
+function Test-OpendashLine([string] $shell) {
+    Remove-Item Env:\PIDASH_URL, Env:\FAKE_FAIL_COMMAND -ErrorAction SilentlyContinue
+
+    $release = New-OpendashRelease
+    Set-CaseEnv $release.Base 0 ''
+    $dir = Join-Path $script:caseHome '.local\bin'
+    $r = Invoke-ViaIex $shell $release.Wrapper
+    Assert-Case 'opendash line / fresh install has opendash.exe' (Test-Path -PathType Leaf -LiteralPath (Join-Path $dir 'opendash.exe')) $r.Output
+    Assert-Case 'opendash line / fresh install has no pidash.exe' (-not (Test-Path -LiteralPath (Join-Path $dir 'pidash.exe'))) $r.Output
+
+    foreach ($label in @('takeover')) {
+        $release = New-OpendashRelease
+        Set-CaseEnv $release.Base 0 ''
+        $dir = Join-Path $script:caseHome '.local\bin'
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        Copy-Item -LiteralPath $fakeExe -Destination (Join-Path $dir 'pidash.exe')
+        $r = Invoke-ViaIex $shell $release.Wrapper
+        Assert-Case "opendash line / $label / pidash stopped" ($r.Output -match 'fake-exe: pidash stop') $r.Output
+        Assert-Case "opendash line / $label / service moved" ($r.Output -match 'fake-exe: opendash install') $r.Output
+        $stopAt = $r.Output.IndexOf('fake-exe: pidash stop')
+        $installedAt = $r.Output.IndexOf('fake-installer: installed')
+        Assert-Case "opendash line / $label / pidash keeps running until opendash.exe is in" ($installedAt -ge 0 -and $stopAt -gt $installedAt) $r.Output
+        Assert-Case "opendash line / $label / pidash.exe removed" (-not (Test-Path -LiteralPath (Join-Path $dir 'pidash.exe'))) $r.Output
+        Assert-Case "opendash line / $label / opendash install ran without pidash.exe beside it" ($r.Output -notmatch 'SAW-PIDASH-BESIDE') $r.Output
+        Assert-Case "opendash line / $label / says pidash was replaced" ($r.Output -match 'pidash has been replaced by opendash') $r.Output
+        Assert-Case "opendash line / $label / no new sign-in" ($r.Output -notmatch 'auth login') $r.Output
+    }
+
+    $release = New-OpendashRelease
+    Set-CaseEnv $release.Base 0 ''
+    $env:FAKE_FAIL_COMMAND = 'opendash install'
+    $dir = Join-Path $script:caseHome '.local\bin'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Copy-Item -LiteralPath $fakeExe -Destination (Join-Path $dir 'pidash.exe')
+    $r = Invoke-ViaIex $shell $release.Wrapper
+    Remove-Item Env:\FAKE_FAIL_COMMAND -ErrorAction SilentlyContinue
+    Assert-Case 'opendash line / failed takeover / pidash.exe kept' (Test-Path -PathType Leaf -LiteralPath (Join-Path $dir 'pidash.exe')) $r.Output
+    Assert-Case 'opendash line / failed takeover / pidash service restored and started' `
+        (($r.Output -match 'fake-exe: pidash install') -and ($r.Output -match 'fake-exe: pidash start')) $r.Output
+    Assert-Case 'opendash line / failed takeover / says so' ($r.Output -match 'pidash was started again') $r.Output
+    Assert-Case 'opendash line / failed takeover / fails' ($r.Output -match 'SESSION-ALIVE exit=9 ') $r.Output
+
+    $release = New-OpendashRelease
+    Set-CaseEnv $release.Base 0 '' -MsiCopy
+    $r = Invoke-ViaIex $shell $release.Wrapper
+    Assert-Case 'opendash line / a pidash elsewhere is refused' (($r.Output -match 'outside') -and ($r.Output -match 'SESSION-ALIVE exit=1 ')) $r.Output
+    Assert-Case 'opendash line / a pidash elsewhere: nothing installed' ($r.Output -notmatch 'fake-installer:') $r.Output
+
+    $release = New-FakeRelease $installerOk
+    Set-CaseEnv $release.Base 0 ''
+    $dir = Join-Path $script:caseHome '.local\bin'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Copy-Item -LiteralPath $fakeExe -Destination (Join-Path $dir 'opendash.exe')
+    $r = Invoke-ViaIex $shell $release.Wrapper
+    Assert-Case 'pidash line / an opendash install is not replaced' `
+        (($r.Output -match 'this computer has the opendash install') -and -not (Test-Path -LiteralPath (Join-Path $dir 'pidash.exe'))) $r.Output
+}
+
 # ---------------------------------------------------------------- cases
 
     Test-DriveRootPathUpdate
@@ -333,9 +470,14 @@ function Test-IexCase([string] $shell, [string] $name, [string] $installerBody, 
 
         # cargo-dist's installer runs after the new agent version is in, so
         # its failure must not be reported as "nothing was installed".
-        Test-IexCase $shell 'installer fails' $installerFails 0 1 @('fake-installer: boom', 'The pidash installer failed', 'Pi Dash Agent for') `
+        Test-IexCase $shell 'installer fails' $installerFails 0 1 @('fake-installer: boom', 'The pidash installer failed', 'Open Dash Agent for') `
             -RejectText @('Nothing was installed')
         Test-IexCase $shell 'download fails' $installerOk 0 1 @('Could not download', 'Nothing was installed') -ReleaseBase $unreachable
+        # TLS 1.2 is added for the downloads (3072 = Tls12, 192 = Tls,
+        # 48 = Ssl3, 0 = SystemDefault).
+        Test-TlsCase $shell 'old .NET default (TLS 1.0 only) gains TLS 1.2' '192' { param($p) $p -eq (192 -bor 3072) }
+        Test-TlsCase $shell 'TLS 1.2 already allowed is left as it was' '3072' { param($p) $p -eq 3072 }
+        Test-TlsCase $shell 'OS default is left to the OS' '0' { param($p) $p -eq 0 }
         # Like install.sh, the download seam takes https or a local directory,
         # never plain http or a network share.
         Test-IexCase $shell 'plain http mirror refused' $installerOk 0 1 @('PIDASH_RELEASE_DOWNLOAD_URL', 'Nothing was installed') `
@@ -344,8 +486,14 @@ function Test-IexCase([string] $shell, [string] $name, [string] $installerBody, 
             -ReleaseBase '\\127.0.0.1\releases' -ExpectUntouched -RejectText @('fake-pidash:', 'Could not download')
         Test-IexCase $shell 'binary missing after install' $installerNoBinary 0 1 @('pidash.exe not found')
         Test-IexCase $shell 'install + login succeed' $installerOk 0 0 @('fake-pidash: engine install --from', 'fake-installer: installed from file:', 'fake-pidash: auth login') -NeedsInteractive `
-            -ExpectOnPath -RejectText @('another copy of pidash')
+            -ExpectOnPath -RejectText @('another copy of the runner')
         Test-IexCase $shell 'login fails' $installerOk 7 7 @('fake-pidash: engine install', 'fake-pidash: auth login') -NeedsInteractive
+        # A self-host URL reaches login as given; without one the wrapper
+        # names no server, and it never adds --force.
+        Test-IexCase $shell 'self-host URL' $installerOk 0 0 @('fake-pidash: auth login --url https://pd.example.test') -NeedsInteractive `
+            -ServerUrl 'https://pd.example.test' -RejectText @('--force')
+        Test-IexCase $shell 'no server named' $installerOk 0 0 @('fake-pidash: auth login') -NeedsInteractive `
+            -RejectText @('fake-pidash: auth login --')
         # The wrapper must look where cargo-dist installed, not a fixed path,
         # and install the agent for that pidash.
         $customDir = Join-Path $work "custom-dir-$([guid]::NewGuid())"
@@ -359,8 +507,10 @@ function Test-IexCase([string] $shell, [string] $name, [string] $installerBody, 
                 -DifferentUserProfile -ExpectOnPath
         }
         # An MSI copy on the system PATH would shadow the new install: warn.
-        Test-IexCase $shell 'older MSI copy present' $installerOk 0 0 @('another copy of pidash', 'pidash\bin\pidash.exe', 'Installed apps') -NeedsInteractive `
+        Test-IexCase $shell 'older MSI copy present' $installerOk 0 0 @('another copy of the runner', 'pidash\bin\pidash.exe', 'Installed apps') -NeedsInteractive `
             -MsiCopy -ExpectOnPath
+        Test-PidashLineInstallsBothCommands $shell $installerOk
+        Test-OpendashLine $shell
 
         # The installer cargo-dist really generates, not the fake: the
         # wrapper's file:// hand-off must work with it, it must install where
@@ -382,7 +532,7 @@ function Test-IexCase([string] $shell, [string] $name, [string] $installerBody, 
         }
 
         # Verification: each failure installs nothing and replaces nothing.
-        Test-IexCase $shell 'wrapper from the source tree' $installerOk 0 1 @('not from a pidash release') `
+        Test-IexCase $shell 'wrapper from the source tree' $installerOk 0 1 @('not from an Open Dash runner release') `
             -Wrapper $installPs1 -ExpectUntouched -RejectText @('fake-pidash:')
         Test-IexCase $shell 'mixed archive' $installerOk 0 1 @('does not match the digest pinned') -ExpectUntouched -RejectText @('fake-pidash:') `
             -Tamper { param($r) Set-Content -LiteralPath (Join-Path $r.Dir $archiveName) -Value 'another build' -Encoding ASCII }
@@ -422,7 +572,7 @@ Write-Host "CALLER-CONTINUED exit=`$LASTEXITCODE"
     } else {
         Remove-Item Env:\PIDASH_INSTALLER_SCRIPT -ErrorAction SilentlyContinue
     }
-    Remove-Item Env:\PIDASH_RELEASE_DOWNLOAD_URL, Env:\FAKE_PIDASH_EXIT, Env:\FAKE_PIDASH_ENGINE_EXIT, Env:\PIDASH_INSTALL_DIR, Env:\PIDASH_TEST_HOME -ErrorAction SilentlyContinue
+    Remove-Item Env:\PIDASH_RELEASE_DOWNLOAD_URL, Env:\PIDASH_URL, Env:\FAKE_FAIL_COMMAND, Env:\FAKE_PIDASH_EXIT, Env:\FAKE_PIDASH_ENGINE_EXIT, Env:\PIDASH_INSTALL_DIR, Env:\PIDASH_TEST_HOME -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue
 }
 

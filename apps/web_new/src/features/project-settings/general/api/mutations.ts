@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Writes behind the General tab (parity/specs/project-settings-general.md
@@ -18,7 +18,7 @@ import {
   type ProjectRepositoryStatus,
   type ProjectSettingsDetail,
   type ProjectUpdateInput,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient, getProviderWriteClient } from "../../../../core/api/client.js";
 import { notifyError, notifySuccess } from "../../../../shared/shell/index.js";
@@ -98,6 +98,8 @@ export interface BindRepositoryInput {
  * so the refusal must surface as a bind failure instead of expiring it
  * (NEWFRONT-395, same class as NEWFRONT-421).
  */
+// No screen binds today: the General-tab row is hidden until binding works
+// (NEWPIDASH-413 follow-up). Kept, with its tests, for when it returns.
 export function useBindRepository(slug: string, projectId: string) {
   const queryClient = useQueryClient();
   return useMutation<ProjectRepositoryBound, Error, BindRepositoryInput>({

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The quiet frame the tab shows until its three reads land. It never
@@ -6,7 +6,7 @@
 // server's answer, so a member can never accidentally save over a stored
 // key with empty fields.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 export function AssistantSectionsSkeleton(): React.ReactElement {

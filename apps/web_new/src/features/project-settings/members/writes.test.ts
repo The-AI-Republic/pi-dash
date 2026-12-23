@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Write-side rules (parity/specs/project-settings-members.md §"Add members",
 // §"Inline role changes", §"Remove and leave-self", §"Project defaults";
 // PSET-022–026): offered colleagues, per-row workspace caps, role-edit
 // eligibility, row menu verbs and defaults choices.
-import type { ProjectMemberList, WorkspaceMemberList } from "@pidash/api-client";
+import type { ProjectMemberList, WorkspaceMemberList } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import type { MemberRosterRow } from "./roster.js";

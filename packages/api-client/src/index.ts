@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // @pidash/api-client: fetch client, endpoint contracts, contract-test harness.
@@ -1190,8 +1190,6 @@ export {
   ProjectRepositoryUnbound,
   bindProjectRepository,
   getProjectRepository,
-  setProjectRepositorySync,
-  unbindProjectRepository,
 } from "./contracts/project-repository.js";
 export type { RepositoryBindInput } from "./contracts/project-repository.js";
 export {
@@ -1340,6 +1338,10 @@ export {
   resumeRunner,
   reconfigureRunner,
   revokeRunner,
+  RunnerSampleIssue,
+  RunnerSampleResult,
+  RunnerSampleStart,
+  startRunnerSample,
   updateRunner,
 } from "./contracts/runners.js";
 export type {

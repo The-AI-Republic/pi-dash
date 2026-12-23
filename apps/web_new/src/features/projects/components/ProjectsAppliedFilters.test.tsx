@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { WorkspaceMember } from "@pidash/api-client";
+import type { WorkspaceMember } from "@open-dash/api-client";
 
 import { freshListFilters, type ListFilters } from "../lib/list-display.js";
 import { ProjectsAppliedFilters } from "./ProjectsAppliedFilters.js";

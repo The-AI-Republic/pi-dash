@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pending-invitations rules (parity/specs/workspace-settings.md §11,
@@ -7,7 +7,7 @@
 // arrival. Copying a link resolves the stored path against the running
 // site; guilt-free when the invitation carries none.
 
-import type { WorkspaceInvitation } from "@pidash/api-client";
+import type { WorkspaceInvitation } from "@open-dash/api-client";
 
 import { invitationMatchesSearch } from "./roster.js";
 

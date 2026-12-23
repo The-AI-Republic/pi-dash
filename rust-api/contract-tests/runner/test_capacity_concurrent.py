@@ -13,10 +13,20 @@ import uuid
 
 import pytest
 
+from _harness.diffs import is_rust
+
 from _harness.http import bearer_client
 from .conftest import DAEMON
 
 pytestmark = pytest.mark.contract
+
+# DIFF-38 (NEWPIDASH-241): the capacity endpoint is new-system-only, so
+# these cases exercise Rust alone. Django's side of the divergence (no
+# route, 404) is pinned once, on both backends, by
+# test_capacity.py::test_capacity_endpoint_is_new_system_only.
+rust_only = pytest.mark.skipif(
+    not is_rust(), reason="DIFF-38: capacity endpoint is new-system-only"
+)
 
 
 def _seed_protocol1(seeder, run_id):
@@ -45,6 +55,7 @@ def _client_for(settings, machine_flow):
     )
 
 
+@rust_only
 def test_capacity_concurrent_admits_serialize(settings, machine_flow, daemon_run, seeder):
     token = _seed_protocol1(seeder, daemon_run["id"])
     with _client_for(settings, machine_flow) as client:
@@ -85,6 +96,7 @@ def test_capacity_concurrent_admits_serialize(settings, machine_flow, daemon_run
         assert row["capacity_wait"]["phase"] == "preparing"
 
 
+@rust_only
 def test_capacity_concurrent_waiting_poll_and_open(settings, machine_flow, daemon_run, seeder):
     token = _seed_protocol1(seeder, daemon_run["id"])
     with _client_for(settings, machine_flow) as client:
@@ -103,7 +115,11 @@ def test_capacity_concurrent_waiting_poll_and_open(settings, machine_flow, daemo
                     },
                     headers={"Idempotency-Key": str(uuid.uuid4())},
                 )
-                outcomes["waiting"] = (resp.status_code, resp.json().get("decision"))
+                body = resp.json()
+                outcomes["waiting"] = (
+                    resp.status_code,
+                    body.get("decision") or body.get("error"),
+                )
 
         def poll():
             with _client_for(settings, machine_flow) as c:
@@ -111,7 +127,7 @@ def test_capacity_concurrent_waiting_poll_and_open(settings, machine_flow, daemo
                     f"{DAEMON}/runners/{machine_flow['runner_id']}/sessions/{sess}/poll",
                     json={"ack": [], "status": {"status": "idle"}},
                 )
-                outcomes["poll"] = resp.status_code
+                outcomes["poll"] = (resp.status_code, resp.json().get("error"))
 
         def open_new():
             with _client_for(settings, machine_flow) as c:
@@ -131,12 +147,24 @@ def test_capacity_concurrent_waiting_poll_and_open(settings, machine_flow, daemo
         for t in threads:
             t.join(timeout=20)
         assert all(not t.is_alive() for t in threads), "concurrent ops deadlocked"
-        # Bounded waits absorb the convoy: no 503 runner_state_locked.
-        assert outcomes["waiting"] == (200, "recorded"), outcomes
-        assert outcomes["poll"] == 200, outcomes
+        # Bounded waits absorb the convoy: no 500 deadlock, no 503
+        # runner_state_locked.
         assert outcomes["open"] in (201, 409), outcomes
+        # The old session's report and poll either commit before the new
+        # session opens, or they run after it and see their session
+        # revoked. Evicted is the correct answer then (the daemon
+        # reconnects), but only when the new open actually won.
+        evicted = outcomes["open"] == 201
+        waiting_ok = {(200, "recorded")}
+        poll_ok = {(200, None)}
+        if evicted:
+            waiting_ok.add((409, "session_evicted"))
+            poll_ok.add((409, "session_evicted"))
+        assert outcomes["waiting"] in waiting_ok, outcomes
+        assert outcomes["poll"] in poll_ok, outcomes
 
 
+@rust_only
 def test_capacity_concurrent_cancel_decision(settings, machine_flow, daemon_run, seeder):
     token = _seed_protocol1(seeder, daemon_run["id"])
     seeder.db.execute(

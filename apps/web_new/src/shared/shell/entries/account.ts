@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Palette account, utility and help entries (shell spec, SHELL-089):
@@ -77,7 +77,9 @@ export function buildAccountCommands(context: AccountEntryContext): PidashComman
     },
     {
       id: "shell.docs",
-      title: "Open Pi Dash documentation",
+      // No product name: the verb already collides with one ("Open Open
+      // Dash …"), and the sibling help entries are brandless too.
+      title: "Open documentation",
       section: "Help",
       run: () => context.onOpenExternal(DOCS_URL),
     },

@@ -1,4 +1,4 @@
-//! Dispatch pure layer: agent-run executor + Pi Dash Agent L1 types
+//! Dispatch pure layer: agent-run executor + Open Dash Agent L1 types
 //! (D-11, stage 5; trimmed by P3 step A, which deleted the retired
 //! run's `error` and `output` modules).
 //!

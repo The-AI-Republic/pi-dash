@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project feature switches (parity/specs/project-settings-part-f.md,
@@ -82,6 +82,11 @@ export const PROJECT_FEATURES = {
 export const PROJECT_FEATURE_LIST: readonly ProjectFeatureDef[] = PROJECT_FEATURE_KEYS.map(
   (key) => PROJECT_FEATURES[key]
 );
+
+// The row anchor lives in its own leaf so the eager retired-route
+// redirects can read it without pulling this registry into the initial
+// chunk (size gate).
+export { projectFeatureAnchor } from "./anchor.js";
 
 /** Whether the project row carries the flag switched on. */
 export function isFeatureEnabled(

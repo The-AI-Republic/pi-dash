@@ -1,14 +1,14 @@
 # 01 — Architecture Overview
 
-Pi Dash is an **AI agent orchestration platform** built for "As Coding" (asynchronous vibe coding): you define what needs to be built, agents implement it in the background, and you spend your time scoping and reviewing rather than watching terminals.
+Open Dash is an **AI agent orchestration platform** built for "As Coding" (asynchronous vibe coding): you define what needs to be built, agents implement it in the background, and you spend your time scoping and reviewing rather than watching terminals.
 
-The product is the orchestration layer. It does **not** ship its own coding agent — you bring `claude` or `codex`, and Pi Dash drives them.
+The product is the orchestration layer. It does **not** ship its own coding agent — you bring `claude` or `codex`, and Open Dash drives them.
 
 ## The three components
 
 ```
 ┌───────────────────────────┐         ┌────────────────────────────┐
-│   Pi Dash Platform        │         │    Pi Dash Runner          │
+│   Open Dash Platform        │         │    Open Dash Runner          │
 │   (cloud / self-hosted)   │  ◀─────▶│    (on your dev machine)   │
 │                           │  HTTPS  │                            │
 │ • Web UI (`apps/web_new`) │  + WS   │ • Rust daemon (`pidash`)   │
@@ -27,7 +27,7 @@ The product is the orchestration layer. It does **not** ship its own coding agen
                                       └────────────────────────────┘
 ```
 
-### 1. Pi Dash Platform (cloud or self-hosted)
+### 1. Open Dash Platform (cloud or self-hosted)
 
 The orchestration hub: work items, cycles, modules, views, pages, analytics — plus the cloud side of the runner protocol. It is the Rust API in `rust-api/` (binary `pidash-api`: `serve` for HTTP, `worker` for background jobs) with the new React frontend in `apps/web_new/` and the realtime server in `apps/live/`, behind the Caddy reverse proxy in `apps/proxy/`.
 
@@ -35,7 +35,7 @@ The Django backend (`apps/api/`) and the legacy frontends (`apps/web/`, `apps/ad
 
 See [05 — Frontend architecture](./05-frontend-architecture.md) and [06 — Backend architecture](./06-backend-architecture.md).
 
-### 2. Pi Dash Runner
+### 2. Open Dash Runner
 
 A single Rust binary (`pidash`) installed on a developer machine. It authenticates against the platform, polls for assigned tasks, dispatches each one to the user's configured AI agent as a subprocess, and reports results back. Lives under `runner/`.
 
@@ -43,7 +43,7 @@ See [07 — Runner architecture](./07-runner-architecture.md) and [08 — Cloud 
 
 ### 3. AI Agent (user-provided)
 
-Pi Dash is agent-agnostic. The runner ships first-class support for **Claude Code** (`claude`) and **Codex** (`codex`); the dispatch layer is designed so other agents can be wired in without changing the orchestration model. Users install the agent binary themselves; `pidash doctor` checks it.
+Open Dash is agent-agnostic. The runner ships first-class support for **Claude Code** (`claude`) and **Codex** (`codex`); the dispatch layer is designed so other agents can be wired in without changing the orchestration model. Users install the agent binary themselves; `pidash doctor` checks it.
 
 ## End-to-end task lifecycle
 

@@ -189,7 +189,8 @@ stable release address).
 
 CLOUD-008 — The same downloads page covers the standalone CLI and the web
 fallback. A separate card offers the Windows CLI installer on its own
-(a stable release-file address for the MSI), explains that a fresh terminal
+(the MSI's address in the pinned runner release, the same tag the docs
+page's install commands use), explains that a fresh terminal
 is needed after install and that the sign-in command completes setup,
 links to the CLI setup guide on the docs page, and a closing strip points
 browser-preferring visitors at web sign-in. Oracle: `downloads.spec.ts`

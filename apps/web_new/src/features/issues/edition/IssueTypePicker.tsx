@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Modal work-item type picker (NEWFRONT-984, ISS-129 type half). The
@@ -7,7 +7,7 @@
 // parity scope (owner decision 2026-10-30, NEWFRONT-1038) and stay
 // absent in every edition. Options come from the project type list, so
 // a project without types offers "No type" only.
-import { Combobox, type ComboboxOption } from "@pidash/kit";
+import { Combobox, type ComboboxOption } from "@open-dash/kit";
 import { Tags } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";

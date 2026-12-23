@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Save-status indicator (parity/specs/issues.md §13, ISS-146). Renders
@@ -7,7 +7,7 @@
 // stays mounted (transparent, ignored by assistive tech) so drivers
 // and tests read a stable node.
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import type { SaveStatus } from "./savePipeline.js";

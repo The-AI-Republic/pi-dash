@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // General details form (parity/specs/workspace-settings.md §3, WSET-003).
@@ -8,7 +8,7 @@
 // and keeps the typed values (§3, the oracle pins it). The address field
 // echoes the same host-and-slug text as the copy control and is read-only.
 
-import { Button, Combobox, Input } from "@pidash/kit";
+import { Button, Combobox, Input } from "@open-dash/kit";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

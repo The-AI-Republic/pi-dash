@@ -1,10 +1,10 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Skipped tool-server notices (AGT-046): the replay key, the anchor rule,
 // and every reason phrasing the oracle pins plus the raw fallback.
 import { afterEach, describe, expect, it } from "vitest";
-import type { AssistantMessage } from "@pidash/api-client";
+import type { AssistantMessage } from "@open-dash/api-client";
 
 import { edition } from "../../../core/edition/index.js";
 import { isOpenhubFreeQuotaEnabled } from "../../../core/edition/index.js";

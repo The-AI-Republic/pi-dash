@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Picks the web_new test files a change can affect, by imported name.
@@ -37,8 +37,11 @@ const TEST = /\.test\.[cm]?[jt]sx?$/;
 function aliasesFor(editionModule = `${WEB_NEW}src/core/edition/oss.ts`) {
   return new Map([
     ["@pidash/kit", "packages/kit/src/index.ts"],
+    ["@open-dash/kit", "packages/kit/src/index.ts"],
     ["@pidash/api-client", "packages/api-client/src/index.ts"],
+    ["@open-dash/api-client", "packages/api-client/src/index.ts"],
     ["@pidash/edition", editionModule],
+    ["@open-dash/edition", editionModule],
     ["@pidash/platform-target", `${WEB_NEW}src/core/platform/web.ts`],
   ]);
 }

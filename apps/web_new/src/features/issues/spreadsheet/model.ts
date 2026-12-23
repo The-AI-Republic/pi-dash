@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Spreadsheet column model (parity/specs/issues.md §3, ISS-015/016/018).
@@ -9,7 +9,7 @@
 // writers.
 
 import { isPropertyShown, visiblePropertyKeys, type DisplayFeatureFlags } from "../display/matrix.js";
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import { isCompletedCycle } from "../../../shared/pickers/cycles.js";
 
 /** One spreadsheet property column, keyed by display-property name. */

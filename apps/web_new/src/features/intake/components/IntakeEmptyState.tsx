@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // List empty states (parity/specs/intake.md INT-008, bug NEWFRONT-262).
@@ -8,7 +8,7 @@
 // none. Every state renders a heading so the reason is readable without
 // the surrounding chrome.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import type { IntakeEmptyState as IntakeEmptyKind } from "../lib/emptyStates.js";

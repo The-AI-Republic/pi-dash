@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module inline date-range control (parity/specs/modules.md §4.1,
@@ -26,8 +26,8 @@ vi.mock("../../../../shared/shell/index.js", async (importOriginal) => ({
   notifyError: mocks.notifyError,
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   updateModule: mocks.updateModule,
 }));
 

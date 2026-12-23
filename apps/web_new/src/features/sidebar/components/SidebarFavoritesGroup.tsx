@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Sidebar favorites section (parity/specs/shell.md §4, SHELL-056/057/109).
@@ -12,8 +12,8 @@
 // closed section live through the SHELL-032 open flag. The route mounts
 // this for admins and members only.
 
-import type { Favorite } from "@pidash/api-client";
-import { IconButton, Menu } from "@pidash/kit";
+import type { Favorite } from "@open-dash/api-client";
+import { IconButton, Menu } from "@open-dash/kit";
 import {
   Check,
   ChevronRight,

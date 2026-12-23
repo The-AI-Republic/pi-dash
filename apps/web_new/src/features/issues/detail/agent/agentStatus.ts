@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Agent status reads for the issue detail (parity/specs/issues.md §22,
@@ -9,8 +9,8 @@
 // the active row's own figure. The panel component owns polling and
 // the re-tick/abort writes; everything decidable from one issue read
 // lives here so tests pin it without mounting anything.
-import type { BadgeTone } from "@pidash/kit";
-import type { AgentRunSummary, AgentStatus, AgentTicker, Issue } from "@pidash/api-client";
+import type { BadgeTone } from "@open-dash/kit";
+import type { AgentRunSummary, AgentStatus, AgentTicker, Issue } from "@open-dash/api-client";
 
 /** Live poll while a run is in flight. */
 export const AGENT_STATUS_POLL_MS = 15_000;
@@ -401,7 +401,7 @@ export function agentStatusView(
 /** Executor tile: Pi Dash Agent, a (possibly third-party) local runner,
  * or a retired cloud run (spec §7.1 three-way mapping). */
 export function executorLabel(executorKind: string): string {
-  if (executorKind === "managed_runner") return "Pi Dash Agent";
+  if (executorKind === "managed_runner") return "Open Dash Agent";
   if (executorKind === "cloud_agent") return "Cloud agent run (retired)";
   return "Local runner";
 }

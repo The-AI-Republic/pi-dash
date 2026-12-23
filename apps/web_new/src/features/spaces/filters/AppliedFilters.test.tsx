@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { render, screen, within } from "@testing-library/react";
@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { SpaceBoardState } from "@pidash/api-client";
+import type { SpaceBoardState } from "@open-dash/api-client";
 
 import type { SpaceBoardFilters } from "../lib/address.js";
 import { AppliedFilters } from "./AppliedFilters.js";

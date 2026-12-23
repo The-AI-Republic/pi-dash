@@ -82,7 +82,7 @@ pub struct LlmProfile {
     pub reason_code: String,
 }
 
-/// `(available, reason_code)` for the Pi Dash Agent on one project
+/// `(available, reason_code)` for the Open Dash Agent on one project
 /// (`pidash_agent_availability`, `managed_runner/policy.py:76-96`).
 ///
 /// Gates in fixed order, first failure wins (`:79-81`): instance switch →
@@ -263,7 +263,7 @@ impl DesktopSessionRequiredBody {
     pub fn new() -> Self {
         DesktopSessionRequiredBody {
             error: "desktop_session_required".to_string(),
-            detail: "This endpoint is available to the Pi Dash desktop app.".to_string(),
+            detail: "This endpoint is available to the Open Dash desktop app.".to_string(),
         }
     }
 }
@@ -430,7 +430,7 @@ mod tests {
         assert_eq!(body, DesktopSessionRequiredBody::default());
         assert_eq!(
             serde_json::to_string(&body).expect("json"),
-            "{\"error\":\"desktop_session_required\",\"detail\":\"This endpoint is available to the Pi Dash desktop app.\"}"
+            "{\"error\":\"desktop_session_required\",\"detail\":\"This endpoint is available to the Open Dash desktop app.\"}"
         );
         assert_eq!(serde_json::to_value(&body).expect("value"), *golden);
     }

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Display preferences data layer (parity/specs/issues.md §1, ISS-002).
@@ -10,7 +10,7 @@
 // failure, and refetch the entity's lists under the mutation loader.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { PrefsPatch } from "@pidash/api-client";
+import type { PrefsPatch } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { notifyError } from "../../../shared/shell/index.js";

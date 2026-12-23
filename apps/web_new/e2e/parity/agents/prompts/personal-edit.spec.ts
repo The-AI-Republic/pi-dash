@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Oracle scenario (NEWFRONT-186): a workspace member keeps a personal
@@ -9,6 +9,7 @@
 // the card re-read, including that nobody else's view changes.
 // Row: AGT-025.
 import { test, expect } from "../../fixtures";
+import { PRODUCT_NAME } from "../../../../src/features/instance/brand";
 import {
   serverPromptSectionRevert,
   serverPromptSections,
@@ -99,7 +100,7 @@ test(
       await driver.rulesEnsureSignedIn(owner.email, owner.password, workspaceSlug);
       await driver.promptsOpen(workspaceSlug);
       const card = await expectCard(driver, EDITABLE_SECTION, (candidate) => candidate.body !== "");
-      expect(card.sourceBadge).toBe("Pi Dash default");
+      expect(card.sourceBadge).toBe(driver.target === "web_new" ? `${PRODUCT_NAME} default` : "Pi Dash default");
       expect(card.personalEditLabel).toBe("Customize for me");
     });
 

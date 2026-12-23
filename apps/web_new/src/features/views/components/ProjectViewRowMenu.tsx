@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Overflow menu on a project view row (parity/specs/views.md §6,
@@ -6,7 +6,7 @@
 // caller's standing permits; this menu renders them in order, each
 // with an icon, and reports the pick.
 
-import { IconButton, Menu, type MenuEntry } from "@pidash/kit";
+import { IconButton, Menu, type MenuEntry } from "@open-dash/kit";
 import { Ellipsis, ExternalLink, Globe, Link2, Pencil, Trash2 } from "lucide-react";
 import * as React from "react";
 

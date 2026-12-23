@@ -300,7 +300,7 @@ pub fn coerce_filter_uuid(value: Option<&Value>) -> UuidCoerce {
 
 /// Truncate to microseconds: Postgres `timestamptz` and Python datetimes
 /// both stop there, and `Utc::now()` carries nanos.
-fn now_micros() -> DateTime<Utc> {
+pub(crate) fn now_micros() -> DateTime<Utc> {
     let now = Utc::now();
     DateTime::from_timestamp_micros(now.timestamp_micros()).unwrap_or(now)
 }
@@ -456,25 +456,25 @@ impl RunCreationStore for PoolRunCreationStore<'_> {
 /// `trigger` is the `'direct'` model default and `phase_kind` stays `''`
 /// (the view passes neither — the `phase_kind` stamp is an
 /// orchestration-creation behavior, not a direct one).
-struct DirectRunInsert<'a> {
-    run_id: Uuid,
-    workspace_id: Uuid,
-    created_by_id: Uuid,
-    pod_id: Uuid,
-    pinned_runner_id: Option<Uuid>,
+pub(crate) struct DirectRunInsert<'a> {
+    pub(crate) run_id: Uuid,
+    pub(crate) workspace_id: Uuid,
+    pub(crate) created_by_id: Uuid,
+    pub(crate) pod_id: Uuid,
+    pub(crate) pinned_runner_id: Option<Uuid>,
     /// `AgentRun.pin_kind` (runner 0039, design §6.4).
-    pin_kind: &'a str,
-    work_item_id: Option<Uuid>,
-    executor_kind: &'a str,
-    error_details: &'a Value,
-    tool_plan: &'a Value,
-    run_config: &'a Value,
-    required_capabilities: &'a Value,
-    created_at: DateTime<Utc>,
+    pub(crate) pin_kind: &'a str,
+    pub(crate) work_item_id: Option<Uuid>,
+    pub(crate) executor_kind: &'a str,
+    pub(crate) error_details: &'a Value,
+    pub(crate) tool_plan: &'a Value,
+    pub(crate) run_config: &'a Value,
+    pub(crate) required_capabilities: &'a Value,
+    pub(crate) created_at: DateTime<Utc>,
 }
 
 impl DirectRunInsert<'_> {
-    fn active_model(&self) -> orm::agent_run::ActiveModel {
+    pub(crate) fn active_model(&self) -> orm::agent_run::ActiveModel {
         orm::agent_run::ActiveModel {
             id: Set(self.run_id),
             status: Set(AgentRunStatus::Queued.value().to_owned()),
@@ -650,7 +650,7 @@ fn dispatch_issue_select(
 /// `run.save(update_fields=["prompt", "prompt_manifest"])`
 /// (`orchestration::creation::PROMPT_UPDATE_SQL`): the rendered prompt
 /// and its manifest stamp (`NULL` without one).
-fn prompt_update_statement(
+pub(crate) fn prompt_update_statement(
     run_id: Uuid,
     prompt: &str,
     manifest: Option<&Value>,
@@ -738,7 +738,7 @@ async fn rollback_then(tx: DbTransaction<'_>, response: Response) -> Response {
 /// (`dispatch.py:61-70`), so the decision is acted on, never dropped.
 /// A drain failure is a 500 with the rows committed, exactly like an
 /// `on_commit` raise.
-async fn drain_direct_dispatch(
+pub(crate) async fn drain_direct_dispatch(
     pool: &PgPool,
     state: &AppState,
     dispatches: Vec<Uuid>,
@@ -800,6 +800,20 @@ async fn render_created_snapshot(pool: &PgPool, run: &AgentRun) -> Response {
         Err(response) => return response,
     };
     json_response(StatusCode::CREATED, payload.to_string())
+}
+
+/// `AgentRunSerializer(AgentRun.objects.get(pk=run_id)).data` as a value
+/// (the sample start embeds it in its body). A missing row is a 500.
+pub(crate) async fn render_run_value(pool: &PgPool, run_id: Uuid) -> Result<Value, Response> {
+    let guarded = match fetch_guarded_run(pool, run_id).await? {
+        Some(guarded) => guarded,
+        None => return Err(server_error()),
+    };
+    let run = &guarded.run;
+    let pod = pod_mini_for(pool, run.pod_id).await?;
+    let tool_calls = tool_calls_for(pool, run.id).await?;
+    let binding = binding_detail_for(pool, run).await?;
+    render_detail(pool, run, &pod, &tool_calls, binding.as_ref(), None).await
 }
 
 /// Read the just-created run through the open creation transaction: the

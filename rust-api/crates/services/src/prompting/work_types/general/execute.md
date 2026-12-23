@@ -11,7 +11,7 @@ This issue's work type is **general**: the task can be anything the project mana
 
 Decide what this task will produce and **where it will live**, choosing the most durable surface the task allows:
 
-- **A document** — a project page (`pidash page create` / `pidash page update`; list first and prefer updating an existing page over creating a near-duplicate) for knowledge the project should keep, or a file in the working directory when the operator expects one there.
+- **A document** — a project page (`{{ cli }} page create` / `{{ cli }} page update`; list first and prefer updating an existing page over creating a near-duplicate) for knowledge the project should keep, or a file in the working directory when the operator expects one there.
 - **An answer or analysis** — posted as your finishing comment when no durable artifact is needed.
 - **An action performed** — a procedure executed, a record updated; the deliverable is then the evidence of the action, summarized on the issue.
 

@@ -365,6 +365,28 @@ impl IpcServer {
                 crate::cli::doctor::DAEMON_DOCTOR_BUDGET,
             )
             .await),
+            Request::ReadinessRecheck { runner } => {
+                let instances = match runner.as_deref() {
+                    Some(name) => vec![self.resolve_runner(Some(name))?],
+                    None => self.all_instances(),
+                };
+                let mut entries = Vec::with_capacity(instances.len());
+                for inst in instances {
+                    let readiness = crate::daemon::readiness::check_now(
+                        &self.paths,
+                        &inst.state,
+                        inst.runner_id,
+                        true,
+                    )
+                    .await;
+                    entries.push(pidash_ipc::dto::RunnerReadiness {
+                        name: inst.name.clone(),
+                        readiness,
+                    });
+                }
+                entries.sort_by(|a, b| a.name.cmp(&b.name));
+                Ok(Response::Readiness(entries))
+            }
             Request::RunnerReconnect => {
                 self.spawn_ctx.kick_reconnect(None)?;
                 Ok(Response::Ack)
@@ -383,7 +405,7 @@ impl IpcServer {
                 self.remove_local(&runner).await?;
                 Ok(Response::Ack)
             }
-            // ---- Pi Dash Agent (IPC v6, PIDESKAPP-121) ----------------
+            // ---- Open Dash Agent (IPC v6, PIDESKAPP-121) ----------------
             Request::EngineModelToken => match self.spawn_ctx.engine.model_token().await {
                 Ok(t) => Ok(Response::EngineModelToken {
                     token: t.token,
@@ -414,7 +436,7 @@ impl IpcServer {
             Request::EngineRunnerRemove { runner } => {
                 // Revoke in the cloud first, preserving the runner's row
                 // and history, then remove its local block. The task
-                // folder is kept (Pi Dash Agent design §11).
+                // folder is kept (Open Dash Agent design §11).
                 let (runner_id, token) = self.spawn_ctx.engine_runner_for_removal(&runner)?;
                 crate::cloud::runners::revoke_runner(
                     &self.spawn_ctx.cloud_url(),
@@ -433,8 +455,8 @@ impl IpcServer {
                 self.spawn_ctx.set_engine_settings(task_root).await?,
             )),
             // Local chat (PDASHOSS01-159, IPC v4). The desktop host drives
-            // the Pi Dash Agent directly over this socket — never through
-            // the Pi Dash chat relay. Streamed `Response::Chat*` frames are
+            // the Open Dash Agent directly over this socket — never through
+            // the Open Dash chat relay. Streamed `Response::Chat*` frames are
             // written onto `buf` mid-call (same pattern as StatusSubscribe);
             // the terminal frame is returned. See `super::chat`. With no
             // `runner` selector and an absolute `cwd` the chat runs on the
@@ -774,6 +796,9 @@ impl IpcServer {
         for inst in instances {
             let mut snap = inst.state.runner_snapshot().await;
             snap.workspace_signed_out = self.spawn_ctx.is_workspace_signed_out(&inst);
+            snap.readiness = Some(
+                crate::daemon::readiness::current(&self.paths, &inst.state, inst.runner_id).await,
+            );
             runners.push(snap);
         }
         // Stable order so successive snapshots don't churn rendering.
@@ -1841,5 +1866,97 @@ done
                 .token,
             "ec_secret_live"
         );
+    }
+
+    /// `pidash recheck` over IPC runs the checks in the daemon and keeps the
+    /// enrollment; `pidash status` then carries the same readiness.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn readiness_recheck_over_ipc_reports_a_missing_agent_and_keeps_enrollment() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = crate::util::paths::Paths {
+            config_dir: tmp.path().join("c"),
+            data_dir: tmp.path().join("d"),
+            runtime_dir: tmp.path().join("r"),
+            machine_context_dir: tmp.path().join("c"),
+        };
+        paths.ensure().unwrap();
+        let runner_id = Uuid::new_v4();
+        let runner: RunnerConfig = toml::from_str(&format!(
+            r#"
+            name = "box"
+            runner_id = "{runner_id}"
+            [workspace]
+            working_dir = "{wd}"
+            [agent]
+            kind = "claude_code"
+            [claude_code]
+            binary = "{bin}"
+            "#,
+            wd = tmp.path().join("work").display(),
+            bin = tmp.path().join("missing").join("claude").display(),
+        ))
+        .unwrap();
+        let cfg = Config {
+            version: 2,
+            daemon: Default::default(),
+            runners: vec![runner.clone()],
+            cli: None,
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+        };
+        crate::config::file::write_config(&paths, &cfg).unwrap();
+        let config_before = std::fs::read(paths.config_path()).unwrap();
+
+        let inst = RunnerInstance::new_offline(runner, &paths, DaemonConfig::default());
+        let mut map = HashMap::new();
+        map.insert(runner_id, inst);
+        let spawn_ctx = RunnerSpawnCtx::for_tests(None, WorkspaceTokens::default(), &paths, &[]);
+        let server = IpcServer {
+            path: paths.ipc_socket_path(),
+            primary_state: crate::daemon::state::StateHandle::new(cfg),
+            paths: paths.clone(),
+            instances: Arc::new(std::sync::RwLock::new(map)),
+            spawn_ctx,
+            run_coordinator: None,
+        };
+        tokio::spawn(async move {
+            let _ = server.run().await;
+        });
+        for _ in 0..200 {
+            if paths.ipc_socket_path().exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let mut client = crate::ipc::client::Client::connect(paths.ipc_socket_path())
+            .await
+            .unwrap();
+        let entries = match client
+            .call(Request::ReadinessRecheck { runner: None })
+            .await
+            .unwrap()
+        {
+            Response::Readiness(entries) => entries,
+            other => panic!("unexpected: {other:?}"),
+        };
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, "box");
+        let readiness = &entries[0].readiness;
+        assert_eq!(readiness.state, pidash_ipc::dto::ReadinessState::Unready);
+        assert!(readiness.problems.iter().any(|p| p.name == "claude"));
+
+        let mut client = crate::ipc::client::Client::connect(paths.ipc_socket_path())
+            .await
+            .unwrap();
+        match client.call(Request::StatusGet).await.unwrap() {
+            Response::Status(snap) => {
+                let r = snap.runners[0].readiness.as_ref().expect("readiness");
+                assert_eq!(r.state, pidash_ipc::dto::ReadinessState::Unready);
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+        assert_eq!(std::fs::read(paths.config_path()).unwrap(), config_before);
     }
 }

@@ -1285,6 +1285,7 @@ impl PreflightSeam for FixedPreflight {
         _creator_id: uuid::Uuid,
         _pod_id: uuid::Uuid,
         _triggered_by: &str,
+        _preserve_state: bool,
     ) -> Result<bool, CreationError> {
         self.consulted = true;
         Ok(self.proceed)
@@ -1558,8 +1559,8 @@ impl SeedStore for PgSeedStore {
                 username,
                 email,
                 password_hash,
-                display_name: "Pi Dash",
-                first_name: "Pi Dash",
+                display_name: "Open Dash",
+                first_name: "Open Dash",
                 last_name: "",
                 is_password_autoset: true,
                 bot_type: Some("WORKSPACE_SEED"),
@@ -2009,6 +2010,7 @@ impl SeedStore for PgSeedStore {
                             &matcher,
                             now,
                             0.0,
+                            false,
                         )
                         .await
                         .map_err(|error| error.to_string())?;
@@ -2102,6 +2104,7 @@ impl SeedStore for PgSeedStore {
                         &matcher,
                         now,
                         0.0,
+                        false,
                     )
                     .await
                     .map_err(|error| error.to_string())?;

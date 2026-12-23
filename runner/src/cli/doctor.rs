@@ -83,6 +83,24 @@ async fn resolve_report(
     }
 }
 
+/// Run `fut` to completion unless `deadline` cuts it off; `true` when it
+/// finished. A deadline that has already passed returns `false` without
+/// polling `fut`, so no probe of a later runner is spawned only to be killed.
+async fn run_before(
+    deadline: Option<tokio::time::Instant>,
+    fut: impl std::future::Future<Output = ()>,
+) -> bool {
+    match deadline {
+        // `timeout_at` polls the future before it looks at the clock.
+        Some(d) if tokio::time::Instant::now() >= d => false,
+        Some(d) => tokio::time::timeout_at(d, fut).await.is_ok(),
+        None => {
+            fut.await;
+            true
+        }
+    }
+}
+
 pub async fn execute(paths: &Paths, runner_filter: Option<&str>) -> Result<Report> {
     execute_until(paths, runner_filter, None).await
 }
@@ -162,13 +180,7 @@ pub async fn execute_until(
                 crate::agent::auth::is_managed_codex(&r.codex),
                 Some(r.workspace.working_dir.as_path()),
             );
-            let finished = match deadline {
-                Some(d) => tokio::time::timeout_at(d, run).await.is_ok(),
-                None => {
-                    run.await;
-                    true
-                }
-            };
+            let finished = run_before(deadline, run).await;
             // Each agent's one blocking check is its binary check; when
             // the deadline hit before it, a required check never ran.
             let binary_checked = runner_checks.iter().any(|c| c.blocker);
@@ -253,7 +265,7 @@ pub async fn execute_until(
                 detail: if signed_in {
                     "engine credential present".to_string()
                 } else {
-                    "the engine is not signed in — run `pidash login --engine`".to_string()
+                    "the engine is not signed in — run `opendash login --engine`".to_string()
                 },
                 blocker: false,
             });
@@ -279,10 +291,65 @@ fn runner_timeout_check(name: &str, tagged: bool, blocker: bool) -> Check {
         ok: false,
         detail: format!(
             "this runner's checks did not finish within the daemon's doctor budget; \
-             run `pidash doctor --runner {name}` to check it on its own"
+             run `opendash doctor --runner {name}` to check it on its own"
         ),
         blocker,
     }
+}
+
+/// The checks that decide one runner's readiness (see
+/// `daemon::readiness`): its agent binary starts, its provider credentials
+/// are present, git works, and for an Open Dash Agent runner the engine is
+/// installed. Every failing check counts, including the non-blocking auth
+/// check `opendash doctor` only warns about. Run inside the daemon, these see
+/// the service's own `PATH` and environment.
+pub async fn readiness_checks(
+    cfg: &crate::config::schema::Config,
+    r: &crate::config::schema::RunnerConfig,
+) -> Vec<Check> {
+    let mut checks = Vec::new();
+    run_agent_checks(
+        &mut checks,
+        None,
+        r.agent.kind,
+        &r.codex.binary,
+        &r.claude_code.binary,
+        &r.cursor_agent.binary,
+        &r.openclaw.binary,
+        &r.grok.binary,
+        &r.antigravity.binary,
+        &r.muse_code.binary,
+        crate::agent::auth::is_managed_codex(&r.codex),
+        Some(r.workspace.working_dir.as_path()),
+    )
+    .await;
+    if r.agent.kind == crate::config::schema::AgentKind::PidashAgent {
+        let engine = crate::pidash_agent::locate::resolve(&cfg.engine);
+        checks.push(Check {
+            name: "engine".to_string(),
+            ok: engine.is_ok(),
+            detail: match engine {
+                Ok(e) => e.binary.display().to_string(),
+                Err(e) => e.to_string(),
+            },
+            blocker: true,
+        });
+    }
+    checks.push(match check_git().await {
+        Ok(detail) => Check {
+            name: "git".to_string(),
+            ok: true,
+            detail,
+            blocker: true,
+        },
+        Err(e) => Check {
+            name: "git".to_string(),
+            ok: false,
+            detail: e.to_string(),
+            blocker: true,
+        },
+    });
+    checks
 }
 
 /// Run the agent binary + auth checks for one runner. `prefix` is `Some(name)`
@@ -329,13 +396,13 @@ async fn run_agent_checks(
             }
             // Codex presence check: OPENAI_API_KEY or ~/.codex/auth.json
             // under the daemon's home. Shared with the pre-pickup gate.
-            // Managed runners carry Pi Dash-managed auth and skip the
+            // Managed runners carry Open Dash-managed auth and skip the
             // presence check, like Engine.
             if codex_managed {
                 checks.push(Check {
                     name: tag("codex-auth"),
                     ok: true,
-                    detail: "Pi Dash-managed Codex credentials (via desktop host)".to_string(),
+                    detail: "Open Dash-managed Codex credentials (via desktop host)".to_string(),
                     blocker: false,
                 });
             } else {
@@ -662,7 +729,7 @@ impl ProbeGroup {
 /// interactive login shell (`bash -i`) that can reach the terminal stops
 /// itself with SIGTTIN on job-control setup when it is not in the
 /// foreground. Without a terminal it starts with job control off, as it
-/// does under the daemon. A local `pidash doctor` from a terminal is the
+/// does under the daemon. A local `opendash doctor` from a terminal is the
 /// case this covers; the daemon has no terminal and is unaffected.
 #[cfg(unix)]
 #[allow(unsafe_code)]
@@ -675,7 +742,7 @@ fn detach_from_terminal(cmd: &mut Command) {
         cmd.pre_exec(|| {
             let fd = libc::open(c"/dev/tty".as_ptr(), libc::O_RDWR | libc::O_NOCTTY);
             if fd >= 0 {
-                libc::ioctl(fd, libc::TIOCNOTTY);
+                libc::ioctl(fd, libc::TIOCNOTTY as _);
                 libc::close(fd);
             }
             Ok(())
@@ -1478,7 +1545,7 @@ const CLAUDE_FILE_SCAN_TIMEOUT: std::time::Duration = std::time::Duration::from_
 /// stuck on a stalled mount then costs one detached thread, not the
 /// daemon's IPC task. It is a plain thread rather than `spawn_blocking`
 /// because runtime shutdown joins blocking tasks: a stalled scan would
-/// keep an in-process `pidash doctor` from ever exiting.
+/// keep an in-process `opendash doctor` from ever exiting.
 async fn blocking_within<T: Send + 'static>(
     limit: std::time::Duration,
     f: impl FnOnce() -> T + Send + 'static,
@@ -1720,7 +1787,7 @@ async fn ask_daemon(
 }
 
 const OUTDATED_DAEMON: &str = "the running daemon is an older build whose doctor does not \
-     check the Claude login; restart it with `pidash restart` and run doctor again";
+     check the Claude login; restart it with `opendash restart` and run doctor again";
 
 /// Ask the running daemon to run doctor (`DoctorRun` over IPC) for
 /// `config_dir`. Only a failed connect means "no daemon"; once connected,
@@ -2123,7 +2190,7 @@ mod tests {
 
     #[tokio::test]
     async fn managed_codex_reports_ok_without_user_credentials() {
-        // Managed runners carry Pi Dash-managed auth; doctor must not
+        // Managed runners carry Open Dash-managed auth; doctor must not
         // fail codex-auth when the user's own credentials are missing.
         let mut checks: Vec<Check> = Vec::new();
         run_agent_checks(
@@ -3110,7 +3177,7 @@ mod tests {
             })),
         );
         match report_from_daemon(&sock, None, dir.path(), DAEMON_DOCTOR_TIMEOUT).await {
-            DaemonReport::Outdated(m) => assert!(m.contains("pidash restart"), "{m}"),
+            DaemonReport::Outdated(m) => assert!(m.contains("opendash restart"), "{m}"),
             other => panic!("expected outdated daemon, got {other:?}"),
         }
         server.await.unwrap();
@@ -3543,7 +3610,7 @@ mod tests {
         claude.claude_code.binary = "/nonexistent/claude-missing".into();
         let cfg = cfg_with(vec![runner("beta", "codex-not-installed-beta"), claude]);
         crate::config::file::write_config(&paths, &cfg).unwrap();
-        let outdated = || DaemonReport::Outdated("restart with `pidash restart`".into());
+        let outdated = || DaemonReport::Outdated("restart with `opendash restart`".into());
 
         // Codex-only request: the older daemon's missing Claude probe does
         // not matter, so the checks still run here.
@@ -3566,9 +3633,30 @@ mod tests {
                 let c = report.checks.iter().find(|c| c.name == row).unwrap();
                 assert!(c.ok && !c.blocker, "{c:?}");
                 assert!(c.detail.contains("could not verify"), "{c:?}");
-                assert!(c.detail.contains("pidash restart"), "{c:?}");
+                assert!(c.detail.contains("opendash restart"), "{c:?}");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn passed_runner_deadline_starts_no_probe() {
+        // Once the deadline has passed, a later runner's checks must not
+        // start at all (not even spawn a probe that is killed at once).
+        let polled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = polled.clone();
+        let fut = async move {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        };
+        let past = tokio::time::Instant::now() - std::time::Duration::from_millis(1);
+        assert!(!run_before(Some(past), fut).await);
+        assert!(!polled.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn runner_before_its_deadline_runs_to_completion() {
+        let future = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        assert!(run_before(Some(future), async {}).await);
+        assert!(run_before(None, async {}).await);
     }
 
     #[cfg(unix)]
@@ -3864,7 +3952,7 @@ mod tests {
         )
         .await
         {
-            DaemonReport::Outdated(m) => assert!(m.contains("pidash restart"), "{m}"),
+            DaemonReport::Outdated(m) => assert!(m.contains("opendash restart"), "{m}"),
             other => panic!("expected outdated daemon, got {other:?}"),
         }
     }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Version overlay (parity/specs/pages.md §4.5, §6.9, PAGE-052/054/079):
@@ -9,7 +9,7 @@
 // exists only when the shell hands one down (PAGE-053).
 
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { PageVersionDetail } from "@pidash/api-client";
+import type { PageVersionDetail } from "@open-dash/api-client";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 

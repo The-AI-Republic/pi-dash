@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::dto::{
     ApprovalDecision, ApprovalKind, ApprovalMode, ApprovalRecord, ObservabilitySnapshot,
-    RunSummary, RunnerStatus,
+    ReadinessReport, RunSummary, RunnerReadiness, RunnerStatus,
 };
 
 /// IPC wire version. Bumped on incompatible shape changes between
@@ -71,6 +71,9 @@ use crate::dto::{
 /// `HelloInfo`. The new fields are optional on the wire, so older apps keep
 /// working against a new daemon; the new verb is answered with an error by
 /// older daemons, which clients treat as "cannot hand off" (§8).
+/// Still v7 (no bump): `ReadinessRecheck` and the optional `readiness`
+/// field on `RunnerStatusSnapshot` (service-context readiness). An older
+/// daemon answers the verb with an unknown-method error and omits the field.
 pub const IPC_VERSION: u32 = 7;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -202,6 +205,14 @@ pub enum Request {
         /// config. Omitted by older clients.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         config_dir: Option<std::path::PathBuf>,
+    },
+    /// Re-run the readiness checks inside the daemon (the service context)
+    /// for one runner, or every runner when ``runner`` is omitted, and
+    /// answer with [`Response::Readiness`]. Uses the existing enrollment:
+    /// nothing is re-registered and no credential changes.
+    ReadinessRecheck {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        runner: Option<String>,
     },
     /// Legacy reconnect verb: kicks every runner's reconnect, like
     /// [`Request::Reconnect`] with no selector.
@@ -366,6 +377,8 @@ pub enum Response {
     },
     Approvals(Vec<ApprovalRecord>),
     Doctor(crate::dto::Report),
+    /// Answer to [`Request::ReadinessRecheck`].
+    Readiness(Vec<RunnerReadiness>),
     Ack,
     /// Answer to MachineRunLimitSet: applied live limit.
     MachineRunLimitResult {
@@ -825,6 +838,10 @@ pub struct RunnerStatusSnapshot {
     /// older daemon.
     #[serde(default)]
     pub workspace_signed_out: bool,
+    /// Whether this runner can take work, as the service itself last
+    /// checked it. `None` from an older daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readiness: Option<ReadinessReport>,
     /// Per-active-run telemetry. `None` when the daemon isn't running
     /// with `agent_observability_v1` enabled, or when the runner has
     /// never seen a run.
@@ -958,6 +975,12 @@ impl RunnerStatusSnapshot {
         }
         if self.approvals_pending > 0 {
             println!("    approvals pending: {}", self.approvals_pending);
+        }
+        if let Some(readiness) = &self.readiness {
+            println!("    readiness: {}", readiness.summary());
+            for p in &readiness.problems {
+                println!("      ✗ {}: {}", p.name, p.detail);
+            }
         }
     }
 
@@ -1125,6 +1148,7 @@ mod tests {
                 disconnect_reason: None,
                 cloud_deleted_confirmations: 0,
                 workspace_signed_out: false,
+                readiness: None,
                 observability: None,
             }],
         };
@@ -1177,6 +1201,7 @@ mod tests {
             disconnect_reason: None,
             cloud_deleted_confirmations: 0,
             workspace_signed_out: false,
+            readiness: None,
             observability: None,
         }
     }
@@ -1271,6 +1296,7 @@ mod tests {
                 disconnect_reason: None,
                 cloud_deleted_confirmations: 0,
                 workspace_signed_out: false,
+                readiness: None,
                 observability: Some(ObservabilitySnapshot {
                     last_event_at: Some(Utc::now()),
                     last_event_kind: Some("raw".into()),
@@ -1359,6 +1385,7 @@ mod tests {
                     disconnect_reason: None,
                     cloud_deleted_confirmations: 0,
                     workspace_signed_out: false,
+                    readiness: None,
                     observability: None,
                 },
                 RunnerStatusSnapshot {
@@ -1377,6 +1404,7 @@ mod tests {
                     disconnect_reason: None,
                     cloud_deleted_confirmations: 0,
                     workspace_signed_out: false,
+                    readiness: None,
                     observability: None,
                 },
             ],

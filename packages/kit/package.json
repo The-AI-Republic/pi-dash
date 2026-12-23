@@ -1,5 +1,5 @@
 {
-  "name": "@pidash/kit",
+  "name": "@open-dash/kit",
   "version": "0.0.0",
   "description": "Pi Dash design system for the new frontend: tokens plus generic UI primitives on Base UI and Tailwind 4.",
   "license": "AGPL-3.0-only",

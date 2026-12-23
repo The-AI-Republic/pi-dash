@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // First-run setup checklist: server reads and reuse-first writes.
@@ -25,7 +25,7 @@ import {
   type InstanceWorkspaceCreateInput,
   type Project,
   type Workspace,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import { mutationOptions, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 

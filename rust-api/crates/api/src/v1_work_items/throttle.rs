@@ -27,8 +27,11 @@
 //! pickled `list` of `float` timestamps, newest first; this module reads
 //! and writes exactly that ([`decode_pickled_history`] /
 //! [`encode_pickled_history`], protocol 4 like Python's
-//! `pickle.DEFAULT_PROTOCOL`). A missing client fails open with no headers;
-//! a failed read, an unreadable value, or a failed re-cache fails open (the
+//! `pickle.DEFAULT_PROTOCOL`). A missing client fails open with no headers.
+//! A failed read or a value this codec cannot decode also fails open with
+//! no headers, and the entry is left as it is: overwriting it with a
+//! one-item history would reset Django's quota for the token on both
+//! servers (PDASHOSS01-454). A failed re-cache fails open with headers (the
 //! merged assistant/prompting precedent). The key holds the raw token, as
 //! in Django, so it is never logged.
 
@@ -139,7 +142,7 @@ pub fn encode_pickled_history(history: &[f64]) -> Vec<u8> {
 
 /// `pickle.loads` for the one shape a DRF throttle history takes: a flat
 /// list of numbers (any protocol 2-5 framing and memo opcodes). Anything
-/// else is unreadable (`None`), which the caller treats as an empty history.
+/// else is unreadable (`None`), which [`evaluate`] lets through untouched.
 pub fn decode_pickled_history(raw: &[u8]) -> Option<Vec<f64>> {
     fn take<'a>(raw: &'a [u8], at: &mut usize, n: usize) -> Option<&'a [u8]> {
         let bytes = raw.get(*at..at.checked_add(n)?)?;
@@ -244,6 +247,81 @@ pub struct Throttled {
     pub retry_after: Option<i64>,
 }
 
+/// What the cache read for a token's history returned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CacheRead {
+    /// No entry: a fresh window.
+    Missing,
+    /// The raw `django_redis` value.
+    Value(Vec<u8>),
+    /// The read itself failed (connection, timeout, wrong type).
+    Failed,
+}
+
+/// What [`check`] does with one cache read.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    Deny(Throttled),
+    /// Allowed: the pickled history to write back (if any) and the headers
+    /// to report (if any).
+    Allow {
+        recache: Option<Vec<u8>>,
+        headers: Option<RateHeaders>,
+    },
+}
+
+/// One throttle pass over a cache read, with no I/O.
+pub fn evaluate(read: CacheRead, requests: u32, window_secs: u64, now: f64) -> Step {
+    // `None`: the current history is unknown, so this pass must neither
+    // overwrite Django's entry nor report a remaining count.
+    let known = match read {
+        CacheRead::Missing => Some(Vec::new()),
+        CacheRead::Value(raw) => {
+            let decoded = decode_pickled_history(&raw);
+            if decoded.is_none() {
+                // Without this line an unreadable entry would skip the
+                // token's quota with nothing in the logs to say so.
+                tracing::debug!(
+                    bytes = raw.len(),
+                    "v1 throttle: cache value undecodable; failing open"
+                );
+            }
+            decoded
+        }
+        CacheRead::Failed => None,
+    };
+    let Some(history) = known else {
+        return Step::Allow {
+            recache: None,
+            headers: None,
+        };
+    };
+    match decide(&history, requests, window_secs, now) {
+        Verdict::Deny { retry_after } => Step::Deny(Throttled { retry_after }),
+        Verdict::Allow {
+            history,
+            remaining,
+            reset,
+        } => Step::Allow {
+            recache: Some(encode_pickled_history(&history)),
+            headers: Some(RateHeaders { remaining, reset }),
+        },
+    }
+}
+
+/// `evaluate` inside a `v1_throttle` span carrying the quota scope, so
+/// `evaluate`'s undecodable-value line names the quota it skips.
+fn evaluate_in_scope(
+    scope: &str,
+    read: CacheRead,
+    requests: u32,
+    window_secs: u64,
+    now: f64,
+) -> Step {
+    tracing::debug_span!("v1_throttle", scope)
+        .in_scope(|| evaluate(read, requests, window_secs, now))
+}
+
 fn api_key_rate() -> Option<&'static str> {
     static RATE: OnceLock<Option<String>> = OnceLock::new();
     RATE.get_or_init(|| std::env::var(API_KEY_RATE_LIMIT_ENV).ok())
@@ -300,24 +378,24 @@ pub async fn check(
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs_f64())
         .unwrap_or(0.0);
-    let history = match redis.get_bytes(&key).await {
-        Ok(Some(raw)) => decode_pickled_history(&raw).unwrap_or_default(),
-        _ => Vec::new(),
+    let read = match redis.get_bytes(&key).await {
+        Ok(Some(raw)) => CacheRead::Value(raw),
+        Ok(None) => CacheRead::Missing,
+        Err(error) => {
+            tracing::debug!(%error, scope, "v1 throttle: cache read failed; failing open");
+            CacheRead::Failed
+        }
     };
-    match decide(&history, requests, window_secs, now) {
-        Verdict::Deny { retry_after } => Err(Throttled { retry_after }),
-        Verdict::Allow {
-            history,
-            remaining,
-            reset,
-        } => {
-            if let Err(error) = redis
-                .set_ex_bytes(&key, &encode_pickled_history(&history), window_secs)
-                .await
-            {
-                tracing::debug!(%error, scope, "v1 throttle: re-cache failed; allowance stands");
+    let step = evaluate_in_scope(scope, read, requests, window_secs, now);
+    match step {
+        Step::Deny(throttled) => Err(throttled),
+        Step::Allow { recache, headers } => {
+            if let Some(bytes) = recache {
+                if let Err(error) = redis.set_ex_bytes(&key, &bytes, window_secs).await {
+                    tracing::debug!(%error, scope, "v1 throttle: re-cache failed; allowance stands");
+                }
             }
-            Ok(Some(RateHeaders { remaining, reset }))
+            Ok(headers)
         }
     }
 }
@@ -438,5 +516,281 @@ mod tests {
         };
         assert_eq!(history, vec![now]);
         assert_eq!(remaining, 119);
+    }
+
+    #[test]
+    fn missing_entry_starts_a_window_and_is_written() {
+        let now = 1_700_000_000.25;
+        assert_eq!(
+            evaluate(CacheRead::Missing, 120, 60, now),
+            Step::Allow {
+                recache: Some(encode_pickled_history(&[now])),
+                headers: Some(RateHeaders {
+                    remaining: 119,
+                    reset: 1_700_000_060,
+                }),
+            }
+        );
+    }
+
+    #[test]
+    fn readable_entry_is_extended_and_written() {
+        let now = 1_700_000_000.0;
+        let cached = encode_pickled_history(&[now - 1.0, now - 2.0]);
+        assert_eq!(
+            evaluate(CacheRead::Value(cached), 120, 60, now),
+            Step::Allow {
+                recache: Some(encode_pickled_history(&[now, now - 1.0, now - 2.0])),
+                headers: Some(RateHeaders {
+                    remaining: 117,
+                    reset: 1_700_000_060,
+                }),
+            }
+        );
+    }
+
+    // PDASHOSS01-454: a value Rust cannot decode (say, after a django_redis
+    // serializer or compressor change) is Django's history all the same.
+    // Writing a one-item list over it would reset the token's quota on both
+    // servers, so the request fails open without touching the entry and
+    // without claiming a remaining count it does not know.
+    #[test]
+    fn unreadable_entry_fails_open_without_overwriting() {
+        let now = 1_700_000_000.0;
+        assert_eq!(
+            evaluate(CacheRead::Value(b"\x80\x05junk".to_vec()), 120, 60, now),
+            Step::Allow {
+                recache: None,
+                headers: None,
+            }
+        );
+    }
+
+    /// Run `f` with a thread-local DEBUG subscriber and return what it logged.
+    fn debug_logs(f: impl FnOnce()) -> String {
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Clone)]
+        struct Buf(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Buf {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().expect("log buffer").extend_from_slice(data);
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let buf = Buf(Arc::new(Mutex::new(Vec::new())));
+        let writer = buf.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, f);
+        let out = buf.0.lock().expect("log buffer").clone();
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
+    // PDASHOSS01-460: an undecodable entry used to fail open silently, so an
+    // operator could not tell from the logs that Rust was skipping a token's
+    // quota. It now leaves a debug line, like the read-error branch.
+    #[test]
+    fn unreadable_entry_is_logged() {
+        let logs = debug_logs(|| {
+            evaluate(
+                CacheRead::Value(b"\x80\x05junk".to_vec()),
+                120,
+                60,
+                1_700_000_000.0,
+            );
+        });
+        assert!(logs.contains("DEBUG"), "no debug line: {logs:?}");
+        assert!(
+            logs.contains("v1 throttle: cache value undecodable; failing open"),
+            "unexpected log: {logs:?}"
+        );
+        assert!(logs.contains("bytes=6"), "byte length missing: {logs:?}");
+    }
+
+    // PDASHOSS01-463: `check` evaluates inside the quota-scope span, so the
+    // undecodable-value line must name the quota it skips. Both quotas are
+    // covered: the scope is the only thing telling an operator which one.
+    #[test]
+    fn unreadable_entry_log_names_the_quota_scope() {
+        for scope in ["api_key", "service_token"] {
+            let logs = debug_logs(|| {
+                evaluate_in_scope(
+                    scope,
+                    CacheRead::Value(b"\x80\x05junk".to_vec()),
+                    120,
+                    60,
+                    1_700_000_000.0,
+                );
+            });
+            assert!(
+                logs.contains(&format!("v1_throttle{{scope=\"{scope}\"}}")),
+                "quota scope missing: {logs:?}"
+            );
+            assert!(
+                logs.contains("v1 throttle: cache value undecodable; failing open"),
+                "unexpected log: {logs:?}"
+            );
+        }
+    }
+
+    /// A loopback Redis stand-in: every `GET` returns `value`, anything
+    /// else (`CLIENT SETINFO` on connect, a `SET`) gets `+OK`. Returns the
+    /// URL and the command names it received, in order.
+    async fn redis_stub(
+        value: &'static [u8],
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        /// One RESP array of bulk strings off the front of `buf`, if whole.
+        fn command(buf: &[u8]) -> Option<(Vec<Vec<u8>>, usize)> {
+            fn line(buf: &[u8], at: usize) -> Option<(&[u8], usize)> {
+                let end = buf[at..].windows(2).position(|w| w == b"\r\n")? + at;
+                Some((&buf[at..end], end + 2))
+            }
+            let (head, mut at) = line(buf, 0)?;
+            let count: usize = std::str::from_utf8(head.strip_prefix(b"*")?)
+                .ok()?
+                .parse()
+                .ok()?;
+            let mut args = Vec::with_capacity(count);
+            for _ in 0..count {
+                let (len, next) = line(buf, at)?;
+                let len: usize = std::str::from_utf8(len.strip_prefix(b"$")?)
+                    .ok()?
+                    .parse()
+                    .ok()?;
+                let end = next + len;
+                if buf.len() < end + 2 {
+                    return None;
+                }
+                args.push(buf[next..end].to_vec());
+                at = end + 2;
+            }
+            Some((args, at))
+        }
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind stub");
+        let url = format!("redis://{}/", listener.local_addr().expect("stub addr"));
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let log = log.clone();
+                tokio::spawn(async move {
+                    let mut pending = Vec::new();
+                    let mut chunk = [0u8; 1024];
+                    while let Ok(n) = socket.read(&mut chunk).await {
+                        if n == 0 {
+                            return;
+                        }
+                        pending.extend_from_slice(&chunk[..n]);
+                        while let Some((args, used)) = command(&pending) {
+                            pending.drain(..used);
+                            let name = String::from_utf8_lossy(&args[0]).to_ascii_uppercase();
+                            let reply = if name == "GET" {
+                                let mut bulk = format!("${}\r\n", value.len()).into_bytes();
+                                bulk.extend_from_slice(value);
+                                bulk.extend_from_slice(b"\r\n");
+                                bulk
+                            } else {
+                                b"+OK\r\n".to_vec()
+                            };
+                            log.lock().expect("stub log").push(name);
+                            if socket.write_all(&reply).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        (url, seen)
+    }
+
+    // PDASHOSS01-464: the scope test above proves `evaluate_in_scope`, not
+    // that `check` uses it. This drives `check` end to end against a Redis
+    // stub holding an undecodable value, so a `check` that went back to bare
+    // `evaluate` (no span, no scope on the line) fails here. The database
+    // is unreachable, so the service-token lookup fails and the `api_key`
+    // quota applies, as in production.
+    #[test]
+    fn check_logs_undecodable_entry_with_the_quota_scope() {
+        let mut commands = Vec::new();
+        let logs = debug_logs(|| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime");
+            runtime.block_on(async {
+                let (url, seen) = redis_stub(b"\x80\x05junk").await;
+                let state = AppState::new("test")
+                    .with_redis(pidash_db::redis::RedisHandle::from_url(&url).expect("stub url"));
+                let pool = sqlx::postgres::PgPoolOptions::new()
+                    .acquire_timeout(std::time::Duration::from_millis(500))
+                    .connect_lazy("postgresql://127.0.0.1:1/throttle_probe")
+                    .expect("lazy pool");
+                let mut headers = HeaderMap::new();
+                headers.insert(
+                    pidash_auth::token::API_KEY_HEADER,
+                    HeaderValue::from_static("pidash_api_probe"),
+                );
+                // Fail open: allowed, no headers (the history is unknown).
+                assert_eq!(check(&state, &pool, &headers).await, Ok(None));
+                commands = seen.lock().expect("stub log").clone();
+            });
+        });
+        assert!(
+            commands.iter().any(|name| name == "GET"),
+            "check never read the cache: {commands:?}"
+        );
+        assert!(
+            !commands.iter().any(|name| name == "SET"),
+            "check overwrote Django's entry: {commands:?}"
+        );
+        let line = logs
+            .lines()
+            .find(|line| line.contains("v1 throttle: cache value undecodable; failing open"))
+            .unwrap_or_else(|| panic!("no undecodable-value line: {logs:?}"));
+        assert!(
+            line.contains("v1_throttle{scope=\"api_key\"}"),
+            "quota scope missing from the line: {line:?}"
+        );
+        assert!(line.contains("bytes=6"), "byte length missing: {line:?}");
+    }
+
+    #[test]
+    fn decodable_and_missing_entries_log_nothing() {
+        let now = 1_700_000_000.0;
+        let logs = debug_logs(|| {
+            evaluate(CacheRead::Missing, 120, 60, now);
+            evaluate(
+                CacheRead::Value(encode_pickled_history(&[now - 1.0])),
+                120,
+                60,
+                now,
+            );
+        });
+        assert_eq!(logs, "");
+    }
+
+    #[test]
+    fn failed_read_fails_open_without_overwriting() {
+        assert_eq!(
+            evaluate(CacheRead::Failed, 120, 60, 1_700_000_000.0),
+            Step::Allow {
+                recache: None,
+                headers: None,
+            }
+        );
     }
 }

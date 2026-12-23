@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Agent-tools master switch (written from parity/specs/cloud.md §5,
@@ -6,7 +6,7 @@
 // enabling exposes every installed app's tools — including ones that
 // create, change or delete data — to every agent run the viewer starts.
 // Persistence (optimistic with rollback) lives in api/mutations.ts.
-import { Switch } from "@pidash/kit";
+import { Switch } from "@open-dash/kit";
 import * as React from "react";
 
 /** Accessible name of the switch. */
@@ -19,7 +19,7 @@ export const AGENT_TOOLS_LABEL = "Let agents use installed apps";
 export const AGENT_TOOLS_DISCLOSURE =
   "When this is on, every agent run you start can call tools from every app you install — " +
   "including tools that create, change, or delete data in those services. " +
-  "When it is off, agents can only use Pi Dash's own tools.";
+  "When it is off, agents can only use Open Dash's own tools.";
 
 export interface AppsToggleProps {
   /** Current flag value. */

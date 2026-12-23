@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared add-existing search modal (parity/specs/issues.md §2, ISS-012).
@@ -8,8 +8,8 @@
 // passes the attach handler.
 
 import { useQuery } from "@tanstack/react-query";
-import { searchIssues, type IssueSearchHit } from "@pidash/api-client";
-import { Button, Dialog, EmptyState, Input } from "@pidash/kit";
+import { searchIssues, type IssueSearchHit } from "@open-dash/api-client";
+import { Button, Dialog, EmptyState, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

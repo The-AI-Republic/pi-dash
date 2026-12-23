@@ -39,7 +39,7 @@
         {
           "body": {
             "error": "desktop_update_required",
-            "error_description": "Pi Dash Desktop <floor> or newer is required."
+            "error_description": "Open Dash Desktop <floor> or newer is required."
           },
           "status": 409,
           "when": "version floor fail (floor interpolated from settings; empty floor never fails)"
@@ -155,7 +155,7 @@
         {
           "body": {
             "error": "managed_runner_limit",
-            "error_description": "This project already has a Pi Dash Agent registered for you on a machine."
+            "error_description": "This project already has an Open Dash Agent registered for you on a machine."
           },
           "status": 409,
           "when": "bundled cap (desktop path only)"

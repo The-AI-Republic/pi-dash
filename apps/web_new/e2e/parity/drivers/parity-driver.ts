@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Parity driver interface (NEWFRONT-19). Scenarios are written against this
@@ -8158,15 +8158,15 @@ export interface ParityDriver {
   // --- flag under promise toasts; the project sidebar hides or restores
   // --- each area's nav link with its flag. Appended; existing methods
   // --- above are untouched per the shared driver contract.
-  /** Open a dedicated feature tab; settles on its switch or the denial view. */
+  /** Open the Features page; settles on the named switch or the denial view. */
   projectFeaturesOpenTab(
     workspaceSlug: string,
     projectId: string,
     tab: "views" | "cycles" | "intake" | "modules" | "pages"
   ): Promise<void>;
-  /** Whether the dedicated tab's switch is currently on. */
+  /** Whether the opened tab's switch is currently on. */
   projectFeaturesSwitchOn(): Promise<boolean>;
-  /** Whether the dedicated tab's switch is currently disabled. */
+  /** Whether the opened tab's switch is currently disabled. */
   projectFeaturesSwitchDisabled(): Promise<boolean>;
   /** Flip the dedicated tab's switch; resolves once the project write settles. */
   projectFeaturesToggle(): Promise<void>;
@@ -9584,6 +9584,14 @@ export interface SpaceBoardStability {
   aiWorkersRuleDisabled(): Promise<boolean>;
   /** Whether the loading skeleton shows. */
   aiWorkersSkeletonVisible(): Promise<boolean>;
+
+  // --- Project settings Issue Execution (PSET-009). New-app first after
+  // --- the move from General: the old app has no such tab, so the web
+  // --- driver throws.
+  /** Open the Issue Execution tab; settles on the form or a denial view. */
+  issueExecutionOpen(workspaceSlug: string, projectId: string): Promise<void>;
+  /** Save the Issue Execution form and settle. */
+  issueExecutionSave(): Promise<void>;
 }
 
 /** One Apps catalog card (NEWFRONT-439, CLOUD-028). */
@@ -12939,6 +12947,8 @@ export interface AdminFailureFacts {
 
 /** Setup-form field values for filling (NEWFRONT-441, ADM-004/005). */
 export interface AdminSetupFields {
+  /** One-time setup proof (PDASHOSS01-390); the claim needs it. */
+  setupProof?: string;
   firstName?: string;
   lastName?: string;
   email?: string;

@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createClient, type ApiClient, type Transport, type TransportInit } from "@pidash/api-client";
+import { createClient, type ApiClient, type Transport, type TransportInit } from "@open-dash/api-client";
 import { isRedirect } from "@tanstack/react-router";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -345,7 +345,7 @@ describe("CreateWorkspaceScreen", () => {
     const user = userEvent.setup();
     renderScreen({ me: ME_SEED, config: false });
 
-    expect(screen.getByRole("link", { name: "Pi Dash" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Open Dash" })).toHaveAttribute("href", "/");
     expect(screen.getByText("ada@example.com")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Create your workspace" })).toBeInTheDocument();
 

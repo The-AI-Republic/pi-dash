@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Appearance theme provider (shell spec, SHELL-095). Owns the root
@@ -16,8 +16,8 @@
 // the saved colors immediately.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateProfile } from "@pidash/api-client";
-import { watchSystemTheme } from "@pidash/kit";
+import { updateProfile } from "@open-dash/api-client";
+import { watchSystemTheme } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../api/client.js";

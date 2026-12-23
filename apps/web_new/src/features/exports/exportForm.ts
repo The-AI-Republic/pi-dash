@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace export form model (parity/specs/exports.md §2, EXP-003/004/005).
 // Provider options, form parsing, the submit wire shape, and the project
 // scoping behind the picker trigger. Labels pinned by the oracle scenario
 // (exports/workspace-exports.spec.ts) are behavior, not old-app copy.
-import { isKnownExportProvider, type ExportProvider, type Project } from "@pidash/api-client";
+import { isKnownExportProvider, type ExportProvider, type Project } from "@open-dash/api-client";
 
 import { selectCreatableProjects } from "../issues/index.js";
 

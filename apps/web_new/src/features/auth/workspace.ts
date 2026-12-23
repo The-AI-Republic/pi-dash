@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace onboarding logic (AUTH-034–041). Pure helpers for the
@@ -8,7 +8,7 @@
 // the invite-role labels, and the admin-request mail draft for the
 // creation-disabled screen. Written from parity/specs/auth.md.
 
-import type { WorkspaceJoinRequestList } from "@pidash/api-client";
+import type { WorkspaceJoinRequestList } from "@open-dash/api-client";
 
 import { ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER } from "../../core/session/index.js";
 

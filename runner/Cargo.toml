@@ -1,9 +1,9 @@
 [package]
 name = "pidash"
-version = "0.1.31"
+version = "0.1.42"
 edition = "2024"
 rust-version = "1.93"
-description = "Pi Dash local runner: connects a dev machine to the Pi Dash cloud and runs assigned agent tasks."
+description = "Open Dash local runner: connects a dev machine to the Open Dash cloud and runs assigned agent tasks."
 license = "AGPL-3.0-only"
 repository = "https://github.com/The-AI-Republic/pi-dash"
 authors = ["AI Republic, Inc. and contributors"]
@@ -13,12 +13,18 @@ default-run = "pidash"
 name = "pidash"
 path = "src/main.rs"
 
+# The same program under the Open Dash name (design §5 "P2, rev 5").
+# `pidash-v*` archives carry both commands; `opendash-v*` archives only this one.
+[[bin]]
+name = "opendash"
+path = "src/bin/opendash.rs"
+
 [lib]
 name = "pidash"
 path = "src/lib.rs"
 
 [dependencies]
-pidash-ipc = { path = "../pidash-ipc" }
+pidash-ipc = { path = "../pidash-ipc", package = "opendash-ipc" }
 anyhow = "1"
 thiserror = "2"
 minijinja = "2"
@@ -96,6 +102,10 @@ zbus = { version = "4", default-features = false, features = ["blocking", "async
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
+# The OSStatus inside keyring's PlatformFailure (config::secrets: only a
+# user's Deny/Cancel is remembered). Same major version keyring uses, so
+# the error type downcasts.
+security-framework = "3"
 # Agent keychain presence probe (agent::keychain, NEWPIDASH-397) is a
 # `security find-generic-password` subprocess: no extra dependencies.
 # Process inspection for ownership-proven group signalling

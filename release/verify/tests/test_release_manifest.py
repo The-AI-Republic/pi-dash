@@ -1,4 +1,4 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
@@ -73,7 +73,7 @@ def sign(manifest_path, bundle_path):
 class Release:
     """A downloaded release directory with a signed manifest."""
 
-    def __init__(self, root, family, tag, files, images=None):
+    def __init__(self, root, family, tag, files, images=None, names=None):
         self.dir = root / "release"
         self.dir.mkdir()
         for name, data in files.items():
@@ -94,9 +94,10 @@ class Release:
             images_dir=self.images_dir,
             image_repository="docker.io/airepublic" if images is not None else None,
         )
-        self.manifest = self.dir / rm.MANIFEST_NAME
+        manifest_name, bundle_name = names or (rm.MANIFEST_NAME, rm.BUNDLE_NAME)
+        self.manifest = self.dir / manifest_name
         rm.write_manifest(manifest, self.manifest)
-        self.bundle = self.dir / rm.BUNDLE_NAME
+        self.bundle = self.dir / bundle_name
         sign(self.manifest, self.bundle)
 
 
@@ -166,6 +167,50 @@ class AcceptsAGoodRelease(Base):
         self.assertEqual(code, 0, out)
         self.assertIn("pidash-installer.sh", out)
 
+    def test_runner_release_under_the_opendash_tag_verifies(self):
+        # Every runner release is published under opendash-v<version> and the
+        # legacy pidash-v<version>, each with a manifest naming its own tag.
+        rel = Release(self.root, "runner", "opendash-v0.1.2", {"install.sh": b"#!/bin/sh\n"})
+        code, out = self.verify(rel, "runner", "opendash-v0.1.2")
+        self.assertEqual(code, 0, out)
+        # One tag's manifest never passes for the other tag.
+        code, out = self.verify(rel, "runner", "pidash-v0.1.2")
+        self.assertEqual(code, 1, out)
+        self.assertIn("wrong tag", out)
+
+    def test_a_rev5_opendash_release_verifies_under_its_own_manifest_name(self):
+        # From rev 5 on the opendash line publishes
+        # opendash-release-manifest.json (rename design §5 "P2, rev 5").
+        rel = Release(
+            self.root,
+            "runner",
+            "opendash-v0.1.41",
+            {"opendash-x86_64-unknown-linux-gnu.tar.xz": b"archive"},
+            names=(rm.OPENDASH_MANIFEST_NAME, rm.OPENDASH_BUNDLE_NAME),
+        )
+        self.assertFalse((rel.dir / rm.MANIFEST_NAME).exists())
+        code, out = self.verify(rel, "runner", "opendash-v0.1.41")
+        self.assertEqual(code, 0, out)
+        self.assertIn("opendash-x86_64-unknown-linux-gnu.tar.xz", out)
+        # Without --tag, the one manifest present is the one checked.
+        code, out = self.verify(rel, "runner")
+        self.assertEqual(code, 0, out)
+
+    def test_build_names_the_manifest_after_the_line(self):
+        for tag, expected in (
+            ("opendash-v0.1.41", rm.OPENDASH_MANIFEST_NAME),
+            ("pidash-v0.1.41", rm.MANIFEST_NAME),
+        ):
+            d = self.root / tag
+            d.mkdir()
+            (d / "asset.tar.xz").write_bytes(b"x")
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = rm.main(["build", str(d), "--family", "runner", "--tag", tag,
+                                "--commit", SHA, "--repository", REPO])
+            self.assertEqual(code, 0, err.getvalue())
+            self.assertEqual(sorted(p.name for p in d.iterdir()), sorted(["asset.tar.xz", expected]))
+
     def test_platform_release_verifies_and_prints_pinned_images(self):
         rel = self.platform_release()
         code, out = self.verify(rel, "platform", "v1.4.0", "--print-images")
@@ -221,6 +266,9 @@ class RejectsWrongFamily(Base):
     def test_family_tag_shape_is_enforced(self):
         with self.assertRaises(ValueError):
             rm.build_manifest(self.root, family="runner", tag="v1.4.0", commit=SHA, repository=REPO)
+        for tag in ("opendash-1.2.3", "open-dash-v1.2.3", "xopendash-v1.2.3"):
+            with self.assertRaises(ValueError):
+                rm.build_manifest(self.root, family="runner", tag=tag, commit=SHA, repository=REPO)
         with self.assertRaises(ValueError):
             rm.build_manifest(self.root, family="platform", tag="pidash-v0.1.2", commit=SHA, repository=REPO)
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Sidebar model: the collapse flag, the per-cycle breakdown tab, the
@@ -6,7 +6,7 @@
 // Points gate, and the breakdown-entry filter toggle.
 
 import { describe, expect, it } from "vitest";
-import type { CycleDistribution, CycleProgress } from "@pidash/api-client";
+import type { CycleDistribution, CycleProgress } from "@open-dash/api-client";
 
 import type { RichCondition } from "../../issues/filters/rich/expression.js";
 import {

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One board card (parity/specs/issues.md §5, ISS-033/034, ISS-037). The
@@ -13,8 +13,8 @@
 // to the board's drag instead of opening it; presses starting on the
 // card's own controls never drag.
 
-import type { IssueListItem, State } from "@pidash/api-client";
-import { Menu, cn } from "@pidash/kit";
+import type { IssueListItem, State } from "@open-dash/api-client";
+import { Menu, cn } from "@open-dash/kit";
 import { Copy, ExternalLink, MoreHorizontal } from "lucide-react";
 import * as React from "react";
 

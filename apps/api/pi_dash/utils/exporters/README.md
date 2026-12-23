@@ -1,3 +1,5 @@
+> **DEPRECATED (2026-12-07):** the Python/Django backend (`apps/api`) is deprecated and frozen. The active backend is `rust-api/`. Do not change or build on this folder — make the change in `rust-api/` instead.
+
 # 📊 Exporters
 
 A flexible and extensible data export utility for exporting Django model data in multiple formats (CSV, JSON, XLSX).

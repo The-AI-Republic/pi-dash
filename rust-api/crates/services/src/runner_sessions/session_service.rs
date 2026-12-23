@@ -237,6 +237,10 @@ fn parse_uuid_result(text: &str) -> Result<Option<Uuid>, uuid::Error> {
 /// `reasoning_effort` (`[:32]`) are kept when missing and stored as
 /// sent otherwise — `""` (the agent default) included — so the runner
 /// edit form can show what the daemon actually runs with.
+/// `sample_policy` (PDASHOSS01-395) is stored when it is a positive
+/// integer and removed otherwise, missing included: every Hello of a
+/// daemon that applies the sample launch policy sends it, so a
+/// downgraded daemon loses the flag.
 pub fn merge_dev_metadata(current: &Value, body: &Map<String, Value>) -> Map<String, Value> {
     let mut metadata = current.as_object().cloned().unwrap_or_default();
     // Unlike `working_dir`, `""` is stored rather than removed: it is
@@ -255,6 +259,16 @@ pub fn merge_dev_metadata(current: &Value, body: &Map<String, Value>) -> Map<Str
                 "codex_version".to_string(),
                 Value::String(truncate_chars(version, 64)),
             );
+        }
+    }
+    // `type(sample_policy) is int and sample_policy > 0`: a bool or a
+    // float is not an int.
+    match body.get("sample_policy") {
+        Some(Value::Number(version)) if version.as_u64().is_some_and(|v| v > 0) => {
+            metadata.insert("sample_policy".to_string(), Value::Number(version.clone()));
+        }
+        _ => {
+            metadata.remove("sample_policy");
         }
     }
     let Some(working_dir) = body.get("working_dir") else {
@@ -1428,6 +1442,9 @@ pub struct RedeliverAssignFacts {
     pub run_config: Map<String, Value>,
     pub assignment_token: Option<Uuid>,
     pub assignment_protocol: i16,
+    /// The reconnecting runner's version: picks the CLI name the prompt
+    /// teaches ([`crate::prompting::cli::prompt_for_runner`]).
+    pub runner_version: String,
 }
 
 /// Pick the session-open redeliver payload (`:431-451`): the
@@ -1441,10 +1458,15 @@ pub fn plan_redeliver(facts: &RedeliverFacts) -> Option<Map<String, Value>> {
     }
     let assign = facts.assign_run.as_ref()?;
     let work_item_id = assign.work_item_id.map(|id| id.to_string());
+    let prompt = crate::prompting::cli::prompt_for_runner(
+        &assign.prompt,
+        &assign.run_config,
+        &assign.runner_version,
+    );
     let mut msg = envelopes::build_assign_msg(
         &assign.run_id.to_string(),
         work_item_id.as_deref(),
-        &assign.prompt,
+        prompt,
         &assign.run_config,
     );
     // T1: redelivery preserves the attempt token/protocol (never mints).
@@ -1599,6 +1621,34 @@ mod tests {
         );
         assert_eq!(merged["model"].as_str().unwrap().chars().count(), 128);
         assert_eq!(merged["reasoning_effort"], "low");
+    }
+
+    #[test]
+    fn merge_dev_metadata_records_the_sample_policy_and_clears_it_when_omitted() {
+        let current = serde_json::json!({"working_dir": "/w"});
+        let recorded = merge_dev_metadata(&current, &body(vec![("sample_policy", Value::from(1))]));
+        assert_eq!(
+            Value::Object(recorded.clone()),
+            serde_json::json!({"working_dir": "/w", "sample_policy": 1})
+        );
+        let recorded = Value::Object(recorded);
+        for dropped in [
+            None,
+            Some(Value::from("1")),
+            Some(Value::Bool(true)),
+            Some(Value::from(0)),
+            Some(Value::from(1.0)),
+            Some(Value::from(-1)),
+        ] {
+            let sent = match dropped {
+                Some(value) => body(vec![("sample_policy", value)]),
+                None => Map::new(),
+            };
+            assert_eq!(
+                Value::Object(merge_dev_metadata(&recorded, &sent)),
+                serde_json::json!({"working_dir": "/w"})
+            );
+        }
     }
 
     #[test]
@@ -3173,6 +3223,7 @@ mod tests {
                     run_config,
                     assignment_token: None,
                     assignment_protocol: 0,
+                    runner_version: String::new(),
                 }),
             })
             .map(Value::Object),
@@ -3186,6 +3237,33 @@ mod tests {
             }),
             None
         );
+        // The redelivered prompt names the CLI by the reconnecting
+        // runner's version (`prompting::cli`).
+        let config = crate::prompting::cli::stamp_opendash_prompt(
+            &Value::Object(Map::new()),
+            "`pidash run finish`",
+            Some("`opendash run finish`"),
+        );
+        for (version, want) in [
+            ("0.1.38", "`opendash run finish`"),
+            ("0.1.37", "`pidash run finish`"),
+            ("", "`pidash run finish`"),
+        ] {
+            let frame = plan_redeliver(&RedeliverFacts {
+                cancel_run_id: None,
+                assign_run: Some(RedeliverAssignFacts {
+                    run_id: Uuid::nil(),
+                    work_item_id: None,
+                    prompt: "`pidash run finish`".to_string(),
+                    run_config: config.as_object().cloned().expect("object"),
+                    assignment_token: None,
+                    assignment_protocol: 1,
+                    runner_version: version.to_string(),
+                }),
+            })
+            .expect("assign frame");
+            assert_eq!(frame["prompt"], want, "{version:?}");
+        }
         // A bad skip id still lands on the cancel branch.
         let bad = fx()["redeliver_bad_skip"].clone();
         assert_eq!(bad["msg_type"], "cancel");

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Timeline dependency reads and writes (parity/specs/issues.md §20/§23,
@@ -8,7 +8,7 @@
 // writes the edge from the waiting item's side before the reads refresh.
 
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
-import { addIssueRelations, listIssueRelations } from "@pidash/api-client";
+import { addIssueRelations, listIssueRelations } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

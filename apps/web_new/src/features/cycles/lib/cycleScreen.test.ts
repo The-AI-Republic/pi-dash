@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycles screen model: addresses, tab title, and the body-state order
@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import {
   CYCLES_CRUMB,
   cycleDetailPath,
@@ -42,7 +42,7 @@ describe("cycles screen model", () => {
 
   it("addresses the list and the cycles feature-settings leaf", () => {
     expect(cyclesListHref("acme", PROJECT)).toBe(`/acme/projects/${PROJECT}/cycles/`);
-    expect(cyclesFeatureHref("acme", PROJECT)).toBe(`/acme/settings/projects/${PROJECT}/features/cycles`);
+    expect(cyclesFeatureHref("acme", PROJECT)).toBe(`/acme/settings/projects/${PROJECT}/features`);
   });
 
   it("addresses one cycle's detail without a trailing slash", () => {

@@ -229,9 +229,12 @@ pub mod read {
     pub use pidash_services::read::render_actor_detail;
     pub use pidash_services::read::render_comment;
     pub use pidash_services::read::render_comment_reaction_row;
+    pub use pidash_services::read::render_current_instance;
     pub use pidash_services::read::render_decoded;
+    pub use pidash_services::read::render_decoded_with_run;
     pub use pidash_services::read::render_state;
     pub use pidash_services::read::render_write_response;
+    pub use pidash_services::read::render_write_response_as;
     pub use pidash_services::read::requested_names;
     pub use pidash_services::read::resolve_workpad_state;
     pub use pidash_services::read::search_issues;
@@ -251,6 +254,8 @@ pub mod read {
     pub use pidash_services::domain::issue_assignment::dedicated_refusal_body_by_id;
     pub use pidash_services::domain::issue_assignment::fetch_active_dispatch_run;
     pub use pidash_services::domain::issue_assignment::RunWaitInputs;
+    pub use pidash_services::read::ActiveRunOptions;
+    pub use pidash_services::read::ActiveRunRender;
     pub use pidash_services::read::ActorDetailView;
     pub use pidash_services::read::AssetRow;
     pub use pidash_services::read::BlockerRows;
@@ -955,6 +960,30 @@ pub mod db {
     pub use pidash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
     pub use pidash_db::tx::Transaction;
     pub use pidash_db::DbConfig;
+}
+
+/// Native OSS schema migrator (NEWPIDASH-380): the migration set and the
+/// migrator entry points the cloud binary builds its combined migrator from
+/// (OSS set plus the cloud apps' migrations, like INSTALLED_APPS). The
+/// combined-migrator builder itself is owned by the private follow-up; it
+/// composes these exports rather than copying them.
+pub mod migration {
+    pub use pidash_migration::check;
+    pub use pidash_migration::run_check;
+    pub use pidash_migration::run_status;
+    pub use pidash_migration::run_up;
+    pub use pidash_migration::same_database;
+    pub use pidash_migration::select_read_url;
+    pub use pidash_migration::select_up_url;
+    pub use pidash_migration::status;
+    pub use pidash_migration::up;
+    pub use pidash_migration::MigrationError;
+    pub use pidash_migration::Status;
+    pub use pidash_migration::BASELINE;
+    pub use pidash_migration::FORWARDS;
+    pub use pidash_migration::HISTORY_TABLE;
+    pub use pidash_migration::LOCK_ID;
+    pub use pidash_migration::NATIVE;
 }
 
 /// OpenHub assistant-model catalog (NEWPIDASH-302): the enabled

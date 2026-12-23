@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Navigation pane shell (parity/specs/pages.md §6.5, §6.9, PAGE-045/080):
@@ -7,7 +7,7 @@
 // the close control, the version timeline, and the edition replacement.
 
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { PageVersion } from "@pidash/api-client";
+import type { PageVersion } from "@open-dash/api-client";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -20,7 +20,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 const edition = vi.hoisted(() => ({ slots: {} as Record<string, unknown> }));
-vi.mock("@pidash/edition", () => ({ edition }));
+vi.mock("@open-dash/edition", () => ({ edition }));
 
 import {
   PAGE_CURRENT_VERSION_LABEL,

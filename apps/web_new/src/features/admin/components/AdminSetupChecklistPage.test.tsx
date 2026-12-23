@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The checklist runs against an in-memory stand-in for the server. A
@@ -7,7 +7,7 @@
 // cache, so only what the server holds carries over, as in a browser.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { Pod, Project, Workspace } from "@pidash/api-client";
+import type { Pod, Project, Workspace } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -54,8 +54,8 @@ function addDefaultPod(fake: FakeServer, row: Project): void {
   });
 }
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@open-dash/api-client")>();
   const lost = (): Error => new Error("network: answer lost");
   return {
     ...actual,
@@ -214,7 +214,10 @@ describe("AdminSetupChecklistPage", () => {
     fillProject("Demo");
     submit("project");
     await waitFor(() => expect(step("pod").dataset.status).toBe("done"));
-    expect(screen.getByText(/setup checklist is complete/i)).toBeInTheDocument();
+    // The sample is the last step; the checklist is complete only once it
+    // passes (AdminSetupChecklistPage.sample.test.tsx).
+    expect(step("sample").dataset.status).toBe("current");
+    expect(screen.queryByText(/setup checklist is complete/i)).toBeNull();
     expect(state().creates).toEqual({ workspace: 1, project: 1, pod: 1 });
   });
 
@@ -308,7 +311,7 @@ describe("AdminSetupChecklistPage", () => {
   it("shows the taken message when the workspace address belongs to someone else", async () => {
     const fake = state();
     // Another account's workspace: the slug is taken but not listed for us.
-    const { checkInstanceWorkspaceSlug } = await import("@pidash/api-client");
+    const { checkInstanceWorkspaceSlug } = await import("@open-dash/api-client");
     vi.mocked(checkInstanceWorkspaceSlug).mockResolvedValueOnce({ status: false });
     load();
     await waitForCurrent("workspace");

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Run payloads as the backends produce them. Migration runner/0032
@@ -747,12 +747,13 @@ describe("run payloads as the serializers produce them", () => {
   });
 
   it("models every key the backends send except the known ones it ignores", () => {
-    // failure_reason drives the server's error_diagnostic; the client
-    // reads the diagnostic. A new key in this list must be modelled or
-    // listed here on purpose.
+    // failure_reason drives the server's error_diagnostic; the issue-run
+    // summary reads the diagnostic, while the run detail models the reason
+    // too (the setup sample explains its own failure reasons). A new key
+    // in this list must be modelled or listed here on purpose.
     const ignored = ["failure_reason"];
     for (const run of issueRuns) expect(unmodelledKeys(AgentRunSummary, run)).toEqual(ignored);
-    for (const row of listRows) expect(unmodelledKeys(AgentRun, row)).toEqual(ignored);
+    for (const row of listRows) expect(unmodelledKeys(AgentRun, row)).toEqual([]);
   });
 
   // The files this guard imports from outside the package, repo-relative.

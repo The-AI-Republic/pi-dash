@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Desktop About binding (DESK-028): the desktop platform reads the app
@@ -15,7 +15,7 @@ const NATIVE_ORIGIN = "http://localhost:8000";
 const NATIVE_ABOUT = {
   version: "1.4.0",
   notices: [
-    { file: "pidash-LICENSE.txt", component: "Pi Dash", license: "AGPL-3.0-only", text: "GNU AFFERO" },
+    { file: "pidash-LICENSE.txt", component: "Open Dash", license: "AGPL-3.0-only", text: "GNU AFFERO" },
     { file: "agent-engine-NOTICE.txt", component: "Agent engine notice", license: "Apache-2.0", text: null },
   ],
 };

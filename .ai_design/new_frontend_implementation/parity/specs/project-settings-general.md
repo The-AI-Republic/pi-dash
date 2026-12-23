@@ -91,6 +91,13 @@ On the creation path the same failure only warns and continues
 
 ## Repository binding (PSET-008)
 
+**web_new status (NEWPIDASH-413 follow-up):** the new frontend hides
+this row entirely — no repository URL field and no bind control on the
+General tab — until binding works. Repositories are edited only through
+the repository list (NEWPIDASH-413); the Repository tab's guidance card
+says binding isn't available yet. The rules below describe the old app
+and the target once binding returns.
+
 The repository row is admin-only and lives outside the normal save:
 typing never dirties the submit payload and only the bind control
 persists. Empty input is refused client-side with an error notice and

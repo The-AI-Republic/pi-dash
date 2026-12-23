@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The archived-cycles tab: a flat archived list with no group
@@ -19,7 +19,7 @@ import {
   type AnyRouter,
 } from "@tanstack/react-router";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import type { ArchivedCycleDetail, ArchivedCycleListItem } from "@pidash/api-client";
+import type { ArchivedCycleDetail, ArchivedCycleListItem } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

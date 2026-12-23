@@ -102,4 +102,4 @@ access-control parity and per-workspace chat history.
 | SSE chat precedent (web hook)                            | `apps/web/core/components/runners/chat/use-agent-chat-events.ts`                                        |
 | Chat page UI template                                    | `apps/web/app/(all)/[workspaceSlug]/runners/chat/[runnerId]/page.tsx`                                   |
 | Landing page (auth'd)                                    | `apps/web/app/(all)/[workspaceSlug]/(projects)/page.tsx`                                                |
-| Cloud plan/quota seams                                   | `private-pi-dash/pi_dash_cloud/billing/plans.py`, `quotas/middleware.py`                                |
+| Cloud plan/quota seams                                   | cloud edition (billing plans, quota middleware)                                                         |

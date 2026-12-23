@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Unit tests for the MOD-036/037/040/041 driver hooks (NEWFRONT-806): the
@@ -148,10 +148,10 @@ const SWITCH = "page role(switch,Enable modules)";
 const DENIED = "page testid(project-settings-denied)";
 
 describe("modulesXOpenSettingsModules (MOD-036)", () => {
-  it("opens the tab and settles on the switch", async () => {
+  it("opens the merged page and settles on the switch", async () => {
     const fake = new FakePage({ [SWITCH]: { count: 1, visible: true } });
     await new WebNewDriver(fake.asPage()).modulesXOpenSettingsModules("acme", "p1");
-    expect(fake.calls).toContain("goto:/acme/settings/projects/p1/features/modules");
+    expect(fake.calls).toContain("goto:/acme/settings/projects/p1/features");
     expect(fake.calls).toContain("waitForLoadState");
   });
 

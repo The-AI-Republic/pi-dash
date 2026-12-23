@@ -230,7 +230,7 @@ pub struct Report {
     pub daemon_probe_version: Option<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Check {
     pub name: String,
     pub ok: bool,
@@ -254,4 +254,68 @@ impl Report {
             );
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// daemon::readiness
+// ---------------------------------------------------------------------------
+
+/// Whether a runner can take work, as checked by the daemon itself (the
+/// installed service, with the service's own `PATH`, home directory and
+/// environment) rather than by the user's interactive shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadinessState {
+    /// The service has not checked this runner yet.
+    Unchecked,
+    /// The last check passed, is recent, and nothing has changed since.
+    Ready,
+    /// The last check found a problem (see `problems`).
+    Unready,
+    /// The last check passed but no longer counts: the runner went offline,
+    /// its config changed, or the check is too old (see `reason`).
+    Expired,
+}
+
+/// One runner's readiness, as `pidash status` and `pidash recheck` show it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadinessReport {
+    pub state: ReadinessState,
+    /// When the service last ran the checks. `None` while `Unchecked`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<DateTime<Utc>>,
+    /// Why the state is `Expired` (or why an `Unready` result is not being
+    /// rechecked automatically).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The failing checks, each with its fix. Empty unless `Unready`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<Check>,
+}
+
+impl ReadinessReport {
+    pub fn is_ready(&self) -> bool {
+        self.state == ReadinessState::Ready
+    }
+
+    /// One line for `pidash status`, e.g. `ready (checked 2m ago)`.
+    pub fn summary(&self) -> String {
+        let label = match self.state {
+            ReadinessState::Unchecked => "not checked yet",
+            ReadinessState::Ready => "ready",
+            ReadinessState::Unready => "NOT READY",
+            ReadinessState::Expired => "expired",
+        };
+        match &self.reason {
+            Some(reason) => format!("{label}: {reason}"),
+            None => label.to_string(),
+        }
+    }
+}
+
+/// One entry in the answer to `Request::ReadinessRecheck`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RunnerReadiness {
+    pub name: String,
+    pub readiness: ReadinessReport,
 }

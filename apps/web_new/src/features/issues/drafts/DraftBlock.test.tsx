@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One draft block (parity/specs/issues.md §12, ISS-137/138/139/140): the
 // project code's click-to-copy, double-click edit, and the ellipsis menu.
 
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import type { DraftIssue, ProjectDetails } from "@pidash/api-client";
+import type { DraftIssue, ProjectDetails } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

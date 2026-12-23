@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared peek status panels (parity/specs/issues.md §14, ISS-170/171).
@@ -10,7 +10,7 @@
 
 import * as React from "react";
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import { PeekPanel } from "../../../shared/shell/PeekPanel.js";
 import type { PeekMode } from "./PeekModeToggle.js";
 

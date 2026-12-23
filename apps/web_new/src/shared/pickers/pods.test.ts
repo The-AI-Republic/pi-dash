@@ -1,8 +1,8 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
-import type { PodList, RunnerList, WorkspaceMemberList } from "@pidash/api-client";
+import type { PodList, RunnerList, WorkspaceMemberList } from "@open-dash/api-client";
 import {
   EXECUTION_TARGET_LABEL,
   buildExecutionTargets,
@@ -304,7 +304,7 @@ describe("buildExecutionTargets with runners", () => {
     ]);
   });
 
-  it("lists engines as Pi Dash Agent · <machine> (§23.6)", () => {
+  it("lists engines as Open Dash Agent · <machine> (§23.6)", () => {
     const engine = runner({
       id: "a23e4567-e89b-12d3-a456-426614174009",
       name: "builtin-mbp-acme-ACME",
@@ -315,7 +315,7 @@ describe("buildExecutionTargets with runners", () => {
     const own = runner({ id: "b23e4567-e89b-12d3-a456-426614174010", name: "gpu-box", pod: POD_A.id });
     const targets = buildExecutionTargets([POD_A] as PodList, [engine, own] as unknown as RunnerList);
     expect(targets.map((target) => target.kind)).toEqual(["pod", "runner", "runner"]);
-    expect(targets[1]).toMatchObject({ kind: "runner", runnerId: engine.id, label: "Pi Dash Agent · Work laptop" });
+    expect(targets[1]).toMatchObject({ kind: "runner", runnerId: engine.id, label: "Open Dash Agent · Work laptop" });
     expect(targets[2]).toMatchObject({ kind: "runner", runnerId: own.id, label: "gpu-box" });
   });
 

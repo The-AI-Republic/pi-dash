@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Emoji picker for reactions (parity/specs/issues.md §16, ISS-203/204).
@@ -7,7 +7,7 @@
 // stays a popover so it can sit inside a comment card or the issue row
 // without shifting layout.
 
-import { IconButton, Popover } from "@pidash/kit";
+import { IconButton, Popover } from "@open-dash/kit";
 import { SmilePlus } from "lucide-react";
 import * as React from "react";
 

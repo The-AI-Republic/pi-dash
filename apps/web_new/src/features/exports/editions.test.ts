@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Edition/desktop sweep for the export area (EXP-024, NEWFRONT-773). The app
@@ -38,7 +38,7 @@ const GATE_TOKENS: Array<[RegExp, string]> = [
   // `platform.fetch` is the shared transport (the PDF renderer uses it for
   // image bytes in both builds); only a target KIND branch is a fork.
   [/from\s+["'][^"']*core\/edition/, "edition import"],
-  [/@pidash\/edition/, "edition module"],
+  [/@open-dash\/edition/, "edition module"],
   [/@pidash\/platform-target/, "platform target module"],
   [/\bedition\.\w/, "edition read"],
   [/\bplatform\.kind\b/, "platform target branch"],

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Issues calendar layout (parity/specs/issues.md §4, ISS-021–027). The
@@ -7,7 +7,7 @@
 // quick-add, drag drops, per-day paging and the compact day detail.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import * as React from "react";
 
 import { DeleteWorkItemDialog } from "../../../shared/shell/contextual/index.js";

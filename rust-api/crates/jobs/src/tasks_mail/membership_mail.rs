@@ -6,14 +6,14 @@
 //! * `user_activation_email(current_site, user_id)`
 //!   (`bgtasks/user_activation_email_task.py:23-69`): `User.objects.get`
 //!   by id (any miss → `log_exception`, swallow); subject
-//!   `{first_name or display_name or email} has been activated on Pi Dash`
+//!   `{first_name or display_name or email} has been activated on Open Dash`
 //!   (Python `or` chain — empty strings fall through, `None` email renders
 //!   `"None"` via `str()`); context `{email, profile_url}` with
 //!   `profile_url = current_site + "/profile"`; template
 //!   `emails/user/user_activation.html`.
 //! * `user_deactivation_email(current_site, user_id)`
 //!   (`bgtasks/user_deactivation_email_task.py:23-71`): same shape;
-//!   subject `... has been deactivated on Pi Dash`; context
+//!   subject `... has been deactivated on Open Dash`; context
 //!   `{email, login_url}` with `login_url = current_site + "/login"`;
 //!   template `emails/user/user_deactivation.html`.
 //! * `project_add_user_email(current_site, project_member_id, invitor_id)`
@@ -22,7 +22,7 @@
 //!   (Python order kept), then the lazy FK reads (`project.name`,
 //!   `workspace.name`/`slug`, `member.email`); `project_url =
 //!   {site}/{slug}/projects/{project_id}/issues`; fixed subject `You have
-//!   been invited to a Pi Dash project`; context `{project_name,
+//!   been invited to an Open Dash project`; context `{project_name,
 //!   workspace_name, email, inviter_first_name, project_url}` (note: the
 //!   inviter name is the bare `first_name`, no `or` fallback chain);
 //!   template `emails/notifications/project_addition.html`.
@@ -46,7 +46,7 @@
 //!   `relativelink =
 //!   /project-invitations/?invitation_id={id}&email={email}&slug={slug}&project_id={arg}`
 //!   (the project id is the wire arg verbatim, NOT a re-rendered UUID);
-//!   subject `{or-name} invited you to join {project} on Pi Dash`; context
+//!   subject `{or-name} invited you to join {project} on Open Dash`; context
 //!   `{email, first_name, project_name, invitation_url, current_site}` —
 //!   NOTE the context `first_name` is the bare `user.first_name` (`:37`),
 //!   not the or-chain the workspace task uses; template
@@ -156,12 +156,12 @@ pub fn or_name(first_name: &str, display_name: &str, email_str: &str) -> String 
 
 /// `user_activation_email_task.py:28` subject.
 pub fn activation_subject(name: &str) -> String {
-    format!("{name} has been activated on Pi Dash")
+    format!("{name} has been activated on Open Dash")
 }
 
 /// `user_deactivation_email_task.py:28` subject.
 pub fn deactivation_subject(name: &str) -> String {
-    format!("{name} has been deactivated on Pi Dash")
+    format!("{name} has been deactivated on Open Dash")
 }
 
 /// `user_activation_email_task.py:30`: `current_site + "/profile"`.
@@ -175,7 +175,7 @@ pub fn login_url(current_site: &str) -> String {
 }
 
 /// `project_add_user_email_task.py:36`: fixed subject.
-pub const PROJECT_ADD_USER_SUBJECT: &str = "You have been invited to a Pi Dash project";
+pub const PROJECT_ADD_USER_SUBJECT: &str = "You have been invited to an Open Dash project";
 
 /// `project_add_user_email_task.py:35`: raw interpolation, no encoding.
 pub fn project_url(current_site: &str, workspace_slug: &str, project_id: &Uuid) -> String {
@@ -194,7 +194,7 @@ pub fn invite_abs_url(current_site: &str, relative_link: &str) -> String {
 
 /// `workspace_invitation_task.py:49` subject.
 pub fn invite_subject(name: &str, workspace_name: &str) -> String {
-    format!("{name} has invited you to join them in {workspace_name} on Pi Dash")
+    format!("{name} has invited you to join them in {workspace_name} on Open Dash")
 }
 
 /// `project_invitation_task.py:30`: raw interpolation, no encoding.
@@ -215,7 +215,7 @@ pub fn project_invite_relative_link(
 
 /// `project_invitation_task.py:33` subject.
 pub fn project_invite_subject(name: &str, project_name: &str) -> String {
-    format!("{name} invited you to join {project_name} on Pi Dash")
+    format!("{name} invited you to join {project_name} on Open Dash")
 }
 
 /// Extract the exact positional string args: `len != arity` or non-empty
@@ -842,17 +842,17 @@ mod tests {
         // `F-MEMBER.tasks.json` verbatim expectations.
         assert_eq!(
             activation_subject("Ada"),
-            "Ada has been activated on Pi Dash"
+            "Ada has been activated on Open Dash"
         );
         assert_eq!(
             deactivation_subject("Ada"),
-            "Ada has been deactivated on Pi Dash"
+            "Ada has been deactivated on Open Dash"
         );
         assert_eq!(profile_url("example.com"), "example.com/profile");
         assert_eq!(login_url("example.com"), "example.com/login");
         assert_eq!(
             PROJECT_ADD_USER_SUBJECT,
-            "You have been invited to a Pi Dash project"
+            "You have been invited to an Open Dash project"
         );
         let project_id = Uuid::parse_str("11111111-1111-1111-1111-111111111111").expect("static");
         assert_eq!(
@@ -871,7 +871,7 @@ mod tests {
         );
         assert_eq!(
             invite_subject("Inviter", "Acme"),
-            "Inviter has invited you to join them in Acme on Pi Dash"
+            "Inviter has invited you to join them in Acme on Open Dash"
         );
         // PIDASHCONV-1104: the project invitation link keeps the wire
         // arg verbatim (odd casing preserved, not re-rendered).
@@ -891,7 +891,7 @@ mod tests {
         );
         assert_eq!(
             project_invite_subject("Inviter", "Rocket"),
-            "Inviter invited you to join Rocket on Pi Dash"
+            "Inviter invited you to join Rocket on Open Dash"
         );
     }
 

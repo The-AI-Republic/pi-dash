@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module links section rules (parity/specs/modules.md §9.3, MOD-035).
@@ -8,7 +8,7 @@
 // records both feed the section, so the row shape is the structural
 // intersection the two link contracts share.
 
-import type { WorkspaceMemberList } from "@pidash/api-client";
+import type { WorkspaceMemberList } from "@open-dash/api-client";
 
 import { timeAgo } from "../../../../shared/lib/timeAgo.js";
 

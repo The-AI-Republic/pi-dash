@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // New-app driver skeleton (NEWFRONT-19). Implements the same interface as
@@ -19,6 +19,7 @@ import {
 } from "@playwright/test";
 
 import { sessionBrowserCookies, signInSessionRetry } from "../helpers/api";
+import { PRODUCT_NAME } from "../../../src/features/instance/brand";
 import { bridgeParityAssetBucket } from "../helpers/asset-bucket.js";
 import { calendarDayLabel, isoDayOffset, localTodayISO } from "../helpers/calendar-dates.js";
 import { isCloudNewEdition, parityApiUrl } from "../helpers/parity-env.js";
@@ -1540,11 +1541,11 @@ export class WebNewDriver implements ParityDriver {
   }
 
   async seesGenericSignInHeader(): Promise<boolean> {
-    return (await this.page.getByText("Welcome back to Pi Dash.").count()) > 0;
+    return (await this.page.getByText(`Welcome back to ${PRODUCT_NAME}.`).count()) > 0;
   }
 
   async seesGenericSignUpHeader(): Promise<boolean> {
-    return (await this.page.getByText("Create your Pi Dash account.").count()) > 0;
+    return (await this.page.getByText(`Create your ${PRODUCT_NAME} account.`).count()) > 0;
   }
 
   async seesConfirmPassword(): Promise<boolean> {
@@ -15005,7 +15006,7 @@ export class WebNewDriver implements ParityDriver {
 
   private devMachinesInstallSection(): Locator {
     return this.page
-      .locator("section", { has: this.page.getByRole("heading", { name: "Install the pidash CLI" }) })
+      .locator("section", { has: this.page.getByRole("heading", { name: "Install the opendash CLI" }) })
       .first();
   }
 
@@ -17254,7 +17255,7 @@ export class WebNewDriver implements ParityDriver {
     if (id === null || !id.startsWith("prompt-section-")) return null;
 
     const badgeLabels = new Set([
-      "Pi Dash default",
+      `${PRODUCT_NAME} default`,
       "Workspace override",
       "Your override",
       "Locked",
@@ -17277,7 +17278,7 @@ export class WebNewDriver implements ParityDriver {
 
     const sourceBadge =
       badgeTexts.find(
-        (text) => text === "Pi Dash default" || text === "Workspace override" || text === "Your override"
+        (text) => text === `${PRODUCT_NAME} default` || text === "Workspace override" || text === "Your override"
       ) ?? "";
     const kinds = badgeTexts.filter((text) => text === "Coding task" || text === "Review" || text === "Scheduler");
     const badges = badgeTexts.filter((text) => text !== sourceBadge);
@@ -18479,7 +18480,7 @@ export class WebNewDriver implements ParityDriver {
    * aria-placeholder since it has no native placeholder.
    */
   private assistantComposerBox() {
-    return this.page.locator('[role="textbox"][aria-placeholder*="Ask Pi Dash to do something"]');
+    return this.page.locator('[role="textbox"][aria-placeholder*="Ask Open Dash to do something"]');
   }
 
   /**
@@ -18572,7 +18573,9 @@ export class WebNewDriver implements ParityDriver {
    * single-line input.
    */
   private assistantHomeCardInput() {
-    return this.page.locator('#home-assistant-card [role="textbox"][aria-placeholder*="Ask Pi Dash to do something"]');
+    return this.page.locator(
+      '#home-assistant-card [role="textbox"][aria-placeholder*="Ask Open Dash to do something"]'
+    );
   }
 
   /** The dashboard card root: the card shell around the entry input. */
@@ -18649,7 +18652,7 @@ export class WebNewDriver implements ParityDriver {
   async assistantLandingComposerVisible(): Promise<boolean> {
     return this.isShown(
       this.page.locator(
-        '[data-testid="assistant-landing"] [role="textbox"][aria-placeholder*="Ask Pi Dash to do something"]'
+        '[data-testid="assistant-landing"] [role="textbox"][aria-placeholder*="Ask Open Dash to do something"]'
       )
     );
   }
@@ -25303,13 +25306,13 @@ export class WebNewDriver implements ParityDriver {
   // --- Settings toggle and flag gate (NEWFRONT-806, MOD-036) ---
 
   /**
-   * Open one project's Modules feature tab and settle on whichever body it
-   * shows: the modules switch (admin standing) or the settings shell's
-   * not-authorized body. Both counts are stable, so a direct address never
-   * leaves the caller reading a half-mounted screen.
+   * Open the project's merged Features page and settle on whichever body
+   * it shows: the modules switch (admin standing) or the settings
+   * shell's not-authorized body. Both counts are stable, so a direct
+   * address never leaves the caller reading a half-mounted screen.
    */
   async modulesXOpenSettingsModules(workspaceSlug: string, projectId: string): Promise<void> {
-    const path = `/${workspaceSlug}/settings/projects/${projectId}/features/modules`;
+    const path = `/${workspaceSlug}/settings/projects/${projectId}/features`;
     await this.page.goto(path, {
       waitUntil: "domcontentloaded",
       timeout: 120_000,
@@ -27132,7 +27135,7 @@ export class WebNewDriver implements ParityDriver {
   async deskSigninMarketingFrameVisible(): Promise<boolean> {
     // The framed entry card carries the welcome header; the desktop bare
     // screen (DesktopSignInScreen) never renders it on any entry route.
-    return (await this.page.getByText("Welcome back to Pi Dash.").count()) > 0;
+    return (await this.page.getByText(`Welcome back to ${PRODUCT_NAME}.`).count()) > 0;
   }
   async deskSigninOnboardingProgress(): Promise<string | null> {
     // OnboardingShell's progress strip: "current/total" from its values.
@@ -38729,9 +38732,10 @@ export class WebNewDriver implements ParityDriver {
   }
 
   // --- Project-settings feature flags oracle (NEWFRONT-393, PSET-043..047,
-  // --- PSET-061 slice). The dedicated tabs mount the settings shell
-  // --- around one switch that reads the loaded project; the switch PATCHes
-  // --- one boolean and the answered row repaints the project navigation.
+  // --- PSET-061 slice). The merged Features page mounts the settings shell
+  // --- around five switches that read the loaded project; each switch
+  // --- PATCHes one boolean and the answered row repaints the project
+  // --- navigation. The tab names which switch the oracle settles on.
   private static readonly projectFeaturesSwitchLabel = {
     views: "Enable views",
     cycles: "Enable cycles",
@@ -38740,8 +38744,11 @@ export class WebNewDriver implements ParityDriver {
     pages: "Enable pages",
   } as const;
 
+  private projectFeaturesTab: keyof typeof WebNewDriver.projectFeaturesSwitchLabel = "views";
+
   private projectFeatureSwitch(): Locator {
-    return this.page.getByRole("switch").first();
+    const label = WebNewDriver.projectFeaturesSwitchLabel[this.projectFeaturesTab];
+    return this.page.getByRole("switch", { name: label, exact: true }).first();
   }
 
   async projectFeaturesOpenTab(
@@ -38749,9 +38756,10 @@ export class WebNewDriver implements ParityDriver {
     projectId: string,
     tab: "views" | "cycles" | "intake" | "modules" | "pages"
   ): Promise<void> {
+    this.projectFeaturesTab = tab;
     const label = WebNewDriver.projectFeaturesSwitchLabel[tab];
     for (let round = 0; round < 2; round++) {
-      await this.page.goto(`/${workspaceSlug}/settings/projects/${projectId}/features/${tab}`);
+      await this.page.goto(`/${workspaceSlug}/settings/projects/${projectId}/features`);
       await this.page.waitForLoadState("domcontentloaded");
       const settled = await Promise.race([
         this.page
@@ -44627,7 +44635,9 @@ export class WebNewDriver implements ParityDriver {
     // The launch prompt and the install-failure dialog are OS-level; the
     // page can only ever show their text if a web surface quotes it.
     const text = await this.pageText();
-    return text.includes("Install now? The app will restart automatically.") || text.includes("Pi Dash update failed");
+    return (
+      text.includes("Install now? The app will restart automatically.") || text.includes("Open Dash update failed")
+    );
   }
   async deskUpdateBeginTrafficWatch(): Promise<void> {
     this.deskTrafficWatchBegin("updater");
@@ -45483,6 +45493,7 @@ export class WebNewDriver implements ParityDriver {
       const field = form.locator(`#${id}`);
       await field.fill(value);
     };
+    await fill("setup_proof", fields.setupProof);
     await fill("first_name", fields.firstName);
     await fill("last_name", fields.lastName);
     await fill("email", fields.email);
@@ -50300,7 +50311,7 @@ export class WebNewDriver implements ParityDriver {
     let installRefsReleaseDownload = false;
     for (let index = 0; index < codeBlocks; index++) {
       const text = (await blocks.nth(index).innerText()) ?? "";
-      if (text.includes("releases/latest/download")) installRefsReleaseDownload = true;
+      if (text.includes("releases/download/opendash-v")) installRefsReleaseDownload = true;
     }
     const msi = main.locator('a[href$=".msi"]').first();
     const msiHref = (await msi.count()) > 0 ? ((await msi.getAttribute("href")) ?? null) : null;
@@ -53418,6 +53429,45 @@ export class WebNewDriver implements ParityDriver {
   }
   async aiWorkersSkeletonVisible(): Promise<boolean> {
     return (await this.page.getByTestId("project-settings-ai-workers-skeleton").count()) > 0;
+  }
+
+  // --- Project settings Issue Execution (PSET-009). The automated-run
+  // --- policy form; the run controls moved here from the General tab, so
+  // --- the page owns its open and save while the control selectors (kept
+  // --- stable across the move) stay shared with the General surface.
+
+  private issueExecutionForm(): Locator {
+    return this.page.getByRole("form", { name: "Issue Execution settings" });
+  }
+
+  async issueExecutionOpen(workspaceSlug: string, projectId: string): Promise<void> {
+    await this.page.goto(`/${workspaceSlug}/settings/projects/${projectId}/issue-execution`);
+    await this.page.waitForLoadState("domcontentloaded");
+    // Settles on the policy form or either denial view; callers assert
+    // which one they got.
+    const settle = (target: { waitFor: (options: { timeout: number }) => Promise<boolean> }): Promise<boolean> =>
+      target.waitFor({ timeout: 60_000 }).then(
+        () => true,
+        () => false
+      );
+    const settled = await Promise.race([
+      settle(this.issueExecutionForm()),
+      settle(this.page.getByRole("heading", { name: /not authorized/i }).first()),
+      settle(this.page.getByRole("heading", { name: /don.t have access/i }).first()),
+    ]);
+    if (!settled) throw new Error("[parity] Issue Execution settled on neither the form nor the denial view.");
+  }
+  async issueExecutionSave(): Promise<void> {
+    const submit = this.issueExecutionForm().getByRole("button", { name: /^(Save changes|Saving)$/ });
+    await submit.click({ timeout: WebNewDriver.WAIT_MS });
+    // A save that starts flips the button to its loading label; a save
+    // blocked by client-side validation never does. Either way this
+    // resolves once the button is back at rest (or never left it).
+    await this.issueExecutionForm()
+      .getByRole("button", { name: "Saving" })
+      .waitFor({ state: "hidden", timeout: 30_000 })
+      .catch(() => {});
+    await this.page.waitForTimeout(500);
   }
 
   // --- Nested pages (D17, PAGE-084-090). Real selectors and real server

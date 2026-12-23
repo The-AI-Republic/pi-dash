@@ -1,10 +1,10 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Webhook detail read states (WSET-036, spec §36): loading resolves to
 // the page, to a missing notice on 404, or to a retryable error — never
 // to an endless spinner for an unknown id (NEWFRONT-417).
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { isMissingWebhookError, resolveWebhookDetailStatus } from "./webhookRoute.js";

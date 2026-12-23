@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The module's add-existing write (parity/specs/modules.md §8.3, MOD-031):
@@ -23,8 +23,8 @@ vi.mock("../../../shared/shell/index.js", () => ({
   notifyError: mocks.notifyError,
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   addIssuesToModule: mocks.addToModule,
 }));
 

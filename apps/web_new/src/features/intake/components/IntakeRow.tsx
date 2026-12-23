@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One intake request row (parity/specs/intake.md INT-006, INT-034): the
@@ -10,8 +10,8 @@
 // control: activating it selects the request, and the selected row is
 // marked.
 
-import { Avatar, Tooltip } from "@pidash/kit";
-import type { IntakeIssueRow, WorkspaceMemberList } from "@pidash/api-client";
+import { Avatar, Tooltip } from "@open-dash/kit";
+import type { IntakeIssueRow, WorkspaceMemberList } from "@open-dash/api-client";
 import * as React from "react";
 
 import { formatDay } from "../../issues/index.js";

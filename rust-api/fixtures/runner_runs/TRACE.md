@@ -131,3 +131,7 @@ no-auth 500).
   vector plus edge cases × runner reasons × error codes; the comment body
   with its I/O mocked and the streak injected (0/2/3/4) for every reason ×
   five details.
+  PDASHOSS01-395 added `sample_rejected` and `sample_verification_failed`
+  to `reasons` (both `needs_human`), regenerated from `runner/failure.py`
+  on the sample-ticket Python branch; every other section is unchanged
+  (neither reason has a `_REASON_DISPLAY` row).

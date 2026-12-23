@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One contract for every module address (parity/specs/modules.md §10.3,
@@ -93,7 +93,7 @@ export const MODULE_ENTRIES: readonly ModuleEntry[] = Object.freeze([
     path: "/{ws}/projects/{projectId}/archives/modules?peekModule={moduleId}",
     peekKey: true,
   },
-  { id: "settings-switch", path: "/{ws}/settings/projects/{projectId}/features/modules", peekKey: false },
+  { id: "settings-switch", path: "/{ws}/settings/projects/{projectId}/features", peekKey: false },
 ]);
 
 /** The module endpoints an entry may fetch; anything else is off-budget. */

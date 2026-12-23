@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Request detail pane (INT-019/024/026–029): the composed surfaces,
@@ -16,8 +16,8 @@ import type {
   IssueActivity,
   IssueComment,
   TransportInit,
-} from "@pidash/api-client";
-import { ToastHost } from "@pidash/kit";
+} from "@open-dash/api-client";
+import { ToastHost } from "@open-dash/kit";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Calendar grid (parity/specs/issues.md §4, ISS-021/023). A sticky
 // weekday header follows the profile's first day, then one row per
 // visible week. Columns are seven with weekends shown and five without.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import * as React from "react";
 
 import { CalendarDay } from "./CalendarDay.js";

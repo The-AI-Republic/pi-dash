@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace view detail header (parity/specs/views.md §11, VIEW-038).
@@ -8,8 +8,8 @@
 // menu. The screen resolves which controls exist (locked views hide the
 // first three); this header only orders them.
 
-import type { SavedView } from "@pidash/api-client";
-import { Button } from "@pidash/kit";
+import type { SavedView } from "@open-dash/api-client";
+import { Button } from "@open-dash/kit";
 import { ChevronRight } from "lucide-react";
 import * as React from "react";
 

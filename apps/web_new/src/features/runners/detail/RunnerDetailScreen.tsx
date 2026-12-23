@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runner detail screen (NEWFRONT-555, RUN-042/RUN-043). One runner's header,
@@ -6,8 +6,8 @@
 // a control into the runner's chat. Loading and failure replace the body;
 // the page is a plain deep-linkable address.
 
-import { Badge } from "@pidash/kit";
-import type { Runner } from "@pidash/api-client";
+import { Badge } from "@open-dash/kit";
+import type { Runner } from "@open-dash/api-client";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, MessageSquare } from "lucide-react";
 import * as React from "react";
@@ -29,7 +29,7 @@ export const POD_DISPATCH_LABELS = {
   pinned_only: "Off",
 } as const;
 /** Engines are renamed through their machine, never one by one (design §11). */
-export const PIDASH_AGENT_RENAME_HINT = "Rename the computer to rename its Pi Dash Agent.";
+export const PIDASH_AGENT_RENAME_HINT = "Rename the computer to rename its Open Dash Agent.";
 
 /**
  * The work dir the runner reported at session attach (design §10), or

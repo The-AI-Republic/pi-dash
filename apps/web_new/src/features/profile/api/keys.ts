@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Profile query keys (parity/specs/profile.md §1–4). Each key starts under
@@ -7,7 +7,7 @@
 // apart.
 
 import { workspaceScope } from "../../../core/query/client.js";
-import type { ProfileOwnership } from "@pidash/api-client";
+import type { ProfileOwnership } from "@open-dash/api-client";
 
 export const profileKeys = {
   all: (workspaceSlug: string) => [...workspaceScope(workspaceSlug), "profile"] as const,

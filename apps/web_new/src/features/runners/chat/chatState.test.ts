@@ -1,10 +1,10 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Chat page rules (NEWFRONT-549, RUN-025/026/028/032): composer gate
 // reasons, session selection and fall-through, warm-up decisions, history
 // ordering and labels, and the header summary.
-import type { ChatSession, Runner } from "@pidash/api-client";
+import type { ChatSession, Runner } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

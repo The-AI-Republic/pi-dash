@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Per-layout loading skeletons (parity/specs/issues.md §1, ISS-004/ISS-005).
@@ -7,7 +7,7 @@
 // blocks plus the top reload bar. The list skeleton stands alone in the
 // eager ListSkeleton leaf (the route pending component renders it).
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import type { LayoutKind } from "../layouts/kinds.js";

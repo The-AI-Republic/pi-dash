@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Navbar project mark (parity/specs/space.md SPC-010). Four branches,
@@ -16,7 +16,7 @@
 // the glyph set does not know, where the shared wrapper shows the
 // identifier initial.
 import { Layers } from "lucide-react";
-import type { SpaceBoardProject } from "@pidash/api-client";
+import type { SpaceBoardProject } from "@open-dash/api-client";
 import * as React from "react";
 
 import { projectMark } from "../../../shared/pickers/projectIcon.js";

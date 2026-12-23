@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Inline public comment editor (parity/specs/space.md §3.10, SPC-056).
@@ -10,8 +10,8 @@
 // form (SPC-056): a refused save closes the form and shows the stored
 // text with an error notice, owned by the caller.
 
-import { Button, IconButton } from "@pidash/kit";
-import type { SpaceComment } from "@pidash/api-client";
+import { Button, IconButton } from "@open-dash/kit";
+import type { SpaceComment } from "@open-dash/api-client";
 import { Check, ImagePlus, X } from "lucide-react";
 import * as React from "react";
 

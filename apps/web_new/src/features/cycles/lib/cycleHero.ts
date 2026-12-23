@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Active-cycle hero models (parity/specs/cycles.md §15, CYC-041):
@@ -6,7 +6,7 @@
 // series per measure, and the breakdown entries the hero tabs list.
 // Pure so the cards and the sidebar share the arithmetic.
 
-import type { CycleDistribution, CycleProgress, IssueListItem } from "@pidash/api-client";
+import type { CycleDistribution, CycleProgress, IssueListItem } from "@open-dash/api-client";
 
 import { instantToProjectDate, projectToday } from "./cycleDates.js";
 

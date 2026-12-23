@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Oracle scenarios (NEWFRONT-389): project settings General tab view and
@@ -114,16 +114,22 @@ test(
       expect(networkLabel).not.toBe("");
       expect(await driver.settingsGeneralNetworkText()).toContain(networkLabel);
       expect(await driver.settingsGeneralTimezoneText()).toContain(String(record["timezone"] ?? ""));
-      // Runner is the only executor (built-in engine design §6): the tab
-      // offers no default execution target; the default pod decides.
-      expect(await driver.settingsGeneralExecutorPresent()).toBe(false);
-      expect(await driver.settingsGeneralBudgetValue()).toBe(String(record["agent_default_max_ticks"] ?? ""));
-      const cadenceSeconds = Number(record["agent_default_interval_seconds"] ?? 10800);
-      const cadenceText = await driver.settingsGeneralCadenceText();
-      if (CADENCE_LABELS[cadenceSeconds] !== undefined) {
-        expect(cadenceText).toBe(CADENCE_LABELS[cadenceSeconds]);
+      if (driver.target === "web_new") {
+        // The run policy moved to the Issue Execution tab, so General
+        // shows no execution controls; the sidebar carries the new tab.
+        expect(await driver.settingsShellItems()).toContain("Issue Execution");
       } else {
-        expect(cadenceText).toContain("Custom");
+        // Runner is the only executor (built-in engine design §6): the tab
+        // offers no default execution target; the default pod decides.
+        expect(await driver.settingsGeneralExecutorPresent()).toBe(false);
+        expect(await driver.settingsGeneralBudgetValue()).toBe(String(record["agent_default_max_ticks"] ?? ""));
+        const cadenceSeconds = Number(record["agent_default_interval_seconds"] ?? 10800);
+        const cadenceText = await driver.settingsGeneralCadenceText();
+        if (CADENCE_LABELS[cadenceSeconds] !== undefined) {
+          expect(cadenceText).toBe(CADENCE_LABELS[cadenceSeconds]);
+        } else {
+          expect(cadenceText).toContain("Custom");
+        }
       }
     });
   }
@@ -294,11 +300,12 @@ test(
 
     expect(await driver.settingsGeneralFormVisible()).toBe(true);
     expect(await driver.settingsGeneralFormDimmed()).toBe(true);
-    // NEWPIDASH-413: the new app renders branches per repository row, so
-    // it has no base-branch field to disable.
+    // NEWPIDASH-413: the new app renders repositories (and their branches)
+    // as a list, and hides the legacy repository URL + Bind row, so it has
+    // no repoUrl or base-branch field to disable.
     const fields =
       driver.target === "web_new"
-        ? (["name", "description", "identifier", "repoUrl"] as const)
+        ? (["name", "description", "identifier"] as const)
         : (["name", "description", "identifier", "repoUrl", "baseBranch"] as const);
     for (const field of fields) {
       expect(await driver.settingsGeneralFieldDisabled(field)).toBe(true);

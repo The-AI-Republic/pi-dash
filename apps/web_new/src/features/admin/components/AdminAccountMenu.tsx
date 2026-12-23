@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Sidebar account menu (ADM-064, ADM-065, from parity/specs/admin.md
@@ -10,7 +10,7 @@
 import { Moon, Sun } from "lucide-react";
 import * as React from "react";
 
-import { Avatar, Menu, resolveTheme } from "@pidash/kit";
+import { Avatar, Menu, resolveTheme } from "@open-dash/kit";
 
 import { useAdminSession } from "../hooks.js";
 import { useAdminSidebarStore } from "../stores.js";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycles list filters menu (parity/specs/cycles.md §4, CYC-006–007).
@@ -9,7 +9,7 @@
 // open while they toggle, and every change narrows the loaded rows
 // without a request. The archived list offers the date windows only.
 
-import { Button, Popover } from "@pidash/kit";
+import { Button, Popover } from "@open-dash/kit";
 import { Check, ListFilter } from "lucide-react";
 import * as React from "react";
 

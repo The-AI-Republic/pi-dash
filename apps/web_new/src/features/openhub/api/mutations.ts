@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Agent-tools preference (written from parity/specs/cloud.md §5,
@@ -6,7 +6,7 @@
 // namespace and defaults to off; writes apply optimistically and roll
 // back with an error notice when the server refuses.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { agentToolsEnabled, updateProfile, type Profile, type ProfilePatch } from "@pidash/api-client";
+import { agentToolsEnabled, updateProfile, type Profile, type ProfilePatch } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { applyOptimisticUpdate } from "../../../core/query/optimistic.js";
