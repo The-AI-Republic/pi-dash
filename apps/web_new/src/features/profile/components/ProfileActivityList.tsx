@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Activity rows and the full activity tab (parity/specs/profile.md §3,
@@ -10,8 +10,8 @@
 // the control. The download control lives in
 // ProfileActivityDownload and is gated by the caller.
 
-import { getUserProfileActivity, type IssueActivity, type UserActivityPage } from "@pidash/api-client";
-import { Button } from "@pidash/kit";
+import { getUserProfileActivity, type IssueActivity, type UserActivityPage } from "@open-dash/api-client";
+import { Button } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import * as React from "react";

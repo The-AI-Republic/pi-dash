@@ -39,7 +39,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
     if !args.all {
         // Refuse and explain. List what would be removed so the user
         // sees the blast radius before re-running with --all.
-        eprintln!("pidash remove: refusing to run without --all.");
+        eprintln!("opendash remove: refusing to run without --all.");
         eprintln!();
         eprintln!("This command wipes EVERY runner on this host AND the dev-machine");
         eprintln!("token. It is not reversible without re-authenticating from scratch.");
@@ -60,7 +60,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
         }
         eprintln!();
         eprintln!("To drop a single runner instead:  pidash runner remove <NAME>");
-        eprintln!("To proceed with the full teardown: pidash remove --all");
+        eprintln!("To proceed with the full teardown: opendash remove --all");
         bail!("--all is required");
     }
 

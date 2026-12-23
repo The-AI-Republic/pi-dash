@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Work-item embed and entity-reference producers (parity/specs/pages.md
@@ -13,7 +13,7 @@ import {
   type ApiClient,
   type EntitySearchIssue,
   type EntitySearchPage,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import type { PageEntityReferenceAttributes } from "../../../shared/editor/pageBlockExtensions.js";
 import type { PageEmbedAttributes } from "./pageBlocks.js";

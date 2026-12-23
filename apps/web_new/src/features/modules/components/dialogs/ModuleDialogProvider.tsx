@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The modules area's dialog openers (parity/specs/modules.md §2.3, §3.2,
@@ -12,7 +12,7 @@
 // adds the archive opener (MOD-026): the confirmation it opens archives,
 // shows the notice and lands on the modules list.
 
-import type { ModuleRow } from "@pidash/api-client";
+import type { ModuleRow } from "@open-dash/api-client";
 import * as React from "react";
 
 import type { ModuleDialogMode } from "../../lib/moduleForm.js";

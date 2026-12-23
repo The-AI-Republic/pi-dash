@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Automations reads and writes (parity/specs/agents.md §8, AGT-034–037).
@@ -9,7 +9,7 @@
 // shared cache. Both reads are reference data with the shared freshness.
 
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import { listStates, updateProject, type ApiClient, type ProjectDetails, type StateList } from "@pidash/api-client";
+import { listStates, updateProject, type ApiClient, type ProjectDetails, type StateList } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { REFERENCE_STALE_TIME_MS, workspaceScope } from "../../../core/query/client.js";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Onboarding flow logic (AUTH-029–033, AUTH-043). Pure step math for the
@@ -9,7 +9,7 @@
 // sequence stays whole; S8 (NEWFRONT-489) mounts their rendering inside
 // the shell this slice owns. Written from parity/specs/auth.md.
 
-import type { ProfilePatch, WorkspaceList } from "@pidash/api-client";
+import type { ProfilePatch, WorkspaceList } from "@open-dash/api-client";
 
 import { RUNNER_RELEASE_BASE } from "../../shared/lib/runnerRelease.js";
 

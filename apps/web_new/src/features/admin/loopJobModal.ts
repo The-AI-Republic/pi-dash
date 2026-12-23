@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Loop job create/edit modal pure helpers (ADM-055/056/057, from
@@ -7,7 +7,7 @@
 // resolver. Strings marked oracle-pinned are asserted verbatim by
 // e2e/parity/admin/loop.spec.ts and must stay exact; field labels
 // follow the inventory row wording.
-import type { LoopJob, LoopJobCreateInput, LoopJobPatchInput } from "@pidash/api-client";
+import type { LoopJob, LoopJobCreateInput, LoopJobPatchInput } from "@open-dash/api-client";
 
 /** Create-modal title (oracle-pinned: loop.spec.ts ADM-055). */
 export const LOOP_JOB_MODAL_CREATE_TITLE = "New job";

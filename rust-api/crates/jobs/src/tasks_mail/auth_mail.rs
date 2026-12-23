@@ -3,7 +3,7 @@
 //! Ports (translation only):
 //!
 //! * `magic_link(email, key, token)` (`bgtasks/magic_link_code_task.py:23-64`):
-//!   subject `Your unique Pi Dash login code is {token}`, context
+//!   subject `Your unique Open Dash login code is {token}`, context
 //!   `{code: token, email}`, template `emails/auth/magic_signin.html`.
 //!   PORT NOTE: `key` is accepted positionally but never referenced in the
 //!   body — the signature is kept verbatim (arity 3 still enforced).
@@ -18,7 +18,7 @@
 //!   template as `magic_link` with subject `Verify your new email address`.
 //! * `send_email_update_confirmation(email)`
 //!   (`bgtasks/user_email_update_task.py:67-114`): context `{email}`,
-//!   template `emails/user/email_updated.html`, subject `Pi Dash email
+//!   template `emails/user/email_updated.html`, subject `Open Dash email
 //!   address successfully updated`, interpolated success log (`:108`).
 //!
 //! None of the four reads the database for its payload (contexts are pure
@@ -63,7 +63,7 @@ pub const AUTH_MAIL_TASKS: [&str; 4] = [
 
 /// `magic_link.py:34` subject.
 pub fn magic_link_subject(token: &str) -> String {
-    format!("Your unique Pi Dash login code is {token}")
+    format!("Your unique Open Dash login code is {token}")
 }
 
 /// `forgot_password.py:26`: no URL-encoding — raw interpolation, ported
@@ -79,11 +79,11 @@ pub fn forgot_abs_url(current_site: &str, relative_link: &str) -> String {
 
 /// `forgot_password.py:33`: fixed subject.
 pub const FORGOT_PASSWORD_SUBJECT: &str =
-    "A new password to your Pi Dash account has been requested";
+    "A new password to your Open Dash account has been requested";
 /// `user_email_update_task.py:33`: fixed subject.
 pub const UPDATE_MAGIC_SUBJECT: &str = "Verify your new email address";
 /// `user_email_update_task.py:84`: fixed subject.
-pub const UPDATE_CONFIRM_SUBJECT: &str = "Pi Dash email address successfully updated";
+pub const UPDATE_CONFIRM_SUBJECT: &str = "Open Dash email address successfully updated";
 
 /// Extract the exact positional string args: `len != arity` or non-empty
 /// kwargs is Python's `TypeError` — swallowed, so `None` here.
@@ -256,7 +256,7 @@ mod tests {
         // `F-AUTH.tasks.json` verbatim expectations.
         assert_eq!(
             magic_link_subject("842103"),
-            "Your unique Pi Dash login code is 842103"
+            "Your unique Open Dash login code is 842103"
         );
         let relative = forgot_relative_link("uidb64", "token", "contract@example.com");
         assert_eq!(
@@ -269,12 +269,12 @@ mod tests {
         );
         assert_eq!(
             FORGOT_PASSWORD_SUBJECT,
-            "A new password to your Pi Dash account has been requested"
+            "A new password to your Open Dash account has been requested"
         );
         assert_eq!(UPDATE_MAGIC_SUBJECT, "Verify your new email address");
         assert_eq!(
             UPDATE_CONFIRM_SUBJECT,
-            "Pi Dash email address successfully updated"
+            "Open Dash email address successfully updated"
         );
     }
 

@@ -60,6 +60,7 @@ use pidash_db::entity as orm;
 use pidash_db::orm_tx::TxConn;
 use pidash_db::pool::sea_orm_connection;
 use pidash_services::domain::comments as comment_domain;
+use pidash_services::domain::scope::{ScopeError, ScopedIssue};
 use pidash_services::runner_runs::failure_effects;
 use pidash_services::runner_runs::finalization as finalize_kernel;
 use pidash_services::runner_runs::lifecycle as lifecycle_kernel;
@@ -523,6 +524,15 @@ pub async fn insert_comment(
     // `db/models/issue.py:563-566`), not jsonb: bind typed empty
     // arrays (the v1 social comment insert's binding).
     let empty_list: Vec<String> = Vec::new();
+    // The lifecycle plan names the issue and project explicitly; the
+    // handle proves they belong together (NEWPIDASH-459) before writing
+    // inside the caller's transaction.
+    let scope = ScopedIssue::resolve(&TxConn::new(tx), insert.issue_id, insert.project_id)
+        .await
+        .map_err(|error| match error {
+            ScopeError::NotFound => sqlx::Error::RowNotFound,
+            ScopeError::Db(error) => pidash_db::orm_tx::into_sqlx(error),
+        })?;
     let rows = comment_domain::CommentRows {
         id: insert.comment_id,
         description_id: Uuid::new_v4(),
@@ -530,9 +540,7 @@ pub async fn insert_comment(
         updated_at: Utc::now(),
         desc_created_at: Utc::now(),
         desc_updated_at: Utc::now(),
-        workspace_id: insert.workspace_id,
-        project_id: insert.project_id,
-        issue_id: insert.issue_id,
+        issue: scope,
         actor_id: insert.actor_id,
         created_by: insert.created_by_id,
         updated_by: insert.updated_by_id,

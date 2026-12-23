@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Self-contained API mocks for the perf specs (NEWFRONT-21). The payloads
@@ -29,7 +29,7 @@ import type {
   SidebarPreferences,
   UnreadNotifications,
   Workspace,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 export const PERF_WORKSPACE_SLUG = "perf-ws";
 export const PERF_PROJECT_ID = "123e4567-e89b-42d3-a456-426614174001";

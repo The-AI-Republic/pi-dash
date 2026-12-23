@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The archived-modules read (parity/specs/modules.md §7.3, MOD-027). The
@@ -10,7 +10,7 @@
 // the sidebar never diverge into two detail reads.
 
 import { queryOptions } from "@tanstack/react-query";
-import { listArchivedModules, type ApiClient } from "@pidash/api-client";
+import { listArchivedModules, type ApiClient } from "@open-dash/api-client";
 
 import { fetchOnMountOptions } from "../../issues/index.js";
 import { moduleKeys } from "./keys.js";

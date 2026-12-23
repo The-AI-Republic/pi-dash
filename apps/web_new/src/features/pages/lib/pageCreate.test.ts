@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Page creation rules (parity/specs/pages.md §3.6, §11.1; PAGE-007/008):
 // the 255 cap on a trimmed title, the tab's inherited visibility and the
 // mark the picker's draft narrows to.
 
-import { PAGE_ACCESS_PRIVATE, PAGE_ACCESS_PUBLIC } from "@pidash/api-client";
+import { PAGE_ACCESS_PRIVATE, PAGE_ACCESS_PUBLIC } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

@@ -1,7 +1,7 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import type { AgentRun, Runner } from "@pidash/api-client";
+import type { AgentRun, Runner } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -25,7 +25,7 @@ function runner(overrides: Partial<Runner>): Runner {
   } as Runner;
 }
 
-const RESULT = { file_name: "hello-pidash.txt", content: "Hello from Pi Dash!", sha256: "ab12", verified: true };
+const RESULT = { file_name: "hello-pidash.txt", content: "Hello from Open Dash!", sha256: "ab12", verified: true };
 
 function run(overrides: Partial<AgentRun>): AgentRun {
   return { id: "run", status: "running", error: "", error_code: "", done_payload: null, ...overrides } as AgentRun;

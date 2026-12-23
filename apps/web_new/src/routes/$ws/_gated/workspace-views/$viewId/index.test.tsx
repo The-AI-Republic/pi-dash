@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace view detail route (parity/specs/views.md §11). The route file
@@ -9,7 +9,7 @@
 // commits, and that an unreadable view is not turned into a route-level
 // load error.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createClient, type GlobalIssueListResponse } from "@pidash/api-client";
+import { createClient, type GlobalIssueListResponse } from "@open-dash/api-client";
 import { fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Duplicate-target picker (INT-023): recent rows on open, search as
@@ -7,7 +7,7 @@
 // the empty, failed and pending states.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { IssueSearchHit, TransportResponse } from "@pidash/api-client";
+import type { IssueSearchHit, TransportResponse } from "@open-dash/api-client";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";

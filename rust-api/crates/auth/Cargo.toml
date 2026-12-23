@@ -1,12 +1,15 @@
 [package]
-name = "pidash-auth"
+name = "opendash-auth"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
 authors.workspace = true
 
+[lib]
+name = "pidash_auth"
+
 [dependencies]
-pidash-types = { path = "../types" }
+pidash-types = { path = "../types", package = "opendash-types" }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

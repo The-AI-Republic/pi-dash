@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Publish dialog for a saved project view (parity/specs/views.md §6,
@@ -8,7 +8,7 @@
 // notices. The OSS edition never mounts this (no publish slot, and its
 // server never sets an anchor).
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export interface PublishViewDialogProps {

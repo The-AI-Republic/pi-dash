@@ -7,7 +7,7 @@ print_header(){
         clear || true
     fi
     echo "------------------------------------------------"
-    echo "Pi Dash Community (All-In-One)"
+    echo "Open Dash Community (All-In-One)"
     echo "------------------------------------------------"
     echo ""
     echo "You are required to pass below environment variables to the script"
@@ -56,14 +56,14 @@ update_env_value(){
     local value="$2"
 
     # check if the file exists
-    if [ ! -f "pi_dash.env" ]; then
-        echo "pi_dash.env file not found"
+    if [ ! -f "open_dash.env" ]; then
+        echo "open_dash.env file not found"
         exit 1
     fi
 
     # check if the key exists and add it if it doesn't
-    if ! grep -q "^$key=.*" pi_dash.env; then
-        echo "${key}=${value}" >> pi_dash.env
+    if ! grep -q "^$key=.*" open_dash.env; then
+        echo "${key}=${value}" >> open_dash.env
         return 0
     fi
 
@@ -73,7 +73,7 @@ update_env_value(){
     if [ -n "$key" ] && [ -n "$value" ]; then
         local escaped
         escaped=$(printf '%s' "$value" | sed -e 's/[\\&|]/\\&/g')
-        sed -i "s|^$key=.*|$key=$escaped|" pi_dash.env
+        sed -i "s|^$key=.*|$key=$escaped|" open_dash.env
         return 0
     fi
 
@@ -83,13 +83,13 @@ check_pre_requisites(){
     check_required_env
 
     # check if the file exists
-    if [ ! -f "pi_dash.env" ]; then
-        echo "pi_dash.env file not found"
+    if [ ! -f "open_dash.env" ]; then
+        echo "open_dash.env file not found"
         exit 1
     fi
     # add a new line to the end of the file
-    echo "" >> pi_dash.env
-    echo "" >> pi_dash.env
+    echo "" >> open_dash.env
+    echo "" >> open_dash.env
     echo "✅ Pre-requisites checked"
     echo ""
     
@@ -146,7 +146,20 @@ update_env_file(){
         update_env_value "SITE_ADDRESS" ":80"
     fi
     update_env_value "WEB_URL" "$web_url"
-    update_env_value "CORS_ALLOWED_ORIGINS" "$web_url,http://$DOMAIN_NAME,https://$DOMAIN_NAME"
+    if [ "$app_protocol" == "https" ]; then
+        # No http: origin, or the session and CSRF cookies lose Secure.
+        update_env_value "CORS_ALLOWED_ORIGINS" "$web_url,https://$DOMAIN_NAME"
+    else
+        update_env_value "CORS_ALLOWED_ORIGINS" "$web_url,http://$DOMAIN_NAME,https://$DOMAIN_NAME"
+    fi
+    # TLS settings from the environment (docker-compose.https.yml); the
+    # exported open_dash.env would otherwise reset them to its defaults.
+    update_env_value "MINIO_ENDPOINT_SSL" "${MINIO_ENDPOINT_SSL:-0}"
+    if [ -n "$CERT_EMAIL" ]; then
+        # "email <address>" has a space, which the export below would split;
+        # drop the file's empty default so the environment's value stays.
+        sed -i '/^CERT_EMAIL=/d' open_dash.env
+    fi
 
     # update database url
     update_env_value "DATABASE_URL" "$DATABASE_URL"
@@ -208,8 +221,8 @@ main(){
     check_pre_requisites
     update_env_file
 
-    # load pi_dash.env as exported variables (the migrator reads them too)
-    export $(grep -v '^#' pi_dash.env | xargs)
+    # load open_dash.env as exported variables (the migrator reads them too)
+    export $(grep -v '^#' open_dash.env | xargs)
 
     run_migrations
 

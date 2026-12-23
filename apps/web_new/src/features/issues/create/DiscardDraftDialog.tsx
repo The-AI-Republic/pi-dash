@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Discard guard for the create dialog (parity/specs/issues.md §11,
@@ -7,7 +7,7 @@
 // the form. The dialog never decides on its own: the caller sanitizes
 // the form and owns the draft write, so a clean form closes silently.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export interface DiscardDraftDialogProps {

@@ -16,7 +16,7 @@ pnpm --filter @pidash/kit test
 pnpm turbo run test
 ```
 
-Test files live next to source (`*.test.ts` / `*.test.tsx`) or in app-local `tests/` dirs (e.g. `apps/live/tests/`). `web_new` additionally gates on `test:changed --coverage`, the parity suites (`test:parity:oracle` / `test:parity:new`), and the `check:*` gates — never run the whole `web_new` suite yourself.
+Test files live next to source (`*.test.ts` / `*.test.tsx`) or in app-local `tests/` dirs (e.g. `apps/live/tests/`). `web_new` additionally gates on `test:changed --coverage` and the `check:*` gates (the old-vs-new parity suites, `test:parity*`, are paused now that the old frontends are deprecated: do not run them) — never run the whole `web_new` suite yourself.
 
 ## Rust backend (contract tests + cargo)
 
@@ -28,7 +28,7 @@ python3 -m venv .venv && source .venv/bin/activate && pip install -e .
 BASE_URL=http://127.0.0.1:8000 DATABASE_URL="postgresql://..." pytest app_intake
 ```
 
-Suites run unmodified against live Django (the oracle: the old system's real behaviour) and against the Rust binary with every `PIDASH_RUST_*` flag on. Always run a new or changed case against **both** — against Django to prove it encodes the old system's real behaviour (or, for a deliberate-difference case, that the old system really differs), and against Rust to prove the fix. See `rust-api/contract-tests/README.md` for the full env contract.
+Run suites against the Rust binary with every `PIDASH_RUST_*` flag on. The Django backend is officially deprecated, so runs against live Django (the oracle) are paused: do not run new or changed cases against Django, and do not require it. See `rust-api/contract-tests/README.md` for the full env contract.
 
 Rust unit tests live inline (`#[cfg(test)]`) in each crate:
 
@@ -71,7 +71,7 @@ Per `runner/README.md`, every runner release is manually QA'd:
 | Rust fmt/clippy   | `cargo fmt --all --check`, `cargo clippy -- -D warnings` | Manual, per affected crate                             |
 | Rust unit         | `cargo test -p <crate>`                             | Manual, narrowest filter                                  |
 | Contract (Rust)   | `pytest <domain>` (`BASE_URL` → Rust binary)        | Manual, cases covering the change                         |
-| Contract (oracle) | `pytest <domain>` (`BASE_URL` → Django)             | Manual, same cases — proves the pinned behaviour is real  |
+| Contract (oracle) | `pytest <domain>` (`BASE_URL` → Django)             | Paused: Django is deprecated                              |
 
 Everything is run in CI on PRs — the `--deny-warnings` and `-D warnings` settings make sure no warning slips through unreviewed.
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Provider-credential client (NEWFRONT-421). A rejected GitHub or GitLab
@@ -6,7 +6,7 @@
 // the provider client leave the session alone, while every other request
 // still expires it through the app client's middleware.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Transport, TransportResponse } from "@pidash/api-client";
+import type { Transport, TransportResponse } from "@open-dash/api-client";
 
 import type { Platform } from "../platform/index.js";
 import { useSessionStore } from "../session/store.js";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Full work-item peek (parity/specs/issues.md §14, ISS-165–172). The
@@ -26,7 +26,7 @@ import { issueKeys } from "../api/keys.js";
 import { TITLE_SAVE_FAILED_TITLE, useUpdateIssue } from "../api/mutations.js";
 import { invalidateCommentViews } from "../comments/api.js";
 import { issueDetailQueryOptions } from "../api/queries.js";
-import type { SubIssueItem } from "@pidash/api-client";
+import type { SubIssueItem } from "@open-dash/api-client";
 import { CommentThread } from "../comments/CommentThread.js";
 import { AgentStatusPanel } from "../detail/agent/AgentStatusPanel.js";
 import { DetailHeaderActions } from "../detail/DetailHeaderActions.js";

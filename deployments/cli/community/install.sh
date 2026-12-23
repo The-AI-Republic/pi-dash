@@ -2,7 +2,7 @@
 
 BRANCH=${BRANCH:-master}
 SCRIPT_DIR=$PWD
-SERVICE_FOLDER=pi-dash-app
+SERVICE_FOLDER=open-dash-app
 PI_DASH_INSTALL_DIR=$PWD/$SERVICE_FOLDER
 export APP_RELEASE=stable
 export DOCKERHUB_USER=airepublic
@@ -15,7 +15,7 @@ UPPER_CPU_ARCH=$(tr '[:lower:]' '[:upper:]' <<< "$CPU_ARCH")
 
 mkdir -p $PI_DASH_INSTALL_DIR/archive
 DOCKER_FILE_PATH=$PI_DASH_INSTALL_DIR/docker-compose.yaml
-DOCKER_ENV_PATH=$PI_DASH_INSTALL_DIR/pi_dash.env
+DOCKER_ENV_PATH=$PI_DASH_INSTALL_DIR/open_dash.env
 
 function print_header() {
 clear
@@ -75,7 +75,7 @@ function releaseTag() {
         local self
         self=$(basename "$0")
         case "$self" in setup.sh|swarm.sh) ;; *) self=setup.sh ;; esac
-        echo "This copy of $self is not from a Pi Dash release, so it does not know which release to install ❌" >&2
+        echo "This copy of $self is not from an Open Dash release, so it does not know which release to install ❌" >&2
         echo "Download it from the release you want (a vX.Y.Z tag, not pidash-v...):" >&2
         echo "   https://github.com/$GH_REPO/releases/download/vX.Y.Z/$self" >&2
         echo "Releases: https://github.com/$GH_REPO/releases" >&2
@@ -143,7 +143,7 @@ function initialize(){
         return 1
     fi
 
-    local IMAGE_NAME=airepublic/pi-dash-proxy
+    local IMAGE_NAME=airepublic/open-dash-proxy
     local IMAGE_TAG=${APP_RELEASE}
     docker manifest inspect "${IMAGE_NAME}:${IMAGE_TAG}" | grep -q "\"architecture\": \"${CPU_ARCH}\"" &
     local pid=$!
@@ -154,7 +154,7 @@ function initialize(){
     wait "$pid"
 
     if [ $? -eq 0 ]; then
-        echo "Pi Dash supports ${CPU_ARCH}" >&2
+        echo "Open Dash supports ${CPU_ARCH}" >&2
         echo "available"
         return 0
     else
@@ -209,7 +209,7 @@ function updateEnvFile() {
             # byte for byte. The original is only replaced, by a rename,
             # once a complete copy is written beside it with the same mode.
             local tmp line
-            if ! tmp=$(mktemp "$(dirname "$file")/.pi_dash.env.XXXXXX") || [ -z "$tmp" ]; then
+            if ! tmp=$(mktemp "$(dirname "$file")/.open_dash.env.XXXXXX") || [ -z "$tmp" ]; then
                 echo "Could not update $key in $file: no temporary file" >&2
                 return 1
             fi
@@ -326,13 +326,13 @@ function updateCustomVariables(){
 }
 
 function syncEnvFile(){
-    # Merge into $1 (default: the active pi_dash.env).
+    # Merge into $1 (default: the active open_dash.env).
     local target=${1:-$DOCKER_ENV_PATH}
     echo "Syncing environment variables..." >&2
-    if [ -f "$PI_DASH_INSTALL_DIR/pi_dash.env.bak" ]; then
+    if [ -f "$PI_DASH_INSTALL_DIR/open_dash.env.bak" ]; then
         updateCustomVariables "$target" || return 1
 
-        # READ keys of the target and update the values from pi_dash.env.bak.
+        # READ keys of the target and update the values from open_dash.env.bak.
         # Read a snapshot: updateEnvFile rewrites the target in place.
         local current failed=""
         current=$(cat "$target") || return 1
@@ -343,27 +343,27 @@ function syncEnvFile(){
                 continue
             fi
             key=$(echo "$line" | cut -d'=' -f1)
-            value=$(getEnvValue "$key" "$PI_DASH_INSTALL_DIR/pi_dash.env.bak")
+            value=$(getEnvValue "$key" "$PI_DASH_INSTALL_DIR/open_dash.env.bak")
             if [ -n "$value" ]; then
                 updateEnvFile "$key" "$value" "$target" || failed+=" $key"
             fi
         done <<< "$current"
         if [ -n "$failed" ]; then
-            echo "Could not carry over:$failed from $PI_DASH_INSTALL_DIR/pi_dash.env.bak into $target ❌" >&2
+            echo "Could not carry over:$failed from $PI_DASH_INSTALL_DIR/open_dash.env.bak into $target ❌" >&2
             return 1
         fi
     fi
     echo "Environment variables synced successfully" >&2
 }
 
-# Upgrade: back up the active pi_dash.env, merge its values into the staged
+# Upgrade: back up the active open_dash.env, merge its values into the staged
 # template $1, and only then make the merged template the active file. A
-# failed merge leaves pi_dash.env (and so the next run's backup) unchanged.
+# failed merge leaves open_dash.env (and so the next run's backup) unchanged.
 function installUpgradeEnvFile(){
     local staged=$1
     if [ -f "$DOCKER_ENV_PATH" ]; then
         cp "$DOCKER_ENV_PATH" "$PI_DASH_INSTALL_DIR/archive/$TS.env" &&
-        cp "$DOCKER_ENV_PATH" "$PI_DASH_INSTALL_DIR/pi_dash.env.bak" || {
+        cp "$DOCKER_ENV_PATH" "$PI_DASH_INSTALL_DIR/open_dash.env.bak" || {
             echo "Could not back up $DOCKER_ENV_PATH; it was left unchanged ❌" >&2
             return 1
         }
@@ -421,7 +421,7 @@ function buildYourOwnImage(){
 # install [STAGE]: install the release this script was published for, from
 # STAGE when the caller already verified it (upgrade does).
 function install() {
-    echo "Begin Installing Pi Dash"
+    echo "Begin Installing Open Dash"
     echo ""
 
     local tag stage=${1:-}
@@ -473,7 +473,7 @@ function download() {
     if [ "$LOCAL_BUILD" != "true" ]; then
         if ! writeImagesOverride "$rel/docker-compose.yml" "$stage/images.txt" "$stage/$PI_DASH_IMAGES_FILE"; then
             rm -rf "$stage"
-            echo "Pi Dash $APP_RELEASE does not verify, so nothing was installed or changed ❌" >&2
+            echo "Open Dash $APP_RELEASE does not verify, so nothing was installed or changed ❌" >&2
             exit 1
         fi
     fi
@@ -526,9 +526,9 @@ function download() {
     fi
     
     echo ""
-    echo "Pi Dash $APP_RELEASE is now available for you to use"
+    echo "Open Dash $APP_RELEASE is now available for you to use"
     echo ""
-    echo "In case of 'Upgrade', please check the 'pi_dash.env 'file for any new variables and update them accordingly"
+    echo "In case of 'Upgrade', please check the 'open_dash.env 'file for any new variables and update them accordingly"
     echo ""
 }
 # How long `start` waits for the instance to become ready before failing.
@@ -559,7 +559,7 @@ function migrationFailed() {
     printf "\r\033[K"
     echo ""
     echo "   Data migration failed ❌"
-    echo "   Pi Dash Server is not ready."
+    echo "   Open Dash Server is not ready."
     echo
     echo "   Check the 'migrator' service logs: ./setup.sh logs"
     echo "   After fixing the cause, run ./setup.sh start again."
@@ -588,7 +588,7 @@ if [ -z "$host" ]; then
     say SKIP PostgreSQL "no host set"
     exit 0
 fi
-if [ "$host" != "pi-dash-db" ]; then
+if [ "$host" != "open-dash-db" ]; then
     say SKIP PostgreSQL "external host $host"
     exit 0
 fi
@@ -660,7 +660,7 @@ function checkBundledCredentials() {
     local compose="$COMPOSE_CMD $(composeFiles) --env-file=$DOCKER_ENV_PATH"
     local services check=""
     services=$($compose config --services 2>/dev/null)
-    grep -qx "pi-dash-db" <<< "$services" && check+=" db"
+    grep -qx "open-dash-db" <<< "$services" && check+=" db"
     if [ -z "$check" ] || ! grep -qx "api" <<< "$services"; then
         return 0
     fi
@@ -715,7 +715,7 @@ function startServices() {
     # Data services first: their volumes must accept the app's credentials.
     # Only the bundled ones this compose file still defines.
     local data_services
-    data_services=$($COMPOSE_CMD $(composeFiles) --env-file=$DOCKER_ENV_PATH config --services 2>/dev/null | grep -xE "pi-dash-db" | tr '\n' ' ')
+    data_services=$($COMPOSE_CMD $(composeFiles) --env-file=$DOCKER_ENV_PATH config --services 2>/dev/null | grep -xE "open-dash-db" | tr '\n' ' ')
     if [ -n "$data_services" ]; then
         if ! /bin/bash -c "$COMPOSE_CMD $(composeFiles) --env-file=$DOCKER_ENV_PATH up -d --pull if_not_present --quiet-pull $data_services"; then
             echo "" >&2
@@ -768,26 +768,26 @@ function startServices() {
     local start_time=$(date +%s)
     local elapsed_time=0
     local reason
-    echo "   Waiting for Pi Dash to be ready..."
+    echo "   Waiting for Open Dash to be ready..."
     until reason=$(checkReadiness "$api_container_id"); do
         elapsed_time=$(( $(date +%s) - start_time ))
         if [ $elapsed_time -ge $READINESS_TIMEOUT ]; then
             printf "\r\033[K"
             echo ""
-            echo "   Pi Dash Server is not ready after ${READINESS_TIMEOUT}s ❌"
+            echo "   Open Dash Server is not ready after ${READINESS_TIMEOUT}s ❌"
             echo "   Reason: ${reason:-no answer from the API container}"
             echo
             echo "   Check the service logs: ./setup.sh logs"
             echo "   After fixing the cause, run ./setup.sh start again."
             exit 1
         fi
-        echo -ne "\r>> Waiting for Pi Dash to be ready (${elapsed_time}s)"
+        echo -ne "\r>> Waiting for Open Dash to be ready (${elapsed_time}s)"
         sleep "$READINESS_INTERVAL"
     done
     printf "\r\033[K"
     echo "   API Service started successfully ✅"
     source "${DOCKER_ENV_PATH}"
-    echo "   Pi Dash Server started successfully ✅"
+    echo "   Open Dash Server started successfully ✅"
     echo ""
     echo "   You can access the application at $WEB_URL"
     echo ""
@@ -833,7 +833,7 @@ function upgrade() {
     stage=$(stageVerifiedRelease) || exit 1
     export APP_RELEASE=$tag
 
-    echo "Upgrading Pi Dash to $tag..."
+    echo "Upgrading Open Dash to $tag..."
     echo ""
 
     echo "***** STOPPING SERVICES ****"
@@ -893,9 +893,9 @@ function viewLogs(){
                 4) viewSpecificLogs "migrator";;
                 5) viewSpecificLogs "live";;
                 6) viewSpecificLogs "proxy";;
-                7) viewSpecificLogs "pi-dash-redis";;
-                8) viewSpecificLogs "pi-dash-db";;
-                9) viewSpecificLogs "pi-dash-minio";;
+                7) viewSpecificLogs "open-dash-redis";;
+                8) viewSpecificLogs "open-dash-db";;
+                9) viewSpecificLogs "open-dash-minio";;
                 0) askForAction;;
                 *) echo "INVALID SERVICE NAME SUPPLIED";;
             esac
@@ -910,9 +910,9 @@ function viewLogs(){
             migrator) viewSpecificLogs "migrator";;
             live) viewSpecificLogs "live";;
             proxy) viewSpecificLogs "proxy";;
-            redis) viewSpecificLogs "pi-dash-redis";;
-            postgres) viewSpecificLogs "pi-dash-db";;
-            minio) viewSpecificLogs "pi-dash-minio";;
+            redis) viewSpecificLogs "open-dash-redis";;
+            postgres) viewSpecificLogs "open-dash-db";;
+            minio) viewSpecificLogs "open-dash-minio";;
             *) echo "INVALID SERVICE NAME SUPPLIED";;
         esac
     else
@@ -974,11 +974,11 @@ function backupData() {
         exit 1
     fi
 
-    backup_container_dir "$BACKUP_FOLDER" "pi-dash-db" "/var/lib/postgresql/data" "pgdata" || exit 1
-    backup_container_dir "$BACKUP_FOLDER" "pi-dash-minio" "/export" "uploads" || exit 1
+    backup_container_dir "$BACKUP_FOLDER" "open-dash-db" "/var/lib/postgresql/data" "pgdata" || exit 1
+    backup_container_dir "$BACKUP_FOLDER" "open-dash-minio" "/export" "uploads" || exit 1
     # (No RabbitMQ: the Rust worker queues in Postgres, so there is no
     # rabbitmq_data volume to back up.)
-    backup_container_dir "$BACKUP_FOLDER" "pi-dash-redis" "/data" "redisdata" || exit 1
+    backup_container_dir "$BACKUP_FOLDER" "open-dash-redis" "/data" "redisdata" || exit 1
 
     echo ""
     echo "Backup completed successfully. Backup files are stored in $BACKUP_FOLDER"

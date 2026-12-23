@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Page-export dialog (parity/specs/exports.md §5, EXP-016/017/021): format,
@@ -7,7 +7,7 @@
 // toasts and closes, failure toasts and keeps the choices, cancelling
 // downloads nothing. Mounted by the Pages detail through the registration
 // seam, never directly in a route.
-import { Button, Dialog, FieldScaffold } from "@pidash/kit";
+import { Button, Dialog, FieldScaffold } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

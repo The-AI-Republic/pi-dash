@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics state-breakdown read (parity/specs/analytics.md §16.3,
@@ -6,7 +6,7 @@
 // project_ids; no polling or fetch-policy override. The table keeps
 // the server's row order.
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { getAnalyticsStats, type AnalyticsStats, type ApiClient } from "@pidash/api-client";
+import { getAnalyticsStats, type AnalyticsStats, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { normalizeAnalyticsScope } from "../lib/scope.js";

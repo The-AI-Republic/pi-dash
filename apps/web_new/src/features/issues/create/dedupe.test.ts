@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Duplicate seam (parity/specs/issues.md §11 ISS-121, §23): the OSS
@@ -13,7 +13,7 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { IssueSearchHit } from "@pidash/api-client";
+import type { IssueSearchHit } from "@open-dash/api-client";
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import {

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Add-runner form rules (RUN-006, RUN-007, RUN-009). Plain functions keep the
@@ -7,7 +7,7 @@
 // identifier (not its uuid) because both the CLI flag and the create payload
 // take the slug.
 
-import type { Pod, Project, ProjectLite } from "@pidash/api-client";
+import type { Pod, Project, ProjectLite } from "@open-dash/api-client";
 
 import { firstSupportedAgent, PRESELECTED_MODEL, RUNNER_AGENTS, type RunnerAgent } from "./catalog.js";
 

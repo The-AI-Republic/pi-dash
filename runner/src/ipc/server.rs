@@ -405,7 +405,7 @@ impl IpcServer {
                 self.remove_local(&runner).await?;
                 Ok(Response::Ack)
             }
-            // ---- Pi Dash Agent (IPC v6, PIDESKAPP-121) ----------------
+            // ---- Open Dash Agent (IPC v6, PIDESKAPP-121) ----------------
             Request::EngineModelToken => match self.spawn_ctx.engine.model_token().await {
                 Ok(t) => Ok(Response::EngineModelToken {
                     token: t.token,
@@ -436,7 +436,7 @@ impl IpcServer {
             Request::EngineRunnerRemove { runner } => {
                 // Revoke in the cloud first, preserving the runner's row
                 // and history, then remove its local block. The task
-                // folder is kept (Pi Dash Agent design §11).
+                // folder is kept (Open Dash Agent design §11).
                 let (runner_id, token) = self.spawn_ctx.engine_runner_for_removal(&runner)?;
                 crate::cloud::runners::revoke_runner(
                     &self.spawn_ctx.cloud_url(),
@@ -455,8 +455,8 @@ impl IpcServer {
                 self.spawn_ctx.set_engine_settings(task_root).await?,
             )),
             // Local chat (PDASHOSS01-159, IPC v4). The desktop host drives
-            // the Pi Dash Agent directly over this socket — never through
-            // the Pi Dash chat relay. Streamed `Response::Chat*` frames are
+            // the Open Dash Agent directly over this socket — never through
+            // the Open Dash chat relay. Streamed `Response::Chat*` frames are
             // written onto `buf` mid-call (same pattern as StatusSubscribe);
             // the terminal frame is returned. See `super::chat`. With no
             // `runner` selector and an absolute `cwd` the chat runs on the

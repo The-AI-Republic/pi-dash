@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Saved-link reads and writes (SHELL-011–013, 023; written from
@@ -18,7 +18,7 @@ import {
   type ApiClient,
   type QuickLink,
   type QuickLinkList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { LIST_STALE_TIME_MS, workspaceScope } from "../../../core/query/client.js";

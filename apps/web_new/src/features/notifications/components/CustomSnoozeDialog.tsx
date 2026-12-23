@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Custom resume dialog (written from parity/specs/notifications.md §9,
@@ -8,7 +8,7 @@
 // both; submitting with either side empty keeps the dialog open. Slots
 // that have already passed on today's date are not offered, and a day
 // with nothing left says so instead of showing an empty grid.
-import { Button, Dialog, Popover } from "@pidash/kit";
+import { Button, Dialog, Popover } from "@open-dash/kit";
 import { CalendarDays, ChevronDown } from "lucide-react";
 import * as React from "react";
 

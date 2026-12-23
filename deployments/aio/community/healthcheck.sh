@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 #
@@ -16,7 +16,7 @@ set -e
 
 # start.sh has written the final settings here; load them the same way it does.
 cd /app
-export $(grep -v '^#' pi_dash.env | xargs)
+export $(grep -v '^#' open_dash.env | xargs)
 
 set +e
 output=$(pidash-api migrate check 2>&1)

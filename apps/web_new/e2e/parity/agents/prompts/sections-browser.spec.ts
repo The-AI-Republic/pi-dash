@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Oracle scenario (NEWFRONT-186): the prompts sections browser shows one
@@ -8,6 +8,7 @@
 // workspace baseline stays an admin-only read in the UI.
 // Row: AGT-023.
 import { test, expect } from "../../fixtures";
+import { PRODUCT_NAME } from "../../../../src/features/instance/brand";
 import { serverPromptSections, type ParityPromptSection } from "../../helpers/api";
 import { specTags, specTitle } from "../../helpers/tags";
 import { schedulerHarness, seatGuest, seatMember } from "../support";
@@ -72,7 +73,7 @@ test(
         expect(card.title).toBe(server.title);
         // Fresh workspace: no overrides anywhere, so every card resolves
         // to the registry default.
-        expect(card.sourceBadge).toBe("Pi Dash default");
+        expect(card.sourceBadge).toBe(driver.target === "web_new" ? `${PRODUCT_NAME} default` : "Pi Dash default");
         expect(card.kinds).toEqual(kindsOf(card.key).map((kind) => KIND_LABELS[kind]));
         expect(card.staleWarning).toBe(false);
         expect(card.body).toBe(server.body.trimEnd());

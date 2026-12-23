@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runtime queries (RUN-045). The enrollment pill polls one project row
@@ -6,7 +6,7 @@
 // picker reuses this same key later so both read one cached row.
 
 import { queryOptions } from "@tanstack/react-query";
-import { getProject, type ApiClient, type ProjectDetail } from "@pidash/api-client";
+import { getProject, type ApiClient, type ProjectDetail } from "@open-dash/api-client";
 
 import { workspaceScope } from "../../../core/query/client.js";
 import { PIDASH_AGENT_EXECUTOR_KIND } from "./service.js";

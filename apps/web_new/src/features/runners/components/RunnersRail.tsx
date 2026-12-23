@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runners side rail (NEWFRONT-540, RUN-004; built-in contact NEWFRONT-553,
@@ -11,7 +11,7 @@ import { Link } from "@tanstack/react-router";
 import { Bot, LayoutDashboard } from "lucide-react";
 import * as React from "react";
 
-import type { Runner } from "@pidash/api-client";
+import type { Runner } from "@open-dash/api-client";
 import type { PidashAgentContact } from "../chat/localContact.js";
 import { runnersBase, type RunnersScopeInput } from "../scope.js";
 import { runnerDisplayStatus } from "../status.js";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Legacy-forward loader (PROF-026; main#670): it runs the signed-in gate
@@ -7,7 +7,7 @@
 // remembered fallback slug, the workspace list to undefined.
 import type { QueryClient } from "@tanstack/react-query";
 import { isNotFound } from "@tanstack/react-router";
-import { ApiError, createClient } from "@pidash/api-client";
+import { ApiError, createClient } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { CREATE_WORKSPACE_PATH } from "../../core/session/index.js";

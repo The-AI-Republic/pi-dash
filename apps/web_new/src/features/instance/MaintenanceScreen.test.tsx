@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { render, screen } from "@testing-library/react";
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -86,7 +86,7 @@ describe("MaintenanceScreen", () => {
   it("names the unreachable server with a retry route instead of the maintenance text", () => {
     render(<MaintenanceScreen unreachableServer="api.pidash.example.test" />);
     expect(
-      screen.getByRole("heading", { name: "Pi Dash could not reach api.pidash.example.test" })
+      screen.getByRole("heading", { name: "Open Dash could not reach api.pidash.example.test" })
     ).toBeInTheDocument();
     expect(screen.getByText(/system proxy settings/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();

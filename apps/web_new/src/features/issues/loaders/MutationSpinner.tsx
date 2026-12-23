@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Floating mutation spinner (parity/specs/issues.md §1, ISS-005). A small
@@ -6,7 +6,7 @@
 // display refetch is in flight. The layout root mounts it only while the
 // mutation loader is raised.
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 export function MutationSpinner(): React.ReactElement {

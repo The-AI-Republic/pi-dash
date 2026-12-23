@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Inline label form (parity/specs/issues.md §19, ISS-226/227): the
@@ -6,7 +6,7 @@
 // Creates seed a random swatch; edits prefill both fields. Failures
 // surface through the caller's mutation notices; the form stays open.
 
-import { Button, Input, Popover } from "@pidash/kit";
+import { Button, Input, Popover } from "@open-dash/kit";
 import * as React from "react";
 
 import { LABEL_PALETTE, randomLabelColor } from "./palette.js";

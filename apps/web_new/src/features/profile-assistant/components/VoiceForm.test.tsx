@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Voice-dictation form (parity/specs/profile.md §10, PROF-022): the three
@@ -10,7 +10,7 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { SttConfig } from "@pidash/api-client";
+import type { SttConfig } from "@open-dash/api-client";
 
 import {
   SAVED_KEY_PLACEHOLDER,

@@ -1,4 +1,4 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
@@ -70,7 +70,7 @@ PROFILE_KEYS = [
 # (null on CE) after `top_up_url`; the frozen Django has no such key.
 RUST_PROFILE_KEYS = PROFILE_KEYS[:7] + ["context_window"] + PROFILE_KEYS[7:]
 
-SIGN_IN_AGAIN_DETAIL = "Sign the built-in engine in again (`pidash login --engine`)."
+SIGN_IN_AGAIN_DETAIL = "Sign the built-in engine in again (`opendash login --engine`, or `pidash login --engine`)."
 
 
 # -- seeding helpers -------------------------------------------------------

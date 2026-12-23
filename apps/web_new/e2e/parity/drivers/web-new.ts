@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // New-app driver skeleton (NEWFRONT-19). Implements the same interface as
@@ -19,6 +19,7 @@ import {
 } from "@playwright/test";
 
 import { sessionBrowserCookies, signInSessionRetry } from "../helpers/api";
+import { PRODUCT_NAME } from "../../../src/features/instance/brand";
 import { bridgeParityAssetBucket } from "../helpers/asset-bucket.js";
 import { calendarDayLabel, isoDayOffset, localTodayISO } from "../helpers/calendar-dates.js";
 import { isCloudNewEdition, parityApiUrl } from "../helpers/parity-env.js";
@@ -1540,11 +1541,11 @@ export class WebNewDriver implements ParityDriver {
   }
 
   async seesGenericSignInHeader(): Promise<boolean> {
-    return (await this.page.getByText("Welcome back to Pi Dash.").count()) > 0;
+    return (await this.page.getByText(`Welcome back to ${PRODUCT_NAME}.`).count()) > 0;
   }
 
   async seesGenericSignUpHeader(): Promise<boolean> {
-    return (await this.page.getByText("Create your Pi Dash account.").count()) > 0;
+    return (await this.page.getByText(`Create your ${PRODUCT_NAME} account.`).count()) > 0;
   }
 
   async seesConfirmPassword(): Promise<boolean> {
@@ -15005,7 +15006,7 @@ export class WebNewDriver implements ParityDriver {
 
   private devMachinesInstallSection(): Locator {
     return this.page
-      .locator("section", { has: this.page.getByRole("heading", { name: "Install the pidash CLI" }) })
+      .locator("section", { has: this.page.getByRole("heading", { name: "Install the opendash CLI" }) })
       .first();
   }
 
@@ -17254,7 +17255,7 @@ export class WebNewDriver implements ParityDriver {
     if (id === null || !id.startsWith("prompt-section-")) return null;
 
     const badgeLabels = new Set([
-      "Pi Dash default",
+      `${PRODUCT_NAME} default`,
       "Workspace override",
       "Your override",
       "Locked",
@@ -17277,7 +17278,7 @@ export class WebNewDriver implements ParityDriver {
 
     const sourceBadge =
       badgeTexts.find(
-        (text) => text === "Pi Dash default" || text === "Workspace override" || text === "Your override"
+        (text) => text === `${PRODUCT_NAME} default` || text === "Workspace override" || text === "Your override"
       ) ?? "";
     const kinds = badgeTexts.filter((text) => text === "Coding task" || text === "Review" || text === "Scheduler");
     const badges = badgeTexts.filter((text) => text !== sourceBadge);
@@ -18479,7 +18480,7 @@ export class WebNewDriver implements ParityDriver {
    * aria-placeholder since it has no native placeholder.
    */
   private assistantComposerBox() {
-    return this.page.locator('[role="textbox"][aria-placeholder*="Ask Pi Dash to do something"]');
+    return this.page.locator('[role="textbox"][aria-placeholder*="Ask Open Dash to do something"]');
   }
 
   /**
@@ -18572,7 +18573,9 @@ export class WebNewDriver implements ParityDriver {
    * single-line input.
    */
   private assistantHomeCardInput() {
-    return this.page.locator('#home-assistant-card [role="textbox"][aria-placeholder*="Ask Pi Dash to do something"]');
+    return this.page.locator(
+      '#home-assistant-card [role="textbox"][aria-placeholder*="Ask Open Dash to do something"]'
+    );
   }
 
   /** The dashboard card root: the card shell around the entry input. */
@@ -18649,7 +18652,7 @@ export class WebNewDriver implements ParityDriver {
   async assistantLandingComposerVisible(): Promise<boolean> {
     return this.isShown(
       this.page.locator(
-        '[data-testid="assistant-landing"] [role="textbox"][aria-placeholder*="Ask Pi Dash to do something"]'
+        '[data-testid="assistant-landing"] [role="textbox"][aria-placeholder*="Ask Open Dash to do something"]'
       )
     );
   }
@@ -27132,7 +27135,7 @@ export class WebNewDriver implements ParityDriver {
   async deskSigninMarketingFrameVisible(): Promise<boolean> {
     // The framed entry card carries the welcome header; the desktop bare
     // screen (DesktopSignInScreen) never renders it on any entry route.
-    return (await this.page.getByText("Welcome back to Pi Dash.").count()) > 0;
+    return (await this.page.getByText(`Welcome back to ${PRODUCT_NAME}.`).count()) > 0;
   }
   async deskSigninOnboardingProgress(): Promise<string | null> {
     // OnboardingShell's progress strip: "current/total" from its values.
@@ -44632,7 +44635,9 @@ export class WebNewDriver implements ParityDriver {
     // The launch prompt and the install-failure dialog are OS-level; the
     // page can only ever show their text if a web surface quotes it.
     const text = await this.pageText();
-    return text.includes("Install now? The app will restart automatically.") || text.includes("Pi Dash update failed");
+    return (
+      text.includes("Install now? The app will restart automatically.") || text.includes("Open Dash update failed")
+    );
   }
   async deskUpdateBeginTrafficWatch(): Promise<void> {
     this.deskTrafficWatchBegin("updater");
@@ -50306,7 +50311,7 @@ export class WebNewDriver implements ParityDriver {
     let installRefsReleaseDownload = false;
     for (let index = 0; index < codeBlocks; index++) {
       const text = (await blocks.nth(index).innerText()) ?? "";
-      if (text.includes("releases/download/pidash-v")) installRefsReleaseDownload = true;
+      if (text.includes("releases/download/opendash-v")) installRefsReleaseDownload = true;
     }
     const msi = main.locator('a[href$=".msi"]').first();
     const msiHref = (await msi.count()) > 0 ? ((await msi.getAttribute("href")) ?? null) : null;

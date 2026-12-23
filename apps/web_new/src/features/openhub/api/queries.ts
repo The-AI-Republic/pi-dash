@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Apps catalog reads (written from parity/specs/cloud.md §5,
@@ -6,7 +6,7 @@
 // marketplace window per settled query plus cursor. Both stay disabled
 // without a workspace so no request fires.
 import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
-import { getOpenhubStatus, listMarketplaceApps, type ApiClient } from "@pidash/api-client";
+import { getOpenhubStatus, listMarketplaceApps, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";

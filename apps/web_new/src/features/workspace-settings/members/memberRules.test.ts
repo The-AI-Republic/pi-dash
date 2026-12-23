@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Member row actions and shared dialog copy (WSET-012/013, spec §13):
 // admins remove others, anyone leaves their own row, suspended rows offer
 // nothing, only an admin sees another's role control, and each target
 // gets its own confirmation wording.
-import type { WorkspaceRosterMember } from "@pidash/api-client";
+import type { WorkspaceRosterMember } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { memberDisplayName, memberMenuAction, memberRoleEditable, removeDialogCopy } from "./memberRules.js";

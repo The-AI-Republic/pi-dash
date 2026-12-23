@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // List grouping model (parity/specs/issues.md §2, ISS-007/009). Maps the
@@ -16,7 +16,7 @@ import type {
   IssueGroupBucket,
   IssueListItem,
   State,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { GROUP_NONE_LABEL } from "../display/matrix.js";
 import { formatDay } from "../dropdowns/calendar.js";

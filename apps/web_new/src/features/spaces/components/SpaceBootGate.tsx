@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Space boot gate (SPC-016 stage 1, SPC-018). The app-wide instance gate is
@@ -6,7 +6,7 @@
 // and render its own failure screen; it still honours the settled
 // maintenance and unfinished-setup branches through the shared decision.
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

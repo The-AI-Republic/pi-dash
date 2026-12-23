@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Root route. Owns the app providers (Query + router context) so every
@@ -7,7 +7,7 @@
 // the illustrated not-found surface. Area epics add their subtrees under
 // $ws/, god-mode/ and spaces/.
 
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRootRouteWithContext, Outlet, useLocation } from "@tanstack/react-router";
 import * as React from "react";
@@ -45,7 +45,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   notFoundComponent: NotFoundPage,
   component: function RootComponent() {
     const context = Route.useRouteContext();
-    useDocumentHead({ title: "Pi Dash", robots: "index, nofollow", fallback: true });
+    useDocumentHead({ title: "Open Dash", robots: "index, nofollow", fallback: true });
     React.useEffect(() => {
       markInitialColorScheme();
     }, []);

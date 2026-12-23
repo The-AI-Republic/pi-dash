@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // State option shaping (parity/specs/issues.md §17, ISS-209). The picker
@@ -8,7 +8,7 @@
 import type { LucideIcon } from "lucide-react";
 import { Circle, CircleCheck, CircleDashed, CircleX, Contrast, Eye, FlaskConical, Inbox } from "lucide-react";
 
-import type { State, StateList } from "@pidash/api-client";
+import type { State, StateList } from "@open-dash/api-client";
 
 export type StateGroup = State["group"];
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The lazy agent-controls entries (NEWFRONT-867, NEWPIDASH-306): the peek
@@ -7,7 +7,7 @@
 // chain. Each entry holds its placeholder until the agent chunk
 // resolves, then renders its control.
 import { render, screen } from "@testing-library/react";
-import type { Issue } from "@pidash/api-client";
+import type { Issue } from "@open-dash/api-client";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 

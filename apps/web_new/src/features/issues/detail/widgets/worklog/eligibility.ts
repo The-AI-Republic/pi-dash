@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Worklog eligibility (parity/specs/issues.md §16/§23, ISS-206, cloud
@@ -8,7 +8,7 @@
 // server's admin-or-creator rule; the server enforces both rules, these
 // only gate the UI.
 
-import type { WorklogEntry } from "@pidash/api-client";
+import type { WorklogEntry } from "@open-dash/api-client";
 
 import { ROLE_ADMIN, ROLE_MEMBER } from "../../../../../core/session/permissions.js";
 

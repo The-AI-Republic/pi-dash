@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Preference writes (parity/specs/profile.md §7, PROF-016/017). Each row
@@ -8,7 +8,7 @@
 // their engines, which own the immediate re-skin and re-render.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateProfile, type Profile } from "@pidash/api-client";
+import { updateProfile, type Profile } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { sessionKeys } from "../../../core/session/index.js";

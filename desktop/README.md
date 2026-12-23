@@ -1,8 +1,8 @@
-# Pi Dash Desktop
+# Open Dash Desktop
 
-The Pi Dash desktop app: a Tauri v2 wrapper that bundles the Pi Dash web UI
+The Open Dash desktop app: a Tauri v2 wrapper that bundles the Open Dash web UI
 as static assets and runs it in a native window. Work on the user's own
-machine runs on that computer's Pi Dash daemon — the `pidash` CLI, run as a
+machine runs on that computer's Open Dash daemon — the `pidash` CLI, run as a
 user service, with the built-in engine it ships — and the app is a client of
 that daemon over its local socket. It carries a copy of the CLI so it can set
 the daemon up when there is none. Builds to `.AppImage` / `.deb` on Linux,
@@ -15,7 +15,7 @@ the daemon up when there is none. Builds to `.AppImage` / `.deb` on Linux,
 - **Discovery.** The app connects to the daemon's standard control socket
   (the path an override-less `pidash` resolves) and sends `Hello`
   (`src-tauri/src/daemon.rs`). No answer means a daemon too old for the app,
-  which offers "Update Pi Dash on this computer" (never silently, and not for
+  which offers "Update Open Dash on this computer" (never silently, and not for
   an install it cannot write); a newer protocol asks the user to update the
   app; a daemon signed in to another account or cloud is refused, with offers
   to switch either side. The app never starts a second daemon, and never
@@ -72,9 +72,10 @@ is here.
 desktop/
   src-tauri/          the Rust app (window, deep links, updater, daemon client)
   scripts/            dev-prep.sh (bundle the SPA), prepare-agent.sh (stage the
-                      bundled CLI locally), bundle_agents.py (release staging:
-                      `--runner-tag pidash-vX.Y.Z`, verifies that release's
-                      signed manifest with cosign before staging anything)
+                      bundled CLI: a runner release, as the official app ships),
+                      bundle_agents.py (release staging: `--runner-tag
+                      opendash-vX.Y.Z`, verifies that release's signed manifest
+                      with cosign before staging anything)
   tests/              packaging tests
 apps/web_new/         the frontend this app ships (built for the desktop target)
 ```
@@ -88,7 +89,7 @@ no file swapping and no overlaid tree.
 
 `scripts/dev-prep.sh` runs before every `cargo tauri dev` and `cargo tauri
 build` (from `tauri.conf.json`'s `beforeDevCommand` / `beforeBuildCommand`).
-It stages the bundled CLI (`prepare-agent.sh`), runs
+It stages the bundled CLI (`prepare-agent.sh`, see "The bundled CLI" below), runs
 `pnpm install --frozen-lockfile`, builds `@pidash/kit` (the app imports its
 built stylesheet, which the source alias cannot stand in for) and
 `@pidash/api-client`, then runs
@@ -106,6 +107,36 @@ client directory and can reject it.
 
 `desktop/src-tauri/build.rs` repeats the origin checks for release builds and
 fails `cargo` early with the same context.
+
+### The bundled CLI
+
+A local build bundles the same CLI the official desktop release does: a
+published runner release, downloaded and checked against its signed manifest
+by `bundle_agents.py`, as `release-desktop.yml` does. So a locally built app is
+tested with the CLI users get. `prepare-agent.sh` takes
+`PIDASH_BUNDLE_VERSION`, or the newest `opendash-v` release, and the release
+workflow's target (one universal macOS binary, x64 Windows, x64 Linux); it
+needs `gh` (to find that release) and `cosign`. A rebuild against the same
+release reuses what is staged.
+
+The app carries one command: `opendash` from an `opendash-v` release from
+0.1.41 on, or `pidash` from an older release (rename design rev 5). It finds
+an installed `opendash` or `pidash` and uses the daemon it finds. "Update Open
+Dash on this computer" keeps the install on its release line, with one
+exception: a `pidash` the app installed itself (no installer receipt) is
+replaced by the `opendash` it carries, as `install.sh` does; sign-in,
+settings and runners are kept. A `pidash` its installer put there is left to
+`pidash update`.
+
+Two differences remain, both outside the CLI's code: the official macOS app
+re-signs the bundled CLI with AI Republic's Developer ID, which a local
+build cannot; and a host the release has no build for (e.g. Linux on arm64)
+has nothing to bundle.
+
+To test unreleased runner changes in the app, set
+`PIDASH_BUNDLE_FROM_SOURCE=1`: the script builds this checkout's runner
+(`PIDASH_RUNNER_PROFILE` picks the cargo profile) and says that the bundle is
+not a release.
 
 ### Screens the app does not carry
 
@@ -194,7 +225,9 @@ PIDASH_SKIP_DEV_PREP=1 \
 | `PIDASH_SKIP_DEV_PREP`           | `=1` makes dev-prep.sh reuse whatever `dist/` already contains (CI that pre-populates dist/, or a hand-managed dist/).                                                       | unset                                                                        |
 | `PIDASH_DESKTOP_VERIFY_HOOK`     | Script dev-prep.sh runs with the built client directory after its own checks.                                                                                                | unset                                                                        |
 | `PIDASH_DESKTOP_EXTERNAL_SIGNIN` | `=1` makes the release `build.rs` require that the bundled sign-in screen hands off to the system browser (`open_in_browser`).                                               | unset                                                                        |
-| `PIDASH_RUNNER_PROFILE`          | Cargo profile for the locally built runner staged by prepare-agent.sh.                                                                                                       | `release` in a release `cargo tauri build`, else `dev`                       |
+| `PIDASH_BUNDLE_VERSION`          | Runner release prepare-agent.sh bundles (`opendash-vX.Y.Z`), as the release workflow's variable of the same name does.                                                      | the newest `opendash-v` release                                              |
+| `PIDASH_BUNDLE_FROM_SOURCE`      | `=1` bundles this checkout's runner instead of a release, to test unreleased runner changes. The app's CLI then differs from every release.                                   | unset (a release)                                                            |
+| `PIDASH_RUNNER_PROFILE`          | Cargo profile for the runner built with `PIDASH_BUNDLE_FROM_SOURCE=1`. Ignored otherwise.                                                                                    | `release` in a release `cargo tauri build`, else `dev`                       |
 
 Set `VITE_API_BASE_URL` and `VITE_WEB_BASE_URL` together for non-default
 targets. A release build with either unset does not silently fall back to a
@@ -256,7 +289,10 @@ by `rust-api/contract-tests/foundation/test_cookie_secure_desktop.py`).
 
 Signing in from the desktop requires a server that implements the desktop
 sign-in hand-off: the identity provider redirects to
-`pidash://auth/callback?code=…&state=…`, and `main.rs` navigates the webview
+`opendash://auth/callback?code=…&state=…` (or `pidash://…`, which the server
+sends unless the hand-off carries `desktop_scheme=opendash` and the server has
+the Open Dash redirect enabled; the app registers and accepts both), and
+`main.rs` navigates the webview
 to `PI_DASH_URL/api/auth/desktop-exchange/?code=…&state=…`, which must set the
 session cookies and mark the session as a desktop session (see
 `apps/api/pi_dash/ee/authentication/desktop.py`). The community server does
@@ -266,7 +302,7 @@ users at the web app.
 The bundled agent additionally needs the server to offer a model lane for the
 desktop engine (`agent_model_profile_for_user` in
 `apps/api/pi_dash/ee/assistant/model_provider.py`). The community edition
-serves your own API key (BYOK) to Pi Dash AI and cloud runs only, so Pi Dash
+serves your own API key (BYOK) to Open Dash AI and cloud runs only, so Open Dash
 Agent reports itself unavailable there.
 
 ## Auto-update

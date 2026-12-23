@@ -1,4 +1,4 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
@@ -20,9 +20,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
 use tauri::utils::config::BundleType;
 use tauri::utils::platform::bundle_type;
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -316,13 +316,13 @@ fn launch_dialog_message(update: &impl Versions) -> String {
         .filter(|notes| !notes.is_empty());
     match notes {
         Some(notes) => format!(
-            "Pi Dash {new} is available (you have {current}).\n\n{notes}\n\n\
+            "Open Dash {new} is available (you have {current}).\n\n{notes}\n\n\
              Install now? The app will restart automatically.",
             new = update.version(),
             current = update.current_version(),
         ),
         None => format!(
-            "Pi Dash {new} is available (you have {current}).\n\n\
+            "Open Dash {new} is available (you have {current}).\n\n\
              Install now? The app will restart automatically.",
             new = update.version(),
             current = update.current_version(),
@@ -381,7 +381,7 @@ pub async fn prompt_at_launch(handle: AppHandle) {
             .message(format!(
                 "The update couldn't be installed.\n\n{e}\n\nYou can try again from the update button in the sidebar."
             ))
-            .title("Pi Dash update failed")
+            .title("Open Dash update failed")
             .kind(MessageDialogKind::Error)
             .show(|_| {});
         announce(&handle);
@@ -595,7 +595,7 @@ mod tests {
         let message = launch_dialog_message(&fake("0.4.0"));
         assert_eq!(
             message,
-            "Pi Dash 0.4.0 is available (you have 0.3.3).\n\n\
+            "Open Dash 0.4.0 is available (you have 0.3.3).\n\n\
              Install now? The app will restart automatically."
         );
     }
@@ -605,7 +605,7 @@ mod tests {
         let message = launch_dialog_message(&fake_with_notes("0.4.0", "Fixes the sync race."));
         assert_eq!(
             message,
-            "Pi Dash 0.4.0 is available (you have 0.3.3).\n\nFixes the sync race.\n\n\
+            "Open Dash 0.4.0 is available (you have 0.3.3).\n\nFixes the sync race.\n\n\
              Install now? The app will restart automatically."
         );
     }
@@ -648,26 +648,42 @@ mod tests {
     fn deb_install_is_not_served_by_the_generic_appimage_entry() {
         // PIDESKAPP-59: the only Linux entry is the AppImage payload.
         let manifest = manifest_with(&["linux-x86_64"]);
-        assert!(!manifest_may_serve(Some(BundleType::Deb), Some("x86_64"), &manifest));
+        assert!(!manifest_may_serve(
+            Some(BundleType::Deb),
+            Some("x86_64"),
+            &manifest
+        ));
     }
 
     #[test]
     fn deb_install_is_served_by_its_own_entry() {
         let manifest = manifest_with(&["linux-x86_64", "linux-x86_64-deb"]);
-        assert!(manifest_may_serve(Some(BundleType::Deb), Some("x86_64"), &manifest));
+        assert!(manifest_may_serve(
+            Some(BundleType::Deb),
+            Some("x86_64"),
+            &manifest
+        ));
     }
 
     #[test]
     fn msi_install_is_not_served_by_the_generic_nsis_entry() {
         // PIDESKAPP-91: the only Windows entry is the NSIS payload.
         let manifest = manifest_with(&["windows-x86_64"]);
-        assert!(!manifest_may_serve(Some(BundleType::Msi), Some("x86_64"), &manifest));
+        assert!(!manifest_may_serve(
+            Some(BundleType::Msi),
+            Some("x86_64"),
+            &manifest
+        ));
     }
 
     #[test]
     fn msi_install_is_served_by_its_own_entry() {
         let manifest = manifest_with(&["windows-x86_64", "windows-x86_64-msi"]);
-        assert!(manifest_may_serve(Some(BundleType::Msi), Some("x86_64"), &manifest));
+        assert!(manifest_may_serve(
+            Some(BundleType::Msi),
+            Some("x86_64"),
+            &manifest
+        ));
     }
 
     #[test]
@@ -683,7 +699,11 @@ mod tests {
     #[test]
     fn nsis_install_keeps_working_via_the_generic_entry() {
         let manifest = manifest_with(&["windows-x86_64"]);
-        assert!(manifest_may_serve(Some(BundleType::Nsis), Some("x86_64"), &manifest));
+        assert!(manifest_may_serve(
+            Some(BundleType::Nsis),
+            Some("x86_64"),
+            &manifest
+        ));
     }
 
     #[test]
@@ -709,8 +729,16 @@ mod tests {
             serde_json::json!({"version": "0.4.0"}),
             serde_json::json!({"version": "0.4.0", "url": "https://dl.example.com/x", "signature": "s"}),
         ] {
-            assert!(manifest_may_serve(Some(BundleType::Deb), Some("x86_64"), &manifest));
-            assert!(manifest_may_serve(Some(BundleType::Msi), Some("x86_64"), &manifest));
+            assert!(manifest_may_serve(
+                Some(BundleType::Deb),
+                Some("x86_64"),
+                &manifest
+            ));
+            assert!(manifest_may_serve(
+                Some(BundleType::Msi),
+                Some("x86_64"),
+                &manifest
+            ));
         }
         // macOS bundles and unstamped dev builds keep today's behavior.
         let manifest = manifest_with(&["linux-x86_64"]);

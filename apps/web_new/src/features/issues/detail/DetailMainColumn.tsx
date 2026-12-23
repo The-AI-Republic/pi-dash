@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Detail main column (parity/specs/issues.md §13, ISS-144–147). Owns the
@@ -13,7 +13,7 @@
 // (ISS-231) sits beside the save indicator; the community build renders
 // nothing there.
 
-import type { Issue } from "@pidash/api-client";
+import type { Issue } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

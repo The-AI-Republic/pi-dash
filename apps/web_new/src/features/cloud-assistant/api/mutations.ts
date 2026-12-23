@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cloud assistant writes (parity/specs/cloud.md §7, CLOUD-032/033). Each
@@ -24,7 +24,7 @@ import {
   type LlmConfigTestResult,
   type OpenAILoginStatus,
   type OpenAILoginStart,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { getAppClient } from "../../../core/api/client.js";

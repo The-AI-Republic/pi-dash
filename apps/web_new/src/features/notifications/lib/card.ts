@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Inbox card data (written from parity/specs/notifications.md §4, §9,
@@ -10,7 +10,7 @@
 // description) resolve to null and the list skips them. Summary
 // sentences are fresh wording over the change vocabulary; kinds outside
 // it fall back to a verb-based sentence with the raw new value.
-import type { NotificationItem } from "@pidash/api-client";
+import type { NotificationItem } from "@open-dash/api-client";
 
 /** The narrowed activity payload behind one card's summary. */
 export interface NotificationChange {

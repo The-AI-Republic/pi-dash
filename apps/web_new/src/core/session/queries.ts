@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Session queries: the current user, the workspaces they belong to, and
@@ -15,7 +15,7 @@ import {
   type ApiClient,
   type Workspace,
   type WorkspaceList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { REFERENCE_STALE_TIME_MS } from "../query/client.js";
 

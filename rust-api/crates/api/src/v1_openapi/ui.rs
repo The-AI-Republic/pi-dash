@@ -274,7 +274,7 @@ mod tests {
         );
         assert!(headers.get(axum::http::header::VARY).is_none());
         let body = body_text(response).await;
-        assert!(body.contains("<title>The Pi Dash REST API</title>"));
+        assert!(body.contains("<title>The Open Dash REST API</title>"));
         assert!(body.contains("swagger-ui-bundle"));
         assert!(body.contains("url: \"/api/schema/\""));
         assert_eq!(normalize(&body), SWAGGER_UI_TEMPLATE);
@@ -317,7 +317,7 @@ mod tests {
         assert!(headers.get(axum::http::header::VARY).is_none());
         let body = body_text(response).await;
         assert_eq!(body, REDOC_TEMPLATE);
-        assert!(body.contains("<title>The Pi Dash REST API</title>"));
+        assert!(body.contains("<title>The Open Dash REST API</title>"));
         assert!(body.contains("<redoc spec-url=\"/api/schema/\">"));
     }
 

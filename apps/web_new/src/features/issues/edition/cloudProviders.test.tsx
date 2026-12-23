@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cloud issues providers (NEWFRONT-984): the team-project and type
@@ -19,8 +19,8 @@ const mocks = vi.hoisted(() => ({
   useIssueActivities: vi.fn(),
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   listProjects: mocks.listProjects,
   listIssueTypes: mocks.listIssueTypes,
   getIssue: mocks.getIssue,

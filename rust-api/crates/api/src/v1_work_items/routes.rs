@@ -523,6 +523,10 @@ mod tests {
                 "DELETE",
                 format!("/api/v1/workspaces/acme/projects/p1/pages/{pk}/archive/"),
             ),
+            (
+                "POST",
+                format!("/api/v1/workspaces/acme/projects/p1/pages/{pk}/move/"),
+            ),
             // PIDASHCONV-677: the three search paths + the move path.
             (
                 "GET",

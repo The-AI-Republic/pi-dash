@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One row of the issue timeline: the 1px rail, the 28px type badge hung on
@@ -7,7 +7,7 @@
 // and last rows drop their outer padding so the rail stops at the end
 // badges instead of running past them.
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import * as React from "react";
 
 /** Where a row sits in the timeline, for trimming the rail. */

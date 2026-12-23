@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Calendar geometry (parity/specs/agents.md §5, AGT-015/016): whole weeks
 // Sunday to Saturday, month grids on the same week boundary, day bucketing,
 // the minute-to-pixel mapping and the packing rules for crowded days.
 import { describe, expect, it } from "vitest";
-import type { SchedulerOccurrence } from "@pidash/api-client";
+import type { SchedulerOccurrence } from "@open-dash/api-client";
 
 import {
   DAY_HEIGHT,

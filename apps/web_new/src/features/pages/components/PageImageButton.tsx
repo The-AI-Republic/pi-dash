@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Image toolbar entry (parity/specs/pages.md §5.3, PAGE-034). One square
@@ -8,7 +8,7 @@
 // failed upload reports through the caller's notice rather than inserting
 // a broken node.
 
-import { Spinner, Tooltip } from "@pidash/kit";
+import { Spinner, Tooltip } from "@open-dash/kit";
 import { ImagePlus } from "lucide-react";
 import * as React from "react";
 import { createPortal } from "react-dom";

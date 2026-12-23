@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Agent activity panel (NEWFRONT-555, RUN-043). Renders the runner's live
@@ -6,8 +6,8 @@
 // its own interval, so the relative age and the badge age visibly between
 // server polls.
 
-import { Badge } from "@pidash/kit";
-import type { RunnerLiveState } from "@pidash/api-client";
+import { Badge } from "@open-dash/kit";
+import type { RunnerLiveState } from "@open-dash/api-client";
 import * as React from "react";
 
 import {

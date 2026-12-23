@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Issues-header analytics entry (parity/specs/issues.md §9, ISS-107).
@@ -11,7 +11,7 @@
 // module detail (MOD-032, NEWFRONT-802) mounts it with a module scope. The
 // desktop trigger stays member+.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { ChartColumn } from "lucide-react";
 import * as React from "react";
 

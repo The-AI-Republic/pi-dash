@@ -1,4 +1,4 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
@@ -329,7 +329,23 @@ async fn open_in_browser(app: tauri::AppHandle, url: String) -> Result<(), Strin
         .map_err(|e| e.to_string())
 }
 
-/// Process an incoming `pidash://auth/callback?code=<>&state=<>` deep link.
+/// URL schemes the desktop registers with the OS. `opendash` is the Open
+/// Dash name; `pidash` stays registered for good, because the server keeps
+/// sending it to builds that never asked for `opendash` (the sign-in handoff
+/// adds `desktop_scheme=opendash` from this release on) and the OS routes a
+/// scheme to whichever install registered it.
+const DEEP_LINK_SCHEMES: [&str; 2] = ["pidash", "opendash"];
+
+/// Whether `parsed` is the sign-in callback, `<scheme>://auth/callback`,
+/// for one of [`DEEP_LINK_SCHEMES`].
+fn is_auth_callback(parsed: &Url) -> bool {
+    DEEP_LINK_SCHEMES.contains(&parsed.scheme())
+        && parsed.host_str() == Some("auth")
+        && parsed.path() == "/callback"
+}
+
+/// Process an incoming `opendash://auth/callback?code=<>&state=<>` (or
+/// `pidash://…`) deep link.
 ///
 /// The identity provider redirected the system browser directly to this
 /// custom scheme — RFC 8252 native-app flow. The desktop is registered with
@@ -345,10 +361,7 @@ fn handle_deep_link(app: &tauri::AppHandle, url: &str) {
         eprintln!("deep-link: invalid URL: {url}");
         return;
     };
-    if parsed.scheme() != "pidash"
-        || parsed.host_str() != Some("auth")
-        || parsed.path() != "/callback"
-    {
+    if !is_auth_callback(&parsed) {
         eprintln!("deep-link: ignoring unrecognized URL: {url}");
         return;
     }
@@ -494,7 +507,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // in the startup eprintln below for support-debugging.
     let oss_sha = option_env!("PI_DASH_OSS_SHA").unwrap_or("<unset>");
     let mode = if hot_reload { "hot-reload" } else { "bundled" };
-    eprintln!("Pi Dash: mode={mode} server target {target_url_str} (oss-sha {oss_sha})");
+    eprintln!("Open Dash: mode={mode} server target {target_url_str} (oss-sha {oss_sha})");
     let target_url = Url::parse(target_url_str)?;
     let api_url = Url::parse(api_base_for(
         option_env!("VITE_API_BASE_URL"),
@@ -508,7 +521,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         && let Some(baked) = baked_api_base_mismatch(option_env!("PIDASH_BAKED_API_BASE"), &api_url)
     {
         eprintln!(
-            "Pi Dash: WARNING the bundled SPA was built against API base {baked} but this \
+            "Open Dash: WARNING the bundled SPA was built against API base {baked} but this \
              binary's native transport serves {} — API requests will bypass it and go out \
              without session cookies (401s). Rebuild both with the same VITE_API_BASE_URL \
              (PI_DASH_URL only sets the sign-in target).",
@@ -545,7 +558,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // from dist_guard::check_dist_bundle, the check the release guard uses.
     if !hot_reload && option_env!("PIDASH_DIST_VALID") == Some("0") {
         eprintln!(
-            "Pi Dash: WARNING dist/ looks like the 118-byte placeholder — the window will \
+            "Open Dash: WARNING dist/ looks like the 118-byte placeholder — the window will \
              render blank/Loading forever. Run `cargo tauri dev` (which invokes \
              desktop/scripts/dev-prep.sh) instead of plain `cargo build`/`cargo run`, \
              or set PIDASH_DESKTOP_HOT_RELOAD=1 to load from a dev server."
@@ -621,16 +634,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             pidash_cli::detect_pidash_cli,
             pidash_cli::install_pidash_cli,
             pidash_cli::pidash_cli_login,
-            // Direct local chat with the Pi Dash Agent (PDASHOSS01-159):
+            // Direct local chat with the Open Dash Agent (PDASHOSS01-159):
             // these reach the daemon over its IPC socket and stream Chat*
             // frames back to the webview as `chat://frame` events — never via
-            // the Pi Dash cloud chat relay.
+            // the Open Dash cloud chat relay.
             chat::chat_warm,
             chat::chat_send,
             chat::chat_cancel,
             chat::chat_close,
             chat::chat_decide,
-            // The computer's Pi Dash daemon (design §4.4–§4.8, §10, §12):
+            // The computer's Open Dash daemon (design §4.4–§4.8, §10, §12):
             // the app is a client over its standard control socket and never
             // starts, stops or re-roots it.
             daemon::daemon_discover,
@@ -669,7 +682,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             updates::desktop_install_update,
             about::desktop_about,
             // Direct local chat history: stored on this machine only, per
-            // account, never relayed to or stored by the Pi Dash server.
+            // account, never relayed to or stored by the Open Dash server.
             chat_history::chat_create_session,
             chat_history::chat_list_sessions,
             chat_history::chat_get_session,
@@ -746,7 +759,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     serde_json::to_string(&api_origin)?,
                     native_session
                 ))
-                .title("Pi Dash")
+                .title("Open Dash")
                 .inner_size(1400.0, 900.0)
                 .min_inner_size(800.0, 600.0)
                 .resizable(true)
@@ -849,15 +862,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let menu = MenuBuilder::new(app).items(&[&view]).build()?;
             app.set_menu(menu)?;
 
-            let tray_show = MenuItemBuilder::with_id("tray_show", "Show Pi Dash").build(app)?;
-            let tray_quit = MenuItemBuilder::with_id("tray_quit", "Quit Pi Dash").build(app)?;
+            let tray_show = MenuItemBuilder::with_id("tray_show", "Show Open Dash").build(app)?;
+            let tray_quit = MenuItemBuilder::with_id("tray_quit", "Quit Open Dash").build(app)?;
             let tray_menu = MenuBuilder::new(app)
                 .items(&[&tray_show])
                 .separator()
                 .items(&[&tray_quit])
                 .build()?;
             let mut tray_builder = TrayIconBuilder::with_id("main")
-                .tooltip("Pi Dash")
+                .tooltip("Open Dash")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
@@ -905,7 +918,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             });
 
-            // On Linux/Windows the OS routes `pidash://` by launching a
+            // On Linux/Windows the OS routes `opendash://` and `pidash://` by launching a
             // new app instance; the bundler registers the scheme at install
             // time, but for dev builds and re-installs we also register at
             // runtime. macOS reads the scheme from `Info.plist` and routes
@@ -916,10 +929,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // write this version's WindowsApps path into HKCU, which goes
             // stale on the next Store update and outlives an uninstall.
             #[cfg(any(target_os = "linux", target_os = "windows"))]
-            if !std::env::current_exe().is_ok_and(|exe| is_msix_install(&exe))
-                && let Err(e) = app.deep_link().register("pidash")
-            {
-                eprintln!("deep-link: register failed: {e}");
+            if !std::env::current_exe().is_ok_and(|exe| is_msix_install(&exe)) {
+                for scheme in DEEP_LINK_SCHEMES {
+                    if let Err(e) = app.deep_link().register(scheme) {
+                        eprintln!("deep-link: register {scheme} failed: {e}");
+                    }
+                }
             }
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
@@ -971,6 +986,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sign_in_callback_is_accepted_on_both_schemes() {
+        for url in [
+            "opendash://auth/callback?code=a&state=b",
+            "pidash://auth/callback?code=a&state=b",
+        ] {
+            assert!(is_auth_callback(&Url::parse(url).unwrap()), "{url}");
+        }
+        for url in [
+            "other://auth/callback?code=a",
+            "opendash://callback?code=a",
+            "opendash://auth/other",
+            "https://auth/callback",
+        ] {
+            assert!(!is_auth_callback(&Url::parse(url).unwrap()), "{url}");
+        }
+    }
+
+    #[test]
+    fn bundled_schemes_match_runtime_registration() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let schemes: Vec<&str> = conf["plugins"]["deep-link"]["desktop"]["schemes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s.as_str().unwrap())
+            .collect();
+        assert_eq!(schemes, DEEP_LINK_SCHEMES);
+    }
 
     #[test]
     fn msix_installs_are_detected_by_their_package_directory() {

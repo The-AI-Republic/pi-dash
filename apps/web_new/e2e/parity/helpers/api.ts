@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Server-state assertions for parity scenarios (NEWFRONT-19). The driver
@@ -15210,7 +15210,7 @@ export async function serverPageRequestStatus(
 // Appended; existing helpers above are untouched per the shared harness
 // contract. POST /api/workspaces/ unconditionally queues the workspace_seed
 // celery task, which creates exactly one project NAMED AFTER THE WORKSPACE
-// seconds to minutes later (the seed file's "Pi Dash Demo Project" title is
+// seconds to minutes later (the seed file's "Open Dash Demo Project" title is
 // discarded; only its description and demo content survive). Specs that
 // provision a fresh workspace and then assert emptiness or exact counts race
 // that task: on a fast worker the seed lands before the assertion and fails
@@ -15545,19 +15545,19 @@ export async function serverPagesRowEnableGuestViewAll(
   if (!res.ok) throw new Error(`[parity] project guest-view patch failed with HTTP ${res.status}.`);
 }
 
-/** Move-attempt status without throwing (the community tree carries no move route). */
+/** Cross-project move status without throwing (204 moved; 400/403/404 refusals). */
 export async function serverMovePageStatus(
   workspaceSlug: string,
   projectId: string,
   pageId: string,
-  newProjectId: string,
+  targetProjectId: string,
   sessionCookie: string,
   apiBase: string = apiBaseFromEnv()
 ): Promise<number> {
   const res = await fetch(`${apiBase}/api/workspaces/${workspaceSlug}/projects/${projectId}/pages/${pageId}/move/`, {
     method: "POST",
     headers: { cookie: sessionCookie, "content-type": "application/json" },
-    body: JSON.stringify({ new_project_id: newProjectId }),
+    body: JSON.stringify({ project_id: targetProjectId }),
   });
   return res.status;
 }

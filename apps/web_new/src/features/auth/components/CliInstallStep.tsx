@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // CLI-install onboarding step (AUTH-030, browser builds only). Per-OS
@@ -6,10 +6,11 @@
 // per command block, and two continue actions that advance identically
 // and store nothing. Written from parity/specs/auth.md.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { notifyError } from "../../../shared/shell/index.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 import { CLI_INSTALL_TABS, copyInstallCommand, detectCliInstallTab, type CliInstallTab } from "../onboarding.js";
 
 export const CLI_COPY_FAILED_TITLE = "Could not copy the command";
@@ -37,16 +38,16 @@ export function CliInstallStep({ onAdvance }: CliInstallStepProps): React.ReactE
     <section aria-labelledby="cli-install-heading" className="flex flex-col gap-(--space-6)">
       <div className="flex flex-col gap-(--space-2)">
         <h1 id="cli-install-heading" className="text-h2 text-(--text)">
-          Connect your AI agents with Pi Dash
+          Connect your AI agents with {PRODUCT_NAME}
         </h1>
         <p className="text-body text-(--text-muted)">
-          The Pi Dash CLI is the link between your AI agents and Pi Dash: it is how you hand tasks to those agents. It
-          has to live on whichever machine hosts your coding agent, because that is where the work happens.
+          The Open Dash CLI is the link between your AI agents and Open Dash: it is how you hand tasks to those agents.
+          It has to live on whichever machine hosts your coding agent, because that is where the work happens.
         </p>
       </div>
 
       <div role="note" className="text-body rounded-(--radius-control) bg-(--subtle) p-(--space-4) text-(--text)">
-        Pi Dash runs on the CLI plus coding agents from end to end — installing now saves a round trip later.
+        Open Dash runs on the CLI plus coding agents from end to end — installing now saves a round trip later.
       </div>
 
       <div role="group" aria-label="Operating system" className="flex gap-(--space-2)">

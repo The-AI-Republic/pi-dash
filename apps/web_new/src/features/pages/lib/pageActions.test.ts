@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Row menu builder (parity/specs/pages.md §3.8; PAGE-010–017). The pinned
@@ -156,10 +156,18 @@ describe("pageRowActions", () => {
     expect(entries.map((entry) => entry.label)).toContain(PAGE_ACTION_MOVE_TO);
   });
 
-  it("offers the cross-project move only where the edition enables it", () => {
+  it("offers the cross-project move whenever the caller may move (member or admin)", () => {
     expect(labels(OWNER)).not.toContain(PAGE_ACTION_MOVE);
+    expect(labels(MEMBER)).not.toContain(PAGE_ACTION_MOVE);
     expect(labels({ ...OWNER, move: true })).toContain(PAGE_ACTION_MOVE);
+    expect(labels({ ...MEMBER, move: true })).toContain(PAGE_ACTION_MOVE);
     expect(PAGE_ACTION_MOVE).toBe("Move to project…");
+  });
+
+  it("hides the cross-project move on a locked page", () => {
+    const entries = labels({ ...OWNER, move: true, locked: true });
+    expect(entries).toContain(PAGE_ACTION_UNLOCK);
+    expect(entries).not.toContain(PAGE_ACTION_MOVE);
   });
 
   it("keeps a member's menu free of every state switch", () => {

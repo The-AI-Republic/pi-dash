@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Member option shaping (parity/specs/issues.md §17, ISS-208). Project
@@ -7,7 +7,7 @@
 // scope the directory itself is the option source. Guests are never
 // offered. Deactivated directory entries render suspended. Sorting puts
 // the signed-in member first, then the selected members.
-import type { ProjectMemberList, WorkspaceMemberList } from "@pidash/api-client";
+import type { ProjectMemberList, WorkspaceMemberList } from "@open-dash/api-client";
 
 import { ROLE_GUEST } from "../../core/session/permissions.js";
 

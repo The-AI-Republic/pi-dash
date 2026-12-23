@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Join-project dialog (SHELL-035). Confirming adds the caller to the
 // project and lands them in its work items; the shared join mutation
 // refreshes the workspace subtree so the card flips to member state. A
 // refused join toasts and keeps the dialog open.
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { useJoinProject } from "../../auth/index.js";

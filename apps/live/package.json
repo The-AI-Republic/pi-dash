@@ -4,7 +4,7 @@
   "private": true,
   "description": "A realtime collaborative server powers Pi Dash's rich text editor",
   "license": "AGPL-3.0-only",
-  "author": "Pi Dash Software Inc.",
+  "author": "AI Republic, Inc.",
   "type": "module",
   "main": "./dist/start.mjs",
   "module": "./dist/start.mjs",

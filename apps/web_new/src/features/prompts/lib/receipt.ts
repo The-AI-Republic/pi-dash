@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Receipt presentation model (parity/specs/agents.md §7, AGT-028-031).
@@ -7,7 +7,7 @@
 // numbered composition, the automatic-run contrast and the target the
 // preview form collects. Pure: no queries or components.
 
-import type { CompiledPrompt, PromptPreviewInput, ResolvedPromptSection } from "@pidash/api-client";
+import type { CompiledPrompt, PromptPreviewInput, ResolvedPromptSection } from "@open-dash/api-client";
 
 import type { PromptKind } from "./sections.js";
 

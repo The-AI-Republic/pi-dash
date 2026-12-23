@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { dirname, resolve } from "node:path";
@@ -77,13 +77,13 @@ export default defineConfig(({ mode }) => {
       alias: [
         // Resolve the workspace client to source so dev/test/typecheck
         // never depend on a prior package build; CI builds it anyway.
-        { find: "@pidash/api-client", replacement: resolve(here, "../../packages/api-client/src/index.ts") },
+        { find: "@open-dash/api-client", replacement: resolve(here, "../../packages/api-client/src/index.ts") },
         // Same for the design system now that screens render kit components.
         // Exact match only: the kit CSS entries must keep resolving to the
         // built package (see styles/app.css).
-        { find: /^@pidash\/kit$/, replacement: resolve(here, "../../packages/kit/src/index.ts") },
+        { find: /^@open-dash\/kit$/, replacement: resolve(here, "../../packages/kit/src/index.ts") },
         // Single edition swap point: PIDASH_EDITION_MODULE or oss.ts.
-        { find: "@pidash/edition", replacement: editionModule },
+        { find: "@open-dash/edition", replacement: editionModule },
         // Public sources for the edition module: the private cloud module
         // imports its slot components from public web_new through here
         // (maintainer decision 2026-10-18), so no checkout layout is

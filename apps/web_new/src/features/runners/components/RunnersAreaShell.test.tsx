@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Area shell (NEWFRONT-540, RUN-001/RUN-004). Loading renders nothing; the
 // denial renders inside the supplied chrome without the rail; the admitted
 // shell composes rail plus a content main carrying the tab strip.
-import type { Runner } from "@pidash/api-client";
+import type { Runner } from "@open-dash/api-client";
 import { render, screen } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -75,12 +75,12 @@ describe("RunnersAreaShell", () => {
         access="allowed"
         runners={[runner]}
         pathname="/acme/runners"
-        localContacts={[{ id: "pidash-builtin", name: "Pi Dash Agent", label: "Local", unavailableReason: null }]}
+        localContacts={[{ id: "pidash-builtin", name: "Open Dash Agent", label: "Local", unavailableReason: null }]}
       >
         <p>child</p>
       </RunnersAreaShell>
     );
-    expect(screen.getByText("Pi Dash Agent")).toBeInTheDocument();
+    expect(screen.getByText("Open Dash Agent")).toBeInTheDocument();
   });
 
   it("composes the rail and the content column for an admitted viewer", () => {

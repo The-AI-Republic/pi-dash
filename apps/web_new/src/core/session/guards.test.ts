@@ -1,8 +1,8 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import type { QueryClient } from "@tanstack/react-query";
-import { ApiError, type Me, type Profile } from "@pidash/api-client";
+import { ApiError, type Me, type Profile } from "@open-dash/api-client";
 import { describe, expect, it, vi } from "vitest";
 
 import {

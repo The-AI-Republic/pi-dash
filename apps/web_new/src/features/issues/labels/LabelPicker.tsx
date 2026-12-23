@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared label picker (parity/specs/issues.md §§11/13, ISS-132/159):
@@ -8,8 +8,8 @@
 // plus Enter to create inline (random color) while non-admins see an
 // empty-result note. Selection is controlled: callers PATCH label_ids.
 
-import type { Label } from "@pidash/api-client";
-import { Button, Input, Popover, cn } from "@pidash/kit";
+import type { Label } from "@open-dash/api-client";
+import { Button, Input, Popover, cn } from "@open-dash/kit";
 import { Check, ChevronDown, Tags } from "lucide-react";
 import * as React from "react";
 

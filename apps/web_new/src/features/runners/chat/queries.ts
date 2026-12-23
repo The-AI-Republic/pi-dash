@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runner-chat reads (NEWFRONT-549, RUN-026/032). The header's runner comes
@@ -8,7 +8,7 @@
 // that already has a transcript.
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { getChatSession, type ApiClient } from "@pidash/api-client";
+import { getChatSession, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { chatKeys } from "./keys.js";

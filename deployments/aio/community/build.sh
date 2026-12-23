@@ -4,7 +4,7 @@ set -e
 
 DIST_DIR=${DIST_DIR:-./dist}
 CPU_ARCH=$(uname -m)
-IMAGE_NAME=${IMAGE_NAME:-airepublic/pi-dash-aio-community}
+IMAGE_NAME=${IMAGE_NAME:-airepublic/open-dash-aio-community}
 
 
 # loop though all flags and set the variables
@@ -94,19 +94,19 @@ update_env_file(){
 }
 
 build_dist_files(){
-    cp ./variables.env $DIST_DIR/pi_dash.env
+    cp ./variables.env $DIST_DIR/open_dash.env
     cp ../../../apps/proxy/Caddyfile.aio.ce $DIST_DIR/Caddyfile
 
-    echo "" >> $DIST_DIR/pi_dash.env
-    echo "" >> $DIST_DIR/pi_dash.env
+    echo "" >> $DIST_DIR/open_dash.env
+    echo "" >> $DIST_DIR/open_dash.env
 
-    # update the pi_dash.env file with the APP_RELEASE_VERSION
-    update_env_file $DIST_DIR/pi_dash.env "APP_RELEASE_VERSION" "$APP_RELEASE_VERSION"
-    update_env_file $DIST_DIR/pi_dash.env "APP_RELEASE" "$APP_RELEASE_VERSION"
-    update_env_file $DIST_DIR/pi_dash.env "APP_VERSION" "$APP_RELEASE_VERSION"
+    # update the open_dash.env file with the APP_RELEASE_VERSION
+    update_env_file $DIST_DIR/open_dash.env "APP_RELEASE_VERSION" "$APP_RELEASE_VERSION"
+    update_env_file $DIST_DIR/open_dash.env "APP_RELEASE" "$APP_RELEASE_VERSION"
+    update_env_file $DIST_DIR/open_dash.env "APP_VERSION" "$APP_RELEASE_VERSION"
     
-    update_env_file $DIST_DIR/pi_dash.env "API_BASE_URL" "http://localhost:3004"
-    update_env_file $DIST_DIR/pi_dash.env "SITE_ADDRESS" ":80"
+    update_env_file $DIST_DIR/open_dash.env "API_BASE_URL" "http://localhost:3004"
+    update_env_file $DIST_DIR/open_dash.env "SITE_ADDRESS" ":80"
 
 
     # print docker build command

@@ -1,4 +1,4 @@
-# Copyright (c) Pi Dash contributors
+# Copyright (c) Open Dash contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 # The AIO compose bundle (deployments/aio/community): its shape, start.sh's
@@ -28,7 +28,7 @@ on:
   workflow_dispatch:
     inputs:
       aio_release:
-        description: "Also boot airepublic/pi-dash-aio-community:<tag> (empty: proxy routes only)"
+        description: "Also boot airepublic/open-dash-aio-community:<tag> (empty: proxy routes only)"
         required: false
         default: ""
 

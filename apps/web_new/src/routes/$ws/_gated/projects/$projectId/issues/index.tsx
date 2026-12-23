@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project issues (parity/specs/issues.md §1 and §9, ISS-001–006 and
@@ -8,7 +8,7 @@
 // while the measured initial closure keeps only the route definition.
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { isProjectGateError } from "../../../../../../features/auth/denials.js";

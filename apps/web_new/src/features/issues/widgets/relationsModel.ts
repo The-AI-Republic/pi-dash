@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Relations model (parity/specs/issues.md §15, ISS-179/181/183). The
@@ -7,7 +7,7 @@
 // carries its direction wording and tone, and the inverse map is the
 // client's record of what the server stores for the other side.
 
-import type { IssueRelationType, IssueRelations, RelatedIssue } from "@pidash/api-client";
+import type { IssueRelationType, IssueRelations, RelatedIssue } from "@open-dash/api-client";
 import type { LucideIcon } from "lucide-react";
 import { CircleDot, CircleSlash, GitCompareArrows, XCircle } from "lucide-react";
 

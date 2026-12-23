@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Webhook event rules (parity/specs/workspace-settings.md §19/§21,
 // WSET-020/022): the default, the mode round trip, toggles and submit.
 import { describe, expect, it } from "vitest";
 
-import type { WorkspaceWebhook } from "@pidash/api-client";
+import type { WorkspaceWebhook } from "@open-dash/api-client";
 import {
   ALL_EVENTS,
   eventSelectionFor,

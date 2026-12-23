@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Chat against the bundled local engine (NEWFRONT-553, RUN-033-036). The
@@ -11,7 +11,7 @@
 // Registered only when the platform exposes the local chat capability:
 // the web and cloud bundles never construct this transport.
 
-import type { ChatEvent, ChatMessage, ChatSession, Runner, RunnerStatus } from "@pidash/api-client";
+import type { ChatEvent, ChatMessage, ChatSession, Runner, RunnerStatus } from "@open-dash/api-client";
 
 import type { LocalChatApi, LocalChatDecision, LocalChatFrame } from "../../../core/platform/index.js";
 import type { ChatSubscriptionHandlers, ChatTransport } from "./transport.js";
@@ -238,7 +238,7 @@ export function pidashAgentRunnerRow(): Runner {
   const status: RunnerStatus = "online";
   return {
     id: BUILTIN_CHAT_ID,
-    name: "Pi Dash Agent",
+    name: "Open Dash Agent",
     status,
     host_label: "",
     provisioning: "manual",
@@ -327,7 +327,7 @@ export function createLocalChatTransport(deps: LocalTransportDeps): LocalChatTra
 
   const account = (): string => {
     const value = deps.account();
-    if (value === "") throw new Error("Sign in to use the Pi Dash Agent.");
+    if (value === "") throw new Error("Sign in to use the Open Dash Agent.");
     return value;
   };
 
@@ -665,7 +665,7 @@ export function createLocalChatTransport(deps: LocalTransportDeps): LocalChatTra
       // The id, not the route slug: the machine resolved the chat's own
       // directory from it at create time, and the native read creates a
       // different directory for any other value.
-      if (workspaceId === "") throw new Error("Open a workspace to see the Pi Dash Agent's working copy.");
+      if (workspaceId === "") throw new Error("Open a workspace to see the Open Dash Agent's working copy.");
       return api.workingDir(owner, workspaceId, runnerId);
     },
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Archived-cycle analytics selectors (parity/specs/archives.md §5.6,
@@ -12,7 +12,7 @@
 // points measure would need per-group estimate points the archived
 // record does not carry, so the peek never offers one.
 
-import type { ArchivedCycleDetail, CycleCompletionChart, CycleProgress } from "@pidash/api-client";
+import type { ArchivedCycleDetail, CycleCompletionChart, CycleProgress } from "@open-dash/api-client";
 
 import { progressShare, selectStateGroupRows, type CycleDistributionRow } from "../../cycles/index.js";
 

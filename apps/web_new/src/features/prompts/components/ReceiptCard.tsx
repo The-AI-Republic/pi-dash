@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Receipt card (parity/specs/agents.md §7, AGT-028-030). Collapsed it
@@ -7,7 +7,7 @@
 // automatic-run variant when the viewer holds overrides, and, for
 // admins, the render-against-real-data form.
 
-import { Badge } from "@pidash/kit";
+import { Badge } from "@open-dash/kit";
 import * as React from "react";
 
 import { sourceBadgeFor, PROMPT_KIND_LABELS } from "../lib/sections.js";

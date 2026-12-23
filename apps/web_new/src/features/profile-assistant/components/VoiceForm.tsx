@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The voice-dictation form (parity/specs/profile.md §10, PROF-022). It
@@ -9,8 +9,8 @@
 // switch is off the section narrows: no form at all, and the remove
 // control only while a key is still stored.
 
-import type { SttConfig } from "@pidash/api-client";
-import { Button } from "@pidash/kit";
+import type { SttConfig } from "@open-dash/api-client";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import {

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Worklog presentation rules (parity/specs/issues.md §16, ISS-206, cloud
@@ -6,7 +6,7 @@
 // render, plus the shared titles and notices. The month names are pinned
 // here so entry dates read identically in every browser locale.
 
-import type { WorklogEntry } from "@pidash/api-client";
+import type { WorklogEntry } from "@open-dash/api-client";
 
 /** Sidebar section heading, shared by the section and its empty check. */
 export const WORKLOG_SECTION_TITLE = "Worklog";

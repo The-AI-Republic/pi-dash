@@ -283,13 +283,13 @@ jobs:
           # The active system (NEWPIDASH-382): web_new, live and the Rust
           # API. The old frontends (pi-dash-frontend, pi-dash-space,
           # pi-dash-admin) are frozen and no longer built.
-          - image: pi-dash-web-new
+          - image: open-dash-web-new
             context: .
             dockerfile: ./apps/web_new/Dockerfile.web-new
-          - image: pi-dash-live
+          - image: open-dash-live
             context: .
             dockerfile: ./apps/live/Dockerfile.live
-          - image: pi-dash-api
+          - image: open-dash-api
             context: .
             dockerfile: ./rust-api/Dockerfile.api
           # The frozen Django fallback release (NEWPIDASH-379; schema-gated
@@ -298,7 +298,7 @@ jobs:
           - image: pi-dash-backend
             context: ./apps/api
             dockerfile: ./apps/api/Dockerfile.api
-          - image: pi-dash-proxy
+          - image: open-dash-proxy
             context: ./apps/proxy
             dockerfile: ./apps/proxy/Dockerfile.ce
     steps:
@@ -370,7 +370,7 @@ jobs:
       - name: Build AIO image
         uses: ./.github/actions/build-image
         with:
-          image-name: pi-dash-aio-community
+          image-name: open-dash-aio-community
           build-context: ./deployments/aio/community
           dockerfile-path: ./deployments/aio/community/Dockerfile
           buildx-platforms: ${{ needs.branch_build_setup.outputs.gh_buildx_platforms }}
@@ -695,7 +695,9 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
-          flags=()
+          # Never GitHub "Latest": that stays the runner's pidash-v release,
+          # which installed runners' updater and /releases/latest links read.
+          flags=(--latest=false)
           if [ "$(cat candidate/release/prerelease.txt)" = "true" ]; then flags+=(--prerelease); fi
           gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" \
             --title "$RELEASE_VERSION" \

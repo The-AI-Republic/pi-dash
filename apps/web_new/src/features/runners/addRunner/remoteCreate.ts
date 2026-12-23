@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cloud-driven runner creation (RUN-007). One create request, then a bounded
@@ -6,7 +6,7 @@
 // close aborts it without writing state. Dependencies are injected so the
 // loop's timing and cancellation are unit-testable without a real clock.
 
-import type { CreateRunnerStatus } from "@pidash/api-client";
+import type { CreateRunnerStatus } from "@open-dash/api-client";
 
 import { REMOTE_POLL_MS, REMOTE_TIMEOUT_MS, remoteFailureText, remoteStatusError, type RemoteState } from "./model.js";
 
