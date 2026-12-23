@@ -51,6 +51,9 @@ _SESSION_OPEN_PINS = [
     # DIFF-75 (NEWPIDASH-409): the assign envelope carries the project's
     # repository list after repo_ref; the seeded project has none.
     ("redeliver/repos", "NEWPIDASH-409", ABSENT, []),
+    # OPENDASH-510: Rust session open reports the project's current
+    # identifier so renamed runners self-update their local config.
+    ("project_identifier", "OPENDASH-510", ABSENT, "RPJ"),
 ]
 
 DAEMON = "/api/v1/runner"

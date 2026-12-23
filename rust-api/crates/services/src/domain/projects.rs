@@ -537,21 +537,23 @@ pub async fn apply_project_patch(
     } else {
         None
     };
-    project_patch_stmt(sets, now, actor, id)?
+    let updated = project_patch_stmt(sets, now, actor, id)?
         .exec(db)
         .await
         .map_err(into_sqlx)?;
-    if let (Some((workspace_id, old_identifier)), Some(new_ident)) = (before, new_identifier) {
-        record_identifier_rename(
-            db,
-            workspace_id,
-            id,
-            &old_identifier,
-            new_ident,
-            now,
-            Some(actor),
-        )
-        .await?;
+    if updated.rows_affected > 0 {
+        if let (Some((workspace_id, old_identifier)), Some(new_ident)) = (before, new_identifier) {
+            record_identifier_rename(
+                db,
+                workspace_id,
+                id,
+                &old_identifier,
+                new_ident,
+                now,
+                Some(actor),
+            )
+            .await?;
+        }
     }
     Ok(())
 }
@@ -790,21 +792,23 @@ pub async fn apply_update(
         .one(db)
         .await
         .map_err(into_sqlx)?;
-    project_update_stmt(project_id, upd)
+    let updated = project_update_stmt(project_id, upd)
         .exec(db)
         .await
         .map_err(into_sqlx)?;
-    if let Some(old_ident) = old_identifier {
-        record_identifier_rename(
-            db,
-            upd.workspace_id,
-            project_id,
-            &old_ident,
-            upd.identifier,
-            upd.updated_at,
-            Some(*upd.updated_by),
-        )
-        .await?;
+    if updated.rows_affected > 0 {
+        if let Some(old_ident) = old_identifier {
+            record_identifier_rename(
+                db,
+                upd.workspace_id,
+                project_id,
+                &old_ident,
+                upd.identifier,
+                upd.updated_at,
+                Some(*upd.updated_by),
+            )
+            .await?;
+        }
     }
     Ok(())
 }
