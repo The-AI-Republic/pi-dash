@@ -116,5 +116,5 @@ def test_daemon_desktop_enroll_denies_web_session(user_client, daemon_world):
     assert response.status_code == 403
     assert response.json() == {
         "error": "desktop_session_required",
-        "detail": "This endpoint is available to the Pi Dash desktop app.",
+        "detail": "This endpoint is available to the Open Dash desktop app.",
     }

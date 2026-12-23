@@ -24,7 +24,7 @@ from .conftest import DAEMON
 
 WEB = "/api/runners"
 FILE_NAME = "hello-pidash.txt"
-CONTENT = "Hello from Pi Dash!"
+CONTENT = "Hello from Open Dash!"
 
 pytestmark = pytest.mark.contract
 
@@ -213,7 +213,7 @@ def test_verified_completion_posts_content_and_moves_to_done(
     comments = _comments(seeder, issue_id)
     assert [c["comment_html"] for c in comments] == [
         "<p>The sample passed. The runner checked <code>hello-pidash.txt</code> in its "
-        "working directory and found:</p><pre><code>Hello from Pi Dash!</code></pre>"
+        "working directory and found:</p><pre><code>Hello from Open Dash!</code></pre>"
         f"<p>sha256: <code>{result['sha256']}</code></p>"
     ]
     assert comments[0]["speaker_type"] == "system"
@@ -240,7 +240,7 @@ def test_verified_completion_posts_content_and_moves_to_done(
     [
         (
             {"summary": "old runner"},
-            "The runner did not report a checked result. Update the Pi Dash CLI on the "
+            "The runner did not report a checked result. Update the Open Dash CLI on the "
             "runner&#x27;s machine and run the sample again.",
         ),
         (
@@ -499,7 +499,7 @@ def test_start_on_a_runner_without_the_sample_policy_is_refused(
     response = _start(user_client, runner_id)
     assert response.status_code == 409, response.text
     assert response.json() == {
-        "error": "the runner's Pi Dash CLI is too old to run the sample safely; "
+        "error": "the runner's Open Dash CLI is too old to run the sample safely; "
         "update it and try again",
         "code": "runner_outdated",
     }

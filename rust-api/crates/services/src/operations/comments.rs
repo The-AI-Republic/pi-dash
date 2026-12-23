@@ -13,9 +13,10 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::{issue_comments, projects, workspaces};
+use pidash_db::entity::{issue_comments, workspaces};
 
 use crate::domain::comments as comment_domain;
+use crate::domain::scope::{ScopeError, ScopedIssue};
 use crate::domain::WriteCtx;
 use crate::read::{self, DecodedComment};
 use crate::v1_work_items::python_number_str;
@@ -35,11 +36,6 @@ use super::error::{Error, Outcome, PAYLOAD_NOT_VALID_BODY, VALID_DETAIL_BODY};
 #[derive(Debug, Clone, FromQueryResult)]
 struct CommentDedupeRow {
     id: Uuid,
-}
-
-#[derive(Debug, Clone, FromQueryResult)]
-struct ProjectWorkspaceRow {
-    workspace_id: Uuid,
 }
 
 /// The shared dedupe predicate (`:1895-1900`, `:2048-2053`): live +
@@ -315,18 +311,22 @@ pub async fn create(
         partial: false,
     })
     .map_err(|error| Error::FieldErrors(error.body().to_owned()))?;
-    // `ProjectBaseModel.save` sets the workspace from the project.
-    let comment_workspace: Option<Uuid> = projects::Entity::find_by_id(project_id)
-        .select_only()
-        .columns([projects::Column::WorkspaceId])
-        .into_model::<ProjectWorkspaceRow>()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
-        .await
-        .map_err(|error| db_error(error, "comment-post-workspace"))?
-        .map(|row| row.workspace_id);
-    let Some(comment_workspace) = comment_workspace else {
-        return Err(Error::FieldErrors(PAYLOAD_NOT_VALID_BODY.to_owned()));
-    };
+    // The target scope (NEWPIDASH-459): the work item must belong to the
+    // gated project. A bogus id or a row from another project is the
+    // route's 404, replacing the old FK-violation 400. The workspace comes
+    // from the scoped row, like `ProjectBaseModel.save` set it from the
+    // project.
+    let scope = ScopedIssue::resolve(
+        &pidash_db::pool::sea_orm_connection(pool),
+        *issue_id,
+        project_id,
+    )
+    .await
+    .map_err(|error| match error {
+        ScopeError::NotFound => Error::NotFound,
+        ScopeError::Db(error) => db_error(error, "comment-post-scope"),
+    })?;
+    let comment_workspace = scope.workspace_id();
     let comment_id = Uuid::new_v4();
     let created_at = now_utc();
     let updated_at = now_utc();
@@ -374,9 +374,7 @@ pub async fn create(
         updated_at,
         desc_created_at: now_utc(),
         desc_updated_at: now_utc(),
-        workspace_id: comment_workspace,
-        project_id,
-        issue_id: *issue_id,
+        issue: scope,
         actor_id: Some(actor_id),
         created_by: Some(actor_id),
         updated_by: None,
@@ -399,10 +397,11 @@ pub async fn create(
     comment_domain::insert_comment_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &rows)
         .await
         .map_err(|error| {
-            // No issue lookup precedes the create: a bogus `issue_id`
-            // violates the FK, and `handle_exception` answers the
-            // `IntegrityError` 400 (`api/views/base.py:142-147`). The
-            // transaction rolls back on drop, like the failed ORM `save()`.
+            // The scoped load above already proved the issue row, so an FK
+            // violation here is a stale race, answered the way
+            // `handle_exception` answers `IntegrityError` 400
+            // (`api/views/base.py:142-147`). The transaction rolls back on
+            // drop, like the failed ORM `save()`.
             if is_fk_violation(&error) {
                 Error::FieldErrors(PAYLOAD_NOT_VALID_BODY.to_owned())
             } else {
@@ -421,10 +420,10 @@ pub async fn create(
     .map_err(|error| db_error(error, "comment-post-desc-link"))?;
     let description_id = rows.description_id;
     tx.commit().await.map_err(|error| {
-        // Every FK here is `DEFERRABLE INITIALLY DEFERRED`, so the bogus
-        // `issue_id` violation fires at COMMIT, not at the INSERT — and
-        // `handle_exception` answers the `IntegrityError` 400
-        // (`api/views/base.py:142-147`). Every other FK in this
+        // Every FK here is `DEFERRABLE INITIALLY DEFERRED`, so a violation
+        // fires at COMMIT, not at the INSERT — and `handle_exception`
+        // answers the `IntegrityError` 400 (`api/views/base.py:142-147`).
+        // The issue row was verified above; every other FK in this
         // transaction references a row verified above to exist.
         if is_fk_violation(&error) {
             Error::FieldErrors(PAYLOAD_NOT_VALID_BODY.to_owned())
@@ -892,8 +891,9 @@ pub struct CommentWrite<'a> {
     pub slug: &'a str,
     /// The gated project id (after identifier rewrite).
     pub project_id: Uuid,
-    /// The commented issue id (no lookup precedes the create: a bogus id
-    /// violates the FK at commit, answering the invalid-payload 400).
+    /// The commented issue id: the create resolves it against the gated
+    /// project first (NEWPIDASH-459), so a bogus id or a row from another
+    /// project answers [`Error::NotFound`].
     pub issue_id: Uuid,
     /// The negotiated payload.
     pub body: &'a Value,

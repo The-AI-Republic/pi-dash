@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Applied-filter chip strip above the modules list (parity/specs/modules.md
@@ -9,8 +9,8 @@
 // nothing is applied, and the name search never appears as a chip. The
 // archived screen mounts the same strip with favorites and status hidden.
 
-import { Avatar } from "@pidash/kit";
-import type { WorkspaceMember } from "@pidash/api-client";
+import { Avatar } from "@open-dash/kit";
+import type { WorkspaceMember } from "@open-dash/api-client";
 import { X } from "lucide-react";
 import * as React from "react";
 

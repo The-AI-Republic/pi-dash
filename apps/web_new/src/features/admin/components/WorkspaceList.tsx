@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Instance workspace list (ADM-038–042, from parity/specs/admin.md
@@ -11,8 +11,8 @@
 // pagination or refresh, and an empty instance shows a zero count
 // with no rows and no illustration.
 import { Link } from "@tanstack/react-router";
-import type { AdminWorkspace } from "@pidash/api-client";
-import { Badge, Button, Skeleton, Spinner, Tooltip } from "@pidash/kit";
+import type { AdminWorkspace } from "@open-dash/api-client";
+import { Badge, Button, Skeleton, Spinner, Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import { CrossAppLink } from "../../../shared/coexistence/index.js";

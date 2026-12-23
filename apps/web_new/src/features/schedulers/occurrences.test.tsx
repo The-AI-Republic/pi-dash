@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Occurrence reads (parity/specs/agents.md §5, AGT-015/017): the window is
@@ -15,8 +15,8 @@ import { createAppClient, resetAppClient } from "../../core/api/client.js";
 
 const { contracts } = vi.hoisted(() => ({ contracts: { listSchedulerOccurrences: vi.fn() } }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contracts };
 });
 

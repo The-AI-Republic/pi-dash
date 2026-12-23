@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Timeline chrome above the chart (parity/specs/issues.md §6, ISS-044–047).
@@ -6,7 +6,7 @@
 // and the expand/shrink control that moves the chart in and out of the
 // full-screen portal. Purely presentational: actions arrive as callbacks.
 
-import { Button, cn, IconButton } from "@pidash/kit";
+import { Button, cn, IconButton } from "@open-dash/kit";
 import { Maximize2, Minimize2 } from "lucide-react";
 import * as React from "react";
 

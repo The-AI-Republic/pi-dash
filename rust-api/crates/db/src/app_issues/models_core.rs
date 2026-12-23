@@ -239,8 +239,8 @@ pub mod issue {
     /// `core/agent_execution.py:7-16`).
     pub const AGENT_EXECUTOR_CHOICES: &[(&str, &str)] = &[
         ("local_runner", "Local Runner"),
-        ("cloud_agent", "Pi Dash Cloud Agent"),
-        ("managed_runner", "Pi Dash Agent"),
+        ("cloud_agent", "Open Dash Cloud Agent"),
+        ("managed_runner", "Open Dash Agent"),
     ];
 
     /// `description_json` Django-side default (`issue.py:138`,

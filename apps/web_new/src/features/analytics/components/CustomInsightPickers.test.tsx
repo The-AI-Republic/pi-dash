@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Custom-insights picker tests (parity/specs/analytics.md §10, ANL-010).
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { AnalyticsXAxis, AnalyticsYAxis } from "@pidash/api-client";
+import type { AnalyticsXAxis, AnalyticsYAxis } from "@open-dash/api-client";
 import { describe, expect, it, vi } from "vitest";
 
 import { CustomInsightPickers } from "./CustomInsightPickers.js";

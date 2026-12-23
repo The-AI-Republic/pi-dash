@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runners routes, workspace scope (NEWFRONT-540, RUN-002/RUN-003/RUN-010).
@@ -9,7 +9,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import * as React from "react";
-import type { Workspace } from "@pidash/api-client";
+import type { Workspace } from "@open-dash/api-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const params = { value: { ws: "acme" } as Record<string, string> };

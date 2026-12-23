@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Roster table (parity/specs/workspace-settings.md §7/§8, WSET-008/011).
@@ -6,11 +6,11 @@
 // ascending/descending menu (WSET-042, §43). Identity, suspended rows and
 // hidden trailing facts live in MemberRow.
 
-import { Button, Menu, cn, type MenuEntry } from "@pidash/kit";
+import { Button, Menu, cn, type MenuEntry } from "@open-dash/kit";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import * as React from "react";
 
-import type { WorkspaceRosterMember } from "@pidash/api-client";
+import type { WorkspaceRosterMember } from "@open-dash/api-client";
 
 import { MemberRow } from "./MemberRow.js";
 import {

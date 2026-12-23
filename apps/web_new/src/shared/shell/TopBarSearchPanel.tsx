@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Top-bar search rows (shell spec, SHELL-081/084/085/093). The lazy half
@@ -10,7 +10,7 @@
 // section at once instead of trailing the debounce.
 
 import { useQuery } from "@tanstack/react-query";
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../core/api/index.js";

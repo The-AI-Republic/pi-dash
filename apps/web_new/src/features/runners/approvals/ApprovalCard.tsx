@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One pending-approval card (NEWFRONT-547, RUN-023/RUN-024). The header
@@ -6,10 +6,10 @@
 // heading with the optional reason, expiry and full payload, and the
 // three decision buttons share one per-card loading flag.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
-import type { ApprovalDecision, ApprovalRequest } from "@pidash/api-client";
+import type { ApprovalDecision, ApprovalRequest } from "@open-dash/api-client";
 import { approvalKindLabel } from "./approvalKind.js";
 
 export interface ApprovalCardProps {

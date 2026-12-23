@@ -1,4 +1,4 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
@@ -312,8 +312,8 @@ fn render_project_context(doc: &ProjectDoc) -> String {
         render_project_block(&mut out, project, "  ");
     }
     out.push_str(
-        "---\n\n# Pi Dash Workspace Context\n\n\
-         This working directory is linked to the Pi Dash project above. For the \
+        "---\n\n# Open Dash Workspace Context\n\n\
+         This working directory is linked to the Open Dash project above. For the \
          full list of projects in this and other workspaces on this machine, see \
          the machine-level `~/.pidash/context.md`.\n",
     );
@@ -336,8 +336,8 @@ fn render_machine_context(doc: &MachineDoc) -> String {
         }
     }
     out.push_str(
-        "---\n\n# Pi Dash Machine Context\n\n\
-         Every Pi Dash project in each workspace this machine is bound to. Use it \
+        "---\n\n# Open Dash Machine Context\n\n\
+         Every Open Dash project in each workspace this machine is bound to. Use it \
          to look up projects other than the one in the current working directory's \
          `.pidash/context.md`.\n",
     );

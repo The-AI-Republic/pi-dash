@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The app client's default address (DESK-020): the native shell's API
@@ -66,5 +66,28 @@ describe("app client default base address", () => {
     const client = createAppClient();
     await client.getJson("/api/ping/");
     expect(seen).toEqual(["https://app.example.test/api/ping/"]);
+  });
+});
+
+// Contract validation follows the build (PDASHOSS01-505): dev and test
+// builds check every answer, a production build trusts it so one server
+// mismatch can't fail a whole page.
+describe("app client contract validation", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("validates in dev and test builds", () => {
+    expect(createAppClient("https://api.test").validates).toBe(true);
+  });
+
+  it("skips validation in a production build, for the app and provider clients", async () => {
+    vi.stubEnv("PROD", true);
+    vi.resetModules();
+    const prod = await import("./client.js");
+    expect(prod.createAppClient("https://api.test").validates).toBe(false);
+    expect(prod.getProviderWriteClient().validates).toBe(false);
+    prod.resetAppClient();
   });
 });

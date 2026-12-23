@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The one-time notices after moving to Pi Dash on this computer (design
@@ -6,7 +6,7 @@
 // Pi Dash Agent now takes pod work (PO-11), each with a switch to turn
 // that off. "Got it" dismisses what was shown, for good.
 
-import { Button, Dialog, Switch } from "@pidash/kit";
+import { Button, Dialog, Switch } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";
@@ -98,7 +98,7 @@ export function MigrationNoticesDialog(props: { account: string }): React.ReactE
 
   return (
     <Dialog
-      title="This app now uses Pi Dash on this computer"
+      title="This app now uses Open Dash on this computer"
       open={notices !== null && !replaceOpen}
       onOpenChange={(open) => {
         if (!open) void dismiss();
@@ -109,7 +109,7 @@ export function MigrationNoticesDialog(props: { account: string }): React.ReactE
           {notices.pod_member_projects.length > 0 ? (
             <section className="flex flex-col gap-(--space-2)">
               <p className="text-body text-(--text)">
-                The Pi Dash Agent on this computer now takes work from these projects&apos; pods. Your issues set to
+                The Open Dash Agent on this computer now takes work from these projects&apos; pods. Your issues set to
                 “Runner” there can go to it and spend your wallet, also while the app is closed. Turn pod work off to
                 have it run only the issues pinned to it.
               </p>
@@ -143,8 +143,8 @@ export function MigrationNoticesDialog(props: { account: string }): React.ReactE
           {notices.legacy_folders.length > 0 ? (
             <section className="flex flex-col gap-(--space-2)">
               <p className="text-body text-(--text)">
-                These task folders from the older app are no longer used — Pi Dash on this computer already had its own
-                for the project. They were left in place; copy anything you need, then delete them.
+                These task folders from the older app are no longer used — Open Dash on this computer already had its
+                own for the project. They were left in place; copy anything you need, then delete them.
               </p>
               <ul className="flex flex-col gap-(--space-1)">
                 {notices.legacy_folders.map((notice) => (

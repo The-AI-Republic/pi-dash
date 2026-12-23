@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The public overlay's read-only property panel (SPC-044). Exactly three
@@ -13,8 +13,8 @@
 // placeholder instead of claiming the explicit empty marker; only a
 // settled fetch that still cannot resolve the id prints "Empty".
 
-import type { SpaceBoardIssueDetail, SpaceBoardState } from "@pidash/api-client";
-import { Skeleton } from "@pidash/kit";
+import type { SpaceBoardIssueDetail, SpaceBoardState } from "@open-dash/api-client";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import { PriorityMarker } from "../filters/PriorityMarker.js";

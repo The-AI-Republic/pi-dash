@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Admin-only member-editing toggle (parity/specs/
@@ -7,7 +7,7 @@
 // value so it reads back immediately, and a refusal leaves it where it
 // was with a notice.
 
-import { Switch } from "@pidash/kit";
+import { Switch } from "@open-dash/kit";
 import * as React from "react";
 
 export interface MemberEditingToggleProps {

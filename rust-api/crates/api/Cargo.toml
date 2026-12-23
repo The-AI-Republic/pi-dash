@@ -1,21 +1,24 @@
 [package]
-name = "pidash-api"
+name = "opendash-api"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
 authors.workspace = true
 
+[lib]
+name = "pidash_api"
+
 [dependencies]
-pidash-types = { path = "../types" }
+pidash-types = { path = "../types", package = "opendash-types" }
 # OVL-04 (PIDASHCONV-1542): canonical Python/DRF parity plumbing
 # (sea-query binder, error classifiers, ...). A leaf crate, so no cycle.
-pidash-compat = { path = "../compat" }
-pidash-db = { path = "../db" }
-pidash-auth = { path = "../auth" }
+pidash-compat = { path = "../compat", package = "opendash-compat" }
+pidash-db = { path = "../db", package = "opendash-db" }
+pidash-auth = { path = "../auth", package = "opendash-auth" }
 # NEWPIDASH-380: the native migrator owns the schema; startup runs only the
 # read-only `migrate check`, and the catalog DDL lives in pidash-migration.
 pidash-migration = { path = "../migration" }
-pidash-services = { path = "../services" }
+pidash-services = { path = "../services", package = "opendash-services" }
 # Space public-API handlers (D-02): transactional `issue_activity`
 # (+ `soft_delete_related_objects`) enqueue into `rust_job_queue`
 # (the worker forwards Python-owned names to the broker); the crate is
@@ -23,13 +26,13 @@ pidash-services = { path = "../services" }
 # Space asset handlers also use it for the PATCH metadata task message
 # builder plus the AMQP coexistence publisher. pidash-jobs depends only
 # on types/db/services, so no cycle is introduced.
-pidash-jobs = { path = "../jobs" }
+pidash-jobs = { path = "../jobs", package = "opendash-jobs" }
 # D-17 OAuth avatar persistence (PIDASHCONV-475): the shared server-side
 # S3 PUT/DELETE/HEAD signers plus the avatar mapping live in the
 # assets/storage-owned crate (PIDASHCONV-480) — this domain builds the
 # SignedRequests here and executes them with reqwest, never a parallel
 # signer. A path dependency, so the lockfile gains no new downloads.
-pidash-storage = { path = "../storage" }
+pidash-storage = { path = "../storage", package = "opendash-storage" }
 # Space intake `description_html` sanitization: `nh3` (the Python side) is
 # bindings for this exact crate, so the same tags/attributes/schemes give
 # the same bytes. Pinned to the 4.x line nh3 0.2.18 builds on.

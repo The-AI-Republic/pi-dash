@@ -119,9 +119,9 @@ def test_fail_creates_agent_user_and_posts_comment(
     assert bot is not None
     assert bot["is_bot"] is True
     assert bot["email"] == "agent@example.com"
-    assert bot["first_name"] == "Pi Dash"
+    assert bot["first_name"] == "Open Dash"
     assert bot["last_name"] == "Bot"
-    assert bot["display_name"] == "Pi Dash Bot"
+    assert bot["display_name"] == "Open Dash Bot"
     assert bot["is_active"] is True
     assert bot["user_timezone"] == "UTC"
     assert bot["password"].startswith("!")

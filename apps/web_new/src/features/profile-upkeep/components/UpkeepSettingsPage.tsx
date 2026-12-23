@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Automatic project-upkeep tab (parity/specs/profile.md §11, PROF-024).
@@ -9,7 +9,7 @@
 // a notice when their write fails. No polling or shortcuts (PROF-027);
 // every write is the member's own (PROF-028).
 
-import { Skeleton, Switch } from "@pidash/kit";
+import { Skeleton, Switch } from "@open-dash/kit";
 import * as React from "react";
 
 import { useSetUpkeepJobEnabled, useSetUpkeepPaused, useUpkeepSettings } from "../api.js";

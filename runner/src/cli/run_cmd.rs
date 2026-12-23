@@ -1,4 +1,4 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
@@ -28,7 +28,7 @@ pub struct RunCmdArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum RunCmdCommand {
-    /// Report this run's outcome to Pi Dash's ticking clock. Call it once,
+    /// Report this run's outcome to Open Dash's ticking clock. Call it once,
     /// as the last `pidash` command of the run, after any state move.
     ///
     /// A scheduled run yields the same way: it has no issue and no clock,

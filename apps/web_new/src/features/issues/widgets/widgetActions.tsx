@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Action-row seam for the relations and links widgets (parity/specs/issues.md
@@ -7,7 +7,7 @@
 // "Add relation" menu or "Add link" button in the row open the matching
 // dialog without either component reaching into the other's state.
 
-import { Button, Menu } from "@pidash/kit";
+import { Button, Menu } from "@open-dash/kit";
 import { Link2, Plus, Split } from "lucide-react";
 import * as React from "react";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace sidebar (Architecture > shared/shell). Presentational: the
@@ -133,7 +133,7 @@ export function Sidebar({
     <SidebarShell
       brand={
         <span data-testid="sidebar-brand" className="text-emphasis truncate text-(--text)">
-          Pi Dash
+          Open Dash
         </span>
       }
       onPersonalize={onPersonalize}

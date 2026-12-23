@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Peek target resolution (parity/specs/issues.md §14, ISS-165/167). The
@@ -9,7 +9,7 @@
 // peeked (or route) project, while an unmatched key needs the lite lookup
 // before the detail read.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 /** A peeked issue pinned to the project its detail reads from. */
 export interface PeekTarget {

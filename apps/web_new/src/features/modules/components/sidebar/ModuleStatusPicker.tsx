@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The module lifecycle control (parity/specs/modules.md §4.2, MOD-033).
@@ -7,8 +7,8 @@
 // partial PATCH. The trigger is a badge rather than the generic button so
 // the status reads as a state, not an action.
 
-import { Badge, Combobox, type BadgeTone, type ComboboxOption } from "@pidash/kit";
-import { MODULE_STATUSES, type ModuleStatus } from "@pidash/api-client";
+import { Badge, Combobox, type BadgeTone, type ComboboxOption } from "@open-dash/kit";
+import { MODULE_STATUSES, type ModuleStatus } from "@open-dash/api-client";
 import * as React from "react";
 
 import { MODULE_STATUS_LABELS } from "./moduleSidebarModel.js";

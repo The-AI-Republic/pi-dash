@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Request writes (INT-019/029): the intake PATCH envelope, optimistic
@@ -8,7 +8,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
-import type { IntakeIssueDetail, IntakeIssueDetailItem, TransportResponse } from "@pidash/api-client";
+import type { IntakeIssueDetail, IntakeIssueDetailItem, TransportResponse } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

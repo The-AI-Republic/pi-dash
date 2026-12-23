@@ -1,10 +1,10 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Consequence confirmation for deleting a reusable scheduler (AGT-004).
 
-import type { Scheduler } from "@pidash/api-client";
-import { Button, Dialog } from "@pidash/kit";
+import type { Scheduler } from "@open-dash/api-client";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { useDeleteScheduler } from "./api.js";

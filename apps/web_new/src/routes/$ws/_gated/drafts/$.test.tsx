@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Drafts unknown-address boundary (DRAFT-024): a per-draft-style address
@@ -48,6 +48,6 @@ describe("drafts unknown address", () => {
   it("renders no draft rows and stays out of crawlers", () => {
     renderBoundary();
     expect(document.querySelectorAll("[data-draft-block]")).toHaveLength(0);
-    expect(harness.heads).toContainEqual({ title: "404 — Pi Dash", robots: "noindex, nofollow" });
+    expect(harness.heads).toContainEqual({ title: "404 — Open Dash", robots: "noindex, nofollow" });
   });
 });

@@ -109,7 +109,7 @@ impl Supervisor {
         // pre-pickup gate uses, so an operator sees it without waiting for an
         // Assign to be rejected. Presence-only; never validated.
         for runner_cfg in &config.runners {
-            // Managed Codex runners carry Pi Dash-managed auth and skip the
+            // Managed Codex runners carry Open Dash-managed auth and skip the
             // presence check, like Engine.
             if crate::agent::auth::is_managed_codex(&runner_cfg.codex) {
                 continue;
@@ -203,7 +203,7 @@ impl Supervisor {
         // Shared context for bringing a runner's tasks up — used by the
         // startup loop below and by the machine control session's
         // cloud-driven `create_runner` hot-add path.
-        // The machine's Pi Dash Agent (design §4.3): credential, profile,
+        // The machine's Open Dash Agent (design §4.3): credential, profile,
         // in-memory model token and machine-level state.
         let engine = crate::pidash_agent::manager::PidashAgentManager::new(
             transport.as_ref().map(|t| t.cloud_url()),
@@ -540,7 +540,7 @@ async fn build_runner_instance(
                     runner = %runner_cfg.name,
                     workspace = runner_cfg.workspace_slug.as_deref().unwrap_or("(default)"),
                     "workspace signed out on this machine; runner stays offline until \
-                     `pidash auth login --workspace <slug>` ({e:#})"
+                     `opendash auth login --workspace <slug>` ({e:#})"
                 );
                 let mut inst = RunnerInstance::new_offline(runner_cfg, paths, daemon.clone());
                 inst.workspace_signed_out = true;
@@ -562,7 +562,7 @@ async fn build_runner_instance(
 /// All fields are cheap clones of the supervisor's shared state.
 #[derive(Clone)]
 pub(crate) struct RunnerSpawnCtx {
-    /// The machine's Pi Dash Agent (PIDESKAPP-121).
+    /// The machine's Open Dash Agent (PIDESKAPP-121).
     pub(crate) engine: Arc<crate::pidash_agent::manager::PidashAgentManager>,
     /// The machine-level engine profile local chat runs on (design §12.1).
     pub(crate) local_chat: Arc<crate::ipc::pidash_agent_chat::PidashAgentChatProfile>,
@@ -601,6 +601,11 @@ pub(crate) struct RunnerSpawnCtx {
 
 /// How often a busy runner whose credentials changed is checked for idle.
 const IDLE_RESTART_POLL: Duration = Duration::from_secs(2);
+
+/// Whether this daemon run already tried to repair the install's other
+/// commands (see `cli::update::stale_commands`): at most one download per run.
+static COMMAND_REPAIR_TRIED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// How long a stopped runner's HTTP loops get to exit before they are
 /// aborted.
@@ -1001,7 +1006,7 @@ impl RunnerSpawnCtx {
     pub(crate) async fn session_handoff(&self, challenge: &str) -> Result<Response> {
         let cloud_url = self.daemon.cloud_url.clone();
         if cloud_url.is_empty() {
-            anyhow::bail!("this computer is not bound to a Pi Dash cloud");
+            anyhow::bail!("this computer is not bound to an Open Dash cloud");
         }
         let (_, token) = self
             .tokens
@@ -1309,7 +1314,7 @@ fn apply_runner_changes(
         let kind = <AgentKind as clap::ValueEnum>::from_str(agent.trim(), false)
             .map_err(|_| anyhow::anyhow!("unknown agent kind {agent:?}"))?;
         if kind == AgentKind::PidashAgent || block.agent.kind == AgentKind::PidashAgent {
-            anyhow::bail!("the Pi Dash Agent cannot be switched to or from another agent");
+            anyhow::bail!("the Open Dash Agent cannot be switched to or from another agent");
         }
         block.agent.kind = kind;
     }
@@ -1317,7 +1322,7 @@ fn apply_runner_changes(
     if kind == AgentKind::PidashAgent
         && (changes.model.is_some() || changes.reasoning_effort.is_some())
     {
-        anyhow::bail!("the Pi Dash Agent's model comes from Pi Dash");
+        anyhow::bail!("the Open Dash Agent's model comes from Open Dash");
     }
     if let Some(model) = &changes.model {
         let model = model.trim();
@@ -1552,7 +1557,7 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
                         runner = %runner_name,
                         workspace = workspace.as_deref().unwrap_or("(default)"),
                         "workspace token revoked; this workspace's runners are signed out \
-                         until `pidash auth login --workspace <slug>`"
+                         until `opendash auth login --workspace <slug>`"
                     );
                     return;
                 }
@@ -2400,7 +2405,7 @@ struct RunnerLoop {
     /// assign lane consults it so a managed run and a local chat never modify
     /// the same working copy at the same time (issue AC6).
     local_chat_active: Arc<std::sync::atomic::AtomicBool>,
-    /// The machine's Pi Dash Agent, for the current profile lane the
+    /// The machine's Open Dash Agent, for the current profile lane the
     /// free-quota classifier is tied to. Threaded into each `AssignWorker`.
     engine: Arc<crate::pidash_agent::manager::PidashAgentManager>,
     /// Machine FIFO coordinator (NEWPIDASH-241). None only in tests.
@@ -2586,7 +2591,7 @@ impl RunnerLoop {
     /// Pure helper so the Assign-reject decision is unit-testable without
     /// driving the whole loop. The production call site passes
     /// `crate::agent::auth::has_credentials(kind)` and `is_managed_codex`.
-    /// Managed Codex runners carry Pi Dash-managed auth and skip the
+    /// Managed Codex runners carry Open Dash-managed auth and skip the
     /// presence check, like `Engine`.
     fn agent_auth_missing_rejection(
         agent_kind: AgentKind,
@@ -2712,7 +2717,7 @@ impl RunnerLoop {
         tx
     }
 
-    /// True on runners backed by the Pi Dash Agent engine: their cloud chat
+    /// True on runners backed by the Open Dash Agent engine: their cloud chat
     /// runs as threads on the shared app-server in `<data_dir>/engine/chat`
     /// (NEWPIDASH-336, design §4.6), never in the task folder, so it shares
     /// nothing with runs.
@@ -3189,6 +3194,54 @@ impl RunnerLoop {
                             }
                         });
                     }
+                    // No newer release: once per daemon run, put the
+                    // install's other command (`opendash` beside `pidash`)
+                    // right if an update left it missing, an alias or
+                    // another version — `check_or_swap` reinstalls the
+                    // current release when it finds that.
+                    else if latest_runner_version.as_deref() == Some(crate::RUNNER_VERSION)
+                        && self.state.on_disk_version().await.is_none()
+                        && self.state.auto_update_enabled().await
+                        && !COMMAND_REPAIR_TRIED.load(std::sync::atomic::Ordering::Relaxed)
+                        && let Some(swap_guard) = self.state.try_claim_swap()
+                    {
+                        // Spent only once the repair actually runs.
+                        COMMAND_REPAIR_TRIED.store(true, std::sync::atomic::Ordering::Relaxed);
+                        let paths = self.paths.clone();
+                        let st = self.state.clone();
+                        tokio::spawn(async move {
+                            let _swap_guard = swap_guard;
+                            let stale =
+                                tokio::task::spawn_blocking(crate::cli::update::stale_commands)
+                                    .await
+                                    .unwrap_or_default();
+                            if stale.is_empty() {
+                                return;
+                            }
+                            match crate::cli::update::check_or_swap(false, &paths).await {
+                                // GitHub had a newer release than the cloud
+                                // announced: a full swap ran. Record it, so
+                                // the normal path does not swap it again.
+                                Ok(crate::cli::update::SwapOutcome::Swapped {
+                                    new_version,
+                                    ..
+                                }) => {
+                                    tracing::info!(%new_version, "auto-update: swap complete; restart to apply");
+                                    st.set_on_disk_version(new_version).await;
+                                }
+                                Ok(outcome) => {
+                                    tracing::info!(
+                                        ?outcome,
+                                        ?stale,
+                                        "auto-update: other commands checked"
+                                    );
+                                }
+                                Err(e) => {
+                                    tracing::info!(error = %e, "auto-update: repairing the other commands failed");
+                                }
+                            }
+                        });
+                    }
                 }
                 ServerMsg::Assign {
                     run_id,
@@ -3276,7 +3329,7 @@ impl RunnerLoop {
                     // would burn the issue's tick budget. Reject the Assign
                     // before `Accept` (and before spawning the agent) so the
                     // cloud re-queues it for another runner.
-                    // Managed Codex runners carry Pi Dash-managed auth and
+                    // Managed Codex runners carry Open Dash-managed auth and
                     // skip the presence check, like Engine.
                     if let Some(reason) = Self::agent_auth_missing_rejection(
                         self.runner_config.agent.kind,
@@ -3779,7 +3832,7 @@ impl RunnerLoop {
                             if post.runners.is_empty() {
                                 tracing::warn!(
                                     "config.toml has no remaining runners; \
-                                     run `pidash uninstall` to remove the \
+                                     run `opendash uninstall` to remove the \
                                      pidash.service systemd unit if you \
                                      no longer need the daemon on this host.",
                                 );
@@ -5277,7 +5330,7 @@ struct AssignWorker {
     approvals: ApprovalRouter,
     out: RunnerOut,
     cancel: tokio_util::sync::CancellationToken,
-    /// The machine's Pi Dash Agent, for the current profile lane the
+    /// The machine's Open Dash Agent, for the current profile lane the
     /// free-quota classifier is tied to. Read live per event, so a profile
     /// refresh mid-run still gates correctly.
     engine: Arc<crate::pidash_agent::manager::PidashAgentManager>,
@@ -5322,7 +5375,7 @@ impl AssignWorker {
     /// so the two aren't conflated in telemetry.
     fn crash_reason(&self) -> FailureReason {
         match self.runner_config.agent.kind {
-            // The Pi Dash Agent is Codex, driven by the same driver.
+            // The Open Dash Agent is Codex, driven by the same driver.
             AgentKind::Codex | AgentKind::PidashAgent => FailureReason::CodexCrash,
             AgentKind::ClaudeCode
             | AgentKind::CursorAgent
@@ -5455,14 +5508,14 @@ impl AssignWorker {
     ) -> Result<()> {
         self.sample = context.sample.clone();
         // Resolve the directory the agent runs in: this runner's single,
-        // exclusive `workspace.working_dir`. Clone-bootstrap the assign's
-        // repos when the dir is empty (`resolve` tolerates a non-git task
-        // folder too).
+        // exclusive `workspace.working_dir`. The platform never clones here
+        // (PDASHOSS01-279): the assign's `repos` reach the agent through the
+        // prompt's repo context, and the agent clones itself if the task
+        // needs them.
         let workspace_path = {
             let wd = self.runner_config.workspace.working_dir.clone();
             match crate::workspace::resolve(&wd, &repos).await {
                 Ok(crate::workspace::Resolution::ExistingRepo(p))
-                | Ok(crate::workspace::Resolution::Cloned(p))
                 | Ok(crate::workspace::Resolution::Directory(p)) => p,
                 Err(e) => {
                     // Git never fails a run: `workspace::resolve` degrades every
@@ -7011,7 +7064,7 @@ mod tests {
         );
         assert!(
             !ctx.instances.read().unwrap().contains_key(&inst.runner_id),
-            "no longer listed by `pidash status`"
+            "no longer listed by `opendash status`"
         );
         assert!(!ctx.mailboxes.read().await.contains_key(&inst.runner_id));
     }
@@ -7403,7 +7456,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert!(err.contains("Pi Dash Agent"), "{err}");
+        assert!(err.contains("Open Dash Agent"), "{err}");
         let err = refused(
             &mut cfg,
             RunnerChanges {
@@ -7427,7 +7480,7 @@ mod tests {
             )
             .unwrap_err()
         );
-        assert!(err.contains("comes from Pi Dash"), "{err}");
+        assert!(err.contains("comes from Open Dash"), "{err}");
     }
 
     #[tokio::test]
@@ -7956,7 +8009,7 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess_sample","
     }
 
     #[cfg(unix)]
-    const SAMPLE_TEXT: &str = "Hello from Pi Dash! sample-42";
+    const SAMPLE_TEXT: &str = "Hello from Open Dash! sample-42";
 
     /// Written (next to the working directory) by the fake `claude` when it
     /// was allowed to act outside the sample policy.
@@ -8256,11 +8309,11 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess_sample","
             .collect();
         assert_eq!(turns.len(), 2, "two turn/start prompts logged");
         assert!(
-            turns[0].contains("## Pi Dash CLI") && turns[0].contains("list the open issues"),
+            turns[0].contains("## Open Dash CLI") && turns[0].contains("list the open issues"),
             "first turn carries guidance plus user text"
         );
         assert!(
-            !turns[1].contains("## Pi Dash CLI") && turns[1].contains("second question"),
+            !turns[1].contains("## Open Dash CLI") && turns[1].contains("second question"),
             "second turn sends the user's text verbatim"
         );
         // The user-visible history (the cloud chat frames) never shows
@@ -8268,7 +8321,7 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess_sample","
         rx.close();
         let mut leaked = false;
         while let Some(env) = rx.recv().await {
-            if format!("{:?}", env.body).contains("## Pi Dash CLI") {
+            if format!("{:?}", env.body).contains("## Open Dash CLI") {
                 leaked = true;
             }
         }
@@ -8315,8 +8368,7 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess_sample","
             .unwrap()
         {
             crate::workspace::Resolution::Directory(p)
-            | crate::workspace::Resolution::ExistingRepo(p)
-            | crate::workspace::Resolution::Cloned(p) => p,
+            | crate::workspace::Resolution::ExistingRepo(p) => p,
         };
         assert_eq!(run_dir, chat_dir);
     }
@@ -9010,7 +9062,7 @@ done
         let started_at = Utc.with_ymd_and_hms(2026, 5, 29, 5, 25, 53).unwrap();
         let now = Utc.with_ymd_and_hms(2026, 5, 29, 5, 30, 57).unwrap();
         let cmd = ExecCommandSnapshot {
-            command: "pidash workspace me".into(),
+            command: "opendash workspace me".into(),
             cwd: Some("/work".into()),
             tool_call_id: Some("call-1".into()),
             started_at,
@@ -9046,8 +9098,9 @@ done
         );
         assert!(detail.contains("- diagnostic signal: stderr JSON error: GET https://pidash.airepublic.com/api/v1/users/me/: error sending request"));
         assert!(
-            detail
-                .contains("- command context: last command frame `pidash workspace me` in `/work`")
+            detail.contains(
+                "- command context: last command frame `opendash workspace me` in `/work`"
+            )
         );
         assert!(detail.contains(
             "- stderr context (3 line(s) (plus 42 low-signal line(s) filtered from agent stderr))"
@@ -10375,7 +10428,7 @@ done
             RunnerLoop::agent_auth_missing_rejection(AgentKind::PidashAgent, false, false),
             None
         );
-        // Managed Codex (Pi Dash-managed auth) skips the presence check
+        // Managed Codex (Open Dash-managed auth) skips the presence check
         // even without user credentials, like Engine.
         assert_eq!(
             RunnerLoop::agent_auth_missing_rejection(AgentKind::Codex, false, true),

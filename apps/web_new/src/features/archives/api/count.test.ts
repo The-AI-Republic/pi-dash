@@ -1,13 +1,13 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@pidash/api-client", () => ({
+vi.mock("@open-dash/api-client", () => ({
   listArchivedIssues: vi.fn(),
 }));
 
-import { listArchivedIssues } from "@pidash/api-client";
+import { listArchivedIssues } from "@open-dash/api-client";
 
 import { archivedCountQueryOptions } from "./count.js";
 import { archivesKeys } from "./keys.js";

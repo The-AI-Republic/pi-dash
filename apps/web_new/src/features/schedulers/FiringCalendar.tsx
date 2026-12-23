@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project firing calendar (parity/specs/agents.md §5, AGT-015–017, 062).
@@ -10,8 +10,8 @@
 // reschedules or exports.
 
 import { useQueryClient } from "@tanstack/react-query";
-import type { SchedulerBinding, SchedulerOccurrence } from "@pidash/api-client";
-import { Button, Skeleton } from "@pidash/kit";
+import type { SchedulerBinding, SchedulerOccurrence } from "@open-dash/api-client";
+import { Button, Skeleton } from "@open-dash/kit";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import * as React from "react";
 

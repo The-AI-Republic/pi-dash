@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Section header (parity/specs/issues.md §2, ISS-007/008/012). Chevron,
@@ -6,7 +6,7 @@
 // the section. In cycle/module context the add is a menu (create or
 // attach existing); elsewhere it opens the create modal directly.
 
-import { Menu, cn } from "@pidash/kit";
+import { Menu, cn } from "@open-dash/kit";
 import { ChevronDown, ChevronRight, ListTodo, Plus } from "lucide-react";
 import * as React from "react";
 

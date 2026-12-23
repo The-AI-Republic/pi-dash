@@ -104,7 +104,7 @@ use pidash_types::orchestration::{ContinuationOutcome, PhaseConfig, StateRef, Tr
 
 use crate::domain::project_repos::RenderedRepo;
 use crate::domain::project_settings::AgentStages;
-use crate::prompting::{composer, context, recipes, work_types};
+use crate::prompting::{cli, composer, context, recipes, work_types};
 use crate::run_creation::UserFlags;
 
 // ---------------------------------------------------------------------------
@@ -1903,10 +1903,14 @@ pub struct RunRenderRef {
 }
 
 /// The rendered turn: prompt text plus the JSON manifest stamp.
+/// `opendash_text` is the same prompt naming the CLI `opendash` (see
+/// [`crate::prompting::cli`]), stamped into `run_config` by
+/// [`save_rendered_prompt`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderedTurn {
     pub text: String,
     pub manifest: Value,
+    pub opendash_text: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1988,6 +1992,8 @@ pub fn run_config_for_issue(
     let mut config: Map<String, Value> =
         base.and_then(Value::as_object).cloned().unwrap_or_default();
     config.remove(PROJECT_MOVE_HANDOFF_CONFIG_KEY);
+    // The parent's `opendash` render pairs with the parent's prompt only.
+    config.remove(cli::PROMPT_OPENDASH_KEY);
     let or_null = |value: Option<&str>| match value {
         Some(text) if !text.is_empty() => Value::String(text.to_owned()),
         _ => Value::Null,
@@ -2441,6 +2447,7 @@ pub fn render_first_turn(
     Ok(RenderedTurn {
         text: turn.text,
         manifest,
+        opendash_text: turn.opendash_text,
     })
 }
 
@@ -2858,7 +2865,7 @@ pub async fn create_and_dispatch_run<S: CreationSeam + FinalizeAgentRunSeam>(
             });
         }
     };
-    seam.save_prompt(run.id, &turn.text, &turn.manifest).await?;
+    save_rendered_prompt(seam, &run, &turn).await?;
     seam.dispatch_after_commit(run.id);
     Ok(TransitionOutcome {
         created_run: Some(run.id),
@@ -3029,7 +3036,7 @@ pub async fn create_continuation_run<S: CreationSeam + FinalizeAgentRunSeam>(
             });
         }
     };
-    seam.save_prompt(run.id, &turn.text, &turn.manifest).await?;
+    save_rendered_prompt(seam, &run, &turn).await?;
     seam.dispatch_after_commit(run.id);
     Ok(ContinuationOutcome {
         created_run: Some(run.id),
@@ -3187,12 +3194,37 @@ pub async fn create_project_move_handoff_run<S: CreationSeam + FinalizeAgentRunS
         Ok(turn) => turn,
         Err(message) => return fail_render(seam, run.id, &message, req.now).await,
     };
-    seam.save_prompt(run.id, &turn.text, &turn.manifest).await?;
+    let saved_config = save_rendered_prompt(seam, &run, &turn).await?;
     seam.dispatch_after_commit(run.id);
     let mut run = run;
+    if let Some(config) = saved_config {
+        run.run_config = config;
+    }
     run.prompt = turn.text;
     run.prompt_manifest = Some(turn.manifest);
     Ok(run)
+}
+
+/// `run.save(update_fields=["prompt", "prompt_manifest"])` for a rendered
+/// turn, then the `opendash` render paired into `run_config`
+/// ([`crate::prompting::cli`]) when the turn has one or the inserted config
+/// carried a stale one. The assign frame picks between the two once the
+/// executing runner, and so its version, is known. Answers the written
+/// `run_config`, if any.
+pub async fn save_rendered_prompt<S: CreationSeam>(
+    seam: &mut S,
+    run: &RunView,
+    turn: &RenderedTurn,
+) -> Result<Option<Value>, CreationError> {
+    seam.save_prompt(run.id, &turn.text, &turn.manifest).await?;
+    let stale = run.run_config.get(cli::PROMPT_OPENDASH_KEY).is_some();
+    if turn.opendash_text.is_none() && !stale {
+        return Ok(None);
+    }
+    let config =
+        cli::stamp_opendash_prompt(&run.run_config, &turn.text, turn.opendash_text.as_deref());
+    seam.save_run_config(run.id, &config).await?;
+    Ok(Some(config))
 }
 
 /// Python truthiness for a marker value (`if replacement_id`).
@@ -5328,7 +5360,10 @@ mod tests {
         // context (NEWPIDASH-320 §6.1, §6.3): H2 renders the coding-task
         // prompt, so the current (empty) workpad rides along.
         assert_eq!(
-            replacement.run_config,
+            crate::prompting::cli::strip_paired_opendash(
+                &replacement.run_config,
+                &replacement.prompt
+            ),
             json!({
                 "repo_url": "https://example.com/fx6.git",
                 "repo_ref": "main",

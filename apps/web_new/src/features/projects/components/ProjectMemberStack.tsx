@@ -1,10 +1,10 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project member stack (SHELL-032). Overlapping avatars with an
 // overflow count: small teams render whole, larger ones collapse past
 // the second avatar into a "+N" bubble.
-import { Avatar } from "@pidash/kit";
+import { Avatar } from "@open-dash/kit";
 import * as React from "react";
 
 export interface MemberStackEntry {

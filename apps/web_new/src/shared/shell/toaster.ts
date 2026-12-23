@@ -1,10 +1,10 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Toasts (Architecture > shared/shell). One kit manager for the app;
 // features notify through these helpers instead of owning managers.
 
-import { createKitToastManager, showToast, type ToastHostManager } from "@pidash/kit";
+import { createKitToastManager, showToast, type ToastHostManager } from "@open-dash/kit";
 
 let manager: ToastHostManager | null = null;
 

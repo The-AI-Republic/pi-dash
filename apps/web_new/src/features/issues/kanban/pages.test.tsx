@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Board reads (parity/specs/issues.md §5, ISS-028/029, ISS-042): the grouped
@@ -7,7 +7,7 @@
 // the project/cycle/module paths, the key axes, envelope shaping, and
 // per-column/per-cell later pages.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createClient, type IssueListItem } from "@pidash/api-client";
+import { createClient, type IssueListItem } from "@open-dash/api-client";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it } from "vitest";

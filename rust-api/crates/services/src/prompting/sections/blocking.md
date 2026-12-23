@@ -9,9 +9,9 @@ Block only when a person must act: missing tools, access or credentials you cann
 
 1. Write the comment as a colleague would. Lead with what is blocking, then exactly what you need. If there is a sensible default, name it and say you will take it unless told otherwise. One focused question beats five vague ones.
 2. Note in the workpad's Keep in mind what you are waiting on.
-3. Stop, and finish: `pidash run finish --to "Blocked" --result blocked --comment-file <path>` when the project has a "Blocked" state, otherwise pass the current state's name to `--to`. A person's reply starts the next run.
+3. Stop, and finish: `{{ cli }} run finish --to "Blocked" --result blocked --comment-file <path>` when the project has a "Blocked" state, otherwise pass the current state's name to `--to`. A person's reply starts the next run.
 
-When what blocks you is **another issue**, do not block: say which issue and why, call `pidash issue wait {{ issue.identifier }}`, and finish with `--result waiting_on_external` in the current state. A later run re-reads the blocker and decides again.
+When what blocks you is **another issue**, do not block: say which issue and why, call `{{ cli }} issue wait {{ issue.identifier }}`, and finish with `--result waiting_on_external` in the current state. A later run re-reads the blocker and decides again.
 
 Rules for every run:
 

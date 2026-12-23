@@ -1,9 +1,9 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Views test fixtures. Tests only; never imported by production code.
 
-import type { SavedView, TransportResponse, WorkspaceMember } from "@pidash/api-client";
+import type { SavedView, TransportResponse, WorkspaceMember } from "@open-dash/api-client";
 
 export const VIEWS_OWNER_ID = "423e4567-e89b-12d3-a456-426614174003";
 

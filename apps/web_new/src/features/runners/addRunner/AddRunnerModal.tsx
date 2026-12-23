@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Add-runner dialog (RUN-006–009, RUN-049). Two creation paths share one
@@ -7,8 +7,8 @@
 // starts clean, and a failed remote create can carry the same values into
 // the command panel.
 
-import { Button, Combobox, Dialog, Input, type ComboboxOption } from "@pidash/kit";
-import type { CreateRunnerOnMachineInput, CreateRunnerStatus, DevMachine } from "@pidash/api-client";
+import { Button, Combobox, Dialog, Input, type ComboboxOption } from "@open-dash/kit";
+import type { CreateRunnerOnMachineInput, CreateRunnerStatus, DevMachine } from "@open-dash/api-client";
 import * as React from "react";
 
 import { useRunnersArea } from "../area.js";

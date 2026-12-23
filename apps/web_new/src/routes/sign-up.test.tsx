@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient } from "@tanstack/react-query";
@@ -7,8 +7,8 @@ import { createMemoryHistory, createRouter, isRedirect, RouterProvider } from "@
 import { render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ApiClient, Transport, TransportInit } from "@pidash/api-client";
-import { ApiError } from "@pidash/api-client";
+import type { ApiClient, Transport, TransportInit } from "@open-dash/api-client";
+import { ApiError } from "@open-dash/api-client";
 
 // Stand-in for the auth card: its internals belong to the auth area.
 // What this suite owns is the search schema, the signed-out-only gate,

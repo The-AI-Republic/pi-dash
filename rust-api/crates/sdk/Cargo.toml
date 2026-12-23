@@ -1,19 +1,22 @@
 [package]
-name = "pidash-sdk"
+name = "opendash-sdk"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
 authors.workspace = true
 
+[lib]
+name = "pidash_sdk"
+
 [dependencies]
 # Facade: re-exports only. One path dependency per OSS crate the overlay
 # imports from (OVL-02, PIDASHCONV-1540); no external dependencies.
-pidash-types = { path = "../types" }
-pidash-db = { path = "../db" }
-pidash-auth = { path = "../auth" }
-pidash-compat = { path = "../compat" }
-pidash-services = { path = "../services" }
-pidash-api = { path = "../api" }
-pidash-jobs = { path = "../jobs" }
+pidash-types = { path = "../types", package = "opendash-types" }
+pidash-db = { path = "../db", package = "opendash-db" }
+pidash-auth = { path = "../auth", package = "opendash-auth" }
+pidash-compat = { path = "../compat", package = "opendash-compat" }
+pidash-services = { path = "../services", package = "opendash-services" }
+pidash-api = { path = "../api", package = "opendash-api" }
+pidash-jobs = { path = "../jobs", package = "opendash-jobs" }
 pidash-migration = { path = "../migration" }
-pidash-ops = { path = "../ops" }
+pidash-ops = { path = "../ops", package = "opendash-ops" }

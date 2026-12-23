@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pages detail reads (parity/specs/pages.md §4.1, §4.5, §11.1). The record
@@ -6,7 +6,7 @@
 // query the list and sibling switcher use, and the version reads feed the
 // snapshot overlay. A stopped query never flashes a stale editor.
 
-import { getPage, getPageVersion, listPageVersions, type ApiClient } from "@pidash/api-client";
+import { getPage, getPageVersion, listPageVersions, type ApiClient } from "@open-dash/api-client";
 import { queryOptions } from "@tanstack/react-query";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";

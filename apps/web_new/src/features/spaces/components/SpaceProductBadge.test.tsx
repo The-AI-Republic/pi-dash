@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { render, screen } from "@testing-library/react";
@@ -41,7 +41,7 @@ describe("SpaceProductBadge", () => {
     expect(badge).toHaveAttribute("target", "_blank");
     expect(badge.getAttribute("rel")).toContain("noopener");
     expect(badge).toHaveTextContent("Built with");
-    expect(badge).toHaveTextContent("Pi Dash Publish");
+    expect(badge).toHaveTextContent("Open Dash Publish");
     expect(badge.className).toContain("fixed");
   });
 

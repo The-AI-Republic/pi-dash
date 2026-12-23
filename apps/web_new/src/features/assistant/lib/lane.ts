@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Credential-lane state (parity/specs/cloud.md §7, CLOUD-037). Assistant
@@ -7,7 +7,7 @@
 // key alone. An unloaded config is never a verdict: a read in flight must
 // not flash a setup card over a working assistant.
 
-import { resolveCredentialLane, type CredentialLane, type LlmConfig } from "@pidash/api-client";
+import { resolveCredentialLane, type CredentialLane, type LlmConfig } from "@open-dash/api-client";
 
 export interface LaneState {
   /** Active lane; self-supplied when the backend predates the field. */

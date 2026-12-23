@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
@@ -12,8 +12,8 @@ describe("intakeDocumentTitle (INT-003)", () => {
   });
 
   it("falls back to the product name before the project is known", () => {
-    expect(intakeDocumentTitle(undefined)).toBe("Pi Dash - Intake");
-    expect(intakeDocumentTitle(null)).toBe("Pi Dash - Intake");
-    expect(intakeDocumentTitle("   ")).toBe("Pi Dash - Intake");
+    expect(intakeDocumentTitle(undefined)).toBe("Open Dash - Intake");
+    expect(intakeDocumentTitle(null)).toBe("Open Dash - Intake");
+    expect(intakeDocumentTitle("   ")).toBe("Open Dash - Intake");
   });
 });

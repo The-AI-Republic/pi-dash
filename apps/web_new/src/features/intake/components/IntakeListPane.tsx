@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // List pane (parity/specs/intake.md INT-001/004/005/008/009/011). Owns
@@ -8,8 +8,8 @@
 // fetched requests as selectable rows with the paging tail below them.
 // Nearing the pane's end reads the next page (INT-007).
 
-import { Skeleton } from "@pidash/kit";
-import type { IntakeIssueRow, WorkspaceMemberList } from "@pidash/api-client";
+import { Skeleton } from "@open-dash/kit";
+import type { IntakeIssueRow, WorkspaceMemberList } from "@open-dash/api-client";
 import * as React from "react";
 
 import type { IntakeEmptyState as IntakeEmptyKind } from "../lib/emptyStates.js";

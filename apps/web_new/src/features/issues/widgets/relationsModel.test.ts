@@ -1,9 +1,9 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
 
-import type { IssueRelations, RelatedIssue } from "@pidash/api-client";
+import type { IssueRelations, RelatedIssue } from "@open-dash/api-client";
 import {
   HIDDEN_RELATION_TYPES,
   INVERSE_RELATION,

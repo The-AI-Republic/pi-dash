@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Overview table and row actions (NEWFRONT-540, RUN-002/RUN-010/RUN-011).
 // Seven columns, dash fallbacks, revoke only where credentials exist, a
 // Details route per row, and the two confirmations with their failure toast.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { Runner } from "@pidash/api-client";
+import type { Runner } from "@open-dash/api-client";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
@@ -280,7 +280,7 @@ describe("RunnersOverview row actions", () => {
     expect(notifyError).not.toHaveBeenCalled();
   });
 
-  it("offers a Pi Dash Agent only Remove from project, then Delete once removed (design §11)", () => {
+  it("offers an Open Dash Agent only Remove from project, then Delete once removed (design §11)", () => {
     const engine = { status: "online", enrolled_at: "2024-01-01T00:00:00Z", provisioning: "desktop_bundled" } as const;
     expect(runnerRowActions({ ...engine, revoked_at: null })).toEqual({ revoke: false, remove: true, delete: false });
     expect(runnerRowActions({ ...engine, revoked_at: "2024-02-01T00:00:00Z" })).toEqual({
@@ -295,7 +295,7 @@ describe("RunnersOverview row actions", () => {
     });
   });
 
-  it("removes a Pi Dash Agent from the project by revoking it, never deleting its folder", async () => {
+  it("removes an Open Dash Agent from the project by revoking it, never deleting its folder", async () => {
     const { onRevoke, onDelete } = renderTable([runner({ provisioning: "desktop_bundled", revoked_at: null })]);
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Revoke" })).toBeNull();
@@ -500,13 +500,13 @@ describe("RunnersOverview pods wiring", () => {
 });
 
 describe("engine runners in the table", () => {
-  it("names engines by machine with a Pi Dash Agent badge, and shows each own-agent runner's machine", () => {
+  it("names engines by machine with an Open Dash Agent badge, and shows each own-agent runner's machine", () => {
     const machine = { id: "m-1", label: "Work laptop", host_label: "rich-mbp" };
     renderTable([
       runner({ id: "r-engine", name: "builtin-x", provisioning: "desktop_bundled", dev_machine_detail: machine }),
       runner({ id: "r-own", name: "codex-1", provisioning: "manual", dev_machine_detail: machine }),
     ]);
-    expect(screen.getByText("Pi Dash Agent · Work laptop")).toBeInTheDocument();
+    expect(screen.getByText("Open Dash Agent · Work laptop")).toBeInTheDocument();
     expect(screen.getAllByTestId("runner-built-in-badge")).toHaveLength(1);
     expect(screen.getByText("codex-1")).toBeInTheDocument();
     expect(screen.getByTestId("runner-machine")).toHaveTextContent("Work laptop");
@@ -668,7 +668,7 @@ describe("RunnersOverview per-runner pause", () => {
     await waitFor(() => expect(notifyError).toHaveBeenCalledWith(RUNNER_ACTION_FAILED_TITLE, RESUME_RUNNER_FAILED));
   });
 
-  it("offers pause on a Pi Dash Agent too", () => {
+  it("offers pause on an Open Dash Agent too", () => {
     renderTable([runner({ provisioning: "desktop_bundled", paused_at: null, revoked_at: null })], {
       onSetPaused: vi.fn(async () => ({ inFlight: 0 })),
     });

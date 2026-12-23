@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Page assistant menu (parity/specs/pages.md §9.3, PAGE-075). The
@@ -9,7 +9,7 @@
 // and failure render inline; closing unmounts the panel, which resets
 // the task state.
 
-import { Button, Textarea } from "@pidash/kit";
+import { Button, Textarea } from "@open-dash/kit";
 import { Sparkle } from "lucide-react";
 import * as React from "react";
 

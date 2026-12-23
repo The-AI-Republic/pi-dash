@@ -405,20 +405,20 @@ AUTH_MAIL_CASES = [
     (
         "pi_dash.bgtasks.magic_link_code_task.magic_link",
         ["contract@example.com", "key-1103", "842103"],
-        "Your unique Pi Dash login code is 842103",
+        "Your unique Open Dash login code is 842103",
         [
             "842103",
             "contract@example.com",
-            "Your login code for Pi Dash",
+            "Your login code for Open Dash",
             'src="/static/logos/Logo.png"',
         ],
     ),
     (
         "pi_dash.bgtasks.forgot_password_task.forgot_password",
         ["Contract", "contract@example.com", "uidb64-1103", "tok-1103", "example.com"],
-        "A new password to your Pi Dash account has been requested",
+        "A new password to your Open Dash account has been requested",
         [
-            "Reset your Pi Dash password",
+            "Reset your Open Dash password",
             # Django autoescape: the raw-interpolated `&` renders as `&amp;`
             # (same bytes the Rust pre-escape produces).
             "example.com/accounts/reset-password/?uidb64=uidb64-1103&amp;token=tok-1103&amp;email=contract@example.com",
@@ -432,14 +432,14 @@ AUTH_MAIL_CASES = [
         [
             "654321",
             "contract@example.com",
-            "Your login code for Pi Dash",
+            "Your login code for Open Dash",
             'src="/static/logos/Logo.png"',
         ],
     ),
     (
         "pi_dash.bgtasks.user_email_update_task.send_email_update_confirmation",
         ["contract@example.com"],
-        "Pi Dash email address successfully updated",
+        "Open Dash email address successfully updated",
         [
             "contract@example.com",
             "successfully updated",

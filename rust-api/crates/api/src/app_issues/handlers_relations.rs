@@ -105,7 +105,9 @@ use pidash_compat::db::is_unique_violation;
 use pidash_compat::response::{empty_response_no_content_type as empty_response, json_response};
 use pidash_compat::validate::push_pairs_error as push_error;
 use pidash_services::app_issues::relation_mapper::get_actual_relation;
+use pidash_services::domain::issue_links as link_domain;
 use pidash_services::domain::relations as relation_domain;
+use pidash_services::domain::scope as scope_domain;
 
 use pidash_db::entity::{
     git_code_review_links, github_pull_request_links, issue_links, issue_relations, issues,
@@ -2425,7 +2427,9 @@ async fn link_list(
 }
 
 /// `POST issue-links/` (`link.py:37-67`): validates, dup-checks,
-/// creates (CRUM stamps `created_by`), fires `crawl` + `issue_activity`,
+/// resolves the work-item scope (NEWPIDASH-459: a bogus id or a row from
+/// another project is the route's 404 with nothing written), creates
+/// (CRUM stamps `created_by`), fires `crawl` + `issue_activity`,
 /// then re-fetches through the *scoped* queryset (archived projects
 /// 404 here, after the row and the tasks) and answers 201.
 async fn link_create(
@@ -2469,10 +2473,6 @@ async fn link_create(
         metadata,
     } = fields;
     let url = url.expect("url required on create");
-    let workspace_id = match project_workspace(&pool, &project_id).await {
-        Ok(id) => id,
-        Err(denial) => return denial.into_response(),
-    };
     // `create()` dup probe (`issue.py:836-847`): same URL + issue, live
     // rows only.
     match link_dupe_exists(&pool, &url, &issue_id, None).await {
@@ -2482,26 +2482,35 @@ async fn link_create(
         Ok(false) => {}
         Err(denial) => return denial.into_response(),
     }
+    // The target scope (NEWPIDASH-459): the work item must belong to the
+    // gated project. A bogus id or a row from another project is the
+    // route's 404. The check sits past the duplicate guard so a duplicate
+    // URL keeps its 400, like Django.
+    let scope = match scope_domain::ScopedIssue::resolve(&orm(&pool), issue_id, project_id).await {
+        Ok(scope) => scope,
+        Err(scope_domain::ScopeError::NotFound) => return Denial::NotFound.into_response(),
+        Err(_) => return Denial::ServerError.into_response(),
+    };
     let now = chrono::Utc::now();
     let id = uuid::Uuid::new_v4();
     let metadata = metadata.unwrap_or(Value::Object(Map::new()));
     // `deleted_at` keeps its column default; `updated_by` is `NULL`
-    // on create (CRUM stamps only `created_by`).
-    if let Err(error) = issue_links::Entity::insert(issue_links::ActiveModel {
-        id: Set(id),
-        created_at: Set(now.into()),
-        updated_at: Set(now.into()),
-        title: Set(title.clone().unwrap_or(None)),
-        url: Set(url.clone()),
-        metadata: Set(metadata.clone()),
-        created_by_id: Set(Some(user_id)),
-        updated_by_id: Set(None),
-        issue_id: Set(issue_id),
-        project_id: Set(project_id),
-        workspace_id: Set(workspace_id),
-        ..Default::default()
-    })
-    .exec_without_returning(&orm(&pool))
+    // on create (CRUM stamps only `created_by`). Project, workspace and
+    // issue come from the scoped handle, so the row cannot name a work
+    // item outside the gated project.
+    if let Err(error) = link_domain::insert_link(
+        &orm(&pool),
+        &scope,
+        &link_domain::LinkInsert {
+            id,
+            created_at: now,
+            updated_at: now,
+            created_by: Some(user_id),
+            title: title.clone().unwrap_or(None),
+            url: url.clone(),
+            metadata: metadata.clone(),
+        },
+    )
     .await
     {
         return orm_integrity_denial(error).into_response();
@@ -2531,9 +2540,9 @@ async fn link_create(
             url: url.clone(),
             metadata: metadata.clone(),
             updated_by_id: None,
-            project_id,
-            workspace_id,
-            issue_id,
+            project_id: scope.project_id(),
+            workspace_id: scope.workspace_id(),
+            issue_id: scope.id(),
         },
         &lites,
         &tz,

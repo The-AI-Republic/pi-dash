@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The list read sits under the module list key, fetches through the
@@ -7,13 +7,13 @@
 // MOD-039): a change another member makes appears on the next load.
 
 import { QueryClient } from "@tanstack/react-query";
-import type { ModuleRow } from "@pidash/api-client";
+import type { ModuleRow } from "@open-dash/api-client";
 import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ listProjectModules: vi.fn() }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, listProjectModules: mocks.listProjectModules };
 });
 

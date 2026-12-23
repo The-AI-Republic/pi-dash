@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // GitHub provider card (parity/specs/workspace-settings.md §16, WSET-017).
@@ -8,14 +8,14 @@
 // A verified rejection keeps the typed token and shows the failure inline
 // rather than expiring the session (NEWFRONT-421).
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { canDisconnectGithub, canSubmitToken, githubIdentity } from "./integrationQueries.js";
 import { ProviderCard } from "./ProviderCard.js";
 
 export const GITHUB_EXPLAINER =
-  "Connect a fine-grained PAT (personal access token) with issue read access. Pi Dash mirrors GitHub issues into your projects.";
+  "Connect a fine-grained PAT (personal access token) with issue read access. Open Dash mirrors GitHub issues into your projects.";
 export const GITHUB_TOKEN_LABEL = "Personal access token";
 export const GITHUB_TOKEN_PLACEHOLDER = "github_pat_...";
 export const GITHUB_HELP_HREF = "https://github.com/settings/tokens?type=beta";

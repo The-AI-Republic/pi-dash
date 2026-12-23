@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Desktop hand-off surface (M-01/NEWFRONT-92). When the app window lands on
@@ -13,7 +13,7 @@
 // to try again, offers another attempt. Only the desktop build reaches
 // this component; on the web the browser already is the hosted app.
 
-import { Button, Spinner } from "@pidash/kit";
+import { Button, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { platform } from "../../core/platform/index.js";

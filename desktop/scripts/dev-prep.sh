@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 #
@@ -141,11 +141,11 @@ echo "[dev-prep] pnpm install"
 # but no valid target file was found". Build both workspace deps first,
 # mirroring .github/workflows/web-new.yml (builds kit + api-client
 # before web_new) (PIDESKAPP-185).
-echo "[dev-prep] pnpm --filter @pidash/kit build"
-( cd "$OSS_DIR" && VITE_API_BASE_URL="$API_BASE" VITE_WEB_BASE_URL="$WEB_BASE" pnpm --filter @pidash/kit build )
+echo "[dev-prep] pnpm --filter @open-dash/kit build"
+( cd "$OSS_DIR" && VITE_API_BASE_URL="$API_BASE" VITE_WEB_BASE_URL="$WEB_BASE" pnpm --filter @open-dash/kit build )
 
-echo "[dev-prep] pnpm --filter @pidash/api-client build"
-( cd "$OSS_DIR" && VITE_API_BASE_URL="$API_BASE" VITE_WEB_BASE_URL="$WEB_BASE" pnpm --filter @pidash/api-client build )
+echo "[dev-prep] pnpm --filter @open-dash/api-client build"
+( cd "$OSS_DIR" && VITE_API_BASE_URL="$API_BASE" VITE_WEB_BASE_URL="$WEB_BASE" pnpm --filter @open-dash/api-client build )
 
 echo "[dev-prep] pnpm --filter web_new build:desktop"
 ( cd "$OSS_DIR" && VITE_API_BASE_URL="$API_BASE" VITE_WEB_BASE_URL="$WEB_BASE" PIDASH_TARGET=desktop pnpm --filter web_new build:desktop )

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pure rules for the project-settings General tab
@@ -16,7 +16,7 @@ import {
   type ProjectRepo,
   type ProjectSettingsDetail,
   type ProjectUpdateInput,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 /** Longest project name the server stores (PSET-006). */
 export const GENERAL_NAME_MAX_LENGTH = 255;

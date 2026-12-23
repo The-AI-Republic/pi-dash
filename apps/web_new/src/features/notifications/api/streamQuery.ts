@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Reading a cached stream back out of its query key. Card writes walk every
@@ -7,7 +7,7 @@
 // key builders because the shell imports those eagerly for the unread dot;
 // only the card-action layer needs this decoder, so keeping it out of that
 // module keeps the eager entry chunk unchanged.
-import type { NotificationListQuery } from "@pidash/api-client";
+import type { NotificationListQuery } from "@open-dash/api-client";
 
 import { notificationKeys } from "./keys.js";
 

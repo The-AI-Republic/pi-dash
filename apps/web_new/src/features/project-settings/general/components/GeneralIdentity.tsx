@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The General tab's identity block (parity/specs/project-settings-general.md
@@ -6,7 +6,7 @@
 // code, the visibility caption and the creation stamp. There is no cover
 // banner anywhere on the tab (target main#523) and no cover control.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { Image as ImageIcon, Smile } from "lucide-react";
 import * as React from "react";
 

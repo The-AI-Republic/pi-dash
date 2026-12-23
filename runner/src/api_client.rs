@@ -1,4 +1,4 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
@@ -78,7 +78,7 @@ impl std::error::Error for CliError {}
 /// Runtime configuration the CRUD subcommands need to talk to the cloud.
 ///
 /// **Resolution order** (see `CliEnv::resolve`):
-///   1. The runner config file at `~/.config/pidash/config.toml`.
+///   1. The runner config file at `~/.config/opendash/config.toml`.
 ///      `api_url` ← `[daemon].cloud_url`,
 ///      `workspace_slug` ← `[cli].workspace_slug` (falling back to the
 ///      primary `[[runner]].workspace_slug` for old configs),
@@ -211,7 +211,7 @@ impl CliEnv {
                 // rather than the generic "set this field" wording.
                 CliError::new(
                     EXIT_INVALID,
-                    "not logged in: run `pidash auth login` to authenticate this host, \
+                    "not logged in: run `opendash auth login` to authenticate this host, \
                      or export PIDASH_TOKEN for one-off scripted use",
                 )
             })?;
@@ -287,7 +287,7 @@ impl ApiClient {
     }
 
     /// POST a multipart/form-data upload to an **absolute** URL (not under
-    /// `/api/v1/`), sending no Pi Dash credentials.
+    /// `/api/v1/`), sending no Open Dash credentials.
     ///
     /// This is the S3/MinIO presigned-POST step of an asset upload: the
     /// `fields` returned by the asset endpoint are appended first, then the
@@ -425,7 +425,7 @@ fn map_error_status(status: StatusCode, body: String) -> CliError {
         .with_status(status.as_u16())
 }
 
-/// Pull the human-readable reason out of a Pi Dash error body so it lands in
+/// Pull the human-readable reason out of an Open Dash error body so it lands in
 /// the message an operator actually reads, not just the stderr `detail` blob.
 ///
 /// The cloud answers with two shapes: DRF's `{"detail": "..."}` (e.g. the

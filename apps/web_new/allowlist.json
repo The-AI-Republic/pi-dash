@@ -3,8 +3,8 @@
   "web_new": [
     "@expo-google-fonts/inter",
     "@hocuspocus/provider",
-    "@pidash/api-client",
-    "@pidash/kit",
+    "@open-dash/api-client",
+    "@open-dash/kit",
     "@react-pdf/renderer",
     "@tanstack/react-query",
     "@tanstack/react-router",

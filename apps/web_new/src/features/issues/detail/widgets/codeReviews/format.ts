@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Code-review presentation rules (parity/specs/issues.md §16, ISS-205).
@@ -6,7 +6,7 @@
 // into the four labels the section renders; the section stays hidden
 // until a review exists, so an empty collection adds no chrome.
 
-import type { CodeReviewLink } from "@pidash/api-client";
+import type { CodeReviewLink } from "@open-dash/api-client";
 
 export type ReviewBadge = "Merged" | "Draft" | "Open" | "Closed";
 

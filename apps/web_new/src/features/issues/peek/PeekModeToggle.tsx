@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Peek display-mode toggle (parity/specs/issues.md §14, ISS-166). The
@@ -6,7 +6,7 @@
 // the full-screen portal. The mode stays component-local: reopening
 // always lands back on the side dock, and the URL never names it.
 
-import { IconButton, Menu, type MenuEntry } from "@pidash/kit";
+import { IconButton, Menu, type MenuEntry } from "@open-dash/kit";
 import { Check, Maximize2, PanelRight, Square } from "lucide-react";
 import * as React from "react";
 

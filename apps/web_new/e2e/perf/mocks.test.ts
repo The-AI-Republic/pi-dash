@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Perf mocks must satisfy the api-client contracts: the app zod-parses
@@ -20,7 +20,7 @@ import {
   SidebarPreferences,
   UnreadNotifications,
   WorkspaceList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import {
   mockInstanceBootstrap,
   mockIssue,

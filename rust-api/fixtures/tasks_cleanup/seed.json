@@ -83,7 +83,7 @@
     "state_id": 2,
     "cycle_id": 1,
     "module_ids": [1],
-    "name": "Welcome to Pi Dash \ud83d\udc4b"
+    "name": "Welcome to Open Dash \ud83d\udc4b"
   },
   "create_project_and_member": {
     "identifier": "alnum-only chars of workspace.name, truncated to 5.",
@@ -144,7 +144,7 @@
       "views",
       "pages"
     ],
-    "bot_user": "username/email bot_user_<workspace.id>(+@example.com), display/first 'Pi Dash', is_bot, bot_type WORKSPACE_SEED, password=make_password(uuid4hex), is_password_autoset.",
+    "bot_user": "username/email bot_user_<workspace.id>(+@example.com), display/first 'Open Dash', is_bot, bot_type WORKSPACE_SEED, password=make_password(uuid4hex), is_password_autoset.",
     "failure": "broad except -> error log + RAISE (unlike most tasks which swallow)."
   },
   "db_before_after": {

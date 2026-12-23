@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cloud sign-in entry rules (CLOUD-011-014, from parity/specs/cloud.md §3):
@@ -11,7 +11,7 @@
 // cards and the shared login card: a web navigation, or the system browser
 // with the desktop marker inside the shell.
 
-import { cloudSignInHandoffUrl } from "@pidash/api-client";
+import { cloudSignInHandoffUrl } from "@open-dash/api-client";
 
 import type { ShellSignInApi } from "../../core/platform/index.js";
 import { safeNextPath } from "../../core/session/guards.js";

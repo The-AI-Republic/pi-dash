@@ -1,6 +1,6 @@
 {
-  "name": "Pi Dash Desktop",
-  "short_name": "Pi Dash",
+  "name": "Open Dash Desktop",
+  "short_name": "Open Dash",
   "description": "Projects, issues and agents in one place.",
   "start_url": "/",
   "scope": "/",

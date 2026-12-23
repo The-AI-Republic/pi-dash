@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -13,7 +13,7 @@ vi.mock("../../../shared/shell/index.js", () => ({
   notifySuccess: vi.fn(),
 }));
 
-import type { TransportInit } from "@pidash/api-client";
+import type { TransportInit } from "@open-dash/api-client";
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { mentionQueryAt } from "../../../shared/editor/mention.js";
 import { notifyError } from "../../../shared/shell/index.js";

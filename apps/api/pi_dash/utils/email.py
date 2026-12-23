@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2023-present Pi Dash Software, Inc.
+# SPDX-FileCopyrightText: 2023-present AI Republic, Inc.
 # SPDX-License-Identifier: LicenseRef-Pi Dash-Commercial
 #
 # Licensed under the Pi Dash Commercial License (the "License");
@@ -8,6 +8,9 @@
 #
 # DO NOT remove or modify this notice.
 # NOTICE: Proprietary and confidential. Unauthorized use or distribution is prohibited.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 # Python imports
 import re

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project-settings General tab (parity/specs/project-settings-general.md;
@@ -10,11 +10,11 @@
 // row is hidden until binding works (NEWPIDASH-413 follow-up); the list is
 // the only repository surface here. Written from the spec; no old code reused.
 
-import { Button, Skeleton } from "@pidash/kit";
+import { Button, Skeleton } from "@open-dash/kit";
 import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
-import type { ProjectSettingsDetail } from "@pidash/api-client";
+import type { ProjectSettingsDetail } from "@open-dash/api-client";
 import { getAppClient } from "../../../core/api/client.js";
 import { notifyError } from "../../../shared/shell/index.js";
 import { useTimezones, filterTimezoneOptions, selectTimezoneOptions } from "../../../shared/pickers/index.js";

@@ -1,9 +1,12 @@
 [package]
-name = "pidash-compat"
+name = "opendash-compat"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
 authors.workspace = true
+
+[lib]
+name = "pidash_compat"
 
 [dependencies]
 # OVL-04 (PIDASHCONV-1542): the public home of the Python/DRF parity

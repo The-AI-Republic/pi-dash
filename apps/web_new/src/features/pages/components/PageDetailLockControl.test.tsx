@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Detail header lock control (parity/specs/pages.md §2.3 and §7.3;
@@ -15,8 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const lockApi = vi.hoisted(() => ({ lock: vi.fn(), unlock: vi.fn() }));
 const notices = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   lockPage: lockApi.lock,
   unlockPage: lockApi.unlock,
 }));

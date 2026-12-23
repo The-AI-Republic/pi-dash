@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Inline property strip on a draft block (parity/specs/issues.md §12,
@@ -9,7 +9,7 @@
 // when overdue. Clicks stop at the strip so the block's double-click
 // edit and context menu stay quiet while a picker is in use.
 
-import type { DraftIssue, ProjectDetails } from "@pidash/api-client";
+import type { DraftIssue, ProjectDetails } from "@open-dash/api-client";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

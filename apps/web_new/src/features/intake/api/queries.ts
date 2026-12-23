@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Intake list read (parity/specs/intake.md INT-004/007/012/031, Data
@@ -16,7 +16,7 @@ import {
   type IntakeIssueListResponse,
   type IntakeIssueRow,
   type IntakeStatus,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";

@@ -1,4 +1,4 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
@@ -73,7 +73,7 @@ pub async fn run(args: MemberArgs, paths: &crate::util::paths::Paths) -> i32 {
     }
 }
 
-/// `pidash member list`: print the project's members verbatim.
+/// `opendash member list`: print the project's members verbatim.
 pub async fn cmd_list(client: &ApiClient, project: &str) -> Result<(), CliError> {
     let resp = client.get(&members_path(client, project)).await?;
     println!(
@@ -205,7 +205,7 @@ pub fn match_member(members: &[ProjectMember], needle: &str) -> Result<String, C
         "the project has no members".to_string()
     } else {
         format!(
-            "members: {}; see `pidash member list`",
+            "members: {}; see `opendash member list`",
             available.join(", ")
         )
     }))
@@ -330,7 +330,7 @@ mod tests {
             "--assignee 'nobody' is not a member of this project"
         );
         let detail = err.detail.unwrap();
-        assert!(detail.contains("owner (") && detail.contains("pidash member list"));
+        assert!(detail.contains("owner (") && detail.contains("opendash member list"));
     }
 
     #[test]

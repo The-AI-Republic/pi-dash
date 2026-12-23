@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Desktop assistant (NEWPIDASH-300): the Assistant page through the local
@@ -19,8 +19,8 @@
 // (size gate). Anything importing this file must stay inside the
 // assistant route chunks.
 
-import { getPidashAgentProfile } from "@pidash/api-client";
-import { Spinner } from "@pidash/kit";
+import { getPidashAgentProfile } from "@open-dash/api-client";
+import { Spinner } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import { Bot } from "lucide-react";
 import * as React from "react";

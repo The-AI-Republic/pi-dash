@@ -88,7 +88,7 @@ pub const DEFAULT_FROM_EMAIL: &str = "webmaster@localhost";
 pub const DEFAULT_SMTP_HOST: &str = "localhost";
 /// `EMAIL_FROM` default when no row and no env
 /// (`instance_value.py:70-72`).
-pub const DEFAULT_EMAIL_FROM: &str = "Team Pi Dash <team@airepublic.com>";
+pub const DEFAULT_EMAIL_FROM: &str = "Team Open Dash <team@airepublic.com>";
 
 /// Python `str()` over a JSON task arg (`magic_link_code_task.py` f-string
 /// subjects, `forgot_password_task.py:26-27` link building): `None` →
@@ -1948,14 +1948,14 @@ mod tests {
             ("port", "587"),
             ("tls", "1"),
             ("ssl", "0"),
-            ("from", "Team Pi Dash <team@airepublic.com>"),
+            ("from", "Team Open Dash <team@airepublic.com>"),
         ]))
         .expect("valid config");
         assert_eq!(cfg.host, "smtp.test");
         assert_eq!(cfg.port, 587);
         assert!(cfg.use_tls);
         assert!(!cfg.use_ssl);
-        assert_eq!(cfg.from_email, "Team Pi Dash <team@airepublic.com>");
+        assert_eq!(cfg.from_email, "Team Open Dash <team@airepublic.com>");
         // `"True"`/`"true"`/`1` are NOT `"1"` — plain string compare.
         let cfg = resolve_smtp(&str_values(&[
             ("h", "smtp.test"),
@@ -2140,7 +2140,7 @@ mod tests {
     #[test]
     fn envelope_address_shapes_envelope() {
         assert_eq!(
-            envelope_address("Team Pi Dash <team@airepublic.com>").expect("valid"),
+            envelope_address("Team Open Dash <team@airepublic.com>").expect("valid"),
             "<team@airepublic.com>"
         );
         assert_eq!(
@@ -2396,19 +2396,19 @@ mod tests {
             password: None,
             use_tls: false,
             use_ssl: false,
-            from_email: "Team Pi Dash <team@airepublic.com>".to_owned(),
+            from_email: "Team Open Dash <team@airepublic.com>".to_owned(),
         };
         let mail = OutgoingMail {
             to: "contract@example.com".to_owned(),
-            subject: "Your unique Pi Dash login code is 842103".to_owned(),
+            subject: "Your unique Open Dash login code is 842103".to_owned(),
             text_body: "plain".to_owned(),
             html_body: "<p>hi</p>".to_owned(),
         };
         smtp_send(&cfg, &mail).await.expect("send");
         let data = handle.await.expect("server");
-        assert!(data.contains("From: Team Pi Dash <team@airepublic.com>\r\n"));
+        assert!(data.contains("From: Team Open Dash <team@airepublic.com>\r\n"));
         assert!(data.contains("To: contract@example.com\r\n"));
-        assert!(data.contains("Subject: Your unique Pi Dash login code is 842103\r\n"));
+        assert!(data.contains("Subject: Your unique Open Dash login code is 842103\r\n"));
         assert!(data.contains("Content-Type: multipart/alternative;"));
         assert!(data.contains("Content-Type: text/plain; charset=\"utf-8\""));
         assert!(data.contains("Content-Type: text/html; charset=\"utf-8\""));
@@ -2565,7 +2565,7 @@ mod tests {
         // HTML alternative (`send_export_email` shape).
         let csv = "\"X-Axis\",\"Y-Axis\"\r\n\"a\",\"1\"\r\n";
         let bytes = message_bytes_mixed(
-            "Team Pi Dash <team@airepublic.com>",
+            "Team Open Dash <team@airepublic.com>",
             "contract@example.com",
             "Your Export is ready",
             "plain ascii body",
@@ -2660,7 +2660,7 @@ mod tests {
         }
         let csv = format!("{header}\r\n{row}\r\n");
         let bytes = message_bytes_mixed(
-            "Team Pi Dash <team@airepublic.com>",
+            "Team Open Dash <team@airepublic.com>",
             "contract@example.com",
             "Your Export is ready",
             "plain ascii body",
@@ -2764,16 +2764,16 @@ mod tests {
         // multi-word folds.
         let cases = [
             (
-                "José has invited you to join them in Café on Pi Dash",
-                "=?utf-8?q?Jos=C3=A9_has_invited_you_to_join_them_in_Caf=C3=A9_on_Pi_Dash?=",
+                "José has invited you to join them in Café on Open Dash",
+                "=?utf-8?q?Jos=C3=A9_has_invited_you_to_join_them_in_Caf=C3=A9_on_Open_Dash?=",
             ),
             (
-                "José has invited you to join them in Café on Pi Dash with extra words éàü",
-                "=?utf-8?q?Jos=C3=A9_has_invited_you_to_join_them_in_Caf=C3=A9_on_Pi_Dash_wit?=\n \
-                 =?utf-8?q?h_extra_words_=C3=A9=C3=A0=C3=BC?=",
+                "José has invited you to join them in Café on Open Dash with extra words éàü",
+                "=?utf-8?q?Jos=C3=A9_has_invited_you_to_join_them_in_Caf=C3=A9_on_Open_Dash_w?=\n \
+                 =?utf-8?q?ith_extra_words_=C3=A9=C3=A0=C3=BC?=",
             ),
             ("josé", "=?utf-8?b?am9zw6k=?="),
-            ("Équipe Pi Dash", "=?utf-8?q?=C3=89quipe_Pi_Dash?="),
+            ("Équipe Open Dash", "=?utf-8?q?=C3=89quipe_Open_Dash?="),
             ("Jürgen", "=?utf-8?q?J=C3=BCrgen?="),
             ("é", "=?utf-8?b?w6k=?="),
             ("éab", "=?utf-8?q?=C3=A9ab?="),
@@ -2793,33 +2793,33 @@ mod tests {
         // `Subject: `): the encoded word is unbreakable, so over-long
         // subjects fold right after the prefix.
         assert_eq!(
-            subject_header("José has invited you to join them in Café on Pi Dash")
+            subject_header("José has invited you to join them in Café on Open Dash")
                 .expect("encodes"),
             "Subject: \r\n \
-             =?utf-8?q?Jos=C3=A9_has_invited_you_to_join_them_in_Caf=C3=A9_on_Pi_Dash?=",
+             =?utf-8?q?Jos=C3=A9_has_invited_you_to_join_them_in_Caf=C3=A9_on_Open_Dash?=",
         );
         assert_eq!(
-            subject_header("Hello Pi Dash").expect("encodes"),
-            "Subject: Hello Pi Dash",
+            subject_header("Hello Open Dash").expect("encodes"),
+            "Subject: Hello Open Dash",
         );
         assert_eq!(
             subject_header(
-                "A new password to your Pi Dash account has been requested \
+                "A new password to your Open Dash account has been requested \
                  with some extra padding words here"
             )
             .expect("encodes"),
-            "Subject: A new password to your Pi Dash account has been requested with some\r\n \
+            "Subject: A new password to your Open Dash account has been requested with some\r\n \
              extra\r\n \
              padding words here",
         );
         assert_eq!(
             subject_header(
-                "José has invited you to join them in Café on Pi Dash with extra words éàü"
+                "José has invited you to join them in Café on Open Dash with extra words éàü"
             )
             .expect("encodes"),
             "Subject: \r\n \
-             =?utf-8?q?Jos=C3=A9_has_invited_you_to_join_them_in_Caf=C3=A9_on_Pi_Dash_wit?=\r\n \
-             =?utf-8?q?h_extra_words_=C3=A9=C3=A0=C3=BC?=",
+             =?utf-8?q?Jos=C3=A9_has_invited_you_to_join_them_in_Caf=C3=A9_on_Open_Dash_w?=\r\n \
+             =?utf-8?q?ith_extra_words_=C3=A9=C3=A0=C3=BC?=",
         );
         assert_eq!(
             subject_header("a\nb").expect_err("newline rejected"),
@@ -2899,8 +2899,8 @@ mod tests {
             ("josé@example.com", "=?utf-8?b?am9zw6k=?=@example.com"),
             ("Team <t@e.com>", "Team <t@e.com>"),
             (
-                "Équipe Pi Dash <team@x.com>",
-                "=?utf-8?q?=C3=89quipe_Pi_Dash?= <team@x.com>",
+                "Équipe Open Dash <team@x.com>",
+                "=?utf-8?q?=C3=89quipe_Open_Dash?= <team@x.com>",
             ),
             ("\"Doe, John\" <j@x.com>", "\"Doe, John\" <j@x.com>"),
             ("\"a@b\" <x@y.de>", "\"a@b\" <x@y.de>"),
@@ -3015,13 +3015,13 @@ mod tests {
         let cases = [
             (
                 "From",
-                "Pi Dash Contract <contract@example.com>",
-                "From: Pi Dash Contract <contract@example.com>",
+                "Open Dash Contract <contract@example.com>",
+                "From: Open Dash Contract <contract@example.com>",
             ),
             (
                 "From",
-                "Équipe Pi Dash <team@x.com>",
-                "From: =?utf-8?q?=C3=89quipe_Pi_Dash?= <team@x.com>",
+                "Équipe Open Dash <team@x.com>",
+                "From: =?utf-8?q?=C3=89quipe_Open_Dash?= <team@x.com>",
             ),
             ("To", "user@münchen.de", "To: user@xn--mnchen-3ya.de"),
             (
@@ -3064,11 +3064,11 @@ mod tests {
         // addr-spec IDNA-encoded, local-only accepted, garbage fails.
         let cases = [
             (
-                "Team Pi Dash <team@airepublic.com>",
+                "Team Open Dash <team@airepublic.com>",
                 "<team@airepublic.com>",
             ),
             ("plain@example.com", "<plain@example.com>"),
-            ("Équipe Pi Dash <team@x.com>", "<team@x.com>"),
+            ("Équipe Open Dash <team@x.com>", "<team@x.com>"),
             ("user@münchen.de", "<user@xn--mnchen-3ya.de>"),
             ("josé@example.com", "<=?utf-8?b?am9zw6k=?=@example.com>"),
             ("fóo", "<=?utf-8?q?f=C3=B3o?=>"),
@@ -3140,12 +3140,12 @@ mod tests {
         // as Django's wire bytes (folded encoded words, punycode).
         let mail = OutgoingMail {
             to: "invite@münchen.de".to_owned(),
-            subject: "José has invited you to join them in Café on Pi Dash".to_owned(),
+            subject: "José has invited you to join them in Café on Open Dash".to_owned(),
             text_body: "plain".to_owned(),
             html_body: "<p>hi</p>".to_owned(),
         };
         let text = String::from_utf8(
-            message_bytes("Équipe Pi Dash <team@x.com>", &mail, "b", "date", "<id>")
+            message_bytes("Équipe Open Dash <team@x.com>", &mail, "b", "date", "<id>")
                 .expect("builds"),
         )
         .expect("utf-8");
@@ -3153,25 +3153,25 @@ mod tests {
         assert!(
             head.contains(
                 "Subject: \r\n \
-                 =?utf-8?q?Jos=C3=A9_has_invited_you_to_join_them_in_Caf=C3=A9_on_Pi_Dash?="
+                 =?utf-8?q?Jos=C3=A9_has_invited_you_to_join_them_in_Caf=C3=A9_on_Open_Dash?="
             ),
             "{head}",
         );
         assert!(
-            head.contains("From: =?utf-8?q?=C3=89quipe_Pi_Dash?= <team@x.com>"),
+            head.contains("From: =?utf-8?q?=C3=89quipe_Open_Dash?= <team@x.com>"),
             "{head}",
         );
         assert!(head.contains("To: invite@xn--mnchen-3ya.de"), "{head}");
         // Short ASCII headers stay byte-identical to before.
         let mail = OutgoingMail {
             to: "contract@example.com".to_owned(),
-            subject: "Your unique Pi Dash login code is 842103".to_owned(),
+            subject: "Your unique Open Dash login code is 842103".to_owned(),
             text_body: "plain".to_owned(),
             html_body: "<p>hi</p>".to_owned(),
         };
         let text = String::from_utf8(
             message_bytes(
-                "Team Pi Dash <team@airepublic.com>",
+                "Team Open Dash <team@airepublic.com>",
                 &mail,
                 "b",
                 "date",
@@ -3180,9 +3180,9 @@ mod tests {
             .expect("builds"),
         )
         .expect("utf-8");
-        assert!(text.contains("From: Team Pi Dash <team@airepublic.com>\r\n"));
+        assert!(text.contains("From: Team Open Dash <team@airepublic.com>\r\n"));
         assert!(text.contains("To: contract@example.com\r\n"));
-        assert!(text.contains("Subject: Your unique Pi Dash login code is 842103\r\n"));
+        assert!(text.contains("Subject: Your unique Open Dash login code is 842103\r\n"));
         // CR/LF still fails the build (was the smtp_send pre-check).
         let mail = OutgoingMail {
             to: "t@e.st".to_owned(),

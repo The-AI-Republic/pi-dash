@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace settings helpers (ADM-037–042, from
@@ -6,7 +6,7 @@
 // parity-pinned configuration notice copy, and the cache merge saved
 // forms re-read. Pure for tests; the hooks in hooks.ts wire them to
 // the configuration query and the save mutation.
-import type { InstanceConfigurationList } from "@pidash/api-client";
+import type { InstanceConfigurationList } from "@open-dash/api-client";
 
 /** Configuration key gating who may create workspaces (§5.1). */
 export const DISABLE_WORKSPACE_CREATION_KEY = "DISABLE_WORKSPACE_CREATION";

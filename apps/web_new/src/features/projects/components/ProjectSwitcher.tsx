@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project switcher (parity/specs/shell.md §7, SHELL-072/073). The header
 // button names the current project, truncates long names with the full
 // text on hover, and opens the joined-projects dropdown.
 
-import { Avatar, Menu, Tooltip } from "@pidash/kit";
+import { Avatar, Menu, Tooltip } from "@open-dash/kit";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

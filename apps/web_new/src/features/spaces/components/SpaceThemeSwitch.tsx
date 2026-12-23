@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Navbar theme switch (parity/specs/space.md SPC-011). An icon-only
 // control showing the theme a click will move to: moon while light,
 // sun while dark. The accessible name and the tooltip name the same
 // move, and the gate driver finds the control by its test id.
-import { IconButton, Tooltip } from "@pidash/kit";
+import { IconButton, Tooltip } from "@open-dash/kit";
 import { Moon, Sun } from "lucide-react";
 import * as React from "react";
 

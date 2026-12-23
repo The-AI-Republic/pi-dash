@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One property-change row (ISS-194): the actor link, the paraphrased
 // sentence, the age, the null return for unknown fields and the product's
 // own actions credited without a member link.
 import { render, screen } from "@testing-library/react";
-import type { IssueActivity } from "@pidash/api-client";
+import type { IssueActivity } from "@open-dash/api-client";
 import * as React from "react";
 import { describe, expect, it } from "vitest";
 
@@ -162,8 +162,8 @@ describe("ActivityEntryRow", () => {
         activity={activity({ field: "agent_wait", verb: "created", old_value: "10", new_value: "1" })}
       />
     );
-    expect(screen.queryByRole("link", { name: "Pi Dash" })).not.toBeInTheDocument();
-    expect(screen.getByText("Pi Dash")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open Dash" })).not.toBeInTheDocument();
+    expect(screen.getByText("Open Dash")).toBeInTheDocument();
     expect(screen.getByText("chose to wait on a blocker (1 of 10).")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Agent wait" })).toBeInTheDocument();
   });
@@ -175,8 +175,8 @@ describe("ActivityEntryRow", () => {
         activity={activity({ field: "agent_wake", verb: "updated", old_value: "done", new_value: "NEWFRONT-1" })}
       />
     );
-    expect(screen.queryByRole("link", { name: "Pi Dash" })).not.toBeInTheDocument();
-    expect(screen.getByText("Pi Dash")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open Dash" })).not.toBeInTheDocument();
+    expect(screen.getByText("Open Dash")).toBeInTheDocument();
   });
 
   it("falls back for an unknown actor", () => {

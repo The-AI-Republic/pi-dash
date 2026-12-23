@@ -29,7 +29,7 @@ pub struct Options {
 }
 
 pub async fn run(config: Config, creds: Credentials, paths: Paths, opts: Options) -> Result<()> {
-    // Keep the first successfully resolved Pi Dash Agent path for the life of
+    // Keep the first successfully resolved Open Dash Agent path for the life of
     // this process (`crate::pidash_agent::locate::resolved`), so a `pidash update`
     // that installs a newer engine never swaps the binary under a run.
     if let Err(crate::pidash_agent::locate::LocateError::NotInstalled { .. }) =

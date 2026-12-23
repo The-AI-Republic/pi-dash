@@ -1,4 +1,4 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
@@ -605,7 +605,7 @@ def test_complete_turn_streams_and_prunes(db_conn):
         assert names == list(EXPECTED_LOCAL_TOOL_NAMES), f"registration order, got {names!r}"
         system = [m for m in body["messages"] if m["role"] == "system"]
         assert len(system) == 2, "base instructions + loop appendix"
-        assert "Pi Dash" in system[0]["content"]
+        assert "Open Dash" in system[0]["content"]
         user_messages = [
             m
             for m in body["messages"]
@@ -1509,7 +1509,9 @@ def test_create_issue_dispatches_entry_run(db_conn):
     # at creation (stamp_run_context): the issue and project identifiers,
     # and for a coding-task run the workpad snapshot and its SHA-256. The
     # Django twin (assistant/test_create_issue_transition.py) keeps the
-    # three repo keys.
+    # three repo keys. DIFF-76 (NEWPIDASH-414): run_config_for_issue also
+    # writes the merged project repo list as `repos` (empty here, as the
+    # project has no repo); Django has no such key.
     with db_conn.cursor() as cur:
         cur.execute("SELECT identifier FROM projects WHERE id = %s", (project_id,))
         (project_identifier,) = cur.fetchone()
@@ -1518,6 +1520,7 @@ def test_create_issue_dispatches_entry_run(db_conn):
         "repo_ref": None,
         "repo_url": None,
         "git_work_branch": None,
+        "repos": [],
         "issue_identifier": f"{project_identifier}-{issue['sequence_id']}",
         "project_identifier": project_identifier,
         "workpad_body": workpad,
