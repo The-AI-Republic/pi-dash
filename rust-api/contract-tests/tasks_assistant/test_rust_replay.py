@@ -1516,7 +1516,19 @@ def test_create_issue_dispatches_entry_run(db_conn):
         cur.execute("SELECT identifier FROM projects WHERE id = %s", (project_id,))
         (project_identifier,) = cur.fetchone()
     workpad = issue["workpad"]
-    assert run["run_config"] == {
+    # #3716: the composer renders the prompt twice. `prompt` keeps the
+    # `pidash` render and run_config.prompt_opendash holds the `opendash`
+    # render, paired with the SHA-256 of `prompt`, for runners >= 0.1.38
+    # (prompting/cli.rs stamp_opendash_prompt). The two differ only in the
+    # CLI name.
+    run_config = dict(run["run_config"])
+    opendash = run_config.pop("prompt_opendash")
+    assert set(opendash) == {"prompt_sha256", "text"}
+    assert opendash["prompt_sha256"] == hashlib.sha256(run["prompt"].encode()).hexdigest()
+    assert opendash["text"] != run["prompt"]
+    assert "opendash issue" in opendash["text"]
+    assert opendash["text"].replace("opendash", "pidash") == run["prompt"]
+    assert run_config == {
         "repo_ref": None,
         "repo_url": None,
         "git_work_branch": None,
