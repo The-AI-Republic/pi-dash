@@ -67,6 +67,9 @@ pub struct PidashAgentHelperArgs {
 pub enum PidashAgentHelperCommand {
     /// Print the current model token (the engine's auth helper).
     ModelToken,
+    /// Print the OpenHub apps MCP request headers as JSON (the engine's
+    /// `http_headers_helper`): the same user credential as the model token.
+    McpHeaders,
 }
 
 #[derive(Debug, Args)]
@@ -108,7 +111,20 @@ pub async fn run_helper(args: PidashAgentHelperArgs, paths: &Paths) -> Result<()
             println!("{token}");
             Ok(())
         }
+        PidashAgentHelperCommand::McpHeaders => {
+            let token = fetch_model_token(paths).await?;
+            println!("{}", mcp_headers_json(&token));
+            Ok(())
+        }
     }
+}
+
+/// The JSON object Codex's MCP `http_headers_helper` reads: one
+/// `Authorization` header carrying the user's gateway credential. Codex
+/// runs the helper once per MCP client and again after a 401, so a token
+/// that rotated mid-run is picked up without restarting the engine.
+fn mcp_headers_json(token: &str) -> String {
+    serde_json::json!({ "Authorization": format!("Bearer {token}") }).to_string()
 }
 
 /// The model token, from the daemon.
@@ -356,5 +372,17 @@ mod describe_tests {
             "{}",
             describe_status(&st)
         );
+    }
+}
+
+#[cfg(test)]
+mod mcp_headers_tests {
+    use super::mcp_headers_json;
+
+    #[test]
+    fn mcp_headers_carry_the_bearer_token_only() {
+        let parsed: serde_json::Value =
+            serde_json::from_str(&mcp_headers_json("tok-1")).expect("json");
+        assert_eq!(parsed, serde_json::json!({"Authorization": "Bearer tok-1"}));
     }
 }
