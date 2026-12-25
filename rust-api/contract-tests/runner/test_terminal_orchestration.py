@@ -12,6 +12,14 @@ and a cap-hit deferred pause never lands. These tests drive the daemon
 Every assertion runs against both backends: Django is the oracle, the Rust
 binary must match it. On pre-fix ``rust-dev`` the follow-ups do not run, so the
 drain disarms / pause assertions fail.
+
+The capacity drain is not guaranteed to be visible when ``complete`` returns.
+The endpoint enqueues ``runner.apply_agent_run_terminal_effects`` for the
+worker and then runs the same effects inline (``_publish_effects``: emit first,
+then inline), and both drains lock the runner with ``FOR UPDATE SKIP LOCKED``.
+When the worker takes the runner row first, the inline drain skips it and the
+response goes out before the worker's assignment commits (PDASHOSS01-514). So
+the drain assertions poll for the assignment instead of reading once.
 """
 
 from __future__ import annotations
@@ -20,6 +28,8 @@ import json
 import uuid
 
 import pytest
+
+from _harness.db import wait_for_condition
 
 from .conftest import DAEMON
 
@@ -123,6 +133,26 @@ def _delete_child_runs(seeder, run_id):
     seeder.db.execute("DELETE FROM agent_run WHERE parent_run_id = %s", (run_id,))
 
 
+# The worker's drain commits a few milliseconds after the response when it
+# wins the runner lock; a run that is never assigned still fails, just later.
+DRAIN_TIMEOUT_SECONDS = 15.0
+
+
+def _wait_for_assigned(seeder, sql, params, what):
+    """Poll until the row ``sql`` selects is ``assigned``; return it."""
+    last = {}
+
+    def assigned():
+        last["row"] = seeder.db.fetchone(sql, params)
+        row = last["row"]
+        return row if row is not None and row["status"] == "assigned" else None
+
+    try:
+        return wait_for_condition(assigned, timeout=DRAIN_TIMEOUT_SECONDS, what=what)
+    except TimeoutError:
+        raise AssertionError(f"{what}: never assigned, last row {last.get('row')!r}") from None
+
+
 def _complete(machine_client, run_id, done_payload):
     machine_client.post(f"{DAEMON}/runs/{run_id}/accept/", json={})
     response = machine_client.post(
@@ -209,10 +239,12 @@ def test_complete_drains_freed_runner_and_assigns_queued_run(
     )
     _complete(machine_client, run_with_issue["id"], {"summary": "done"})
 
-    row = seeder.db.fetchone(
-        "SELECT status, runner_id FROM agent_run WHERE id = %s", (queued["id"],)
+    row = _wait_for_assigned(
+        seeder,
+        "SELECT status, runner_id FROM agent_run WHERE id = %s",
+        (queued["id"],),
+        "queued run drained onto the freed runner",
     )
-    assert row["status"] == "assigned", row
     assert str(row["runner_id"]) == machine_flow["runner_id"], row
 
 
@@ -301,14 +333,15 @@ def test_complete_move_handoff_drains_target_pod(
 
     _complete(machine_client, run_with_issue["id"], {"summary": "done"})
 
-    replacement = seeder.db.fetchone(
-        "SELECT status, runner_id, pod_id FROM agent_run"
-        " WHERE parent_run_id = %s",
+    # Whichever executor applies the hooks completes the handoff after its
+    # hooks commit, so the replacement can land just after the response.
+    replacement = _wait_for_assigned(
+        seeder,
+        "SELECT status, runner_id, pod_id FROM agent_run WHERE parent_run_id = %s",
         (run_with_issue["id"],),
+        "handoff replacement drained onto the target pod's runner",
     )
-    assert replacement is not None, "no replacement run created by the handoff"
     assert str(replacement["pod_id"]) == target_pod["id"], replacement
-    assert replacement["status"] == "assigned", replacement
     assert str(replacement["runner_id"]) == target_runner, replacement
 
 
