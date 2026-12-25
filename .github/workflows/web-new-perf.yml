@@ -15,6 +15,7 @@ name: web-new-perf
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - "apps/web_new/**"
@@ -52,6 +53,7 @@ env:
 
 jobs:
   perf:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: performance budgets
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     steps:

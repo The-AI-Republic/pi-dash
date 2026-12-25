@@ -35,7 +35,7 @@ permissions:
 jobs:
     rename-guard:
         name: Rename guard
-        if: contains(github.event.pull_request.labels.*.name, 'rename')
+        if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (contains(github.event.pull_request.labels.*.name, 'rename')) }}
         runs-on: ubuntu-latest
         steps:
             - name: Checkout repository
@@ -56,10 +56,10 @@ jobs:
               env:
                   BASE_SHA: ${{ github.event.pull_request.base.sha }}
                   HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+                  # Through env, never inlined: the body is untrusted text.
+                  PR_BODY: ${{ github.event.pull_request.body }}
               run: |
-                  cat > /tmp/rename-pr-body.md <<'PRBODY_EOF'
-                  ${{ github.event.pull_request.body }}
-                  PRBODY_EOF
+                  printf '%s\n' "$PR_BODY" > /tmp/rename-pr-body.md
                   python3 -I tools/rename/guard.py \
                       --repo . \
                       --base "$BASE_SHA" \

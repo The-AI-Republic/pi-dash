@@ -1,6 +1,8 @@
 # Workflow branch-filter guard: fails if any workflow's on: branches /
 # branches-ignore filter names `master` (the default branch is main). Also runs
-# the unit tests of the release version check that build-branch.yml uses.
+# the unit tests of the release version check that build-branch.yml uses, and
+# the draft guard: every pull_request workflow runs on ready_for_review and
+# skips drafts (check-workflow-drafts.mjs).
 name: workflow-branches
 
 on:
@@ -12,14 +14,22 @@ on:
       - ".github/scripts/check-*.mjs"
       - ".github/scripts/package*.json"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - ".github/workflows/**"
       - ".github/scripts/check-*.mjs"
       - ".github/scripts/package*.json"
 
+# A new push to a PR cancels its older run. Other events get a group of
+# their own (run_id), so they run exactly as before.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   guard:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: no master branch filters
     runs-on: ubuntu-latest
     steps:
@@ -29,7 +39,9 @@ jobs:
           node-version: 22
       - name: Install the pinned YAML parser
         run: npm ci --prefix .github/scripts --no-audit --no-fund
-      - name: Unit tests for the guard and the release version check
-        run: node --test .github/scripts/check-workflow-branches.test.mjs .github/scripts/check-release-version.test.mjs
+      - name: Unit tests for the guards and the release version check
+        run: node --test .github/scripts/check-workflow-branches.test.mjs .github/scripts/check-workflow-drafts.test.mjs .github/scripts/check-release-version.test.mjs
       - name: Check workflow branch filters
         run: node .github/scripts/check-workflow-branches.mjs
+      - name: Check that PR workflows skip drafts and run on ready_for_review
+        run: node .github/scripts/check-workflow-drafts.mjs

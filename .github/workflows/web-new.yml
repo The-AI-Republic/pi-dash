@@ -8,6 +8,7 @@ name: web-new
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
   push:
     branches: [main]
@@ -47,6 +48,7 @@ env:
 
 jobs:
   changes:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: frontend paths changed
     runs-on: ubuntu-latest
     outputs:
@@ -242,11 +244,17 @@ jobs:
   # The one check main requires, through a repository ruleset no one bypasses,
   # so it binds `gh pr merge --admin` too. Skipped jobs pass; failed or
   # cancelled ones do not.
+  # web-new-required is the required check on main. A skipped job reports
+  # success, so a draft run must not report under that name: if it did, its
+  # skipped result would satisfy the ruleset at the same head SHA after the
+  # PR is marked ready, until the ready run's own job gets created. A draft
+  # run reports as "web-new-required (draft, not run)" instead, and the
+  # required check stays expected until the ready_for_review run reports.
   required:
-    name: web-new-required
+    name: ${{ github.event.pull_request.draft && 'web-new-required (draft, not run)' || 'web-new-required' }}
     runs-on: ubuntu-latest
     needs: [changes, install, typecheck, lint, similarity, unit, build, size-limit]
-    if: always()
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && always() }}
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}

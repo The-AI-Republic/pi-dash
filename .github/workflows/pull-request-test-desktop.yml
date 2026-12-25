@@ -11,6 +11,7 @@ on:
       - "opened"
       - "synchronize"
       - "reopened"
+      - "ready_for_review"
     paths:
       - "desktop/**"
       # Path dependency of desktop/src-tauri (the daemon wire protocol);
@@ -46,6 +47,7 @@ permissions:
 
 jobs:
   native:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: cargo test + packaging tests (${{ matrix.os }})
     # Every OS the app ships on: the crate's #[cfg(windows)] / #[cfg(unix)] /
     # #[cfg(target_os = "macos")] arms are only part of the compilation unit

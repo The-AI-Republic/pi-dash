@@ -10,6 +10,7 @@ on:
       - "opened"
       - "synchronize"
       - "reopened"
+      - "ready_for_review"
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
@@ -42,6 +43,7 @@ permissions:
 
 jobs:
   test:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: cargo test + clippy
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -91,6 +93,7 @@ jobs:
         run: python3 scripts/sandbox_rename_smoke.py --stage
 
   install-sh-cargo-dist:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     # install.sh hands the verified archive to cargo-dist's installer through
     # INSTALLER_DOWNLOAD_URL=file://. Run the installer cargo-dist really
     # generates for this repo (stub archives, --artifacts=lies) under the
@@ -145,6 +148,7 @@ jobs:
         run: sh runner/tests/install_sh_test.sh
 
   install-ps1:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     # install.ps1 is documented as `irm .../install.ps1 | iex`, which runs it
     # inside the user's own session: a bare `exit` there closes their window
     # and hides the installer's error. Drive it the way users do, against a

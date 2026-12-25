@@ -10,6 +10,7 @@ This repo is a polyglot monorepo. The active system is the Rust API plus the new
 - **Desktop app:** `desktop/` (Tauri host in `desktop/src-tauri/`), pairing with `apps/web_new/` in desktop mode.
 
 Frozen fallback (do not change, do not build on): the Django backend in `apps/api/` (Python, excluded from the pnpm workspace), the legacy frontends `apps/web/`, `apps/admin/`, `apps/space/`, the old `@pi-dash/*` packages (`packages/*` other than `kit`, `api-client` and shared config packages the new frontend already uses), and `desktop-overlay/`.
+
 - **Desktop app:** `desktop/` (Tauri host in `desktop/src-tauri/`), pairing with `apps/web_new/` in desktop mode.
 
 ## Agent vocabulary
@@ -62,3 +63,11 @@ Rules for code:
 - **State Management**: MobX stores in `packages/shared-state`, reactive patterns
 - **Testing**: All features require unit tests, use existing test framework per package
 - **Components**: Build in `packages/kit` with unit tests for isolated development (`@pi-dash/ui` + Storybook is the frozen legacy path)
+
+## Testing before CI
+
+PRs stay drafts while you work on them, and official CI does not run on a draft: every `pull_request` workflow skips drafts and starts on `ready_for_review`. The pipeline marks the PR ready only after the dual review passes at its head, and that is when CI runs. If CI then goes red, the PR goes back to draft.
+
+So local tests are the only check a draft gets. Before you end a run, run the local tests that cover what you changed (the narrowest package, target and filter that reach the changed behavior and its callers), then paste the exact commands and their pass/fail counts in the PR body or the ticket comment. Do not mark a PR ready yourself, and do not push extra commits just to trigger CI.
+
+A new `pull_request` workflow must list `ready_for_review` in its types, gate every job with `if: github.event_name != 'pull_request' || github.event.pull_request.draft == false` (or need a job that does), and have a concurrency group keyed on the PR. `node .github/scripts/check-workflow-drafts.mjs` checks this (after `npm ci --prefix .github/scripts`).
