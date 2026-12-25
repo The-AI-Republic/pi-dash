@@ -50775,10 +50775,6 @@ export class WebNewDriver implements ParityDriver {
       .first();
   }
 
-  private cloudAppsToggleSwitch(): Locator {
-    return this.page.getByRole("region", { name: "Agent tools" }).getByRole("switch").first();
-  }
-
   private async cloudAppsCard(name: string): Promise<Locator | null> {
     const cards = this.cloudAppsMain().getByTestId("app-card");
     const count = await cards.count();
@@ -51038,22 +51034,6 @@ export class WebNewDriver implements ParityDriver {
     return this.cloudAppsDialog()
       .locator("input")
       .evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value));
-  }
-
-  async cloudAppsToggleState(): Promise<boolean | null> {
-    const toggle = this.cloudAppsToggleSwitch();
-    if ((await toggle.count()) === 0) return null;
-    return (await toggle.getAttribute("aria-checked").catch(() => null)) === "true";
-  }
-
-  async cloudAppsToggleText(): Promise<string> {
-    const panel = this.page.getByRole("region", { name: "Agent tools" }).first();
-    if ((await panel.count()) === 0) return "";
-    return ((await panel.innerText().catch(() => "")) ?? "").trim().replace(/\s+/g, " ") || "";
-  }
-
-  async cloudAppsToggle(): Promise<void> {
-    await this.cloudAppsToggleSwitch().click({ timeout: 60_000 });
   }
 
   async cloudAppsBodyText(): Promise<string> {

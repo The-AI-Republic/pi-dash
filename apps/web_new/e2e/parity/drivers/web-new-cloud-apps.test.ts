@@ -459,32 +459,6 @@ describe("cloud apps dialog", () => {
 });
 
 describe("cloud apps toggle and body", () => {
-  it("reads state, text and flips the toggle", async () => {
-    const clicked = vi.fn(async () => undefined);
-    const toggle = locator({ count: async () => 1, click: clicked, getAttribute: async () => "true" });
-    const page = pageOf({
-      getByRole: (role: string) => {
-        if (role !== "region") return locator();
-        return locator({
-          count: async () => 1,
-          innerText: async () => "Agent tools Use apps in the assistant",
-          getByRole: () => toggle,
-        });
-      },
-    });
-    const driver = new WebNewDriver(page);
-    await expect(driver.cloudAppsToggleState()).resolves.toBe(true);
-    await expect(driver.cloudAppsToggleText()).resolves.toBe("Agent tools Use apps in the assistant");
-    await driver.cloudAppsToggle();
-    expect(clicked).toHaveBeenCalledTimes(1);
-  });
-
-  it("reads null/empty when the toggle is absent", async () => {
-    const driver = new WebNewDriver(pageOf());
-    await expect(driver.cloudAppsToggleState()).resolves.toBeNull();
-    await expect(driver.cloudAppsToggleText()).resolves.toBe("");
-  });
-
   it("reads collapsed body text and clicks retry", async () => {
     const clicked = vi.fn(async () => undefined);
     const page = pageOf({

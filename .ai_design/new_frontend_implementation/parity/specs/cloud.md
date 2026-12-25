@@ -359,7 +359,7 @@ callbacks, since cloud identities come from the provider. The surrounding
 onboarding flow is unchanged and belongs to the auth area. No API. Oracle:
 `onboarding-password.spec.ts`.
 
-## 5. Apps shell, search, states and agent-tools toggle (CLOUD-021–023, CLOUD-029–030, slice NEWFRONT-655)
+## 5. Apps shell, search and states (CLOUD-021–023, CLOUD-030; CLOUD-029 retired; slice NEWFRONT-655)
 
 CLOUD-021 — The workspace sidebar gains an Apps entry for every role,
 release-gated. With the catalog flag on, administrators, members and guests
@@ -403,19 +403,15 @@ the previous page renders stale content while the next window loads rather
 than flashing empty. Oracle: `apps-search.spec.ts` (one fetch per settled
 query; paging with reset on new queries).
 
-CLOUD-029 — One switch governs whether agents may use installed apps. The
-control states plainly that enabling it exposes every installed app's tools
-— including ones that create, change or delete data in those services — to
-every agent run the viewer starts, and that disabling keeps agents to the
-product's own tools; there is no per-project, per-issue or read/write
-scoping. The preference lives in the namespaced profile settings
-(`GET` + `PATCH /api/users/me/profile/`, keyed under the catalog's own
-settings namespace so builds cannot clobber each other) and defaults to
-off. Toggling applies optimistically and rolls back with an error notice
-when the server refuses, so the UI never claims a preference the server
-rejected; the control is inert while a write is in flight. Oracle:
-`apps-toggle.spec.ts` (live persistence; rollback with an error on
-refusal).
+CLOUD-029 — Retired 2026-12-25. The Apps page used to carry one switch
+("Let agents use installed apps", profile setting `openhub.apps_enabled`)
+that was meant to gate agent app tools. No agent reads it: the cloud chat
+never did, and the Open Dash Agent uses app tools whenever the deployment's
+apps flag is on (pi-dash#3753, private-open-dash#496). Which apps an agent
+can reach is decided by the user's own OpenHub identity at the gateway. The
+switch, its optimistic write and its oracle (`apps-toggle.spec.ts`) are
+removed; the profile setting stays readable server-side but nothing writes
+it.
 
 CLOUD-030 — Unavailable or failing catalog states explain themselves. While
 the status read is in flight the page shows a loading state. A failed

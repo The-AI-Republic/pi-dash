@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Connected catalog (written from parity/specs/cloud.md §5,
-// CLOUD-022/023/029/030, and §6, CLOUD-024/027/028): viewer-ownership
-// intro, debounced search, agent-tools switch, card grid, cursor
+// CLOUD-022/023/030, and §6, CLOUD-024/027/028): viewer-ownership
+// intro, debounced search, card grid, cursor
 // pager, the inline catalog states, and the install/connect/remove
 // card flows with the credential dialog. Mounted only behind a
 // connected status read (AppsView gates).
@@ -13,12 +13,10 @@ import * as React from "react";
 
 import { useDebouncedValue } from "../../../shared/commands/index.js";
 import { useAppCardActions } from "../api/actions.js";
-import { useAgentToolsEnabled, useSetAgentToolsEnabled } from "../api/mutations.js";
 import { APPS_SEARCH_DEBOUNCE_MS, useMarketplacePage } from "../api/queries.js";
 import { catalogFailureMessage } from "../lib/errors.js";
 import { useCatalogPager } from "../lib/pager.js";
 import { AppCard } from "./AppCard.js";
-import { AppsToggle } from "./AppsToggle.js";
 import { ConnectDialog } from "./ConnectDialog.js";
 
 /**
@@ -46,8 +44,6 @@ export function AppsCatalog({ workspaceSlug }: { workspaceSlug: string }): React
   const settled = useDebouncedValue(draft, APPS_SEARCH_DEBOUNCE_MS).trim();
   const pager = useCatalogPager(settled);
   const marketplace = useMarketplacePage(workspaceSlug, { query: settled, cursor: pager.cursor });
-  const agentTools = useAgentToolsEnabled();
-  const setAgentTools = useSetAgentToolsEnabled();
   const cardActions = useAppCardActions(workspaceSlug);
   const dialog = cardActions.dialog;
   const nextCursor = marketplace.data?.nextCursor ?? null;
@@ -64,13 +60,6 @@ export function AppsCatalog({ workspaceSlug }: { workspaceSlug: string }): React
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
       />
-      {agentTools === undefined ? null : (
-        <AppsToggle
-          enabled={agentTools}
-          disabled={setAgentTools.isPending}
-          onToggle={(next) => setAgentTools.mutate(next)}
-        />
-      )}
       {marketplace.isError ? (
         <div role="alert" className="flex flex-col items-start gap-(--space-3)">
           <p className="text-body text-(--text)">{catalogFailureMessage(marketplace.error)}</p>
