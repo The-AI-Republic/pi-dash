@@ -208,8 +208,8 @@ pub trait AssistantModelSeam: Send + Sync + std::fmt::Debug {
     /// The engine reaches the endpoint with the same user credential it
     /// uses for model calls (the agent-token endpoint), so only the URL is
     /// served here, never a secret. CE has no OpenHub apps: always `None`.
-    /// The overlay answers `Some` only when its apps release flag is on
-    /// and the user opted in to agent app tools.
+    /// The overlay answers `Some` whenever its apps release flag is on; the
+    /// user's own OpenHub identity decides which apps the gateway exposes.
     fn pidash_agent_apps_mcp_url(&self, user_id: Uuid) -> SeamFuture<'_, Option<String>> {
         let _ = user_id;
         Box::pin(async { None })

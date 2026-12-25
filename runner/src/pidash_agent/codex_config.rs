@@ -201,8 +201,9 @@ url = "{url}"
 http_headers_helper = {command}
 # App tools are optional: a gateway outage must not stop a run.
 required = false
-# The user opted in to agent app tools on the Apps page; no daemon surface
-# answers MCP approval prompts, so one would stall the turn.
+# The gateway only exposes apps the user's own OpenHub identity installed and
+# connected; no daemon surface answers MCP approval prompts, so one would
+# stall the turn.
 default_tools_approval_mode = "approve"
 startup_timeout_sec = 20
 tool_timeout_sec = 120
