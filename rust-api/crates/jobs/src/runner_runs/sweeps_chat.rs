@@ -1809,7 +1809,7 @@ async fn post_failure_comment(
     let ids = map_failure_comment_ids(&reread)?;
     // Route on the stored canonical reason (PDASHOSS01-183), predicting the
     // `RUN_ENDED` failure policy that follows on this transaction.
-    let effect = failure_effects::failure_clock_effect(&conn, &reread).await?;
+    let effect = failure_effects::failure_clock_effect(&conn, &reread, &plan.detail).await?;
     let clock_stopped = match lifecycle::failure_comment_gate(plan, &failure_reason, effect) {
         lifecycle::FailureCommentGate::Suppress => return Ok(()),
         lifecycle::FailureCommentGate::Post { clock_stopped } => clock_stopped,
@@ -1824,7 +1824,12 @@ async fn post_failure_comment(
     if duplicate {
         return Ok(());
     }
-    let rendered = plan.render(&failure_reason, clock_stopped, runner_identity.as_ref());
+    let rendered = plan.render_with_quota_resume(
+        &failure_reason,
+        clock_stopped,
+        effect.quota_resume.as_ref(),
+        runner_identity.as_ref(),
+    );
     let comment = &rendered.comment;
     let actor_id = seams.agent_system_user().await.map_err(SweepError::Seam)?;
     // Domain executor twins, in Django order. Ambient user nulls:

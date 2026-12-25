@@ -116,6 +116,12 @@ pub async fn has_live_session(
     Ok(!rows.is_empty())
 }
 
+/// Bump helper used only by unit tests.
+#[cfg(test)]
+fn merged_at_iso(now: DateTime<Utc>) -> String {
+    now.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
+}
+
 /// Merge refusal (`MergeError` in `machine_identity.py`).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MergeError {
@@ -873,12 +879,6 @@ pub async fn merge_dev_machine(
         bounce_effects,
         recreate_effects,
     })
-}
-
-/// Bump helper used only by unit tests.
-#[cfg(test)]
-fn merged_at_iso(now: DateTime<Utc>) -> String {
-    now.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
 }
 
 #[cfg(test)]

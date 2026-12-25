@@ -348,6 +348,118 @@ def test_daemon_run_fail_on_issue_posts_reason_comment_and_notifies(
         seeder.db.execute("UPDATE agent_run SET work_item_id = NULL WHERE id = %s", (daemon_run["id"],))
 
 
+def test_daemon_run_quota_fail_schedules_one_resume_after_the_reset(
+    machine_client, daemon_run, daemon_world, seeder
+):
+    """PDASHOSS01-512 (DIFF-81): a provider-quota failure with a known reset
+    keeps the clock armed with one free entry due just after the reset
+    (not before), posts the auto-resume paragraph instead of the paused one,
+    and raises no clock-stopped notification."""
+    if not seeder.db.fetchval("SELECT 1 FROM users WHERE username = 'pi_dash_agent'"):
+        agent = seeder.create_user()
+        seeder.db.execute(
+            "UPDATE users SET username = 'pi_dash_agent', is_bot = true WHERE id = %s",
+            (agent["id"],),
+        )
+    state = seeder.create_state(
+        daemon_world["workspace"]["id"],
+        daemon_world["project"]["id"],
+        name="In Progress",
+        group="started",
+    )
+    issue = seeder.create_issue(
+        daemon_world["workspace"]["id"], daemon_world["project"]["id"], state["id"]
+    )
+    seeder.db.execute(
+        "UPDATE agent_run SET work_item_id = %s WHERE id = %s", (issue["id"], daemon_run["id"])
+    )
+    ticker_id = str(uuid.uuid4())
+    seeder.db.execute(
+        "INSERT INTO issue_agent_ticker (id, issue_id, user_disabled, used, enabled,"
+        " next_run_at, last_tick_at, disarm_reason, granted, pending_entry,"
+        " pending_entry_free, pending_entry_actor_id, pending_entry_trigger,"
+        " resume_parent_run_id, waited, created_at, updated_at)"
+        " VALUES (%s,%s,false,1,true,NULL,NULL,'',0,false,false,NULL,'',NULL,0,now(),now())",
+        (ticker_id, issue["id"]),
+    )
+    seeder._put("issue_agent_ticker", ticker_id)
+    # Three hours out, whole seconds, as the provider reports it.
+    reset_epoch = int(seeder.db.fetchval("SELECT extract(epoch FROM now())::bigint")) + 3 * 3600
+    try:
+        response = machine_client.post(
+            f"{DAEMON}/runs/{daemon_run['id']}/fail/",
+            json={
+                "reason": "agent_crash",
+                "detail": (
+                    "Claude AI usage limit reached|%d\n"
+                    '{"error":{"type":"usage_limit_reached","resets_at":%d}}'
+                )
+                % (reset_epoch, reset_epoch),
+            },
+            headers=_idem(),
+        )
+        assert response.json() == {"ok": True}
+        assert (
+            seeder.db.fetchval(
+                "SELECT failure_reason FROM agent_run WHERE id = %s", (daemon_run["id"],)
+            )
+            == "agent_error.provider_quota_limit"
+        )
+        comment = wait_for_condition(
+            lambda: seeder.db.fetchone(
+                "SELECT comment_html FROM issue_comments "
+                "WHERE issue_id = %s AND speaker_agent_run_id = %s",
+                (issue["id"], daemon_run["id"]),
+            ),
+            what="failure comment",
+        )
+        html = comment["comment_html"]
+        assert html.startswith(
+            "<p><strong>Run failed — Provider quota or credit limit.</strong> "
+        ), html
+        assert (
+            "<p>Automatic runs on this issue are paused until the provider quota resets. "
+            "Open Dash will resume the issue on its own after "
+        ) in html, html
+        assert "press Re-tick (or Run AI) to resume" not in html
+        ticker = wait_for_condition(
+            lambda: seeder.db.fetchone(
+                "SELECT enabled, disarm_reason, used, pending_entry, pending_entry_free,"
+                " pending_entry_trigger, extract(epoch FROM next_run_at)::bigint AS due"
+                " FROM issue_agent_ticker WHERE id = %s AND pending_entry",
+                (ticker_id,),
+            ),
+            what="quota resume entry",
+        )
+        assert ticker["enabled"] is True
+        assert ticker["disarm_reason"] == ""
+        assert ticker["pending_entry_free"] is True
+        assert ticker["pending_entry_trigger"] == "tick"
+        assert ticker["used"] == 1, "the resume does not spend the pool"
+        assert ticker["due"] == reset_epoch + 300, "due five minutes after the reset"
+        # Not due before the reset: the scanner's predicate leaves it alone now.
+        assert not seeder.db.fetchval(
+            "SELECT 1 FROM issue_agent_ticker WHERE id = %s AND enabled AND next_run_at <= now()",
+            (ticker_id,),
+        )
+        assert not seeder.db.fetchval(
+            "SELECT 1 FROM notifications WHERE entity_identifier = %s", (issue["id"],)
+        )
+    finally:
+        seeder.db.execute("DELETE FROM notifications WHERE entity_identifier = %s", (issue["id"],))
+        descriptions = [
+            row["description_id"]
+            for row in seeder.db.fetchall(
+                "SELECT description_id FROM issue_comments WHERE issue_id = %s", (issue["id"],)
+            )
+            if row["description_id"]
+        ]
+        seeder.db.execute("DELETE FROM issue_comments WHERE issue_id = %s", (issue["id"],))
+        for description_id in descriptions:
+            seeder.db.execute("DELETE FROM descriptions WHERE id = %s", (description_id,))
+        seeder.db.execute("UPDATE agent_run SET work_item_id = NULL WHERE id = %s", (daemon_run["id"],))
+
+
 def test_daemon_run_fail_refusal_shape(machine_client, daemon_run, seeder):
     response = machine_client.post(
         f"{DAEMON}/runs/{daemon_run['id']}/fail/",

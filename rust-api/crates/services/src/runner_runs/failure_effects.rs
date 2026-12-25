@@ -84,9 +84,12 @@ pub async fn failure_streak(
 /// ticker it reads is the one the policy acts on). Reads, in Python's
 /// order, only what the guards reach: nothing for an empty reason; the
 /// ticker; the issue's state and project policy; then the streak.
+/// `detail` is the failure comment's detail (the run's error), read for a
+/// provider-quota reset time (PDASHOSS01-512).
 pub async fn failure_clock_effect(
     db: &impl ConnectionTrait,
     reread: &FailureRereadRow,
+    detail: &str,
 ) -> Result<FailureClockEffect, sea_orm::DbErr> {
     let reason = reread
         .failure_reason
@@ -140,6 +143,8 @@ pub async fn failure_clock_effect(
         &reread.phase_kind,
         reason,
         streak,
+        detail,
+        Utc::now(),
     ))
 }
 
