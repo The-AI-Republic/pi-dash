@@ -67,6 +67,7 @@ pub mod clock;
 pub mod creation;
 pub mod dispatch;
 pub mod entries;
+pub mod quota_resume;
 pub mod relations;
 
 // NOTE: dispatch::REASON_NO_ELIGIBLE_RUNNER (same "no-eligible-runner"

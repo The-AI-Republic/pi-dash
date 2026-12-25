@@ -47,6 +47,7 @@ use super::{
     ISSUE_COLUMNS, PROJECT_COLUMNS, STATE_COLUMNS,
 };
 use crate::orchestration::clock::FailureClockEffect;
+use crate::orchestration::quota_resume::QuotaResume;
 
 /// `PROJECT_MOVE_HANDOFF_CONFIG_KEY`
 /// (`orchestration/service.py:57`): the `run_config` key whose
@@ -934,7 +935,9 @@ pub fn failure_comment_gate(
     if effect.free_retry {
         return FailureCommentGate::Suppress;
     }
-    if plan.infra && !effect.clock_stopped {
+    // A provider-quota auto-resume (PDASHOSS01-512) always posts: the issue
+    // waits hours for the reset and the comment is what says so.
+    if plan.infra && !effect.clock_stopped && effect.quota_resume.is_none() {
         return FailureCommentGate::Suppress;
     }
     FailureCommentGate::Post {
@@ -944,6 +947,22 @@ pub fn failure_comment_gate(
 
 /// The paused paragraph's text (`_post_failure_comment`).
 const CLOCK_STOPPED_PARAGRAPH: &str = "Automatic runs on this issue are paused — no further tick budget will be spent on this failure. Once it is fixed, press Re-tick (or Run AI) to resume.";
+
+/// The auto-resume paragraph for a provider-quota failure (PDASHOSS01-512),
+/// in place of the paused paragraph. Re-tick is not offered: the clock is
+/// still armed, so only Run AI starts a run sooner.
+pub fn quota_resume_paragraph(resume: &QuotaResume) -> String {
+    let at = resume.at.format("%b %-d, %Y %H:%M UTC");
+    if resume.reset_known {
+        format!(
+            "Automatic runs on this issue are paused until the provider quota resets. Open Dash will resume the issue on its own after {at}. Press Run AI to try sooner."
+        )
+    } else {
+        format!(
+            "Automatic runs on this issue are paused. The provider didn't say when the quota resets, so Open Dash will try again on its own after {at}. Press Run AI to try sooner."
+        )
+    }
+}
 
 /// Where a run ran, for the trailing `Runner:` line (NEWPIDASH-253,
 /// DIFF-42). `machine` is already resolved (dev-machine label, else
@@ -1021,6 +1040,19 @@ impl FailureCommentPlan {
         clock_stopped: bool,
         runner: Option<&RunnerIdentity>,
     ) -> RenderedFailureComment {
+        self.render_with_quota_resume(failure_reason, clock_stopped, None, runner)
+    }
+
+    /// [`Self::render`] plus the provider-quota auto-resume paragraph
+    /// (PDASHOSS01-512) when the clock effect planned one; it takes the
+    /// paused paragraph's place.
+    pub fn render_with_quota_resume(
+        &self,
+        failure_reason: &str,
+        clock_stopped: bool,
+        quota_resume: Option<&QuotaResume>,
+        runner: Option<&RunnerIdentity>,
+    ) -> RenderedFailureComment {
         let reason = py_strip(failure_reason);
         let label = RunFailureReason::from_value(reason)
             .map(|known| known.label())
@@ -1043,7 +1075,12 @@ impl FailureCommentPlan {
                 escape_html(&suffix)
             ));
         }
-        if clock_stopped {
+        if let Some(resume) = quota_resume {
+            html.push_str(&format!(
+                "<p>{}</p>",
+                escape_html(&quota_resume_paragraph(resume))
+            ));
+        } else if clock_stopped {
             html.push_str(&format!("<p>{}</p>", escape_html(CLOCK_STOPPED_PARAGRAPH)));
         }
         if !self.detail.is_empty() {
@@ -2417,15 +2454,43 @@ mod tests {
                 "",
                 py_strip(reason),
                 streak,
+                detail,
+                chrono::Utc::now(),
             );
             let plan = plan_failure_comment(detail, Uuid::nil());
             let rendered = match failure_comment_gate(&plan, reason, effect) {
                 FailureCommentGate::Suppress => None,
-                FailureCommentGate::Post { clock_stopped } => {
-                    Some(plan.render(reason, clock_stopped, None))
-                }
+                FailureCommentGate::Post { clock_stopped } => Some(plan.render_with_quota_resume(
+                    reason,
+                    clock_stopped,
+                    effect.quota_resume.as_ref(),
+                    None,
+                )),
             };
             let case = format!("({detail:?}, {reason:?}, streak={streak}, armed={armed})");
+            // PDASHOSS01-512 (DIFF-81): an armed quota failure within the
+            // resume attempts no longer stops the clock. Django's row posts
+            // the paused paragraph and notifies; the new system posts the
+            // same comment with the auto-resume paragraph in its place and
+            // raises no clock-stopped notification.
+            if let Some(resume) = effect.quota_resume.as_ref() {
+                assert_eq!(
+                    py_strip(reason),
+                    "agent_error.provider_quota_limit",
+                    "only quota resumes {case}"
+                );
+                let django = row["html"].as_str().expect("Django posts quota rows");
+                let paused = format!("<p>{}</p>", escape_html(CLOCK_STOPPED_PARAGRAPH));
+                assert!(django.contains(&paused), "Django paused paragraph {case}");
+                let expected = django.replace(
+                    &paused,
+                    &format!("<p>{}</p>", escape_html(&quota_resume_paragraph(resume))),
+                );
+                let rendered = rendered.as_ref().expect("quota resume posts");
+                assert_eq!(rendered.comment.comment_html, expected, "html {case}");
+                assert!(!rendered.clock_stopped, "no clock-stopped notice {case}");
+                continue;
+            }
             // NEWPIDASH-253 (DIFF-42): daemon-shutdown details always post
             // in the new system (infra list is stalled-only, and
             // `daemon_restart` is exempt from the free-retry gate), so
@@ -2733,8 +2798,8 @@ mod tests {
         // DIFF-42: the gate never silently free-retries a daemon stop.
         let plan = plan_failure_comment("daemon shutdown requested (SIGTERM)", Uuid::nil());
         let free_retry = FailureClockEffect {
-            clock_stopped: false,
             free_retry: true,
+            ..FailureClockEffect::default()
         };
         match failure_comment_gate(&plan, "daemon_restart", free_retry) {
             FailureCommentGate::Post {
@@ -2751,7 +2816,7 @@ mod tests {
         // The clock-stopped flag still flows through for daemon_restart.
         let stopped = FailureClockEffect {
             clock_stopped: true,
-            free_retry: false,
+            ..FailureClockEffect::default()
         };
         assert_eq!(
             failure_comment_gate(&plan, "daemon_restart", stopped),
