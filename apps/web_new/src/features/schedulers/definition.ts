@@ -38,7 +38,6 @@ export function isSchedulerSwatchColor(value: string): boolean {
 
 export interface SchedulerDefinitionValue {
   name: string;
-  slug: string;
   description: string;
   prompt: string;
   color: string;
@@ -50,7 +49,6 @@ export type SchedulerDefinitionErrors = Partial<Record<keyof SchedulerDefinition
 export function emptySchedulerDefinition(): SchedulerDefinitionValue {
   return {
     name: "",
-    slug: "",
     description: "",
     prompt: "",
     color: DEFAULT_SCHEDULER_COLOR,
@@ -58,21 +56,31 @@ export function emptySchedulerDefinition(): SchedulerDefinitionValue {
   };
 }
 
+/**
+ * Client mirror of the server's `derive_scheduler_slug` (PDASHOSS01-319):
+ * lowercase, every run of characters outside `a-z0-9` becomes one dash,
+ * dashes trimmed, capped at 64 characters with a dash left at the cut
+ * trimmed again. `""` when the name holds no ASCII letter or digit.
+ */
 export function deriveSchedulerHandle(name: string): string {
   return name
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+    .replace(/-+$/g, "");
 }
+
+/** The server's rejection for a name that derives an empty slug. */
+export const NAME_NEEDS_ALNUM_MESSAGE = "Name must contain at least one letter or digit.";
 
 export function validateSchedulerDefinition(value: SchedulerDefinitionValue): SchedulerDefinitionErrors {
   const errors: SchedulerDefinitionErrors = {};
-  if (value.name.trim() === "") errors.name = "Enter a scheduler name.";
-  if (value.slug.trim() === "") {
-    errors.slug = "Enter a handle.";
-  } else if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value.slug)) {
-    errors.slug = "Use lowercase letters, numbers, and single dashes.";
+  if (value.name.trim() === "") {
+    errors.name = "Enter a scheduler name.";
+  } else if (deriveSchedulerHandle(value.name) === "") {
+    errors.name = NAME_NEEDS_ALNUM_MESSAGE;
   }
   if (value.prompt.trim() === "") errors.prompt = "Enter the base prompt.";
   if (!/^#[0-9a-fA-F]{6}$/.test(value.color)) errors.color = "Choose a six-digit hex color.";

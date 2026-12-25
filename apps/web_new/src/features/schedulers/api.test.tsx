@@ -112,12 +112,12 @@ describe("scheduler data", () => {
   it("creates, invalidates, and reports success", async () => {
     contracts.createScheduler.mockResolvedValue(scheduler());
     const { result, invalidate } = setup(() => useCreateScheduler(SLUG));
-    await act(() => result.current.mutateAsync({ name: "Weekly report", slug: "weekly-report", prompt: "Review" }));
+    await act(() => result.current.mutateAsync({ name: "Weekly report", prompt: "Review" }));
     expect(contracts.createScheduler).toHaveBeenCalledWith(
       expect.anything(),
       SLUG,
       expect.objectContaining({
-        slug: "weekly-report",
+        name: "Weekly report",
       })
     );
     expect(invalidate).toHaveBeenCalledWith({ queryKey: schedulerKeys.list(SLUG) });
@@ -143,7 +143,7 @@ describe("scheduler data", () => {
   });
 
   it.each([
-    ["create", useCreateScheduler, contracts.createScheduler, { name: "Name", slug: "name", prompt: "Prompt" }],
+    ["create", useCreateScheduler, contracts.createScheduler, { name: "Name", prompt: "Prompt" }],
     ["update", useUpdateScheduler, contracts.updateScheduler, { schedulerId: "s1", input: { name: "Name" } }],
     ["delete", useDeleteScheduler, contracts.deleteScheduler, "s1"],
   ] as const)("notices on %s failure", async (_label, useHook, contract, input) => {
