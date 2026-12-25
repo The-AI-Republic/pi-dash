@@ -124,6 +124,11 @@ pub struct PidashAgentProfile {
     /// `codex_config::render_engine_config`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u32>,
+    /// The OpenHub apps MCP endpoint the engine may attach, reached with the
+    /// same user credential as its model calls. Empty (or absent, from an
+    /// older server) means no app tools.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub apps_mcp_url: String,
 }
 
 /// `POST /api/v1/runner/engine/model-token/`.
