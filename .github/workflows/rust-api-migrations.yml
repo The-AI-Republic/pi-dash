@@ -9,6 +9,7 @@ name: rust-api-migrations
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "rust-api/crates/migration/**"
       - "rust-api/bin/docker-entrypoint-*.sh"
@@ -37,6 +38,7 @@ concurrency:
 
 jobs:
   migrations:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: native migrator parity with Django
     runs-on: ubuntu-24.04
     timeout-minutes: 60
