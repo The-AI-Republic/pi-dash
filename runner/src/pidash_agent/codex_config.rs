@@ -189,7 +189,7 @@ refresh_interval_ms = 30000
 /// and chat alike. Empty when the profile carries no URL.
 fn render_apps_section(profile: &PidashAgentProfile, helper: &AuthHelper) -> String {
     let url = toml_value(&profile.apps_mcp_url);
-    if url.is_empty() || !(url.starts_with("https://") || url.starts_with("http://")) {
+    if !apps_url_allowed(&url) {
         return String::new();
     }
     let command =
@@ -208,6 +208,31 @@ startup_timeout_sec = 20
 tool_timeout_sec = 120
 "#
     )
+}
+
+/// Whether the engine may send the user's gateway token to `url`: HTTPS only,
+/// plain HTTP just for a loopback host (local development).
+fn apps_url_allowed(url: &str) -> bool {
+    if url.starts_with("https://") {
+        return url.len() > "https://".len();
+    }
+    let Some(rest) = url.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let authority = authority.rsplit('@').next().unwrap_or_default();
+    let host = if let Some(bracketed) = authority.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or_default()
+    } else {
+        authority.split(':').next().unwrap_or_default()
+    };
+    let host = host.to_ascii_lowercase();
+    host == "localhost"
+        || host.ends_with(".localhost")
+        || host == "::1"
+        || host
+            .parse::<std::net::Ipv4Addr>()
+            .is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Build the `model_catalog.json` body (`{"models": [...]}` Codex `ModelsResponse`)
@@ -558,6 +583,42 @@ mod tests {
             AuthHelper::for_paths(PathBuf::from("/opt/pidash/bin/pidash"), &paths(tmp.path()));
         let mut p = profile();
         p.apps_mcp_url = "file:///etc/passwd".into();
+        let text = render_engine_config(&p, &helper);
+        let parsed: toml::Value = toml::from_str(&text).expect("valid TOML");
+        assert!(parsed.get("mcp_servers").is_none(), "{text}");
+    }
+
+    #[test]
+    fn plain_http_apps_url_is_only_allowed_on_loopback() {
+        for url in [
+            "https://gateway.example.com/mcp",
+            "http://localhost:8080/mcp",
+            "http://127.0.0.1/mcp",
+            "http://[::1]:9000/mcp",
+            "http://hub.localhost/mcp",
+        ] {
+            assert!(apps_url_allowed(url), "{url}");
+        }
+        for url in [
+            "http://gateway.example.com/mcp",
+            "http://localhost.example.com/mcp",
+            "http://user@10.0.0.5/mcp",
+            "http://127.0.0.1.evil.com/mcp",
+            "https://",
+            "file:///etc/passwd",
+            "",
+        ] {
+            assert!(!apps_url_allowed(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn plain_http_apps_url_on_a_remote_host_attaches_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let helper =
+            AuthHelper::for_paths(PathBuf::from("/opt/pidash/bin/pidash"), &paths(tmp.path()));
+        let mut p = profile();
+        p.apps_mcp_url = "http://gateway.example.com/mcp".into();
         let text = render_engine_config(&p, &helper);
         let parsed: toml::Value = toml::from_str(&text).expect("valid TOML");
         assert!(parsed.get("mcp_servers").is_none(), "{text}");
