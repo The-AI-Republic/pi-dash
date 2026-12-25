@@ -122,22 +122,6 @@ fn merged_at_iso(now: DateTime<Utc>) -> String {
     now.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn merged_at_iso_is_drf_time() {
-        let now = chrono::DateTime::parse_from_rfc3339("2026-11-06T12:00:00.123456Z")
-            .expect("ts")
-            .with_timezone(&Utc);
-        // `isoformat()` in Django is RFC 3339 with offset; rendering
-        // here only pins that the helper is stable (wire bytes tested
-        // by contract tests, not by this pin).
-        assert!(merged_at_iso(now).contains("2026-11-06T12:00:00"));
-    }
-}
-
 /// Merge refusal (`MergeError` in `machine_identity.py`).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MergeError {
@@ -895,4 +879,20 @@ pub async fn merge_dev_machine(
         bounce_effects,
         recreate_effects,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merged_at_iso_is_drf_time() {
+        let now = chrono::DateTime::parse_from_rfc3339("2026-11-06T12:00:00.123456Z")
+            .expect("ts")
+            .with_timezone(&Utc);
+        // `isoformat()` in Django is RFC 3339 with offset; rendering
+        // here only pins that the helper is stable (wire bytes tested
+        // by contract tests, not by this pin).
+        assert!(merged_at_iso(now).contains("2026-11-06T12:00:00"));
+    }
 }
