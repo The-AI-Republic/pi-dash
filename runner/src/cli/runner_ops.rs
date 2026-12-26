@@ -854,6 +854,7 @@ pub async fn apply_enroll_response(
         antigravity,
         muse_code,
         approval_policy: ApprovalPolicySection::default(),
+        pull_requests: Default::default(),
     };
 
     // Bootstrap closure for the no-config-yet case (first runner on a
@@ -1673,6 +1674,7 @@ mod tests {
             antigravity: AntigravitySection::default(),
             muse_code: MuseCodeSection::default(),
             approval_policy: ApprovalPolicySection::default(),
+            pull_requests: Default::default(),
         });
         file::write_config(&paths, &cfg).unwrap();
 

@@ -39,6 +39,11 @@ pub enum RunCmdCommand {
     /// hand-off (In Progress runs), move the issue and report the result.
     /// Use it as the last action of the run. Pass the current state's name
     /// to `--to` to stay where the issue is.
+    ///
+    /// With `--result done` into a review, test or completed state, the
+    /// run's open draft pull requests are marked ready for review; any
+    /// other finish keeps them drafts and says why in the comment (runner
+    /// setting `[runner.pull_requests] mark_ready_on_finish`).
     Finish(FinishArgs),
 }
 
@@ -304,11 +309,118 @@ pub async fn cmd_finish(client: &ApiClient, mut args: FinishArgs) -> Result<(), 
         .as_deref()
         .map(|p| read_markdown("--handoff-file", p))
         .transpose()?;
+    // Settle the run's draft pull requests (PDASHOSS01-436): decide before
+    // the request, so a kept draft's reason rides on the finish comment;
+    // mark ready only after the server accepted the move.
+    let gh = super::pr_ready::GhCli;
+    let prs = settle_drafts_plan(client, &args, &gh, comment).await;
+    for note in &prs.notes {
+        eprintln!("note: {note}");
+    }
     let path = finish_path(&client.env.workspace_slug, run_id);
-    let body = finish_body(&args, comment, handoff);
+    let body = finish_body(&args, prs.comment, handoff);
     let resp = client.post(&path, &body).await?;
     println!("{}", finish_summary(&resp));
+    for line in super::pr_ready::mark_ready(&gh, &prs.to_ready) {
+        eprintln!("note: {line}");
+    }
     Ok(())
+}
+
+/// The draft pull request plan for this finish. Reads the setting, the
+/// target state's group and the issue's attached reviews; a read that
+/// fails only narrows what the plan can see (an unknown group never marks
+/// anything ready), it never fails the finish.
+async fn settle_drafts_plan(
+    client: &ApiClient,
+    args: &FinishArgs,
+    gh: &dyn super::pr_ready::GhPrs,
+    comment: Option<String>,
+) -> super::pr_ready::Plan {
+    use super::pr_ready::{PR_READY_ENV, enabled_from_env, plan, state_group};
+    let enabled = enabled_from_env(std::env::var(PR_READY_ENV).ok().as_deref());
+    if !enabled {
+        return plan(
+            gh,
+            false,
+            args.result.as_wire(),
+            &args.to,
+            None,
+            None,
+            comment,
+        );
+    }
+    let issue_ident = std::env::var(crate::util::shell::ISSUE_IDENTIFIER_ENV).ok();
+    let project = std::env::var(crate::util::shell::PROJECT_ENV).ok();
+    let mut notes = Vec::new();
+    let issue = match issue_ident.as_deref() {
+        Some(ident) => match attached_code_reviews(client, ident).await {
+            Ok(v) => Some(v),
+            Err(e) => {
+                notes.push(format!(
+                    "could not read the issue's code reviews: {}",
+                    e.message
+                ));
+                None
+            }
+        },
+        None => None,
+    };
+    let group = match super::state::list_states(
+        client,
+        None,
+        None,
+        issue_ident.as_deref(),
+        project.as_deref(),
+    )
+    .await
+    {
+        Ok(states) => state_group(&states, &args.to).map(str::to_owned),
+        Err(e) => {
+            notes.push(format!(
+                "could not read the project's states: {}",
+                e.message
+            ));
+            None
+        }
+    };
+    let mut p = plan(
+        gh,
+        true,
+        args.result.as_wire(),
+        &args.to,
+        group.as_deref(),
+        issue.as_ref(),
+        comment,
+    );
+    notes.append(&mut p.notes);
+    p.notes = notes;
+    p
+}
+
+/// The issue's attached code reviews as `{"code_reviews": [...]}`, the
+/// shape [`super::pr_ready::attached_pr_urls`] reads. The work-item payload
+/// does not carry them, so they come from the issue's paginated
+/// `code-reviews/` list (Django `GitCodeReviewLinkListCreateAPIEndpoint`,
+/// Rust `v1_work_items::handlers_pr_links`).
+async fn attached_code_reviews(client: &ApiClient, ident: &str) -> Result<Value, CliError> {
+    let issue = super::resolve::resolve_issue(client, ident).await?;
+    let path = format!(
+        "workspaces/{}/projects/{}/work-items/{}/code-reviews/",
+        client.env.workspace_slug, issue.project_id, issue.id
+    );
+    let page = client.get(&path).await?;
+    Ok(code_reviews_doc(&page))
+}
+
+/// Wrap a `code-reviews/` response (paginated envelope or bare list).
+fn code_reviews_doc(page: &Value) -> Value {
+    let list = page
+        .get("results")
+        .cloned()
+        .or_else(|| page.as_array().map(|a| Value::Array(a.clone())))
+        .unwrap_or_else(|| Value::Array(Vec::new()));
+    json!({ "code_reviews": list })
 }
 
 pub fn finish_path(workspace_slug: &str, run_id: &str) -> String {
@@ -340,6 +452,25 @@ pub fn yield_path(workspace_slug: &str, run_id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn code_reviews_doc_feeds_attached_pr_urls() {
+        // PDASHOSS01-436: the work-item payload has no `code_reviews`; the
+        // `code-reviews/` list (paginated or bare) is wrapped so the draft
+        // plan sees the attached pull requests.
+        let url = "https://github.com/o/r/pull/7";
+        let page = json!({"count": 1, "results": [{"url": url, "state": "open", "merged": false, "draft": true}]});
+        assert_eq!(
+            super::super::pr_ready::attached_pr_urls(&code_reviews_doc(&page)),
+            vec![url.to_owned()]
+        );
+        let bare = json!([{"url": url}]);
+        assert_eq!(
+            super::super::pr_ready::attached_pr_urls(&code_reviews_doc(&bare)),
+            vec![url.to_owned()]
+        );
+        assert!(super::super::pr_ready::attached_pr_urls(&code_reviews_doc(&json!({}))).is_empty());
+    }
 
     #[test]
     fn explicit_run_id_wins_over_env() {

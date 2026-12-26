@@ -20,6 +20,7 @@ pub mod label;
 pub mod member;
 // `pub` so the CLI contract tests can drive the page subcommands directly.
 pub mod page;
+pub mod pr_ready;
 mod project;
 mod recheck;
 mod reconnect;
