@@ -10,6 +10,7 @@ import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";
+import { useResolvedScheme } from "../../../core/theme/index.js";
 import {
   appCardActions,
   appAuthLabel,
@@ -18,6 +19,7 @@ import {
   appLetter,
   firstIconStage,
   hasText,
+  isDarkIconImage,
   nextIconStage,
   type AppCardAction,
   type AppIconStage,
@@ -64,6 +66,12 @@ export function AppCard({ app, onInstall, onConnect, onUninstall }: AppCardProps
   };
 
   const auth = appAuthLabel(app.authType);
+  // A black logo on a transparent background disappears on a dark
+  // theme: those icons sit on a white plate there (checked per image).
+  const { scheme, customDark } = useResolvedScheme();
+  const darkTheme = scheme === "dark" || scheme === "dark-contrast" || (scheme === "custom" && customDark);
+  const [darkIcon, setDarkIcon] = React.useState<{ src: string; dark: boolean } | null>(null);
+  const plated = darkTheme && darkIcon !== null && darkIcon.src === iconSource && darkIcon.dark;
 
   return (
     <li data-testid="app-card" data-app-id={app.appId} className="flex min-w-0 items-start gap-(--space-8)">
@@ -80,7 +88,13 @@ export function AppCard({ app, onInstall, onConnect, onUninstall }: AppCardProps
           src={iconSource}
           alt=""
           data-testid="app-card-icon"
-          className="mt-(--space-6) size-10 shrink-0 rounded-(--radius-control) object-contain"
+          data-plated={plated ? "true" : undefined}
+          className={
+            plated
+              ? "mt-(--space-6) size-10 shrink-0 rounded-(--radius-control) bg-white object-contain p-(--space-2)"
+              : "mt-(--space-6) size-10 shrink-0 rounded-(--radius-control) object-contain"
+          }
+          onLoad={(event) => setDarkIcon({ src: iconSource, dark: isDarkIconImage(event.currentTarget) })}
           onError={() => setIcon({ forApp: app.appId, stage: nextIconStage(app, stage) })}
         />
       )}

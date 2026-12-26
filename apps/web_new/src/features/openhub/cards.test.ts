@@ -13,6 +13,7 @@ import {
   appNeedsConnection,
   firstIconStage,
   isAppInstalled,
+  isDarkIconPixels,
   nextIconStage,
   svgGraphicSource,
 } from "./lib/cards.js";
@@ -128,5 +129,18 @@ describe("appAuthLabel", () => {
     expect(appAuthLabel("")).toBeNull();
     expect(appAuthLabel(null)).toBeNull();
     expect(appAuthLabel(undefined)).toBeNull();
+  });
+});
+
+describe("isDarkIconPixels", () => {
+  const pixels = (...rgba: number[][]): number[] => rgba.flat();
+  it("calls a black logo on a transparent background dark", () => {
+    expect(isDarkIconPixels(pixels([0, 0, 0, 255], [20, 20, 20, 255], [0, 0, 0, 0]))).toBe(true);
+  });
+  it("leaves light, coloured and invisible icons alone", () => {
+    expect(isDarkIconPixels(pixels([255, 255, 255, 255], [240, 240, 240, 255]))).toBe(false);
+    expect(isDarkIconPixels(pixels([255, 80, 0, 255], [0, 120, 255, 255]))).toBe(false);
+    expect(isDarkIconPixels(pixels([0, 0, 0, 0], [0, 0, 0, 40]))).toBe(false);
+    expect(isDarkIconPixels([])).toBe(false);
   });
 });
