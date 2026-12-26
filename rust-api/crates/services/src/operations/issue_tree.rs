@@ -237,11 +237,17 @@ pub async fn issue_tree(
 /// `(depth, sequence_id, id)` order, and whether [`NODE_LIMIT`] cut them
 /// short, from one `WITH RECURSIVE` query instead of one per level.
 ///
+/// The walk goes breadth-first, one level per step: each step holds that
+/// level's ids as an array ordered by `(sequence_id, id)` and takes only as
+/// many as the budget of `NODE_LIMIT + 1` rows (the extra one detects
+/// truncation) still allows, and it stops once the budget is full. A wide
+/// level is never expanded below the cut, so the work is bounded by the
+/// budget, not by the size of the tree. A level is cut only once the budget
+/// is spent, so this lists the same rows as ranking every descendant.
+///
 /// Only rows in the caller's visible pool are followed (a hidden child
 /// stops the walk below it); the source is never re-entered, which is the
-/// only way a parent cycle can be reached from it; depth is capped at
-/// `NODE_LIMIT + 1`, since a deeper row cannot rank inside the first
-/// `NODE_LIMIT + 1` rows.
+/// only way a parent cycle can be reached from it.
 async fn fetch_descendants(
     db: &sea_orm::DatabaseConnection,
     slug: &str,
@@ -270,43 +276,72 @@ fn descendants_query(
     source_id: Uuid,
     recursive: bool,
 ) -> sea_query::WithQuery {
-    use sea_query::{Alias, CommonTableExpression, Expr, Query, UnionType, WithClause};
-
-    let tree = Alias::new("tree");
-    let depth = Alias::new("depth");
-    let pool = || {
-        visible_pool_query(slug, user_id)
-            .select_only()
-            .column(issues::Column::Id)
-            .into_query()
+    use sea_query::{
+        Alias, CommonTableExpression, Expr, Query, SimpleExpr, SubQueryStatement, UnionType,
+        WithClause,
     };
+
+    let level = Alias::new("level");
+    let budget = NODE_LIMIT as i64 + 1;
     let id = (issues::Entity, issues::Column::Id);
+    // `ARRAY(SELECT id ... ORDER BY sequence_id, id LIMIT <limit>)` over the
+    // visible children matching `parent`: one level of the walk.
+    let level_ids = |parent: SimpleExpr, limit: SimpleExpr| {
+        let mut children = Query::select();
+        children
+            .column(id)
+            .column((issues::Entity, issues::Column::SequenceId))
+            .from(issues::Entity)
+            .and_where(parent)
+            .and_where(Expr::col(id).ne(source_id))
+            .and_where(
+                Expr::col(id).in_subquery(
+                    visible_pool_query(slug, user_id)
+                        .select_only()
+                        .column(issues::Column::Id)
+                        .into_query(),
+                ),
+            );
+        Expr::cust_with_exprs(
+            r#"ARRAY(SELECT "s"."id" FROM $1 AS "s" ORDER BY "s"."sequence_id", "s"."id" LIMIT $2)"#,
+            [
+                SimpleExpr::SubQuery(None, Box::new(SubQueryStatement::SelectStatement(children))),
+                limit,
+            ],
+        )
+    };
 
     let mut seed = Query::select();
-    seed.column(id)
-        .expr_as(Expr::val(1i32), depth.clone())
-        .from(issues::Entity)
-        .and_where(Expr::col((issues::Entity, issues::Column::ParentId)).eq(source_id))
-        .and_where(Expr::col(id).ne(source_id))
-        .and_where(Expr::col(id).in_subquery(pool()));
+    seed.expr(level_ids(
+        Expr::col((issues::Entity, issues::Column::ParentId)).eq(source_id),
+        Expr::val(budget).into(),
+    ))
+    .expr(Expr::val(1i32))
+    .expr(Expr::val(0i32));
     let mut step = Query::select();
-    step.column(id)
-        .expr(Expr::col((tree.clone(), depth.clone())).add(1i32))
-        .from(issues::Entity)
-        .inner_join(
-            tree.clone(),
-            Expr::col((issues::Entity, issues::Column::ParentId))
-                .equals((tree.clone(), Alias::new("id"))),
-        )
-        .and_where(Expr::val(recursive).into())
-        .and_where(Expr::col((tree.clone(), depth.clone())).lte(NODE_LIMIT as i32))
-        .and_where(Expr::col(id).ne(source_id))
-        .and_where(Expr::col(id).in_subquery(pool()));
+    step.expr(level_ids(
+        Expr::cust(r#""issues"."parent_id" = ANY("level"."ids")"#),
+        Expr::cust_with_values(
+            r#"$1 - "level"."prior" - cardinality("level"."ids")"#,
+            [budget],
+        ),
+    ))
+    .expr(Expr::col((level.clone(), Alias::new("depth"))).add(1i32))
+    .expr(Expr::cust(
+        r#""level"."prior" + cardinality("level"."ids")"#,
+    ))
+    .from(level.clone())
+    .and_where(Expr::val(recursive).into())
+    .and_where(Expr::cust(r#"cardinality("level"."ids") > 0"#))
+    .and_where(Expr::cust_with_values(
+        r#""level"."prior" + cardinality("level"."ids") < $1"#,
+        [budget],
+    ));
     seed.union(UnionType::All, step);
 
     let mut cte = CommonTableExpression::new();
-    cte.table_name(tree.clone())
-        .columns([Alias::new("id"), depth.clone()])
+    cte.table_name(level.clone())
+        .columns([Alias::new("ids"), Alias::new("depth"), Alias::new("prior")])
         .query(seed);
     let mut with = WithClause::new();
     with.recursive(true).cte(cte);
@@ -318,16 +353,16 @@ fn descendants_query(
     )
     .into_query()
     .inner_join(
-        tree.clone(),
-        Expr::col(id).equals((tree.clone(), Alias::new("id"))),
+        level.clone(),
+        Expr::cust(r#""issues"."id" = ANY("level"."ids")"#),
     )
-    .order_by((tree, depth), sea_query::Order::Asc)
+    .order_by((level, Alias::new("depth")), sea_query::Order::Asc)
     .order_by(
         (issues::Entity, issues::Column::SequenceId),
         sea_query::Order::Asc,
     )
     .order_by(id, sea_query::Order::Asc)
-    .limit(NODE_LIMIT as u64 + 1)
+    .limit(budget as u64)
     .to_owned()
     .with(with)
 }
@@ -505,7 +540,7 @@ mod tests {
         let sql = descendants_query("ws", &Uuid::nil(), source, true)
             .to_string(sea_query::PostgresQueryBuilder);
         assert!(
-            sql.starts_with(r#"WITH RECURSIVE "tree" ("id", "depth") AS "#),
+            sql.starts_with(r#"WITH RECURSIVE "level" ("ids", "depth", "prior") AS "#),
             "{sql}"
         );
         assert!(sql.contains("UNION ALL"), "{sql}");
@@ -516,20 +551,58 @@ mod tests {
             2,
             "{sql}"
         );
-        // The source is never re-entered, depth is capped.
+        // The source is never re-entered.
         assert_eq!(
             sql.matches(r#""issues"."id" <> '00000000-0000-0000-0000-000000000000'"#)
                 .count(),
             2,
             "{sql}"
         );
-        assert!(sql.contains(r#""tree"."depth" <= 1000"#), "{sql}");
         assert!(
             sql.ends_with(
-                r#"ORDER BY "tree"."depth" ASC, "issues"."sequence_id" ASC, "issues"."id" ASC LIMIT 1001"#
+                r#"ORDER BY "level"."depth" ASC, "issues"."sequence_id" ASC, "issues"."id" ASC LIMIT 1001"#
             ),
             "{sql}"
         );
+    }
+
+    #[test]
+    fn descendants_walk_stops_at_the_node_budget() {
+        // PDASHOSS01-430: each level takes only what the NODE_LIMIT + 1
+        // budget still allows, and the walk stops once the budget is full,
+        // so a wide level is never expanded below the cut.
+        let sql = descendants_query("ws", &Uuid::nil(), Uuid::nil(), true)
+            .to_string(sea_query::PostgresQueryBuilder);
+        // Seed: the source's children, by (sequence_id, id), capped at the budget.
+        assert!(
+            sql.contains(r#"ORDER BY "s"."sequence_id", "s"."id" LIMIT 1001)"#),
+            "{sql}"
+        );
+        // Step: only the previous level's children, capped at what is left.
+        assert!(
+            sql.contains(r#""issues"."parent_id" = ANY("level"."ids")"#),
+            "{sql}"
+        );
+        assert!(
+            sql.contains(
+                r#"ORDER BY "s"."sequence_id", "s"."id" LIMIT 1001 - "level"."prior" - cardinality("level"."ids"))"#
+            ),
+            "{sql}"
+        );
+        assert!(
+            sql.contains(r#""level"."prior" + cardinality("level"."ids") < 1001"#),
+            "{sql}"
+        );
+        assert!(sql.contains(r#"cardinality("level"."ids") > 0"#), "{sql}");
+        // The listed rows are the levels' ids, nothing else.
+        assert!(
+            sql.contains(r#"INNER JOIN "level" ON "issues"."id" = ANY("level"."ids") ORDER BY"#),
+            "{sql}"
+        );
+        // Flat listing: the step never runs.
+        let flat = descendants_query("ws", &Uuid::nil(), Uuid::nil(), false)
+            .to_string(sea_query::PostgresQueryBuilder);
+        assert!(flat.contains("WHERE FALSE AND"), "{flat}");
     }
 
     #[test]
