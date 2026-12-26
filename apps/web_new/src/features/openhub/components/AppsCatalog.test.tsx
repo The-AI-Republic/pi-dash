@@ -23,6 +23,7 @@ import {
   APPS_NO_MATCHES_TITLE,
   APPS_SEARCH_PLACEHOLDER,
   AppsCatalog,
+  catalogLabel,
 } from "./AppsCatalog.js";
 
 function appJson(appId: string, name: string): Record<string, unknown> {
@@ -443,5 +444,13 @@ describe("AppsCatalog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Uninstall" }));
     await waitFor(() => expect(notifyInfo).toHaveBeenCalledWith("Uninstalled Old App"));
     expect(await screen.findByRole("button", { name: "Install" })).toBeInTheDocument();
+  });
+});
+
+describe("catalogLabel", () => {
+  it("labels the whole catalog or the search, with the Hub's total when sent", () => {
+    expect(catalogLabel("", undefined)).toBe("All apps");
+    expect(catalogLabel("", 42)).toBe("All apps · 42");
+    expect(catalogLabel("crm", 3)).toBe('Results for "crm" · 3');
   });
 });

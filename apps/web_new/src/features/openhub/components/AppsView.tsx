@@ -38,7 +38,7 @@ export const APPS_DISCONNECTED_FALLBACK = "The apps catalog is unavailable right
 function AppsFallback({ children }: { children: React.ReactNode }): React.ReactElement {
   return (
     <div className="flex flex-col gap-(--space-4)">
-      <h1 className="text-h2 text-(--text)">Apps</h1>
+      <h1 className="text-h1 text-(--text)">Apps</h1>
       {children}
     </div>
   );

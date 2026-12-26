@@ -7,8 +7,8 @@
 // pager, the inline catalog states, and the install/connect/remove
 // card flows with the credential dialog. Mounted only behind a
 // connected status read (AppsView gates).
-import { Button, EmptyState, Input, Spinner } from "@open-dash/kit";
-import { Blocks, SearchX } from "lucide-react";
+import { Button, EmptyState, Spinner } from "@open-dash/kit";
+import { Blocks, Search, SearchX } from "lucide-react";
 import * as React from "react";
 
 import { useDebouncedValue } from "../../../shared/commands/index.js";
@@ -39,6 +39,15 @@ export function appsNoMatchesDescription(query: string): string {
   return `No apps match "${query}". Try a different search.`;
 }
 
+/**
+ * The line above the list: what it shows, with the catalog's total when
+ * the Hub sends one.
+ */
+export function catalogLabel(query: string, totalCount: number | undefined): string {
+  const base = query === "" ? "All apps" : `Results for "${query}"`;
+  return totalCount === undefined ? base : `${base} · ${totalCount}`;
+}
+
 export function AppsCatalog({ workspaceSlug }: { workspaceSlug: string }): React.ReactElement {
   const [draft, setDraft] = React.useState("");
   const settled = useDebouncedValue(draft, APPS_SEARCH_DEBOUNCE_MS).trim();
@@ -50,16 +59,27 @@ export function AppsCatalog({ workspaceSlug }: { workspaceSlug: string }): React
   const pagerVisible = pager.page > 1 || nextCursor !== null;
 
   return (
-    <div className="flex flex-col gap-(--space-4)">
-      <h1 className="text-h2 text-(--text)">Apps</h1>
-      <p className="text-body text-(--text-muted)">{APPS_CATALOG_INTRO}</p>
-      <Input
-        label={APPS_SEARCH_LABEL}
-        type="search"
-        placeholder={APPS_SEARCH_PLACEHOLDER}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-      />
+    <div className="flex flex-col gap-(--space-10)">
+      <header className="flex flex-col gap-(--space-4)">
+        <h1 className="text-h1 text-(--text)">Apps</h1>
+        <p className="text-body text-(--text-muted)">{APPS_CATALOG_INTRO}</p>
+      </header>
+      <div role="search" className="relative">
+        <Search
+          size={16}
+          strokeWidth={1.5}
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-(--space-6) -translate-y-1/2 text-(--text-muted)"
+        />
+        <input
+          type="search"
+          aria-label={APPS_SEARCH_LABEL}
+          placeholder={APPS_SEARCH_PLACEHOLDER}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          className="text-body h-(--space-20) w-full rounded-(--radius-control) border border-transparent bg-(--subtle) pr-(--space-6) pl-(--space-16) text-(--text) placeholder:text-(--text-muted) focus:border-(--accent) focus:outline-none"
+        />
+      </div>
       {marketplace.isError ? (
         <div role="alert" className="flex flex-col items-start gap-(--space-3)">
           <p className="text-body text-(--text)">{catalogFailureMessage(marketplace.error)}</p>
@@ -85,7 +105,13 @@ export function AppsCatalog({ workspaceSlug }: { workspaceSlug: string }): React
         )
       ) : (
         <>
-          <ul data-testid="apps-catalog-grid" aria-label="Apps" aria-busy={marketplace.isFetching}>
+          <p className="text-body text-(--text-muted)">{catalogLabel(settled, marketplace.data.totalCount)}</p>
+          <ul
+            data-testid="apps-catalog-grid"
+            aria-label="Apps"
+            aria-busy={marketplace.isFetching}
+            className="grid grid-cols-1 gap-x-(--space-24) lg:grid-cols-2"
+          >
             {marketplace.data.items.map((app) => (
               <AppCard
                 key={app.appId}
@@ -97,14 +123,18 @@ export function AppsCatalog({ workspaceSlug }: { workspaceSlug: string }): React
             ))}
           </ul>
           {pagerVisible ? (
-            <nav aria-label="Catalog pages" className="flex items-center gap-(--space-3)">
-              <Button onClick={pager.goPrevious} disabled={pager.page === 1 || marketplace.isFetching}>
+            <nav aria-label="Catalog pages" className="flex items-center justify-center gap-(--space-3)">
+              <Button variant="ghost" onClick={pager.goPrevious} disabled={pager.page === 1 || marketplace.isFetching}>
                 Previous
               </Button>
               <p data-testid="apps-page-indicator" className="text-body text-(--text-muted)">
                 Page {pager.page}
               </p>
-              <Button onClick={() => pager.goNext(nextCursor)} disabled={nextCursor === null || marketplace.isFetching}>
+              <Button
+                variant="ghost"
+                onClick={() => pager.goNext(nextCursor)}
+                disabled={nextCursor === null || marketplace.isFetching}
+              >
                 Next
               </Button>
             </nav>

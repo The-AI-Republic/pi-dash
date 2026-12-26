@@ -51,6 +51,22 @@ export function appCardActions(app: OpenhubApp): AppCardAction[] {
   return ["Uninstall"];
 }
 
+/**
+ * How the app signs in, as the card's meta line names it: OAuth apps
+ * send the user to the provider, key apps take credentials in the
+ * dialog, keyless apps need nothing. Unknown kinds show nothing rather
+ * than a guess.
+ */
+export function appAuthLabel(authType: string | null | undefined): string | null {
+  if (!hasText(authType)) return null;
+  const kind = authType.toLowerCase();
+  if (kind.startsWith("oauth")) return "OAuth";
+  if (kind.includes("key")) return "API key";
+  if (kind === "pat") return "Access token";
+  if (kind === "none") return "No sign-in";
+  return null;
+}
+
 /** Letter-tile initial: the first letter of the name, uppercased. */
 export function appLetter(name: string): string {
   const trimmed = name.trim();
