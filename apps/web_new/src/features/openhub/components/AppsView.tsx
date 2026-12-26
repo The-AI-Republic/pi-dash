@@ -35,12 +35,22 @@ export const APPS_STALE_BODY =
 
 export const APPS_DISCONNECTED_FALLBACK = "The apps catalog is unavailable right now.";
 
+/**
+ * The page frame every Apps state renders in: a centred column with
+ * room on both sides, so the list never runs edge to edge.
+ */
+function AppsPage({ children }: { children: React.ReactNode }): React.ReactElement {
+  return <div className="mx-auto w-full max-w-6xl px-(--space-24) py-(--space-16)">{children}</div>;
+}
+
 function AppsFallback({ children }: { children: React.ReactNode }): React.ReactElement {
   return (
-    <div className="flex flex-col gap-(--space-4)">
-      <h1 className="text-h1 text-(--text)">Apps</h1>
-      {children}
-    </div>
+    <AppsPage>
+      <div className="flex flex-col gap-(--space-4)">
+        <h1 className="text-h1 text-(--text)">Apps</h1>
+        {children}
+      </div>
+    </AppsPage>
   );
 }
 
@@ -121,5 +131,9 @@ export function AppsView({ workspaceSlug }: { workspaceSlug: string }): React.Re
       </AppsFallback>
     );
   }
-  return <AppsCatalog workspaceSlug={workspaceSlug} />;
+  return (
+    <AppsPage>
+      <AppsCatalog workspaceSlug={workspaceSlug} />
+    </AppsPage>
+  );
 }
