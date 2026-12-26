@@ -38,6 +38,22 @@ pub const DEFAULT_TTL_MINUTES: i64 = 15;
 /// Name of the synthetic check a provider sign-in failure records.
 pub const AUTH_FAILED_CHECK: &str = "provider-sign-in";
 
+/// Name of the synthetic check a server `project_mismatch` refusal records.
+pub const PROJECT_MISMATCH_CHECK: &str = "project-mismatch";
+
+/// User-facing readiness message when the server refuses a runner with
+/// `409 project_mismatch` (the runner's saved identifier does not match its
+/// project's current identifier or rename history).
+pub fn project_mismatch_message(expected: Option<&str>) -> String {
+    match expected.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(exp) => format!(
+            "this runner now belongs to a different project (expected {exp}); run opendash runner add again"
+        ),
+        None => "this runner now belongs to a different project; run opendash runner add again"
+            .to_string(),
+    }
+}
+
 /// Stable fingerprint of one runner's config. Any change to the runner's
 /// block on disk (agent, binary, working directory, …) changes it.
 pub fn config_fingerprint(runner: &RunnerConfig) -> u64 {
@@ -138,6 +154,10 @@ pub struct ReadinessTracker {
     /// Set when a run hit a provider sign-in failure. Cleared only by an
     /// explicit recheck.
     auth_failure: Option<Check>,
+    /// Set when the server refused session open with `409 project_mismatch`
+    /// (`OPENDASH-510`). Sticky: the runner stops reconnecting until
+    /// re-added for the target project.
+    project_mismatch: Option<Check>,
 }
 
 impl Default for ReadinessTracker {
@@ -153,6 +173,7 @@ impl ReadinessTracker {
             last: None,
             expired: None,
             auth_failure: None,
+            project_mismatch: None,
         }
     }
 
@@ -194,6 +215,16 @@ impl ReadinessTracker {
         });
     }
 
+    /// The server rejected session open with `409 project_mismatch`.
+    pub fn mark_project_mismatch(&mut self, expected: Option<&str>) {
+        self.project_mismatch = Some(Check {
+            name: PROJECT_MISMATCH_CHECK.to_string(),
+            ok: false,
+            detail: project_mismatch_message(expected),
+            blocker: true,
+        });
+    }
+
     /// The runner's readiness now. `fingerprint` is the fingerprint of the
     /// runner's config on disk, `None` when the runner is no longer there.
     pub fn report(
@@ -209,6 +240,13 @@ impl ReadinessTracker {
             reason,
             problems,
         };
+        if let Some(mismatch) = &self.project_mismatch {
+            return report(
+                ReadinessState::Unready,
+                Some(mismatch.detail.clone()),
+                vec![mismatch.clone()],
+            );
+        }
         if let Some(auth) = &self.auth_failure {
             let mut problems = vec![auth.clone()];
             if let Some(last) = &self.last {
@@ -273,7 +311,7 @@ impl ReadinessTracker {
         fingerprint: Option<u64>,
         connected: bool,
     ) -> bool {
-        if !connected || self.auth_failure.is_some() {
+        if !connected || self.auth_failure.is_some() || self.project_mismatch.is_some() {
             return false;
         }
         let Some(fingerprint) = fingerprint else {
@@ -594,6 +632,26 @@ mod tests {
         state.mark_readiness_auth_failed("Claude Code credentials missing");
         let r = state.readiness_report(Some(FP)).await;
         assert_eq!(r.state, ReadinessState::Unready);
+        assert!(!state.readiness_wants_auto_recheck(Some(FP)).await);
+    }
+
+    #[tokio::test]
+    async fn project_mismatch_marks_unready_even_when_disconnected() {
+        let cfg: Config =
+            toml::from_str("version = 2\n[daemon]\ncloud_url = \"http://127.0.0.1:1\"\n").unwrap();
+        let state = StateHandle::new(cfg);
+        state.mark_readiness_project_mismatch(Some("CC"));
+        state.set_connected(false).await;
+        let r = state.readiness_report(Some(FP)).await;
+        assert_eq!(r.state, ReadinessState::Unready);
+        assert_eq!(
+            r.reason.as_deref(),
+            Some(
+                "this runner now belongs to a different project (expected CC); run opendash runner add again"
+            )
+        );
+        assert_eq!(r.problems.len(), 1);
+        assert_eq!(r.problems[0].name, PROJECT_MISMATCH_CHECK);
         assert!(!state.readiness_wants_auto_recheck(Some(FP)).await);
     }
 }
