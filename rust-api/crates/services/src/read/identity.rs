@@ -171,6 +171,31 @@ pub async fn fetch_user(pool: &PgPool, user_id: &Uuid) -> Result<Option<UserShap
     Ok(row.filter(|shape| shape.id.is_some()))
 }
 
+/// SeaORM select for [`is_user_active`]: `SELECT "users"."is_active"
+/// FROM "users" WHERE "users"."id" = $1`.
+fn is_user_active_query(user_id: Uuid) -> sea_orm::Select<users::Entity> {
+    users::Entity::find()
+        .select_only()
+        .column(users::Column::IsActive)
+        .filter(users::Column::Id.eq(user_id))
+}
+
+/// Whether `user_id` exists in `users` with `is_active = true` (`false`
+/// when the user is deactivated or missing).
+///
+/// Shared by every API-token and machine-token (`mt_`) authentication path
+/// (OPENDASH-512) so deactivated users' tokens are refused consistently
+/// instead of repeating the check at every resolver.
+pub async fn is_user_active(pool: &PgPool, user_id: Uuid) -> Result<bool, DbError> {
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    let active: Option<bool> = is_user_active_query(user_id)
+        .into_tuple()
+        .one(&db)
+        .await
+        .map_err(|error| DbError::from_orm("user-is-active", error))?;
+    Ok(active.unwrap_or(false))
+}
+
 #[cfg(test)]
 mod tests {
     use sea_orm::DbBackend;
@@ -229,6 +254,17 @@ mod tests {
         ] {
             assert!(sql.contains(alias), "{sql}");
         }
+    }
+
+    #[test]
+    fn is_user_active_query_selects_is_active_by_id() {
+        let sql = is_user_active_query(Uuid::nil())
+            .build(DbBackend::Postgres)
+            .to_string();
+        assert_eq!(
+            sql,
+            r#"SELECT "users"."is_active" FROM "users" WHERE "users"."id" = '00000000-0000-0000-0000-000000000000'"#
+        );
     }
 }
 
@@ -293,5 +329,19 @@ mod live {
             .expect("resolves")
             .expect("some");
         assert_eq!(resolved.avatar_asset_row, Some(world.asset_id));
+    }
+
+    #[tokio::test]
+    async fn is_user_active_active_inactive_and_missing() {
+        let Some(db) = pool().await else { return };
+        let world = seed_world(&db).await;
+        assert!(is_user_active(&db, world.user_id).await.expect("active"));
+        sqlx::query("UPDATE users SET is_active = false WHERE id = $1")
+            .bind(world.user_id)
+            .execute(&db)
+            .await
+            .expect("deactivate user");
+        assert!(!is_user_active(&db, world.user_id).await.expect("inactive"));
+        assert!(!is_user_active(&db, Uuid::new_v4()).await.expect("missing"));
     }
 }

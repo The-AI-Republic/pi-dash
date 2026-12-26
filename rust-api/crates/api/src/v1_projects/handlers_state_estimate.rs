@@ -478,10 +478,8 @@ async fn authenticate(
 }
 
 /// `validate_api_token`: exact token match, `is_active`, unexpired
-/// (`expired_at__gt=now OR expired_at IS NULL`); stamps `last_used`.
-/// Only the TOKEN row's `is_active` is checked — the user row's is not
-/// (`api_authentication.py:32-45` returns `api_token.user` unchecked, and
-/// DRF `IsAuthenticated` passes inactive users on to the permission path).
+/// (`expired_at__gt=now OR expired_at IS NULL`), and active owner
+/// (`users.is_active`, OPENDASH-512); then stamps `last_used`.
 async fn authenticate_api_token(pool: &sqlx::PgPool, raw: &str) -> Result<Identity, HandlerError> {
     // `deleted_at IS NULL` is the `SoftDeletionManager` scope
     // (`db/mixins.py:56-66`): `APIToken.objects` never sees soft-deleted
@@ -516,6 +514,12 @@ async fn authenticate_api_token(pool: &sqlx::PgPool, raw: &str) -> Result<Identi
     // Same predicates as the kernel documents; every arm is the same 403.
     token_kernel::validate_api_token(Some(&kernel_row), raw, now_unix)
         .map_err(|_| HandlerError::InvalidToken)?;
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|_| HandlerError::ServerError)?
+    {
+        return Err(HandlerError::InvalidToken);
+    }
     // `api_token.save(update_fields=["last_used"])`: operational failures 500
     // through the generic branch, like Python.
     pidash_services::domain::tokens::touch_api_token_last_used_by_token(
@@ -582,6 +586,12 @@ async fn authenticate_machine_token(
         chrono::Utc::now().timestamp(),
     )
     .map_err(|_| HandlerError::InvalidToken)?;
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|_| HandlerError::ServerError)?
+    {
+        return Err(HandlerError::InvalidToken);
+    }
     // `is_workspace_member(user, workspace_id)`: any active membership row.
     // A non-member is revoked first, then denied (`core/permissions.py:28-36`).
     let member: Option<Uuid> = workspace_members::Entity::find()

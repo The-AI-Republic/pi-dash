@@ -798,6 +798,7 @@ pidash_sdk::read::fetch_workpad
 pidash_sdk::read::fetch_workpad_by_id
 pidash_sdk::read::fts
 pidash_sdk::read::is_description_asset_type
+pidash_sdk::read::is_user_active
 pidash_sdk::read::issue_url
 pidash_sdk::read::normalize_resolve_identifier
 pidash_sdk::read::plan_create
