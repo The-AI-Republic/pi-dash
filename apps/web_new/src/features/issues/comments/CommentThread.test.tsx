@@ -50,6 +50,7 @@ vi.mock("../../../core/session/index.js", async (importOriginal) => {
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { edition } from "../../../core/edition/index.js";
+import { platform } from "../../../core/platform/index.js";
 import { RUN_QUEUED_TITLE } from "../../runners/index.js";
 import { notifyError, notifyInfo, notifySuccess } from "../../../shared/shell/index.js";
 import { WORKLOG_FLAG } from "../detail/widgets/worklog/worklog.js";
@@ -181,8 +182,9 @@ describe("comment deep links", () => {
 
   it("builds a relative link from the page address without its current hash", () => {
     // The old app copies a relative link with a slash before the hash
-    // (parity/specs/comments.md §5.2, CMT-007); relative links stay valid
-    // across origins, so the absolute form was a parity bug (NEWFRONT-818).
+    // (parity/specs/comments.md §5.2, CMT-007); the helper stays relative
+    // and the copy handler resolves it through the shared seam, so the
+    // clipboard carries the absolute address (PIDESKAPP-235).
     expect(
       commentLinkFor(
         { href: "https://p.test/acme/issues/i#comment-old", hash: "#comment-old", pathname: "/acme/issues/i" },
@@ -281,22 +283,84 @@ describe("CommentThread", () => {
     }
   }, 20000);
 
-  it("copies the relative deep link for a comment", async () => {
-    // Relative with a slash before the hash, like the old app
-    // (parity/specs/comments.md §5.2, CMT-007; NEWFRONT-818).
+  it("copies the absolute shareable address for a comment", async () => {
+    // Through the shared seam (DESK-019, PIDESKAPP-235): the handler hands
+    // the seam the relative deep link and the clipboard carries the
+    // platform's absolute address, never the relative string.
     const writeText = stubClipboard(async () => undefined);
-    stubTransport(() => ({ status: 200, body: [comment()] }));
-    renderThread();
-    await screen.findByText("Thread words", undefined, { timeout: 5000 });
-    await screen.findByRole("button", { name: "Comment actions" }, { timeout: 5000 });
-    fireEvent.click(screen.getByRole("button", { name: "Comment actions" }));
-    const menu = await screen.findByRole("menu", undefined, { timeout: 5000 });
-    await act(async () => {
-      fireEvent.click(within(menu).getByRole("menuitem", { name: "Copy link" }));
+    const shareableUrl = vi.spyOn(platform, "shareableUrl");
+    try {
+      stubTransport(() => ({ status: 200, body: [comment()] }));
+      renderThread();
+      await screen.findByText("Thread words", undefined, { timeout: 5000 });
+      await screen.findByRole("button", { name: "Comment actions" }, { timeout: 5000 });
+      fireEvent.click(screen.getByRole("button", { name: "Comment actions" }));
+      const menu = await screen.findByRole("menu", undefined, { timeout: 5000 });
+      await act(async () => {
+        fireEvent.click(within(menu).getByRole("menuitem", { name: "Copy link" }));
+      });
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      const relative = `/acme/projects/p/issues/i/#comment-${COMMENT}`;
+      expect(shareableUrl).toHaveBeenCalledWith(relative);
+      expect(writeText).toHaveBeenCalledWith(new URL(relative, window.location.origin).toString());
+      expect(notifySuccess).toHaveBeenCalledWith(COMMENT_LINK_COPIED_TITLE);
+    } finally {
+      shareableUrl.mockRestore();
+    }
+  }, 20000);
+
+  it("copies the hosted absolute URL when the platform resolves one", async () => {
+    // Desktop parity (PIDESKAPP-235): whatever the seam resolves — the
+    // hosted app origin, never tauri:// — is exactly what gets written.
+    const hosted = `https://hosted.test/acme/browse/WEB-1/#comment-${COMMENT}`;
+    const writeText = stubClipboard(async () => undefined);
+    const shareableUrl = vi.spyOn(platform, "shareableUrl").mockReturnValue(hosted);
+    try {
+      stubTransport(() => ({ status: 200, body: [comment()] }));
+      renderThread();
+      await screen.findByText("Thread words", undefined, { timeout: 5000 });
+      await screen.findByRole("button", { name: "Comment actions" }, { timeout: 5000 });
+      fireEvent.click(screen.getByRole("button", { name: "Comment actions" }));
+      const menu = await screen.findByRole("menu", undefined, { timeout: 5000 });
+      await act(async () => {
+        fireEvent.click(within(menu).getByRole("menuitem", { name: "Copy link" }));
+      });
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      // Exact match: an absolute hosted address with no bundle origin.
+      expect(writeText).toHaveBeenCalledWith(hosted);
+      expect(notifySuccess).toHaveBeenCalledWith(COMMENT_LINK_COPIED_TITLE);
+    } finally {
+      shareableUrl.mockRestore();
+    }
+  }, 20000);
+
+  it("reports a missing hosted origin instead of copying", async () => {
+    // Desktop without a hosted origin configured (DESK-019): the refusal
+    // surfaces as the failure toast and nothing reaches the clipboard.
+    const writeText = stubClipboard(async () => undefined);
+    const shareableUrl = vi.spyOn(platform, "shareableUrl").mockImplementation(() => {
+      throw new Error("A hosted web origin is required to create a shareable link.");
     });
-    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    expect(writeText).toHaveBeenCalledWith(`/acme/projects/p/issues/i/#comment-${COMMENT}`);
-    expect(notifySuccess).toHaveBeenCalledWith(COMMENT_LINK_COPIED_TITLE);
+    try {
+      stubTransport(() => ({ status: 200, body: [comment()] }));
+      renderThread();
+      await screen.findByText("Thread words", undefined, { timeout: 5000 });
+      await screen.findByRole("button", { name: "Comment actions" }, { timeout: 5000 });
+      fireEvent.click(screen.getByRole("button", { name: "Comment actions" }));
+      const menu = await screen.findByRole("menu", undefined, { timeout: 5000 });
+      await act(async () => {
+        fireEvent.click(within(menu).getByRole("menuitem", { name: "Copy link" }));
+      });
+      await waitFor(() =>
+        expect(notifyError).toHaveBeenCalledWith(
+          COMMENT_LINK_COPY_FAILED_TITLE,
+          "A hosted web origin is required to create a shareable link."
+        )
+      );
+      expect(writeText).not.toHaveBeenCalled();
+    } finally {
+      shareableUrl.mockRestore();
+    }
   }, 20000);
 
   it("notices a clipboard refusal", async () => {
