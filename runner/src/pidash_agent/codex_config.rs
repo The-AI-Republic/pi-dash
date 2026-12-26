@@ -87,6 +87,36 @@ impl AuthHelper {
             ],
         }
     }
+
+    /// The apps MCP `http_headers_helper` command line: the same program and
+    /// directories, verb `mcp-headers`. Codex runs it through the platform
+    /// shell (`sh -c`, `cmd /C`), so every word is quoted for that shell.
+    pub fn mcp_headers_command(&self) -> String {
+        let mut words: Vec<String> = Vec::with_capacity(self.args.len() + 1);
+        words.push(self.program.to_string_lossy().into_owned());
+        words.extend(self.args.iter().cloned());
+        if let Some(last) = words.last_mut() {
+            *last = "mcp-headers".to_string();
+        }
+        words
+            .iter()
+            .map(|word| shell_quote(word))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
+/// Quote one word for the shell Codex runs `http_headers_helper` in.
+#[cfg(not(windows))]
+fn shell_quote(word: &str) -> String {
+    format!("'{}'", word.replace('\'', "'\\''"))
+}
+
+/// Quote one word for `cmd /C`: double quotes, which no Windows path or
+/// pidash argument contains.
+#[cfg(windows)]
+fn shell_quote(word: &str) -> String {
+    format!("\"{}\"", word.replace('"', ""))
 }
 
 /// Render the engine's `CODEX_HOME/config.toml` from the profile.
@@ -144,11 +174,66 @@ command = {command}
 args = {args}
 timeout_ms = 5000
 refresh_interval_ms = 30000
-"#,
+{apps_section}"#,
         model = toml_value(&profile.model),
         base_url = toml_value(&profile.base_url),
         catalog_line = catalog_line,
+        apps_section = render_apps_section(profile, helper),
     )
+}
+
+/// The OpenHub apps MCP server, when the profile offers one: the gateway's
+/// `/mcp` endpoint, authorized by `pidash __engine mcp-headers` with the same
+/// user credential as the model calls. The engine then sees the user's
+/// installed and connected apps as `openhub_*` tools in every thread, runs
+/// and chat alike. Empty when the profile carries no URL.
+fn render_apps_section(profile: &PidashAgentProfile, helper: &AuthHelper) -> String {
+    let url = toml_value(&profile.apps_mcp_url);
+    if !apps_url_allowed(&url) {
+        return String::new();
+    }
+    let command =
+        serde_json::to_string(&helper.mcp_headers_command()).expect("serialize mcp headers helper");
+    format!(
+        r#"
+[mcp_servers.openhub]
+url = "{url}"
+http_headers_helper = {command}
+# App tools are optional: a gateway outage must not stop a run.
+required = false
+# The gateway only exposes apps the user's own OpenHub identity installed and
+# connected; no daemon surface answers MCP approval prompts, so one would
+# stall the turn.
+default_tools_approval_mode = "approve"
+startup_timeout_sec = 20
+tool_timeout_sec = 120
+"#
+    )
+}
+
+/// Whether the engine may send the user's gateway token to `url`: HTTPS only,
+/// plain HTTP just for a loopback host (local development).
+fn apps_url_allowed(url: &str) -> bool {
+    if url.starts_with("https://") {
+        return url.len() > "https://".len();
+    }
+    let Some(rest) = url.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let authority = authority.rsplit('@').next().unwrap_or_default();
+    let host = if let Some(bracketed) = authority.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or_default()
+    } else {
+        authority.split(':').next().unwrap_or_default()
+    };
+    let host = host.to_ascii_lowercase();
+    host == "localhost"
+        || host.ends_with(".localhost")
+        || host == "::1"
+        || host
+            .parse::<std::net::Ipv4Addr>()
+            .is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Build the `model_catalog.json` body (`{"models": [...]}` Codex `ModelsResponse`)
@@ -406,6 +491,7 @@ mod tests {
             reason_code: String::new(),
             engine_sign_in_state: None,
             context_window: None,
+            apps_mcp_url: String::new(),
         }
     }
 
@@ -449,6 +535,107 @@ mod tests {
         assert!(!text.contains("--file"), "no token file any more: {text}");
         assert_eq!(auth["timeout_ms"].as_integer(), Some(5000));
         assert_eq!(auth["refresh_interval_ms"].as_integer(), Some(30000));
+    }
+
+    #[test]
+    fn no_apps_url_means_no_mcp_server() {
+        let tmp = tempfile::tempdir().unwrap();
+        let helper =
+            AuthHelper::for_paths(PathBuf::from("/opt/pidash/bin/pidash"), &paths(tmp.path()));
+        let text = render_engine_config(&profile(), &helper);
+        let parsed: toml::Value = toml::from_str(&text).expect("valid TOML");
+        assert!(parsed.get("mcp_servers").is_none(), "{text}");
+    }
+
+    #[test]
+    fn apps_url_attaches_the_openhub_mcp_server_with_the_headers_helper() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths(tmp.path());
+        let helper = AuthHelper::for_paths(PathBuf::from("/opt/pidash/bin/pidash"), &paths);
+        let mut p = profile();
+        p.apps_mcp_url = "https://gateway.example/mcp".into();
+        let text = render_engine_config(&p, &helper);
+        let parsed: toml::Value = toml::from_str(&text).expect("valid TOML");
+        let server = &parsed["mcp_servers"]["openhub"];
+        assert_eq!(server["url"].as_str(), Some("https://gateway.example/mcp"));
+        assert_eq!(server["required"].as_bool(), Some(false));
+        assert_eq!(
+            server["default_tools_approval_mode"].as_str(),
+            Some("approve")
+        );
+        let command = server["http_headers_helper"].as_str().expect("helper");
+        assert!(
+            command.starts_with("'/opt/pidash/bin/pidash' "),
+            "{command}"
+        );
+        assert!(command.ends_with("'__engine' 'mcp-headers'"), "{command}");
+        assert!(
+            command.contains(paths.data_dir.to_str().unwrap()),
+            "{command}"
+        );
+        // The model provider is untouched.
+        assert_eq!(parsed["model_provider"].as_str(), Some("pidash"));
+    }
+
+    #[test]
+    fn apps_url_that_is_not_http_is_ignored() {
+        let tmp = tempfile::tempdir().unwrap();
+        let helper =
+            AuthHelper::for_paths(PathBuf::from("/opt/pidash/bin/pidash"), &paths(tmp.path()));
+        let mut p = profile();
+        p.apps_mcp_url = "file:///etc/passwd".into();
+        let text = render_engine_config(&p, &helper);
+        let parsed: toml::Value = toml::from_str(&text).expect("valid TOML");
+        assert!(parsed.get("mcp_servers").is_none(), "{text}");
+    }
+
+    #[test]
+    fn plain_http_apps_url_is_only_allowed_on_loopback() {
+        for url in [
+            "https://gateway.example.com/mcp",
+            "http://localhost:8080/mcp",
+            "http://127.0.0.1/mcp",
+            "http://[::1]:9000/mcp",
+            "http://hub.localhost/mcp",
+        ] {
+            assert!(apps_url_allowed(url), "{url}");
+        }
+        for url in [
+            "http://gateway.example.com/mcp",
+            "http://localhost.example.com/mcp",
+            "http://user@10.0.0.5/mcp",
+            "http://127.0.0.1.evil.com/mcp",
+            "https://",
+            "file:///etc/passwd",
+            "",
+        ] {
+            assert!(!apps_url_allowed(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn plain_http_apps_url_on_a_remote_host_attaches_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let helper =
+            AuthHelper::for_paths(PathBuf::from("/opt/pidash/bin/pidash"), &paths(tmp.path()));
+        let mut p = profile();
+        p.apps_mcp_url = "http://gateway.example.com/mcp".into();
+        let text = render_engine_config(&p, &helper);
+        let parsed: toml::Value = toml::from_str(&text).expect("valid TOML");
+        assert!(parsed.get("mcp_servers").is_none(), "{text}");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn headers_helper_quotes_paths_with_spaces_and_quotes() {
+        let helper = AuthHelper {
+            program: PathBuf::from("/Users/a b/it's/pidash"),
+            args: vec!["__engine".into(), "model-token".into()],
+        };
+        assert_eq!(
+            helper.mcp_headers_command(),
+            r#"'/Users/a b/it'\''s/pidash' '__engine' 'mcp-headers'"#
+        );
     }
 
     #[test]

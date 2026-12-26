@@ -24,6 +24,7 @@ on:
       - "rust-api/**"
       - ".github/workflows/rust-api-contract-tests-tasks-cleanup-stall.yml"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "rust-api/**"
       - ".github/workflows/rust-api-contract-tests-tasks-cleanup-stall.yml"
@@ -35,6 +36,7 @@ concurrency:
 jobs:
 
   tasks-cleanup-stall-rust:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: tasks_cleanup S3 stall vs Rust worker
     runs-on: ubuntu-24.04
     timeout-minutes: 30

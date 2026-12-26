@@ -4,13 +4,20 @@ name: web-new-paths
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
+
+# A new push to a PR cancels its older run. Other events get a group of
+# their own (run_id), so they run exactly as before.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   paths-gate:
     name: paths allowlist gate
     runs-on: ubuntu-latest
-    if: startsWith(github.head_ref, 'pi-dash/newfront-')
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (startsWith(github.head_ref, 'pi-dash/newfront-')) }}
     steps:
       - uses: actions/checkout@v4
         with:
