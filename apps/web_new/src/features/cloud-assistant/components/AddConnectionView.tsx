@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Add a connection (parity/specs/cloud.md §7, CLOUD-033). The key form asks
@@ -8,7 +8,7 @@
 // fields instead of clearing them. Provider sign-in lives on the row that
 // needs it, not here.
 
-import { Button, FieldScaffold, Input } from "@pidash/kit";
+import { Button, FieldScaffold, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import {

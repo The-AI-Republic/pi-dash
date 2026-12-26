@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Attach existing work items to the open module (parity/specs/modules.md
@@ -10,7 +10,7 @@
 // untouched.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { addIssuesToModule } from "@pidash/api-client";
+import { addIssuesToModule } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

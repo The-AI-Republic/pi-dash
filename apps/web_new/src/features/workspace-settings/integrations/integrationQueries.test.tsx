@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Developer-integration data (parity/specs/workspace-settings.md §15–§17,
@@ -21,12 +21,12 @@ const { contracts } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contracts };
 });
 
-import type { GitProviderAccount } from "@pidash/api-client";
+import type { GitProviderAccount } from "@open-dash/api-client";
 
 import { createAppClient, getAppClient, resetAppClient } from "../../../core/api/client.js";
 import { LIST_STALE_TIME_MS } from "../../../core/query/index.js";

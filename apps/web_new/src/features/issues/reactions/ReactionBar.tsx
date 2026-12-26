@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Reaction row (parity/specs/issues.md §16, ISS-203/204). One chip per
@@ -7,7 +7,7 @@
 // chips and stays visible even before anyone has reacted. The same row
 // serves the issue and each comment card.
 
-import { Tooltip, cn } from "@pidash/kit";
+import { Tooltip, cn } from "@open-dash/kit";
 import * as React from "react";
 
 import { EmojiPicker } from "./EmojiPicker.js";

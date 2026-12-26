@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // General tab (parity/specs/profile.md §6, PROF-011/012/013/014). Edits the
@@ -7,7 +7,7 @@
 // where the instance has mail configured, and the danger zone on
 // self-managed instances. Every write is own-record only.
 
-import { Avatar, Button, Input } from "@pidash/kit";
+import { Avatar, Button, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

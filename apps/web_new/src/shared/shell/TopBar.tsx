@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace top bar (SHELL-065, SHELL-066, SHELL-099, SHELL-100, from
@@ -13,7 +13,7 @@
 // On desktop the shell keeps a standard native title bar (which provides
 // dragging and the macOS traffic lights); this header mirrors the location
 // in the native window title, like TitleBar.
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { Inbox, PanelLeft, Star } from "lucide-react";
 import * as React from "react";
 
@@ -62,7 +62,7 @@ export function TopBar({
   accountMenu,
 }: TopBarProps): React.ReactElement {
   const desktop = platform.window;
-  const title = section ? `${section} — Pi Dash` : "Pi Dash";
+  const title = section ? `${section} — Open Dash` : "Open Dash";
   useWindowTitle(title);
 
   const showToggle = sidebarMounted && sidebarToggleEnabled;

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Expiry controls for token creation (parity/specs/workspace-settings.md §26,
@@ -7,7 +7,7 @@
 // action in the dialog by design, so keyboard users reach the expiry rule
 // before the submit controls.
 
-import { Popover, Switch } from "@pidash/kit";
+import { Popover, Switch } from "@open-dash/kit";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import * as React from "react";
 

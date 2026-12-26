@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Issues beforeLoad denial tolerance (AUTH-024 seam) plus the thin screen
@@ -11,8 +11,8 @@
 // the floating spinner instead of re-suspending the route (ISS-005).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { ApiError, createClient } from "@pidash/api-client";
-import type { IssueListItem, IssueListResponse, Project } from "@pidash/api-client";
+import { ApiError, createClient } from "@open-dash/api-client";
+import type { IssueListItem, IssueListResponse, Project } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 

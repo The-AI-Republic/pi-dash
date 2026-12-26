@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Nested tree reads (parity/specs/pages.md §11.7, PAGE-085). The default
@@ -8,7 +8,7 @@
 // whole pages subtree so counts and children move together.
 
 import { queryOptions } from "@tanstack/react-query";
-import { listPages, type ApiClient, type PageRow } from "@pidash/api-client";
+import { listPages, type ApiClient, type PageRow } from "@open-dash/api-client";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";
 import { pageMayHaveChildren, pageParentId } from "../lib/pageNested.js";

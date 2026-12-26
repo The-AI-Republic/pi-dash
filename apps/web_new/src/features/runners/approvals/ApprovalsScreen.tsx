@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Approvals screen container (NEWFRONT-547, RUN-023/RUN-024). One
@@ -8,7 +8,7 @@
 
 import * as React from "react";
 
-import type { ApprovalDecision } from "@pidash/api-client";
+import type { ApprovalDecision } from "@open-dash/api-client";
 import { notifyError } from "../../../shared/shell/index.js";
 import { useDecideApproval, useApprovals } from "../api/approvals.js";
 import { useRunnersArea } from "../area.js";

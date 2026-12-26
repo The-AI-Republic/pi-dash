@@ -1,8 +1,8 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
-import type { AgentRunSummary, DispatchWait, Issue } from "@pidash/api-client";
+import type { AgentRunSummary, DispatchWait, Issue } from "@open-dash/api-client";
 import {
   selectWaitingBadge,
   selectWaitingRun,
@@ -106,7 +106,7 @@ describe("waitingReasonText", () => {
       "the wallet is empty"
     );
     expect(waitingReasonText({ ...WAIT, reason: "runner_paused", pause_reason: "engine_sign_in_required" }, now)).toBe(
-      "Pi Dash Agent's sign-in expired"
+      "Open Dash Agent's sign-in expired"
     );
     expect(waitingReasonText({ ...WAIT, reason: "runner_paused", pause_reason: null }, now)).toBe("paused");
   });

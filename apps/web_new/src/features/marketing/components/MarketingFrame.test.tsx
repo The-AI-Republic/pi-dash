@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared frame (CLOUD-004). The oracle reads every anchor with its href,
@@ -48,7 +48,7 @@ describe("MarketingFrame", () => {
         .filter((link) => link.external)
         .map((link) => link.href)
     ).toEqual([REPOSITORY_URL]);
-    expect(facts(header())[0]?.label).toBe("Pi Dash home");
+    expect(facts(header())[0]?.label).toBe("Open Dash home");
   });
 
   it("renders the footer product and legal links, leaving legal links in place", () => {

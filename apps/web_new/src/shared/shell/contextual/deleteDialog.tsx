@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Work-item delete confirmation (shell spec, SHELL-090). The palette's
@@ -7,7 +7,7 @@
 // back to the list. Only the creator or a project admin may delete —
 // anyone else gets the permission message and stays put.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export interface DeleteWorkItemDialogProps {

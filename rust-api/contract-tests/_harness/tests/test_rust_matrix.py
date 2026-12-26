@@ -65,7 +65,7 @@ def _verdict(**kw):
 
 def test_gate_pass_pass_ok():
     code, msg = _verdict()
-    assert code == 0 and "both backends" in msg
+    assert code == 0 and "against Rust" in msg
 
 
 def test_gate_unknown_suite_fails():

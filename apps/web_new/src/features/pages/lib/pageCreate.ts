@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Page creation rules (parity/specs/pages.md §3.6 and §11.1, PAGE-007/008).
@@ -8,7 +8,7 @@
 // from the tab the operator is looking at; the archived tab has no
 // creatable visibility, so it falls back to open.
 
-import { PAGE_ACCESS_PRIVATE, PAGE_ACCESS_PUBLIC, type PageCreateInput, type PageMark } from "@pidash/api-client";
+import { PAGE_ACCESS_PRIVATE, PAGE_ACCESS_PUBLIC, type PageCreateInput, type PageMark } from "@open-dash/api-client";
 
 import type { PageListTab } from "./pageList.js";
 

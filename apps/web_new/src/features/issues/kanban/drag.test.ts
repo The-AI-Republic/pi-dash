@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Board drag model (parity/specs/issues.md §5, ISS-037–041): draggable
@@ -6,7 +6,7 @@
 // and bridge changes per dimension, and the refusal overlay plus notice.
 import { describe, expect, it } from "vitest";
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 import {
   BOARD_DRAG_THRESHOLD_PX,

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Panel model for the integrations tab (parity/specs/profile.md §11,
@@ -6,7 +6,7 @@
 // the panel shows one at a time and derives its badges, status fields and
 // controls from that workspace's installation alone.
 
-import type { GithubAppInstallation, GithubAppStatus, GithubAppWorkspace } from "@pidash/api-client";
+import type { GithubAppInstallation, GithubAppStatus, GithubAppWorkspace } from "@open-dash/api-client";
 
 import { ALL_REPOSITORIES, NEVER_STAMP, SELECTED_REPOSITORIES, STATUS_FIELD_LABELS, UNKNOWN_VALUE } from "./copy.js";
 

@@ -13,7 +13,7 @@ name: cloud-migration-port-check
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
     paths:
       - "apps/api/pi_dash/db/migrations/**"
       - "apps/api/pi_dash/runner/migrations/**"
@@ -31,6 +31,7 @@ concurrency:
 
 jobs:
   cloud-migration-port:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

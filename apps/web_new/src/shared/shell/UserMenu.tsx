@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // User menu (SHELL-059 target, from parity/specs/shell.md §11): a plain
@@ -8,7 +8,7 @@
 // navigation callback. The sidebar variant triggers off the full
 // account card; the compact variant triggers off the avatar alone in
 // the top bar. Neither variant touches sidebar peek state.
-import { Avatar, Button, Menu } from "@pidash/kit";
+import { Avatar, Button, Menu } from "@open-dash/kit";
 import { Briefcase, ChevronsUpDown, LogOut, Settings } from "lucide-react";
 import * as React from "react";
 

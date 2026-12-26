@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Manual enrolment panel (RUN-008). The generated command is shown in a
@@ -6,11 +6,11 @@
 // briefly. A clipboard failure toasts instead of failing silently. The
 // origin note appears only when the build carries no API base URL.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { notifyError } from "../../../shared/shell/index.js";
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import { buildRunnerCommand, SHELL_CHOICES, type CommandFields, type ShellKind } from "./command.js";
 
 export const COPY_FAILED_TITLE = "Copy failed";

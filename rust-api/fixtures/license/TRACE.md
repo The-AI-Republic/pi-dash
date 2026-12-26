@@ -58,6 +58,6 @@ lives outside `license/`. Ported-from: `01a93e17216faea7bfc156b0f864cbbe420d1c52
 - BUG-2: `dispatch` returns `exc` not `response` (`license/api/views/base.py:107-109`; same in `app/views/base.py:161-163`) — non-DRF exceptions (e.g. `User.DoesNotExist`) become Django 500s.
 - BUG-3: workspace POST non-"already exists" `IntegrityError` returns `None` (`api/views/workspace.py:105-110`) — Django 500.
 - BUG-4: instance GET builds then discards `data`/`is_activated` (`api/views/instance.py:46-48` vs `:128`) — response is `{config, instance}` only.
-- BUG-5: signup stores POST string/bool `is_telemetry_enabled` raw (`api/views/admin.py:125,233`) and `instance_name=company_name` which may be `""` (`:232`).
+- BUG-5: signup stores `instance_name=company_name`, which may be `""` (`api/views/admin.py:232`). `is_telemetry_enabled` is parsed as an opt-in (missing or unrecognised means off), no longer stored raw.
 - BUG-6: signin admin check uses queryset truthiness not `.exists()` (`api/views/admin.py:335`).
 - BUG-7: derived-flag seeding uses sequential `if`s not `elif` (`management/commands/configure_instance.py:64,88,112,140`) — harmless since keys distinct.

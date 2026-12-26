@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // AI-assistant tab body (parity/specs/profile.md §10, PROF-021..023): the
@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { LlmConfig, McpServer, SttConfig } from "@pidash/api-client";
+import type { LlmConfig, McpServer, SttConfig } from "@open-dash/api-client";
 
 const harness = vi.hoisted(() => ({
   llm: { data: undefined as LlmConfig | undefined },

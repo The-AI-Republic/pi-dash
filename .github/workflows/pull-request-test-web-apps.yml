@@ -10,6 +10,7 @@ on:
       - "opened"
       - "synchronize"
       - "reopened"
+      - "ready_for_review"
     paths:
       - "apps/web/**"
       - "apps/admin/**"
@@ -47,6 +48,7 @@ permissions:
 
 jobs:
   test:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: test
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -98,7 +100,7 @@ jobs:
         # On push to main there is no PR base SHA, so run the full suite as a
         # complete post-merge validation of main. The web-new workflow and the
         # NEWFRONT full-suite scheduler own the new frontend's tests.
-        run: pnpm turbo run test --filter='!web_new' --filter='!@pidash/kit' --filter='!@pidash/api-client' ${{ github.event_name == 'pull_request' && '--affected' || '' }}
+        run: pnpm turbo run test --filter='!web_new' --filter='!@open-dash/kit' --filter='!@open-dash/api-client' ${{ github.event_name == 'pull_request' && '--affected' || '' }}
 
       - name: Save Turbo cache
         uses: actions/cache/save@v5

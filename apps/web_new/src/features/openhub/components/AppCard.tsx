@@ -1,12 +1,12 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Catalog app card (written from parity/specs/cloud.md §6,
 // CLOUD-028): the installed and unfinished markers, state-driven
 // actions behind a per-card busy guard, and the self-hosted-graphic
 // to proxy to letter-tile icon chain.
-import type { OpenhubApp } from "@pidash/api-client";
-import { Badge, Button } from "@pidash/kit";
+import type { OpenhubApp } from "@open-dash/api-client";
+import { Badge, Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";
@@ -16,6 +16,7 @@ import {
   appIconSource,
   appLetter,
   firstIconStage,
+  hasText,
   nextIconStage,
   type AppCardAction,
   type AppIconStage,
@@ -84,9 +85,7 @@ export function AppCard({ app, onInstall, onConnect, onUninstall }: AppCardProps
         <h3 data-testid="app-card-name" className="text-emphasis text-(--text)">
           {app.name}
         </h3>
-        {app.description === undefined || app.description === "" ? null : (
-          <p className="text-body text-(--text-muted)">{app.description}</p>
-        )}
+        {hasText(app.description) ? <p className="text-body text-(--text-muted)">{app.description}</p> : null}
         {badge === null ? null : (
           <Badge tone={badge === "installed" ? "success" : "warning"} dot>
             {badge === "installed" ? APP_INSTALLED_BADGE : APP_NEEDS_CONNECTION_BADGE}

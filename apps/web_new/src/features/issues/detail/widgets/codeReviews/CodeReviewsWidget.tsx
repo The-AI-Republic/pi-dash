@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Code-review links (parity/specs/issues.md §16, ISS-205). The section
@@ -8,8 +8,8 @@
 // success and keeps the value when the server refuses it. Detaching
 // removes the row without a confirmation.
 
-import { Badge, Button, IconButton, Input } from "@pidash/kit";
-import type { CodeReviewLink } from "@pidash/api-client";
+import { Badge, Button, IconButton, Input } from "@open-dash/kit";
+import type { CodeReviewLink } from "@open-dash/api-client";
 import { GitPullRequest, X } from "lucide-react";
 import * as React from "react";
 

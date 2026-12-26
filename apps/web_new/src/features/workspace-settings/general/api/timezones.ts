@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Server timezone list for the general form's picker
@@ -7,7 +7,7 @@
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
 
-import { listTimezones, type ApiClient, type TimezoneList } from "@pidash/api-client";
+import { listTimezones, type ApiClient, type TimezoneList } from "@open-dash/api-client";
 import { REFERENCE_STALE_TIME_MS } from "../../../../core/query/index.js";
 import { getAppClient } from "../../../../core/api/client.js";
 

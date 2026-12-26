@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runs reads and the cancel write (NEWFRONT-545, RUN-016–019/RUN-021).
@@ -7,7 +7,7 @@
 // the same workspace id with an optional project narrow.
 
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { cancelRun, getRun, listRuns, type AgentRun, type ApiClient } from "@pidash/api-client";
+import { cancelRun, getRun, listRuns, type AgentRun, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { runnersKeys, type RunnersScope } from "./keys.js";

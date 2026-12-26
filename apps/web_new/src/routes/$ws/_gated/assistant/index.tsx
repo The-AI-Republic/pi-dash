@@ -1,10 +1,10 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Assistant landing route (parity/specs/agents.md §9, AGT-038–AGT-040).
 // Thin: the feature owns the greeting/setup swap and the start action.
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 

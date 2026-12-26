@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Transfer-hop note body (ISS-236): the latest cycle-to-cycle hop names
@@ -8,7 +8,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { IssueActivity } from "@pidash/api-client";
+import type { IssueActivity } from "@open-dash/api-client";
 
 const mocks = vi.hoisted(() => ({ useIssueActivities: vi.fn() }));
 

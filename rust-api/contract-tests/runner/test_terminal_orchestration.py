@@ -17,6 +17,7 @@ drain disarms / pause assertions fail.
 from __future__ import annotations
 
 import json
+import time
 import uuid
 
 import pytest
@@ -134,6 +135,27 @@ def _complete(machine_client, run_id, done_payload):
     assert response.json() == {"ok": True}, response.text
 
 
+def _settled_row(seeder, sql, params, done, timeout=15.0):
+    """Read ``sql`` until ``done(row)`` holds or ``timeout`` passes; return the last row.
+
+    ``complete`` publishes ``runner.apply_agent_run_terminal_effects`` and then
+    applies the same effects inline. The runner suite runs with a live worker
+    (WORKER_SUITES.txt), so the worker's copy can reach the capacity drains at
+    the same time as the inline one. Both lock the runner ``FOR UPDATE SKIP
+    LOCKED``: when the worker wins, the inline copy skips, stamps the capacity
+    marker and answers 200 before the worker commits the assignment (and a
+    worker that ran the hooks also owns the move handoff). The drained state is
+    still reached, a few milliseconds later, so read until it settles instead of
+    once (PDASHOSS01-497).
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        row = seeder.db.fetchone(sql, params)
+        if done(row) or time.monotonic() >= deadline:
+            return row
+        time.sleep(0.1)
+
+
 # -- fixtures ---------------------------------------------------------------
 
 
@@ -209,8 +231,11 @@ def test_complete_drains_freed_runner_and_assigns_queued_run(
     )
     _complete(machine_client, run_with_issue["id"], {"summary": "done"})
 
-    row = seeder.db.fetchone(
-        "SELECT status, runner_id FROM agent_run WHERE id = %s", (queued["id"],)
+    row = _settled_row(
+        seeder,
+        "SELECT status, runner_id FROM agent_run WHERE id = %s",
+        (queued["id"],),
+        lambda row: row["status"] != "queued",
     )
     assert row["status"] == "assigned", row
     assert str(row["runner_id"]) == machine_flow["runner_id"], row
@@ -301,10 +326,11 @@ def test_complete_move_handoff_drains_target_pod(
 
     _complete(machine_client, run_with_issue["id"], {"summary": "done"})
 
-    replacement = seeder.db.fetchone(
-        "SELECT status, runner_id, pod_id FROM agent_run"
-        " WHERE parent_run_id = %s",
+    replacement = _settled_row(
+        seeder,
+        "SELECT status, runner_id, pod_id FROM agent_run WHERE parent_run_id = %s",
         (run_with_issue["id"],),
+        lambda row: row is not None and row["status"] != "queued",
     )
     assert replacement is not None, "no replacement run created by the handoff"
     assert str(replacement["pod_id"]) == target_pod["id"], replacement
@@ -412,7 +438,7 @@ def test_complete_move_handoff_failure_comment_stamped_with_requester(
     )
     assert len(comments) == 1
     comment = comments[0]
-    assert "Run failed." in comment["comment_html"]
+    assert "Run failed — Unclassified agent error." in comment["comment_html"]
     assert str(comment["created_by_id"]) == handoff_failure_world["owner_id"]
     assert comment["updated_by_id"] is None
     description = seeder.db.fetchone(

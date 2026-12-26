@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Kanban board model (parity/specs/issues.md §5, ISS-028–035). Turns a
@@ -18,7 +18,7 @@ import type {
   IssueListResponse,
   SubGroupedIssueBucket,
   SubGroupedIssueListResponse,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { GROUP_NONE_LABEL } from "../display/matrix.js";
 import type { CreateFormInitialValues } from "../create/createForm.js";

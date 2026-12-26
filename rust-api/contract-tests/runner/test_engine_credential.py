@@ -1,4 +1,4 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
@@ -41,6 +41,7 @@ import pytest
 from _harness import rust_queue
 from _harness.celery import Broker, get_broker_url
 from _harness.db import wait_for_condition
+from _harness.diffs import expect
 from _harness.http import api_key_client, bearer_client
 from _harness.tokens import fingerprint, hash_token
 from _harness.web import web_delete, web_post
@@ -65,7 +66,13 @@ PROFILE_KEYS = [
     "engine_credential_expires_at",
 ]
 
-SIGN_IN_AGAIN_DETAIL = "Sign the built-in engine in again (`pidash login --engine`)."
+# DIFF-79: the new system adds the catalog writer's `context_window`
+# (null on CE) and the engine's OpenHub `apps_mcp_url` (empty on CE and
+# while the engine is not serving) after `top_up_url`; the frozen Django
+# has neither key.
+RUST_PROFILE_KEYS = PROFILE_KEYS[:7] + ["context_window", "apps_mcp_url"] + PROFILE_KEYS[7:]
+
+SIGN_IN_AGAIN_DETAIL = "Sign the built-in engine in again (`opendash login --engine`, or `pidash login --engine`)."
 
 
 # -- seeding helpers -------------------------------------------------------
@@ -174,7 +181,7 @@ def test_profile_endpoint_shape(settings, seeder, daemon_world, machine_flow):
     assert response.headers["allow"] == "GET, HEAD, OPTIONS"
     body = response.json()
     # Django dict order; the instance kill switch is off in this env.
-    assert list(body.keys()) == PROFILE_KEYS, body
+    assert list(body.keys()) == expect("DIFF-79", django=PROFILE_KEYS, rust=RUST_PROFILE_KEYS), body
     assert body["available"] is False
     assert body["reason_code"] == "engine_disabled"
     assert body["pause_reason"] == "engine_disabled"

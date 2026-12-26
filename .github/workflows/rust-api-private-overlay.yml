@@ -31,6 +31,7 @@ name: rust-api private overlay compile
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - "rust-api/**"
@@ -47,7 +48,7 @@ jobs:
   overlay-check:
     name: private-pi-dash compiles against this PR
     # Never for fork PRs (no secret there, and no private code for them).
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:

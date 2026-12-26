@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -231,7 +231,7 @@ describe("PodPicker", () => {
     expect(texts[0]).toMatch(/default/i);
     expect(texts[1]).toContain("ACME-Tier");
     expect(texts[1]).not.toMatch(/default/i);
-    expect(texts.some((text) => /cloud agent|pi dash agent/i.test(text))).toBe(false);
+    expect(texts.some((text) => /cloud agent|open dash agent/i.test(text))).toBe(false);
     expect(calls.some((url) => url.includes("/api/runners/pods/"))).toBe(true);
     // The executor options are no longer read: there is nothing to offer.
     expect(calls.some((url) => url.endsWith(`/projects/${PROJECT}/`))).toBe(false);
@@ -301,6 +301,31 @@ describe("PodPicker", () => {
     fireEvent.click(screen.getByRole("button", { name: "Select target" }));
     await screen.findByRole("option", { name: "Any runner in ACME-Tier" });
     expect(screen.getByRole("button", { name: "Unknown pod" })).toBeInTheDocument();
+  });
+
+  it("left-aligns the default trigger full-width like the other sidebar rows", () => {
+    const { queryClient } = harness();
+    renderPicker({}, queryClient);
+    const trigger = screen.getByRole("button", { name: "Select target" });
+    expect(trigger).toHaveClass("w-full");
+    expect(trigger).toHaveClass("justify-start");
+  });
+
+  it("keeps the chip and icon-only triggers compact", () => {
+    const { queryClient } = harness();
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <PodPicker workspaceSlug="acme" projectId={PROJECT} value={null} onChange={() => {}} chip />
+      </QueryClientProvider>
+    );
+    expect(screen.getByRole("button")).not.toHaveClass("w-full");
+    unmount();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PodPicker workspaceSlug="acme" projectId={PROJECT} value={null} onChange={() => {}} iconOnly />
+      </QueryClientProvider>
+    );
+    expect(screen.getByRole("button")).not.toHaveClass("w-full");
   });
 
   it("supports icon-only and custom triggers", () => {
@@ -445,8 +470,8 @@ describe("PodPicker", () => {
     renderPicker({}, queryClient);
     fireEvent.click(screen.getByRole("button", { name: "Select target" }));
     const ownRow = await screen.findByRole("option", { name: /gpu-box/ });
-    const engineRow = await screen.findByRole("option", { name: /Pi Dash Agent/ });
-    expect(engineRow.textContent).toContain("Pi Dash Agent · Work laptop");
+    const engineRow = await screen.findByRole("option", { name: /Open Dash Agent/ });
+    expect(engineRow.textContent).toContain("Open Dash Agent · Work laptop");
     expect(engineRow.textContent).toContain("offline");
     expect(ownRow.textContent).toContain("gpu-host");
     expect(ownRow.textContent).toContain("online · idle");

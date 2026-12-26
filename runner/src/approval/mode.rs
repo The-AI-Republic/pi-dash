@@ -1,4 +1,4 @@
-//! Translation from Pi Dash's user-facing [`ApprovalMode`] to the built-in
+//! Translation from Open Dash's user-facing [`ApprovalMode`] to the built-in
 //! engine's per-thread posture, and to the runner's default decision for a
 //! request the static policy does not otherwise cover.
 //!

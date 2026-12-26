@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The options menu's two display toggles (parity/specs/pages.md §7.4,
@@ -7,7 +7,7 @@
 // writes one preference and leaves the other three untouched. Size and
 // face deliberately have no entry here (spec §9.1).
 
-import type { MenuAction } from "@pidash/kit";
+import type { MenuAction } from "@open-dash/kit";
 import { Check } from "lucide-react";
 import * as React from "react";
 

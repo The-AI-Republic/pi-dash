@@ -11,15 +11,15 @@ import yaml
 from . import client as sc
 
 EXPECTED_INFO = {
-    "title": "The Pi Dash REST API",
+    "title": "The Open Dash REST API",
     "version": "0.0.1",
     "description": (
-        "The Pi Dash REST API\n\n"
+        "The Open Dash REST API\n\n"
         "Visit our quick start guide and full API documentation at "
         "[github.com/The-AI-Republic/pi-dash](https://github.com/The-AI-Republic/pi-dash#readme)."
     ),
     "contact": {
-        "name": "Pi Dash",
+        "name": "Open Dash",
         "url": "https://airepublic.com",
         "email": "support@airepublic.com",
     },
@@ -169,4 +169,4 @@ def test_project_id_dual_form(doc):
 @pytest.mark.contract
 def test_anonymous_read(doc):
     """The document is public by design (``AllowAny``): no credentials needed."""
-    assert doc["info"]["title"] == "The Pi Dash REST API"
+    assert doc["info"]["title"] == "The Open Dash REST API"

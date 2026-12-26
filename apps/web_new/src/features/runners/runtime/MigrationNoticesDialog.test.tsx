@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The one-time migration notices (design §13, PO-11) against a fake settings
@@ -46,8 +46,8 @@ vi.mock("../../../core/platform/index.js", () => ({
   },
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, getRunner: mocks.getServerRunner, updateRunner: mocks.setPodWork };
 });
 
@@ -83,7 +83,7 @@ beforeEach(() => {
 
 afterEach(() => cleanup());
 
-const HEADING = "This app now uses Pi Dash on this computer";
+const HEADING = "This app now uses Open Dash on this computer";
 
 describe("migration notices", () => {
   it("shows nothing when there is nothing pending", async () => {

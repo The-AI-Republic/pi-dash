@@ -105,6 +105,7 @@ pub const AUTHENTICATION_ERROR_CODES: &[(&str, i32)] = &[
     ("ADMIN_USER_ALREADY_EXIST", 5180),
     ("ADMIN_USER_DOES_NOT_EXIST", 5185),
     ("ADMIN_USER_DEACTIVATED", 5190),
+    ("INVALID_SETUP_PROOF", 5195),
     ("RATE_LIMIT_EXCEEDED", 5900),
     ("AUTHENTICATION_FAILED", 5999),
 ];
@@ -716,8 +717,8 @@ mod tests {
     fn code_table_matches_fixture() {
         let fx = fixture("FX-AUTH-01.errors.json");
         let codes = fx.get("codes").expect("codes");
-        assert_eq!(codes.as_object().expect("obj").len(), 56);
-        assert_eq!(AUTHENTICATION_ERROR_CODES.len(), 56);
+        assert_eq!(codes.as_object().expect("obj").len(), 57);
+        assert_eq!(AUTHENTICATION_ERROR_CODES.len(), 57);
         for (name, code) in AUTHENTICATION_ERROR_CODES {
             assert_eq!(codes.get(*name), Some(&Value::from(*code)), "code {name}");
         }

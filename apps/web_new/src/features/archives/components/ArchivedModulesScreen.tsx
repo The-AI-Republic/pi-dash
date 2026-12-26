@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Archived-modules tab content (parity/specs/modules.md §7.3, MOD-027).
@@ -18,7 +18,7 @@
 // hid everything), and a failed read offers a retry instead of pretending
 // the archive is empty.
 
-import type { ModuleRow } from "@pidash/api-client";
+import type { ModuleRow } from "@open-dash/api-client";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

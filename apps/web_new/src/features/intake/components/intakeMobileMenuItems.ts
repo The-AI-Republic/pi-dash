@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Mobile action menu entries (parity/specs/intake.md INT-030). Pure:
@@ -8,7 +8,7 @@
 // guest outside those gates opens an empty menu. A resolved request
 // carries only the link and open entries, for every viewer.
 
-import type { MenuEntry } from "@pidash/kit";
+import type { MenuEntry } from "@open-dash/kit";
 
 import { COPY_WORK_ITEM_LINK_LABEL } from "../../../shared/shell/CopyWorkItemLinkButton.js";
 import {

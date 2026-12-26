@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One module row in the list layout (parity/specs/modules.md §3.5, MOD-012).
@@ -14,8 +14,8 @@
 // pressing one never navigates.
 
 import { Link } from "@tanstack/react-router";
-import { IconButton, ProgressRing } from "@pidash/kit";
-import type { ModuleRow } from "@pidash/api-client";
+import { IconButton, ProgressRing } from "@open-dash/kit";
+import type { ModuleRow } from "@open-dash/api-client";
 import { AlertCircle, Check, Info } from "lucide-react";
 import * as React from "react";
 

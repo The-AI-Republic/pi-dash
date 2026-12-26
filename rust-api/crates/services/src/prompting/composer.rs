@@ -64,7 +64,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::Serialize;
 
-use super::{recipes, registry, renderer, work_types};
+use super::{cli, recipes, registry, renderer, work_types};
 
 /// Manifest/source label for a registry-default section body
 /// (`composer.py:32`).
@@ -467,7 +467,10 @@ pub fn compose(
         }
     }
     let (template_body, manifest) = assemble(&resolved);
-    match renderer::render(&template_body, context) {
+    // Every section names the CLI through `{{ cli }}`; a caller that does
+    // not pick one (previews, validation, the tests) gets the default.
+    let context = with_default_cli(context);
+    match renderer::render(&template_body, &context) {
         Ok(text) => Ok(ComposedPrompt {
             text,
             manifest,
@@ -478,8 +481,19 @@ pub fn compose(
             err.message(),
             &manifest,
             &resolved,
-            Some(context),
+            Some(&context),
         ))),
+    }
+}
+
+/// `context` with `cli` defaulted to [`cli::LEGACY_CLI`] when the caller
+/// set none (see [`cli`]); borrowed when it is already there.
+fn with_default_cli(context: &serde_json::Value) -> std::borrow::Cow<'_, serde_json::Value> {
+    match context {
+        serde_json::Value::Object(map) if !map.contains_key(cli::CLI_CONTEXT_KEY) => {
+            std::borrow::Cow::Owned(cli::with_cli(context, cli::LEGACY_CLI))
+        }
+        _ => std::borrow::Cow::Borrowed(context),
     }
 }
 
@@ -860,7 +874,7 @@ mod tests {
         );
         assert!(composed
             .text
-            .contains("Pi Dash is a project management tool"));
+            .contains("Open Dash is a project management tool"));
         assert!(
             !composed.text.contains("{{") && !composed.text.contains("{%"),
             "compose_defaults_no_jinja_left"
@@ -1132,7 +1146,7 @@ mod tests {
                     .filter(|line| line.contains("--stop-ticking"))
                 {
                     assert!(
-                        line.contains("If `pidash run finish` is not a known command"),
+                        line.contains("If `{{ cli }} run finish` is not a known command"),
                         "{kind}/{work_type}: {line}"
                     );
                 }
@@ -1721,6 +1735,39 @@ mod tests {
         }
     }
 
+    /// NEWPIDASH-414: the repository section lists every repo. One repo
+    /// renders exactly the legacy text; several render one block each
+    /// with the provider named.
+    #[test]
+    fn repo_section_lists_every_repo() {
+        let mut ctx = crate::prompting::validation::sample_contexts(recipes::KIND_CODING_TASK)
+            .into_iter()
+            .next()
+            .expect("populated sample first");
+        // One repo: the legacy text, byte for byte.
+        let single = compose_ctx(recipes::KIND_CODING_TASK, "software", &ctx);
+        assert!(single.contains(
+            "Repository:\n\n- Remote: https://example.com/repo.git\n\
+             - Default branch: main\n- This issue's branch: `pi-dash/sample-1`"
+        ));
+        assert!(!single.contains("(other)"));
+        // Three repos: every URL, provider and branch is listed.
+        ctx["repo"]["repos"] = serde_json::json!([
+            {"url": "https://github.com/acme/web", "provider": "github", "base_branch": "main"},
+            {"url": "https://gitlab.com/acme/api", "provider": "gitlab", "base_branch": null},
+            {"url": "https://example.com/acme/docs.git", "provider": "other", "base_branch": "docs"},
+        ]);
+        let multi = compose_ctx(recipes::KIND_CODING_TASK, "software", &ctx);
+        assert!(multi.contains("- Remote: https://github.com/acme/web (github)"));
+        assert!(multi.contains("- Remote: https://gitlab.com/acme/api (gitlab)"));
+        assert!(multi.contains("- Remote: https://example.com/acme/docs.git (other)"));
+        assert!(multi.contains("- Default branch: main"));
+        assert!(multi.contains("- Default branch: docs"));
+        // An empty base branch resolves the repo's own default branch.
+        assert!(multi.contains("resolve with `git symbolic-ref --short refs/remotes/origin/HEAD`"));
+        assert!(multi.contains("- This issue's branch: `pi-dash/sample-1`"));
+    }
+
     /// Chat variant of the `pidash-cli` section (NEWPIDASH-402): the runner
     /// renders the same source file with `run.kind == "chat"` and injects
     /// it into the first turn of every runner chat session. The chat text
@@ -1736,6 +1783,7 @@ mod tests {
             .expect("pidash-cli")
             .default_body;
         let ctx = serde_json::json!({
+            "cli": "pidash",
             "run": {
                 "kind": "chat",
                 "rendered_at": "2026-11-25T08:05:46Z",
@@ -1743,7 +1791,7 @@ mod tests {
         });
         let body = renderer::render(cli, &ctx).expect("chat renders");
         for kept in [
-            "## Pi Dash CLI (`pidash`)",
+            "## Open Dash CLI (`pidash`)",
             "already authenticated **as this runner's owner**",
             "Every command prints one JSON document",
             "Run `pidash docs <topic>`",

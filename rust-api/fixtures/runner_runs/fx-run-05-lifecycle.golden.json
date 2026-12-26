@@ -541,7 +541,7 @@
    "comment": {
     "comment_html": "<p><strong>Run failed.</strong></p><pre>boom detail</pre>",
     "speaker_type": "system",
-    "speaker_label": "Pi Dash",
+    "speaker_label": "Open Dash",
     "speaker_agent_run_id": "c6107aaa-2a1f-428e-8c3e-cc05018d24b6"
    }
   },

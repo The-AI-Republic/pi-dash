@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Run contracts: the paged runs list, the detail with its event
@@ -120,6 +120,12 @@ export const AgentRun = z.object({
   done_payload: z.nullable(z.record(z.string(), z.unknown())),
   error: z.string(),
   error_code: z.string(),
+  /**
+   * Why a failed run failed (`sample_rejected`, `timeout`, ...): the
+   * stored reason the server's `error_diagnostic` is derived from.
+   * Optional so servers that predate it still parse.
+   */
+  failure_reason: z.optional(z.string()),
   error_diagnostic: z.nullable(RunErrorDiagnostic),
   refusal_category: z.string(),
   llm_model: z.string(),

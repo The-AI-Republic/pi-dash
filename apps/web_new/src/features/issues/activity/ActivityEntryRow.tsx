@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One property-change row of the feed (parity/specs/issues.md §16,
@@ -8,8 +8,8 @@
 // member surface. System rows keep the product name in the text but hang a
 // type badge instead of an avatar, so they never read as member comments.
 
-import { Tooltip } from "@pidash/kit";
-import { isEstimateActivityField, type IssueActivity } from "@pidash/api-client";
+import { Tooltip } from "@open-dash/kit";
+import { isEstimateActivityField, type IssueActivity } from "@open-dash/api-client";
 import {
   AlarmClock,
   Archive,

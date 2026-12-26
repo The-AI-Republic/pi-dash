@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Rules for the on-machine history actions (NEWFRONT-589, DESK-009). The
@@ -6,7 +6,7 @@
 // conversation on screen and a "nothing left" answer all resolve the same
 // way, in one place, with no DOM involved.
 
-import type { ChatSession } from "@pidash/api-client";
+import type { ChatSession } from "@open-dash/api-client";
 
 import { sortSessionsByActivity } from "./chatState.js";
 

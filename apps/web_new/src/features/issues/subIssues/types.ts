@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared widget types (parity/specs/issues.md §15, ISS-174/176/177). The
 // row and the section speak through this one handle: what a row write
 // looks like, which row is busy, and the row actions the menu offers.
 
-import type { IssuePatch, SubIssueItem } from "@pidash/api-client";
+import type { IssuePatch, SubIssueItem } from "@open-dash/api-client";
 
 import type { FilterSectionOption } from "../filters/shared/FilterSection.js";
 

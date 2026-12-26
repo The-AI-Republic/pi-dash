@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Prompt section reads (parity/specs/agents.md §6, AGT-023). One query
@@ -8,7 +8,7 @@
 // browser cards and reports the page-level load state.
 
 import { useQueries, queryOptions } from "@tanstack/react-query";
-import { getCompiledPrompt, listPromptSections, type ApiClient, type CompiledPrompt } from "@pidash/api-client";
+import { getCompiledPrompt, listPromptSections, type ApiClient, type CompiledPrompt } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";

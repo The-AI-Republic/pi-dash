@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { InstanceDetails, Transport, TransportInit } from "@pidash/api-client";
+import type { InstanceDetails, Transport, TransportInit } from "@open-dash/api-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
@@ -35,7 +35,7 @@ function storedInstance(overrides: Partial<InstanceDetails> = {}): InstanceDetai
     created_by: null,
     updated_by: null,
     deleted_at: null,
-    instance_name: "Pi Dash",
+    instance_name: "Open Dash",
     whitelist_emails: null,
     instance_id: "instance-1",
     current_version: "1.0.0",
@@ -125,7 +125,7 @@ describe("AdminGeneralSettingsForm", () => {
   it("prefills the fields and locks the read-only pair", () => {
     renderForm(storedInstance(), { writes: [] });
     const name = screen.getByRole("textbox", { name: "Instance name" });
-    expect(name).toHaveValue("Pi Dash");
+    expect(name).toHaveValue("Open Dash");
     expect(name).toBeEnabled();
     const email = screen.getByRole("textbox", { name: "Administrator email" });
     expect(email).toHaveValue("ada@example.com");
@@ -202,7 +202,7 @@ describe("AdminGeneralSettingsForm", () => {
     await user.clear(name);
     await user.click(screen.getByRole("button", { name: GENERAL_SAVE_IDLE_LABEL }));
     expect(screen.getByRole("alert")).toHaveTextContent(GENERAL_NAME_REQUIRED_MESSAGE);
-    await user.type(name, "Pi Dash");
+    await user.type(name, "Open Dash");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -235,7 +235,7 @@ describe("AdminGeneralSettingsForm", () => {
     expect(writes).toEqual([]);
     await user.click(screen.getByRole("button", { name: GENERAL_SAVE_IDLE_LABEL }));
     await waitFor(() => expect(writes).toHaveLength(1));
-    expect(writes[0]?.body).toEqual({ instance_name: "Pi Dash", is_telemetry_enabled: false });
+    expect(writes[0]?.body).toEqual({ instance_name: "Open Dash", is_telemetry_enabled: false });
   });
 
   it("swaps the label and locks the switch while the save is in flight", async () => {

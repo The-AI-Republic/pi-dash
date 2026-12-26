@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Own-history tab (parity/specs/profile.md §7, PROF-019): paged rows with
@@ -30,7 +30,7 @@ vi.mock("../api.js", async (importOriginal) => ({
   useOwnActivityPages: () => harness.pages,
 }));
 
-import type { IssueActivity } from "@pidash/api-client";
+import type { IssueActivity } from "@open-dash/api-client";
 
 import {
   ACTIVITY_EMPTY_TITLE,

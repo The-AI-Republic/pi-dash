@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module reads the list shell owns (parity/specs/modules.md §2.1, §3.1,
@@ -9,7 +9,7 @@
 // render them; their keys already live in keys.ts.
 
 import { queryOptions } from "@tanstack/react-query";
-import { listProjectModules, type ApiClient } from "@pidash/api-client";
+import { listProjectModules, type ApiClient } from "@open-dash/api-client";
 
 import { fetchOnMountOptions } from "../../issues/index.js";
 import { moduleKeys } from "./keys.js";

@@ -29,7 +29,7 @@ DETAIL_KEYS_ORDERED = [
     "id", "name", "state_id", "sort_order", "completed_at",
     "estimate_point", "priority", "complexity_score", "start_date",
     "target_date", "sequence_id", "project_id", "parent_id", "cycle_id",
-    "type_id", "is_epic", "assigned_pod_id", "assigned_runner_id", "agent_executor",
+    "type_id", "is_epic", "assigned_pod_id", "assigned_runner_id", "agent_executor", "work_type",
     "module_ids", "label_ids", "assignee_ids", "sub_issues_count",
     "created_at", "updated_at", "created_by", "updated_by",
     "attachment_count", "link_count", "is_draft", "archived_at",
@@ -44,7 +44,7 @@ FLAT_KEYS_ORDERED = [
     "id", "name", "state_id", "sort_order", "completed_at",
     "estimate_point", "priority", "complexity_score", "start_date",
     "target_date", "sequence_id", "project_id", "parent_id", "type_id",
-    "is_epic", "assigned_pod_id", "assigned_runner_id", "agent_executor", "created_at",
+    "is_epic", "assigned_pod_id", "assigned_runner_id", "agent_executor", "work_type", "created_at",
     "updated_at", "created_by", "updated_by", "is_draft", "archived_at",
     "is_synced",
 ]

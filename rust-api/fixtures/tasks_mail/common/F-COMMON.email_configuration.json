@@ -8,7 +8,7 @@
     "apps/api/pi_dash/config/registry.py:82-88 (EMAIL_* source=db)"
   ],
   "defaults": {
-    "EMAIL_FROM": "os.environ.get('EMAIL_FROM', 'Team Pi Dash <team@airepublic.com>')",
+    "EMAIL_FROM": "os.environ.get('EMAIL_FROM', 'Team Open Dash <team@airepublic.com>')",
     "EMAIL_HOST": "os.environ.get('EMAIL_HOST') (None if unset)",
     "EMAIL_HOST_PASSWORD": "os.environ.get('EMAIL_HOST_PASSWORD')",
     "EMAIL_HOST_USER": "os.environ.get('EMAIL_HOST_USER')",

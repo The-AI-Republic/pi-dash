@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Board header add control (parity/specs/issues.md §5, ISS-036). The
@@ -8,7 +8,7 @@
 // control disables where creation is off (creator groupings, read-only
 // boards) rather than hiding, so its absence never shifts the header.
 
-import { Menu } from "@pidash/kit";
+import { Menu } from "@open-dash/kit";
 import { Plus } from "lucide-react";
 import * as React from "react";
 

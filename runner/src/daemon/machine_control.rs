@@ -592,7 +592,7 @@ fn command_token(
     }
     tokens.token_for(Some(workspace_slug)).ok_or_else(|| {
         anyhow::anyhow!(
-            "workspace {workspace_slug:?} is not signed in on this machine — run `pidash auth login --workspace {workspace_slug}` on it"
+            "workspace {workspace_slug:?} is not signed in on this machine — run `opendash auth login --workspace {workspace_slug}` on it"
         )
     })
 }

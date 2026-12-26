@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Request detail read (INT-019/028/031): key, no-refetch policy, the
 // work-item adapter and the missing-id classifier.
 
 import { QueryClient } from "@tanstack/react-query";
-import { ApiError, type IntakeIssueDetail, type IntakeIssueDetailItem } from "@pidash/api-client";
+import { ApiError, type IntakeIssueDetail, type IntakeIssueDetailItem } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { intakeDetailQueryOptions, intakeDetailWorkItem, isMissingIntakeDetail } from "./detail.js";

@@ -1,6 +1,9 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 """Shared execution-target rules for issues.
 
@@ -366,11 +369,12 @@ def AgentRunCountAhead(run) -> int:
             )
             # One shared run is served before the next dedicated (§10.2):
             # unpinned pod work, or another busy runner's locality pin that
-            # this runner would borrow (PDASHOSS01-419).
-            from pi_dash.runner.services.matcher import borrowable_pin_q
+            # this runner would borrow (PDASHOSS01-419), counted only when
+            # the matcher would hand it to this runner (pod dispatch and
+            # usage rule, PDASHOSS01-425).
+            from pi_dash.runner.services.matcher import owes_shared_run
 
-            queued = AgentRun.objects.filter(pod=run.pod, status=AgentRunStatus.QUEUED)
-            if queued.filter(pinned_runner__isnull=True).exists() or queued.filter(borrowable_pin_q(runner)).exists():
+            if owes_shared_run(runner):
                 ahead += 1
     return ahead
 

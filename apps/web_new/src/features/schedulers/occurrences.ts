@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Occurrence reads for parity/specs/agents.md §5 (AGT-015–017). The
@@ -8,7 +8,7 @@
 // legal read.
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { listSchedulerOccurrences, type ApiClient } from "@pidash/api-client";
+import { listSchedulerOccurrences, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 import { LIST_STALE_TIME_MS, workspaceScope } from "../../core/query/client.js";

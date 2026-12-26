@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Scoped dialog assignee breakdown (parity/specs/analytics.md §14,
@@ -9,7 +9,7 @@
 // order. Search, the fixed-noun count label and the CSV export come from
 // the slice-D table and the shared builder; there is no second table or
 // serializer here.
-import { Avatar } from "@pidash/kit";
+import { Avatar } from "@open-dash/kit";
 import { UserRound } from "lucide-react";
 import * as React from "react";
 

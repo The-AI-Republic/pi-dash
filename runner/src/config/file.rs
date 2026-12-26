@@ -49,7 +49,7 @@ pub fn load_config(paths: &Paths) -> Result<Config> {
         // The unread items are recorded on `cfg.auth`, so a later write of
         // this config is refused instead of dropping them.
         tracing::warn!(
-            "the OS keychain holding the Pi Dash credentials is not answering ({e}); \
+            "the OS keychain holding the Open Dash credentials is not answering ({e}); \
              continuing without those credentials, and config writes are refused \
              until it answers"
         );

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Identity side panel (parity/specs/profile.md §4, PROF-008). Target
@@ -11,11 +11,11 @@
 // demand and, on narrow screens, starts collapsed and floats over the
 // content.
 
-import { Avatar, IconButton } from "@pidash/kit";
+import { Avatar, IconButton } from "@open-dash/kit";
 import { ChevronDown, PanelRight, Pencil } from "lucide-react";
 import * as React from "react";
 
-import type { UserProfileProject, UserProfileSegregation } from "@pidash/api-client";
+import type { UserProfileProject, UserProfileSegregation } from "@open-dash/api-client";
 import { CrossAppLink } from "../../../shared/coexistence/CrossAppLink.js";
 import { resolveFileUrl } from "../../../shared/shell/fileUrls.js";
 import {

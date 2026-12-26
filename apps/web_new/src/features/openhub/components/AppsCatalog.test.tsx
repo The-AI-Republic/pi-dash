@@ -1,22 +1,15 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Profile, Transport } from "@pidash/api-client";
+import type { Transport } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
-
-const { updateProfileMock } = vi.hoisted(() => ({ updateProfileMock: vi.fn() }));
-
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
-  return { ...original, updateProfile: updateProfileMock };
-});
 
 vi.mock("../../../shared/shell/index.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../../shared/shell/index.js")>();
@@ -24,7 +17,6 @@ vi.mock("../../../shared/shell/index.js", async (importOriginal) => {
 });
 
 import { notifyInfo, notifySuccess } from "../../../shared/shell/index.js";
-import { AGENT_TOOLS_LABEL } from "./AppsToggle.js";
 import {
   APPS_EMPTY_DESCRIPTION,
   APPS_EMPTY_TITLE,
@@ -32,41 +24,6 @@ import {
   APPS_SEARCH_PLACEHOLDER,
   AppsCatalog,
 } from "./AppsCatalog.js";
-
-function profileJson(enabled: boolean): Record<string, unknown> {
-  return {
-    id: "123e4567-e89b-12d3-a456-426614174000",
-    user: "123e4567-e89b-12d3-a456-426614174001",
-    theme: {},
-    is_app_rail_docked: false,
-    is_tour_completed: true,
-    onboarding_step: {},
-    use_case: null,
-    role: null,
-    is_onboarded: true,
-    last_workspace_id: null,
-    billing_address_country: "",
-    billing_address: null,
-    has_billing_address: false,
-    company_name: "",
-    notification_view_mode: "",
-    is_smooth_cursor_enabled: false,
-    is_mobile_onboarded: false,
-    mobile_onboarding_step: {},
-    mobile_timezone_auto_set: false,
-    language: "en",
-    start_of_the_week: 0,
-    goals: {},
-    background_color: "",
-    is_navigation_tour_completed: false,
-    has_marketing_email_consent: false,
-    is_subscribed_to_changelog: false,
-    product_tour: {},
-    settings: { openhub: { apps_enabled: enabled } },
-    created_at: "2026-01-01T00:00:00.000Z",
-    updated_at: "2026-01-01T00:00:00.000Z",
-  };
-}
 
 function appJson(appId: string, name: string): Record<string, unknown> {
   return { appId, slug: appId, name };
@@ -86,7 +43,6 @@ interface CatalogTransportOptions {
     params: URLSearchParams,
     call: number
   ) => { status: number; body: unknown } | Promise<{ status: number; body: unknown }>;
-  profile?: Record<string, unknown> | "hang";
   install?: (appId: string) => { status: number; body: unknown };
   uninstall?: (appId: string) => { status: number; body: unknown };
   authStatus?: (appId: string) => { status: number; body: unknown };
@@ -115,10 +71,6 @@ function catalogTransport(options: CatalogTransportOptions = {}): { calls: Catal
         body: pageJson([]),
       };
       return answer(hit.status, hit.body);
-    }
-    if (parsed.pathname === "/api/users/me/profile/" && init.method === "GET") {
-      if (options.profile === "hang") return new Promise<never>(() => {});
-      return answer(200, options.profile ?? profileJson(false));
     }
     const install = /^\/api\/openhub\/apps\/([^/]+)\/install\/$/.exec(parsed.pathname);
     if (install !== null) {
@@ -191,7 +143,7 @@ describe("AppsCatalog", () => {
     expect(intro).toContain("yours");
     expect(intro).toContain("teammates");
     expect(screen.getByRole("searchbox")).toHaveAttribute("placeholder", APPS_SEARCH_PLACEHOLDER);
-    expect(await screen.findByRole("switch", { name: AGENT_TOOLS_LABEL })).toHaveAttribute("aria-checked", "false");
+    expect(await screen.findByText("Notes Pro")).toBeInTheDocument();
     expect(cardNames()).toEqual(["Notes Pro", "CRM Thing"]);
     // Single window: no pager.
     expect(screen.queryByRole("navigation", { name: "Catalog pages" })).not.toBeInTheDocument();
@@ -380,35 +332,6 @@ describe("AppsCatalog", () => {
     expect(screen.getByText(/zzz-no-such-app/)).toBeInTheDocument();
     expect(screen.queryByText(APPS_EMPTY_TITLE)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
-  });
-
-  it("persists the agent-tools flip live (CLOUD-029)", async () => {
-    const saved = { settings: { openhub: { apps_enabled: true } } } as unknown as Profile;
-    updateProfileMock.mockResolvedValueOnce(saved);
-    const { transport } = catalogTransport({
-      marketplace: () => ({ status: 200, body: pageJson([]) }),
-    });
-    renderCatalog(transport);
-    expect(await screen.findByText(APPS_EMPTY_TITLE)).toBeInTheDocument();
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("switch", { name: AGENT_TOOLS_LABEL }));
-    await waitFor(() =>
-      expect(screen.getByRole("switch", { name: AGENT_TOOLS_LABEL })).toHaveAttribute("aria-checked", "true")
-    );
-    expect(updateProfileMock).toHaveBeenCalledWith(expect.anything(), {
-      settings: { openhub: { apps_enabled: true } },
-    });
-  });
-
-  it("hides the switch until the profile loads", async () => {
-    const { transport } = catalogTransport({
-      marketplace: () => ({ status: 200, body: pageJson([appJson("app-notes", "Notes Pro")]) }),
-      profile: "hang",
-    });
-    renderCatalog(transport);
-    expect(await screen.findByText("Notes Pro")).toBeInTheDocument();
-    expect(screen.queryByRole("switch", { name: AGENT_TOOLS_LABEL })).not.toBeInTheDocument();
   });
 
   it("shows a loading state for the first window", async () => {

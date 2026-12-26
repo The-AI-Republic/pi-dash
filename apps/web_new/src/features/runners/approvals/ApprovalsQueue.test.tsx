@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pending-approval queue list (NEWFRONT-547, RUN-023). Cards render in
 // server order, the empty marker exists only after loading, and the
 // pending id loads exactly the acted card.
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { ApprovalRequest } from "@pidash/api-client";
+import type { ApprovalRequest } from "@open-dash/api-client";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 

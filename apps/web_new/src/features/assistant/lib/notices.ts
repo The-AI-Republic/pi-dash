@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Skipped tool-server notices (parity/specs/agents.md §11, AGT-046). A run
@@ -13,8 +13,8 @@
 // backend's assistant turn error codes to their own inline text. The OSS
 // edition leaves the free-quota gate off and stays verbatim.
 
-import type { AssistantSkippedServer } from "@pidash/api-client";
-import type { AssistantMessage } from "@pidash/api-client";
+import type { AssistantSkippedServer } from "@open-dash/api-client";
+import type { AssistantMessage } from "@open-dash/api-client";
 
 import { edition } from "../../../core/edition/index.js";
 import { isOpenhubFreeQuotaEnabled } from "../../../core/edition/index.js";

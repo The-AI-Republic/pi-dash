@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics project picker (parity/specs/analytics.md §4, ANL-004).
@@ -8,7 +8,7 @@
 // Options, search, and keyboard behavior are the shared picker's;
 // this module owns only the option set and the trigger wording.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { ProjectPicker } from "../../../shared/pickers/ProjectPicker.js";

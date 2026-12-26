@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The app HTTP client (Architecture > Import rules). This module is the
@@ -6,7 +6,7 @@
 // expire the session store, and the CSRF token rides the default endpoint.
 // Features and routes use getAppClient(); components use feature hooks.
 
-import { createClient, type ApiClient, type Transport } from "@pidash/api-client";
+import { createClient, type ApiClient, type Transport } from "@open-dash/api-client";
 
 import { edition } from "../edition/index.js";
 import { platform, toApiTransport } from "../platform/index.js";
@@ -22,6 +22,9 @@ function defaultBaseUrl(): string {
   }
   return "http://localhost:8000";
 }
+
+/** Response contracts are validated in dev and test builds, never in production. */
+const VALIDATE_CONTRACTS = !import.meta.env.PROD;
 
 let appClient: ApiClient | null = null;
 let providerClient: ApiClient | null = null;
@@ -41,6 +44,10 @@ export function createAppClient(baseUrl: string = defaultBaseUrl(), transport?: 
   const client = createClient({
     baseUrl,
     transport: resolvedTransport,
+    // Contracts are checked in dev and tests only: a production build
+    // trusts the server's answer instead of failing the page on a
+    // mismatch. The shared client can't see Vite's flags, so it's set here.
+    validate: VALIDATE_CONTRACTS,
     // The expiry layer stays outermost so it reads each answer's final
     // verdict; the edition's interceptors (cloud rotation, paywall) run
     // inside it, in listed order. The OSS edition lists none.
@@ -70,6 +77,7 @@ export function getProviderWriteClient(): ApiClient {
     providerClient = createClient({
       baseUrl: appBaseUrl,
       transport: appTransport,
+      validate: VALIDATE_CONTRACTS,
     });
   }
   return providerClient;

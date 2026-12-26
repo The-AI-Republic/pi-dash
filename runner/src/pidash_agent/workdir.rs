@@ -44,10 +44,10 @@ pub enum RootError {
     FilesystemRoot(String),
     #[error("the task root cannot be the home directory itself ({0})")]
     HomeDir(String),
-    #[error("the task root cannot be inside the Pi Dash config directory ({0})")]
+    #[error("the task root cannot be inside the Open Dash config directory ({0})")]
     InsideConfigDir(String),
     #[error(
-        "the task root cannot be inside the Pi Dash data directory ({0}); only the default, {1}, is allowed there"
+        "the task root cannot be inside the Open Dash data directory ({0}); only the default, {1}, is allowed there"
     )]
     InsideDataDir(String, String),
     #[error("the task root cannot be inside runner {runner:?}'s working dir ({path})")]

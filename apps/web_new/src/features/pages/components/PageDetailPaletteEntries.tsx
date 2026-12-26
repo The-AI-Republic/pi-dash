@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Page detail palette entries mount (shell SHELL-091). The detail
@@ -11,7 +11,7 @@
 // only.
 
 import { useQueryClient } from "@tanstack/react-query";
-import type { PageRow as PageRowData } from "@pidash/api-client";
+import type { PageRow as PageRowData } from "@open-dash/api-client";
 import * as React from "react";
 
 import { usePagePaletteContext } from "../../../shared/shell/contextual/index.js";

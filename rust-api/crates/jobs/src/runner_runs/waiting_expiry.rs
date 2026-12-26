@@ -4,7 +4,7 @@
 //!
 //! Moved out of `dispatch::execute` in P3 step A (agent naming
 //! convention): the only live survivor of the retired execute plane.
-//! It serves Pi Dash Agent runs that never came online — QUEUED
+//! It serves Open Dash Agent runs that never came online — QUEUED
 //! managed rows older than the cutoff, first 500, finalized FAILED
 //! with the `QUEUED` guard (`managed_runner/tasks.py:31-61`).
 //!
@@ -79,7 +79,7 @@ pub const EXPIRE_BATCH_CAP: i64 = 500;
 
 /// `managed_runner/tasks.py:54-56`.
 pub const DETAIL_NEVER_CAME_ONLINE: &str =
-    "Pi Dash Agent never came online for this run. Open the desktop app and run the issue again.";
+    "Open Dash Agent never came online for this run. Open the desktop app and run the issue again.";
 
 /// The managed wait cutoff (`managed_runner/tasks.py:39`):
 /// `now - MANAGED_RUNNER_QUEUED_MAX_AGE_SECS`.

@@ -129,7 +129,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{json, Value};
 
-use super::{composer, recipes, work_types};
+use super::{cli, composer, recipes, work_types};
+use crate::domain::project_repos::RenderedRepo;
 use crate::domain::project_settings::AgentStages;
 
 /// Upper bound on inlined children / related items per group
@@ -188,14 +189,14 @@ pub const INFINITE_MAX_TICKS: i64 = -1;
 
 /// Work-mode directive for `create_issue` outcome mode
 /// (`scheduler.py:53-61`).
-pub const OUTCOME_CREATE_ISSUE_DIRECTIVE: &str = "## Work mode: create issues\n\nFor each distinct finding, file a Pi Dash issue with the `pidash` CLI:\n    pidash issue create --project <PROJ> --title \"<short summary>\" \\\n        --description \"<file path, line range, evidence, severity, suggested fix>\"\nBefore creating an issue, list existing open issues and skip any finding that already has a corresponding open issue (de-dupe by file + root cause, not by exact title). Do NOT modify code.";
+pub const OUTCOME_CREATE_ISSUE_DIRECTIVE: &str = "## Work mode: create issues\n\nFor each distinct finding, file an Open Dash issue with the `pidash` CLI:\n    pidash issue create --project <PROJ> --title \"<short summary>\" \\\n        --description \"<file path, line range, evidence, severity, suggested fix>\"\nBefore creating an issue, list existing open issues and skip any finding that already has a corresponding open issue (de-dupe by file + root cause, not by exact title). Do NOT modify code.";
 
 /// Work-mode directive for `apply_fix` outcome mode (`scheduler.py:63-69`).
-pub const OUTCOME_APPLY_FIX_DIRECTIVE: &str = "## Work mode: apply fix\n\nFor each finding you are confident about, implement the fix and open a pull request for human review — do NOT merge it. Keep one PR per logical fix where practical. If a fix is risky, ambiguous, or larger than a focused change, do NOT force it: create a Pi Dash issue describing the finding instead (same form as create-issue mode).";
+pub const OUTCOME_APPLY_FIX_DIRECTIVE: &str = "## Work mode: apply fix\n\nFor each finding you are confident about, implement the fix and open a pull request for human review — do NOT merge it. Keep one PR per logical fix where practical. If a fix is risky, ambiguous, or larger than a focused change, do NOT force it: create an Open Dash issue describing the finding instead (same form as create-issue mode).";
 
 /// Work-mode directive for `fix_and_review` outcome mode
 /// (`scheduler.py:70-84`).
-pub const OUTCOME_FIX_AND_REVIEW_DIRECTIVE: &str = "## Work mode: file issue and delegate fix\n\nDo NOT modify code or open a pull request in this run — the fix is delegated to the issue agent. For each distinct finding, do ALL of the following:\n1. File a Pi Dash issue with the `pidash` CLI (de-dupe against existing open issues by file + root cause, as in create-issue mode), and note the issue identifier it returns. Write the description so an AI agent can implement the fix without re-investigating: file path(s) and line range, the evidence you observed, root cause, severity, a concrete suggested fix, and how to validate it:\n    pidash issue create --project <PROJ> --title \"<short summary>\" \\\n        --description \"<agent-ready technical details>\"\n2. Move the issue to In Progress — this automatically delegates it to the coding agent, which implements the fix and opens a pull request for human review:\n    pidash issue patch <IDENT> --state \"In Progress\"\nIf a finding is risky, ambiguous, or larger than a focused change, still file the issue but leave it in its default state (do NOT move it to In Progress) and describe the open questions in the issue description instead.";
+pub const OUTCOME_FIX_AND_REVIEW_DIRECTIVE: &str = "## Work mode: file issue and delegate fix\n\nDo NOT modify code or open a pull request in this run — the fix is delegated to the issue agent. For each distinct finding, do ALL of the following:\n1. File an Open Dash issue with the `pidash` CLI (de-dupe against existing open issues by file + root cause, as in create-issue mode), and note the issue identifier it returns. Write the description so an AI agent can implement the fix without re-investigating: file path(s) and line range, the evidence you observed, root cause, severity, a concrete suggested fix, and how to validate it:\n    pidash issue create --project <PROJ> --title \"<short summary>\" \\\n        --description \"<agent-ready technical details>\"\n2. Move the issue to In Progress — this automatically delegates it to the coding agent, which implements the fix and opens a pull request for human review:\n    pidash issue patch <IDENT> --state \"In Progress\"\nIf a finding is risky, ambiguous, or larger than a focused change, still file the issue but leave it in its default state (do NOT move it to In Progress) and describe the open questions in the issue description instead.";
 
 // CLOUD_SCHEDULER_DIRECTIVE and DIRECT_TASK_HEAD deleted in P3 step B.
 
@@ -482,7 +483,7 @@ pub fn assignee_display(display_name: Option<&str>, email: Option<&str>) -> Stri
 
 /// Audience-friendly speaker label for a comment (`context.py:268-294`).
 ///
-/// Bot comments flatten to one `Pi Dash Agent`-family label; explicit
+/// Bot comments flatten to one `Open Dash Agent`-family label; explicit
 /// speaker metadata wins over the actor because agent CLI comments may be
 /// submitted with a human token. Empty `speaker_type` means `"human"`
 /// (Python `or`), and the label is stripped.
@@ -509,7 +510,7 @@ pub fn comment_author_label(
             }
         }
         "system" => {
-            let name = if label.is_empty() { "Pi Dash" } else { label };
+            let name = if label.is_empty() { "Open Dash" } else { label };
             format!("System: {name}")
         }
         "integration" => {
@@ -522,7 +523,7 @@ pub fn comment_author_label(
         }
         _ => match actor {
             None => "Unknown".to_owned(),
-            Some(view) if view.is_bot => "AI agent: Pi Dash Bot".to_owned(),
+            Some(view) if view.is_bot => "AI agent: Open Dash Bot".to_owned(),
             _ => format!("Human: {actor_name}"),
         },
     }
@@ -759,10 +760,15 @@ pub fn issue_run_kind(template_name: &str) -> &str {
 }
 
 /// Project-level repo fields for the prompt (`context.py:434-469`).
+/// `repos` is the merged repository list (NEWPIDASH-409
+/// `settings.repos` merged with the legacy columns, providers filled);
+/// `url` / `base_branch` stay the legacy column values so single-repo
+/// prompts render as before.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ProjectRepoView {
     pub url: Option<String>,
     pub base_branch: Option<String>,
+    pub repos: Vec<RenderedRepo>,
 }
 
 /// The bound remote row (`GitRepositoryBinding.repository`).
@@ -805,6 +811,10 @@ fn python_title(s: &str) -> String {
 
 /// Provider-neutral repository prompt context (`context.py:434-469`).
 /// `issue_work_branch`: the issue's `git_work_branch` (`""` = absent).
+/// `project.repos` is the merged repository list (NEWPIDASH-414), one
+/// entry per repo with its URL, provider and base branch (`null` =
+/// the repo's own default branch). The legacy single-repo keys stay so
+/// older templates keep rendering.
 pub fn repo_context(
     project: &ProjectRepoView,
     issue_work_branch: Option<&str>,
@@ -818,6 +828,7 @@ pub fn repo_context(
     let mut repo = json!({
         "url": project.url.clone().map(Value::String).unwrap_or(Value::Null),
         "base_branch": project.base_branch.clone().map(Value::String).unwrap_or(Value::Null),
+        "repos": project.repos,
         "work_branch": work_branch,
         "provider": Value::Null,
         "provider_display_name": "Git provider",
@@ -1412,10 +1423,58 @@ impl PromptManifest {
 }
 
 /// Rendered turn text plus the manifest stamp for the run.
+///
+/// `text` names the CLI `pidash` (the default every runner can execute);
+/// `opendash_text` is the same prompt naming it `opendash`, for runners
+/// that have it ([`cli`]), or `None` when both renders are equal or the
+/// `opendash` render failed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TurnOutput {
     pub text: String,
     pub manifest: Option<PromptManifest>,
+    pub opendash_text: Option<String>,
+}
+
+/// The `opendash` render of a prompt whose `pidash` render is `legacy`:
+/// `None` when it fails (the run then always gets `legacy`) or equals it.
+fn opendash_render(
+    legacy: &str,
+    render: impl FnOnce() -> Result<composer::ComposedPrompt, composer::PromptComposeError>,
+) -> Option<String> {
+    match render() {
+        Ok(composed) if composed.text != legacy => Some(composed.text),
+        _ => None,
+    }
+}
+
+/// The work-mode directive as the `opendash` render teaches it: the same
+/// text with the CLI renamed. Only for the `OUTCOME_*_DIRECTIVE` constants,
+/// whose every `pidash` is the CLI name.
+pub fn outcome_directive_for_cli(directive: &str, cli_name: &str) -> String {
+    directive.replace(cli::LEGACY_CLI, cli_name)
+}
+
+/// The scheduler context for the `opendash` render: `cli` set, and the
+/// work-mode directive inside `scheduler_task_body` (a value, so the
+/// template variable cannot reach it) renamed too. Only the exact
+/// directive constants are rewritten; the operator's own prompt text is
+/// left as written.
+fn scheduler_context_for_cli(context: &Value, cli_name: &str) -> Value {
+    let mut out = cli::with_cli(context, cli_name);
+    if let Some(body) = out.get("scheduler_task_body").and_then(Value::as_str) {
+        let mut body = body.to_owned();
+        for directive in [
+            OUTCOME_CREATE_ISSUE_DIRECTIVE,
+            OUTCOME_APPLY_FIX_DIRECTIVE,
+            OUTCOME_FIX_AND_REVIEW_DIRECTIVE,
+        ] {
+            if body.contains(directive) {
+                body = body.replace(directive, &outcome_directive_for_cli(directive, cli_name));
+            }
+        }
+        out["scheduler_task_body"] = Value::String(body);
+    }
+    out
 }
 
 /// Render the prompt for the run executing an issue (`composer.py:383-415`).
@@ -1439,20 +1498,25 @@ pub fn build_first_turn(
     _tool_catalog_version: i64,
     work_type: Option<&str>,
 ) -> Result<TurnOutput, composer::PromptComposeError> {
-    let composed = composer::compose(
-        kind,
-        workspace_id,
-        user_id,
-        index,
-        context,
-        None,
-        executor_kind,
-        work_type,
-    )?;
+    let compose_with = |cli_name: &str| {
+        composer::compose(
+            kind,
+            workspace_id,
+            user_id,
+            index,
+            &cli::with_cli(context, cli_name),
+            None,
+            executor_kind,
+            work_type,
+        )
+    };
+    let composed = compose_with(cli::LEGACY_CLI)?;
+    let opendash_text = opendash_render(&composed.text, || compose_with(cli::OPENDASH_CLI));
     let sections = composed.manifest_dicts();
     Ok(TurnOutput {
         text: composed.text,
         manifest: Some(PromptManifest::BareList(sections)),
+        opendash_text,
     })
 }
 
@@ -1474,20 +1538,27 @@ pub fn build_scheduler_turn(
     executor_kind: Option<&str>,
     _tool_catalog_version: i64,
 ) -> Result<TurnOutput, composer::PromptComposeError> {
-    let composed = composer::compose(
-        recipes::KIND_SCHEDULER,
-        workspace_id,
-        None,
-        index,
-        context,
-        None,
-        executor_kind,
-        None,
-    )?;
+    let compose_with = |ctx: &Value| {
+        composer::compose(
+            recipes::KIND_SCHEDULER,
+            workspace_id,
+            None,
+            index,
+            ctx,
+            None,
+            executor_kind,
+            None,
+        )
+    };
+    let composed = compose_with(&scheduler_context_for_cli(context, cli::LEGACY_CLI))?;
+    let opendash_text = opendash_render(&composed.text, || {
+        compose_with(&scheduler_context_for_cli(context, cli::OPENDASH_CLI))
+    });
     let sections = composed.manifest_dicts();
     Ok(TurnOutput {
         text: composed.text,
         manifest: Some(PromptManifest::BareList(sections)),
+        opendash_text,
     })
 }
 
@@ -1881,6 +1952,7 @@ mod tests {
                 &ProjectRepoView {
                     url: None,
                     base_branch: None,
+                    repos: vec![],
                 },
                 None,
                 None,
@@ -2025,6 +2097,7 @@ mod tests {
             &ProjectRepoView {
                 url: None,
                 base_branch: None,
+                repos: vec![],
             },
             Some(""),
             None,
@@ -2043,6 +2116,7 @@ mod tests {
             &ProjectRepoView {
                 url: Some("https://github.com/org/repo".to_owned()),
                 base_branch: Some("main".to_owned()),
+                repos: vec![],
             },
             Some("pi-dash/x"),
             Some(&remote),
@@ -2054,6 +2128,7 @@ mod tests {
             &ProjectRepoView {
                 url: None,
                 base_branch: None,
+                repos: vec![],
             },
             None,
             Some(&remote),
@@ -2064,6 +2139,73 @@ mod tests {
         );
         assert_eq!(named["provider_display_name"], json!("GitHub"));
         assert_eq!(named["code_review_term"], json!("pull request"));
+    }
+
+    #[test]
+    fn repo_context_lists_every_repo() {
+        use crate::domain::project_repos::RenderedRepo;
+        use uuid::Uuid;
+        // A project with three repos: the prompt lists all three with
+        // their URL, provider and base branch (NEWPIDASH-414).
+        let repos = vec![
+            RenderedRepo {
+                id: Uuid::from_u128(1),
+                url: "https://github.com/acme/web".to_owned(),
+                provider: "github".to_owned(),
+                base_branch: Some("main".to_owned()),
+            },
+            RenderedRepo {
+                id: Uuid::from_u128(2),
+                url: "https://gitlab.com/acme/api".to_owned(),
+                provider: "gitlab".to_owned(),
+                base_branch: None,
+            },
+            RenderedRepo {
+                id: Uuid::from_u128(3),
+                url: "https://example.com/acme/docs.git".to_owned(),
+                provider: "other".to_owned(),
+                base_branch: Some("docs".to_owned()),
+            },
+        ];
+        let ctx = repo_context(
+            &ProjectRepoView {
+                url: Some("https://github.com/acme/web".to_owned()),
+                base_branch: Some("main".to_owned()),
+                repos,
+            },
+            Some("pi-dash/x"),
+            None,
+            None,
+        );
+        let listed = ctx["repos"].as_array().expect("repos array");
+        assert_eq!(listed.len(), 3);
+        assert_eq!(listed[0]["url"], json!("https://github.com/acme/web"));
+        assert_eq!(listed[0]["provider"], json!("github"));
+        assert_eq!(listed[0]["base_branch"], json!("main"));
+        // An empty base branch renders null: the repo's own default.
+        assert_eq!(listed[1]["provider"], json!("gitlab"));
+        assert_eq!(listed[1]["base_branch"], Value::Null);
+        assert_eq!(listed[2]["provider"], json!("other"));
+        assert_eq!(listed[2]["base_branch"], json!("docs"));
+        // The legacy single-repo keys stay for older templates.
+        assert_eq!(ctx["url"], json!("https://github.com/acme/web"));
+        assert_eq!(ctx["base_branch"], json!("main"));
+    }
+
+    #[test]
+    fn repo_context_empty_repos_renders_empty_list() {
+        let ctx = repo_context(
+            &ProjectRepoView {
+                url: None,
+                base_branch: None,
+                repos: vec![],
+            },
+            None,
+            None,
+            None,
+        );
+        assert_eq!(ctx["repos"], json!([]));
+        assert_eq!(ctx["url"], Value::Null);
     }
 
     #[test]

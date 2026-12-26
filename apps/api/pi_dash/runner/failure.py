@@ -1,6 +1,9 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 """Canonical run-failure taxonomy — the single source of truth.
 
@@ -69,6 +72,11 @@ class RunFailureReason(models.TextChoices):
     MAX_TURNS = "max_turns", "Agent hit its turn budget"
     ASSIGN_REJECTED_BUSY = "assign_rejected_busy", "Runner busy, assignment rejected"
     INTERNAL = "internal", "Internal error"
+    #: First-run sample (PDASHOSS01-395): the runner refused to start it
+    #: (agent or version cannot enforce the sample policy). Nothing ran.
+    SAMPLE_REJECTED = "sample_rejected", "Sample rejected by the runner"
+    #: The sample ran, but the runner's own check of the output failed.
+    SAMPLE_VERIFICATION_FAILED = "sample_verification_failed", "Sample output check failed"
 
     # -- Agent side: the spawned agent failed; derived from error text --
     AGENT_PROVIDER_AUTH = (
@@ -173,6 +181,8 @@ _POLICY_BY_REASON: dict[str, str] = {
     RunFailureReason.AGENT_MISSING_EXECUTABLE: FailurePolicy.NEEDS_HUMAN,
     RunFailureReason.AGENT_MISSING_CONFIG: FailurePolicy.NEEDS_HUMAN,
     RunFailureReason.AGENT_UNSUPPORTED_VERSION: FailurePolicy.NEEDS_HUMAN,
+    RunFailureReason.SAMPLE_REJECTED: FailurePolicy.NEEDS_HUMAN,
+    RunFailureReason.SAMPLE_VERIFICATION_FAILED: FailurePolicy.NEEDS_HUMAN,
     # Fresh session.
     RunFailureReason.AGENT_CONTEXT_OVERFLOW: FailurePolicy.FRESH_SESSION,
 }
@@ -201,6 +211,8 @@ _RUNNER_REASON_MAP: dict[str, RunFailureReason] = {
     "timeout": RunFailureReason.TIMEOUT,
     "daemon_restart": RunFailureReason.DAEMON_RESTART,
     "assign_rejected_busy": RunFailureReason.ASSIGN_REJECTED_BUSY,
+    "sample_rejected": RunFailureReason.SAMPLE_REJECTED,
+    "sample_verification_failed": RunFailureReason.SAMPLE_VERIFICATION_FAILED,
     # Legacy value no longer emitted; a very old runner that still sends it
     # had a runner-side session problem, not an agent one.
     "resume_unavailable": RunFailureReason.INTERNAL,

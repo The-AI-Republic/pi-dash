@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Editable page canvas (parity/specs/pages.md §5, PAGE-026–032). One
@@ -12,7 +12,7 @@
 
 import * as React from "react";
 
-import { pageAssetUrl } from "@pidash/api-client";
+import { pageAssetUrl } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import {

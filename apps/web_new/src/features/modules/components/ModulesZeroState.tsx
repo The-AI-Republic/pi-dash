@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // First-run zero state for a project without modules (parity/specs/
@@ -9,7 +9,7 @@
 // wording. This never stands in for the no-match state, which appears only
 // when modules exist but the search or filters hide them.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export const MODULES_ZERO_TITLE = "Group work into modules";

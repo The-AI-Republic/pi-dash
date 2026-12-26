@@ -783,15 +783,20 @@ pub fn workspace_list_sql(search: Option<&str>) -> String {
 }
 
 /// Fetch window for one `OffsetPaginator` page: `(fetch_limit, offset)`.
-/// `offset = page * per_page`; `fetch_limit = per_page + 1` (the extra row
-/// is the `has_more` probe, `paginator.py:144,151,163`). Django inlines both
-/// as integer literals, so this returns SQL text, not params.
+/// `offset = page.saturating_mul(per_page)`; `fetch_limit =
+/// per_page.saturating_add(1)` (the extra row is the `has_more` probe,
+/// `paginator.py:144,151,163`). Django inlines both as integer literals,
+/// so this returns SQL text, not params. Saturation keeps an extreme cursor
+/// page a valid huge OFFSET past every row (NEWPIDASH-374).
 pub fn workspace_page_sql(search: Option<&str>, page: i64, per_page: i64) -> String {
-    let offset = page * per_page;
+    // NEWPIDASH-374: an extreme cursor page must saturate, not panic
+    // (debug) or wrap (release). A saturated OFFSET is past every row, so
+    // Postgres answers the empty page, like Django's unbounded ints.
+    let offset = page.saturating_mul(per_page);
     format!(
         "{} LIMIT {} OFFSET {}",
         workspace_list_sql(search),
-        per_page + 1,
+        per_page.saturating_add(1),
         offset
     )
 }
@@ -806,13 +811,13 @@ pub fn workspace_page_sql(search: Option<&str>, page: i64, per_page: i64) -> Str
 /// owner is `pidash_api::paginator`; these helpers only project the same
 /// math into the db layer and are tested against the kernel's vectors.
 pub fn workspace_next_cursor(limit: i64, page: i64) -> String {
-    format!("{limit}:{}:0", page + 1)
+    format!("{limit}:{}:0", page.saturating_add(1))
 }
 
 /// `prev` cursor text: `Cursor(limit, page - 1, True)`
 /// (`paginator.py:165`).
 pub fn workspace_prev_cursor(limit: i64, page: i64) -> String {
-    format!("{limit}:{}:1", page - 1)
+    format!("{limit}:{}:1", page.saturating_sub(1))
 }
 
 /// One workspace list row: the selected columns plus the two `Count`
@@ -919,8 +924,16 @@ pub async fn fetch_workspace_page_conn(
 ) -> Result<(Vec<WorkspaceListRow>, bool), sqlx::Error> {
     use std::collections::HashMap;
 
-    let offset = page * per_page;
-    let limit = per_page + 1;
+    // NEWPIDASH-374: the handler clamps a huge cursor page to `i64::MAX`
+    // (NEWPIDASH-345), so `page * per_page` would overflow `i64` here.
+    // Answer the empty page past the end instead of panicking (debug) or
+    // wrapping to a garbage OFFSET (release). A negative page also yields
+    // the empty page (the handler rejects negatives with 400 before this).
+    let offset = match page.checked_mul(per_page) {
+        Some(offset) if offset >= 0 => offset,
+        _ => return Ok((Vec::new(), false)),
+    };
+    let limit = per_page.saturating_add(1);
 
     let mut sel = workspaces::Entity::find().filter(workspaces::Column::DeletedAt.is_null());
     if let Some(term) = search {
@@ -1395,6 +1408,26 @@ mod tests {
         assert_eq!(
             workspace_page_sql(Some("acme"), 1, 10),
             format!("{} LIMIT 11 OFFSET 10", workspace_list_sql(Some("acme")))
+        );
+    }
+
+    #[test]
+    fn workspace_extreme_page_saturates() {
+        // NEWPIDASH-374: `cursor=10:9223372036854775807:0` must not panic
+        // in debug (or wrap in release); the window saturates to the empty
+        // page past the end.
+        assert_eq!(
+            workspace_page_sql(None, i64::MAX, 10),
+            format!("{} LIMIT 11 OFFSET {}", workspace_list_sql(None), i64::MAX)
+        );
+        // Cursor text itself must not overflow either.
+        assert_eq!(
+            workspace_next_cursor(10, i64::MAX),
+            format!("10:{}:0", i64::MAX)
+        );
+        assert_eq!(
+            workspace_prev_cursor(10, i64::MIN),
+            format!("10:{}:1", i64::MIN)
         );
     }
 
@@ -2029,6 +2062,13 @@ mod tests {
             .await
             .expect("miss");
         assert_eq!((miss.len(), miss_more), (0, false));
+        // NEWPIDASH-374: an extreme cursor page must answer the empty page
+        // past the end, not panic (debug) or wrap to a 500 (release).
+        let conn5 = crate::orm_tx::TxConn::new(&mut tx);
+        let (huge, huge_more) = fetch_workspace_page_conn(&conn5, None, i64::MAX, 10)
+            .await
+            .expect("extreme page");
+        assert_eq!((huge.len(), huge_more), (0, false));
         tx.rollback().await.expect("rollback");
     }
 }

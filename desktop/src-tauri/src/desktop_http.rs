@@ -1,4 +1,4 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! The bundled UI is cross-site to its API. WKWebView/WebView2 can store the
@@ -79,9 +79,10 @@ impl DesktopHttp {
             api_url,
             refresh_url: None,
             refresh_timeout: Duration::from_secs(30),
-            client: Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .build()?,
+            client: crate::system_proxy::configure(
+                Client::builder().redirect(reqwest::redirect::Policy::none()),
+            )
+            .build()?,
             generation: Mutex::new(0),
             refresh: Arc::new(Mutex::new(RefreshState {
                 epoch: 0,

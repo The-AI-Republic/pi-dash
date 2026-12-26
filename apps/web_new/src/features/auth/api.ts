@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Auth mutations. Thin wrappers over the api-client contracts: the card
@@ -47,7 +47,7 @@ import {
   type WorkspaceCreateInput,
   type WorkspaceInvitee,
   type WorkspaceList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 import { platform } from "../../core/platform/index.js";

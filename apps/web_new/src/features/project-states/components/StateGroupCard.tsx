@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One collapsible workflow-state group card (parity/specs/
@@ -11,11 +11,11 @@
 // of one card must be receivable by every other card, so the card only
 // reports hover/drop events and repaints the shared source and target.
 
-import { Button, IconButton } from "@pidash/kit";
+import { Button, IconButton } from "@open-dash/kit";
 import { ChevronDown, Plus } from "lucide-react";
 import * as React from "react";
 
-import type { State } from "@pidash/api-client";
+import type { State } from "@open-dash/api-client";
 import { canDragGroupRows, rowShare, type WorkflowGroup, WORKFLOW_GROUP_SWATCHES } from "../groups.js";
 import type { DropEdge } from "../ordering.js";
 import { GroupGlyph } from "./GroupGlyph.js";

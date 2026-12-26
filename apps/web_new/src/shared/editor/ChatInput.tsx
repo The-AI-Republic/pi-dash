@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Chat composer input (home assistant card and the assistant chat). A
@@ -14,7 +14,7 @@
 // join the eager closure). Until the chunk lands a static look-alike of
 // the box holds its place, so the layout never jumps.
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import * as React from "react";
 
 import { CHAT_INPUT_BLOCK_SEPARATOR, chatInputDoc, chatInputKeyAction } from "./chatInputText.js";

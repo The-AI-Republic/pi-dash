@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Prompt section presentation model (parity/specs/agents.md §6,
@@ -7,7 +7,9 @@
 // row, the admin-only workspace baseline beside it, and the edit
 // affordances each tier and role allows. Pure: no queries or components.
 
-import type { ResolvedPromptSection } from "@pidash/api-client";
+import type { ResolvedPromptSection } from "@open-dash/api-client";
+
+import { PRODUCT_NAME } from "../../instance/index.js";
 
 /** Browsed prompt kinds, in page order. */
 export const PROMPT_KINDS = ["coding-task", "review", "scheduler"] as const;
@@ -42,7 +44,7 @@ export interface MergedPromptSection {
 }
 
 /** Provenance badge the oracle reads off each card (AGT-023-025). */
-export type PromptSourceBadge = "Pi Dash default" | "Workspace override" | "Your override";
+export type PromptSourceBadge = `${typeof PRODUCT_NAME} default` | "Workspace override" | "Your override";
 
 /** Governance mark: locked sections, admin-managed sections, or none. */
 export type PromptTierMark = "Locked" | "Admin-managed" | null;
@@ -86,7 +88,7 @@ export function mergePromptSections(
 export function sourceBadgeFor(source: string): PromptSourceBadge {
   if (source === "workspace") return "Workspace override";
   if (source.startsWith("user:")) return "Your override";
-  return "Pi Dash default";
+  return `${PRODUCT_NAME} default`;
 }
 
 /** Map a section tier to the governance mark on its card. */

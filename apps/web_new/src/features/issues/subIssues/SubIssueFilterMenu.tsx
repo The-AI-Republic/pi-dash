@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Sub-issue filter dropdown (parity/specs/issues.md §15, ISS-178, with
@@ -9,7 +9,7 @@
 // the legacy filters use. Values apply to the loaded page only and are
 // held per parent by the store.
 
-import { Button, Popover } from "@pidash/kit";
+import { Button, Popover } from "@open-dash/kit";
 import { ListFilter } from "lucide-react";
 import * as React from "react";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Issue activity feed (parity/specs/issues.md §16, ISS-194–196). One
@@ -8,8 +8,8 @@
 // oldest-first below it. While the reads are in flight three skeleton
 // rows stand in; an empty timeline renders no rows and no error.
 
-import { Skeleton } from "@pidash/kit";
-import type { IssueComment } from "@pidash/api-client";
+import { Skeleton } from "@open-dash/kit";
+import type { IssueComment } from "@open-dash/api-client";
 import * as React from "react";
 
 import { useIssueActivities } from "./api.js";

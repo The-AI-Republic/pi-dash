@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared new-password form. The reset-password and set-password pages
@@ -8,7 +8,7 @@
 // and a strength indicator while the secret is weak. Written from
 // parity/specs/auth.md AUTH-010 and AUTH-013-014.
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { canSubmitNewPassword, passwordMismatchError, weakSecretHint } from "../recovery.js";

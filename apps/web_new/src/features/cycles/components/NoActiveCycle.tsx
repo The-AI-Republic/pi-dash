@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // No-active-cycle hero view (parity/specs/cycles.md §15, CYC-042).
@@ -6,7 +6,7 @@
 // the row and cards; members and admins get the creation shortcut,
 // guests get the explanation alone.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { CreateCycleDialog, type CycleProjectRef } from "../dialog/CycleDialog.js";

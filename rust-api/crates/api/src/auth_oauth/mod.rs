@@ -63,7 +63,7 @@ pub use guards::{
 /// read, plus retries — and the avatar adapters swallow any failure to the
 /// provider-URL fallback (`adapter/base.py:198-215,236-254`). `Client::new()`
 /// has no connect/read timeout, so a stalled S3/MinIO (including a hung
-/// reverse proxy on the public MinIO host, `is_server=False`) hangs the OAuth
+/// stalled MinIO endpoint) hangs the OAuth
 /// callback forever. This helper mirrors `build_s3_client` in
 /// `crates/jobs/src/tasks_cleanup/expiry.rs:205-210` (PIDASHCONV-1291): the
 /// same 60s/60s pair bounds PUT/HEAD/DELETE while the provider image
@@ -160,8 +160,8 @@ pub(crate) async fn soft_delete_avatar_asset(
 /// `attributes["name"]` (`{provider}-avatar.{extension}`); `max_bytes` is
 /// `settings.DATA_UPLOAD_MAX_MEMORY_SIZE` (`FILE_SIZE_LIMIT`, default
 /// `5242880`). `storage` / `scheme` / `host` mirror the
-/// `S3Storage(request)` server-side call the avatar flow makes
-/// (`base.py:198`, `is_server=False`). The google callback keeps its own
+/// `S3Storage(request, is_server=True)` server-side call the avatar flow
+/// makes (`base.py:187`): MinIO mode signs the internal endpoint. The google callback keeps its own
 /// older copy; gitea, github and gitlab share this one.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn download_and_upload_avatar(
@@ -176,6 +176,14 @@ pub(crate) async fn download_and_upload_avatar(
     max_bytes: u64,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Option<uuid::Uuid> {
+    // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
+    // the browser-facing Host, which the server may not reach.
+    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let (storage, scheme, host) = (
+        &server.storage,
+        server.scheme.as_str(),
+        server.host.as_str(),
+    );
     if avatar_url.is_empty() {
         return None;
     }
@@ -361,6 +369,14 @@ pub(crate) async fn head_storage_metadata(
     object_key: &str,
     now: &chrono::DateTime<chrono::Utc>,
 ) -> Option<serde_json::Value> {
+    // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
+    // the browser-facing Host, which the server may not reach.
+    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let (storage, scheme, host) = (
+        &server.storage,
+        server.scheme.as_str(),
+        server.host.as_str(),
+    );
     let resolved = pidash_storage::resolve_storage_credentials(storage)
         .await
         .ok()?;
@@ -505,6 +521,14 @@ pub(crate) async fn delete_old_avatar(
     avatar_asset_id: Option<uuid::Uuid>,
     now: chrono::DateTime<chrono::Utc>,
 ) {
+    // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
+    // the browser-facing Host, which the server may not reach.
+    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let (storage, scheme, host) = (
+        &server.storage,
+        server.scheme.as_str(),
+        server.host.as_str(),
+    );
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let Some(asset_id) = avatar_asset_id else {
         return;
@@ -586,5 +610,74 @@ mod tests {
     #[test]
     fn avatar_s3_client_is_constructible() {
         let _client = avatar_s3_client();
+    }
+
+    /// One-shot S3 stand-in: accepts a single connection (waiting at most
+    /// 5s for it), answers 200 and returns the request line it read. The
+    /// thread ends after that one request, so joining it is bounded.
+    fn head_stub() -> (String, std::thread::JoinHandle<Option<String>>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind s3 stub");
+        let port = listener.local_addr().expect("stub addr").port();
+        listener.set_nonblocking(true).expect("nonblocking stub");
+        let handle = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            let mut socket = loop {
+                match listener.accept() {
+                    Ok((socket, _)) => break socket,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        if std::time::Instant::now() >= deadline {
+                            return None;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    Err(_) => return None,
+                }
+            };
+            let _ = socket.set_nonblocking(false);
+            let _ = socket.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+            let mut buf = [0u8; 4096];
+            let read = socket.read(&mut buf).unwrap_or(0);
+            let _ = socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            let request = String::from_utf8_lossy(&buf[..read]).into_owned();
+            request.lines().next().map(str::to_owned)
+        });
+        (format!("http://127.0.0.1:{port}"), handle)
+    }
+
+    /// `S3Storage(request, is_server=True)` in MinIO mode: the HEAD goes to
+    /// the internal endpoint (not the browser-facing Host, unreachable
+    /// here) and is signed with the local-MinIO placeholder keys.
+    #[tokio::test]
+    async fn server_side_head_uses_internal_minio_endpoint_and_placeholder_keys() {
+        // The endpoint's path (`/s3`, a gateway prefix) is kept.
+        let (endpoint, stub) = head_stub();
+        let storage = pidash_db::config::StorageSettings {
+            use_minio: true,
+            minio_endpoint_ssl: false,
+            access_key_id: pidash_storage::PLACEHOLDER_ACCESS_KEY.to_owned(),
+            secret_access_key: pidash_storage::PLACEHOLDER_SECRET_KEY.to_owned(),
+            session_token: String::new(),
+            bucket_name: "uploads".to_owned(),
+            region: "us-east-1".to_owned(),
+            endpoint_url: Some(format!("{endpoint}/s3")),
+            signed_url_expiration_secs: 3600,
+        };
+        let metadata = super::head_storage_metadata(
+            &reqwest::Client::new(),
+            &storage,
+            "http",
+            "localhost:1",
+            "k-user-avatar.png",
+            &chrono::Utc::now(),
+        )
+        .await;
+        assert!(metadata.is_some(), "HEAD did not succeed");
+        let request_line = stub.join().expect("stub thread");
+        assert_eq!(
+            request_line.as_deref(),
+            Some("HEAD /s3/uploads/k-user-avatar.png HTTP/1.1")
+        );
     }
 }

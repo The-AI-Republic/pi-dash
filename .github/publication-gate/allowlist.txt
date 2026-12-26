@@ -1,0 +1,7 @@
+# Scanner allowlist, one entry per line, each with a reason in a comment
+# above it:
+#   <rule> sha256:<sha256 of the exact content that matched>
+#   <rule> <exact scanned path>
+# Path patterns, a `*` rule and the denylist are refused. Prefer fixing the
+# file; never allowlist a real credential. Changes here go through normal
+# review like any code.

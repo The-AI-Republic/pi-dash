@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project automations page (parity/specs/agents.md §8, AGT-034–037).
@@ -9,7 +9,7 @@
 // keep showing the server's stored values, because they render from the
 // project cache and only a successful write folds the answered row back.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

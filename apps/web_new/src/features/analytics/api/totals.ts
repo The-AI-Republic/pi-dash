@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics headline totals reads (parity/specs/analytics.md §16.1,
@@ -10,7 +10,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { queryOptions } from "@tanstack/react-query";
-import { getAnalyticsTotals, type AnalyticsTotals, type ApiClient } from "@pidash/api-client";
+import { getAnalyticsTotals, type AnalyticsTotals, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { normalizeAnalyticsScope } from "../lib/scope.js";

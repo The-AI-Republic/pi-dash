@@ -17,7 +17,27 @@ from __future__ import annotations
 
 import pytest
 
+from _harness.diffs import expect
+
 from .conftest import ANON, DENIED, proj_url
+
+
+def _dual_write_binding(seeder, world):
+    """Mid-sunset state (DIFF-77): the legacy sync and the git binding.
+
+    Django's github routes read the legacy GithubRepositorySync; Rust's read
+    the generic git binding (PDASHOSS01-358). A project bound during the
+    dual-write sunset carries both rows.
+    """
+    ws_id, proj_id = world["workspace"]["id"], world["project"]["id"]
+    owner_id = world["owner"]["id"]
+    wi = seeder.create_workspace_integration(ws_id, owner_id)
+    sync = seeder.create_github_repo_sync(ws_id, proj_id, owner_id, wi["id"])
+    account = seeder.create_git_provider_account(ws_id)
+    repo = seeder.create_git_repository()
+    binding = seeder.create_git_binding(ws_id, proj_id, owner_id, repo["id"], account["id"])
+    return sync, binding, repo
+
 
 pytestmark = pytest.mark.contract
 
@@ -79,26 +99,111 @@ def test_status_cross_tenant_project_does_not_leak(admin, world, other_world):
     assert response.json() == DENIED
 
 
-def test_status_bound_shape(admin, world, seeder):
-    wi = seeder.create_workspace_integration(world["workspace"]["id"], world["owner"]["id"])
-    sync = seeder.create_github_repo_sync(
-        world["workspace"]["id"], world["project"]["id"], world["owner"]["id"], wi["id"]
+def test_status_bound_shape(admin, world, seeder, db):
+    sync, binding, repo = _dual_write_binding(seeder, world)
+    git_repo = db.fetchone(
+        "SELECT external_id, namespace, name, web_url FROM git_repositories WHERE id = %s",
+        (repo["id"],),
     )
     response = admin.get(proj_url(world, "github"))
     assert response.status_code == 200
-    assert response.json() == {
-        "bound": True,
-        "id": sync["id"],
-        "repository": {
-            "id": sync["repository_id"],
-            "owner": sync["owner"],
-            "name": sync["name"],
-            "url": sync["url"],
+    # DIFF-77: Django renders the legacy sync, Rust the git binding.
+    assert response.json() == expect(
+        "DIFF-77",
+        django={
+            "bound": True,
+            "id": sync["id"],
+            "repository": {
+                "id": sync["repository_id"],
+                "owner": sync["owner"],
+                "name": sync["name"],
+                "url": sync["url"],
+            },
+            "is_sync_enabled": False,
+            "last_synced_at": None,
+            "last_sync_error": "",
         },
-        "is_sync_enabled": False,
-        "last_synced_at": None,
-        "last_sync_error": "",
-    }
+        rust={
+            "bound": True,
+            "id": binding["id"],
+            "repository": {
+                "id": git_repo["external_id"],
+                "owner": git_repo["namespace"],
+                "name": git_repo["name"],
+                "url": git_repo["web_url"],
+            },
+            "is_sync_enabled": False,
+            "last_synced_at": None,
+            "last_sync_error": "",
+        },
+    )
+
+
+def _legacy_only_sync(seeder, world):
+    """A project whose only GitHub row is the legacy sync (DIFF-77).
+
+    Django still reads it; Rust reads only the generic git binding and must
+    not fall back to the legacy row (for example after a Rust unbind, which
+    leaves it in place).
+    """
+    wi = seeder.create_workspace_integration(world["workspace"]["id"], world["owner"]["id"])
+    return seeder.create_github_repo_sync(
+        world["workspace"]["id"], world["project"]["id"], world["owner"]["id"], wi["id"]
+    )
+
+
+def test_status_legacy_only(admin, world, seeder):
+    sync = _legacy_only_sync(seeder, world)
+    response = admin.get(proj_url(world, "github"))
+    assert response.status_code == 200
+    # DIFF-77: Django renders the legacy sync; Rust ignores it.
+    assert response.json() == expect(
+        "DIFF-77",
+        django={
+            "bound": True,
+            "id": sync["id"],
+            "repository": {
+                "id": sync["repository_id"],
+                "owner": sync["owner"],
+                "name": sync["name"],
+                "url": sync["url"],
+            },
+            "is_sync_enabled": False,
+            "last_synced_at": None,
+            "last_sync_error": "",
+        },
+        rust={"bound": False},
+    )
+
+
+def test_patch_legacy_only(admin, world, seeder, db):
+    sync = _legacy_only_sync(seeder, world)
+
+    def legacy_enabled():
+        return db.fetchval(
+            "SELECT is_sync_enabled FROM github_repository_syncs WHERE id = %s", (sync["id"],)
+        )
+
+    enabled = admin.patch(proj_url(world, "github"), json={"enabled": True})
+    # DIFF-77: Django toggles the legacy sync; Rust has no binding to toggle
+    # and leaves the legacy row as seeded.
+    assert (enabled.status_code, enabled.json()) == expect(
+        "DIFF-77",
+        django=(200, {"is_sync_enabled": True}),
+        rust=(404, {"error": "No GitHub binding for this project"}),
+    )
+    assert legacy_enabled() is expect("DIFF-77", django=True, rust=False)
+
+    db.execute(
+        "UPDATE github_repository_syncs SET is_sync_enabled = true WHERE id = %s", (sync["id"],)
+    )
+    disabled = admin.patch(proj_url(world, "github"), json={"enabled": False})
+    assert (disabled.status_code, disabled.json()) == expect(
+        "DIFF-77",
+        django=(200, {"is_sync_enabled": False}),
+        rust=(404, {"error": "No GitHub binding for this project"}),
+    )
+    assert legacy_enabled() is expect("DIFF-77", django=False, rust=True)
 
 
 def test_status_guest_reads(guest_client, world):
@@ -119,18 +224,37 @@ def test_patch_without_binding(admin, world):
     assert response.json() == {"error": "No GitHub binding for this project"}
 
 
-def test_patch_toggle_roundtrip(admin, world, seeder):
-    wi = seeder.create_workspace_integration(world["workspace"]["id"], world["owner"]["id"])
-    seeder.create_github_repo_sync(
-        world["workspace"]["id"], world["project"]["id"], world["owner"]["id"], wi["id"]
-    )
+def test_patch_toggle_roundtrip(admin, world, seeder, db):
+    sync, binding, _repo = _dual_write_binding(seeder, world)
+
+    def toggles():
+        return (
+            db.fetchval(
+                "SELECT is_sync_enabled FROM github_repository_syncs WHERE id = %s", (sync["id"],)
+            ),
+            db.fetchval(
+                "SELECT is_sync_enabled FROM git_repository_bindings WHERE id = %s", (binding["id"],)
+            ),
+        )
+
     enabled = admin.patch(proj_url(world, "github"), json={"enabled": True})
     assert enabled.status_code == 200
     assert enabled.json() == {"is_sync_enabled": True}
     assert admin.get(proj_url(world, "github")).json()["is_sync_enabled"] is True
+    # DIFF-77: Django toggles the legacy sync and mirrors it onto the git
+    # binding; Rust toggles only the binding and leaves the legacy row as
+    # seeded (false).
+    assert toggles() == expect("DIFF-77", django=(True, True), rust=(False, True))
 
+    # Arm the legacy row so the disable proves which side writes it: Django
+    # clears it, Rust must leave it alone.
+    db.execute(
+        "UPDATE github_repository_syncs SET is_sync_enabled = true WHERE id = %s", (sync["id"],)
+    )
     disabled = admin.patch(proj_url(world, "github"), json={"enabled": False})
+    assert disabled.status_code == 200
     assert disabled.json() == {"is_sync_enabled": False}
+    assert toggles() == expect("DIFF-77", django=(False, False), rust=(True, False))
 
 
 def test_patch_member_denied(member_client, world):
@@ -185,9 +309,6 @@ def test_delete_legacy_sync_soft_deletes_sync_bindings_and_children(admin, world
     assert response.json() == {"bound": False}
 
     for table, row_id in (
-        ("github_repository_syncs", sync["id"]),
-        ("github_issue_syncs", ghi["id"]),
-        ("github_comment_syncs", ghc["id"]),
         ("git_repository_bindings", binding["id"]),
         ("git_issue_syncs", gi["id"]),
         ("git_comment_syncs", gc["id"]),
@@ -195,6 +316,16 @@ def test_delete_legacy_sync_soft_deletes_sync_bindings_and_children(admin, world
         assert (
             db.fetchval(f"SELECT deleted_at FROM {table} WHERE id = %s", (row_id,)) is not None
         ), table
+    # DIFF-77: Rust's unbind leaves the legacy github_* rows as they were;
+    # Django soft-deletes them with the git rows.
+    for table, row_id in (
+        ("github_repository_syncs", sync["id"]),
+        ("github_issue_syncs", ghi["id"]),
+        ("github_comment_syncs", ghc["id"]),
+    ):
+        row = db.fetchone(f"SELECT deleted_at FROM {table} WHERE id = %s", (row_id,))
+        assert row is not None, f"{table} row was hard-deleted"
+        assert (row["deleted_at"] is not None) is expect("DIFF-77", django=True, rust=False), table
 
 
 def test_delete_member_denied(member_client, world):

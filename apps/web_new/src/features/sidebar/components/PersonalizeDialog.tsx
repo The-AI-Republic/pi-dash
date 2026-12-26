@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Sidebar personalization dialog (SHELL-070/071, from
@@ -11,7 +11,7 @@
 // sidebar); display preferences read their own query. Every control
 // writes immediately; failures roll back with an error toast. Lazy:
 // the route mounts this chunk on first open (size budget).
-import { Dialog, Input, Skeleton } from "@pidash/kit";
+import { Dialog, Input, Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import {

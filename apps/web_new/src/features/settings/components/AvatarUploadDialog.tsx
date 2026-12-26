@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Avatar upload dialog (parity/specs/profile.md §6, PROF-012). One picker
@@ -6,7 +6,7 @@
 // uploads and auto-saves, while the remove action clears the photo back to
 // the placeholder and persists the removal.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { AVATAR_ACCEPT, avatarFileError } from "../lib/avatar.js";

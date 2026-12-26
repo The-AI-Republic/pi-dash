@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Attach existing work items to the cycle or module a page is scoped to
@@ -9,7 +9,7 @@
 // the hook reports that instead of silently succeeding.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { addIssueToCycle, addIssuesToModule } from "@pidash/api-client";
+import { addIssueToCycle, addIssuesToModule } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

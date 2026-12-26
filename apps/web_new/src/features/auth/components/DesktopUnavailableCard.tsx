@@ -1,15 +1,15 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Desktop unavailable-sign-in card (AUTH-023, from parity/specs/auth.md).
 // Where the server offers no desktop sign-in hand-off, the desktop entry
 // renders this explanatory card instead of a dead form, with an action
 // that opens the web app in the system browser. The heading deliberately
-// avoids the "Sign in to Pi Dash" wording an edition hand-off card is
+// avoids the "Sign in to Open Dash" wording an edition hand-off card is
 // recognized by, so a misbuilt bundle fails its build check instead of
 // passing silently.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

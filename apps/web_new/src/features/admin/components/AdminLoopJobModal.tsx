@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Loop job create/edit modal (ADM-055/056/057, from
@@ -15,8 +15,8 @@
 // Timezone, Recurrence rule); Min role is the only select, with
 // option values 20/15/5; Save/Cancel are exact-name buttons; the
 // body testid below is the capped scrolling region.
-import { LOOP_MIN_ROLES, type LoopJob } from "@pidash/api-client";
-import { Button, Dialog, FieldScaffold, Input, Textarea } from "@pidash/kit";
+import { LOOP_MIN_ROLES, type LoopJob } from "@open-dash/api-client";
+import { Button, Dialog, FieldScaffold, Input, Textarea } from "@open-dash/kit";
 import * as React from "react";
 
 import { useCreateLoopJob, useUpdateLoopJob } from "../hooks.js";

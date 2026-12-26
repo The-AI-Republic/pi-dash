@@ -545,8 +545,9 @@ re-fetches on success, toasts on failure.
 The install section (RUN-041) shows platform install blocks — macOS and
 Linux pipe installer, Windows PowerShell pipe installer, Windows
 multi-line script with a separate download link — each with its own copy
-control confirming transiently and toasting on failure, off the releases
-latest channel. A prerequisite note names the agent CLIs expected on the
+control confirming transiently and toasting on failure, all pointing at
+one pinned runner release tag (`pidash-vX.Y.Z`), never the releases latest
+channel. A prerequisite note names the agent CLIs expected on the
 path and points at the doctor command after install. No endpoint is called.
 
 The runner detail (RUN-042) shows the runner name and status with a back

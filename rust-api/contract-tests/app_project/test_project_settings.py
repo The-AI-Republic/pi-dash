@@ -21,6 +21,7 @@ AGENT_STAGES_DEFAULT = {"mode": "auto", "review": True, "test": True}
 RUST_DEFAULT_SETTINGS = {
     "issue_run_policy": "creator_and_assignees",
     "agent_stages": AGENT_STAGES_DEFAULT,
+    "repos": [],
 }
 
 
@@ -133,7 +134,7 @@ def test_issue_run_policy_admin_can_change(world):
     assert resp.json()["settings"] == expect(
         "DIFF-51",
         django={"issue_run_policy": "project_members"},
-        rust={"issue_run_policy": "project_members", "agent_stages": AGENT_STAGES_DEFAULT},
+        rust={**RUST_DEFAULT_SETTINGS, "issue_run_policy": "project_members"},
     )
 
 

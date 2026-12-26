@@ -1030,7 +1030,7 @@ mod tests {
             .map(|line| {
                 line.spans
                     .iter()
-                    .map(|s| s.content.as_ref())
+                    .map(|s| -> &str { s.content.as_ref() })
                     .collect::<String>()
             })
             .collect::<Vec<_>>()

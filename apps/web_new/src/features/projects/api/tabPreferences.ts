@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Per-member tab preferences (parity/specs/shell.md §7, SHELL-079). The
@@ -15,7 +15,7 @@ import {
   updateProjectUserProperties,
   type ApiClient,
   type ProjectUserProperties,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { REFERENCE_STALE_TIME_MS } from "../../../core/query/client.js";

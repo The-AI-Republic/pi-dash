@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared chart color engine tests (parity/specs/analytics.md §10,
 // NEWFRONT-732).
 import { describe, expect, it } from "vitest";
 
-import { CHART_CATEGORICAL_DARK, CHART_CATEGORICAL_LIGHT } from "@pidash/kit";
+import { CHART_CATEGORICAL_DARK, CHART_CATEGORICAL_LIGHT } from "@open-dash/kit";
 
 import { CHART_PALETTE_SLOTS, chartPalette, chartSlotColor, resolveChartScheme } from "./colors.js";
 

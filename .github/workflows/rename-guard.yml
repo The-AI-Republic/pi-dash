@@ -1,0 +1,67 @@
+name: Rename guard
+
+# Design .ai_design/rename_open_dash/design.md §6.3 (P1). Runs only on PRs
+# labelled `rename`. Fails the PR when it adds/edits a migration, changes
+# any frozen-string occurrence count, drifts from `tools/rename --phase
+# code` output, or renames a workflow file / changes job IDs (G2).
+# The P1 PR that introduces this file must NOT carry the `rename` label.
+
+# The push-time rust-api quarantine skip (.github/scripts/rust-api-rename-skip.sh,
+# PDASHOSS01-498) matches this title to tie a passing guard to one PR and its
+# base; keep the two in step.
+run-name: "Rename guard: PR #${{ github.event.pull_request.number }} into ${{ github.event.pull_request.base.ref }}"
+
+on:
+    workflow_dispatch:
+    # No `branches` filter: rename PRs may stack on each other (P2 on P1,
+    # P4 follow-ups), so the base is often a feature branch. The
+    # `rename`-label gate below keeps this cheap.
+    pull_request:
+        types:
+            - "opened"
+            - "synchronize"
+            - "reopened"
+            - "ready_for_review"
+            - "labeled"
+            - "unlabeled"
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+jobs:
+    rename-guard:
+        name: Rename guard
+        if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (contains(github.event.pull_request.labels.*.name, 'rename')) }}
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v6
+              with:
+                  fetch-depth: 0
+
+            - name: Set up Python
+              uses: actions/setup-python@v5
+              with:
+                  python-version: "3.12"
+
+            - name: Test the rename tool
+              run: |
+                  python3 -I -m unittest discover -s tools/rename/tests -t .
+
+            - name: Run rename-guard
+              env:
+                  BASE_SHA: ${{ github.event.pull_request.base.sha }}
+                  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+                  # Through env, never inlined: the body is untrusted text.
+                  PR_BODY: ${{ github.event.pull_request.body }}
+              run: |
+                  printf '%s\n' "$PR_BODY" > /tmp/rename-pr-body.md
+                  python3 -I tools/rename/guard.py \
+                      --repo . \
+                      --base "$BASE_SHA" \
+                      --head "$HEAD_SHA" \
+                      --pr-body-file /tmp/rename-pr-body.md

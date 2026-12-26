@@ -1,6 +1,7 @@
 //! The `ops instance` group (PIDASHCONV-809): `configure_instance`,
-//! `register_instance`, `ensure_project_pods`, `test_email` and
-//! `dry_run_scheduler_migration`.
+//! `register_instance`, `ensure_project_pods`, `test_email`,
+//! `dry_run_scheduler_migration` and `rotate_setup_proof`
+//! (PDASHOSS01-390).
 //!
 //! `configure_instance` and `register_instance` execute the D-01 logic
 //! (`pidash_jobs::license::commands`) over its Postgres stores; this
@@ -58,6 +59,10 @@ pub enum InstanceCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Issue a new one-time setup proof for the first-admin claim and
+    /// invalidate the previous one. Prints the proof once, to an
+    /// interactive terminal only.
+    RotateSetupProof,
 }
 
 pub async fn run(command: InstanceCommand) -> Result<(), InstanceFailure> {
@@ -70,6 +75,39 @@ pub async fn run(command: InstanceCommand) -> Result<(), InstanceFailure> {
         InstanceCommand::TestEmail { to_email } => test_email(&to_email).await,
         InstanceCommand::DryRunSchedulerMigration { workspace, json } => {
             dry_run_scheduler_migration(workspace.as_deref(), json).await
+        }
+        InstanceCommand::RotateSetupProof => {
+            rotate_setup_proof(std::io::IsTerminal::is_terminal(&std::io::stdout())).await
+        }
+    }
+}
+
+/// `rotate_setup_proof.py` (PDASHOSS01-390). The tty refusal comes before
+/// anything is generated or read, so the proof never reaches a pipe, a
+/// log file or CI output.
+async fn rotate_setup_proof(stdout_is_tty: bool) -> Result<(), InstanceFailure> {
+    if !stdout_is_tty {
+        return Err(InstanceFailure::Command(
+            shapes::SETUP_PROOF_NOT_A_TTY.to_owned(),
+        ));
+    }
+    let pool = connect_primary().await?;
+    let (proof, digest) = shapes::new_setup_proof();
+    let outcome = db_ops::rotate_setup_proof(&pool, &digest, chrono::Utc::now())
+        .await
+        .map_err(|error| InstanceFailure::Fatal(error.to_string()))?;
+    match outcome {
+        db_ops::SetupProofRotation::NoInstance => Err(InstanceFailure::Command(
+            shapes::SETUP_PROOF_NO_INSTANCE.to_owned(),
+        )),
+        db_ops::SetupProofRotation::SetupDone => Err(InstanceFailure::Command(
+            shapes::SETUP_PROOF_SETUP_DONE.to_owned(),
+        )),
+        db_ops::SetupProofRotation::Rotated => {
+            println!("{}", shapes::SETUP_PROOF_HEADER);
+            println!("{proof}");
+            println!("{}", shapes::SETUP_PROOF_FOOTER);
+            Ok(())
         }
     }
 }
@@ -93,14 +131,16 @@ async fn configure_instance() -> Result<(), InstanceFailure> {
     Ok(())
 }
 
-/// `open("package.json")` resolves against the process cwd, like
-/// Python (`register_instance.py:33`).
+/// The owned instance version (`rust-api/package.json`, a verbatim copy of
+/// the frozen `apps/api/package.json` at the split): parsed exactly like
+/// Python parses its cwd-relative `open("package.json")`
+/// (`register_instance.py:33`), but the value now ships in the binary, so
+/// `register-instance` reports the release version with no `apps/api` file
+/// on disk. `APP_VERSION` still wins (resolved by the caller).
+const OWN_PACKAGE_JSON: &str = include_str!("../../../package.json");
+
 fn read_package_json() -> license_commands::PackageJson {
-    let text = std::fs::read_to_string("package.json").unwrap_or_default();
-    if text.is_empty() {
-        return license_commands::PackageJson::Unreadable;
-    }
-    match serde_json::from_str::<serde_json::Value>(&text) {
+    match serde_json::from_str::<serde_json::Value>(OWN_PACKAGE_JSON) {
         Ok(serde_json::Value::Object(map)) => {
             license_commands::PackageJson::Parsed(map.get("version").map(|value| match value {
                 serde_json::Value::String(text) => text.clone(),
@@ -363,4 +403,28 @@ async fn dry_run_scheduler_migration(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The embedded owned copy parses to the release version: the binary
+    /// reports the current release with no `package.json` on disk.
+    #[test]
+    fn embedded_package_json_parses_to_release_version() {
+        let parsed: serde_json::Value =
+            serde_json::from_str(OWN_PACKAGE_JSON).expect("owned package.json parses");
+        let version = parsed
+            .get("version")
+            .and_then(|value| value.as_str())
+            .expect("owned package.json carries a version");
+        assert!(!version.is_empty());
+        match read_package_json() {
+            license_commands::PackageJson::Parsed(got) => {
+                assert_eq!(got.as_deref(), Some(version));
+            }
+            license_commands::PackageJson::Unreadable => panic!("embedded package.json unreadable"),
+        }
+    }
 }

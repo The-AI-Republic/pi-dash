@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Reusable workspace creation form (AUTH-034, AUTH-035). The name, slug,
@@ -10,8 +10,8 @@
 // dropdown size picker through renderSizeSelector. Written from
 // parity/specs/auth.md.
 
-import { Button, Input } from "@pidash/kit";
-import type { CreatedWorkspace } from "@pidash/api-client";
+import { Button, Input } from "@open-dash/kit";
+import type { CreatedWorkspace } from "@open-dash/api-client";
 import * as React from "react";
 
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";

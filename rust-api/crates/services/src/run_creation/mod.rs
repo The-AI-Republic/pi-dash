@@ -1,4 +1,4 @@
-//! Run-creation service layer: executor policy and Pi Dash Agent
+//! Run-creation service layer: executor policy and Open Dash Agent
 //! availability (D-11, stage 5; renamed from `dispatch` in P5 of the agent
 //! naming work).
 //!
