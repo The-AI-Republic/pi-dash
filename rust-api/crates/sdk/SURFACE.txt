@@ -863,6 +863,9 @@ pidash_sdk::state::AppState
 pidash_sdk::state::AssistantModelSeam
 pidash_sdk::state::CredentialError
 pidash_sdk::state::CredentialUnavailable
+pidash_sdk::state::EditorTaskError
+pidash_sdk::state::EditorTaskRequest
+pidash_sdk::state::InstanceEditorInputs
 pidash_sdk::state::PidashAgentDesktopCredential
 pidash_sdk::state::PidashAgentDesktopRequestGate
 pidash_sdk::state::PidashAgentProfile

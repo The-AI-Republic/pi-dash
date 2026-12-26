@@ -7995,7 +7995,8 @@ mod live_tests {
 
     use super::*;
     use pidash_services::extensions::{
-        AssistantModelSeam, PidashAgentProfile, SeamFuture, TitleError, TitleRequest,
+        AssistantModelSeam, EditorTaskError, EditorTaskRequest, PidashAgentProfile, SeamFuture,
+        TitleError, TitleRequest,
     };
     use pidash_services::run_creation::executor_policy::UserFlags;
 
@@ -8039,6 +8040,14 @@ mod live_tests {
         ) -> SeamFuture<'_, Result<String, TitleError>> {
             let _ = request;
             Box::pin(async move { Ok("seam title".to_owned()) })
+        }
+
+        fn editor_task(
+            &self,
+            request: EditorTaskRequest,
+        ) -> SeamFuture<'_, Result<String, EditorTaskError>> {
+            let _ = request;
+            Box::pin(async move { Ok("seam task".to_owned()) })
         }
     }
 

@@ -19,20 +19,25 @@
 //! Layering: provider tables, config branches, task/prompt falsy logic,
 //! the Gemini model rewrite, `response_html`, and the Unsplash URL
 //! builders live in [`pidash_services::app_integrations::external`];
-//! the `allow_permission` gates live in [`super::gates`]. This module
-//! owns the HTTP shell (routes, session auth), the membership-row and
-//! lite-detail SQL, the config-row reads, the DRF error rendering, and
-//! the outbound provider calls (the `OpenAI` SDK / `requests` clients
-//! stay in Python; the wire behavior is what is ported).
+//! the `allow_permission` gates live in [`super::gates`]; the model
+//! call itself lives behind
+//! [`AssistantModelSeam`][pidash_services::extensions::AssistantModelSeam]
+//! (CE: the ported instance-key path; the overlay routes per-user).
+//! This module owns the HTTP shell (routes, session auth), the
+//! membership-row and lite-detail SQL, the instance config-row reads
+//! passed to the seam, and the DRF error rendering (the `OpenAI` SDK /
+//! `requests` clients stay in Python; the wire behavior is what is
+//! ported).
 //!
 //! Handler order (preserved, not redesigned): DRF authentication
 //! (`BaseAPIView`: session auth + `IsAuthenticated`,
 //! `views/base.py:189-194`) runs before the decorator, the decorator
-//! before the body — and the body reads the LLM config, then the task,
-//! then calls the provider, and only then fetches the workspace/project
-//! rows for the project endpoint (`:153-170`). Anonymous callers never
-//! reach a gate (401 `{"detail": ...}`); gate denials answer the
-//! allow-style 403.
+//! before the body — and the body reads the instance LLM inputs (left
+//! unresolved so the seam, not the handler, decides the model), then
+//! the task, then runs the seam, and only then fetches the
+//! workspace/project rows for the project endpoint (`:153-170`).
+//! Anonymous callers never reach a gate (401 `{"detail": ...}`); gate
+//! denials answer the allow-style 403.
 //!
 //! Fixture ids: FX-EXT-01 (`fx-ext-01-llm.json`), FX-PERM-01
 //! (`fx-perm-01-permission-matrix.json`, the three external rows).
@@ -66,10 +71,12 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use pidash_services::app_integrations::external::{
-    self, PromptArg, TaskArg, LLM_CONFIG_REQUIRED_BODY, LLM_INTERNAL_ERROR_BODY, TASK_REQUIRED_BODY,
+    self, PromptArg, TaskArg, LLM_INTERNAL_ERROR_BODY, TASK_REQUIRED_BODY,
 };
+use pidash_services::extensions::{EditorTaskError, EditorTaskRequest, InstanceEditorInputs};
 
 use super::gates::{decide_gate, gate_for, tenant_context, GateOutcome};
+use crate::assistant::assistant_error_response;
 use crate::license::{json_response, resolve_actor, Denial};
 use crate::state::AppState;
 
@@ -269,39 +276,73 @@ fn env_default(name: &str, fallback: Option<&str>) -> Option<String> {
 
 /// `get_llm_config` inputs (`base.py:81-96`): DB rows with the
 /// `os.environ` fallbacks the view passes as defaults.
-// `Response` is axum's handle type, so boxing it buys no runtime win;
-// the crate-wide `Result<_, Response>` helper shape stays as-is.
-#[allow(clippy::result_large_err)]
-async fn llm_config(
+///
+/// Unlike the ported view, this does not resolve: the installed
+/// [`AssistantModelSeam`][pidash_services::extensions::AssistantModelSeam]
+/// resolves (CE: the ported instance path with its exact 400; the
+/// overlay: the requesting user's selected connection, so cloud never
+/// reads the instance key), which keeps the feature working with the
+/// instance key unset.
+async fn instance_editor_inputs(
     pool: &sqlx::PgPool,
     secret_key: &str,
-) -> Result<(String, String, String), Response> {
+) -> Result<InstanceEditorInputs, Denial> {
     let api_key = config_value(
         pool,
         secret_key,
         "LLM_API_KEY",
         env_default("LLM_API_KEY", None),
     )
-    .await
-    .map_err(|denial| denial.into_response())?;
+    .await?;
     let provider = config_value(
         pool,
         secret_key,
         "LLM_PROVIDER",
         env_default("LLM_PROVIDER", Some("openai")),
     )
-    .await
-    .map_err(|denial| denial.into_response())?;
+    .await?;
     let model = config_value(
         pool,
         secret_key,
         "LLM_MODEL",
         env_default("LLM_MODEL", None),
     )
-    .await
-    .map_err(|denial| denial.into_response())?;
-    external::resolve_llm_config(api_key.as_deref(), provider.as_deref(), model.as_deref())
-        .map_err(|_| raw_body(StatusCode::BAD_REQUEST, LLM_CONFIG_REQUIRED_BODY))
+    .await?;
+    Ok(InstanceEditorInputs {
+        api_key,
+        provider,
+        model,
+    })
+}
+
+/// Run one editor task through the installed assistant seam
+/// (PAGE-075): the legacy byte-exact bodies render as-is (the CE port
+/// the contract pins), while user-facing seam errors render as their
+/// code/detail/status triple (the cloud lanes' `openhub_*` taxonomy).
+// `Response` is axum's handle type, so boxing it buys no runtime win;
+// the crate-wide `Result<_, Response>` helper shape stays as-is.
+#[allow(clippy::result_large_err)]
+async fn run_editor_task(
+    state: &AppState,
+    user_id: &Uuid,
+    task: String,
+    prompt: String,
+    instance: InstanceEditorInputs,
+) -> Result<String, Response> {
+    let request = EditorTaskRequest {
+        user_id: *user_id,
+        task,
+        prompt,
+        instance: Some(instance),
+    };
+    match state.assistant_seam().editor_task(request).await {
+        Ok(text) => Ok(text),
+        Err(EditorTaskError::Legacy { status, body }) => Err(raw_body(
+            StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            body,
+        )),
+        Err(EditorTaskError::Assistant(error)) => Err(assistant_error_response(&error)),
+    }
 }
 
 /// DRF `exception_handler` maps `Http404(*args)` to `NotFound(*args)`, so
@@ -389,58 +430,6 @@ fn prompt_text(
             LLM_INTERNAL_ERROR_BODY,
         )),
     }
-}
-
-// ---------------------------------------------------------------------------
-// outbound provider call (`get_llm_response`, `base.py:123-145`)
-// ---------------------------------------------------------------------------
-
-/// Attempt the OpenAI chat-completions call every provider goes through
-/// (`OpenAI(api_key=...).chat.completions.create(...)`, `:131-136`).
-/// Success returns the first choice's text
-/// (`choices[0].message.content`); *any* failure — auth, rate limit,
-/// transport, or an unparsable payload — is `Err(())`, and the caller
-/// answers the single generic 500, since the handler swallows the
-/// mapped detail (`:139-145` → `:164-168`).
-async fn call_llm(
-    api_key: &str,
-    model: &str,
-    provider: &str,
-    task: &str,
-    prompt: &str,
-) -> Result<String, ()> {
-    let model = external::rewrite_model(provider, model);
-    let content = external::final_text(task, prompt);
-    let payload = serde_json::json!({
-        "model": model,
-        "messages": [{"role": "user", "content": content}],
-    });
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .build()
-        .map_err(|_| ())?;
-    let response = client
-        .post("https://api.openai.com/v1/chat/completions")
-        .bearer_auth(api_key)
-        .header(header::CONTENT_TYPE.as_str(), "application/json")
-        .body(serde_json::to_string(&payload).map_err(|_| ())?)
-        .send()
-        .await
-        .map_err(|_| ())?;
-    if !response.status().is_success() {
-        return Err(());
-    }
-    let bytes = response.bytes().await.map_err(|_| ())?;
-    let payload: Value = serde_json::from_slice(&bytes).map_err(|_| ())?;
-    payload
-        .get("choices")
-        .and_then(|choices| choices.as_array())
-        .and_then(|choices| choices.first())
-        .and_then(|choice| choice.get("message"))
-        .and_then(|message| message.get("content"))
-        .and_then(|content| content.as_str())
-        .map(str::to_owned)
-        .ok_or(())
 }
 
 // ---------------------------------------------------------------------------
@@ -732,9 +721,9 @@ async fn post_project_assistant(
     )) {
         return response;
     }
-    let (api_key, model, provider) = match llm_config(&pool, &state.settings().secret_key).await {
-        Ok(triple) => triple,
-        Err(response) => return response,
+    let instance = match instance_editor_inputs(&pool, &state.settings().secret_key).await {
+        Ok(instance) => instance,
+        Err(denial) => return denial.into_response(),
     };
     let content_type = headers
         .get(header::CONTENT_TYPE)
@@ -751,11 +740,9 @@ async fn post_project_assistant(
         Ok(prompt) => prompt,
         Err(response) => return response,
     };
-    let text = match call_llm(&api_key, &model, &provider, &task, &prompt).await {
+    let text = match run_editor_task(&state, &actor.id, task, prompt, instance).await {
         Ok(text) => text,
-        Err(()) => {
-            return raw_body(StatusCode::INTERNAL_SERVER_ERROR, LLM_INTERNAL_ERROR_BODY);
-        }
+        Err(response) => return response,
     };
     let workspace = match fetch_workspace(&pool, &slug).await {
         Ok(workspace) => workspace,
@@ -807,9 +794,9 @@ async fn post_workspace_assistant(
     )) {
         return response;
     }
-    let (api_key, model, provider) = match llm_config(&pool, &state.settings().secret_key).await {
-        Ok(triple) => triple,
-        Err(response) => return response,
+    let instance = match instance_editor_inputs(&pool, &state.settings().secret_key).await {
+        Ok(instance) => instance,
+        Err(denial) => return denial.into_response(),
     };
     let content_type = headers
         .get(header::CONTENT_TYPE)
@@ -826,11 +813,9 @@ async fn post_workspace_assistant(
         Ok(prompt) => prompt,
         Err(response) => return response,
     };
-    let text = match call_llm(&api_key, &model, &provider, &task, &prompt).await {
+    let text = match run_editor_task(&state, &actor.id, task, prompt, instance).await {
         Ok(text) => text,
-        Err(()) => {
-            return raw_body(StatusCode::INTERNAL_SERVER_ERROR, LLM_INTERNAL_ERROR_BODY);
-        }
+        Err(response) => return response,
     };
     let mut map = serde_json::Map::with_capacity(2);
     map.insert("response".to_owned(), Value::String(text.clone()));

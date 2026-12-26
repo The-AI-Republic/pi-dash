@@ -223,6 +223,17 @@ mod tests {
             let _ = request;
             Box::pin(async move { Ok("canned".to_owned()) })
         }
+
+        fn editor_task(
+            &self,
+            request: pidash_services::extensions::EditorTaskRequest,
+        ) -> pidash_services::extensions::SeamFuture<
+            '_,
+            Result<String, pidash_services::extensions::EditorTaskError>,
+        > {
+            let _ = request;
+            Box::pin(async move { Ok("canned task".to_owned()) })
+        }
     }
 
     fn seam() -> LiveFireTickSeam {

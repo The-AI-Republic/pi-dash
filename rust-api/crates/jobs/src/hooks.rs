@@ -615,6 +615,20 @@ mod tests {
         ) -> SeamFuture<'_, Result<String, TitleError>> {
             Box::pin(async move { Err(TitleError::ServerError) })
         }
+
+        fn editor_task(
+            &self,
+            request: pidash_services::extensions::EditorTaskRequest,
+        ) -> SeamFuture<'_, Result<String, pidash_services::extensions::EditorTaskError>> {
+            let _ = request;
+            Box::pin(async move {
+                Err(pidash_services::extensions::EditorTaskError::Assistant(
+                    pidash_types::assistant::errors::AssistantError::Internal(
+                        "stub assistant seam".to_owned(),
+                    ),
+                ))
+            })
+        }
     }
 
     fn test_deps() -> HookDeps {
