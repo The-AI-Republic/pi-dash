@@ -151,20 +151,20 @@ pub use issues::{
     workpad_stripped, WorkpadDbRow,
 };
 pub use pr_links::{
-    fetch_pr_detail_row, fetch_pr_link_by_id, fetch_pr_link_list, PrLinkDbRow, PR_DETAIL_SQL,
-    PR_LINK_BY_ID_SQL, PR_LINK_LIST_SQL, PR_LIST_SQL,
+    count_pr_link_list, fetch_pr_detail_row, fetch_pr_link_by_id, fetch_pr_link_list, PrLinkDbRow,
+    PR_DETAIL_SQL, PR_LINK_BY_ID_SQL, PR_LINK_LIST_SQL, PR_LIST_SQL,
 };
 pub use projects::{fetch_project_rows, fetch_state_columns};
 pub use relations::fetch_live_relation_ids;
 pub use render::{render_state, state_row_from, StateRow, StateRowTuple};
 pub use search::{
-    search_issues, search_issues_statement, IssueSearchParams, IssueSearchRow, IssueSearchSort,
-    IssueSearchStatus,
+    count_search_issues, search_issues, search_issues_statement, IssueSearchParams, IssueSearchRow,
+    IssueSearchSort, IssueSearchStatus,
 };
 pub use work_items::{
-    decode_comment, decode_issue, expand_estimate_point, expand_parent, expand_project,
-    expand_state, expand_user, expand_workspace, fetch_assignee_ids, fetch_assignee_rows,
-    fetch_blocker_rows, fetch_comment_direct, fetch_comment_list_ascending,
+    count_comment_list, decode_comment, decode_issue, expand_estimate_point, expand_parent,
+    expand_project, expand_state, expand_user, expand_workspace, fetch_assignee_ids,
+    fetch_assignee_rows, fetch_blocker_rows, fetch_comment_direct, fetch_comment_list_ascending,
     fetch_comment_list_rows, fetch_expanded_labels, fetch_grouped_rows, fetch_issue_for_write,
     fetch_issue_with_state_detail, fetch_label_ids, fetch_project_for_write,
     fetch_state_detail_parts, render_current_instance, render_decoded, render_decoded_with_run,
