@@ -71,7 +71,7 @@ export function AppCard({ app, onInstall, onConnect, onUninstall }: AppCardProps
         <span
           aria-hidden="true"
           data-testid="app-card-tile"
-          className="text-emphasis mt-(--space-8) inline-flex size-10 shrink-0 items-center justify-center rounded-(--radius-control) bg-(--subtle) font-medium text-(--text-muted) select-none"
+          className="text-emphasis mt-(--space-6) inline-flex size-10 shrink-0 items-center justify-center rounded-(--radius-control) bg-(--subtle) font-medium text-(--text-muted) select-none"
         >
           {appLetter(app.name)}
         </span>
@@ -80,11 +80,11 @@ export function AppCard({ app, onInstall, onConnect, onUninstall }: AppCardProps
           src={iconSource}
           alt=""
           data-testid="app-card-icon"
-          className="mt-(--space-8) size-10 shrink-0 rounded-(--radius-control) object-contain"
+          className="mt-(--space-6) size-10 shrink-0 rounded-(--radius-control) object-contain"
           onError={() => setIcon({ forApp: app.appId, stage: nextIconStage(app, stage) })}
         />
       )}
-      <div className="flex min-w-0 flex-1 items-center gap-(--space-6) border-b border-(--border) py-(--space-8)">
+      <div className="flex min-w-0 flex-1 items-center gap-(--space-6) border-b border-(--border) py-(--space-6)">
         <div className="flex min-w-0 flex-1 flex-col gap-(--space-1)">
           <h3 data-testid="app-card-name" className="text-emphasis truncate text-(--text)">
             {app.name}
@@ -97,7 +97,7 @@ export function AppCard({ app, onInstall, onConnect, onUninstall }: AppCardProps
           {badge === null && auth === null ? null : (
             <p className="text-meta flex flex-wrap items-center gap-x-(--space-2) text-(--text-muted)">
               {badge === null ? null : (
-                <span className="inline-flex items-center gap-(--space-1)">
+                <span className="inline-flex items-center gap-(--space-2)">
                   <span
                     aria-hidden="true"
                     className={

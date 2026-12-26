@@ -59,7 +59,7 @@ export function AppsCatalog({ workspaceSlug }: { workspaceSlug: string }): React
   const pagerVisible = pager.page > 1 || nextCursor !== null;
 
   return (
-    <div className="flex flex-col gap-(--space-10)">
+    <div className="@container flex flex-col gap-(--space-8)">
       <header className="flex flex-col gap-(--space-4)">
         <h1 className="text-h1 text-(--text)">Apps</h1>
         <p className="text-body text-(--text-muted)">{APPS_CATALOG_INTRO}</p>
@@ -110,7 +110,7 @@ export function AppsCatalog({ workspaceSlug }: { workspaceSlug: string }): React
             data-testid="apps-catalog-grid"
             aria-label="Apps"
             aria-busy={marketplace.isFetching}
-            className="grid grid-cols-1 gap-x-(--space-24) lg:grid-cols-2"
+            className="-mt-(--space-4) grid grid-cols-1 gap-x-(--space-24) @3xl:grid-cols-2"
           >
             {marketplace.data.items.map((app) => (
               <AppCard
