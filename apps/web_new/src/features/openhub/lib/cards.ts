@@ -51,6 +51,22 @@ export function appCardActions(app: OpenhubApp): AppCardAction[] {
   return ["Uninstall"];
 }
 
+/**
+ * How the app signs in, as the card's meta line names it: OAuth apps
+ * send the user to the provider, key apps take credentials in the
+ * dialog, keyless apps need nothing. Unknown kinds show nothing rather
+ * than a guess.
+ */
+export function appAuthLabel(authType: string | null | undefined): string | null {
+  if (!hasText(authType)) return null;
+  const kind = authType.toLowerCase();
+  if (kind.startsWith("oauth")) return "OAuth";
+  if (kind.includes("key")) return "API key";
+  if (kind === "pat") return "Access token";
+  if (kind === "none") return "No sign-in";
+  return null;
+}
+
 /** Letter-tile initial: the first letter of the name, uppercased. */
 export function appLetter(name: string): string {
   const trimmed = name.trim();
@@ -100,4 +116,49 @@ export function appIconSource(app: OpenhubApp, stage: AppIconStage, apiBase: str
     return appIconUrl(apiBase, app.iconUrl);
   }
   return null;
+}
+
+/**
+ * Whether an icon's visible pixels are mostly dark — a black logo on a
+ * transparent background, which vanishes on a dark theme. Takes RGBA
+ * pixel data; only pixels that are mostly opaque count, and an icon
+ * with almost no visible pixels is never called dark.
+ */
+export function isDarkIconPixels(data: ArrayLike<number>): boolean {
+  let visible = 0;
+  let luminance = 0;
+  for (let i = 0; i + 3 < data.length; i += 4) {
+    const alpha = data[i + 3] ?? 0;
+    if (alpha < 128) continue;
+    const r = data[i] ?? 0;
+    const g = data[i + 1] ?? 0;
+    const b = data[i + 2] ?? 0;
+    luminance += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    visible += 1;
+  }
+  const total = data.length / 4;
+  if (visible === 0 || visible < total * 0.02) return false;
+  return luminance / visible < 0.25;
+}
+
+/** Side of the square an icon is sampled at for the dark check. */
+const ICON_SAMPLE_SIZE = 24;
+
+/**
+ * Sample a loaded icon and tell whether it is a dark logo. Any failure
+ * (no canvas, a cross-origin image that taints it) answers false: the
+ * icon then simply renders as it is.
+ */
+export function isDarkIconImage(image: HTMLImageElement): boolean {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = ICON_SAMPLE_SIZE;
+    canvas.height = ICON_SAMPLE_SIZE;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (context === null) return false;
+    context.drawImage(image, 0, 0, ICON_SAMPLE_SIZE, ICON_SAMPLE_SIZE);
+    return isDarkIconPixels(context.getImageData(0, 0, ICON_SAMPLE_SIZE, ICON_SAMPLE_SIZE).data);
+  } catch {
+    return false;
+  }
 }

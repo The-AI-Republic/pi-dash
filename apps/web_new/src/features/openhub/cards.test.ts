@@ -5,6 +5,7 @@ import type { OpenhubApp } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {
+  appAuthLabel,
   appCardActions,
   appCardBadge,
   appIconSource,
@@ -12,6 +13,7 @@ import {
   appNeedsConnection,
   firstIconStage,
   isAppInstalled,
+  isDarkIconPixels,
   nextIconStage,
   svgGraphicSource,
 } from "./lib/cards.js";
@@ -114,5 +116,31 @@ describe("svgGraphicSource / appIconSource", () => {
     expect(appIconSource(card({ iconUrl: "" }), "proxy", "https://api.test")).toBeNull();
     expect(appIconSource(card({ iconSvgFallback: null }), "graphic", "https://api.test")).toBeNull();
     expect(appIconSource(card({ iconUrl: null }), "proxy", "https://api.test")).toBeNull();
+  });
+});
+
+describe("appAuthLabel", () => {
+  it("names the sign-in kinds the Hub sends and nothing else", () => {
+    expect(appAuthLabel("oauth2")).toBe("OAuth");
+    expect(appAuthLabel("api_key")).toBe("API key");
+    expect(appAuthLabel("pat")).toBe("Access token");
+    expect(appAuthLabel("none")).toBe("No sign-in");
+    expect(appAuthLabel("something_new")).toBeNull();
+    expect(appAuthLabel("")).toBeNull();
+    expect(appAuthLabel(null)).toBeNull();
+    expect(appAuthLabel(undefined)).toBeNull();
+  });
+});
+
+describe("isDarkIconPixels", () => {
+  const pixels = (...rgba: number[][]): number[] => rgba.flat();
+  it("calls a black logo on a transparent background dark", () => {
+    expect(isDarkIconPixels(pixels([0, 0, 0, 255], [20, 20, 20, 255], [0, 0, 0, 0]))).toBe(true);
+  });
+  it("leaves light, coloured and invisible icons alone", () => {
+    expect(isDarkIconPixels(pixels([255, 255, 255, 255], [240, 240, 240, 255]))).toBe(false);
+    expect(isDarkIconPixels(pixels([255, 80, 0, 255], [0, 120, 255, 255]))).toBe(false);
+    expect(isDarkIconPixels(pixels([0, 0, 0, 0], [0, 0, 0, 40]))).toBe(false);
+    expect(isDarkIconPixels([])).toBe(false);
   });
 });
