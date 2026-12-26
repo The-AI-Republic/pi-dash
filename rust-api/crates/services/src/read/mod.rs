@@ -145,7 +145,9 @@ pub use comment::{
     ActorDetailView, CommentReactionView, CommentRow, CommentView, IssueFlatView, ProjectLiteView,
     WorkspaceLiteView,
 };
-pub use identity::{fetch_asset, fetch_profile, fetch_user, AssetRow, ProfileRow, UserShape};
+pub use identity::{
+    fetch_asset, fetch_profile, fetch_user, is_user_active, AssetRow, ProfileRow, UserShape,
+};
 pub use issues::{
     comment_url, fetch_blocker_summary, fetch_workpad, fetch_workpad_by_id, resolve_workpad_state,
     workpad_stripped, WorkpadDbRow,

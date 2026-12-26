@@ -8,8 +8,11 @@ zones, member callers):
 
 1. A soft-deleted ``api_tokens`` row 403s (the ``SoftDeletionManager``
    scope), it does not authenticate.
-2. ``users.is_active`` is never consulted: an inactive user with a valid
-   token and intact memberships is served.
+2. ``users.is_active`` IS enforced (DIFF-82 / OPENDASH-512, replacing the
+   old PB-1796 wart): a deactivated user's API token and ``mt_`` machine
+   token are refused with 403 ``Given API token is not valid`` across
+   every v1 module even when membership rows are intact, without stamping
+   ``last_used``/``last_used_at``, while an active user's tokens succeed.
 3. The machine-token non-member deny path stamps ``revoked_at`` only —
    ``last_used_at`` stays NULL (``MachineToken.revoke()`` saves
    ``update_fields=["revoked_at"]``).
@@ -134,15 +137,90 @@ def test_soft_deleted_api_token_403(seed, conn):
     http.get(control, _project_list(seed), expect=200)
 
 
-def test_inactive_user_with_valid_token_served(seed, conn):
+def _schedulers(seed):
+    return f"/api/v1/workspaces/{seed['ws_a']['slug']}/projects/{seed['project']['id']}/schedulers/"
+
+
+def _work_items(seed):
+    return f"/api/v1/workspaces/{seed['ws_a']['slug']}/projects/{seed['project']['id']}/work-items/"
+
+
+def _labels(seed):
+    return f"/api/v1/workspaces/{seed['ws_a']['slug']}/projects/{seed['project']['id']}/labels/"
+
+
+def test_inactive_user_api_token_refused_across_v1_modules(seed, conn):
+    """DIFF-82 (OPENDASH-512): a deactivated user's API token is refused on every v1 module."""
     tag = db.new_tag()
-    user = db.create_user(conn, tag + "i")
-    db.add_workspace_member(conn, seed["ws_a"]["id"], user["id"], db.MEMBER)
-    db.add_project_member(conn, seed["ws_a"]["id"], seed["project"]["id"], user["id"], db.MEMBER)
-    key = db.create_api_token(conn, user["id"], tag + "ik")["token"]
-    _exec(conn, "UPDATE users SET is_active = false WHERE id = %s", (user["id"],))
-    r = http.get(key, _project_detail(seed), expect=200)
-    assert r.json()["id"] == seed["project"]["id"]
+    inactive = db.create_user(conn, tag + "i")
+    db.add_workspace_member(conn, seed["ws_a"]["id"], inactive["id"], db.MEMBER)
+    db.add_project_member(conn, seed["ws_a"]["id"], seed["project"]["id"], inactive["id"], db.MEMBER)
+    inactive_tok = db.create_api_token(conn, inactive["id"], tag + "ik")
+    _exec(conn, "UPDATE users SET is_active = false WHERE id = %s", (inactive["id"],))
+
+    active = db.create_user(conn, tag + "a")
+    db.add_workspace_member(conn, seed["ws_a"]["id"], active["id"], db.MEMBER)
+    db.add_project_member(conn, seed["ws_a"]["id"], seed["project"]["id"], active["id"], db.MEMBER)
+    active_key = db.create_api_token(conn, active["id"], tag + "ak")["token"]
+
+    endpoints = [
+        (_project_detail(seed), INVALID_TOKEN_BODY),
+        (_project_members(seed), INVALID_TOKEN_BODY),
+        (_project_states(seed), INVALID_TOKEN_BODY),
+        (_cycles(seed), INVALID_TOKEN_BODY),
+        (_modules(seed), INVALID_TOKEN_BODY),
+        (_schedulers(seed), INVALID_TOKEN_BODY),
+        (_work_items(seed), {"Detail": "Given API token is not valid"}),
+        (_labels(seed), INVALID_TOKEN_BODY),
+        (_stickies(seed), INVALID_TOKEN_BODY),
+        ("/api/v1/auth/workspaces/", INVALID_TOKEN_BODY),
+    ]
+    for url, expected_body in endpoints:
+        r = http.get(inactive_tok["token"], url, expect=403)
+        assert r.json() == expected_body, f"expected invalid-token 403 on {url}"
+        http.get(active_key, url, expect=200)
+
+    row = db.fetch_one(
+        conn,
+        "SELECT last_used FROM api_tokens WHERE id = %s",
+        (inactive_tok["id"],),
+    )
+    assert row["last_used"] is None
+
+
+def test_inactive_user_machine_token_refused_without_last_used(seed, conn):
+    """DIFF-82 (OPENDASH-512): a deactivated user's mt_ token is refused without stamping last_used_at."""
+    tag = db.new_tag()
+    secret = os.environ["SECRET_KEY"]
+    inactive = db.create_user(conn, tag + "mi")
+    db.add_workspace_member(conn, seed["ws_a"]["id"], inactive["id"], db.MEMBER)
+    db.add_project_member(conn, seed["ws_a"]["id"], seed["project"]["id"], inactive["id"], db.MEMBER)
+    inactive_mt = _mint_machine_token(conn, inactive["id"], seed["ws_a"]["id"], secret)
+    _exec(conn, "UPDATE users SET is_active = false WHERE id = %s", (inactive["id"],))
+
+    active = db.create_user(conn, tag + "ma")
+    db.add_workspace_member(conn, seed["ws_a"]["id"], active["id"], db.MEMBER)
+    db.add_project_member(conn, seed["ws_a"]["id"], seed["project"]["id"], active["id"], db.MEMBER)
+    active_mt = _mint_machine_token(conn, active["id"], seed["ws_a"]["id"], secret)
+
+    for url, expected_body in [
+        (_project_detail(seed), INVALID_TOKEN_BODY),
+        (_cycles(seed), INVALID_TOKEN_BODY),
+        (_modules(seed), INVALID_TOKEN_BODY),
+        (_schedulers(seed), INVALID_TOKEN_BODY),
+        (_work_items(seed), {"Detail": "Given API token is not valid"}),
+    ]:
+        r = http.get(inactive_mt, url, expect=403)
+        assert r.json() == expected_body, f"expected invalid-token 403 on {url}"
+        http.get(active_mt, url, expect=200)
+
+    row = db.fetch_one(
+        conn,
+        "SELECT revoked_at, last_used_at FROM machine_token WHERE token_hash = %s",
+        (djangocrypto.machine_token_hash(inactive_mt, secret),),
+    )
+    assert row["revoked_at"] is None
+    assert row["last_used_at"] is None
 
 
 def test_machine_token_nonmember_revoked_without_last_used(seed, conn):

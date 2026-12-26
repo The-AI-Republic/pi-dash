@@ -815,6 +815,12 @@ async fn authenticate_access_machine_token(
     if token_expired(token.expires_at) {
         return Err(bearer_failure_response(CODE_MACHINE_TOKEN_EXPIRED, allow));
     }
+    if !pidash_services::read::is_user_active(pool, token.user_id)
+        .await
+        .map_err(|_| server_error())?
+    {
+        return Err(bearer_failure_response(CODE_MACHINE_TOKEN_INVALID, allow));
+    }
     if !member_or_revoke(pool, &token).await? {
         return Err(bearer_failure_response(CODE_MEMBERSHIP_REVOKED, allow));
     }
@@ -935,6 +941,12 @@ pub async fn authenticate_machine_token(
     if token_expired(token.expires_at) {
         return Err(bearer_failure_response(CODE_MACHINE_TOKEN_EXPIRED, allow));
     }
+    if !pidash_services::read::is_user_active(pool, token.user_id)
+        .await
+        .map_err(|_| server_error())?
+    {
+        return Err(bearer_failure_response(CODE_MACHINE_TOKEN_INVALID, allow));
+    }
     if !member_or_revoke(pool, &token).await? {
         return Err(bearer_failure_response(CODE_MEMBERSHIP_REVOKED, allow));
     }
@@ -1028,6 +1040,12 @@ async fn authenticate_api_key_machine(
     {
         return Ok(ApiKeyOutcome::Invalid);
     }
+    if !pidash_services::read::is_user_active(pool, token.user_id)
+        .await
+        .map_err(|_| server_error())?
+    {
+        return Ok(ApiKeyOutcome::Invalid);
+    }
     if !member_or_revoke(pool, &token).await? {
         return Ok(ApiKeyOutcome::Invalid);
     }
@@ -1080,6 +1098,12 @@ async fn authenticate_api_key_token(
         chrono::Utc::now().timestamp(),
     )
     .is_err()
+    {
+        return Ok(ApiKeyOutcome::Invalid);
+    }
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|_| server_error())?
     {
         return Ok(ApiKeyOutcome::Invalid);
     }

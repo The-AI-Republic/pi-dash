@@ -1626,6 +1626,12 @@ async fn resolve_machine_token_for_engine(
             return Err(invalid_client("machine_token_expired"));
         }
     }
+    if !pidash_services::read::is_user_active(pool, token_row.user_id)
+        .await
+        .map_err(|_| Denial::ServerError)?
+    {
+        return Err(invalid_client("machine_token_invalid"));
+    }
     // Workspace membership (`is_workspace_member`): a lapsed token is
     // revoked as a side effect before refusing.
     {

@@ -273,6 +273,12 @@ async fn authenticate_api(pool: &sqlx::PgPool, presented: &str) -> Result<Caller
             return Err(invalid_token());
         }
     }
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|_| Failure::server_error().into_response())?
+    {
+        return Err(invalid_token());
+    }
     // `api_token.last_used = now; save(update_fields=["last_used"])`.
     pidash_services::domain::tokens::touch_api_token_last_used_by_id(
         &pidash_db::pool::sea_orm_connection(pool),
@@ -349,6 +355,12 @@ async fn authenticate_machine(
                 None => return Err(Failure::server_error().into_response()),
             }
         }
+    }
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|_| Failure::server_error().into_response())?
+    {
+        return Err(invalid_token());
     }
     if !is_member(pool, workspace_id, user_id).await? {
         // `machine_token.revoke()` on the way out (`revoked_at` is `None`
