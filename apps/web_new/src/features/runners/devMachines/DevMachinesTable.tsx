@@ -16,6 +16,7 @@ import * as React from "react";
 
 import { PIDASH_AGENT_NAME } from "../../../shared/lib/runnerIdentity.js";
 import { REMOVE_PIDASH_AGENT_LABEL } from "../components/RunnerConfirmDialog.js";
+import { ThisComputerSection } from "./ThisComputerSection.js";
 import { RunnerStatusBadge, runnerStatusOf } from "../components/RunnerStatusBadge.js";
 import {
   DEV_MACHINE_STATUS_LABELS,
@@ -207,6 +208,9 @@ function MachineDetails({
   const request = (next: MachineSettingRequest): void => onSetting?.(next);
   return (
     <div className="flex flex-col gap-(--space-4) bg-(--subtle) px-(--space-6) py-(--space-4)">
+      {/* Desktop only: the section self-gates on the platform runtime and on
+          the daemon naming this row's machine, so web rows render nothing. */}
+      <ThisComputerSection machineId={machine.id} />
       <div className="grid gap-(--space-4) md:grid-cols-2">
         <RunnerGroup
           heading={MACHINE_PIDASH_AGENT_HEADING}
