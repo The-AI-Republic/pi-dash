@@ -40,12 +40,13 @@ export function appsNoMatchesDescription(query: string): string {
 }
 
 /**
- * The line above the list: what it shows, with the catalog's total when
- * the Hub sends one.
+ * The line above the list: what it shows. The Hub's total counts the
+ * whole active catalog and ignores the search, so it is shown only for
+ * the unfiltered list.
  */
 export function catalogLabel(query: string, totalCount: number | undefined): string {
-  const base = query === "" ? "All apps" : `Results for "${query}"`;
-  return totalCount === undefined ? base : `${base} · ${totalCount}`;
+  if (query !== "") return `Results for "${query}"`;
+  return totalCount === undefined ? "All apps" : `All apps · ${totalCount}`;
 }
 
 export function AppsCatalog({ workspaceSlug }: { workspaceSlug: string }): React.ReactElement {

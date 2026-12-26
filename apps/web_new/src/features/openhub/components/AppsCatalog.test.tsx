@@ -448,9 +448,10 @@ describe("AppsCatalog", () => {
 });
 
 describe("catalogLabel", () => {
-  it("labels the whole catalog or the search, with the Hub's total when sent", () => {
+  it("labels the whole catalog or the search; the total only on the unfiltered list", () => {
     expect(catalogLabel("", undefined)).toBe("All apps");
     expect(catalogLabel("", 42)).toBe("All apps · 42");
-    expect(catalogLabel("crm", 3)).toBe('Results for "crm" · 3');
+    // The Hub's totalCount ignores the query, so a search never shows it.
+    expect(catalogLabel("crm", 2079)).toBe('Results for "crm"');
   });
 });

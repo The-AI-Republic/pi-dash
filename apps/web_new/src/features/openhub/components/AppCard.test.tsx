@@ -333,4 +333,42 @@ describe("AppCard", () => {
     expect(screen.getByTestId("app-card-tile")).toHaveTextContent("B");
     expect(screen.getByTestId("app-card").querySelector("p")).toBeNull();
   });
+
+  describe("dark-icon plate", () => {
+    const BLACK = [0, 0, 0, 255];
+    const withPixels = (pixel: number[]) =>
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+        drawImage: () => {},
+        getImageData: () => ({ data: Array.from({ length: 24 * 24 }, () => pixel).flat() }),
+      } as unknown as CanvasRenderingContext2D);
+    const graphic = () => card({ iconSvgFallback: "<svg xmlns='http://www.w3.org/2000/svg'/>" });
+
+    afterEach(() => {
+      document.documentElement.removeAttribute("data-theme");
+      vi.restoreAllMocks();
+    });
+
+    it("plates a dark icon on a dark theme", () => {
+      document.documentElement.setAttribute("data-theme", "dark");
+      withPixels(BLACK);
+      renderCard(graphic());
+      fireEvent.load(screen.getByTestId("app-card-icon"));
+      expect(screen.getByTestId("app-card-icon")).toHaveAttribute("data-plated", "true");
+    });
+
+    it("leaves a dark icon alone on a light theme", () => {
+      withPixels(BLACK);
+      renderCard(graphic());
+      fireEvent.load(screen.getByTestId("app-card-icon"));
+      expect(screen.getByTestId("app-card-icon")).not.toHaveAttribute("data-plated");
+    });
+
+    it("leaves a light icon alone on a dark theme", () => {
+      document.documentElement.setAttribute("data-theme", "dark");
+      withPixels([250, 250, 250, 255]);
+      renderCard(graphic());
+      fireEvent.load(screen.getByTestId("app-card-icon"));
+      expect(screen.getByTestId("app-card-icon")).not.toHaveAttribute("data-plated");
+    });
+  });
 });
