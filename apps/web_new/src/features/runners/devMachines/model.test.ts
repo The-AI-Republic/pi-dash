@@ -177,26 +177,24 @@ describe("machineSettings", () => {
     expect(machineSettings(machine(), engine)).toEqual({
       rename: true,
       pause: false,
-      teamRuns: false,
     });
-    expect(machineSettings(machine({ engine_paused_by_owner: false, engine_team_runs: true }), engine)).toEqual({
+    expect(machineSettings(machine({ engine_paused_by_owner: false }), engine)).toEqual({
       rename: true,
       pause: true,
-      teamRuns: true,
     });
     expect(
       machineSettings(machine({ revoked_at: "2026-01-01T00:00:00Z", engine_paused_by_owner: false }), engine)
     ).toEqual({
       rename: false,
       pause: false,
-      teamRuns: false,
     });
   });
 
-  it("hides pause and team runs on a machine with no engine runner", () => {
-    expect(
-      machineSettings(machine({ engine_paused_by_owner: false, engine_team_runs: false }), { hasPidashAgent: false })
-    ).toEqual({ rename: true, pause: false, teamRuns: false });
+  it("hides pause on a machine with no engine runner", () => {
+    expect(machineSettings(machine({ engine_paused_by_owner: false }), { hasPidashAgent: false })).toEqual({
+      rename: true,
+      pause: false,
+    });
   });
 });
 

@@ -38,7 +38,8 @@ pub const ISSUE_SELECT_COLS: &str = r#""issues"."id", "issues"."created_at", "is
 pub const ISSUE_EXTRA_COLS: &str = r#""projects"."identifier" AS "project_identifier", "workspaces"."slug" AS "workspace_slug", "states"."group" AS "state_group", "states"."name" AS "state_name""#;
 
 /// The `dispatch_wait` for one issue (design §14.3): the active QUEUED
-/// pinned run's wait object, `None` when there is none — exactly
+/// run's wait object — the pinned wait when one exists, else the
+/// starter-only shared-queue wait — `None` when there is none. Extends
 /// `get_dispatch_wait` (`serializers/issue.py:522-538`) via
 /// [`crate::domain::issue_assignment::fetch_active_dispatch_run`] +
 /// [`crate::domain::issue_assignment::build_dispatch_wait`].

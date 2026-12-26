@@ -248,29 +248,32 @@ def test_web_machine_token_ticket_denies_foreign_workspace(user_client, seeder):
 def test_web_machine_patch_owner_only_engine_fields(user_client, daemon_world, machine_flow, seeder):
     machine_id = _machine_id(user_client, daemon_world, machine_flow)
     ws = daemon_world["workspace"]["id"]
-    # Unknown key 400 with the exact merged-main message (#2903 + #2910
-    # label, owned by NEWPIDASH-52; Django main's FIELDS).
+    # Unknown key 400 with the exact message (NEWPIDASH-436 dropped
+    # engine_team_runs from the writable fields).
     unknown = web_patch(user_client, f"{WEB}/dev-machines/{machine_id}/", {"workspace": ws, "bogus": 1})
     assert unknown.status_code == 400
-    assert unknown.json() == {"error": "only these fields can be changed here: engine_paused_by_owner, engine_team_runs, label"}
+    assert unknown.json() == {"error": "only these fields can be changed here: engine_paused_by_owner, label"}
     # Server-set field refused as unknown key.
     server_set = web_patch(user_client, f"{WEB}/dev-machines/{machine_id}/", {"workspace": ws, "engine_auto_pause_reason": ""})
     assert server_set.status_code == 400
-    assert server_set.json() == {"error": "only these fields can be changed here: engine_paused_by_owner, engine_team_runs, label"}
+    assert server_set.json() == {"error": "only these fields can be changed here: engine_paused_by_owner, label"}
+    # The removed team-runs opt-in is rejected as an unknown key.
+    team_runs = web_patch(user_client, f"{WEB}/dev-machines/{machine_id}/", {"workspace": ws, "engine_team_runs": True})
+    assert team_runs.status_code == 400
+    assert team_runs.json() == {"error": "only these fields can be changed here: engine_paused_by_owner, label"}
     # Non-bool 400.
     non_bool = web_patch(user_client, f"{WEB}/dev-machines/{machine_id}/", {"workspace": ws, "engine_paused_by_owner": "yes"})
     assert non_bool.status_code == 400
     assert non_bool.json() == {"error": "engine_paused_by_owner must be a boolean"}
     # Missing workspace 400.
-    missing = web_patch(user_client, f"{WEB}/dev-machines/{machine_id}/", {"engine_team_runs": True})
+    missing = web_patch(user_client, f"{WEB}/dev-machines/{machine_id}/", {"engine_paused_by_owner": True})
     assert missing.status_code == 400
     assert missing.json() == {"error": "workspace is required"}
-    # Happy path: pause + team runs, 200 body equals the list row.
-    ok = web_patch(user_client, f"{WEB}/dev-machines/{machine_id}/", {"workspace": ws, "engine_paused_by_owner": True, "engine_team_runs": True})
+    # Happy path: pause, 200 body equals the list row.
+    ok = web_patch(user_client, f"{WEB}/dev-machines/{machine_id}/", {"workspace": ws, "engine_paused_by_owner": True})
     assert ok.status_code == 200, ok.text
     body = ok.json()
     assert body["engine_paused_by_owner"] is True
-    assert body["engine_team_runs"] is True
     assert body["engine_auto_pause_reason"] == ""
     listing = user_client.get(f"{WEB}/dev-machines/", params={"workspace": ws})
     assert listing.status_code == 200
@@ -299,7 +302,7 @@ def test_web_machine_patch_other_workspace_is_404(user_client, seeder, daemon_wo
     # Caller's workspace is daemon_world; the machine is out of scope there
     # only when probed from the foreign workspace — use a foreign machine.
     foreign = seeder.create_dev_machine(other_owner["id"])
-    response = web_patch(user_client, f"{WEB}/dev-machines/{foreign['id']}/", {"workspace": daemon_world["workspace"]["id"], "engine_team_runs": True})
+    response = web_patch(user_client, f"{WEB}/dev-machines/{foreign['id']}/", {"workspace": daemon_world["workspace"]["id"], "engine_paused_by_owner": True})
     assert response.status_code == 404
     assert response.json() == {"error": "not found"}
     assert machine_id
@@ -308,10 +311,10 @@ def test_web_machine_patch_other_workspace_is_404(user_client, seeder, daemon_wo
 def test_web_machine_patch_revoked_is_409(user_client, daemon_world, machine_flow):
     machine_id = _machine_id(user_client, daemon_world, machine_flow)
     ws = daemon_world["workspace"]["id"]
-    assert web_patch(user_client, f"{WEB}/dev-machines/{machine_id}/", {"workspace": ws, "engine_team_runs": True}).status_code == 200
+    assert web_patch(user_client, f"{WEB}/dev-machines/{machine_id}/", {"workspace": ws, "engine_paused_by_owner": True}).status_code == 200
     revoked = web_post(user_client, f"{WEB}/dev-machines/{machine_id}/revoke/", {"workspace": ws})
     assert revoked.status_code == 200
-    response = web_patch(user_client, f"{WEB}/dev-machines/{machine_id}/", {"workspace": ws, "engine_team_runs": False})
+    response = web_patch(user_client, f"{WEB}/dev-machines/{machine_id}/", {"workspace": ws, "engine_paused_by_owner": False})
     assert response.status_code == 409
     assert response.json() == {"error": "dev_machine_revoked"}
 

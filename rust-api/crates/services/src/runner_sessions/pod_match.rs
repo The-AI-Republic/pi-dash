@@ -1,22 +1,21 @@
 //! `pod_has_runner_for_issue_principal` (`matcher.py:436-490`), SeaORM
 //! implementation (the single live matcher).
 //!
-//! Mirrors the eligibility set of
-//! `filter_runs_usable_by_runner` for private runners — the only
-//! visibility. A runner counts as potentially serviceable when its
-//! owner is the issue's creator or a live assignee, or (only in
-//! `project_members` mode) the run's triggerer — the triggerer-only
-//! runner never takes an issue run in default mode (NEWPIDASH-261);
-//! an owner who is also the issue's creator or assignee is not
-//! "triggerer-only" and keeps their own runs.
+//! Mirrors `runs_usable_by_runner_predicate` (the drain's usability
+//! filter) for private runners — the only visibility — so a run is
+//! admitted only when some runner in the pod will actually take it.
+//! Who may *start* the run (`issue_run_policy`) is already decided at
+//! creation; this answers only whose runners can serve it.
 //! Transient status is deliberately ignored — OFFLINE / BUSY /
 //! paused runners still count; REVOKED runners (permanent) and
 //! `pinned_only` runners (never take unpinned work) never count.
 //!
-//! Open Dash Agents count only for their owner's work: runs the
-//! owner starts, automatic runs (`human == false`) on the owner's
-//! issues, or any such run when the machine opted into teammates'
-//! runs (`engine_team_runs`). An offline or paused pod-member
+//! Starter-only dispatch (NEWPIDASH-436): every runner — Open Dash
+//! Agent or own-agent — counts only for its owner's work. A human
+//! starter's run counts on their own runners whatever the machine
+//! settings say; automatic runs (`human == false`) count on the
+//! starter's runners and, for clock ticks with no binding author,
+//! on the issue people's runners. An offline or paused pod-member
 //! engine still counts, so its owner's run waits in the pod.
 //!
 //! The one-method seam this implements lives in
@@ -30,7 +29,7 @@ use std::sync::Arc;
 use sea_orm::{ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
-use pidash_db::entity::{dev_machine, issue_assignees, issues, runner};
+use pidash_db::entity::{issue_assignees, issues, runner};
 
 use crate::orchestration::dispatch::{DispatchError, PodRunnerMatcher};
 
@@ -61,21 +60,20 @@ pub async fn pod_has_runner_for_issue_principal(
         issue_people.insert(row.assignee_id);
     }
 
-    // NEWPIDASH-261: the triggerer qualifies only in
-    // `project_members` mode; the shared helper encodes that.
-    let policy = crate::domain::project_settings::policy_for_project(db, issue.project_id).await?;
-    let eligible_owner_ids = crate::domain::project_settings::eligible_owner_ids(
-        issue.created_by_id,
-        &issue_people,
-        creator_id,
-        policy,
-    );
+    // The owners whose runners could serve this run, the drain's rule
+    // (NEWPIDASH-436): a human run only its starter's; an automatic run
+    // its starter's plus the issue people's. [`engine_counts`] is the
+    // per-runner form of the same rule.
+    let mut eligible_owner_ids: HashSet<Uuid> = HashSet::new();
+    if let Some(creator) = creator_id {
+        eligible_owner_ids.insert(creator);
+    }
+    if !human {
+        eligible_owner_ids.extend(issue_people.iter().copied());
+    }
     if eligible_owner_ids.is_empty() {
         return Ok(false);
     }
-    let triggerer_admitted =
-        policy == crate::domain::project_settings::IssueRunPolicy::ProjectMembers;
-
     // Dedicated issue (§9.4): served only by the assigned runner —
     // in the run's pod, non-revoked, of an eligible owner, and the
     // usage rule admits the run's creator/trigger. `pod_dispatch`
@@ -106,7 +104,9 @@ pub async fn pod_has_runner_for_issue_principal(
     }
 
     // Non-revoked pod members of every eligible owner (engines and
-    // own-agent runners alike; paused engines count too).
+    // own-agent runners alike; paused engines count too). Every runner
+    // type serves only its owner's work (starter-only, NEWPIDASH-436 —
+    // no team-runs opt-in, no own-agent shortcut).
     let candidates = runner::Entity::find()
         .filter(runner::Column::PodId.eq(pod_id))
         .filter(runner::Column::OwnerId.is_in(eligible_owner_ids.clone()))
@@ -114,73 +114,29 @@ pub async fn pod_has_runner_for_issue_principal(
         .filter(runner::Column::PodDispatch.ne("pinned_only"))
         .all(db)
         .await?;
-    // Any own-agent candidate serves any of these principals.
-    if candidates
-        .iter()
-        .any(|runner| runner.provisioning != "desktop_bundled")
-    {
-        return Ok(true);
-    }
-    // Engines: owner-only work unless the owner opted in (PO-3).
-    let team_machines: HashSet<Uuid> = {
-        let ids: Vec<Uuid> = candidates
-            .iter()
-            .filter(|runner| runner.provisioning == "desktop_bundled")
-            .filter_map(|runner| runner.dev_machine_id)
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
-        if ids.is_empty() {
-            HashSet::new()
-        } else {
-            dev_machine::Entity::find()
-                .filter(dev_machine::Column::Id.is_in(ids))
-                .filter(dev_machine::Column::EngineTeamRuns.eq(true))
-                .all(db)
-                .await?
-                .into_iter()
-                .map(|machine| machine.id)
-                .collect()
-        }
-    };
     Ok(candidates.iter().any(|runner| {
-        runner.provisioning == "desktop_bundled"
-            && engine_counts(
-                runner.owner_id,
-                creator_id,
-                human,
-                issue_people.contains(&runner.owner_id),
-                runner
-                    .dev_machine_id
-                    .is_some_and(|machine| team_machines.contains(&machine)),
-                triggerer_admitted,
-            )
+        engine_counts(
+            runner.owner_id,
+            creator_id,
+            human,
+            issue_people.contains(&runner.owner_id),
+        )
     }))
 }
 
-/// The PO-3 engine gate (§8): does this engine's owner serve the
-/// run? The owner starts it, or the run is automatic on one of the
-/// owner's issues, or the machine opted into teammates' runs.
-///
-/// An owner-started run counts when the owner may run this issue under
-/// the project's `issue_run_policy` (NEWPIDASH-261): in
-/// `project_members` mode always (`triggerer_admitted`), in the default
-/// `creator_and_assignees` mode when the owner created the issue or is
-/// assigned to it (`in_issue_people`). Without the second half the
-/// default mode stranded every run an Open Dash Agent owner started on
-/// their own issue.
-#[allow(clippy::too_many_arguments)]
+/// The starter-only runner gate (§8, NEWPIDASH-436): does this
+/// runner's owner serve the run? It applies to every runner type. A human starter's run counts on
+/// their own runners — whatever the issue, whatever the machine
+/// settings. An automatic run counts on the starter's runners and,
+/// for clock ticks with no binding author, on the issue people's
+/// runners (the only owners that can serve unattended issue work).
 fn engine_counts(
     owner_id: Uuid,
     creator_id: Option<Uuid>,
     human: bool,
     in_issue_people: bool,
-    team_runs: bool,
-    triggerer_admitted: bool,
 ) -> bool {
-    (Some(owner_id) == creator_id && (triggerer_admitted || in_issue_people))
-        || (!human && in_issue_people)
-        || team_runs
+    Some(owner_id) == creator_id || (!human && in_issue_people)
 }
 
 /// The single live [`PodRunnerMatcher`]: SeaORM over the caller's
@@ -264,47 +220,43 @@ mod tests {
         }
     }
 
-    /// The PO-3 gate against the oracle matrix (Django capture,
-    /// #2903): a teammate's click bounces, the clock's tick on the
-    /// owner's issue waits, team runs admit, pinned-only never
-    /// counts, stray-owner issues never match.
+    /// The starter-only gate (NEWPIDASH-436): the starter's own click
+    /// counts on any issue, a teammate's click never counts, the
+    /// clock's tick on the owner's issue waits. No team-runs arm.
     #[test]
     fn engine_gate_matches_oracle_matrix() {
         let fx = fx07();
         let ph = &fx["pod_has_runner_for_issue_principal"];
         let owner = Uuid::new_v4();
         let mate = Uuid::new_v4();
-        // (case, creator, human, in_issue_people, team_runs, expected)
+        // (case, creator, human, in_issue_people, expected)
         let cases: &[(&str, Option<Uuid>, bool, bool, bool)] = &[
-            ("engine_owner_click", Some(owner), true, false, false),
+            ("engine_owner_click", Some(owner), true, false, true),
             ("engine_teammate_click", Some(mate), true, true, false),
-            ("engine_tick_owner_issue", Some(mate), false, true, false),
-            ("engine_paused_counts", Some(mate), false, true, false),
-            ("engine_team_teammate_click", Some(mate), true, true, true),
+            ("engine_tick_owner_issue", Some(mate), false, true, true),
+            ("engine_paused_counts", Some(mate), false, true, true),
         ];
-        for (label, creator, human, in_people, team) in cases {
+        for (label, creator, human, in_people, expected) in cases {
             assert_eq!(
-                engine_counts(owner, *creator, *human, *in_people, *team, true),
-                ph[label]["value"].as_bool().expect("value"),
+                engine_counts(owner, *creator, *human, *in_people),
+                *expected,
                 "{label}"
             );
         }
-        // NEWPIDASH-261 default mode: the engine owner's own click
-        // stops counting (triggerer not admitted); the automatic
-        // and team arms are unchanged.
-        assert!(!engine_counts(
-            owner,
-            Some(owner),
-            true,
-            false,
-            false,
-            false
-        ));
-        assert!(engine_counts(owner, Some(mate), false, true, false, false));
-        assert!(engine_counts(owner, Some(owner), true, false, true, false));
-        // Default mode, the owner's own click on an issue they created or
-        // are assigned to: the policy lets them run it, so it counts.
-        assert!(engine_counts(owner, Some(owner), true, true, false, false));
+        // The oracle matrix still pins the shapes the rule keeps
+        // (teammate bounce, owner-issue tick, paused counting).
+        assert_eq!(ph["engine_teammate_click"]["value"].as_bool(), Some(false));
+        assert_eq!(ph["engine_tick_owner_issue"]["value"].as_bool(), Some(true));
+        assert_eq!(ph["engine_paused_counts"]["value"].as_bool(), Some(true));
+        // NEWPIDASH-436 supersedes the matrix where it pinned the old
+        // rule: the owner's own click counts even off their issues,
+        // and team-runs no longer admits a teammate's click.
+        assert!(engine_counts(owner, Some(owner), true, false));
+        assert!(engine_counts(owner, Some(owner), true, true));
+        assert!(!engine_counts(owner, Some(mate), true, true));
+        // Ticks with no owner on the issue never match.
+        assert!(!engine_counts(owner, Some(mate), false, false));
+        assert!(!engine_counts(owner, None, false, false));
         // Own-agent candidates count for every principal; the
         // pinned-only and stranger cases never reach the gate.
         assert_eq!(ph["own_agent_human"]["value"].as_bool(), Some(true));

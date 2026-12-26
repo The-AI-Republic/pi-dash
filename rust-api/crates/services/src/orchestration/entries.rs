@@ -1467,8 +1467,17 @@ pub async fn capture_prior_state<S: EntriesSeam>(
 }
 
 /// Build the transition call for a fired save (`signals.py:89-97`): the
-/// resolved states, `actor=None` (the signal never carries an actor),
-/// and the per-instance flags.
+/// resolved states, the per-instance flags, and the person who saved
+/// the move as the actor.
+///
+/// Starter-only dispatch (NEWPIDASH-436): the run a state move starts
+/// belongs to the person who moved the issue, so its runner is theirs.
+/// Django's signal carried no actor, which credited every move to the
+/// issue's creator (`_resolve_fallback_creator`) and sent a teammate's
+/// move to the creator's machine. The save paths already hand the
+/// authenticated user over as `created_by` (an agent's move carries the
+/// CLI user, who owns the runner the moving run is on); only a save with
+/// no user at all still falls back to the creator chain.
 pub fn fire_transition_request(
     req: &FireRequest,
     from_state: Option<StateView>,
@@ -1478,7 +1487,7 @@ pub fn fire_transition_request(
         issue_id: req.issue_id,
         from_state,
         to_state,
-        actor: None,
+        actor: req.created_by,
         dispatch_immediate: req.dispatch_immediate,
         moved_by_run: req.moved_by_run,
         now: req.now,
@@ -4069,6 +4078,7 @@ mod tests {
         assert_eq!(transition.issue_id, uid(0x01));
         assert_eq!(transition.from_state, Some(from));
         assert_eq!(transition.to_state, Some(to));
+        // No user on the save: no actor, so the creator chain applies.
         assert_eq!(transition.actor, None);
         assert!(transition.dispatch_immediate);
         assert_eq!(transition.moved_by_run, None);
@@ -4088,6 +4098,20 @@ mod tests {
         assert!(!transition.dispatch_immediate);
         assert_eq!(transition.moved_by_run, Some(mover));
         assert_eq!(transition.actor, None);
+    }
+
+    /// NEWPIDASH-436: the person who saved the move is the transition's
+    /// actor, so the run it starts is theirs and goes to their runners,
+    /// not to the issue creator's.
+    #[test]
+    fn g5c_fire_credits_the_mover() {
+        let now = frozen_now();
+        let mover = uid(0x6D);
+        let mut req = fire_req(Some(uid(0x31)), Some(uid(0x30)), now);
+        req.created_by = Some(mover);
+        let transition = fire_transition_request(&req, None, None);
+        assert_eq!(transition.actor, Some(mover));
+        assert_eq!(transition.created_by, Some(mover));
     }
 
     #[tokio::test]

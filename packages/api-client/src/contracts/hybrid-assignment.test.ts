@@ -353,6 +353,19 @@ describe("hybrid assignment run contracts", () => {
     expect(() => DispatchWait.parse({ ...DISPATCH_WAIT, reason: undefined })).toThrow();
   });
 
+  it("parses a shared-queue wait with no runner pin", () => {
+    const parsed = DispatchWait.parse({
+      ...DISPATCH_WAIT,
+      reason: "no_starter_runner_available",
+      runner: null,
+      runner_name: null,
+      runner_last_seen_at: null,
+      releasable: false,
+    });
+    expect(parsed.runner).toBeNull();
+    expect(parsed.runner_name).toBeNull();
+  });
+
   it("releases a queued run to its pod", async () => {
     const transport = mutating({ ...RUN, pinned_runner: null });
     const client = createClient({ baseUrl: "https://api.test", transport });

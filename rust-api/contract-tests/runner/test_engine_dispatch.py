@@ -526,11 +526,12 @@ def _teammate_world(seeder, daemon_world):
     return teammate
 
 
-def test_teammate_click_not_admitted_to_engine_without_opt_in(
+def test_teammate_click_never_admitted_to_owners_engine(
     user_client, settings, seeder, daemon_world
 ):
-    """Scenario 7: a teammate's human run on the owner's issue waits in the
-    pod while ``engine_team_runs`` is false; the opt-in admits it."""
+    """NEWPIDASH-436: a teammate's human run on the owner's issue waits on
+    the owner's engine whatever the machine's team-runs flag says, and is
+    taken only by the teammate's own engine."""
     ws = daemon_world["workspace"]
     owner_id = daemon_world["owner"]["id"]
     pod = daemon_world["pod"]
@@ -551,14 +552,31 @@ def test_teammate_click_not_admitted_to_engine_without_opt_in(
     _drain_now(user_client, engine_id)
     assert _run_row(seeder, run_id)["status"] == "queued"
 
+    # The removed opt-in no longer admits it either.
     seeder.db.execute(
         "UPDATE dev_machine SET engine_team_runs = true WHERE id = %s",
         (machine_id,),
     )
     _drain_now(user_client, engine_id)
+    assert _run_row(seeder, run_id)["status"] == "queued"
+
+    # The teammate's own engine in the same pod takes it.
+    mate_machine = seeder.create_dev_machine(teammate["id"])
+    mate_engine = _mk_runner(
+        seeder, teammate["id"], ws["id"], pod["id"],
+        provisioning="desktop_bundled", pod_dispatch="pod_member",
+        dev_machine_id=mate_machine["id"],
+    )
+    _go_online(seeder, mate_engine)
+    with _engine_client(
+        settings, seeder, teammate["id"], ws["id"],
+        mate_machine["id"], mate_engine,
+    ) as mate_client:
+        _open_session(mate_client, mate_engine)
+        _drain_now(user_client, engine_id)
     row = _run_row(seeder, run_id)
     assert row["status"] == "assigned"
-    assert str(row["runner_id"]) == engine_id
+    assert str(row["runner_id"]) == mate_engine
 
 
 def test_automatic_run_on_owners_issue_is_admitted_to_engine(
