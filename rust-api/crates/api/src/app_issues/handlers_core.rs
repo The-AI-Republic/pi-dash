@@ -40,8 +40,9 @@
 //! Ported bugs (also listed in the PR):
 //! - create with `is_draft=true` 500s (`user_timezone_converter(None)`);
 //!   the row stays created (contract `test_create_is_draft_500s`).
-//! - PUT is the undecorated DRF default: any authenticated project member
-//!   (including guests) may PUT; its serializer context lacks
+//! - PUT runs the same `GATE_PATCH` + archived-project gate as PATCH
+//!   (DIFF-82 / OPENDASH-511; Django leaves it as the undecorated DRF
+//!   default). Its serializer context still lacks
 //!   `project_id`/`allow_triage_state`, so PUT with `state_id`/`parent_id`/
 //!   `estimate_point` always 400s, PUT with `assignee_ids` 400s
 //!   `{"error": "The required key does not exist."}` (the `KeyError`
@@ -248,6 +249,7 @@ fn utc_now_micros() -> DateTime<Utc> {
 
 /// Per-route `@allow_permission` shape: the allowed roles plus whether the
 /// `creator=True, model=Issue` bypass is live.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct RouteGate {
     roles: &'static [i32],
     creator_bypass: bool,
@@ -265,6 +267,9 @@ const GATE_PATCH: RouteGate = RouteGate {
     roles: &[ROLE_ADMIN, ROLE_MEMBER],
     creator_bypass: true,
 };
+/// PUT enforces the same role, creator, workspace-admin and archived-project
+/// gate as PATCH (DIFF-82 / OPENDASH-511).
+const GATE_PUT: RouteGate = GATE_PATCH;
 const GATE_DESTROY: RouteGate = RouteGate {
     roles: &[ROLE_ADMIN],
     creator_bypass: true,
@@ -4990,9 +4995,9 @@ async fn partial_update_inner(
     Ok(empty_response())
 }
 
-/// `PUT .../issues/<pk>/` (DRF's default `update` — deliberately
-/// undecorated, so any authenticated member including guests and
-/// non-members 200s: the recorded outsider hole): full validation with a
+/// `PUT .../issues/<pk>/` (DRF's default `update`, gated with
+/// [`GATE_PUT`] — identical to [`GATE_PATCH`] — plus the archived-project
+/// check via [`core_gate`], DIFF-82 / OPENDASH-511): full validation with a
 /// project-less context (the assignee `KeyError`, ignored `label_ids` — the
 /// rows are kept, there is no wipe — and state/parent/estimate `non_field`
 /// arms), explicit capture + save + always-immediate fire, no task
@@ -5008,11 +5013,17 @@ pub async fn put_update_issue(
     };
     let pool = pool_of(&state)?;
     let user_id = core_session(extension)?;
-    // `initial()` still runs: identifier-rewrite 404, then the user row +
-    // tz activation (`TimezoneMixin` 500s ahead of the body) — but no
-    // decorator and no tenant project fetch.
-    let project_id = resolve_project_id(&pool, &slug, &project_raw).await?;
-    let (timezone, user_active, user_bot) = core_user(&pool, &user_id).await?;
+    let mut tenant = core_gate(
+        &pool,
+        &slug,
+        &project_raw,
+        &user_id,
+        &GATE_PUT,
+        Some(pk),
+        ProjectCheck::None,
+    )
+    .await?;
+    let project_id = tenant.project_id;
     let (parts, bytes) = split_core_parts(req).await?;
     let data = match negotiate_input(&parts.headers, &bytes) {
         Ok(data) => data,
@@ -5022,16 +5033,7 @@ pub async fn put_update_issue(
     let Some(looked_up) = fetch_put_issue(&pool, &slug, &project_id, &pk).await? else {
         return Ok(not_found_detail(PUT_MISSING_BODY, StatusCode::NOT_FOUND));
     };
-    let tenant = CoreTenant {
-        project_id,
-        workspace_id: looked_up.workspace_id,
-        user_id,
-        timezone,
-        user_active,
-        user_bot,
-        default_assignee_id: None,
-        guest_view_all_features: false,
-    };
+    tenant.workspace_id = looked_up.workspace_id;
     // `get_object` already ran: a non-dict body now fails the whole
     // serializer (`non_field_errors`), same as create.
     if data.value.as_object().is_none() {
@@ -6663,5 +6665,342 @@ mod tests {
         assert!(!epic_exists(&pool, "acme", &project, &child)
             .await
             .expect("epic"));
+    }
+
+    /// OPENDASH-511 (DIFF-82): `GATE_PUT` matches `GATE_PATCH` and enforces
+    /// the project role check plus issue-creator and workspace-admin
+    /// exceptions identically.
+    #[test]
+    fn put_gate_matches_patch_for_every_actor() {
+        assert_eq!(GATE_PUT, GATE_PATCH);
+        assert_eq!(GATE_PUT.roles, &[ROLE_ADMIN, ROLE_MEMBER]);
+        const { assert!(GATE_PUT.creator_bypass) };
+
+        let scope = TenantScope::new(WorkspaceId::from("acme"));
+        let spec = AllowSpec {
+            level: AllowLevel::Project,
+            creator_gate: CreatorGate::App,
+            creator_bypass: GATE_PUT.creator_bypass,
+        };
+        let base = |ws_member: bool,
+                    ws_admin: bool,
+                    proj_member: bool,
+                    allowed_role: bool,
+                    creator: bool| AllowFacts {
+            workspace: WorkspaceId::from("acme"),
+            authenticated: true,
+            is_workspace_member: ws_member,
+            has_allowed_workspace_role: false,
+            is_creator: creator,
+            has_allowed_project_role: allowed_role,
+            is_project_member: proj_member,
+            is_workspace_admin: ws_admin,
+        };
+
+        // Project admin and project member are allowed.
+        assert!(decide_allow(
+            &spec,
+            &scope,
+            &base(true, true, true, true, false)
+        ));
+        assert!(decide_allow(
+            &spec,
+            &scope,
+            &base(true, false, true, true, false)
+        ));
+        // Project guest who is not creator and not workspace admin is refused.
+        assert!(!decide_allow(
+            &spec,
+            &scope,
+            &base(true, false, true, false, false)
+        ));
+        // Issue creator (e.g. a guest who created the issue) is allowed.
+        assert!(decide_allow(
+            &spec,
+            &scope,
+            &base(true, false, true, false, true)
+        ));
+        // Workspace admin who is a project guest is allowed.
+        assert!(decide_allow(
+            &spec,
+            &scope,
+            &base(true, true, true, false, false)
+        ));
+        // Workspace admin who is NOT a member of the project is refused.
+        assert!(!decide_allow(
+            &spec,
+            &scope,
+            &base(true, true, false, false, false)
+        ));
+        // Non-member (outsider) is refused, even if marked creator/project role.
+        assert!(!decide_allow(
+            &spec,
+            &scope,
+            &base(false, false, false, false, false)
+        ));
+        assert!(!decide_allow(
+            &spec,
+            &scope,
+            &base(false, false, true, true, true)
+        ));
+    }
+
+    /// OPENDASH-511 (DIFF-82): `put_update_issue` enforces the same role,
+    /// creator, workspace-admin and archived-project gate as
+    /// `partial_update_issue`, before body validation, with identical
+    /// refusal status and body.
+    #[tokio::test]
+    async fn put_update_issue_gate_enforced_before_validation() {
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping live-db test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&url)
+            .await
+            .expect("connect");
+        for table in [
+            "users",
+            "workspaces",
+            "workspace_members",
+            "projects",
+            "project_members",
+            "issues",
+            "states",
+        ] {
+            sqlx::query(&format!(
+                "CREATE TEMP TABLE {table} AS SELECT * FROM public.{table} WITH NO DATA"
+            ))
+            .execute(&pool)
+            .await
+            .expect("temp table");
+        }
+
+        let id = Uuid::new_v4;
+        let (ws, project, archived_project, state, archived_state) = (id(), id(), id(), id(), id());
+        let (admin, member, guest, ws_admin_guest, ws_admin_non_member, outsider) =
+            (id(), id(), id(), id(), id(), id());
+        let (admin_issue, guest_issue, archived_issue) = (id(), id(), id());
+
+        for sql in [
+            format!(
+                "INSERT INTO users (id, user_timezone, is_active, is_bot, created_at) VALUES \
+                 ('{admin}', 'UTC', true, false, now()), \
+                 ('{member}', 'UTC', true, false, now()), \
+                 ('{guest}', 'UTC', true, false, now()), \
+                 ('{ws_admin_guest}', 'UTC', true, false, now()), \
+                 ('{ws_admin_non_member}', 'UTC', true, false, now()), \
+                 ('{outsider}', 'UTC', true, false, now())"
+            ),
+            format!("INSERT INTO workspaces (id, slug) VALUES ('{ws}', 'acme')"),
+            format!(
+                "INSERT INTO workspace_members (id, workspace_id, member_id, role, is_active) VALUES \
+                 (gen_random_uuid(), '{ws}', '{admin}', 20, true), \
+                 (gen_random_uuid(), '{ws}', '{member}', 15, true), \
+                 (gen_random_uuid(), '{ws}', '{guest}', 5, true), \
+                 (gen_random_uuid(), '{ws}', '{ws_admin_guest}', 20, true), \
+                 (gen_random_uuid(), '{ws}', '{ws_admin_non_member}', 20, true)"
+            ),
+            format!(
+                "INSERT INTO projects (id, workspace_id, identifier, default_assignee_id, \
+                 guest_view_all_features, archived_at, deleted_at, created_at) VALUES \
+                 ('{project}', '{ws}', 'IS', NULL, true, NULL, NULL, now()), \
+                 ('{archived_project}', '{ws}', 'ISA', NULL, true, '2026-11-13T18:57:37Z', NULL, now())"
+            ),
+            format!(
+                "INSERT INTO project_members (id, workspace_id, project_id, member_id, role, \
+                 is_active, deleted_at, created_at) VALUES \
+                 (gen_random_uuid(), '{ws}', '{project}', '{admin}', 20, true, NULL, now()), \
+                 (gen_random_uuid(), '{ws}', '{project}', '{member}', 15, true, NULL, now()), \
+                 (gen_random_uuid(), '{ws}', '{project}', '{guest}', 5, true, NULL, now()), \
+                 (gen_random_uuid(), '{ws}', '{project}', '{ws_admin_guest}', 5, true, NULL, now()), \
+                 (gen_random_uuid(), '{ws}', '{archived_project}', '{admin}', 20, true, NULL, now()), \
+                 (gen_random_uuid(), '{ws}', '{archived_project}', '{member}', 15, true, NULL, now()), \
+                 (gen_random_uuid(), '{ws}', '{archived_project}', '{guest}', 5, true, NULL, now()), \
+                 (gen_random_uuid(), '{ws}', '{archived_project}', '{ws_admin_guest}', 5, true, NULL, now())"
+            ),
+            format!(
+                "INSERT INTO states (id, name, \"group\", project_id, workspace_id, deleted_at) VALUES \
+                 ('{state}', 'Backlog', 'backlog', '{project}', '{ws}', NULL), \
+                 ('{archived_state}', 'Backlog', 'backlog', '{archived_project}', '{ws}', NULL)"
+            ),
+            format!(
+                "INSERT INTO issues (id, name, workspace_id, project_id, state_id, sort_order, \
+                 priority, complexity_score, sequence_id, created_at, updated_at, created_by_id, \
+                 is_draft, archived_at, deleted_at, description_html, description_json, \
+                 git_work_branch, workpad) VALUES \
+                 ('{admin_issue}', 'Admin issue', '{ws}', '{project}', '{state}', 65535, 'none', 0, 1, \
+                  now(), now(), '{admin}', false, NULL, NULL, '', '{{}}', '', ''), \
+                 ('{guest_issue}', 'Guest issue', '{ws}', '{project}', '{state}', 65535, 'none', 0, 2, \
+                  now(), now(), '{guest}', false, NULL, NULL, '', '{{}}', '', ''), \
+                 ('{archived_issue}', 'Archived issue', '{ws}', '{archived_project}', '{archived_state}', \
+                  65535, 'none', 0, 1, now(), now(), '{admin}', false, NULL, NULL, '', '{{}}', '', '')"
+            ),
+        ] {
+            sqlx::query(&sql).execute(&pool).await.expect("seed");
+        }
+
+        let state_handle = AppState::new("test").with_pools(pidash_db::Pools::primary_only(pool));
+        let session_for = |uid: Uuid| {
+            let mut session = crate::middleware::session::RequestSession::empty();
+            session.set("_auth_user_id".to_owned(), Value::String(uid.to_string()));
+            Some(axum::Extension(SessionHandle::new(session)))
+        };
+        let empty_json_req = |method: &str| {
+            axum::http::Request::builder()
+                .method(method)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(axum::body::Body::from("{}"))
+                .expect("request")
+        };
+        let response_pair = |res: HandlerResult| async move {
+            let resp = match res {
+                Ok(r) => r,
+                Err(d) => d.into_response(),
+            };
+            let status = resp.status();
+            let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 64)
+                .await
+                .expect("body");
+            (status, String::from_utf8(bytes.to_vec()).expect("utf8"))
+        };
+
+        // Anonymous caller: 401 matching PATCH.
+        let put_anon = response_pair(
+            put_update_issue(
+                State(state_handle.clone()),
+                Path((
+                    "acme".to_owned(),
+                    project.to_string(),
+                    admin_issue.to_string(),
+                )),
+                None,
+                empty_json_req("PUT"),
+            )
+            .await,
+        )
+        .await;
+        let patch_anon = response_pair(
+            partial_update_issue(
+                State(state_handle.clone()),
+                Path((
+                    "acme".to_owned(),
+                    project.to_string(),
+                    admin_issue.to_string(),
+                )),
+                None,
+                empty_json_req("PATCH"),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(put_anon.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(put_anon, patch_anon);
+
+        // Refused callers on active project: 403 before validation, byte-identical to PATCH.
+        for (label, actor) in [
+            ("guest", guest),
+            ("outsider", outsider),
+            ("ws_admin_non_member", ws_admin_non_member),
+        ] {
+            let put_res = response_pair(
+                put_update_issue(
+                    State(state_handle.clone()),
+                    Path((
+                        "acme".to_owned(),
+                        project.to_string(),
+                        admin_issue.to_string(),
+                    )),
+                    session_for(actor),
+                    empty_json_req("PUT"),
+                )
+                .await,
+            )
+            .await;
+            let patch_res = response_pair(
+                partial_update_issue(
+                    State(state_handle.clone()),
+                    Path((
+                        "acme".to_owned(),
+                        project.to_string(),
+                        admin_issue.to_string(),
+                    )),
+                    session_for(actor),
+                    empty_json_req("PATCH"),
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(put_res.0, StatusCode::FORBIDDEN, "{label}");
+            assert_eq!(put_res, patch_res, "{label}");
+        }
+
+        // Allowed callers on active project: pass the gate and reach PUT
+        // validation (empty `{}` fails required `name` with 400).
+        for (label, actor, target) in [
+            ("admin", admin, admin_issue),
+            ("member", member, admin_issue),
+            ("issue_creator_guest", guest, guest_issue),
+            ("ws_admin_project_guest", ws_admin_guest, admin_issue),
+        ] {
+            let (status, body) = response_pair(
+                put_update_issue(
+                    State(state_handle.clone()),
+                    Path(("acme".to_owned(), project.to_string(), target.to_string())),
+                    session_for(actor),
+                    empty_json_req("PUT"),
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{label}: {body}");
+            assert_eq!(body, r#"{"name":["This field is required."]}"#, "{label}");
+        }
+
+        // Archived project: allowed roles get 409 project_archived before
+        // validation, byte-identical to PATCH; refused roles still get 403.
+        for (label, actor, expected) in [
+            ("archived_admin", admin, StatusCode::CONFLICT),
+            ("archived_member", member, StatusCode::CONFLICT),
+            (
+                "archived_ws_admin_guest",
+                ws_admin_guest,
+                StatusCode::CONFLICT,
+            ),
+            ("archived_guest", guest, StatusCode::FORBIDDEN),
+            ("archived_outsider", outsider, StatusCode::FORBIDDEN),
+        ] {
+            let put_res = response_pair(
+                put_update_issue(
+                    State(state_handle.clone()),
+                    Path((
+                        "acme".to_owned(),
+                        archived_project.to_string(),
+                        archived_issue.to_string(),
+                    )),
+                    session_for(actor),
+                    empty_json_req("PUT"),
+                )
+                .await,
+            )
+            .await;
+            let patch_res = response_pair(
+                partial_update_issue(
+                    State(state_handle.clone()),
+                    Path((
+                        "acme".to_owned(),
+                        archived_project.to_string(),
+                        archived_issue.to_string(),
+                    )),
+                    session_for(actor),
+                    empty_json_req("PATCH"),
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(put_res.0, expected, "{label}");
+            assert_eq!(put_res, patch_res, "{label}");
+        }
     }
 }
