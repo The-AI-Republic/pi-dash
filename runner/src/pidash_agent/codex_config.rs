@@ -64,10 +64,11 @@ pub fn account_dir_name(account: Option<&str>) -> String {
     }
 }
 
-/// The auth helper the engine runs: `pidash [--config-dir D --data-dir D]
-/// __engine model-token`. The directories are passed explicitly so the
-/// helper reaches this daemon's socket whatever environment the engine
-/// gives it.
+/// The auth helper the engine runs: `pidash --config-dir D --data-dir D
+/// __engine --socket S model-token`. The directories and the daemon's socket
+/// are passed explicitly so the helper reaches this daemon whatever
+/// environment the engine gives it: the MCP headers helper runs with a
+/// cleared environment, without `XDG_RUNTIME_DIR`.
 pub struct AuthHelper {
     pub program: PathBuf,
     pub args: Vec<String>,
@@ -83,6 +84,8 @@ impl AuthHelper {
                 "--data-dir".to_string(),
                 paths.data_dir.to_string_lossy().into_owned(),
                 "__engine".to_string(),
+                "--socket".to_string(),
+                paths.ipc_socket_path().to_string_lossy().into_owned(),
                 "model-token".to_string(),
             ],
         }
@@ -530,8 +533,13 @@ mod tests {
             .iter()
             .map(|v| v.as_str().unwrap())
             .collect();
-        assert_eq!(&args[args.len() - 2..], ["__engine", "model-token"]);
+        assert_eq!(
+            &args[args.len() - 4..args.len() - 2],
+            ["__engine", "--socket"]
+        );
+        assert_eq!(args[args.len() - 1], "model-token");
         assert!(args.contains(&paths.data_dir.to_str().unwrap()));
+        assert!(args.contains(&paths.ipc_socket_path().to_str().unwrap()));
         assert!(!text.contains("--file"), "no token file any more: {text}");
         assert_eq!(auth["timeout_ms"].as_integer(), Some(5000));
         assert_eq!(auth["refresh_interval_ms"].as_integer(), Some(30000));
@@ -568,9 +576,16 @@ mod tests {
             command.starts_with("'/opt/pidash/bin/pidash' "),
             "{command}"
         );
-        assert!(command.ends_with("'__engine' 'mcp-headers'"), "{command}");
+        assert!(command.ends_with("' 'mcp-headers'"), "{command}");
         assert!(
             command.contains(paths.data_dir.to_str().unwrap()),
+            "{command}"
+        );
+        // The daemon's socket is named outright: Codex runs this helper with
+        // a cleared environment, so XDG_RUNTIME_DIR cannot locate it.
+        let socket = paths.ipc_socket_path();
+        assert!(
+            command.contains(&format!("'__engine' '--socket' '{}'", socket.display())),
             "{command}"
         );
         // The model provider is untouched.
