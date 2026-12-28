@@ -11,8 +11,8 @@ root `Cargo.toml`. Foundation crates (`crates/{types,db,auth,services,api,jobs}`
 are read-only for port agents; a needed change there is a new issue.
 
 Exception: issues of the unified backend architecture project (unit ids
-`UOP-xx`, design in `.ai_design/optimize_rust_backend_architect/`) change the
-foundation crates by design. For those issues the read-only rule is waived
+`UOP-xx`, work on the `new_bk_dev` branch) change the foundation crates by
+design. For those issues the read-only rule is waived
 (maintainer decision, 2026-12-10); every other rule in this file still applies.
 
 ## Layout
