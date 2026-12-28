@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Desktop chat, end to end through the page (NEWFRONT-553, RUN-034/035):
@@ -23,8 +23,8 @@ const platformState = vi.hoisted(() => ({
   refresh: vi.fn(async () => undefined),
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contracts };
 });
 vi.mock("../../../core/platform/index.js", () => ({

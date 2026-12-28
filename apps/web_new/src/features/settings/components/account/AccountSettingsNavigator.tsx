@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Account-settings navigator (parity/specs/profile.md §5, PROF-009/010;
@@ -12,7 +12,7 @@
 import { ArrowLeft, Menu } from "lucide-react";
 import * as React from "react";
 
-import type { Workspace } from "@pidash/api-client";
+import type { Workspace } from "@open-dash/api-client";
 import type { ProfileSettingsTabId } from "../../lib/tabNavigation.js";
 import { profileSettingsGroups } from "../../lib/tabs.js";
 import { WorkspaceSettingsRow } from "./WorkspaceSettingsRow.js";

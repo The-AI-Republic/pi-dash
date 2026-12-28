@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Saved-view layout body (parity/specs/views.md §7, VIEW-028). A view
@@ -12,7 +12,7 @@
 // suspends into the same skeleton. Grouping, paging, skeletons, row actions
 // and creation inside each layout stay issues-owned behavior.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import * as React from "react";
 
 import type { RichExpression } from "../filters/rich/expression.js";

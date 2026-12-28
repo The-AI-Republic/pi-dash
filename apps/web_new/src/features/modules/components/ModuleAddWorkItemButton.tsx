@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Header creation entry on a module's detail page (parity/specs/modules.md
@@ -7,7 +7,7 @@
 // it. It opens the shared creation dialog scoped
 // to the module, the same dialog the empty card's first action opens.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { Plus } from "lucide-react";
 import * as React from "react";
 

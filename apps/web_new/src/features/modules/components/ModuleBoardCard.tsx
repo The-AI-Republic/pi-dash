@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One module card in the board layout (parity/specs/modules.md §3.6,
@@ -15,8 +15,8 @@
 // navigation surface.
 
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Avatar, IconButton, Tooltip } from "@pidash/kit";
-import type { ModuleRow } from "@pidash/api-client";
+import { Avatar, IconButton, Tooltip } from "@open-dash/kit";
+import type { ModuleRow } from "@open-dash/api-client";
 import { Info, SquareUser } from "lucide-react";
 import * as React from "react";
 
@@ -114,7 +114,7 @@ export function ModuleBoardCard({
       data-module-name={module.name}
       data-module-status={module.status}
       onClick={openDetail}
-      className="relative flex cursor-pointer flex-col gap-(--space-3) rounded-(--radius-control) border border-(--border) p-(--space-4) hover:border-(--text-muted)"
+      className="group relative flex cursor-pointer flex-col gap-(--space-3) rounded-(--radius-control) border border-(--border) p-(--space-4) hover:border-(--text-muted)"
     >
       <div className="flex items-start justify-between gap-(--space-3)">
         <Tooltip content={module.name}>

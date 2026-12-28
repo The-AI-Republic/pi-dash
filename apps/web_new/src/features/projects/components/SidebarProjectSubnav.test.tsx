@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { Project } from "@pidash/api-client";
+import type { Project } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

@@ -85,16 +85,29 @@ djangorestframework 3.15.2, Django 4.2.30.
   `?format=json`) against Django with `ENABLE_DRF_SPECTACULAR=1` (routes
   `pi_dash/urls.py:31-44`); per-operation essentials (operationId, tags,
   summary, parameters, responses — verbatim) for every path × method in
-  the golden route map (135 paths, 209 operations; re-recorded by
-  NEWPIDASH-60); default content-type
+  the golden route map (138 paths, 212 operations; re-recorded by
+  NEWPIDASH-60; the two #3365 desktop-handoff operations added by
+  PDASHOSS01-423 from the live document on main 93d48cf23); default content-type
   `application/vnd.oai.openapi; charset=utf-8` (YAML, no `+json`),
   `?format=json` content-type `application/vnd.oai.openapi+json`, parsed
-  doc-equality proof (`parsed_equal: true`, 135 paths each), route-map ==
+  doc-equality proof (`parsed_equal: true`, 138 paths each), route-map ==
   golden assertion, `ApiKeyAuthentication` securityScheme block verbatim
   (rendered from `utils/openapi/auth.py:15-34`
   `APIKeyAuthenticationExtension.get_security_definition`).
   Method: httpx GETs; YAML parsed with `yaml.safe_load`, JSON with
   `r.json()`; equality asserted on the parsed docs.
+  PDASHOSS01-405 added `GET .../work-items/{issue_id}/tree/` (main then had 136 paths,
+  210 operations): its essentials are copied verbatim from a live
+  `?format=json` capture of that branch's Django. The rendering
+  bytes/sha256 recorded above are still from the NEWPIDASH-60 capture.
+  PDASHOSS01-457 re-verified the whole `operations` map against a fresh
+  live `GET /api/schema/?format=json` from Django on main 6d5efb4d1
+  (`pi_dash.settings.test`, `ENABLE_DRF_SPECTACULAR=1`, scratch DB): all 138
+  paths and 212 operations, including the two desktop-handoff operations,
+  are parsed-equal to the fixture, so no value changed. The check is now
+  permanent: `rust-api/contract-tests/v1_openapi/test_doc_essentials.py`
+  asserts the served operation set and each operation's essentials equal
+  this fixture, on both backends.
 
 ## FX-OPENAPI-05 handler behaviour goldens
 
@@ -132,8 +145,10 @@ djangorestframework 3.15.2, Django 4.2.30.
 - `FX-OPENAPI-06.routes_golden.json` — byte copy of
   `rust-api/contract-tests/v1_openapi/routes_golden.json` from PIDASHCONV-81
   (`54254ec8`, PR #479; re-recorded PIDASHCONV-1090, NEWPIDASH-34 and
-  NEWPIDASH-60): 135 paths, sha256
-  `6de0073de566bf28e6c97805a2786cb7380a0481e67d47025b29acdfa6990dde`.
+  NEWPIDASH-60; +`work-items/{issue_id}/tree/` by PDASHOSS01-405;
+  PDASHOSS01-423 added the two #3365 desktop-handoff routes): 138 paths,
+  sha256
+  `fc49d9dedd8b88e53da8b48324128a9c91bf2564d5a4eeebe6d8dc9a8dd26c86`.
   Regen rule (from `test_routes_golden.py`, never blanket-update):
   `REGEN_GOLDEN=1 pytest v1_openapi/test_routes_golden.py` + reviewed
   diff. The live capture in FX-OPENAPI-04 asserted route-map equality

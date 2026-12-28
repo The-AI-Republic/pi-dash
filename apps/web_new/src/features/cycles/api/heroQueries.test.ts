@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Hero reads key under the shared cycle keys and fetch through the
@@ -13,8 +13,8 @@ const mocks = vi.hoisted(() => ({
   listCycleIssues: vi.fn(),
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return {
     ...original,
     listCycleRows: mocks.listCycleRows,

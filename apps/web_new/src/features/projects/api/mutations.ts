@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project mutations (SHELL-032, SHELL-037 through SHELL-042). The
@@ -19,7 +19,7 @@ import {
   type ProjectCreateInput,
   type ProjectDetails,
   type ProjectDetailsList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { applyOptimisticUpdate, invalidateWorkspace, type Rollback } from "../../../core/query/optimistic.js";

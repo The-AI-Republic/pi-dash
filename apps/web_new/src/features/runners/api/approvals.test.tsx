@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pending-approval reads and the decide write (NEWFRONT-547,
@@ -7,7 +7,7 @@
 // the fastest cadence, and deciding re-reads the area.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { ApiClient, ApprovalRequest } from "@pidash/api-client";
+import type { ApiClient, ApprovalRequest } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -15,8 +15,8 @@ const { contractMocks } = vi.hoisted(() => ({
   contractMocks: { listApprovals: vi.fn(), decideApproval: vi.fn() },
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contractMocks };
 });
 

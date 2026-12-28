@@ -1,0 +1,53 @@
+# Reviewed text-rewrite list for NEWPIDASH-455 (P5 server text, OSS repo).
+#
+# Applies design .ai_design/rename_open_dash/design.md rev 2, display map
+# ("Pi Dash" -> "Open Dash"), to Rust server text only: email subjects,
+# bodies and From names; error messages; prompt prose (sections included);
+# fixtures goldens that record that text. CLI invocations stay `pidash`
+# (C11); wire/Stored values stay via the frozen list.
+#
+# Mechanism notes (tools/rename/README.md):
+# - Entries apply in file order; article fixes come before the bare display
+#   name so "a Pi Dash issue" becomes "an Open Dash issue", never "a Open".
+# - Any line containing a frozen string (headers, `pidash <verb>` bigrams,
+#   `[[bin]]` block, B8 stored-data lines, edition values, copyright
+#   headers) is skipped wholesale and reported; those lines are fixed by
+#   hand afterwards without touching the frozen fragment.
+# - `rust-api/crates/migration/**` is deliberately outside every glob:
+#   migration history never changes (rename-guard check 1).
+# - The bot first name ("Pi Dash", AGENT_USER_FIRST_NAME) and the
+#   workspace-seed bot display/first names stay: design 6.5 and NEWPIDASH-455
+#   rename the agent display name only. The tool rewrites those lines via
+#   the bare entry; they are reverted by hand after the run (listed below).
+#   Hand-reverts after the tool run:
+#   - rust-api/crates/services/src/domain/identity.rs: AGENT_USER_FIRST_NAME
+#     const + its doc comment ("Pi Dash" stays).
+#   - rust-api/crates/jobs/src/orchestration/fire_tick_seam.rs: row.3
+#     first_name assert ("Pi Dash" stays).
+# - The workspace-seed bot display line and the failure-comment speaker line
+#   are frozen B8 lines: the tool skips them, they stay.
+# - The `docs/rename/frozen-identifiers.md` B8 bot-name entry is removed in
+#   the same PR (deliberate re-freeze: the guarded code line it protected
+#   now writes the new name; guard reports the removal as a notice). The bot
+#   rename SQL scripts ship with exact-line frozen entries so later text
+#   phases cannot rewrite their WHERE clauses.
+
+[[rewrite]]
+files = ["rust-api/crates/api/**", "rust-api/crates/auth/**", "rust-api/crates/compat/**", "rust-api/crates/db/**", "rust-api/crates/jobs/**", "rust-api/crates/ops/**", "rust-api/crates/sdk/**", "rust-api/crates/services/**", "rust-api/crates/storage/**", "rust-api/crates/types/**", "rust-api/bin/**", "rust-api/fixtures/**", "rust-api/templates/**"]
+old = "A Pi Dash"
+new = "An Open Dash"
+
+[[rewrite]]
+files = ["rust-api/crates/api/**", "rust-api/crates/auth/**", "rust-api/crates/compat/**", "rust-api/crates/db/**", "rust-api/crates/jobs/**", "rust-api/crates/ops/**", "rust-api/crates/sdk/**", "rust-api/crates/services/**", "rust-api/crates/storage/**", "rust-api/crates/types/**", "rust-api/bin/**", "rust-api/fixtures/**", "rust-api/templates/**"]
+old = "a Pi Dash"
+new = "an Open Dash"
+
+[[rewrite]]
+files = ["rust-api/crates/api/**", "rust-api/crates/auth/**", "rust-api/crates/compat/**", "rust-api/crates/db/**", "rust-api/crates/jobs/**", "rust-api/crates/ops/**", "rust-api/crates/sdk/**", "rust-api/crates/services/**", "rust-api/crates/storage/**", "rust-api/crates/types/**", "rust-api/bin/**", "rust-api/fixtures/**", "rust-api/templates/**"]
+old = "Pi_Dash"
+new = "Open_Dash"
+
+[[rewrite]]
+files = ["rust-api/crates/api/**", "rust-api/crates/auth/**", "rust-api/crates/compat/**", "rust-api/crates/db/**", "rust-api/crates/jobs/**", "rust-api/crates/ops/**", "rust-api/crates/sdk/**", "rust-api/crates/services/**", "rust-api/crates/storage/**", "rust-api/crates/types/**", "rust-api/bin/**", "rust-api/fixtures/**", "rust-api/templates/**"]
+old = "Pi Dash"
+new = "Open Dash"

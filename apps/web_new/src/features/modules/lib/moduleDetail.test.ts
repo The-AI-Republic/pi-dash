@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The module detail screen model (MOD-029, MOD-038): the tab title shape,
 // the switcher pick target, the gone-away predicate, the one
 // wall/missing/content split and the pinned badge tooltip in both numbers.
 
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

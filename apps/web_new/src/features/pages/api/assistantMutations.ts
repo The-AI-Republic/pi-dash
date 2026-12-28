@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Page assistant task call (parity/specs/pages.md §9.3, PAGE-075). One
@@ -8,7 +8,7 @@
 // unrouted grammar endpoint and the unused summary endpoint stay
 // uncalled (spec §16).
 
-import { runWorkspaceEditorTask, type ApiClient } from "@pidash/api-client";
+import { runWorkspaceEditorTask, type ApiClient } from "@open-dash/api-client";
 import { useMutation } from "@tanstack/react-query";
 
 import { getAppClient } from "../../../core/api/client.js";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runner edit dialog. The name saves on the server (PATCH); the working
@@ -6,8 +6,8 @@
 // reconfigure the daemon applies and confirms. The project is shown, never
 // edited. Only the changed fields are sent; an untouched form just closes.
 
-import { Button, Combobox, Dialog, Input, type ComboboxOption } from "@pidash/kit";
-import { getRunnerReconfigureStatus, reconfigureRunner, type Runner } from "@pidash/api-client";
+import { Button, Combobox, Dialog, Input, type ComboboxOption } from "@open-dash/kit";
+import { getRunnerReconfigureStatus, reconfigureRunner, type Runner } from "@open-dash/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 

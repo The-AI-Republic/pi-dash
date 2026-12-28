@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Overview data wiring (NEWFRONT-540, RUN-002/RUN-010). One hook for both
 // scopes: it reads the area context, loads the runner list only once access
 // allows it, and hands the screen data plus the row-action writers.
 
-import type { Pod, Runner, RunnerPatch } from "@pidash/api-client";
+import type { Pod, Runner, RunnerPatch } from "@open-dash/api-client";
 import { useMe } from "../../core/session/index.js";
 import { useRunnersArea } from "./area.js";
 import { useDeleteRunner, useRevokeRunner, useSetRunnerPaused, useUpdateRunner } from "./api/mutations.js";

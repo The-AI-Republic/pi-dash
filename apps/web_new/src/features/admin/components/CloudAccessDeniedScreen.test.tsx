@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { render, screen } from "@testing-library/react";
@@ -21,7 +21,7 @@ describe("CloudAccessDeniedScreen", () => {
     expect(links).toHaveLength(1);
     expect(links[0]?.tagName).toBe("A");
     expect(links[0]).toHaveAttribute("href", "/");
-    expect(links[0]).toHaveTextContent("Return to Pi Dash");
+    expect(links[0]).toHaveTextContent("Return to Open Dash");
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 

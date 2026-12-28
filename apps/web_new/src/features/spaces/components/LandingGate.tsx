@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public landing gate (SPC-005, SPC-006). Resolves the visitor's session
@@ -20,8 +20,8 @@
 // - Guidance state mounts [data-testid="space-landing-guidance"] with an
 //   h1 and the paste-a-link line.
 
-import type { InstanceBootstrap } from "@pidash/api-client";
-import { Spinner } from "@pidash/kit";
+import type { InstanceBootstrap } from "@open-dash/api-client";
+import { Spinner } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import { Navigate } from "@tanstack/react-router";
 import { Link2 } from "lucide-react";
@@ -44,10 +44,10 @@ import {
 export const SPACE_PRODUCT_MARK_SRC = "/icon.svg";
 
 /** Product name for the gate's brand surfaces. */
-export const SPACE_PRODUCT_NAME = "Pi Dash";
+export const SPACE_PRODUCT_NAME = "Open Dash";
 
 /** Live-document title for the landing states. */
-export const SPACE_LANDING_TITLE = "Pi Dash — Public boards";
+export const SPACE_LANDING_TITLE = "Open Dash — Public boards";
 
 /** Guidance heading: the visitor is signed in with nowhere to go yet. */
 export const SPACE_GUIDANCE_HEADING = "You are signed in";

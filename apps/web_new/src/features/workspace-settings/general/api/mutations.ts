@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Writes behind the general page (parity/specs/workspace-settings.md
@@ -18,7 +18,7 @@ import {
   type ByteUpload,
   type WorkspaceDetails,
   type WorkspaceUpdateInput,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../../core/api/client.js";
 import { sessionKeys } from "../../../../core/session/index.js";

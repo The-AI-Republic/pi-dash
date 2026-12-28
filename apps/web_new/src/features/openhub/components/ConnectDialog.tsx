@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Generic credential dialog (written from parity/specs/cloud.md §6,
@@ -7,8 +7,8 @@
 // plain text, the issuance link only for safely absolute HTTPS, and
 // inline blocking. Submit posts trimmed values and clears secrets;
 // success closes, failure stays open with the rejection.
-import type { OpenhubApp, OpenhubAuthStatus } from "@pidash/api-client";
-import { Button, Dialog, Input } from "@pidash/kit";
+import type { OpenhubApp, OpenhubAuthStatus } from "@open-dash/api-client";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import {

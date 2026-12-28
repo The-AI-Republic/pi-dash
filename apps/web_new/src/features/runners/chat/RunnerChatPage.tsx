@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runner chat page (NEWFRONT-549 RUN-025/026/028/032, messaging
@@ -14,7 +14,7 @@
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
-import type { ChatSession } from "@pidash/api-client";
+import type { ChatSession } from "@open-dash/api-client";
 
 import { DICTATION_UI_ENABLED, useDictationConfig, dictationOffered } from "../../../shared/dictation/index.js";
 import { useDocumentHead } from "../../../shared/shell/index.js";

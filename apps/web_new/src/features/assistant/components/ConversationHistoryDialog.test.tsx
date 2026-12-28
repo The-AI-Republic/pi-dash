@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Conversation history dialog (AGT-044 dialog half + AGT-041 guest half):
@@ -19,7 +19,7 @@ import {
 } from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { AssistantThread } from "@pidash/api-client";
+import type { AssistantThread } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it } from "vitest";
 

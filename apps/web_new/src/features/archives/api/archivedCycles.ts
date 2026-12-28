@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Archived-cycle reads for the archives tab (parity/specs/archives.md
@@ -15,7 +15,7 @@ import {
   type ApiClient,
   type ArchivedCycleDetail,
   type CycleRow as CycleRowData,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

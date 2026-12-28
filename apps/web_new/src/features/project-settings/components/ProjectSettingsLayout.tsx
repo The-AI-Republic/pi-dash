@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Per-project settings shell (PSET-001, PSET-003, PSET-004; from
@@ -9,8 +9,8 @@
 // its refusal. The gate renders nothing while the detail read is in
 // flight, then the content or a join, no-access or not-found view.
 
-import { isApiError } from "@pidash/api-client";
-import { Button } from "@pidash/kit";
+import { isApiError } from "@open-dash/api-client";
+import { Button } from "@open-dash/kit";
 import { useRouterState } from "@tanstack/react-router";
 import { Menu } from "lucide-react";
 import * as React from "react";

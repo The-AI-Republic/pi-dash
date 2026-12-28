@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Starting a conversation (parity/specs/agents.md §9, AGT-038). The
@@ -8,7 +8,7 @@
 // the send path revalidates it and picks up the server-assigned title.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createAssistantThread, isApiError, type AssistantThread } from "@pidash/api-client";
+import { createAssistantThread, isApiError, type AssistantThread } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { assistantKeys } from "./keys.js";

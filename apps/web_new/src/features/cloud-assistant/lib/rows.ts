@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Connection row model (parity/specs/cloud.md §7, CLOUD-032–034, 036). Turns
@@ -15,7 +15,7 @@ import {
   type AssistantConnectionList,
   type AssistantConnectionListItem,
   type FreeQuota,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import {
   FREE_BADGE,

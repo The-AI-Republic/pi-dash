@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Settings mutations (parity/specs/profile.md §5/§6). The reads reuse the
@@ -18,7 +18,7 @@ import {
   updateMe,
   uploadUserAvatar,
   type MeUpdate,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 import { sessionKeys } from "../../core/session/index.js";

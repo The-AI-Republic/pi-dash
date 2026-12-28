@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project view row actions model (parity/specs/views.md §6, VIEW-012,
@@ -7,7 +7,7 @@
 // delete and publish writes apply. The containers own the queries and
 // the writes; this module owns the decisions.
 
-import type { Favorite, SavedView, SavedViewList } from "@pidash/api-client";
+import type { Favorite, SavedView, SavedViewList } from "@open-dash/api-client";
 
 import { ROLE_ADMIN, ROLE_MEMBER } from "../../../core/session/permissions.js";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Conversation transcript (NEWFRONT-549 RUN-026, streaming NEWFRONT-551
@@ -9,8 +9,8 @@
 
 import * as React from "react";
 
-import type { ChatMessage } from "@pidash/api-client";
-import { cn, Markdown } from "@pidash/kit";
+import type { ChatMessage } from "@open-dash/api-client";
+import { cn, Markdown } from "@open-dash/kit";
 
 import type { ActivityRow } from "./events.js";
 

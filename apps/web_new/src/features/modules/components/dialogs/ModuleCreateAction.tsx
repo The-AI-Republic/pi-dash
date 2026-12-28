@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The header's creation action (parity/specs/modules.md §2.3, MOD-003).
@@ -7,7 +7,7 @@
 // admins and members, so a guest never sees it. Activating it opens the
 // shared create dialog through the provider's opener.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 export const MODULE_ADD_LABEL = "Add Module";

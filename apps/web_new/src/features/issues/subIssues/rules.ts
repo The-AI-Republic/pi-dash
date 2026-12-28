@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Sub-issues widget rules (parity/specs/issues.md §15, ISS-173–178 and
@@ -9,7 +9,7 @@
 // reads. Components and queries consume these; nothing here touches
 // React or the network.
 
-import type { SubIssueItem, SubIssuesResponse } from "@pidash/api-client";
+import type { SubIssueItem, SubIssuesResponse } from "@open-dash/api-client";
 
 import { PRIORITY_LABELS, PRIORITY_LEVELS, type PriorityLevel } from "../../../shared/pickers/priorities.js";
 import type { StateGroup, StateOption } from "../../../shared/pickers/states.js";

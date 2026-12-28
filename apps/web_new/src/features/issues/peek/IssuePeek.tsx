@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Full work-item peek (parity/specs/issues.md §14, ISS-165–172). The
@@ -26,12 +26,11 @@ import { issueKeys } from "../api/keys.js";
 import { TITLE_SAVE_FAILED_TITLE, useUpdateIssue } from "../api/mutations.js";
 import { invalidateCommentViews } from "../comments/api.js";
 import { issueDetailQueryOptions } from "../api/queries.js";
-import type { SubIssueItem } from "@pidash/api-client";
+import type { SubIssueItem } from "@open-dash/api-client";
 import { CommentThread } from "../comments/CommentThread.js";
 import { AgentStatusPanel } from "../detail/agent/AgentStatusPanel.js";
 import { DetailHeaderActions } from "../detail/DetailHeaderActions.js";
 import { DetailMainColumn } from "../detail/DetailMainColumn.js";
-import { IssueRunAIAction } from "../detail/IssueAgentActions.js";
 import { ParentBanner } from "../detail/ParentBanner.js";
 import { useSavePipeline } from "../detail/savePipeline.js";
 import { IssuePropertiesSidebar } from "../detail/sidebar/index.js";
@@ -365,17 +364,6 @@ export function IssuePeek({
           }}
           extraSections={widgetSections}
           onAttach={() => attachmentsRef.current?.openPicker()}
-          runAIAction={
-            <IssueRunAIAction
-              workspaceSlug={workspaceSlug}
-              workspaceId={workspace?.id ?? null}
-              projectId={projectId}
-              issue={issue}
-              disabled={!writable}
-              label="Manually Run AI"
-              size="medium"
-            />
-          }
           createProjects={
             project === undefined
               ? []
@@ -424,6 +412,7 @@ export function IssuePeek({
       <AgentStatusPanel workspaceSlug={workspaceSlug} issue={issue} refresh={refreshDetail} />
       <IssuePropertiesSidebar
         workspaceSlug={workspaceSlug}
+        workspaceId={workspace?.id ?? null}
         projectId={projectId}
         issue={issue}
         editable={editable}

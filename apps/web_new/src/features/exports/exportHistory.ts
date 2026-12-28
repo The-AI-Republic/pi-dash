@@ -1,12 +1,12 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Previous-exports history model (parity/specs/exports.md §3, EXP-006–013).
 // Row facts, the seven-day download rule, and the polling decision behind
 // the history section. Labels pinned by the oracle scenario
 // (exports/workspace-exports.spec.ts) are behavior, not old-app copy.
-import type { BadgeTone } from "@pidash/kit";
-import { isKnownExportStatus, type WorkspaceExport } from "@pidash/api-client";
+import type { BadgeTone } from "@open-dash/kit";
+import { isKnownExportStatus, type WorkspaceExport } from "@open-dash/api-client";
 
 /** Rows per history window (EXP-010: ten per page). */
 export const EXPORT_HISTORY_PAGE_SIZE = 10;

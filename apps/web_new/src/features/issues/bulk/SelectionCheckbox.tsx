@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Selection controls (parity/specs/issues.md §10, ISS-108). A row control
@@ -9,7 +9,7 @@
 // belong to another project show the same footprint, disabled, with the
 // same-project hint a reader can hover or focus.
 
-import { cn, Tooltip } from "@pidash/kit";
+import { cn, Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import type { GroupSelectionState } from "./model.js";

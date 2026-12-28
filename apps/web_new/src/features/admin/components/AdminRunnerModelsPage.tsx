@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runner model catalog page (NEWPIDASH-169, DIFF-9): one section per
@@ -21,8 +21,8 @@
 // confirm) and `runner-models-add-<agent>`. Loading shows
 // `runner-models-skeleton`, a failed read `runner-models-error` with
 // Retry, and form failures inline in `runner-models-form-error`.
-import { Button, Dialog, Input, Skeleton, Switch } from "@pidash/kit";
-import type { RunnerModelRow } from "@pidash/api-client";
+import { Button, Dialog, Input, Skeleton, Switch } from "@open-dash/kit";
+import type { RunnerModelRow } from "@open-dash/api-client";
 import * as React from "react";
 
 import { useCreateRunnerModel, useDeleteRunnerModel, useRunnerModels, useUpdateRunnerModel } from "../hooks.js";

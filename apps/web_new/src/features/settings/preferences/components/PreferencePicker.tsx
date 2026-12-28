@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // A preferences row picker (parity/specs/profile.md §7, PROF-016/017). The
 // trigger reads the current label; the list offers every option and marks
 // the stored one. Picking reports the value and closes; the caller saves.
 
-import { Combobox, type ComboboxOption } from "@pidash/kit";
+import { Combobox, type ComboboxOption } from "@open-dash/kit";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

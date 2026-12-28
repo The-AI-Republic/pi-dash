@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Projects-list filter panel (SHELL-029). Ownership, access, lead,
@@ -7,10 +7,10 @@
 // badge while panel values apply. Written from parity/specs/shell.md
 // §3; the area gate drives it by visible labels.
 
-import { Avatar, Button, Popover, Skeleton } from "@pidash/kit";
+import { Avatar, Button, Popover, Skeleton } from "@open-dash/kit";
 import { ChevronDown, Globe, ListFilter, Lock, Search, X } from "lucide-react";
 import * as React from "react";
-import type { WorkspaceMember } from "@pidash/api-client";
+import type { WorkspaceMember } from "@open-dash/api-client";
 
 import {
   ACCESS_OPTIONS,

@@ -38,9 +38,10 @@ pub use consts::{
     WS_UPGRADE_TICKET_PAYLOAD_KEYS, WS_UPGRADE_TICKET_TTL_SECS,
 };
 pub use diagnostics::{
-    classify_run_error, classify_run_error_for_reason, enrich_run_error, error_diagnostic,
-    infer_agent_label, DevMachineInfo, RunErrorDiagnostic, RunErrorKind, RunErrorSource,
-    RunnerInfo,
+    classify_run_error, classify_run_error_for_reason, enrich_run_error,
+    enrich_run_error_for_reason, error_diagnostic, extract_quota_message, extract_quota_reset,
+    infer_agent_label, quota_context, DevMachineInfo, QuotaContext, RunErrorDiagnostic,
+    RunErrorKind, RunErrorSource, RunnerInfo,
 };
 pub use enums::{
     run_is_human_triggered, AgentChatMessageRole, AgentChatMessageStatus, AgentChatSessionStatus,

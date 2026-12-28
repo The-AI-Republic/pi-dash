@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Quick menu for one workspace view (parity/specs/views.md §10, VIEW-037).
@@ -9,7 +9,7 @@
 // edit/delete handlers and the pair hides. Copy and new-tab act on the
 // absolute detail address through the shared link helper.
 
-import { IconButton, Menu, type MenuEntry } from "@pidash/kit";
+import { IconButton, Menu, type MenuEntry } from "@open-dash/kit";
 import { Ellipsis, ExternalLink, Link2, Pencil, Trash2 } from "lucide-react";
 import * as React from "react";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // View icon picker (parity/specs/views.md §5, VIEW-013). The dialog's
@@ -7,7 +7,7 @@
 // pick stores an emoji mark; a glyph pick stores the glyph name with the
 // chosen swatch color. The picker closes on every pick.
 
-import { IconButton, Popover } from "@pidash/kit";
+import { IconButton, Popover } from "@open-dash/kit";
 import {
   Activity,
   Bookmark,

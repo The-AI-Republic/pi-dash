@@ -425,7 +425,8 @@ fn full_user_row(row: &FullUserRow<'_>) -> users::ActiveModel {
 /// (`workpad.py:53-61`: `defaults={email, first_name, last_name,
 /// is_bot=True}`, everything else at model defaults) and the
 /// workspace-seed bot (`workspace_seed.py:522-532`, `is_password_autoset`
-/// true, `bot_type 'WORKSPACE_SEED'`, display `'Pi Dash'`) differ only
+/// true, `bot_type 'WORKSPACE_SEED'`, display `'Open Dash'` here, still
+/// `'Pi Dash'` in Django) differ only
 /// in these fields. `id` is `None` where the function generates one.
 pub struct NewBotUser<'a> {
     pub id: Option<Uuid>,
@@ -673,15 +674,113 @@ pub async fn update_user_fields(
 pub const AGENT_USERNAME: &str = "pi_dash_agent";
 /// Bot email (`workpad.py:30`).
 pub const AGENT_USER_EMAIL: &str = "agent@example.com";
-/// Bot first name (`workpad.py:31`). Unchanged by P6a: the pair is
-/// "Pi Dash" / "Bot" (full "Pi Dash Bot").
-pub const AGENT_USER_FIRST_NAME: &str = "Pi Dash";
+/// Bot first name. Unchanged by P6a; the Open Dash rename made the pair
+/// "Open Dash" / "Bot" (`workpad.py:31` still has the old first name).
+pub const AGENT_USER_FIRST_NAME: &str = "Open Dash";
 /// Bot last name (`workpad.py:32`, P6a: "Agent" → "Bot").
 pub const AGENT_USER_LAST_NAME: &str = "Bot";
 /// `display_name` the create path sets explicitly (P6a, decision 1):
-/// "Pi Dash Bot" — the full bot name, no longer the email-prefix
+/// "Open Dash Bot" — the full bot name, no longer the email-prefix
 /// derivation `User.save()` applies when the field is blank.
-pub const AGENT_DISPLAY_NAME: &str = "Pi Dash Bot";
+pub const AGENT_DISPLAY_NAME: &str = "Open Dash Bot";
+
+/// The agent system user's display name before the Open Dash rename
+/// (NEWPIDASH-455). Only [`rename_agent_display_name_to_open_dash`] uses it.
+const AGENT_DISPLAY_NAME_BEFORE_OPEN_DASH: &str = "Pi Dash Bot";
+/// The name [`rename_agent_display_name_to_open_dash`] writes. A fixed
+/// literal, not [`AGENT_DISPLAY_NAME`]: the migration must do the same thing
+/// on every database whenever it runs, even if the create-path name changes
+/// again later.
+const AGENT_DISPLAY_NAME_OPEN_DASH: &str = "Open Dash Bot";
+
+/// Rename the existing agent system user from "Pi Dash Bot" to
+/// "Open Dash Bot" (NEWPIDASH-456). Run once by the native migration
+/// `rust/0003_agent_display_name_open_dash`: the Rust create path already
+/// writes the new name, so only rows created before the rename need it.
+///
+/// Rows are matched on display name and `is_bot`, not on the reserved
+/// username, because that username is a frozen identifier (B2).
+/// Workspace-seed bots were named "Pi Dash", so they never match
+/// ([`rename_bot_names_to_open_dash`] renames those). The
+/// deprecated Django workpad path still creates the bot as "Pi Dash Bot";
+/// a bot it creates after this migration has run keeps that name. Only
+/// `display_name` changes (`updated_at` stays: a display rename, not a user
+/// edit). Idempotent; returns the number of rows renamed.
+pub async fn rename_agent_display_name_to_open_dash(
+    db: &impl ConnectionTrait,
+) -> Result<u64, sqlx::Error> {
+    let result = users::Entity::update_many()
+        .col_expr(
+            users::Column::DisplayName,
+            Expr::value(AGENT_DISPLAY_NAME_OPEN_DASH),
+        )
+        .filter(users::Column::DisplayName.eq(AGENT_DISPLAY_NAME_BEFORE_OPEN_DASH))
+        .filter(users::Column::IsBot.eq(true))
+        .exec(db)
+        .await
+        .map_err(into_sqlx)?;
+    Ok(result.rows_affected)
+}
+
+/// The bare product name bot rows carried before the Open Dash rename: the
+/// agent system user's first name, and a workspace-seed bot's first and
+/// display name. Only [`rename_bot_names_to_open_dash`] uses it.
+const BOT_NAME_BEFORE_OPEN_DASH: &str = "Pi Dash";
+/// The name [`rename_bot_names_to_open_dash`] writes. A fixed literal, not
+/// [`AGENT_USER_FIRST_NAME`], for the same reason as
+/// [`AGENT_DISPLAY_NAME_OPEN_DASH`].
+const BOT_NAME_OPEN_DASH: &str = "Open Dash";
+
+/// Rows [`rename_bot_names_to_open_dash`] renamed, per column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BotNamesRenamed {
+    pub first_names: u64,
+    pub display_names: u64,
+}
+
+/// Rename the bot rows still named "Pi Dash" to "Open Dash". Run once by
+/// the native migration `rust/0004_bot_names_open_dash`; the create paths
+/// already write the new name, so only rows created before need it.
+///
+/// Two columns, each matched on the exact old value plus `is_bot`:
+/// `first_name` (the agent system user "Pi Dash" / "Bot" and every
+/// workspace-seed bot) and `display_name` (workspace-seed bots; the agent's
+/// "Pi Dash Bot" was renamed by `rust/0003`). The match is not narrowed by
+/// `bot_type`: any bot carrying exactly the old product name is renamed.
+/// Human users are never touched, and neither is a bot named anything
+/// else. `updated_at` stays, as in
+/// [`rename_agent_display_name_to_open_dash`]. Idempotent.
+///
+/// Runs once, so a bot created under the old name afterwards keeps it:
+/// a workspace seeded by a server from before this change that is still
+/// serving during the rollout, or by the deprecated Django path, which
+/// still writes "Pi Dash". To pick those up, delete the migration's
+/// history row and run the migrator again (see
+/// `scripts/rename_bot_names_reverse.sql`).
+pub async fn rename_bot_names_to_open_dash(
+    db: &impl ConnectionTrait,
+) -> Result<BotNamesRenamed, sqlx::Error> {
+    let first_names = users::Entity::update_many()
+        .col_expr(users::Column::FirstName, Expr::value(BOT_NAME_OPEN_DASH))
+        .filter(users::Column::FirstName.eq(BOT_NAME_BEFORE_OPEN_DASH))
+        .filter(users::Column::IsBot.eq(true))
+        .exec(db)
+        .await
+        .map_err(into_sqlx)?
+        .rows_affected;
+    let display_names = users::Entity::update_many()
+        .col_expr(users::Column::DisplayName, Expr::value(BOT_NAME_OPEN_DASH))
+        .filter(users::Column::DisplayName.eq(BOT_NAME_BEFORE_OPEN_DASH))
+        .filter(users::Column::IsBot.eq(true))
+        .exec(db)
+        .await
+        .map_err(into_sqlx)?
+        .rows_affected;
+    Ok(BotNamesRenamed {
+        first_names,
+        display_names,
+    })
+}
 
 /// A real human account holds the reserved agent username
 /// (`workpad.py:35-41`). The message is verbatim.
@@ -3330,17 +3429,16 @@ mod tests {
             serde_json::from_str(AGENT_USER_FIXTURE).expect("fixture parses");
         assert_eq!(AGENT_USERNAME, parsed["constants"]["AGENT_USERNAME"]);
         assert_eq!(AGENT_USER_EMAIL, parsed["constants"]["AGENT_USER_EMAIL"]);
-        assert_eq!(
-            AGENT_USER_FIRST_NAME,
-            parsed["constants"]["AGENT_USER_FIRST_NAME"]
-        );
+        // Not compared with the fixture: it is a Django recording and
+        // keeps the first name from before the Open Dash rename.
+        assert_eq!(AGENT_USER_FIRST_NAME, "Open Dash");
         assert_eq!(
             AGENT_USER_LAST_NAME,
             parsed["constants"]["AGENT_USER_LAST_NAME"]
         );
         // The create path sets the display name explicitly (P6a):
-        // "Pi Dash Bot", no longer the email-prefix derivation.
-        assert_eq!(AGENT_DISPLAY_NAME, "Pi Dash Bot");
+        // "Open Dash Bot", no longer the email-prefix derivation.
+        assert_eq!(AGENT_DISPLAY_NAME, "Open Dash Bot");
         assert_eq!(
             AgentUserCollisionError.to_string(),
             parsed["collision_error"].as_str().expect("collision_error")
@@ -3440,7 +3538,7 @@ mod tests {
         assert!(!is_password_usable(&password));
         assert_eq!(password.len(), 41);
         let display: String = row.try_get("display_name").expect("display_name");
-        assert_eq!(display, "agent");
+        assert_eq!(display, AGENT_DISPLAY_NAME);
         let active: bool = row.try_get("is_active").expect("is_active");
         assert!(active);
         let zone: String = row.try_get("user_timezone").expect("user_timezone");
@@ -3481,6 +3579,104 @@ mod tests {
             .expect("probe rollback");
         let err = raced.expect_err("duplicate username fails");
         assert!(is_unique_violation(&err), "got {err:?}");
+    }
+
+    /// `rust/0004`: bots named "Pi Dash" get "Open Dash" in first and
+    /// display name; a human with that name, a renamed bot and
+    /// `updated_at` are left alone; a second run renames nothing.
+    #[tokio::test]
+    async fn live_rename_bot_names_to_open_dash() {
+        let Some(pool) = scratch_pool().await else {
+            return;
+        };
+        let mut tx = pool.begin().await.expect("begin scratch tx");
+        sqlx::query(USERS_DDL)
+            .execute(&mut *tx)
+            .await
+            .expect("temp users");
+        let now: DateTime<Utc> = "2026-10-03T12:00:00+00:00".parse().expect("T0");
+        // The migration's own constants, so a text rewrite of the product
+        // name cannot quietly turn the seeded rows into the new name.
+        const OLD: &str = BOT_NAME_BEFORE_OPEN_DASH;
+        const NEW: &str = BOT_NAME_OPEN_DASH;
+        // (id tag, username, display, first, last, is_bot)
+        let rows = [
+            (
+                "000000006001",
+                "pi_dash_agent",
+                "Open Dash Bot",
+                OLD,
+                "Bot",
+                true,
+            ),
+            ("000000006002", "bot_user_ws1", OLD, OLD, "", true),
+            ("000000006003", "custom_bot", "Helper", "Helper", "", true),
+            ("000000006004", "human", OLD, OLD, "", false),
+        ];
+        for (tag, username, display, first, last, is_bot) in rows {
+            sqlx::query(
+                "INSERT INTO users (password, id, username, display_name, first_name,
+                 last_name, avatar, date_joined, created_at, updated_at, last_location,
+                 created_location, is_superuser, is_managed, is_password_expired, is_active,
+                 is_staff, is_email_verified, is_password_autoset, is_password_reset_required,
+                 token, last_login_ip, last_logout_ip, last_login_medium, last_login_uagent,
+                 is_bot, user_timezone, is_email_valid)
+                 VALUES ('', $1, $2, $3, $4, $5, '', $6, $6, $6, '', '', false, false, false,
+                 true, false, false, false, false, '', '', '', 'email', '', $7, 'UTC', false)",
+            )
+            .bind(live_uuid(tag))
+            .bind(username)
+            .bind(display)
+            .bind(first)
+            .bind(last)
+            .bind(now)
+            .bind(is_bot)
+            .execute(&mut *tx)
+            .await
+            .expect("insert user");
+        }
+
+        let renamed = rename_bot_names_to_open_dash(&TxConn::new(&mut tx))
+            .await
+            .expect("rename");
+        assert_eq!(
+            renamed,
+            BotNamesRenamed {
+                first_names: 2,
+                display_names: 1
+            }
+        );
+        let after: Vec<(String, String, String, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT username, display_name, first_name, updated_at FROM users ORDER BY id",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .expect("read users");
+        let names = after
+            .iter()
+            .map(|(u, d, f, _)| (u.as_str(), d.as_str(), f.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            names,
+            [
+                ("pi_dash_agent", "Open Dash Bot", NEW),
+                ("bot_user_ws1", NEW, NEW),
+                ("custom_bot", "Helper", "Helper"),
+                ("human", OLD, OLD),
+            ]
+        );
+        assert!(after.iter().all(|row| row.3 == now));
+
+        let again = rename_bot_names_to_open_dash(&TxConn::new(&mut tx))
+            .await
+            .expect("second run");
+        assert_eq!(
+            again,
+            BotNamesRenamed {
+                first_names: 0,
+                display_names: 0
+            }
+        );
     }
 
     /// A human row holding the reserved username refuses with the

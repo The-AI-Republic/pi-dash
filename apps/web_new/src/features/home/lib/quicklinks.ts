@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Saved-link form rules (SHELL-011–012; written from parity/specs/shell.md
@@ -6,7 +6,7 @@
 // address gains its scheme automatically, and only web addresses are
 // accepted. Validation reports one inline message at a time.
 
-import type { QuickLink } from "@pidash/api-client";
+import type { QuickLink } from "@open-dash/api-client";
 
 export interface QuickLinkForm {
   address: string;

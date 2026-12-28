@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycle delete/archive/restore mutations (parity/specs/cycles.md §8
@@ -12,7 +12,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { archiveCycle, deleteCycle, isApiError, restoreCycle } from "@pidash/api-client";
+import { archiveCycle, deleteCycle, isApiError, restoreCycle } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

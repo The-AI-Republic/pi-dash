@@ -1,9 +1,9 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
 
-import type { NotificationListResponse } from "@pidash/api-client";
+import type { NotificationListResponse } from "@open-dash/api-client";
 
 import { applyBulkRead, isRowInBulkReadScope, markPageRead, type CachedListPage } from "./bulkRead.js";
 import { streamPages } from "./streamData.js";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Authorization-failure deciders (AUTH-024, from parity/specs/auth.md).
@@ -6,7 +6,7 @@
 // workspace screens split on whether the slug is known in the workspace
 // list. Pure, so routes, gates, and tests share them.
 
-import { isApiError } from "@pidash/api-client";
+import { isApiError } from "@open-dash/api-client";
 
 /** Project denial screens: join where allowed, explain otherwise, else not-found. */
 export type ProjectDenial = "join" | "no-access" | "not-found";

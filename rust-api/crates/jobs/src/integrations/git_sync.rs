@@ -94,6 +94,7 @@ use pidash_db::entity::{
 };
 use pidash_services::domain::comments as comment_domain;
 use pidash_services::domain::issues as domain_issues;
+use pidash_services::domain::scope::ScopedIssue;
 use pidash_services::domain::transition::IssueTransitionHook;
 use pidash_services::integrations::accounts::account_credential;
 use pidash_services::integrations::adapters_github::{
@@ -595,7 +596,7 @@ pub fn completion_error_text(label: &str, message: &str) -> String {
     format!("{label}: {}", truncate_chars(message, 500))
 }
 
-/// Absolute deep-link to an issue in the Pi Dash UI
+/// Absolute deep-link to an issue in the Open Dash UI
 /// (`github_sync_task.py:98-105`): `{base}/{workspace_slug}/projects/
 /// {project_id}/issues/{issue_id}` with a trailing slash stripped off the
 /// base. `base` is `WEB_URL` or `APP_BASE_URL` (resolution is the caller's;
@@ -623,7 +624,7 @@ pub fn completion_base_url(web_url: Option<&str>, app_base_url: Option<&str>) ->
 
 /// The completion comment body (`git_sync_task.py:300`).
 pub fn completion_body(issue_url: &str) -> String {
-    format!("This issue has been completed in Pi Dash: {issue_url}")
+    format!("This issue has been completed in Open Dash: {issue_url}")
 }
 
 /// `convert_uuid_to_integer` (`db/../utils/uuid.py:19-26`): the
@@ -726,7 +727,7 @@ pub fn binding_scan_query(binding_id: Uuid) -> Select<git_repository_bindings::E
 
 /// `_project_default_state` (`git_sync_task.py:35-39`): default state
 /// first, else first state — both through `StateManager` (live rows only,
-/// `group <> 'triage'`), Meta ordering `sequence ASC`.
+/// `group <> 'triage'`, `is_hidden = false`), Meta ordering `sequence ASC`.
 /// `default_state_query(true)` is tried first; on a miss,
 /// `default_state_query(false)`.
 pub fn default_state_query(prefer_default: bool, project_id: Uuid) -> Select<states::Entity> {
@@ -736,6 +737,7 @@ pub fn default_state_query(prefer_default: bool, project_id: Uuid) -> Select<sta
         .filter(states::Column::ProjectId.eq(project_id))
         .filter(states::Column::DeletedAt.is_null())
         .filter(states::Column::Group.ne("triage"))
+        .filter(states::Column::IsHidden.eq(false))
         .order_by_asc(states::Column::Sequence);
     if prefer_default {
         query = query.filter(states::Column::Default.eq(true));
@@ -743,10 +745,11 @@ pub fn default_state_query(prefer_default: bool, project_id: Uuid) -> Select<sta
     query.limit(1)
 }
 
-/// Save-time state resolution (`Issue.save`, `issue.py:288-301`): unlike
+/// Save-time state resolution (`Issue.save`, `issue.py:326-340`): unlike
 /// `_project_default_state` this filters the `is_triage` boolean (not the
 /// group) — `WHERE … AND is_triage = FALSE` (`~Q(is_triage=True)` on a
-/// non-nullable column). Ordering `sequence ASC`.
+/// non-nullable column) — through `State.objects`, so hidden rows are out
+/// too. Ordering `sequence ASC`.
 pub fn save_state_query(prefer_default: bool, project_id: Uuid) -> Select<states::Entity> {
     let mut query = states::Entity::find()
         .select_only()
@@ -756,6 +759,7 @@ pub fn save_state_query(prefer_default: bool, project_id: Uuid) -> Select<states
         .filter(states::Column::DeletedAt.is_null())
         .filter(states::Column::Group.ne("triage"))
         .filter(states::Column::IsTriage.eq(false))
+        .filter(states::Column::IsHidden.eq(false))
         .order_by_asc(states::Column::Sequence);
     if prefer_default {
         query = query.filter(states::Column::Default.eq(true));
@@ -2258,6 +2262,11 @@ pub async fn upsert_comment(
             // worker-crum quirk) while the comment audit restamps the
             // scan actor twice; one `now()` feeds all four stamps.
             let desc_stripped = strip_tags(&comment_html);
+            // The scan names the issue and project explicitly; the handle
+            // proves they belong together (NEWPIDASH-459) before the write.
+            let scope = ScopedIssue::resolve(&db, *issue_id, scan.project_id)
+                .await
+                .map_err(|error| format!("upsert mirror comment: {error}"))?;
             let rows = comment_domain::CommentRows {
                 id: Uuid::new_v4(),
                 description_id: Uuid::new_v4(),
@@ -2265,9 +2274,7 @@ pub async fn upsert_comment(
                 updated_at: *now,
                 desc_created_at: *now,
                 desc_updated_at: *now,
-                workspace_id: scan.workspace_id,
-                project_id: scan.project_id,
-                issue_id: *issue_id,
+                issue: scope,
                 actor_id: Some(scan.actor_id),
                 created_by: None,
                 updated_by: None,
@@ -3484,7 +3491,7 @@ mod tests {
         assert_eq!(completion_base_url(None, None), None);
         assert_eq!(
             completion_body("https://app.test/ws/projects/1/issues/2"),
-            "This issue has been completed in Pi Dash: https://app.test/ws/projects/1/issues/2"
+            "This issue has been completed in Open Dash: https://app.test/ws/projects/1/issues/2"
         );
     }
 

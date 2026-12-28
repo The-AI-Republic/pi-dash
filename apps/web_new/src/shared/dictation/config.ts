@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Speech configuration for dictation controls (RUN-027, target per
@@ -8,7 +8,7 @@
 // nothing to offer and the control stays hidden.
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { getSttConfig, type ApiClient } from "@pidash/api-client";
+import { getSttConfig, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 

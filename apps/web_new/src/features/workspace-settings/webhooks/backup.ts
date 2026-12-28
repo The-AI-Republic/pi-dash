@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One-time secret backup (parity/specs/workspace-settings.md §20/§22,
@@ -9,7 +9,7 @@
 // intended behavior behind NEWFRONT-419 — so the builder takes the key
 // as an argument instead of reading it from a render closure.
 
-import type { CreatedWorkspaceWebhook } from "@pidash/api-client";
+import type { CreatedWorkspaceWebhook } from "@open-dash/api-client";
 
 export const BACKUP_COLUMNS = [
   "id",

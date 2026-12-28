@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Sidebar row shaping (parity/specs/issues.md §13, ISS-153–159). Pure
@@ -7,7 +7,7 @@
 // multi-module toggle becomes the bridge's add/remove pair. Keeping them
 // here lets the row components stay thin and every branch testable.
 
-import type { Issue, ProjectDetail } from "@pidash/api-client";
+import type { Issue, ProjectDetail } from "@open-dash/api-client";
 
 import { hasEstimateLink } from "../../../../shared/lib/estimateLink.js";
 

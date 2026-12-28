@@ -68,12 +68,14 @@ async fn start_fake_cloud() -> (SocketAddr, tokio::task::JoinHandle<()>) {
             prompt: "test".into(),
             repo_url: None,
             repo_ref: None,
+            repos: vec![],
             git_work_branch: None,
             expected_codex_model: None,
             approval_policy_overrides: None,
             deadline: None,
             assignment_token: None,
             assignment_protocol: None,
+            sample: None,
         });
         tx.send(Message::Text(serde_json::to_string(&assign).unwrap()))
             .await

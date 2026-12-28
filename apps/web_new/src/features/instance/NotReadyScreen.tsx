@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Full-screen not-ready state (parity/specs/workspace-settings.md §35,
@@ -11,7 +11,7 @@ import * as React from "react";
 import { useDocumentHead } from "../../shared/shell/index.js";
 import { ADMIN_ENTRY_HREF, PRODUCT_MARK_SRC, PRODUCT_NAME } from "./brand.js";
 
-export const NOT_READY_HEADING = "Welcome to Pi Dash";
+export const NOT_READY_HEADING = `Welcome to ${PRODUCT_NAME}`;
 export const NOT_READY_BODY =
   "This instance is online but still needs its first administrator and workspace. Open the administrator console to finish setup.";
 
@@ -39,7 +39,7 @@ export function NotReadyScreen(): React.ReactElement {
         className="pointer-events-none absolute -right-14 -bottom-12 size-44 opacity-10"
       />
       <div className="relative flex max-w-lg flex-col items-center gap-(--space-6)">
-        <img src={PRODUCT_MARK_SRC} alt="Pi Dash mark" width={96} height={96} className="size-24" />
+        <img src={PRODUCT_MARK_SRC} alt={`${PRODUCT_NAME} mark`} width={96} height={96} className="size-24" />
         <div className="flex flex-col items-center gap-(--space-3)">
           <h1 className="text-h2">{NOT_READY_HEADING}</h1>
           <p className="text-body text-(--text-muted)">{NOT_READY_BODY}</p>

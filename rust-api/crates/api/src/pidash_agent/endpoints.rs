@@ -98,7 +98,8 @@ const TRANSIENT_503_BODY: &str =
 const ENGINE_OFF_DETAIL: &str = "The engine is turned off.";
 
 /// The dead-credential detail: the daemon's fix is the engine sign-in.
-const SIGN_IN_AGAIN_DETAIL: &str = "Sign the built-in engine in again (`pidash login --engine`).";
+const SIGN_IN_AGAIN_DETAIL: &str =
+    "Sign the built-in engine in again (`opendash login --engine`, or `pidash login --engine`).";
 
 /// The wire code for a dead credential under every model-token failure
 /// path that is not itself a pause reason.
@@ -625,6 +626,22 @@ pub async fn engine_profile(State(state): State<AppState>, headers: HeaderMap) -
             body.insert("context_window".to_owned(), serde_json::Value::Null);
         }
     }
+    // OpenHub app tools for the engine: the MCP URL it may attach, reached
+    // with the same user credential as its model calls. Empty when the
+    // engine is not serving, or the seam offers none (always on CE).
+    let apps_mcp_url = if available {
+        state
+            .assistant_seam()
+            .pidash_agent_apps_mcp_url(machine.owner_id)
+            .await
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    body.insert(
+        "apps_mcp_url".to_owned(),
+        serde_json::Value::String(apps_mcp_url),
+    );
     for (key, value) in payload_map(
         &machine.engine_sign_in_state,
         machine

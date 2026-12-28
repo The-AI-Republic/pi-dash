@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Active-cycle hero (parity/specs/cycles.md §15, CYC-041–042). The
@@ -12,7 +12,7 @@
 // today even when a filter excludes the current cycle.
 
 import { useQuery } from "@tanstack/react-query";
-import { selectActiveEstimate } from "@pidash/api-client";
+import { selectActiveEstimate } from "@open-dash/api-client";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

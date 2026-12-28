@@ -14,6 +14,7 @@ and a Celery broker (write endpoints enqueue activity tasks) — see
 
 from __future__ import annotations
 
+import os
 import uuid
 
 import httpx
@@ -21,6 +22,7 @@ import pytest
 
 from _harness.config import get_settings
 from _harness.db import LazyDatabase
+from _harness.diffs import is_django
 from _harness.seed import Seeder, SeedTracker
 
 ENVELOPE_KEYS = {
@@ -139,3 +141,25 @@ def item_url(world, *parts):
 def issue_url(world, issue_id=None):
     url = item_url(world, "work-items").rstrip("/")
     return f"{url}/" if issue_id is None else f"{url}/{issue_id}/"
+
+
+# DIFF-44 transition for PDASHOSS01-407 (see ``django_lacks_active_run``).
+DJANGO_ACTIVE_RUN_ENV = "PIDASH_CONTRACT_DJANGO_ACTIVE_RUN"
+
+
+def django_lacks_active_run() -> bool:
+    """DIFF-44 transition for PDASHOSS01-407's two PRs.
+
+    The Django half of the single-issue ``active_run`` block landed in the
+    Old-system PR (#3493), so by default the block is required on Django and
+    a Django read that drops the key fails. Nothing Django could drop along
+    with the block (the response, the serializer source) selects the legacy
+    expectation: only an explicit ``PIDASH_CONTRACT_DJANGO_ACTIVE_RUN=0``
+    does (for running the cases against a pre-#3493 Django checkout; no CI
+    job sets it), and then the cases assert the key is absent. Never true on
+    Rust.
+    """
+    if not is_django():
+        return False
+    flag = os.environ.get(DJANGO_ACTIVE_RUN_ENV, "").strip().lower()
+    return flag in {"0", "false", "no"}

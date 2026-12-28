@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace all-issues view (parity/specs/issues.md §18, ISS-223). One
@@ -19,9 +19,9 @@
 // project always rides the address.
 
 import { useSuspenseInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query";
-import type { GlobalIssueRow, IssueListQuery } from "@pidash/api-client";
+import type { GlobalIssueRow, IssueListQuery } from "@open-dash/api-client";
 import { Link, useParams } from "@tanstack/react-router";
-import { Button, VirtualList } from "@pidash/kit";
+import { Button, VirtualList } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

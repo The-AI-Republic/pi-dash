@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn base_literal_is_verbatim_python() {
         assert!(BASE_INSTRUCTIONS.ends_with("truncated.\n"));
-        assert!(BASE_INSTRUCTIONS.starts_with("You are Pi Dash AI, built into"));
+        assert!(BASE_INSTRUCTIONS.starts_with("You are Open Dash AI, built into"));
         assert_eq!(
             BASE_INSTRUCTIONS.trim(),
             instructions(&ctx("2026-01-01"))[0]

@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Revert confirmation (parity/specs/agents.md §6, AGT-027). The copy is
 // scope-specific and warns the revert cannot be undone; confirming fires
 // the revert while the dialog holds, cancelling keeps the override.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import type { PromptEditorScope } from "../lib/sections.js";

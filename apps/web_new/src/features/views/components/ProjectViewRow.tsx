@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Saved-view row identity (parity/specs/views.md §3, VIEW-011): logo,
@@ -7,8 +7,8 @@
 // mount beside it, never nested inside the link (NEWFRONT-722).
 
 import { Link } from "@tanstack/react-router";
-import { Avatar, Badge, Tooltip } from "@pidash/kit";
-import type { SavedView } from "@pidash/api-client";
+import { Avatar, Badge, Tooltip } from "@open-dash/kit";
+import type { SavedView } from "@open-dash/api-client";
 import { Globe, Layers, Lock } from "lucide-react";
 import * as React from "react";
 

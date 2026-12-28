@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Single-date picker (parity/specs/issues.md §17, ISS-214). A trigger
@@ -8,7 +8,7 @@
 // (start stays at or before due). The bare DateCalendar is exported for
 // surfaces that compose their own trigger.
 
-import { IconButton, Popover, cn } from "@pidash/kit";
+import { IconButton, Popover, cn } from "@open-dash/kit";
 import { CalendarDays, ChevronLeft, ChevronRight, X } from "lucide-react";
 import * as React from "react";
 

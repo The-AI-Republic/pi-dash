@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Intake screen (INT-001–005, 008, 012, 031). Reads are stubbed at the
@@ -10,7 +10,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { TransportResponse } from "@pidash/api-client";
+import type { TransportResponse } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -398,7 +398,7 @@ describe("IntakeScreen shell (INT-001/INT-003)", () => {
   it("falls back to the product name plus Intake while the project loads", () => {
     installServer(server);
     renderScreen({ currentTab: "open" });
-    expect(document.title).toBe("Pi Dash - Intake");
+    expect(document.title).toBe("Open Dash - Intake");
   });
 
   it("reports a project read failure instead of a shell", async () => {
@@ -430,7 +430,7 @@ describe("IntakeScreen gate (INT-002)", () => {
     installServer(server);
     renderScreen({ currentTab: "open" });
     (await screen.findByRole("button", { name: "Manage features" })).click();
-    expect(navigate).toHaveBeenCalledWith({ to: `/acme/settings/projects/${PROJECT_ID}/features/intake` });
+    expect(navigate).toHaveBeenCalledWith({ to: `/acme/settings/projects/${PROJECT_ID}/features` });
   });
 
   it("keeps the shortcut disabled for a non-admin member", async () => {

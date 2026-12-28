@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The module dialog model (parity/specs/modules.md §2.3, §3.2, §7.1–§7.5):
@@ -6,7 +6,7 @@
 // pinned keyboard sequence (bug NEWFRONT-330), the projects a create may
 // target, the failure readings and the notice copy.
 
-import type { ProjectList } from "@pidash/api-client";
+import type { ProjectList } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

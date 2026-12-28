@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // SPC-023/026: the stacked list. One collapsible section per workflow state
@@ -10,7 +10,7 @@
 
 import * as React from "react";
 
-import type { SpaceBoardIssue, SpaceBoardLabel } from "@pidash/api-client";
+import type { SpaceBoardIssue, SpaceBoardLabel } from "@open-dash/api-client";
 
 import type { SpaceIssueGroup } from "./model.js";
 import { groupHasNextPage } from "./model.js";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Timeline quick-add (parity/specs/issues.md §6, ISS-055). A sticky entry
@@ -7,7 +7,7 @@
 // the new row arrives already dated and draws a bar. The entry is absent
 // without create standing and in a completed cycle.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { Plus } from "lucide-react";
 import * as React from "react";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Quick-action behavior (parity/specs/issues.md §7, ISS-060–067). The
@@ -9,7 +9,7 @@
 // dialogs that must mount beside the trigger.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { restoreIssue, removeIssueFromCycle, setIssueModules, type IssueListItem } from "@pidash/api-client";
+import { restoreIssue, removeIssueFromCycle, setIssueModules, type IssueListItem } from "@open-dash/api-client";
 import { Archive, ArrowUpRight, Copy, FolderInput, Link2, Pencil, RotateCcw, Trash2, XCircle } from "lucide-react";
 import * as React from "react";
 

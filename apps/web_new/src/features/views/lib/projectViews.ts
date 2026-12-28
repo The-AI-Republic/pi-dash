@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project views list model (parity/specs/views.md §3, VIEW-001/008-011).
 // Pure: the screen owns the queries, this module owns the state choice,
 // the default order, the tab title, the row hrefs and the owner lookup.
 
-import type { SavedView, WorkspaceMember } from "@pidash/api-client";
+import type { SavedView, WorkspaceMember } from "@open-dash/api-client";
 
 /** Breadcrumb label for the project views tab (VIEW-001 pins it). */
 export const PROJECT_VIEWS_CRUMB = "Views";
@@ -42,13 +42,11 @@ export function projectViewsListHref(workspaceSlug: string, projectId: string): 
 }
 
 /**
- * Manage-features shortcut target (VIEW-002): the project's views
- * feature leaf in settings, which renders the views switch (PSET-043).
- * The bare `…/features` index has no page (bug NEWFRONT-247), so the
- * shortcut never points there.
+ * Manage-features shortcut target (VIEW-002): the merged Features page
+ * in settings, which renders the views switch (PSET-043) among the five.
  */
 export function projectViewsFeatureHref(workspaceSlug: string, projectId: string): string {
-  return `/${workspaceSlug}/settings/projects/${projectId}/features/views`;
+  return `/${workspaceSlug}/settings/projects/${projectId}/features`;
 }
 
 /**

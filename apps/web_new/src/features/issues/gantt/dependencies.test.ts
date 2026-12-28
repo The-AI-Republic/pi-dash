@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Dependency shaping (ISS-237): which rows a link may use, how a row's
@@ -6,7 +6,7 @@
 // and which edges the timeline can actually draw.
 import { describe, expect, it } from "vitest";
 
-import type { IssueRelations } from "@pidash/api-client";
+import type { IssueRelations } from "@open-dash/api-client";
 
 import {
   ARROW_MARKER_ID,

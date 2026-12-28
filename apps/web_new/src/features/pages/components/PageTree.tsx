@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The nested page tree (parity/specs/pages.md §12.2, PAGE-085/087/090). The
@@ -11,7 +11,7 @@
 // target for the top level.
 
 import { useQueries } from "@tanstack/react-query";
-import type { PageRow as PageRowData } from "@pidash/api-client";
+import type { PageRow as PageRowData } from "@open-dash/api-client";
 import { ChevronRight, GripVertical, Loader2 } from "lucide-react";
 import * as React from "react";
 

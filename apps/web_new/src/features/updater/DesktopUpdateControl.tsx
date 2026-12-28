@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Sidebar update detail (DESK-018). The shell owns the mount point beside
@@ -8,14 +8,14 @@
 // nothing when no update waits, which is also the web bundle's whole story.
 
 import { ArrowUpCircle } from "lucide-react";
-import { Button, IconButton, Spinner, Tooltip } from "@pidash/kit";
+import { Button, IconButton, Spinner, Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import { platform } from "../../core/platform/index.js";
 import { useUpdaterState, type UpdaterState } from "./state.js";
 
 /** Accessible name of the install control; the release follows. */
-export const UPDATE_CONTROL_LABEL = "Update to Pi Dash";
+export const UPDATE_CONTROL_LABEL = "Update to Open Dash";
 
 /** Retry action shown after a failed install. */
 export const UPDATE_RETRY_LABEL = "Try again";

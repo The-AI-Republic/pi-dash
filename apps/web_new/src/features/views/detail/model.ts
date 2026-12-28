@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project view detail model (parity/specs/views.md §7, VIEW-021–024; §8,
@@ -7,7 +7,7 @@
 // whether the owner-only lock shows, the copy the missing-view state
 // renders, and the name a Save-as duplicate opens with.
 
-import type { SavedView } from "@pidash/api-client";
+import type { SavedView } from "@open-dash/api-client";
 
 import { parseLayoutKind, type LayoutKind } from "../../issues/index.js";
 import { UNTITLED_VIEW_NAME } from "../lib/viewListControls.js";

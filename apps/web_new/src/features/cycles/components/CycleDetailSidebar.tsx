@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycle detail sidebar (parity/specs/cycles.md §14, CYC-035–CYC-040).
@@ -11,8 +11,8 @@
 // arrive. On narrow viewports the panel floats over the content.
 
 import { useQuery } from "@tanstack/react-query";
-import { selectActiveEstimate, type CycleRow } from "@pidash/api-client";
-import { Avatar, Badge, IconButton } from "@pidash/kit";
+import { selectActiveEstimate, type CycleRow } from "@open-dash/api-client";
+import { Avatar, Badge, IconButton } from "@open-dash/kit";
 import { X } from "lucide-react";
 import * as React from "react";
 

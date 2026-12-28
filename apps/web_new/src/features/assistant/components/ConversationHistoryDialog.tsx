@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Conversation history dialog (parity/specs/agents.md §11, AGT-044/AGT-061).
@@ -18,7 +18,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import * as React from "react";
 
-import { Dialog } from "@pidash/kit";
+import { Dialog } from "@open-dash/kit";
 
 import { useAssistantThreads } from "../api/queries.js";
 import { CHAT_HISTORY_TITLE, NO_CONVERSATIONS } from "../lib/copy.js";

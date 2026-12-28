@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Two-step email change dialog (parity/specs/profile.md §6, PROF-013).
@@ -6,7 +6,7 @@
 // server to mail a one-time code; step two locks the address, verifies the
 // code and, on success, lets the caller sign the member out.
 
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import {

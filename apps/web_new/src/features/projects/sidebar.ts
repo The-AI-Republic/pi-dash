@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Sidebar project model (parity/specs/shell.md §4, SHELL-046–055). Pure:
@@ -6,7 +6,7 @@
 // and route guards. Components and the route build on these; nothing
 // here touches React, the router, or the network.
 
-import type { Project } from "@pidash/api-client";
+import type { Project } from "@open-dash/api-client";
 
 import { ROLE_MEMBER } from "../../core/session/permissions.js";
 import { selectDefaultTarget, selectProjectTabs, tabHref, type ProjectTab, type ProjectTabFlags } from "./tabs.js";

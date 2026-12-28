@@ -592,7 +592,7 @@ fn command_token(
     }
     tokens.token_for(Some(workspace_slug)).ok_or_else(|| {
         anyhow::anyhow!(
-            "workspace {workspace_slug:?} is not signed in on this machine — run `pidash auth login --workspace {workspace_slug}` on it"
+            "workspace {workspace_slug:?} is not signed in on this machine — run `opendash auth login --workspace {workspace_slug}` on it"
         )
     })
 }
@@ -676,6 +676,7 @@ mod tests {
             antigravity: AntigravitySection::default(),
             muse_code: MuseCodeSection::default(),
             approval_policy: ApprovalPolicySection::default(),
+            pull_requests: Default::default(),
         };
         let mut cfg = Config {
             version: 2,
@@ -716,6 +717,7 @@ mod tests {
             antigravity: AntigravitySection::default(),
             muse_code: MuseCodeSection::default(),
             approval_policy: ApprovalPolicySection::default(),
+            pull_requests: Default::default(),
         };
         let cfg = Config {
             version: 2,

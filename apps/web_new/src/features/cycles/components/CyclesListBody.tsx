@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project cycles list body (parity/specs/cycles.md §2–§5, CYC-001–005,
@@ -16,7 +16,7 @@
 // (§21, CYC-048); the hero and the groups stay in both.
 
 import { useQuery } from "@tanstack/react-query";
-import type { CycleRow as CycleRowData } from "@pidash/api-client";
+import type { CycleRow as CycleRowData } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

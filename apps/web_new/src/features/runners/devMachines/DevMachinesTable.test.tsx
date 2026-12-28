@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import type { DevMachine, Runner } from "@pidash/api-client";
+import type { DevMachine, Runner } from "@open-dash/api-client";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -135,9 +135,9 @@ describe("DevMachinesTable", () => {
     });
     const states = screen.getAllByTestId("dev-machine-engine-state").map((node) => node.textContent);
     expect(states).toEqual([
-      "Pi Dash Agent paused by you",
-      "Pi Dash Agent paused: wallet is empty",
-      "Pi Dash Agent unavailable",
+      "Open Dash Agent paused by you",
+      "Open Dash Agent paused: wallet is empty",
+      "Open Dash Agent unavailable",
     ]);
   });
 
@@ -152,13 +152,13 @@ describe("DevMachinesTable", () => {
     expect(screen.queryByTestId("dev-machine-details")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: MACHINE_DETAILS_SHOW }));
     const details = screen.getByTestId("dev-machine-details");
-    expect(within(details).getByRole("region", { name: "Pi Dash Agent" })).toHaveTextContent("PROJ");
+    expect(within(details).getByRole("region", { name: "Open Dash Agent" })).toHaveTextContent("PROJ");
     expect(within(details).getByRole("region", { name: "Own-agent runners" })).toHaveTextContent("claude-box · WEB");
     expect(details).not.toHaveTextContent("elsewhere");
     expect(details).not.toHaveTextContent("gone-agent");
     // An older server reports no engine controls, so only rename is offered.
     expect(within(details).getByRole("button", { name: "Rename" })).toBeInTheDocument();
-    expect(within(details).queryByRole("button", { name: "Pause the Pi Dash Agent" })).not.toBeInTheDocument();
+    expect(within(details).queryByRole("button", { name: "Pause the Open Dash Agent" })).not.toBeInTheDocument();
     expect(within(details).queryByRole("switch")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: MACHINE_DETAILS_HIDE }));
     expect(screen.queryByTestId("dev-machine-details")).not.toBeInTheDocument();
@@ -174,15 +174,15 @@ describe("DevMachinesTable", () => {
     };
     setup({ machines: [machine("one", engine)], onSetting, runners: [runner("e1", "one", "desktop_bundled", "P")] });
     fireEvent.click(screen.getByRole("button", { name: MACHINE_DETAILS_SHOW }));
-    fireEvent.click(screen.getByRole("button", { name: "Resume the Pi Dash Agent" }));
+    fireEvent.click(screen.getByRole("button", { name: "Resume the Open Dash Agent" }));
     expect(onSetting).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "pause", paused: false }));
     fireEvent.click(screen.getByRole("switch"));
     expect(onSetting).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "team-runs", enabled: true }));
     // The engine has no sign-in of its own: no machine setting signs it out.
-    expect(screen.queryByRole("button", { name: "Sign out Pi Dash Agent" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign out Open Dash Agent" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
     expect(onSetting).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "rename" }));
-    fireEvent.click(screen.getByRole("button", { name: "Remove the Pi Dash Agent from P" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove the Open Dash Agent from P" }));
     expect(onSetting).toHaveBeenLastCalledWith(
       expect.objectContaining({ kind: "remove-pidash-agent", runner: expect.objectContaining({ id: "e1" }) })
     );

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Rich-filter query bridge (parity/specs/issues.md §9, ISS-095–099,
@@ -16,7 +16,7 @@
 // parameters have no negated form, and silently reading one as its opposite
 // would flip the condition.
 
-import type { IssueListQuery } from "@pidash/api-client";
+import type { IssueListQuery } from "@open-dash/api-client";
 
 import { customDateMode, customRange, dateValueParts } from "./dateValue.js";
 import type { RichExpression } from "./expression.js";

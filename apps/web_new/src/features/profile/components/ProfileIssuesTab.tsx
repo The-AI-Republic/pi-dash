@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Assigned / Created / Subscribed tab (parity/specs/profile.md §2,
@@ -15,8 +15,8 @@
 // seam (§13).
 
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
-import type { IssueListItem, ProfileOwnership, State } from "@pidash/api-client";
-import { Button, Popover } from "@pidash/kit";
+import type { IssueListItem, ProfileOwnership, State } from "@open-dash/api-client";
+import { Button, Popover } from "@open-dash/kit";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import * as React from "react";
 

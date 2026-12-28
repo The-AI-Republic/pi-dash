@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module detail route (MOD-029, MOD-030, MOD-032, MOD-038): the detail gate
@@ -8,7 +8,7 @@
 // error path (404 missing, 403/409 access refusal).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

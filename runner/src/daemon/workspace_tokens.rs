@@ -238,7 +238,7 @@ impl WorkspaceTokens {
                 tracing::warn!(
                     reason = reason.as_str(),
                     "this computer's daemon credential is no longer valid; recorded the sign-out \
-                     (`pidash auth login` signs it in again)"
+                     (`opendash auth login` signs it in again)"
                 );
                 // Mirror the cleared credentials, keeping the recorded flag:
                 // no live token came back.

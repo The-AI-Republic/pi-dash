@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Profile writes, split out of api.ts (NEWFRONT-827, size gate). The gated
@@ -8,7 +8,7 @@
 // this module's imports to the profile contract and the session keys:
 // anything else it pulls lands on the first paint.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateProfile, type ProfilePatch } from "@pidash/api-client";
+import { updateProfile, type ProfilePatch } from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 import { sessionKeys } from "../../core/session/queries.js";

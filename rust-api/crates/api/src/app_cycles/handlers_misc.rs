@@ -1742,6 +1742,12 @@ pub fn burndown_chart(
 }
 
 /// Float-total variant of [`burndown_chart`] (the points branch).
+///
+/// Python `sum([float(v)])` is int `0` when no cycle issue carries an
+/// estimate point (`SUM` is NULL) and float otherwise; an integer `total`
+/// (`Value::from(0)` from [`burndown_points_value`]) renders int `0` per
+/// past day, like the analytics `burndown_series` `as_float=false` branch
+/// (NEWPIDASH-290, the transfer twin of NEWPIDASH-215).
 pub fn burndown_chart_float(
     total: Value,
     start: Option<NaiveDate>,
@@ -1753,6 +1759,8 @@ pub fn burndown_chart_float(
     let (Some(start), Some(end)) = (start, end) else {
         return chart;
     };
+    // `sum([])` is int `0`, not `0.0` — the JSON shape differs.
+    let as_float = !(total.is_i64() || total.is_u64());
     let total_float = total.as_f64().unwrap_or(0.0);
     let days = (end - start).num_days();
     if days < 0 {
@@ -1769,8 +1777,10 @@ pub fn burndown_chart_float(
             day.to_string(),
             if day > today {
                 Value::Null
-            } else {
+            } else if as_float {
                 Value::from(total_float - completed)
+            } else {
+                Value::from((total_float - completed) as i64)
             },
         );
     }
@@ -3047,6 +3057,37 @@ mod tests {
             .to_string();
         assert!(stmt3.contains("JOIN \"workspaces\""));
         assert!(stmt3.contains("\"is_active\""));
+    }
+
+    #[test]
+    fn burndown_chart_float_int_total_renders_ints() {
+        // NEWPIDASH-290: `sum([])` is int `0` (Django `burndown_plot`),
+        // so an integer total renders int `0` per past day — not `0.0`.
+        let start = NaiveDate::from_ymd_opt(2026, 11, 16).expect("date");
+        let end = NaiveDate::from_ymd_opt(2026, 11, 18).expect("date");
+        let today = NaiveDate::from_ymd_opt(2026, 11, 18).expect("date");
+        let chart = burndown_chart_float(Value::from(0), Some(start), Some(end), &[], today);
+        assert_eq!(chart.len(), 3);
+        for (day, value) in &chart {
+            assert!(value.is_i64(), "{day} must stay int, got {value}");
+            assert_eq!(*value, Value::from(0));
+        }
+        let rendered = serde_json::to_string(&Value::Object(chart)).expect("json");
+        assert!(!rendered.contains("0.0"), "{rendered}");
+    }
+
+    #[test]
+    fn burndown_chart_float_float_total_renders_floats() {
+        // Control: an estimated-but-uncompleted transfer stays float.
+        let start = NaiveDate::from_ymd_opt(2026, 11, 16).expect("date");
+        let end = NaiveDate::from_ymd_opt(2026, 11, 18).expect("date");
+        let today = NaiveDate::from_ymd_opt(2026, 11, 18).expect("date");
+        let chart = burndown_chart_float(Value::from(5.0), Some(start), Some(end), &[], today);
+        assert_eq!(chart.len(), 3);
+        for (day, value) in &chart {
+            assert!(value.is_f64(), "{day} must stay float, got {value}");
+            assert_eq!(*value, Value::from(5.0));
+        }
     }
 }
 

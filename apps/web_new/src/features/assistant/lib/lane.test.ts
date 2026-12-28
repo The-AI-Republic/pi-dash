@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Credential-lane state (CLOUD-037): the lane the backend reports, whether
@@ -6,7 +6,7 @@
 // backends, and the rule that an unloaded config never needs setup.
 import { describe, expect, it } from "vitest";
 
-import type { LlmConfig } from "@pidash/api-client";
+import type { LlmConfig } from "@open-dash/api-client";
 
 import { laneHasCredential, resolveLaneState } from "./lane.js";
 

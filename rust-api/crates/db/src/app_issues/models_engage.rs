@@ -3,8 +3,7 @@
 //! Ports `apps/api/pi_dash/db/models/issue.py:550-667` (`IssueComment`),
 //! `:700-724` (`IssueSubscriber`), `:726-751` (`IssueReaction`),
 //! `:753-778` (`CommentReaction`) and `:780-801` (`IssueVote`), adopting
-//! the Django-owned schema column-for-column; migrations are not ported —
-//! Django stays schema owner until switchover. Fixture source of truth:
+//! the shared schema column-for-column; migrations are not ported here — the Rust migrator owns the schema (NEWPIDASH-380). Fixture source of truth:
 //! `rust-api/fixtures/app_issues/models/FX-ISS-08.engage.json` (recorded by
 //! PIDASHCONV-637); the `#[cfg(test)]` suite replays it section by
 //! section.
@@ -116,7 +115,7 @@
 //!   space-list filtering and create-time forcing of `EXTERNAL` live in
 //!   the space views, not here. The model stores whatever it is given.
 //! * The `labels` array (`size=8`, 32-char elements) carries behavior
-//!   markers such as `fold`, which is opt-in (`:564-566`): Pi Dash never
+//!   markers such as `fold`, which is opt-in (`:564-566`): Open Dash never
 //!   infers it from the body or speaker. No inference here.
 //! * `edited_at` is set by the comment view iff `comment_html` changed
 //!   (`app/views/issue/comment.py:124-127`), never by the model. No

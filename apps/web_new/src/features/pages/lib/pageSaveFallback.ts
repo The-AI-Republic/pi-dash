@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Socket-loss fallback persistence (parity/specs/pages.md §8.1, PAGE-064).
@@ -18,7 +18,7 @@ import {
   isApiError,
   updatePageDescription,
   type ApiClient,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

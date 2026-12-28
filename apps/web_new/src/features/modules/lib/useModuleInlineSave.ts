@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Row and card inline writes (parity/specs/modules.md §4, MOD-013/014).
@@ -11,7 +11,7 @@
 // with the pinned module notice.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateModule, type ModulePatch, type ModuleRow, type ModuleStatus } from "@pidash/api-client";
+import { updateModule, type ModulePatch, type ModuleRow, type ModuleStatus } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { rollbackSnapshots, snapshotQueries } from "../../../core/query/optimistic.js";

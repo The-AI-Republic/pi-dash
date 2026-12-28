@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Add-runner reads (RUN-006/RUN-007): the connected machines, the project
@@ -16,7 +16,7 @@ import {
   listProjects,
   type ApiClient,
   type CreateRunnerStatus,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { pickerKeys } from "../../../shared/pickers/reference.js";

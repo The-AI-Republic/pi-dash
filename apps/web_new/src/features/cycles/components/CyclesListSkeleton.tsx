@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // List loading skeleton (parity/specs/cycles.md §5, CYC-012): the
@@ -6,7 +6,7 @@
 // rows and every empty state: the screen swaps it out in one commit
 // once data arrives, and a background refetch never brings it back.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 const PLACEHOLDER_ROWS = 4;

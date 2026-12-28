@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Render-against-real-data form (parity/specs/agents.md §7, AGT-030,
@@ -8,7 +8,7 @@
 // form serves the saved receipt preview and the editor's draft preview,
 // where the draft rides along so the server renders the unsaved edit.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import {

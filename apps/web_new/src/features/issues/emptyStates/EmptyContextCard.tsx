@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One context empty-state card (parity/specs/issues.md §8, ISS-068–074).
@@ -9,7 +9,7 @@
 // the two entries the detailed tier holds: a primary first, a secondary
 // next. Callers keep every action visible and pass `disabled` for guests.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface EmptyContextAction {

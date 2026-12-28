@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace switcher menu (SHELL-058, from parity/specs/shell.md §4).
@@ -8,7 +8,7 @@
 // invite shortcuts it unlocks; the footer offers creation (unless the
 // instance disables it), the invites inbox and sign-out. Mounted in
 // the top bar only (NEWFRONT-1040).
-import { Button, Menu, type MenuEntry } from "@pidash/kit";
+import { Button, Menu, type MenuEntry } from "@open-dash/kit";
 import { Check, ChevronsUpDown, CirclePlus, LogOut, Mails, Settings, UserPlus } from "lucide-react";
 import * as React from "react";
 

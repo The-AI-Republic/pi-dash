@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Archived-cycles loading skeleton (parity/specs/archives.md §4.4,
@@ -8,7 +8,7 @@
 // swaps it out in one commit once the read settles, and a background
 // refetch never brings it back.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 const PLACEHOLDER_ROWS = 4;

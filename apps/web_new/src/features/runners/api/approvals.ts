@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pending-approval reads and the per-card decide write (NEWFRONT-547,
@@ -7,7 +7,7 @@
 // area so the acted card drops off on refetch.
 
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { decideApproval, listApprovals, type ApiClient, type ApprovalDecision } from "@pidash/api-client";
+import { decideApproval, listApprovals, type ApiClient, type ApprovalDecision } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { runnersKeys, type RunnersScope } from "./keys.js";

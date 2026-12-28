@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Reads behind the cloud tab (CLOUD-032/037): the paths each query calls,
@@ -9,7 +9,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { FREE_QUOTA_PATH, FREE_QUOTA_STALE_TIME_MS } from "@pidash/api-client";
+import { FREE_QUOTA_PATH, FREE_QUOTA_STALE_TIME_MS } from "@open-dash/api-client";
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { REFERENCE_STALE_TIME_MS } from "../../../core/query/client.js";

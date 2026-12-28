@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return {
     ...original,
     startDeviceGrant: vi.fn(),
@@ -27,7 +27,7 @@ import {
   type DeviceStartResponse,
   type Issue,
   type ProjectDetail,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import type {
   AgentRuntimeApi,
@@ -196,9 +196,9 @@ describe("pidashAgentActionFor", () => {
 
 describe("discoveryProblem", () => {
   it("names every non-compatible case and nothing for compatible", () => {
-    expect(discoveryProblem(null)).toContain("Looking for Pi Dash");
+    expect(discoveryProblem(null)).toContain("Looking for Open Dash");
     expect(discoveryProblem(compatible())).toBeNull();
-    expect(discoveryProblem(NO_DAEMON)).toBe("Pi Dash is not set up on this computer yet.");
+    expect(discoveryProblem(NO_DAEMON)).toBe("Open Dash is not set up on this computer yet.");
     expect(discoveryProblem({ kind: "too_old", cli: CLI_INFO })).toContain("too old");
     expect(discoveryProblem({ kind: "app_too_old", daemon_version: "9.0.0", ipc_version: 9 })).toContain("9.0.0");
     expect(discoveryProblem({ kind: "not_answering", reason: "busy" })).toContain("not answering");
@@ -526,7 +526,7 @@ describe("refreshModelCredential", () => {
       const runtime = fakeRuntime(compatible(signIn));
       resume(runtime);
       await expect(refreshModelCredential({ client, runtime })).rejects.toThrow(
-        "The Pi Dash Agent needs a new sign-in."
+        "The Open Dash Agent needs a new sign-in."
       );
       expect(runtime.pidashAgentLogin).not.toHaveBeenCalled();
     }
@@ -536,7 +536,9 @@ describe("refreshModelCredential", () => {
     const runtime = fakeRuntime(compatible("expired"));
     runtime.pidashAgentLogin.mockRejectedValue(new Error("cli failed"));
     resume(runtime);
-    await expect(refreshModelCredential({ client, runtime })).rejects.toThrow("The Pi Dash Agent needs a new sign-in.");
+    await expect(refreshModelCredential({ client, runtime })).rejects.toThrow(
+      "The Open Dash Agent needs a new sign-in."
+    );
   });
 });
 

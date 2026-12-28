@@ -1,10 +1,10 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 
-import { createClient } from "@pidash/api-client";
+import { createClient } from "@open-dash/api-client";
 import { isTabAddressServed, loadSelfManagedMarker, tabHasInstanceGate } from "./tabAvailability.js";
 
 function clientReturning(config: unknown): { queryClient: QueryClient; apiClient: ReturnType<typeof createClient> } {

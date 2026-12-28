@@ -31,4 +31,4 @@ There is no workpad yet. Start one in this shape.
 
 Each run that does something: update **Keep in mind** and add one **Log** line, keeping the last ten. A run that only finds nothing changed adds nothing.{% if run.kind == "coding-task" %} A move to review or test is refused until this run has updated the workpad.{% endif %} Keep it to about 40 lines, with no pasted output.
 
-Your workpad is in `.pidash/workpad.md` (also shown above). Edit it, then run `pidash workpad update`; the file is always the full body. If the file is missing, run `pidash workpad get --to-file` first. If an update is rejected as changed, run `pidash workpad get --to-file` and re-apply your edit.
+Your workpad is in `.pidash/workpad.md` (also shown above). Edit it, then run `{{ cli }} workpad update`; the file is always the full body. If the file is missing, run `{{ cli }} workpad get --to-file` first. If an update is rejected as changed, run `{{ cli }} workpad get --to-file` and re-apply your edit.

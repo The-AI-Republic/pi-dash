@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycle favorite toggle (parity/specs/cycles.md §11, CYC-029). The row
@@ -12,7 +12,7 @@
 // The first add opens the sidebar favorites section live.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createFavorite, deleteFavorite, listFavorites, type CycleRow } from "@pidash/api-client";
+import { createFavorite, deleteFavorite, listFavorites, type CycleRow } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { applyOptimisticUpdate, type Rollback } from "../../../core/query/optimistic.js";

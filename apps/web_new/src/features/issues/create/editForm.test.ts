@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Edit rules for the modal (parity/specs/issues.md §11, ISS-124/ISS-126):
@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { IssuePatch } from "@pidash/api-client";
+import type { IssuePatch } from "@open-dash/api-client";
 
 import { emptyCreateForm, type CreateFormState } from "./createForm.js";
 import {

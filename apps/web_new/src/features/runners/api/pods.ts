@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pod writers and the project picker read (NEWFRONT-542, RUN-013–015).
@@ -7,7 +7,7 @@
 // dialogs open on failure and toast the reason.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createPod, deletePod, listProjects, updatePod, type PodCreateInput, type PodPatch } from "@pidash/api-client";
+import { createPod, deletePod, listProjects, updatePod, type PodCreateInput, type PodPatch } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { projectKeys } from "../../projects/index.js";

@@ -112,7 +112,7 @@ pub const DESKTOP_CLIENT: &str = "desktop";
 /// (`managed_runner/permissions.py:20`): dict messages render as-is
 /// (DRF `permission_denied` raises with the dict as `detail`, and the
 /// exception handler echoes it), so the wire body is the dict itself.
-pub const DESKTOP_DENIED_BODY: &str = "{\"error\":\"desktop_session_required\",\"detail\":\"This endpoint is available to the Pi Dash desktop app.\"}";
+pub const DESKTOP_DENIED_BODY: &str = "{\"error\":\"desktop_session_required\",\"detail\":\"This endpoint is available to the Open Dash desktop app.\"}";
 
 /// The desktop-only denial: 403 with the exact `IsDesktopSession`
 /// message body.
@@ -328,7 +328,7 @@ async fn post_token(
             error_response(status, serde_json::json!({ "error": code }))
         }
         Err(CredentialError::WalletEmpty { detail }) => {
-            // The Pi Dash Agent's wallet classification maps onto this
+            // The Open Dash Agent's wallet classification maps onto this
             // endpoint's transient arm, exactly as Django's
             // `_classify_credential_error` mapped a wallet failure onto
             // `gateway_unavailable` (503): the app keeps the current
@@ -537,7 +537,7 @@ mod tests {
     fn denial_body_is_byte_exact() {
         assert_eq!(
             DESKTOP_DENIED_BODY,
-            "{\"error\":\"desktop_session_required\",\"detail\":\"This endpoint is available to the Pi Dash desktop app.\"}"
+            "{\"error\":\"desktop_session_required\",\"detail\":\"This endpoint is available to the Open Dash desktop app.\"}"
         );
     }
 }

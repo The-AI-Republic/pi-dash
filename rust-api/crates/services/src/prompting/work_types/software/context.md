@@ -4,7 +4,11 @@ title: Repository context
 customizable: locked
 ---
 Repository:
-{% if repo.url %}
+{% if repo.repos %}
+{% for repo_entry in repo.repos %}- Remote: {{ repo_entry.url }}{% if repo.repos|length > 1 %} ({{ repo_entry.provider }}){% endif %}
+- Default branch: {{ repo_entry.base_branch or "(resolve with `git symbolic-ref --short refs/remotes/origin/HEAD` and drop the `origin/` prefix)" }}
+{% endfor %}- This issue's branch: {{ ("`" ~ repo.work_branch ~ "`") if repo.work_branch else "(none yet)" }}
+{% elif repo.url %}
 - Remote: {{ repo.url }}
 - Default branch: {{ repo.base_branch or "(resolve with `git symbolic-ref --short refs/remotes/origin/HEAD` and drop the `origin/` prefix)" }}
 - This issue's branch: {{ ("`" ~ repo.work_branch ~ "`") if repo.work_branch else "(none yet)" }}
@@ -21,5 +25,5 @@ This issue's {{ repo.code_review_term }}s (reuse an open one; never open a dupli
 {% endif %}
 {% if parent %}
 
-A parent issue's delivered work is its {{ repo.code_review_term }}s (`code_reviews` in `pidash issue get {{ parent.identifier }}`). When one is unmerged, this issue's change builds on its code.
+A parent issue's delivered work is its {{ repo.code_review_term }}s (`code_reviews` in `{{ cli }} issue get {{ parent.identifier }}`). When one is unmerged, this issue's change builds on its code.
 {% endif %}

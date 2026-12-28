@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Intake order menu (parity/specs/intake.md INT-011). Three sort fields
@@ -6,7 +6,7 @@
 // and every pick re-sorts server-side through `order_by`. Field picks
 // leave the menu open so the direction can follow in one visit.
 
-import { Button, Menu, type MenuEntry } from "@pidash/kit";
+import { Button, Menu, type MenuEntry } from "@open-dash/kit";
 import { ArrowUpDown, Check } from "lucide-react";
 import * as React from "react";
 

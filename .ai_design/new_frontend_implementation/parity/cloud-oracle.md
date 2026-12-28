@@ -9,7 +9,7 @@ SHA values only.
 ## Pin used
 
 - Overlay repo: `git@github.com:The-AI-Republic/private-pi-dash.git`,
-  reconciled at overlay HEAD `4a8e921` (2026-10-13).
+  reconciled at the overlay HEAD of 2026-10-13.
 - Overlay's pinned OSS SHA (`.oss-pin` at that HEAD): `2b46339`
   (`feat(web): project Schedulers settings tab + install/toggle/uninstall
 flow (#91)`, 2026-04-30, on `main`).

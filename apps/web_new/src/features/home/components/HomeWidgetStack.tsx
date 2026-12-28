@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Dashboard widget stack (SHELL-021–023; written from parity/specs/shell.md
@@ -13,8 +13,8 @@
 import * as React from "react";
 import { SlidersHorizontal } from "lucide-react";
 
-import { IconButton, Skeleton } from "@pidash/kit";
-import type { ProjectList } from "@pidash/api-client";
+import { IconButton, Skeleton } from "@open-dash/kit";
+import type { ProjectList } from "@open-dash/api-client";
 import { useWidgetPrefs } from "../api/widgetPrefs.js";
 import { orderWidgetPrefs, visibleWidgetPrefs, widgetSectionKind } from "../lib/widgets.js";
 import { RecentsWidget } from "./RecentsWidget.js";

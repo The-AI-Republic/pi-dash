@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace-not-found screen (AUTH-024 Case A, from parity/specs/auth.md).
@@ -8,7 +8,7 @@
 // somewhere, or workspace creation when they belong nowhere.
 
 import { Link, useNavigate } from "@tanstack/react-router";
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { LogOut } from "lucide-react";
 import * as React from "react";
 
@@ -46,7 +46,7 @@ export function WorkspaceNotFoundScreen({ email, workspaceSlug }: WorkspaceNotFo
   return (
     <div className="flex min-h-screen flex-col bg-(--bg)">
       <header className="flex items-center justify-between gap-(--space-4) p-(--space-6)">
-        <span className="text-emphasis text-(--text)">Pi Dash</span>
+        <span className="text-emphasis text-(--text)">Open Dash</span>
         <div className="flex items-center gap-(--space-2)">
           <span className="text-body text-(--text-muted)">{email}</span>
           <IconButton label="Sign out" size="small" onClick={handleSignOut}>

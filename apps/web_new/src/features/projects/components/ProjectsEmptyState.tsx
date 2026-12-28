@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Projects-list empty states (SHELL-026, SHELL-027). Three variants with
@@ -6,7 +6,7 @@
 // role-gated creation action, the no-match and empty-archive states are
 // informational. The creation dialog itself arrives with NEWFRONT-284;
 // this component only raises the request through onCreate.
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 export type ProjectsEmptyVariant = "first-run" | "no-match" | "empty-archive";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Members tab reads (parity/specs/project-settings-members.md §"Member
@@ -28,7 +28,7 @@ import {
   type ProjectMemberRoleList,
   type ProjectUpdateInput,
   type WorkspaceMemberList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { REFERENCE_STALE_TIME_MS, workspaceScope } from "../../../core/query/client.js";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public API of the issues feature. Other features import only from here.
@@ -223,8 +223,8 @@ export type { DescriptionHistoryProps, VersionAuthor } from "./detail/Descriptio
 export { IssueDescriptionField } from "./detail/IssueDescriptionField.js";
 export type { IssueDescriptionFieldProps, RestoredDescription } from "./detail/IssueDescriptionField.js";
 export { IssueDetailRoot } from "./detail/IssueDetailRoot.js";
-export { IssueAgentActionsEntry } from "./detail/lazyAgentActions.js";
-export type { IssueAgentActionsEntryProps } from "./detail/lazyAgentActions.js";
+export { IssueReTickActionEntry, IssueRunRowEntry } from "./detail/lazyAgentActions.js";
+export type { IssueReTickActionEntryProps, IssueRunRowEntryProps } from "./detail/lazyAgentActions.js";
 export {
   PARENT_BANNER_LABEL,
   ParentBanner,

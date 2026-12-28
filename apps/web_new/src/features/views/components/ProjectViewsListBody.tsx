@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project views list body (parity/specs/views.md §3, VIEW-008-011). Renders
 // exactly one state for the resolved body: skeleton, error, zero-views,
 // no-match, or one row per visible view.
 
-import type { SavedView, WorkspaceMember } from "@pidash/api-client";
+import type { SavedView, WorkspaceMember } from "@open-dash/api-client";
 import * as React from "react";
 
 import { findViewOwner, type ProjectViewsBodyState } from "../lib/projectViews.js";

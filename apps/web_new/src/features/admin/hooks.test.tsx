@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { InstanceBootstrap, InstancePatch, LoopJobList, Transport, TransportInit } from "@pidash/api-client";
+import type { InstanceBootstrap, InstancePatch, LoopJobList, Transport, TransportInit } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,9 +22,9 @@ vi.mock("../../shared/shell/index.js", async (importOriginal) => {
   };
 });
 
-vi.mock("@pidash/kit", () => ({ showToast: vi.fn(() => toastHarness.progressId) }));
+vi.mock("@open-dash/kit", () => ({ showToast: vi.fn(() => toastHarness.progressId) }));
 
-import { showToast } from "@pidash/kit";
+import { showToast } from "@open-dash/kit";
 import { createAppClient, resetAppClient } from "../../core/api/client.js";
 import { getToastManager, notifyError, notifySuccess } from "../../shared/shell/index.js";
 import type { CloudEntrySessionState } from "./cloudEntry.js";
@@ -156,7 +156,7 @@ describe("useInstanceBootstrap", () => {
       created_by: null,
       updated_by: null,
       deleted_at: null,
-      instance_name: "Pi Dash",
+      instance_name: "Open Dash",
       whitelist_emails: null,
       instance_id: "instance-1",
       current_version: "1.0.0",
@@ -551,7 +551,7 @@ describe("useUpdateGeneralSettings", () => {
   function cachedBootstrap(): InstanceBootstrap {
     return {
       config: { enable_signup: true },
-      instance: { ...storedRow({ instance_name: "Pi Dash", is_telemetry_enabled: true }), workspaces_exist: true },
+      instance: { ...storedRow({ instance_name: "Open Dash", is_telemetry_enabled: true }), workspaces_exist: true },
     } as InstanceBootstrap;
   }
 

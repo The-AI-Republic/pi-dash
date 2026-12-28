@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Transfer eligibility and destination options (parity/specs/cycles.md
@@ -6,7 +6,7 @@
 // share the transferable count and the open-only destination rule; only
 // the snapshot clause differs between the two gates.
 
-import type { CycleListItem } from "@pidash/api-client";
+import type { CycleListItem } from "@open-dash/api-client";
 
 /** The row fields the transfer gates read. */
 export interface TransferableCycle {

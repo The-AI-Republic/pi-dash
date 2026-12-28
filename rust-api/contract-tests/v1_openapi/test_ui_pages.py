@@ -21,7 +21,7 @@ def test_swagger_ui_shape():
     assert r.status_code == 200
     assert "text/html" in r.headers["content-type"]
     body = r.text
-    assert "<title>The Pi Dash REST API</title>" in body
+    assert "<title>The Open Dash REST API</title>" in body
     assert "swagger-ui-bundle" in body
     assert 'url: "/api/schema/"' in body
     assert CSRF_PATTERN.search(body), "expected per-render CSRF token"
@@ -33,7 +33,7 @@ def test_redoc_shape():
     assert r.status_code == 200
     assert "text/html" in r.headers["content-type"]
     body = r.text
-    assert "<title>The Pi Dash REST API</title>" in body
+    assert "<title>The Open Dash REST API</title>" in body
     assert "<redoc spec-url=\"/api/schema/\">" in body
 
 

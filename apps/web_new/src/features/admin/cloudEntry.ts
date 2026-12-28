@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cloud god-mode entry decision (ADM-074-079, from
@@ -7,7 +7,7 @@
 // spinner, OIDC bounce, terminal denied, or retryable error — never by
 // instance setup state, and never by guessing on ambiguity (the
 // loop-avoiding classification behind NEWFRONT-496 is load-bearing).
-import type { AdminSession, CloudAuthProbe } from "@pidash/api-client";
+import type { AdminSession, CloudAuthProbe } from "@open-dash/api-client";
 
 /** Admin-check verdicts the entry branches on. */
 export type CloudEntrySessionState = "pending" | "admin" | "anonymous" | "forbidden" | "error";

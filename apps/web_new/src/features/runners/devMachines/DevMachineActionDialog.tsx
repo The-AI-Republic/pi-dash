@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Machine action confirmation (NEWFRONT-555, RUN-038–040). One dialog serves
@@ -6,7 +6,7 @@
 // path is inert and the confirm shows its working state; a failure keeps the
 // dialog open for a retry while the page toasts the reason.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { MACHINE_ACTION_COPY, type MachineAction } from "./model.js";

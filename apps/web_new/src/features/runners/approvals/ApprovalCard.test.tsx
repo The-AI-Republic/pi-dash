@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One pending-approval card (NEWFRONT-547, RUN-023/RUN-024). The card
 // shows the owning run, request time, kind heading, reason, expiry and
 // full payload; the three decision buttons share one loading flag.
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { ApprovalRequest } from "@pidash/api-client";
+import type { ApprovalRequest } from "@open-dash/api-client";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 

@@ -43,7 +43,7 @@ pub struct SwitchAccount {
     pub email: Option<String>,
 }
 
-/// The plan for one `pidash auth login`: nothing to do, or a switch.
+/// The plan for one `opendash auth login`: nothing to do, or a switch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SwitchPlan {
     /// Same account (or nothing signed in yet): no parking.
@@ -303,7 +303,7 @@ pub fn confirm_switch(
     let incoming = incoming_email.unwrap_or("this account");
     if active > 0 {
         println!();
-        println!("Pi Dash on this computer is running {active} task(s) for {previous};");
+        println!("Open Dash on this computer is running {active} task(s) for {previous};");
         println!(
             "signing in as {incoming} stops them (they end as failed and can be retried by hand)."
         );

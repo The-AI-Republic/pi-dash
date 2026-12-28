@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Duplicate row shaping for the detail popover (ISS-231). Pure: the
 // detail excludes the viewed item and caps the list, and the address is
 // built from the hit's own project and sequence.
 
-import type { IssueSearchHit } from "@pidash/api-client";
+import type { IssueSearchHit } from "@open-dash/api-client";
 
 /** Most rows the popover lists; the rest stay behind the count. */
 export const DUPLICATE_ROW_CAP = 5;

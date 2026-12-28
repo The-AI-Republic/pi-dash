@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Built-in contact availability (NEWFRONT-553, RUN-033): the contact is
@@ -14,8 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const contracts = vi.hoisted(() => ({ getPidashAgentProfile: vi.fn() }));
 const platformState = vi.hoisted(() => ({ localChat: true }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contracts };
 });
 vi.mock("../../../core/platform/index.js", () => ({
@@ -68,7 +68,7 @@ describe("pidashAgentContactAvailability", () => {
   it("translates an available answer and a refusal", () => {
     expect(pidashAgentContactAvailability(profile(true))).toEqual({ unavailableReason: null });
     expect(pidashAgentContactAvailability(profile(false, "managed_runner_disabled"))).toEqual({
-      unavailableReason: "The Pi Dash Agent is switched off on this server.",
+      unavailableReason: "The Open Dash Agent is switched off on this server.",
     });
     expect(pidashAgentContactAvailability(profile(false, "odd_code"))).toEqual({ unavailableReason: "odd_code" });
   });
@@ -126,6 +126,6 @@ describe("usePidashAgentContact", () => {
     platformState.localChat = true;
     contracts.getPidashAgentProfile.mockRejectedValue({ code: 500 });
     const { result } = setup();
-    await waitFor(() => expect(result.current[0]?.unavailableReason).toBe("Pi Dash Agent is unavailable."));
+    await waitFor(() => expect(result.current[0]?.unavailableReason).toBe("Open Dash Agent is unavailable."));
   });
 });

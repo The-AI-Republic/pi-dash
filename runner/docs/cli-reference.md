@@ -44,6 +44,34 @@ state, state_group}`) plus `has_open_blockers` (true while any
   Single-item reads also carry `relations`: every relation grouped by
   type, each `{id, identifier, name, state, state_group}` (see
   `pidash issue relations <identifier>`.
+  Single-item reads also carry `active_run`, the run occupying the
+  issue's run slot (`null` when none does): `{id, status, runner_id,
+  created_at, assigned_at, started_at, age_seconds,
+  runner_last_heartbeat_at, branch}`. `branch` is the run's working
+  branch, `null` until one is known: the branch pinned at dispatch until
+  the run starts, then the issue's `git_work_branch`. `runner_id` and
+  `runner_last_heartbeat_at` are `null` unless you may view that runner.
+- `pidash issue busy <identifier>` — check whether an agent run owns the
+  issue's branch **before you push to it**. Prints `{issue, busy,
+owned_by_caller, branch, active_run, advice}`. `busy` is `true` while
+  another agent run is active on the issue (from `queued` on);
+  `owned_by_caller` is `true` when that run is your own (`PIDASH_RUN_ID`),
+  and then `busy` is `false`. Any non-null `active_run` counts as busy,
+  even one without an `id`. `branch` is `active_run.branch` (an explicit
+  `null` stays `null`); only a block without a `branch` key, or an idle
+  issue, falls back to the issue's `git_work_branch`. Read-only: it takes no lock, and
+  exits 0 whenever the read succeeds — check `busy`. It fails (exit 5)
+  when the server's issue read has no `active_run` key (a server that
+  predates it), because an active run would not show, and when
+  `active_run` is neither `null` nor an object; treat that as busy. The
+  server already falls back to the issue's `git_work_branch` when the
+  run has no pinned branch, so `branch: null` means no branch is known
+  yet. **Convention:** an
+  agent working outside the issue's run (a coordinator, a reviewer, a
+  person's script) that finds `busy: true` must not push to `branch`;
+  it comments on the issue with the finding or fix instead, and the
+  owning run picks it up. Check again just before the push, not only at
+  the start of the work.
 - `pidash issue list --project <PROJ-or-UUID> [--cursor <c>] [--per-page <N>] [--order-by <field>]` — list work items in a project.
   `--project` accepts either the workspace-scoped slug (e.g. `ENG`) or a
   project UUID. Returns the server's paginated envelope `{count,
@@ -65,13 +93,18 @@ total_count, next_cursor, prev_cursor, next_page_results, results:
     "state_group": "open" (or the alias you passed)), `--parent
 <PROJ-123|UUID|none>` (`none` = top-level only), `--label
 <name-or-UUID>`, `--priority <urgent|high|medium|low|none>`. Add
-    `--fields id,sequence_id,name,state,parent` for a small payload.
+    `--fields id,sequence_id,name,state,parent` for a small payload. Each
+    item's `state` is the state UUID; `state_detail` is `{name, group}` for
+    it (null when the item has no state), so `--fields state_detail` is
+    enough to count done children without a `pidash state list` join. Pass
+    `--state-group all` with it: the default `open` filter leaves the done
+    children out.
     Example: `pidash issue list --project ENG --parent ENG-12 --state Backlog --fields id,sequence_id,name,state`
     lists the Backlog sub-issues of `ENG-12` in one call — prefer this over
     paging the whole project and calling `pidash issue get <identifier>` on each item.
     `--parent` is also how a later run finds the children an earlier run
     already created, so a split never files duplicates.
-- `pidash issue create --project <PROJ-or-UUID> --title <title> [--description <md>] [--description-file <path>] [--priority <priority>] [--state <state-name-or-UUID>] [--parent <PROJ-123-or-UUID>] [--label <name-or-UUID>]` —
+- `pidash issue create --project <PROJ-or-UUID> --title <title> [--description <md>] [--description-file <path>] [--priority <priority>] [--state <state-name-or-UUID>] [--parent <PROJ-123-or-UUID>] [--label <name-or-UUID>] [--assignee <user>] [--output <json|id>]` —
   file a new work item under the named project. Use this for capturing
   **discovered scope that does not belong on the current issue** (a
   follow-up bug, a separated task, a missing prerequisite), or — with
@@ -80,20 +113,34 @@ total_count, next_cursor, prev_cursor, next_page_results, results:
   of the current run. `--parent` attaches the
   new item as a sub-issue of the given issue (project-scoped identifier
   like `PROJ-123`, or a raw UUID); the server validates the parent.
-  `--label` attaches labels that **already exist** in the project. Mention
+  `--label` attaches labels that **already exist** in the project.
+  `--assignee` assigns a person (see "Assignees" below). Mention
   the new issue's identifier in your comment so a person can find it.
   The description is markdown and keeps its structure (headings, nested
   and task lists, code blocks, tables). For a long or multi-line body,
   write it to a file or pipe it with `--description-file -` instead of
   quoting it inline, since shell quoting of long markdown is error-prone.
-  Empty input is an error.
+  Empty input is an error. It prints the created work item as JSON: the
+  server payload (`id`, `project`, `sequence_id`, `name`, `state`, …, plus
+  an absolute `url` when the deployment has a web base URL) and an
+  `identifier` (`PROJ-123`) — the key to use in comments and as the
+  identifier argument of later issue commands. `--output id` prints only
+  the identifier and a newline, for scripts. The identifier comes from the
+  created item's `url`, or, when a successful create response has none,
+  from reading its project after the create; if neither works, the JSON
+  omits `identifier` and `--output id` exits 7 naming the created item:
+  the write is committed, do not retry it. An unknown project exits 4 and
+  creates nothing. If the create POST itself fails (for example exit 5 on
+  an HTTP 5xx), the item may still have been created: check with
+  `issue list` or `issue search` before retrying, or the retry can create
+  a duplicate.
 - `pidash issue patch <identifier> --state <state-name>` — move another
   issue to a different state. The name is case-insensitive; the CLI
   resolves it to a UUID for you. You can also pass a state UUID directly.
   A run moves its own issue with the `run finish` command, not this: the
   server refuses a run moving its own issue to Done, Cancelled or a stage
   the project switched off.
-- `pidash issue patch <identifier> [--title <s>] [--description <md>] [--description-file <path>] [--priority <priority>] [--parent <PROJ-123-or-UUID>] [--clear-parent] [--add-label <name-or-UUID>] [--remove-label <name-or-UUID>] [--label <name-or-UUID>] [--clear-labels] [--work-type <key> --clear-work-type] [--git-work-branch <branch>]` —
+- `pidash issue patch <identifier> [--title <s>] [--description <md>] [--description-file <path>] [--priority <priority>] [--parent <PROJ-123-or-UUID>] [--clear-parent] [--add-label <name-or-UUID>] [--remove-label <name-or-UUID>] [--label <name-or-UUID>] [--clear-labels] [--work-type <key> --clear-work-type] [--assignee <user>] [--clear-assignees] [--git-work-branch <branch>]` —
   update other fields. At least one flag is required. `--parent`
   re-parents the issue under the given issue (identifier or UUID), e.g. to
   attach an existing issue to a tracking parent; `--clear-parent`
@@ -110,6 +157,26 @@ total_count, next_cursor, prev_cursor, next_page_results, results:
   description for planning or progress tracking.
   The one case where `--description` is correct is recording the child
   list on a **tracking parent** after a split.
+
+Assignees. `--assignee <user>` takes a user UUID, display name, email or
+full name (case-insensitive) and is repeatable for several people. On
+`issue patch` it **replaces** the issue's assignees with exactly the ones
+given; `--clear-assignees` unassigns everyone, and the two are mutually
+exclusive. Every value — a UUID included — must be a member of the issue's
+project: an unknown or ambiguous one exits non-zero, writes nothing, and
+the error's `detail` lists the members, so correct from that list (or
+`pidash member list`) rather than guessing. Assigning a person changes
+only who owns the work: it never starts an agent run. If the server still
+leaves someone off (an inactive member or a guest), the printed JSON
+carries `assignees_not_applied` with their UUIDs.
+
+```sh
+pidash member list --project ENG
+pidash issue patch ENG-42 --assignee owner@example.com
+pidash issue create --project ENG --title <title> --assignee dev2 --assignee 11111111-1111-1111-1111-111111111111
+pidash issue patch ENG-42 --clear-assignees
+```
+
 - `pidash issue move <identifier> --project <PROJ-or-UUID>` — move a work
   item into another project in the same workspace.
 - `pidash issue attach-review <identifier> --url <url>` — attach a GitHub
@@ -150,6 +217,16 @@ cap}`: a refusal (`wait_cap_reached` once the one-pool allowance is
   grouped by type from its side (`blocked_by`, `blocking`,
   `relates_to`, …), each `{id, identifier, name, state, state_group}`.
   `pidash issue get <identifier>` carries the same block as `relations`.
+- `pidash issue tree <identifier> [--recursive] [--open]` — an epic's
+  progress in one call: the parent, its children and a rollup. Prints
+  `{issue, recursive, rollup, children, truncated}`; `rollup` is
+  `{total, done, open, by_state_group}`, where `done` counts completed
+  **and** cancelled children (both are closed). Each child carries
+  `{id, identifier, name, state, state_group, priority, parent, depth,
+assignees, active_run}` (`active_run` is `{id, status}` or `null`).
+  `--recursive` walks every descendant depth-first and rolls them all up;
+  `--open` lists only the open children (the rollup still counts all).
+  Backed by `GET .../work-items/<id>/tree/[?recursive=true]`.
 - `pidash issue search <query> [--project <PROJ-or-UUID>] [--status <status>] [--state-group <group>] [--since <iso8601>] [--limit <N>] [--sort <order>]` —
   full-text search across work item titles, descriptions, **and** comments.
   Use this to recover historical context: check whether a similar issue has
@@ -285,6 +362,13 @@ results: [...]}`; while `next_page_results` is `true`, pass
   page (and `pidash page unarchive <page-id> --project <PROJ-or-UUID>` to
   restore it). Do **not** archive a page you did not create unless the
   issue asks you to.
+- `pidash page move <page-id> --project <PROJ-or-UUID> --to <PROJ-or-UUID>` —
+  move a page, with its sub-pages, to another project of the workspace.
+  The page keeps its id, owner, body and history; a sub-page moved on its
+  own becomes a top-level page. Prints the page as seen in the target.
+  You must be a member (or admin) of both projects (exit 3 otherwise); a
+  locked page or an archived target exits 2. Only move a page when the
+  issue asks you to.
 
 ## Label
 
@@ -337,6 +421,13 @@ when you genuinely mean "these and nothing else". A label named in both
 label must already exist in the issue's project: an unknown name exits
 non-zero and the error's `detail` lists the labels that do exist, so
 correct from that list rather than guessing.
+
+## Member
+
+- `pidash member list [--project <PROJ-or-UUID>]` — list the project's
+  members as a JSON array of users (`id`, `display_name`, `first_name`,
+  `last_name`, `email`, …). Read it to turn a person's name into the
+  UUID `--assignee` also accepts, or to check who can be assigned at all.
 
 ## State
 
@@ -518,6 +609,14 @@ result reference.
     runs switched off is refused with the list of valid states.
   - A repeated call changes nothing: re-running the same call after a
     success is a no-op.
+  - Draft pull requests: with `--result done` into a review, test or
+    completed state, the run's open draft pull requests (the GitHub
+    reviews attached to the issue and the current branch's pull request)
+    are marked ready for review with `gh pr ready` after the move. Any
+    other finish keeps them drafts and appends to the comment (when the
+    run sends one) which pull requests stay drafts and why. The runner setting
+    `[runner.pull_requests] mark_ready_on_finish = false` turns both off.
+    Failures are notes on stderr and never fail the finish.
 - `pidash run yield --outcome <outcome> [--note <line>] [--stop-ticking] [--run-id <uuid>]` —
   report a scheduler run's outcome. Optional; when you send it, make it
   your **last** `pidash` command. The outcome is recorded on the run for

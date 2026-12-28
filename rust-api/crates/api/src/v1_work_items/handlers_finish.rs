@@ -67,9 +67,9 @@ use super::handlers_actions::{
 };
 use super::handlers_core::{
     app_origin, drain_outcome_pod, fetch_issue_for_write, fetch_project_for_write, now_utc,
-    render_write_response, require_gate,
+    render_current_instance, require_gate,
 };
-use super::perms::{run_belongs_to, V1WorkItemsRoute, RUN_ID_HEADER};
+use super::perms::{run_belongs_to, run_id_header, V1WorkItemsRoute};
 
 /// The hand-off cap, in characters (§8.2).
 pub const HANDOFF_MAX_CHARS: usize = 20_000;
@@ -541,8 +541,7 @@ async fn finish_inner(
         Ok(req) => req,
         Err(refusal) => return Ok(refusal.into_response()),
     };
-    let header_run = headers
-        .get(RUN_ID_HEADER)
+    let header_run = run_id_header(headers)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .trim();
@@ -717,7 +716,7 @@ async fn finish_inner(
             Err(denial) => return Ok(denial.into_response()),
         };
         let current_rendered =
-            match render_write_response(&pre.pool, &current, &tz, web_base.as_deref()).await {
+            match render_current_instance(&pre.pool, &current, &tz, web_base.as_deref()).await {
                 Ok(rendered) => rendered,
                 Err(denial) => return Ok(denial.into_response()),
             };
@@ -972,6 +971,7 @@ async fn fetch_state_choices(pool: &PgPool, project_id: Uuid) -> Result<Vec<Stat
         .filter(states::Column::ProjectId.eq(project_id))
         .filter(states::Column::DeletedAt.is_null())
         .filter(states::Column::Group.ne("triage"))
+        .filter(states::Column::IsHidden.eq(false))
         .order_by_asc(states::Column::Sequence)
         .into_tuple()
         .all(&sea_orm_connection(pool))

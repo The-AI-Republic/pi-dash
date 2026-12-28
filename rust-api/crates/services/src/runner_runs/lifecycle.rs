@@ -35,8 +35,8 @@ use pidash_db::app_pages::strip::{django_strip_tags, ml_strip_tags};
 use pidash_db::entity as orm;
 use pidash_db::runner_runs::agent_run;
 use pidash_types::runner_runs::{
-    classify_failure, classify_run_error_for_reason, enrich_run_error, merge_usage, AgentRunStatus,
-    RefusalCategory, RunFailureReason, RunnerInfo,
+    classify_failure, classify_run_error_for_reason, enrich_run_error_for_reason, merge_usage,
+    AgentRunStatus, RefusalCategory, RunFailureReason, RunnerInfo,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -47,6 +47,7 @@ use super::{
     ISSUE_COLUMNS, PROJECT_COLUMNS, STATE_COLUMNS,
 };
 use crate::orchestration::clock::FailureClockEffect;
+use crate::orchestration::quota_resume::QuotaResume;
 
 /// `PROJECT_MOVE_HANDOFF_CONFIG_KEY`
 /// (`orchestration/service.py:57`): the `run_config` key whose
@@ -382,15 +383,28 @@ impl CommentPlan {
         }
     }
 
+    /// Plain `SYSTEM` comment (the sample result, PDASHOSS01-395):
+    /// speaker label and run stay at their defaults (`""` / null).
+    pub fn system(comment_html: String) -> Self {
+        Self {
+            comment_stripped: ml_strip_tags(&comment_html),
+            description_stripped: django_strip_tags(&comment_html),
+            comment_html,
+            speaker: CommentSpeaker::System,
+            speaker_label: String::new(),
+            speaker_agent_run_id: None,
+        }
+    }
+
     /// Failure comment (`_post_failure_comment:390-399`): `SYSTEM` /
-    /// `"Pi Dash"` / run id.
+    /// `"Open Dash"` / run id.
     pub fn failure(comment_html: String, run_id: Uuid) -> Self {
         Self {
             comment_stripped: ml_strip_tags(&comment_html),
             description_stripped: django_strip_tags(&comment_html),
             comment_html,
             speaker: CommentSpeaker::System,
-            speaker_label: "Pi Dash".to_owned(),
+            speaker_label: "Open Dash".to_owned(),
             speaker_agent_run_id: Some(run_id),
         }
     }
@@ -756,7 +770,12 @@ pub fn plan_terminal_updates(
         } else {
             String::new()
         };
-        let enriched = enrich_run_error(Some(detail), inputs.runner, Some(&model_owned));
+        let enriched = enrich_run_error_for_reason(
+            Some(detail),
+            inputs.runner,
+            Some(&model_owned),
+            updates.failure_reason.as_deref(),
+        );
         updates.error = Some(truncate_chars(&enriched, RUN_ERROR_MAX_CHARS));
     }
     if inputs.status == AgentRunStatus::Refused {
@@ -916,7 +935,9 @@ pub fn failure_comment_gate(
     if effect.free_retry {
         return FailureCommentGate::Suppress;
     }
-    if plan.infra && !effect.clock_stopped {
+    // A provider-quota auto-resume (PDASHOSS01-512) always posts: the issue
+    // waits hours for the reset and the comment is what says so.
+    if plan.infra && !effect.clock_stopped && effect.quota_resume.is_none() {
         return FailureCommentGate::Suppress;
     }
     FailureCommentGate::Post {
@@ -926,6 +947,22 @@ pub fn failure_comment_gate(
 
 /// The paused paragraph's text (`_post_failure_comment`).
 const CLOCK_STOPPED_PARAGRAPH: &str = "Automatic runs on this issue are paused — no further tick budget will be spent on this failure. Once it is fixed, press Re-tick (or Run AI) to resume.";
+
+/// The auto-resume paragraph for a provider-quota failure (PDASHOSS01-512),
+/// in place of the paused paragraph. Re-tick is not offered: the clock is
+/// still armed, so only Run AI starts a run sooner.
+pub fn quota_resume_paragraph(resume: &QuotaResume) -> String {
+    let at = resume.at.format("%b %-d, %Y %H:%M UTC");
+    if resume.reset_known {
+        format!(
+            "Automatic runs on this issue are paused until the provider quota resets. Open Dash will resume the issue on its own after {at}. Press Run AI to try sooner."
+        )
+    } else {
+        format!(
+            "Automatic runs on this issue are paused. The provider didn't say when the quota resets, so Open Dash will try again on its own after {at}. Press Run AI to try sooner."
+        )
+    }
+}
 
 /// Where a run ran, for the trailing `Runner:` line (NEWPIDASH-253,
 /// DIFF-42). `machine` is already resolved (dev-machine label, else
@@ -1003,6 +1040,19 @@ impl FailureCommentPlan {
         clock_stopped: bool,
         runner: Option<&RunnerIdentity>,
     ) -> RenderedFailureComment {
+        self.render_with_quota_resume(failure_reason, clock_stopped, None, runner)
+    }
+
+    /// [`Self::render`] plus the provider-quota auto-resume paragraph
+    /// (PDASHOSS01-512) when the clock effect planned one; it takes the
+    /// paused paragraph's place.
+    pub fn render_with_quota_resume(
+        &self,
+        failure_reason: &str,
+        clock_stopped: bool,
+        quota_resume: Option<&QuotaResume>,
+        runner: Option<&RunnerIdentity>,
+    ) -> RenderedFailureComment {
         let reason = py_strip(failure_reason);
         let label = RunFailureReason::from_value(reason)
             .map(|known| known.label())
@@ -1025,7 +1075,12 @@ impl FailureCommentPlan {
                 escape_html(&suffix)
             ));
         }
-        if clock_stopped {
+        if let Some(resume) = quota_resume {
+            html.push_str(&format!(
+                "<p>{}</p>",
+                escape_html(&quota_resume_paragraph(resume))
+            ));
+        } else if clock_stopped {
             html.push_str(&format!("<p>{}</p>", escape_html(CLOCK_STOPPED_PARAGRAPH)));
         }
         if !self.detail.is_empty() {
@@ -1916,7 +1971,7 @@ mod tests {
         assert_eq!(failure.comment_stripped, "Run failed.boom detail");
         assert_eq!(failure.description_stripped, "Run failed.boom detail");
         assert_eq!(failure.speaker, CommentSpeaker::System);
-        assert_eq!(failure.speaker_label, "Pi Dash");
+        assert_eq!(failure.speaker_label, "Open Dash");
         assert_eq!(failure.speaker_agent_run_id, Some(Uuid::nil()));
     }
 
@@ -2399,15 +2454,43 @@ mod tests {
                 "",
                 py_strip(reason),
                 streak,
+                detail,
+                chrono::Utc::now(),
             );
             let plan = plan_failure_comment(detail, Uuid::nil());
             let rendered = match failure_comment_gate(&plan, reason, effect) {
                 FailureCommentGate::Suppress => None,
-                FailureCommentGate::Post { clock_stopped } => {
-                    Some(plan.render(reason, clock_stopped, None))
-                }
+                FailureCommentGate::Post { clock_stopped } => Some(plan.render_with_quota_resume(
+                    reason,
+                    clock_stopped,
+                    effect.quota_resume.as_ref(),
+                    None,
+                )),
             };
             let case = format!("({detail:?}, {reason:?}, streak={streak}, armed={armed})");
+            // PDASHOSS01-512 (DIFF-81): an armed quota failure within the
+            // resume attempts no longer stops the clock. Django's row posts
+            // the paused paragraph and notifies; the new system posts the
+            // same comment with the auto-resume paragraph in its place and
+            // raises no clock-stopped notification.
+            if let Some(resume) = effect.quota_resume.as_ref() {
+                assert_eq!(
+                    py_strip(reason),
+                    "agent_error.provider_quota_limit",
+                    "only quota resumes {case}"
+                );
+                let django = row["html"].as_str().expect("Django posts quota rows");
+                let paused = format!("<p>{}</p>", escape_html(CLOCK_STOPPED_PARAGRAPH));
+                assert!(django.contains(&paused), "Django paused paragraph {case}");
+                let expected = django.replace(
+                    &paused,
+                    &format!("<p>{}</p>", escape_html(&quota_resume_paragraph(resume))),
+                );
+                let rendered = rendered.as_ref().expect("quota resume posts");
+                assert_eq!(rendered.comment.comment_html, expected, "html {case}");
+                assert!(!rendered.clock_stopped, "no clock-stopped notice {case}");
+                continue;
+            }
             // NEWPIDASH-253 (DIFF-42): daemon-shutdown details always post
             // in the new system (infra list is stalled-only, and
             // `daemon_restart` is exempt from the free-retry gate), so
@@ -2540,6 +2623,62 @@ mod tests {
     }
 
     #[test]
+    fn terminal_failed_quota_names_provider_runner_and_reset() {
+        // PDASHOSS01-435: the stored error (and so the run record's
+        // `error_diagnostic.quota` and the failure comment) names the
+        // provider account, the runner and the reset time.
+        let detail = json!(
+            "Core error: You've hit your usage limit. Upgrade to Pro or try again at 3:05 PM.\n\nError trace:\n- watchdog: agent reported failure"
+        );
+        let reason = json!("agent_crash");
+        let null = Value::Null;
+        let caps = json!(["agent:codex"]);
+        let runner = RunnerInfo {
+            name: Some("mini-codex-01"),
+            host_label: Some(""),
+            capabilities: Some(&caps),
+            dev_machine: None,
+        };
+        let mut inputs =
+            terminal_inputs(AgentRunStatus::Failed, &null, &detail, &null, &null, &null);
+        inputs.runner_failure_reason = &reason;
+        inputs.runner = Some(&runner);
+        let updates = plan_terminal_updates(&inputs).expect("plans");
+        assert_eq!(
+            updates.failure_reason.as_deref(),
+            Some("agent_error.provider_quota_limit")
+        );
+        let error = updates.error.expect("error written");
+        assert!(error.starts_with(
+            "Provider quota limit: Codex on runner \"mini-codex-01\"; resets at 3:05 PM.\nProvider: Codex\nRunner: mini-codex-01\nResets at: 3:05 PM\nProvider message: You've hit your usage limit."
+        ));
+        let diagnostic =
+            classify_run_error_for_reason(Some(&error), updates.failure_reason.as_deref())
+                .expect("classifies");
+        let quota = diagnostic.quota.expect("quota context");
+        assert_eq!(quota.provider.as_deref(), Some("Codex"));
+        assert_eq!(quota.runner_name.as_deref(), Some("mini-codex-01"));
+        assert_eq!(quota.resets_at.as_deref(), Some("3:05 PM"));
+        assert_eq!(
+            diagnostic.action,
+            "The Codex account on runner \"mini-codex-01\" is out of quota or credits (resets 3:05 PM). Add credits or raise the limit, then re-run."
+        );
+
+        // No reset time reported: provider and runner are still named.
+        let detail = json!("API Error: 402 Your credit balance is too low");
+        inputs.error_detail = &detail;
+        let updates = plan_terminal_updates(&inputs).expect("plans");
+        let error = updates.error.expect("error written");
+        assert!(error.contains("Provider: Codex\nRunner: mini-codex-01\nResets at: not reported\n"));
+        let quota = classify_run_error_for_reason(Some(&error), updates.failure_reason.as_deref())
+            .and_then(|d| d.quota)
+            .expect("quota context");
+        assert_eq!(quota.resets_at, None);
+        assert_eq!(quota.provider.as_deref(), Some("Codex"));
+        assert_eq!(quota.runner_name.as_deref(), Some("mini-codex-01"));
+    }
+
+    #[test]
     fn terminal_failed_classifies_raw_detail_with_runner_reason() {
         let detail = json!("401 Unauthorized");
         let reason = json!("agent_crash");
@@ -2608,7 +2747,7 @@ mod tests {
         );
         assert_eq!(
             gold["comment"].get("speaker_label").and_then(Value::as_str),
-            Some("Pi Dash")
+            Some("Open Dash")
         );
         assert_eq!(plan.speaker, CommentSpeaker::System);
         // Detail is stripped before render.
@@ -2659,8 +2798,8 @@ mod tests {
         // DIFF-42: the gate never silently free-retries a daemon stop.
         let plan = plan_failure_comment("daemon shutdown requested (SIGTERM)", Uuid::nil());
         let free_retry = FailureClockEffect {
-            clock_stopped: false,
             free_retry: true,
+            ..FailureClockEffect::default()
         };
         match failure_comment_gate(&plan, "daemon_restart", free_retry) {
             FailureCommentGate::Post {
@@ -2677,7 +2816,7 @@ mod tests {
         // The clock-stopped flag still flows through for daemon_restart.
         let stopped = FailureClockEffect {
             clock_stopped: true,
-            free_retry: false,
+            ..FailureClockEffect::default()
         };
         assert_eq!(
             failure_comment_gate(&plan, "daemon_restart", stopped),

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module quick-menu assembly (parity/specs/modules.md §4.5, MOD-017).
@@ -10,7 +10,7 @@
 // The row/card menu and the detail header menu assemble from this one
 // model, so the entries never drift between surfaces.
 
-import { ARCHIVABLE_MODULE_STATUSES, type ModuleStatus } from "@pidash/api-client";
+import { ARCHIVABLE_MODULE_STATUSES, type ModuleStatus } from "@open-dash/api-client";
 
 import { MODULE_MENU_DELETE, MODULE_MENU_EDIT } from "../dialogs/ModuleDetailActions.js";
 

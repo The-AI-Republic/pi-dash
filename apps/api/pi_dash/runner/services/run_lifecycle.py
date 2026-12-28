@@ -1,6 +1,9 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 """Shared cloud-side handlers for runner→cloud run-lifecycle frames.
 
@@ -574,7 +577,12 @@ def finalize_run_terminal(
             error_detail, runner_reason=str(runner_failure_reason or "")
         ).value
     if new_status == AgentRunStatus.FAILED and error_detail:
-        error_detail = enrich_run_error(error_detail, runner=runner, model=model)
+        error_detail = enrich_run_error(
+            error_detail,
+            runner=runner,
+            model=model,
+            failure_reason=updates.get("failure_reason", ""),
+        )
         updates["error"] = error_detail[:16000]
     if new_status == AgentRunStatus.REFUSED:
         # A safety-classifier decline. Record the category (always set, so the

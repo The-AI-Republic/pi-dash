@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Gone-away view (parity/specs/cycles.md §5, CYC-013): a missing,
@@ -7,7 +7,7 @@
 // an auto-redirect — with a working route back to the cycles list.
 // Slice F mounts the detail gate inside the full detail host.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface CycleGoneAwayProps {

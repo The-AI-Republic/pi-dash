@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One module's quick menu (parity/specs/modules.md §4.5–§4.6, MOD-017,
@@ -13,8 +13,8 @@
 // the dialogs simply have nowhere to open.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { IconButton, Menu, type MenuEntry as KitMenuEntry } from "@pidash/kit";
-import { restoreModule, type ModuleRow } from "@pidash/api-client";
+import { IconButton, Menu, type MenuEntry as KitMenuEntry } from "@open-dash/kit";
+import { restoreModule, type ModuleRow } from "@open-dash/api-client";
 import { Ellipsis } from "lucide-react";
 import * as React from "react";
 

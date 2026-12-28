@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Draft data layer (parity/specs/issues.md §12, ISS-137–141): the list
@@ -10,7 +10,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, type DraftIssue, type DraftIssueListResponse } from "@pidash/api-client";
+import { ApiError, type DraftIssue, type DraftIssueListResponse } from "@open-dash/api-client";
 
 const toasts = vi.hoisted(() => ({
   notifySuccess: vi.fn(),

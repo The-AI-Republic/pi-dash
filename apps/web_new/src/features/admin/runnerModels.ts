@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runner model catalog page pure helpers (NEWPIDASH-169): the agent
 // sections in picker order, the allowed effort values, the table copy,
 // the reorder maths, and the move-button boundaries. The agent list
 // stays in code (the catalog never adds agents).
-import { isApiError, type RunnerModelRow } from "@pidash/api-client";
+import { isApiError, type RunnerModelRow } from "@open-dash/api-client";
 
 import { EFFORT_LABELS } from "../runners/index.js";
 
@@ -27,7 +27,7 @@ export const OPENHUB_HEADING = "OpenHub (assistant models)";
 
 /** Heading/description copy for the OpenHub section. */
 export const OPENHUB_DESCRIPTION =
-  "Assistant models the Pi Dash assistant offers through OpenHub. These are assistant models, not runner models.";
+  "Assistant models the Open Dash assistant offers through OpenHub. These are assistant models, not runner models.";
 export const OPENHUB_NOTE =
   "Deleting or disabling a model removes it from the assistant picker. Users who saved it fall back to the default model.";
 export const OPENHUB_SLUG_HINT = "The slug must match OpenHub exactly — a typo shows as a gateway error at runtime.";

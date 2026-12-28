@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Custom creation-date picker (SHELL-029). Before, after or a
 // day-granular range; every pick replaces the prior date filter.
 // Written from parity/specs/shell.md §3.
 
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 export type CustomDateMode = "before" | "after" | "range";

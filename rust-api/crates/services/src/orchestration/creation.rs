@@ -102,8 +102,9 @@ use pidash_types::agent_runs::AgentExecutorKind;
 pub use pidash_types::orchestration::PROJECT_MOVE_HANDOFF_CONFIG_KEY;
 use pidash_types::orchestration::{ContinuationOutcome, PhaseConfig, StateRef, TransitionOutcome};
 
+use crate::domain::project_repos::RenderedRepo;
 use crate::domain::project_settings::AgentStages;
-use crate::prompting::{composer, context, recipes, work_types};
+use crate::prompting::{cli, composer, context, recipes, work_types};
 use crate::run_creation::UserFlags;
 
 // ---------------------------------------------------------------------------
@@ -181,7 +182,7 @@ pub const ISSUE_SELECT_SQL: &str = "SELECT id, workspace_id, project_id, state_i
 /// `$1` is the project id.
 pub const PROJECT_SELECT_SQL: &str =
     "SELECT id, workspace_id, identifier, name, description, context, \
-    repo_url, base_branch, default_agent_executor, project_lead_id, default_assignee_id, \
+    repo_url, base_branch, settings, default_agent_executor, project_lead_id, default_assignee_id, \
     agent_default_max_ticks, agent_default_interval_seconds, \
     agent_review_default_interval_seconds, agent_test_default_interval_seconds, \
     default_work_type FROM projects WHERE id = $1";
@@ -470,10 +471,10 @@ pub const BUNDLE_ASSIGNEES_SQL: &str = "SELECT u.display_name, u.email FROM issu
     JOIN users u ON u.id = ia.assignee_id WHERE ia.issue_id = $1 \
     ORDER BY u.created_at DESC";
 
-/// `State.objects.filter(project=…)` (`context.py:538-544`): triage
-/// excluded, `sequence` order. `$1` is the project id.
+/// `State.objects.filter(project=…)` (`context.py:538-544`): triage and
+/// hidden states excluded, `sequence` order. `$1` is the project id.
 pub const BUNDLE_PROJECT_STATES_SQL: &str = "SELECT name, \"group\", description FROM states \
-    WHERE project_id = $1 AND deleted_at IS NULL AND \"group\" != 'triage' ORDER BY sequence";
+    WHERE project_id = $1 AND deleted_at IS NULL AND \"group\" != 'triage' AND is_hidden = FALSE ORDER BY sequence";
 
 /// Direct children (`context.py:94-107`): live, non-triage,
 /// non-archived, non-draft, oldest first. `$1` is the issue id.
@@ -738,6 +739,7 @@ pub mod orm {
                 C::Description,
                 C::RepoUrl,
                 C::BaseBranch,
+                C::Settings,
                 C::DefaultAgentExecutor,
                 C::ProjectLeadId,
                 C::DefaultAssigneeId,
@@ -1130,8 +1132,8 @@ pub mod orm {
             .to_owned()
     }
 
-    /// [`super::BUNDLE_PROJECT_STATES_SQL`]: live non-triage states by
-    /// `sequence`.
+    /// [`super::BUNDLE_PROJECT_STATES_SQL`]: live non-triage, non-hidden
+    /// states by `sequence`.
     pub fn bundle_project_states_select(project_id: Uuid) -> SelectStatement {
         Query::select()
             .columns([
@@ -1143,6 +1145,7 @@ pub mod orm {
             .and_where(Expr::col(states::Column::ProjectId).eq(project_id))
             .and_where(Expr::col(states::Column::DeletedAt).is_null())
             .and_where(Expr::col(states::Column::Group).ne("triage"))
+            .and_where(Expr::col(states::Column::IsHidden).eq(false))
             .order_by(states::Column::Sequence, Order::Asc)
             .to_owned()
     }
@@ -1482,6 +1485,11 @@ pub struct ProjectView {
     pub context: Option<String>,
     pub repo_url: Option<String>,
     pub base_branch: Option<String>,
+    /// The merged repository list (NEWPIDASH-409 `settings.repos`
+    /// merged with the legacy columns, providers filled), resolved by
+    /// the loader through the merged read — never from the columns
+    /// directly. Feeds the prompt repo list and the run envelope.
+    pub repos: Vec<RenderedRepo>,
     pub default_agent_executor: String,
     pub project_lead_id: Option<Uuid>,
     pub default_assignee_id: Option<Uuid>,
@@ -1897,10 +1905,14 @@ pub struct RunRenderRef {
 }
 
 /// The rendered turn: prompt text plus the JSON manifest stamp.
+/// `opendash_text` is the same prompt naming the CLI `opendash` (see
+/// [`crate::prompting::cli`]), stamped into `run_config` by
+/// [`save_rendered_prompt`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderedTurn {
     pub text: String,
     pub manifest: Value,
+    pub opendash_text: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1967,21 +1979,48 @@ pub fn phase_kind_for_issue(state: Option<StateView>) -> String {
 /// (`_run_config_for_issue`, `service.py:550-566`): model/approval
 /// overrides survive, project-derived repo fields are replaced, and
 /// the private handoff marker is stripped. `base` is never mutated.
+///
+/// `repos` is the project's merged repository list (NEWPIDASH-414):
+/// it rides the `repos` key so runners that know about it clone every
+/// repo. Runners that do not keep reading `repo_url` / `repo_ref`,
+/// filled from the legacy repo, or the first entry when there is none.
 pub fn run_config_for_issue(
     repo_url: Option<&str>,
     repo_ref: Option<&str>,
     git_work_branch: Option<&str>,
     base: Option<&Value>,
+    repos: &[RenderedRepo],
 ) -> Value {
     let mut config: Map<String, Value> =
         base.and_then(Value::as_object).cloned().unwrap_or_default();
     config.remove(PROJECT_MOVE_HANDOFF_CONFIG_KEY);
+    // The parent's `opendash` render pairs with the parent's prompt only.
+    config.remove(cli::PROMPT_OPENDASH_KEY);
     let or_null = |value: Option<&str>| match value {
         Some(text) if !text.is_empty() => Value::String(text.to_owned()),
         _ => Value::Null,
     };
-    config.insert("repo_url".to_owned(), or_null(repo_url));
-    config.insert("repo_ref".to_owned(), or_null(repo_ref));
+    let first = repos.first();
+    let url = match repo_url {
+        Some(text) if !text.is_empty() => Some(text.to_owned()),
+        _ => first.map(|entry| entry.url.clone()),
+    };
+    let branch = match repo_ref {
+        Some(text) if !text.is_empty() => Some(text.to_owned()),
+        _ => first.and_then(|entry| entry.base_branch.clone()),
+    };
+    config.insert(
+        "repo_url".to_owned(),
+        url.map(Value::String).unwrap_or(Value::Null),
+    );
+    config.insert(
+        "repo_ref".to_owned(),
+        branch.map(Value::String).unwrap_or(Value::Null),
+    );
+    config.insert(
+        "repos".to_owned(),
+        serde_json::to_value(repos).unwrap_or(Value::Null),
+    );
     config.insert("git_work_branch".to_owned(), or_null(git_work_branch));
     Value::Object(config)
 }
@@ -2304,6 +2343,7 @@ pub fn render_first_turn(
         &context::ProjectRepoView {
             url: project.repo_url.clone(),
             base_branch: project.base_branch.clone(),
+            repos: project.repos.clone(),
         },
         issue.git_work_branch.as_deref(),
         bundle.remote.as_ref(),
@@ -2410,6 +2450,7 @@ pub fn render_first_turn(
     Ok(RenderedTurn {
         text: turn.text,
         manifest,
+        opendash_text: turn.opendash_text,
     })
 }
 
@@ -2756,6 +2797,7 @@ pub async fn create_and_dispatch_run<S: CreationSeam + FinalizeAgentRunSeam>(
             project.base_branch.as_deref(),
             issue.git_work_branch.as_deref(),
             None,
+            &project.repos,
         ),
         Some(&context::issue_identifier(
             &project.identifier,
@@ -2826,7 +2868,7 @@ pub async fn create_and_dispatch_run<S: CreationSeam + FinalizeAgentRunSeam>(
             });
         }
     };
-    seam.save_prompt(run.id, &turn.text, &turn.manifest).await?;
+    save_rendered_prompt(seam, &run, &turn).await?;
     seam.dispatch_after_commit(run.id);
     Ok(TransitionOutcome {
         created_run: Some(run.id),
@@ -2918,6 +2960,7 @@ pub async fn create_continuation_run<S: CreationSeam + FinalizeAgentRunSeam>(
             project.base_branch.as_deref(),
             issue.git_work_branch.as_deref(),
             None,
+            &project.repos,
         ),
         Some(&context::issue_identifier(
             &project.identifier,
@@ -2996,7 +3039,7 @@ pub async fn create_continuation_run<S: CreationSeam + FinalizeAgentRunSeam>(
             });
         }
     };
-    seam.save_prompt(run.id, &turn.text, &turn.manifest).await?;
+    save_rendered_prompt(seam, &run, &turn).await?;
     seam.dispatch_after_commit(run.id);
     Ok(ContinuationOutcome {
         created_run: Some(run.id),
@@ -3064,6 +3107,7 @@ pub async fn create_project_move_handoff_run<S: CreationSeam + FinalizeAgentRunS
         project.base_branch.as_deref(),
         issue.git_work_branch.as_deref(),
         Some(&req.parent.run_config),
+        &project.repos,
     );
     if let Some(map) = run_config.as_object_mut() {
         map.remove("workpad_body");
@@ -3153,12 +3197,37 @@ pub async fn create_project_move_handoff_run<S: CreationSeam + FinalizeAgentRunS
         Ok(turn) => turn,
         Err(message) => return fail_render(seam, run.id, &message, req.now).await,
     };
-    seam.save_prompt(run.id, &turn.text, &turn.manifest).await?;
+    let saved_config = save_rendered_prompt(seam, &run, &turn).await?;
     seam.dispatch_after_commit(run.id);
     let mut run = run;
+    if let Some(config) = saved_config {
+        run.run_config = config;
+    }
     run.prompt = turn.text;
     run.prompt_manifest = Some(turn.manifest);
     Ok(run)
+}
+
+/// `run.save(update_fields=["prompt", "prompt_manifest"])` for a rendered
+/// turn, then the `opendash` render paired into `run_config`
+/// ([`crate::prompting::cli`]) when the turn has one or the inserted config
+/// carried a stale one. The assign frame picks between the two once the
+/// executing runner, and so its version, is known. Answers the written
+/// `run_config`, if any.
+pub async fn save_rendered_prompt<S: CreationSeam>(
+    seam: &mut S,
+    run: &RunView,
+    turn: &RenderedTurn,
+) -> Result<Option<Value>, CreationError> {
+    seam.save_prompt(run.id, &turn.text, &turn.manifest).await?;
+    let stale = run.run_config.get(cli::PROMPT_OPENDASH_KEY).is_some();
+    if turn.opendash_text.is_none() && !stale {
+        return Ok(None);
+    }
+    let config =
+        cli::stamp_opendash_prompt(&run.run_config, &turn.text, turn.opendash_text.as_deref());
+    seam.save_run_config(run.id, &config).await?;
+    Ok(Some(config))
 }
 
 /// Python truthiness for a marker value (`if replacement_id`).
@@ -3679,6 +3748,7 @@ mod tests {
             context: None,
             repo_url: Some("https://example.com/fx6.git".to_owned()),
             base_branch: Some("main".to_owned()),
+            repos: vec![],
             default_agent_executor: "local_runner".to_owned(),
             project_lead_id: None,
             default_assignee_id: None,
@@ -4243,6 +4313,7 @@ mod tests {
             Some("develop"),
             Some("fx6/feature"),
             Some(&r9["base"]),
+            &[],
         );
         assert_eq!(refreshed, r9["result"]);
         // The base dict is never mutated.
@@ -4253,15 +4324,72 @@ mod tests {
                 Some("https://example.com/fx6b.git"),
                 Some("develop"),
                 Some("fx6/feature"),
-                None
+                None,
+                &[]
             ),
             r10["result"]
         );
         // Empty strings collapse to null (`or None`).
         assert_eq!(
-            run_config_for_issue(Some(""), Some(""), Some(""), None),
-            json!({"repo_url": null, "repo_ref": null, "git_work_branch": null})
+            run_config_for_issue(Some(""), Some(""), Some(""), None, &[]),
+            json!({"repo_url": null, "repo_ref": null, "git_work_branch": null, "repos": []})
         );
+    }
+
+    /// NEWPIDASH-414: the envelope carries every repo, while
+    /// `repo_url` / `repo_ref` keep the legacy values for runners that
+    /// do not know about `repos` yet — filled from the legacy repo, or
+    /// the first entry when there is none.
+    #[test]
+    fn run_config_carries_every_repo_with_legacy_fallback() {
+        use crate::domain::project_repos::RenderedRepo;
+        let repos = vec![
+            RenderedRepo {
+                id: uid(0x01),
+                url: "https://github.com/acme/web".to_owned(),
+                provider: "github".to_owned(),
+                base_branch: Some("main".to_owned()),
+            },
+            RenderedRepo {
+                id: uid(0x02),
+                url: "https://gitlab.com/acme/api".to_owned(),
+                provider: "gitlab".to_owned(),
+                base_branch: None,
+            },
+            RenderedRepo {
+                id: uid(0x03),
+                url: "https://example.com/acme/docs.git".to_owned(),
+                provider: "other".to_owned(),
+                base_branch: Some("docs".to_owned()),
+            },
+        ];
+        // Legacy repo present: legacy values win, all three ride along.
+        let legacy = run_config_for_issue(
+            Some("https://github.com/acme/web"),
+            Some("main"),
+            None,
+            None,
+            &repos,
+        );
+        assert_eq!(legacy["repo_url"], json!("https://github.com/acme/web"));
+        assert_eq!(legacy["repo_ref"], json!("main"));
+        assert_eq!(
+            legacy["repos"].as_array().expect("array").len(),
+            3,
+            "envelope repos has all three entries"
+        );
+        // No legacy repo: the first entry fills the legacy keys.
+        let first_fallback = run_config_for_issue(None, None, None, None, &repos);
+        assert_eq!(
+            first_fallback["repo_url"],
+            json!("https://github.com/acme/web")
+        );
+        assert_eq!(first_fallback["repo_ref"], json!("main"));
+        // No repos at all: legacy keys stay null, list stays empty.
+        let bare = run_config_for_issue(None, None, None, None, &[]);
+        assert_eq!(bare["repo_url"], Value::Null);
+        assert_eq!(bare["repo_ref"], Value::Null);
+        assert_eq!(bare["repos"], json!([]));
     }
 
     /// NEWPIDASH-320 §6.1, §6.3: the runner-context stamp — identifiers
@@ -4620,9 +4748,10 @@ mod tests {
         assert_eq!(work_type_for_issue(&issue, &project), "general");
         issue.work_type = Some("software".to_owned());
         assert_eq!(work_type_for_issue(&issue, &project), "software");
-        // An unknown stored key falls through to the project default.
+        // An unknown stored key falls back to DEFAULT_WORK_TYPE, not to the
+        // project default (Django's `effective_work_type`).
         issue.work_type = Some("retired".to_owned());
-        assert_eq!(work_type_for_issue(&issue, &project), "general");
+        assert_eq!(work_type_for_issue(&issue, &project), "software");
         // Blank project default with no override: the `general` net.
         issue.work_type = None;
         project.default_work_type = String::new();
@@ -4807,6 +4936,7 @@ mod tests {
             json!({
                 "repo_url": "https://example.com/fx6.git",
                 "repo_ref": "main",
+                "repos": [],
                 "git_work_branch": null,
                 "issue_identifier": "FX6-1",
                 "project_identifier": "FX6",
@@ -5234,10 +5364,14 @@ mod tests {
         // context (NEWPIDASH-320 §6.1, §6.3): H2 renders the coding-task
         // prompt, so the current (empty) workpad rides along.
         assert_eq!(
-            replacement.run_config,
+            crate::prompting::cli::strip_paired_opendash(
+                &replacement.run_config,
+                &replacement.prompt
+            ),
             json!({
                 "repo_url": "https://example.com/fx6.git",
                 "repo_ref": "main",
+                "repos": [],
                 "git_work_branch": null,
                 "issue_identifier": "FX6-1",
                 "project_identifier": "FX6",

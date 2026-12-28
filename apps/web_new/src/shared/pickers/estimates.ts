@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Estimate option shaping (parity/specs/issues.md §17, ISS-216). The
@@ -9,7 +9,7 @@
 // Without an active system the list holds a single non-interactive
 // empty row. The list stays thin: estimate system configuration lives
 // in the estimates area.
-import { orderEstimatePoints, selectActiveEstimate, type Estimate } from "@pidash/api-client";
+import { orderEstimatePoints, selectActiveEstimate, type Estimate } from "@open-dash/api-client";
 
 import { formatEstimatePoint } from "../shell/contextual/workItems.js";
 

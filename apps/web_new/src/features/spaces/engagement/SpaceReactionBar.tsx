@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public reaction row (parity/specs/space.md §3.8, SPC-048). One pill per
@@ -9,7 +9,7 @@
 // Read-only callers (framed comment rows, SPC-057) render the pills as
 // static counts instead of toggles.
 
-import { Tooltip } from "@pidash/kit";
+import { Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import { spaceMessage } from "../lib/spaceMessages.js";

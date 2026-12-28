@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Active-cycle hero reads (parity/specs/cycles.md §15 and §23,
@@ -17,7 +17,7 @@ import {
   type CycleAnalyticsType,
   type IssueListItem,
   type IssueListResponse,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";
 import { cycleKeys } from "./keys.js";

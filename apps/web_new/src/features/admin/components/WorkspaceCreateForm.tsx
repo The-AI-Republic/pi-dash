@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Create-workspace form (ADM-043–045, from parity/specs/admin.md
@@ -31,7 +31,7 @@
 // workspace" at rest and "Creating workspace" while the probe plus
 // create are in flight; toasts ride the dashboard ToastHost ("Success!"
 // / "Workspace created successfully." on create, "Error!" on failure).
-import { Button, FieldScaffold, Input } from "@pidash/kit";
+import { Button, FieldScaffold, Input } from "@open-dash/kit";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 

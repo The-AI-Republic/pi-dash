@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Thin notification-to-issue preview seam (parity/specs/notifications.md
@@ -8,17 +8,17 @@
 // shared portal overlay — so the pane carries the selected content, the
 // notification's own change and the close control (NTF-008, NTF-009).
 import { useQuery } from "@tanstack/react-query";
-import type { Issue } from "@pidash/api-client";
+import type { Issue } from "@open-dash/api-client";
 import { FileSearch, X } from "lucide-react";
 import * as React from "react";
 
-import { Avatar, IconButton, Spinner } from "@pidash/kit";
+import { Avatar, IconButton, Spinner } from "@open-dash/kit";
 import { getAppClient } from "../../../core/api/client.js";
 import { ROLE_MEMBER, useMe, useWorkspace } from "../../../core/session/index.js";
 import { CopyWorkItemLinkButton } from "../../../shared/shell/CopyWorkItemLinkButton.js";
 import { projectMembershipQueryOptions } from "../../auth/index.js";
 import {
-  IssueAgentActionsEntry,
+  IssueReTickActionEntry,
   canRunIssue,
   IssueDetailRoot,
   IssuePropertiesSidebar,
@@ -89,6 +89,8 @@ function NotificationDetailPane({
   const project = Array.isArray(projectQuery.data)
     ? projectQuery.data.find((row) => row.id === selection.projectId)
     : undefined;
+  // The run row waits for the workspace id, like the agent actions it replaces.
+  const { workspace } = useWorkspace(workspaceSlug);
 
   if (access.isPending || issue.isPending) {
     return (
@@ -176,6 +178,7 @@ function NotificationDetailPane({
           sidebar={
             <IssuePropertiesSidebar
               workspaceSlug={workspaceSlug}
+              workspaceId={workspace?.id ?? null}
               projectId={selection.projectId}
               issue={issue.data}
               editable={editable}
@@ -215,7 +218,7 @@ function IssuePreviewDetail(props: {
       issue={props.issue}
       editable={props.editable}
       agentActions={
-        <IssueAgentActionsEntry
+        <IssueReTickActionEntry
           workspaceSlug={props.workspaceSlug}
           workspaceId={workspace?.id ?? null}
           projectId={props.projectId}

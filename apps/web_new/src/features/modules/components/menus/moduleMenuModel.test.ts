@@ -1,10 +1,10 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Menu assembly per role and archive state: the entry order, the
 // archive gate with its explanation, and the restore-only archived set.
 
-import type { ModuleStatus } from "@pidash/api-client";
+import type { ModuleStatus } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { MODULE_ARCHIVE_GATE_HINT, moduleCanArchive, moduleMenuEntries } from "./moduleMenuModel.js";

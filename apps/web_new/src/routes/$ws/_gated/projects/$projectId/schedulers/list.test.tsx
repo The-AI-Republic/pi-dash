@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project schedulers list route composition (parity/specs/agents.md §2–§3,
@@ -9,7 +9,7 @@
 // without navigating.
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { SchedulerBinding } from "@pidash/api-client";
+import type { SchedulerBinding } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

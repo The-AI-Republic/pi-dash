@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Sticky formatting bar (parity/specs/pages.md §5.3, §9.2, PAGE-028–032).
@@ -10,7 +10,7 @@
 // (NEWFRONT-841) appends the table, image and colour entries after the
 // core twelve, and the shell hides the whole bar read-only.
 
-import { Kbd, Menu, Tooltip } from "@pidash/kit";
+import { Kbd, Menu, Tooltip } from "@open-dash/kit";
 import {
   AlignCenter,
   AlignLeft,

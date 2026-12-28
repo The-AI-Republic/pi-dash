@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Log-time dialog (parity/specs/issues.md §16, ISS-206, cloud leg). The
@@ -7,8 +7,8 @@
 // from blank defaults) exactly once; a save with invalid minutes or no
 // day explains itself inline instead of submitting.
 
-import { Button, Dialog, Input } from "@pidash/kit";
-import type { WorklogEntryCreate } from "@pidash/api-client";
+import { Button, Dialog, Input } from "@open-dash/kit";
+import type { WorklogEntryCreate } from "@open-dash/api-client";
 import * as React from "react";
 
 import { WORKLOG_DIALOG_TITLE_EDIT, WORKLOG_DIALOG_TITLE_LOG } from "./format.js";

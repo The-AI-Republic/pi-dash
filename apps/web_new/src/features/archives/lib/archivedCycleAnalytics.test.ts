@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Archived-cycle analytics selectors: the states breakdown from the
 // archived counts, the assignee/label rows from the loose
 // distribution records, and the burndown chart coercion.
 
-import type { ArchivedCycleDetail } from "@pidash/api-client";
+import type { ArchivedCycleDetail } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

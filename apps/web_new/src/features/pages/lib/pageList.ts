@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pages list model (parity/specs/pages.md §2.6, §3.1–§3.5, PAGE-002–005).
@@ -7,7 +7,7 @@
 // title search, the structured filters and their chip labels. Pure, so
 // the route, the components and the tests share exactly one reading.
 
-import type { PageRow } from "@pidash/api-client";
+import type { PageRow } from "@open-dash/api-client";
 import { PAGE_LIST_TABS, parsePageListSearch, type PageListSearch, type PageListTab } from "./pageListSearch.js";
 
 export { PAGE_LIST_TABS, parsePageListSearch };
@@ -42,9 +42,9 @@ export function pageDetailHref(workspaceSlug: string, projectId: string, pageId:
   return `/${workspaceSlug}/projects/${projectId}/pages/${pageId}`;
 }
 
-/** Feature-settings leaf the gate's admin shortcut opens. */
+/** Merged Features page the gate's admin shortcut opens. */
 export function pagesFeatureHref(workspaceSlug: string, projectId: string): string {
-  return `/${workspaceSlug}/settings/projects/${projectId}/features/pages`;
+  return `/${workspaceSlug}/settings/projects/${projectId}/features`;
 }
 
 export type PageSortKey = "name" | "created" | "modified";

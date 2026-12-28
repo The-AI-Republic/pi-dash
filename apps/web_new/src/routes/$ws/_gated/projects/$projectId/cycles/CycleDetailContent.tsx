@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycle detail body (parity/specs/cycles.md §13, CYC-032–034; §14,
@@ -7,7 +7,7 @@
 // load with this chunk.
 
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { Badge, Button } from "@pidash/kit";
+import { Badge, Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../../../../core/api/client.js";

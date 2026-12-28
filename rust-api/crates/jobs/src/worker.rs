@@ -3,7 +3,7 @@
 //! Worker loop: claim jobs, dispatch, settle.
 //!
 //! Dispatch is ownership-based: a task name with a registered handler runs
-//! locally. The Rust worker owns every Pi Dash task (the standalone rule),
+//! locally. The Rust worker owns every Open Dash task (the standalone rule),
 //! so an unknown name is a loud error — the row parks as `failed` with
 //! `unknown task <name>` and a log line is emitted. Nothing is forwarded to
 //! a Python worker.
@@ -68,7 +68,21 @@ pub type Handler = Arc<
         + Sync,
 >;
 
-/// The local handler table. Every Pi Dash task name has a registered
+/// Task-name namespace handlers are registered under.
+pub const TASK_NAMESPACE: &str = "pi_dash.";
+/// The same namespace under the Open Dash name. Rows carrying it are
+/// accepted (rename design P6: accept before emit); nothing enqueues it yet.
+pub const TASK_NAMESPACE_OPEN_DASH: &str = "open_dash.";
+
+/// The registered twin of a task name in the Open Dash namespace:
+/// `open_dash.bgtasks.x.y` -> `pi_dash.bgtasks.x.y`. `None` for any other
+/// name.
+pub fn registered_name(task: &str) -> Option<String> {
+    task.strip_prefix(TASK_NAMESPACE_OPEN_DASH)
+        .map(|rest| format!("{TASK_NAMESPACE}{rest}"))
+}
+
+/// The local handler table. Every Open Dash task name has a registered
 /// handler; an unregistered name is a bug the worker parks loudly.
 #[derive(Clone, Default)]
 pub struct Registry {
@@ -84,13 +98,18 @@ impl Registry {
         self.handlers.insert(task.into(), handler);
     }
 
+    /// The handler for `task`. A name in the Open Dash namespace resolves
+    /// to the handler registered under its `pi_dash.` twin
+    /// ([`registered_name`]), so a queue row written under either name runs.
     pub fn get(&self, task: &str) -> Option<&Handler> {
-        self.handlers.get(task)
+        self.handlers
+            .get(task)
+            .or_else(|| self.handlers.get(registered_name(task)?.as_str()))
     }
 
-    /// True when a local handler owns `task`.
+    /// True when a local handler owns `task`, under either namespace.
     pub fn owns(&self, task: &str) -> bool {
-        self.handlers.contains_key(task)
+        self.get(task).is_some()
     }
 
     /// Names with a registered handler, sorted. The worker builder
@@ -217,7 +236,7 @@ fn panic_error(payload: &Box<dyn Any + Send>) -> HandlerError {
 ///
 /// An unknown task name is a loud error: no handler owns it, so the row is
 /// parked as `failed` with `unknown task <name>` (and a log line). The Rust
-/// worker owns every Pi Dash task, so this only fires on a bug (an enqueue
+/// worker owns every Open Dash task, so this only fires on a bug (an enqueue
 /// of a name with no registered handler).
 ///
 /// A panicking handler is settled, never stranded: both the synchronous
@@ -493,7 +512,7 @@ mod tests {
             .connect(&url)
             .await
             .expect("connect scratch database");
-        crate::queue::ensure_schema(&pool)
+        crate::queue::ensure_schema(&pidash_db::sea_orm_connection(&pool))
             .await
             .expect("ensure queue schema");
         pool
@@ -533,6 +552,16 @@ mod tests {
         registry.register("t", handler_for(Ok(Verdict::Ack)));
         assert!(registry.owns("t"));
         assert!(!registry.owns("other"));
+
+        // A handler registered under `pi_dash.` also answers to the same
+        // name under `open_dash.`; the reverse and other names do not.
+        registry.register("pi_dash.bgtasks.x.y", handler_for(Ok(Verdict::Ack)));
+        assert!(registry.owns("pi_dash.bgtasks.x.y"));
+        assert!(registry.owns("open_dash.bgtasks.x.y"));
+        assert!(registry.get("open_dash.bgtasks.x.y").is_some());
+        assert!(!registry.owns("open_dash.bgtasks.x.z"));
+        assert!(!registry.owns("open_dash.t"));
+        assert_eq!(registered_name("pi_dash.bgtasks.x.y"), None);
     }
 
     #[test]
@@ -637,7 +666,7 @@ mod tests {
             .connect(&url)
             .await
             .expect("connect scratch database");
-        crate::queue::ensure_schema(&pool)
+        crate::queue::ensure_schema(&pidash_db::sea_orm_connection(&pool))
             .await
             .expect("ensure queue schema");
         // A unique queue: no other worker or leftover row can interfere.

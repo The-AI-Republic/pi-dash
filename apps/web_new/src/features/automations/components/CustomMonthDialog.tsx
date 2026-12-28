@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Custom month dialog behind either delay picker
@@ -10,7 +10,7 @@
 // empty field gets the range message, which clears as soon as the user
 // types.
 
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { DELAY_RANGE_MESSAGE, MAX_DELAY_MONTHS, MIN_DELAY_MONTHS, parseDelayInput } from "../api/months.js";

@@ -1,4 +1,4 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
@@ -40,7 +40,7 @@ pub struct CommentSpeakerArgs {
     /// Defaults to `PIDASH_AGENT_NAME` inside an agent run.
     #[arg(long = "as-agent", value_name = "NAME")]
     as_agent: Option<String>,
-    /// Pi Dash agent run UUID that produced this comment. Defaults to
+    /// Open Dash agent run UUID that produced this comment. Defaults to
     /// `PIDASH_RUN_ID` inside an agent run.
     #[arg(long = "agent-run-id", value_name = "UUID")]
     agent_run_id: Option<String>,
@@ -486,7 +486,7 @@ fn add_speaker_metadata(
         (None, Some(_)) => {
             return Err(CliError::new(
                 EXIT_INVALID,
-                "--agent-run-id requires --as-agent so Pi Dash can mark the comment speaker",
+                "--agent-run-id requires --as-agent so Open Dash can mark the comment speaker",
             ));
         }
         (None, None) => {}

@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Draft shaping rules (parity/specs/issues.md §12, ISS-137–141).
 
 import { describe, expect, it } from "vitest";
 
-import type { DraftIssue } from "@pidash/api-client";
+import type { DraftIssue } from "@open-dash/api-client";
 
 import {
   asPriority,

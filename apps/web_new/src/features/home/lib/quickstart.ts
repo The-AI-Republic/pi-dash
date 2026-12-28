@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Quickstart checklist helpers (SHELL-008, SHELL-009, SHELL-010; written
@@ -24,7 +24,7 @@ export const QUICKSTART_TITLES: Record<QuickstartCardId, string> = {
   "create-project": "Create a project",
   "invite-team": "Invite your team",
   "configure-workspace": "Set up your workspace",
-  "personalize-account": "Make Pi Dash yours",
+  "personalize-account": "Make Open Dash yours",
 };
 
 export const QUICKSTART_ACTIONS: Record<QuickstartCardId, string> = {
@@ -38,7 +38,7 @@ export const QUICKSTART_DESCRIPTIONS: Record<QuickstartCardId, string> = {
   "create-project": "Most things start with a project: create one to begin tracking work.",
   "invite-team": "Bring coworkers in so the team can build and ship together.",
   "configure-workspace": "Tune features and settings to fit how the team works.",
-  "personalize-account": "Set your picture, name and preferences across Pi Dash.",
+  "personalize-account": "Set your picture, name and preferences across Open Dash.",
 };
 
 /** Cards whose completion is a recorded visit rather than server state. */

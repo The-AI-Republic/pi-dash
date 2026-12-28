@@ -1,9 +1,9 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runner edit rules: the seed from the row, the changed subset, gating and
 // the refusal text.
-import type { Runner } from "@pidash/api-client";
+import type { Runner } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_MODEL_ID, MODEL_CHOICES } from "../addRunner/catalog.js";

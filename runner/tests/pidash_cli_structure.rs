@@ -236,3 +236,21 @@ fn device_code_is_never_accepted_on_argv() {
         );
     }
 }
+
+#[test]
+fn engine_install_takes_a_downloaded_release_for_another_install_dir() {
+    Cli::try_parse_from([
+        "pidash",
+        "engine",
+        "install",
+        "--from",
+        "/tmp/release",
+        "--install-dir",
+        "/home/me/.local/bin",
+    ])
+    .expect("install.sh runs `pidash engine install --from <dir> --install-dir <dir>`");
+    assert!(
+        Cli::try_parse_from(["pidash", "engine", "install", "--install-dir", "/x"]).is_err(),
+        "--install-dir only makes sense with --from"
+    );
+}

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project defaults on the Members tab (parity/specs/project-settings-members.md
@@ -8,7 +8,7 @@
 // once. The guest-visibility switch flips the project flag the same way.
 // Non-admins see all three controls, disabled.
 
-import { Button, Combobox, Skeleton, Switch, cn, type ComboboxOption } from "@pidash/kit";
+import { Button, Combobox, Skeleton, Switch, cn, type ComboboxOption } from "@open-dash/kit";
 import * as React from "react";
 
 import type { ProjectDefaultsFields } from "./api.js";

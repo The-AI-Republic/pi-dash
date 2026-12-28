@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics custom-insights section tests (parity/specs/analytics.md §10, ANL-010, ANL-011).
@@ -15,8 +15,8 @@ const { contractMocks } = vi.hoisted(() => ({
   contractMocks: { getAnalyticsChart: vi.fn(), getProjectAnalyticsChart: vi.fn(), listWorkspaceStates: vi.fn() },
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contractMocks };
 });
 

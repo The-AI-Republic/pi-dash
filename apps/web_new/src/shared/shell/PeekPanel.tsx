@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared work-item peek panel (SHELL-016; written from parity/specs/shell.md
@@ -15,7 +15,7 @@
 import * as React from "react";
 import { X } from "lucide-react";
 
-import { IconButton, Skeleton } from "@pidash/kit";
+import { IconButton, Skeleton } from "@open-dash/kit";
 import { FULL_SCREEN_PORTAL_ID, OverlayPortal } from "./document.js";
 
 /** Panel presentations (ISS-166): docked side (default), centered modal, full-screen. */

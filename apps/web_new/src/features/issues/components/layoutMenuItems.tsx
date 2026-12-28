@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared layout menu entries (ISS-001/ISS-003). The narrow-container
@@ -8,7 +8,7 @@
 
 import { Check } from "lucide-react";
 import * as React from "react";
-import type { MenuEntry } from "@pidash/kit";
+import type { MenuEntry } from "@open-dash/kit";
 
 import { LAYOUT_LABELS, type LayoutKind } from "../layouts/kinds.js";
 import { LayoutIcon } from "./LayoutIcon.js";

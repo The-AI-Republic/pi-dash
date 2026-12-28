@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module detail and estimate reads behind the analytics sidebar
@@ -16,7 +16,7 @@ import {
   type ApiClient,
   type ArchivedModuleDetail,
   type ModuleDetail,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { FETCH_ON_MOUNT_FRESHNESS, fetchOnMountOptions } from "../../../issues/index.js";
 import { projectEstimatesQueryOptions } from "../../../estimates/index.js";

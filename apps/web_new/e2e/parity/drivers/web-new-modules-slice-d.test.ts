@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Unit tests for the modules slice-D driver hooks (NEWFRONT-796,
@@ -406,6 +406,17 @@ describe("the card readers", () => {
     await expect(driver.modulesListCardDatesVisible("Delivery")).resolves.toBe(true);
     await expect(driver.modulesListCardFavoriteVisible("Delivery")).resolves.toBe(true);
     await expect(driver.modulesListCardQuickMenuVisible("Delivery")).resolves.toBe(false);
+  });
+
+  it("reads the quick menu trigger opacity after hovering the card", async () => {
+    const fake = cardPage({
+      [`${CARD} testid(modules-card-menu) testid(module-row-menu-trigger)`]: {
+        html: '<button data-testid="module-row-menu-trigger" style="opacity: 1">…</button>',
+      },
+    });
+    const driver = new WebNewDriver(fake.asPage());
+    await expect(driver.modulesListCardQuickMenuOpacityOnHover("Delivery")).resolves.toBe("1");
+    expect(fake.hovers.some((hover) => hover.includes("testid(modules-board-card)"))).toBe(true);
   });
 });
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Modules timeline layout (parity/specs/modules.md §6, MOD-021). The third
@@ -13,7 +13,7 @@
 // whole chart but every edit stays a silent no-op.
 
 import { useNavigate } from "@tanstack/react-router";
-import type { ModuleRow } from "@pidash/api-client";
+import type { ModuleRow } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../../core/api/client.js";

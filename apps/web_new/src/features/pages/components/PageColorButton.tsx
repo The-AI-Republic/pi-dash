@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Letter/wash colour control (parity/specs/pages.md §5.3, PAGE-036). The
@@ -8,7 +8,7 @@
 // clear action followed by the eight named swatches, so a colour can be
 // applied to the current range or removed back to plain styling.
 
-import { Popover, Tooltip } from "@pidash/kit";
+import { Popover, Tooltip } from "@open-dash/kit";
 import { ALargeSmall, Ban } from "lucide-react";
 import * as React from "react";
 

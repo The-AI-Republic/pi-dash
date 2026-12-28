@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Local engine transport (NEWFRONT-553, RUN-033-036): rows come from the
@@ -185,7 +185,7 @@ describe("row mapping", () => {
     expect(message.session).toBe("s-1");
   });
 
-  it("presents the Pi Dash Agent as an always-online runner", () => {
+  it("presents the Open Dash Agent as an always-online runner", () => {
     const runner = pidashAgentRunnerRow();
     expect(runner.id).toBe(BUILTIN_CHAT_ID);
     expect(runner.status).toBe("online");
@@ -953,7 +953,7 @@ describe("gateway refusals", () => {
 
   it("asks the user to sign in without resubmitting when no new credential can be had", async () => {
     const h = harness();
-    h.refreshModelCredential.mockRejectedValueOnce(new Error("Could not connect Pi Dash Agent."));
+    h.refreshModelCredential.mockRejectedValueOnce(new Error("Could not connect Open Dash Agent."));
     const transport = transportFor(h);
     const next = handlers();
     transport.subscribeChatEvents("s-1", 0, next);
@@ -961,7 +961,7 @@ describe("gateway refusals", () => {
     h.fire(refused("model_auth_failed", "Invalid JWT"));
     await vi.waitFor(() => expect(next.onEvent).toHaveBeenCalledWith(expect.objectContaining({ kind: "chat_failed" })));
     expect(notes(h)).toHaveLength(1);
-    expect(notes(h)[0]).toMatch(/^Could not connect Pi Dash Agent\.\n/);
+    expect(notes(h)[0]).toMatch(/^Could not connect Open Dash Agent\.\n/);
     expect(notes(h)[0]).toMatch(/sign in again/i);
     expect(h.api.send).toHaveBeenCalledTimes(1);
     await expect(transport.sendChatMessage("s-1", "hello")).resolves.toBeDefined();

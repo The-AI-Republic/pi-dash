@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Projects-list display math (SHELL-028 through SHELL-031): sorting,
@@ -6,7 +6,7 @@
 // fetched collection. Pure, so the view, the controls and the unit
 // suites share every rule. Written from parity/specs/shell.md §3.
 
-import type { ProjectDetails, WorkspaceMember } from "@pidash/api-client";
+import type { ProjectDetails, WorkspaceMember } from "@open-dash/api-client";
 
 // --- sort (SHELL-028) -----------------------------------------------------
 

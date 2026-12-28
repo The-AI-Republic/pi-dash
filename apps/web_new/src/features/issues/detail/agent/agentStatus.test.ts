@@ -1,10 +1,10 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The agent status reads (ISS-164): every run and ticker headline, the
 // budget and next-tick tiles, and the token total that folds live usage
 // in without double-counting the active row.
-import type { AgentLiveState, AgentRunSummary, AgentStatus, AgentTicker } from "@pidash/api-client";
+import type { AgentLiveState, AgentRunSummary, AgentStatus, AgentTicker } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -490,8 +490,8 @@ describe("agentStatusView", () => {
 });
 
 describe("executorLabel", () => {
-  it("names Pi Dash Agent, the local runner, and the retired cloud run", () => {
-    expect(executorLabel("managed_runner")).toBe("Pi Dash Agent");
+  it("names Open Dash Agent, the local runner, and the retired cloud run", () => {
+    expect(executorLabel("managed_runner")).toBe("Open Dash Agent");
     expect(executorLabel("cloud_agent")).toBe("Cloud agent run (retired)");
     expect(executorLabel("local_runner")).toBe("Local runner");
     expect(executorLabel("other")).toBe("Local runner");

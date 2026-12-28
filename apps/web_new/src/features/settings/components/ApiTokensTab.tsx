@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Personal access tokens tab body (parity/specs/profile.md §9, PROF-020;
@@ -7,7 +7,7 @@
 // settings seam, loading it on demand so the settings shell never carries
 // the token dialogs or their data hooks in its own chunk.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 const LazyPersonalAccessTokensPage = React.lazy(() =>

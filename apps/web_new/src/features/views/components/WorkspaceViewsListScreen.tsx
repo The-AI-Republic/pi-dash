@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace views list screen (parity/specs/views.md §9, VIEW-029-032/039).
@@ -11,7 +11,7 @@
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
-import type { SavedView } from "@pidash/api-client";
+import type { SavedView } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { useWorkspace } from "../../../core/session/index.js";

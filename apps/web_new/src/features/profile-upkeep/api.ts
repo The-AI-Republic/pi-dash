@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Upkeep reads and writes (parity/specs/profile.md §11, PROF-024). The
@@ -8,7 +8,7 @@
 // authoritative.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getUpkeepSettings, setUpkeepEnabled, setUpkeepJobEnabled, type UpkeepSettings } from "@pidash/api-client";
+import { getUpkeepSettings, setUpkeepEnabled, setUpkeepJobEnabled, type UpkeepSettings } from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 import { REFERENCE_STALE_TIME_MS } from "../../core/query/client.js";

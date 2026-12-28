@@ -164,7 +164,7 @@
       "exc": "CloudAgentUnavailableAPI",
       "status_code": 409,
       "detail": {
-        "error": "Pi Dash Cloud Agent is not currently available",
+        "error": "Open Dash Cloud Agent is not currently available",
         "code": "cloud_agent_unavailable"
       },
       "default_code": null
@@ -223,7 +223,7 @@
     "class": "CloudAgentUnavailableAPI",
     "status_code": 409,
     "detail": {
-      "error": "Pi Dash Cloud Agent is not currently available",
+      "error": "Open Dash Cloud Agent is not currently available",
       "code": "cloud_agent_unavailable"
     },
     "default_code": "cloud_agent_unavailable"
@@ -315,12 +315,14 @@
       "external_id",
       "repo_url",
       "base_branch",
+      "repos",
       "agent_default_interval_seconds",
       "agent_default_max_ticks",
       "agent_review_default_interval_seconds",
       "agent_test_default_interval_seconds",
       "agent_ticking_enabled",
       "default_agent_executor",
+      "dedicated_runner_lost_action",
       "default_work_type",
       "settings",
       "created_by",
@@ -330,8 +332,7 @@
       "project_lead",
       "cover_image_asset",
       "estimate",
-      "default_state",
-      "dedicated_runner_lost_action"
+      "default_state"
     ],
     "golden": {
       "id": "c99f8a01-966a-49b3-b1c9-b867196dd9cd",
@@ -394,12 +395,14 @@
       "external_id": null,
       "repo_url": "",
       "base_branch": "main",
+      "repos": [],
       "agent_default_interval_seconds": 10800,
       "agent_default_max_ticks": 10,
       "agent_review_default_interval_seconds": 10800,
       "agent_test_default_interval_seconds": 10800,
       "agent_ticking_enabled": true,
       "default_agent_executor": "local_runner",
+      "dedicated_runner_lost_action": "fail_to_backlog",
       "default_work_type": "general",
       "settings": {},
       "created_by": null,
@@ -409,8 +412,7 @@
       "project_lead": null,
       "cover_image_asset": null,
       "estimate": null,
-      "default_state": null,
-      "dedicated_runner_lost_action": "fail_to_backlog"
+      "default_state": null
     }
   },
   "list_serializer": {
@@ -476,12 +478,14 @@
       "external_id": null,
       "repo_url": "",
       "base_branch": "main",
+      "repos": [],
       "agent_default_interval_seconds": 10800,
       "agent_default_max_ticks": 10,
       "agent_review_default_interval_seconds": 10800,
       "agent_test_default_interval_seconds": 10800,
       "agent_ticking_enabled": true,
       "default_agent_executor": "local_runner",
+      "dedicated_runner_lost_action": "fail_to_backlog",
       "default_work_type": "general",
       "settings": {},
       "created_by": null,
@@ -491,8 +495,7 @@
       "project_lead": null,
       "cover_image_asset": null,
       "estimate": null,
-      "default_state": null,
-      "dedicated_runner_lost_action": "fail_to_backlog"
+      "default_state": null
     },
     "key_order": [
       "id",
@@ -537,12 +540,14 @@
       "external_id",
       "repo_url",
       "base_branch",
+      "repos",
       "agent_default_interval_seconds",
       "agent_default_max_ticks",
       "agent_review_default_interval_seconds",
       "agent_test_default_interval_seconds",
       "agent_ticking_enabled",
       "default_agent_executor",
+      "dedicated_runner_lost_action",
       "default_work_type",
       "settings",
       "created_by",
@@ -552,8 +557,7 @@
       "project_lead",
       "cover_image_asset",
       "estimate",
-      "default_state",
-      "dedicated_runner_lost_action"
+      "default_state"
     ],
     "members": ["c5545f98-21b6-4fac-88e7-af418831335d"],
     "next_seq_empty": 1,
@@ -704,12 +708,14 @@
       "external_id": null,
       "repo_url": "",
       "base_branch": "main",
+      "repos": [],
       "agent_default_interval_seconds": 10800,
       "agent_default_max_ticks": 10,
       "agent_review_default_interval_seconds": 10800,
       "agent_test_default_interval_seconds": 10800,
       "agent_ticking_enabled": true,
       "default_agent_executor": "local_runner",
+      "dedicated_runner_lost_action": "fail_to_backlog",
       "default_work_type": "general",
       "settings": {},
       "created_by": null,
@@ -717,8 +723,7 @@
       "workspace": "1157cc12-8235-41c1-8dea-0f5892d0c692",
       "cover_image_asset": null,
       "estimate": null,
-      "default_state": null,
-      "dedicated_runner_lost_action": "fail_to_backlog"
+      "default_state": null
     },
     "key_order": [
       "id",
@@ -761,12 +766,14 @@
       "external_id",
       "repo_url",
       "base_branch",
+      "repos",
       "agent_default_interval_seconds",
       "agent_default_max_ticks",
       "agent_review_default_interval_seconds",
       "agent_test_default_interval_seconds",
       "agent_ticking_enabled",
       "default_agent_executor",
+      "dedicated_runner_lost_action",
       "default_work_type",
       "settings",
       "created_by",
@@ -774,8 +781,7 @@
       "workspace",
       "cover_image_asset",
       "estimate",
-      "default_state",
-      "dedicated_runner_lost_action"
+      "default_state"
     ]
   },
   "deploy_board": {

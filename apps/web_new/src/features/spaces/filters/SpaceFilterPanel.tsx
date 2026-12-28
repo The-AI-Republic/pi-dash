@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Filter panel (SPC-034/038/039): a navbar Filters control opening a
@@ -8,11 +8,11 @@
 // not close) and flow to the address through onToggle. Labels are never
 // offered here; they arrive via the address only (SPC-037).
 
-import { Button, Popover } from "@pidash/kit";
+import { Button, Popover } from "@open-dash/kit";
 import { Check, ChevronDown, ListFilter } from "lucide-react";
 import * as React from "react";
 
-import type { SpaceBoardState } from "@pidash/api-client";
+import type { SpaceBoardState } from "@open-dash/api-client";
 
 import { StateMarker } from "../layouts/StateMarker.js";
 import { SPACE_PRIORITIES, type SpaceBoardFilters, type SpaceLayout } from "../lib/address.js";

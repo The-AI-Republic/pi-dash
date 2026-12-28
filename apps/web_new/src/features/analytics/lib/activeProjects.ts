@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Active-projects list rules (parity/specs/analytics.md §7,
 // ANL-007). Pure: completion math, badge tone, and the join of
 // project-stats rows to the loaded project list. Components build
 // on these; nothing here touches React, the router, or the network.
-import type { Project, ProjectStatsRow } from "@pidash/api-client";
+import type { Project, ProjectStatsRow } from "@open-dash/api-client";
 
 /** Project fields the active-projects join reads. */
 export type ActiveProjectSource = Pick<

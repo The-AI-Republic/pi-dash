@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Marketing copy and destinations (CLOUD-003/004/006–009,
@@ -9,7 +9,10 @@
 // world-map.svg. Only the destinations, counts and pinned names are
 // fixed by the oracle (hero actions /login, /downloads, /docs; closing
 // action /login; the repository, terms and privacy leave the app; the
-// stable release URLs; the pricing tier names and prices).
+// release URLs, except that the CLI ones point at the pinned runner
+// release rather than releases/latest; the pricing tier names and prices).
+
+import { RUNNER_MSI_RELEASE_BASE, RUNNER_RELEASE_BASE } from "../../shared/lib/runnerRelease.js";
 
 /** Public repository the open-source panel and frame link to. */
 export const REPOSITORY_URL = "https://github.com/The-AI-Republic/pi-dash";
@@ -60,13 +63,13 @@ export const HERO_ACTIONS: readonly HeroAction[] = [
 ];
 
 /** Small pill above the hero headline. */
-export const HERO_BADGE = "Pi Dash · AI worker management";
+export const HERO_BADGE = "Open Dash · AI worker management";
 
 /** Hero headline, one entry per rendered line. */
 export const HERO_HEADLINES = ["Run your own AI", "like a team lead"] as const;
 
 export const HERO_INTRO =
-  "Pi Dash is an orchestration platform for asynchronous software work. You decide what should be done; Pi Dash hands it to an agent, follows the run, and keeps the issue moving until it is finished.";
+  "Open Dash is an orchestration platform for asynchronous software work. You decide what should be done; Open Dash hands it to an agent, follows the run, and keeps the issue moving until it is finished.";
 
 export const HERO_NOTE = "Start free · Works with Codex, Claude Code, or your own agent";
 
@@ -117,7 +120,7 @@ export const DELIVERY_STEPS: readonly { title: string; body: string }[] = [
   },
   {
     title: "Hand it to a runner",
-    body: "Pi Dash gives the issue to an agent on a development machine you have connected.",
+    body: "Open Dash gives the issue to an agent on a development machine you have connected.",
   },
   {
     title: "Build and verify",
@@ -155,7 +158,7 @@ export const HOME_SECTIONS = {
     eyebrow: "From brief to done",
     title: "Stop hovering over consoles. Start receiving finished work.",
     intro:
-      "Pi Dash gives each agent enough structure to move on its own, and your team a clear record of what happened.",
+      "Open Dash gives each agent enough structure to move on its own, and your team a clear record of what happened.",
   },
   capabilities: {
     eyebrow: "Designed for delegated delivery",
@@ -164,14 +167,14 @@ export const HOME_SECTIONS = {
   openSource: {
     eyebrow: "Open and self-hostable",
     title: "Developed in public. Run it yourself.",
-    body: "Pi Dash core ships under AGPL-3.0. Read the source, send improvements, or run the platform yourself with your own hardware and agents.",
-    action: "Explore the Pi Dash repository",
+    body: "Open Dash core ships under AGPL-3.0. Read the source, send improvements, or run the platform yourself with your own hardware and agents.",
+    action: "Explore the Open Dash repository",
   },
   closing: {
     eyebrow: "Start delegating now",
     title: "Every solid issue deserves a finish line.",
-    body: "Open a no-cost workspace, link a dev machine, and Pi Dash takes it from there.",
-    action: "Get started with Pi Dash",
+    body: "Open a no-cost workspace, link a dev machine, and Open Dash takes it from there.",
+    action: "Get started with Open Dash",
   },
 } as const;
 
@@ -186,20 +189,20 @@ export interface MarketingPageMeta {
 
 export const MARKETING_META: Readonly<Record<string, MarketingPageMeta>> = {
   "/home": {
-    title: "Pi Dash — agents that drive issues to done",
+    title: "Open Dash — agents that drive issues to done",
     description:
-      "Pi Dash orchestrates AI agents across planning, implementation, review and testing so issues reach done with minimal human interaction.",
+      "Open Dash orchestrates AI agents across planning, implementation, review and testing so issues reach done with minimal human interaction.",
   },
   "/docs": {
-    title: "Pi Dash docs",
-    description: "How Pi Dash connects projects, runners and agents, and how to install it on your own machines.",
+    title: "Open Dash docs",
+    description: "How Open Dash connects projects, runners and agents, and how to install it on your own machines.",
   },
   "/downloads": {
-    title: "Download Pi Dash",
+    title: "Download Open Dash",
     description: "Desktop installers for macOS, Windows and Linux, plus the command-line setup for runners.",
   },
   "/pricing": {
-    title: "Pi Dash pricing",
+    title: "Open Dash pricing",
     description:
       "A free tier for small work and a membership for teams that run agents continuously. Every plan includes free daily token allowance on the OpenHub free model.",
   },
@@ -254,24 +257,23 @@ export interface DocsCommand {
   command: string;
 }
 
-/** Per-OS installer one-liners (both reference the stable release-download address). */
+/** Per-OS installer one-liners (both reference the pinned runner release). */
 export const DOCS_INSTALL_COMMANDS: readonly DocsCommand[] = [
   {
     label: "macOS and Linux",
-    command:
-      "curl --proto '=https' --tlsv1.2 -LsSf \\\n  https://github.com/The-AI-Republic/pi-dash/releases/latest/download/install.sh | sh",
+    command: `curl --proto '=https' --tlsv1.2 -LsSf \\\n  ${RUNNER_RELEASE_BASE}/install.sh | sh`,
   },
   {
     label: "Windows (PowerShell)",
-    command: "irm https://github.com/The-AI-Republic/pi-dash/releases/latest/download/install.ps1 | iex",
+    command: `irm ${RUNNER_RELEASE_BASE}/install.ps1 | iex`,
   },
 ];
 
 /** Device login against the hosted origin. */
-export const DOCS_DEVICE_LOGIN_COMMAND = "pidash auth login";
+export const DOCS_DEVICE_LOGIN_COMMAND = "opendash auth login";
 
 /** Runner enrollment plus the diagnostics check, run on the host. */
-export const DOCS_ENROLL_COMMAND = "pidash runner add --project <PROJECT_ID>\npidash doctor";
+export const DOCS_ENROLL_COMMAND = "opendash runner add --project <PROJECT_ID>\nopendash doctor";
 
 /** Optional agent skill installer: one command installs the skill into the coding agent. */
 export const DOCS_SKILL_COMMAND = "npx @airepublic/pidash-skill-installer";
@@ -316,8 +318,7 @@ export const DOCS_TRUST_NOTES: readonly { title: string; body: string }[] = [
 export const DESKTOP_RELEASE_BASE = "https://pidash-desktop-releases.s3.us-west-2.amazonaws.com/downloads/latest";
 
 /** Standalone Windows CLI installer (CLOUD-006 MSI alternative, CLOUD-008 CLI card). */
-export const CLI_MSI_URL =
-  "https://github.com/The-AI-Republic/pi-dash/releases/latest/download/pidash-x86_64-pc-windows-msvc.msi";
+export const CLI_MSI_URL = `${RUNNER_MSI_RELEASE_BASE}/pidash-x86_64-pc-windows-msvc.msi`;
 
 export interface DownloadFormat {
   label: string;
@@ -361,7 +362,7 @@ export const DOWNLOADS_SIGNING_NOTICE =
   "These installers are not yet publisher-signed, so your operating system may warn about an unverified publisher.";
 
 /** Post-install sign-in hint for the CLI card (CLOUD-008): pinned command, matched by the parity read. */
-export const CLI_SIGNIN_HINT = "Open a fresh terminal after installing, then run pidash auth login to finish setup.";
+export const CLI_SIGNIN_HINT = "Open a fresh terminal after installing, then run opendash auth login to finish setup.";
 
 // --- Pricing page (CLOUD-009, parity/specs/cloud.md §2) ---
 

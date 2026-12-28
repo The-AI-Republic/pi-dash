@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Created-by row (parity/specs/issues.md §13, ISS-152). Read-only for
@@ -7,7 +7,7 @@
 // Until the workspace directory answers, the row holds its place with a
 // neutral placeholder instead of claiming the creator is unknown.
 
-import { Skeleton, Avatar } from "@pidash/kit";
+import { Skeleton, Avatar } from "@open-dash/kit";
 import * as React from "react";
 
 import type { CreatorDisplay } from "./creator.js";

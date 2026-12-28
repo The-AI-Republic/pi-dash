@@ -136,6 +136,7 @@
 //! Fixture: `rust-api/fixtures/app_project/FX-APROJ-01.serializers_project.json`
 //! (FX-APROJ-01).
 
+use crate::domain::project_repos::RenderedRepo;
 use crate::run_creation::executor_policy::{ExecutorOption, PidashAgentAvailability, UserFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -995,12 +996,14 @@ pub const PROJECT_KEY_ORDER: &[&str] = &[
     "external_id",
     "repo_url",
     "base_branch",
+    "repos",
     "agent_default_interval_seconds",
     "agent_default_max_ticks",
     "agent_review_default_interval_seconds",
     "agent_test_default_interval_seconds",
     "agent_ticking_enabled",
     "default_agent_executor",
+    "dedicated_runner_lost_action",
     "default_work_type",
     "settings",
     "created_by",
@@ -1011,7 +1014,6 @@ pub const PROJECT_KEY_ORDER: &[&str] = &[
     "cover_image_asset",
     "estimate",
     "default_state",
-    "dedicated_runner_lost_action",
 ];
 
 /// `ProjectListSerializer` wire order (`:136-168` over `fields =
@@ -1060,12 +1062,14 @@ pub const PROJECT_LIST_KEY_ORDER: &[&str] = &[
     "external_id",
     "repo_url",
     "base_branch",
+    "repos",
     "agent_default_interval_seconds",
     "agent_default_max_ticks",
     "agent_review_default_interval_seconds",
     "agent_test_default_interval_seconds",
     "agent_ticking_enabled",
     "default_agent_executor",
+    "dedicated_runner_lost_action",
     "default_work_type",
     "settings",
     "created_by",
@@ -1076,7 +1080,6 @@ pub const PROJECT_LIST_KEY_ORDER: &[&str] = &[
     "cover_image_asset",
     "estimate",
     "default_state",
-    "dedicated_runner_lost_action",
 ];
 
 /// `ProjectLiteSerializer.Meta.fields` (`:123-132`), in list order (also
@@ -1137,12 +1140,14 @@ pub const PROJECT_DETAIL_KEY_ORDER: &[&str] = &[
     "external_id",
     "repo_url",
     "base_branch",
+    "repos",
     "agent_default_interval_seconds",
     "agent_default_max_ticks",
     "agent_review_default_interval_seconds",
     "agent_test_default_interval_seconds",
     "agent_ticking_enabled",
     "default_agent_executor",
+    "dedicated_runner_lost_action",
     "default_work_type",
     "settings",
     "created_by",
@@ -1151,7 +1156,6 @@ pub const PROJECT_DETAIL_KEY_ORDER: &[&str] = &[
     "cover_image_asset",
     "estimate",
     "default_state",
-    "dedicated_runner_lost_action",
 ];
 
 /// `DeployBoardSerializer.Meta.read_only_fields` (`:266`).
@@ -1272,6 +1276,11 @@ pub struct ProjectRead {
     pub repo_url: String,
     /// `CharField(blank=True, default="main")`.
     pub base_branch: String,
+    /// Merged repository list (NEWPIDASH-409): `settings.repos`
+    /// merged with the legacy columns, providers filled in.
+    /// Rust-added key: Django renders no `repos` key.
+    #[serde(default)]
+    pub repos: Vec<RenderedRepo>,
     /// `IntegerField(default=10800)`.
     pub agent_default_interval_seconds: i64,
     /// `IntegerField(default=10)`.
@@ -1284,6 +1293,11 @@ pub struct ProjectRead {
     pub agent_ticking_enabled: bool,
     /// `CharField` over `AgentExecutorKind`.
     pub default_agent_executor: String,
+    /// Dedicated-runner lost-runner handling: a model `CharField`, so
+    /// `__all__` renders it with the scalar fields, right after
+    /// `default_agent_executor` (declaration order). Non-Option per
+    /// Django (a choice with a default).
+    pub dedicated_runner_lost_action: String,
     /// `CharField(max_length=32, blank=True)` (PDASHOSS01-234).
     pub default_work_type: String,
     /// Typed settings bag (NEWPIDASH-278): `projects.settings` with
@@ -1306,9 +1320,6 @@ pub struct ProjectRead {
     pub estimate: Option<String>,
     /// `State` FK (`PrimaryKeyRelatedField`).
     pub default_state: Option<String>,
-    /// Dedicated-runner lost-runner handling (`__all__` last field).
-    /// Non-Option per Django (a choice with a default).
-    pub dedicated_runner_lost_action: String,
 }
 
 /// `ProjectListSerializer` read shape (`:136-168`,
@@ -1411,6 +1422,11 @@ pub struct ProjectListRead {
     pub repo_url: String,
     /// `CharField(blank=True, default="main")`.
     pub base_branch: String,
+    /// Merged repository list (NEWPIDASH-409): `settings.repos`
+    /// merged with the legacy columns, providers filled in.
+    /// Rust-added key: Django renders no `repos` key.
+    #[serde(default)]
+    pub repos: Vec<RenderedRepo>,
     /// `IntegerField(default=10800)`.
     pub agent_default_interval_seconds: i64,
     /// `IntegerField(default=10)`.
@@ -1423,6 +1439,11 @@ pub struct ProjectListRead {
     pub agent_ticking_enabled: bool,
     /// `CharField` over `AgentExecutorKind`.
     pub default_agent_executor: String,
+    /// Dedicated-runner lost-runner handling: a model `CharField`, so
+    /// `__all__` renders it with the scalar fields, right after
+    /// `default_agent_executor` (declaration order). Non-Option per
+    /// Django (a choice with a default).
+    pub dedicated_runner_lost_action: String,
     /// `CharField(max_length=32, blank=True)` (PDASHOSS01-234).
     pub default_work_type: String,
     /// Typed settings bag (NEWPIDASH-278): `projects.settings` with
@@ -1445,8 +1466,6 @@ pub struct ProjectListRead {
     pub estimate: Option<String>,
     /// `State` FK.
     pub default_state: Option<String>,
-    /// Dedicated-runner lost-runner handling (`__all__` last field).
-    pub dedicated_runner_lost_action: String,
 }
 
 /// `ProjectLiteSerializer` read shape (`:120-133`,
@@ -1566,6 +1585,11 @@ pub struct ProjectDetailRead {
     pub repo_url: String,
     /// `CharField(blank=True, default="main")`.
     pub base_branch: String,
+    /// Merged repository list (NEWPIDASH-409): `settings.repos`
+    /// merged with the legacy columns, providers filled in.
+    /// Rust-added key: Django renders no `repos` key.
+    #[serde(default)]
+    pub repos: Vec<RenderedRepo>,
     /// `IntegerField(default=10800)`.
     pub agent_default_interval_seconds: i64,
     /// `IntegerField(default=10)`.
@@ -1578,6 +1602,11 @@ pub struct ProjectDetailRead {
     pub agent_ticking_enabled: bool,
     /// `CharField` over `AgentExecutorKind`.
     pub default_agent_executor: String,
+    /// Dedicated-runner lost-runner handling: a model `CharField`, so
+    /// `__all__` renders it with the scalar fields, right after
+    /// `default_agent_executor` (declaration order). Non-Option per
+    /// Django (a choice with a default).
+    pub dedicated_runner_lost_action: String,
     /// `CharField(max_length=32, blank=True)` (PDASHOSS01-234).
     pub default_work_type: String,
     /// Typed settings bag (NEWPIDASH-278): `projects.settings` with
@@ -1596,8 +1625,6 @@ pub struct ProjectDetailRead {
     pub estimate: Option<String>,
     /// `State` FK.
     pub default_state: Option<String>,
-    /// Dedicated-runner lost-runner handling (`__all__` last field).
-    pub dedicated_runner_lost_action: String,
 }
 
 /// `DeployBoardSerializer` read shape (`:259-266`,
@@ -2595,7 +2622,7 @@ mod tests {
     #[test]
     fn key_order_consts_match_fixture() {
         let fx = fixture();
-        assert_eq!(PROJECT_KEY_ORDER.len(), 53);
+        assert_eq!(PROJECT_KEY_ORDER.len(), 54);
         assert_eq!(
             PROJECT_KEY_ORDER,
             str_list(
@@ -2606,7 +2633,7 @@ mod tests {
             )
             .as_slice()
         );
-        assert_eq!(PROJECT_LIST_KEY_ORDER.len(), 59);
+        assert_eq!(PROJECT_LIST_KEY_ORDER.len(), 60);
         assert_eq!(
             PROJECT_LIST_KEY_ORDER,
             str_list(
@@ -2621,7 +2648,7 @@ mod tests {
             PROJECT_LITE_FIELDS,
             str_list(fx.get("lite").expect("lite").get("key_order").expect("ko")).as_slice()
         );
-        assert_eq!(PROJECT_DETAIL_KEY_ORDER.len(), 55);
+        assert_eq!(PROJECT_DETAIL_KEY_ORDER.len(), 56);
         assert_eq!(
             PROJECT_DETAIL_KEY_ORDER,
             str_list(

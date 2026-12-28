@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Work-item embed and entity reference producers (PAGE-040/043).
 
 import { describe, expect, it, vi } from "vitest";
 
-import type { EntitySearchIssue, EntitySearchPage } from "@pidash/api-client";
+import type { EntitySearchIssue, EntitySearchPage } from "@open-dash/api-client";
 
 import {
   entityChoiceFromIssue,

@@ -744,6 +744,7 @@ async fn promised_env_vars_are_set_for_the_kind() {
         let env = RunEnv {
             run_id: uuid::Uuid::new_v4(),
             backend: BackendKind::None,
+            process_group: None,
             runner_bin_dir: None,
             config_dir: None,
             data_dir: None,
@@ -751,6 +752,7 @@ async fn promised_env_vars_are_set_for_the_kind() {
             issue_identifier: issue_run.then(|| "SAMPLE-1".to_owned()),
             project_identifier: Some("SAMPLE".to_owned()),
             agent_name: Some("Sample Agent (sample-model)".to_owned()),
+            mark_pr_ready_on_finish: true,
         };
         let vars = promised_env_vars(kind, &text);
         assert!(

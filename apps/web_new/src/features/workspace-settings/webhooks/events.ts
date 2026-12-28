@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Webhook event selection (parity/specs/workspace-settings.md §19/§21,
@@ -8,7 +8,7 @@
 // detail form derives the mode from the row instead of trusting extra
 // state.
 
-import type { WorkspaceWebhook } from "@pidash/api-client";
+import type { WorkspaceWebhook } from "@open-dash/api-client";
 
 export type WebhookEventFlag = "project" | "cycle" | "module" | "issue" | "issue_comment";
 export type WebhookEventMode = "all" | "individual";

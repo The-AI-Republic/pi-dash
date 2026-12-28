@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Sidebar project sub-navigation (parity/specs/shell.md §4, SHELL-050/052/055).
@@ -8,7 +8,7 @@
 // badge. Link targets belong to their own areas; the shell proves hrefs
 // plus gating only.
 
-import type { Project } from "@pidash/api-client";
+import type { Project } from "@open-dash/api-client";
 import { ChevronRight } from "lucide-react";
 import * as React from "react";
 

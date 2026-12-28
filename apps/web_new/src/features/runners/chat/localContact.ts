@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The built-in agent as a chat contact (NEWFRONT-553, RUN-033). On the
@@ -10,7 +10,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { getPidashAgentProfile } from "@pidash/api-client";
+import { getPidashAgentProfile } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { hasLocalChat } from "../../../core/platform/local-chat.js";
@@ -46,7 +46,7 @@ export function localChatQueryKey() {
 }
 
 /** Shown when the availability check fails without words of its own. */
-export const LOCAL_AGENT_UNAVAILABLE_FALLBACK = "Pi Dash Agent is unavailable.";
+export const LOCAL_AGENT_UNAVAILABLE_FALLBACK = "Open Dash Agent is unavailable.";
 
 /**
  * The built-in contact, or an empty list when this build has no local

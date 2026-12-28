@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Apps page view (written from parity/specs/cloud.md §5, CLOUD-022 and
@@ -9,7 +9,7 @@
 // (HTTP or transport alike) renders an error panel with a retry. A
 // bounced connect outcome reports once and cleans its own address no
 // matter which state the gate lands in.
-import { Button, Spinner } from "@pidash/kit";
+import { Button, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { notifyError } from "../../../shared/shell/index.js";
@@ -35,12 +35,22 @@ export const APPS_STALE_BODY =
 
 export const APPS_DISCONNECTED_FALLBACK = "The apps catalog is unavailable right now.";
 
+/**
+ * The page frame every Apps state renders in: a centred column with
+ * room on both sides, so the list never runs edge to edge.
+ */
+function AppsPage({ children }: { children: React.ReactNode }): React.ReactElement {
+  return <div className="mx-auto w-full max-w-6xl px-(--space-24) py-(--space-16)">{children}</div>;
+}
+
 function AppsFallback({ children }: { children: React.ReactNode }): React.ReactElement {
   return (
-    <div className="flex flex-col gap-(--space-4)">
-      <h1 className="text-h2 text-(--text)">Apps</h1>
-      {children}
-    </div>
+    <AppsPage>
+      <div className="flex flex-col gap-(--space-4)">
+        <h1 className="text-h1 text-(--text)">Apps</h1>
+        {children}
+      </div>
+    </AppsPage>
   );
 }
 
@@ -121,5 +131,9 @@ export function AppsView({ workspaceSlug }: { workspaceSlug: string }): React.Re
       </AppsFallback>
     );
   }
-  return <AppsCatalog workspaceSlug={workspaceSlug} />;
+  return (
+    <AppsPage>
+      <AppsCatalog workspaceSlug={workspaceSlug} />
+    </AppsPage>
+  );
 }

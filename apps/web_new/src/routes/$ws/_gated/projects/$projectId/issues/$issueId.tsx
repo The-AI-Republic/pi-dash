@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Legacy short-link route (parity/specs/issues.md §13, ISS-143).
@@ -8,7 +8,7 @@
 // missing state with a link back to the project list.
 
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 // Deep import: the barrel is eager through the router tree and would

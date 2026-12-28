@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Label chips (parity/specs/issues.md §§11/13, ISS-132/159): the
@@ -6,7 +6,7 @@
 // render above the shared picker. Stale ids (labels deleted since the
 // issue was read) render nothing.
 
-import type { Label } from "@pidash/api-client";
+import type { Label } from "@open-dash/api-client";
 import { X } from "lucide-react";
 import * as React from "react";
 

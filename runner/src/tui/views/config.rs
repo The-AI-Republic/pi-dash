@@ -976,6 +976,7 @@ mod tests {
             antigravity: Default::default(),
             muse_code: Default::default(),
             approval_policy: Default::default(),
+            pull_requests: Default::default(),
         };
         runner.agent.kind = kind;
         Config {
@@ -1029,7 +1030,7 @@ mod tests {
             .map(|line| {
                 line.spans
                     .iter()
-                    .map(|s| s.content.as_ref())
+                    .map(|s| -> &str { s.content.as_ref() })
                     .collect::<String>()
             })
             .collect::<Vec<_>>()

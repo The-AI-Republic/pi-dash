@@ -3,6 +3,9 @@
 # Choices-only: refreshes pytz.common_timezones for pytz 2025.2 (tzdata 2025b)
 # on the four timezone fields. Emits no SQL. Hand-scoped to these fields because
 # makemigrations also picks up unrelated pre-existing drift on main.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 from django.db import migrations, models
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Triage writes (parity/specs/intake.md INT-020–023, 025, Data layer).
@@ -23,8 +23,8 @@ import {
   type IntakeIssueDetailItem,
   type IntakeStatus,
   type IssueSearchHit,
-} from "@pidash/api-client";
-import type { MenuEntry } from "@pidash/kit";
+} from "@open-dash/api-client";
+import type { MenuEntry } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

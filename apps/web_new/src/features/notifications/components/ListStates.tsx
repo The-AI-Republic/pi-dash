@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Inbox continuation states (parity/specs/notifications.md §6,
@@ -7,7 +7,7 @@
 import { Bell, MessageCircle } from "lucide-react";
 import * as React from "react";
 
-import { Button, EmptyState, Skeleton } from "@pidash/kit";
+import { Button, EmptyState, Skeleton } from "@open-dash/kit";
 import type { NotificationTab } from "../lib/stream.js";
 
 export function NotificationListSkeleton(): React.ReactElement {

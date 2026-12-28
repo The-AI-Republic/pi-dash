@@ -627,6 +627,10 @@ fn answer_message(dsl: &StubDsl, message: &Value) -> Option<Value> {
     }
 }
 
+/// The refusal text the `rpc_error_echo` call mode sends.
+pub const RPC_REFUSAL: &str =
+    "this app is not agent-installable; ask the user to install it in the Open Hub web app";
+
 /// `tools/call` answers, one per probe `call` mode.
 fn call_result(dsl: &StubDsl, id: &Value, name: &str, args: &Value) -> Option<Value> {
     let result =
@@ -705,6 +709,15 @@ fn call_result(dsl: &StubDsl, id: &Value, name: &str, args: &Value) -> Option<Va
                 "structuredContent": {"result": 42},
             },
         })),
+        // A reachable server declining one tool with a JSON-RPC error
+        // object (PDASHOSS01-504); every other tool answers like "text".
+        "rpc_error_echo" if name == "echo" => Some(json!({
+            "jsonrpc": "2.0", "id": id,
+            "error": {"code": -32000, "message": RPC_REFUSAL},
+        })),
+        "rpc_error_echo" => Some(result(
+            json!([{"type": "text", "text": format!("called:{name}")}]),
+        )),
         other => panic!("unknown stub call mode: {other}"),
     }
 }

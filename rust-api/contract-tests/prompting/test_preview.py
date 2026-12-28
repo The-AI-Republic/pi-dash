@@ -9,6 +9,8 @@ test) or scheduler binding (scheduler) without creating a run.
 
 import pytest
 
+from _harness.diffs import expect
+
 
 def _preview_url(tenant, kind):
     return (f"/api/workspaces/{tenant['workspace']['slug']}"
@@ -89,7 +91,13 @@ def test_preview_test_kind_shows_project_block(api, seed, tenant_a,
     assert r.status_code == 200, r.text
     prompt = r.json()["prompt"]
     assert "Reject stubs; run two independent review passes." in prompt
-    assert "Project-level instructions in the project context apply to this test pass" in prompt
+    # DIFF-54: the Rust test-intro was rewritten with the lean agent
+    # workflow; each side pins its own wording of the same rule.
+    assert expect(
+        "DIFF-54",
+        django="Project-level instructions in the project context apply to this test pass",
+        rust="Project-level instructions in the project context apply to this test as well",
+    ) in prompt
     assert "Human-facing summary of the web project." not in prompt
 
 

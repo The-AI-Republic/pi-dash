@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Sidebar inline dates: the span with its offset chip, the disabled
@@ -11,7 +11,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { CycleRow } from "@pidash/api-client";
+import type { CycleRow } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -179,7 +179,8 @@ describe("CycleSidebarDates", () => {
     renderDates(storedCycle(shiftDay(today, 10), shiftDay(today, 30)), true, "America/New_York");
     const trigger = screen.getByTestId("cycle-sidebar-dates-trigger");
     expect(trigger).not.toHaveAttribute("disabled");
-    expect(trigger.textContent ?? "").toMatch(/^[A-Z][a-z]{2} \d{2} - ([A-Z][a-z]{2} )?\d{2}, \d{4}$/);
+    // A span crossing New Year carries the start year too ("Dec 12, 2026 - Jan 01, 2027").
+    expect(trigger.textContent ?? "").toMatch(/^[A-Z][a-z]{2} \d{2}(, \d{4})? - ([A-Z][a-z]{2} )?\d{2}, \d{4}$/);
     // The exact offset follows the anchor's DST side; the shape is the contract here.
     expect(screen.getByTestId("cycle-date-offset").textContent ?? "").toMatch(/^UTC [+-]\d{2}:\d{2}$/);
     expect(screen.queryByTestId("cycle-sidebar-dates-error")).toBeNull();

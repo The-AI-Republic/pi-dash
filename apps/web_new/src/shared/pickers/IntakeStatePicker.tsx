@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Intake-state picker (parity/specs/issues.md §17, ISS-217).
@@ -6,7 +6,7 @@
 // with its group glyph in the state's own color. There is no clear
 // row; the trigger falls back to the first state. Reads resolve
 // lazily on open.
-import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@pidash/kit";
+import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@open-dash/kit";
 import * as React from "react";
 
 import { selectIntakeFallback } from "./intakeStates.js";

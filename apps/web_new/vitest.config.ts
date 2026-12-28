@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { dirname, resolve } from "node:path";
@@ -16,9 +16,9 @@ const { modulePath: editionModule } = resolveEditionModule(process.env, here);
 export default defineConfig({
   resolve: {
     alias: [
-      { find: "@pidash/api-client", replacement: resolve(here, "../../packages/api-client/src/index.ts") },
-      { find: /^@pidash\/kit$/, replacement: resolve(here, "../../packages/kit/src/index.ts") },
-      { find: "@pidash/edition", replacement: editionModule },
+      { find: "@open-dash/api-client", replacement: resolve(here, "../../packages/api-client/src/index.ts") },
+      { find: /^@open-dash\/kit$/, replacement: resolve(here, "../../packages/kit/src/index.ts") },
+      { find: "@open-dash/edition", replacement: editionModule },
       // Same public-sources alias as vite.config.ts (see there).
       { find: /^@web_new\/(.+)$/, replacement: `${resolve(here, "src")}/$1` },
       { find: "@pidash/platform-target", replacement: resolve(here, "src/core/platform/web.ts") },

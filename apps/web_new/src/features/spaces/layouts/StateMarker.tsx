@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The workflow-state marker shared by list headers and board columns: a
@@ -9,7 +9,7 @@ import { Ban, CheckCircle2, Circle, CircleDashed, CircleDot, Eye, FlaskConical, 
 import type { LucideIcon } from "lucide-react";
 import * as React from "react";
 
-import type { SpaceBoardState } from "@pidash/api-client";
+import type { SpaceBoardState } from "@open-dash/api-client";
 
 const GROUP_GLYPHS: Record<string, LucideIcon> = {
   backlog: CircleDashed,

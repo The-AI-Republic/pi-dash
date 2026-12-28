@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Composer dictation wiring (parity/specs/agents.md §12, AGT-050/051/064).
@@ -7,7 +7,7 @@
 // config so the microphone hides itself.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { dictationDisabledFrom } from "@pidash/api-client";
+import { dictationDisabledFrom } from "@open-dash/api-client";
 import * as React from "react";
 
 import {

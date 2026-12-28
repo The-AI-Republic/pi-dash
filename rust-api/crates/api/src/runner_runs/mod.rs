@@ -186,6 +186,7 @@ pub mod dispatch;
 pub mod metrics;
 pub mod run_endpoints;
 pub mod runs;
+pub mod sample;
 pub mod sse;
 
 use axum::extract::State;
@@ -1137,6 +1138,13 @@ pub trait RunnerPorts: Send + Sync {
     /// `None` when `REDIS_URL` is unset, in which case chat publishes
     /// return silently.
     fn redis_client(&self) -> Option<&redis::Client>;
+    /// The issue post-save hook (`Issue.save()`'s completion comment and
+    /// orchestration receivers), for an issue write in the terminal
+    /// effects to fire once its transaction commits (the sample's move
+    /// to Done).
+    fn issue_transition_hook(
+        &self,
+    ) -> std::sync::Arc<dyn pidash_services::domain::transition::IssueTransitionHook>;
 }
 
 // ---- Outbox wire (D-14 `outbox.py`, mirrored until the provider lands) ----
@@ -1446,6 +1454,15 @@ impl RunnerPorts for LivePorts {
     fn redis_client(&self) -> Option<&redis::Client> {
         self.redis.as_ref()
     }
+
+    fn issue_transition_hook(
+        &self,
+    ) -> std::sync::Arc<dyn pidash_services::domain::transition::IssueTransitionHook> {
+        std::sync::Arc::new(crate::issue_transition::AppTransitionHook::new(
+            &self.state,
+            &self.pool,
+        ))
+    }
 }
 
 /// Live enqueue: `_ensure_group` (`outbox.py:139-148`, BUSYGROUP
@@ -1715,6 +1732,15 @@ pub fn routes() -> Router<AppState> {
             owned(
                 axum::routing::post(runs::release_pin),
                 &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+            ),
+        )
+        // First-run sample (PDASHOSS01-395): POST owned, HEAD falls
+        // through to the GET proxy arm like pause/resume.
+        .route(
+            "/api/runners/{runner_id}/sample/",
+            owned(
+                axum::routing::post(sample::start_sample),
+                &["GET", "PUT", "PATCH", "DELETE", "OPTIONS"],
             ),
         )
         .route(

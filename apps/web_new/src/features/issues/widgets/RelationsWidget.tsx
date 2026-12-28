@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Relations widget (parity/specs/issues.md §15, ISS-179–183). Four kinds
@@ -11,7 +11,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import * as React from "react";
 
 import { Link } from "@tanstack/react-router";
-import { deleteEpic, deleteIssue, removeIssueRelation, type RelatedIssue } from "@pidash/api-client";
+import { deleteEpic, deleteIssue, removeIssueRelation, type RelatedIssue } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { notifyError, notifySuccess, PeekPanel } from "../../../shared/shell/index.js";

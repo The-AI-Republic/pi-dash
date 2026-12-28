@@ -11,6 +11,7 @@ on:
       - "opened"
       - "synchronize"
       - "reopened"
+      - "ready_for_review"
     paths:
       - "desktop/**"
       # Path dependency of desktop/src-tauri (the daemon wire protocol);
@@ -18,6 +19,8 @@ on:
       - "pidash-ipc/**"
       # Windows IPC server arm, checked on the Windows leg below.
       - "runner/src/ipc/**"
+      # The release verifier bundle_agents.py runs, and its test fixtures.
+      - "release/verify/**"
       - ".github/workflows/pull-request-test-desktop.yml"
   # Post-merge validation, same reasoning as the runner workflow: PR checks
   # don't re-run when the base moves.
@@ -32,6 +35,7 @@ on:
       - "pidash-ipc/**"
       # Windows IPC server arm, checked on the Windows leg below.
       - "runner/src/ipc/**"
+      - "release/verify/**"
       - ".github/workflows/pull-request-test-desktop.yml"
 
 concurrency:
@@ -43,6 +47,7 @@ permissions:
 
 jobs:
   native:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: cargo test + packaging tests (${{ matrix.os }})
     # Every OS the app ships on: the crate's #[cfg(windows)] / #[cfg(unix)] /
     # #[cfg(target_os = "macos")] arms are only part of the compilation unit
@@ -102,8 +107,8 @@ jobs:
         # cargo command and report only the last one's exit code.
         shell: bash
         run: |
-          cargo +1.93 clippy -p pidash-ipc --all-targets --locked -- -D warnings
-          cargo +1.93 test -p pidash-ipc --all-targets --locked
+          cargo +1.93 clippy -p opendash-ipc --all-targets --locked -- -D warnings
+          cargo +1.93 test -p opendash-ipc --all-targets --locked
           # The runner's Windows IPC server arm uses the same helpers; it is
           # otherwise first compiled by the release build.
           cargo +1.93 check -p pidash --locked

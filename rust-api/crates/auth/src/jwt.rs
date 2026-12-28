@@ -25,6 +25,10 @@ use thiserror::Error as ThisError;
 pub const ACCESS_TOKEN_ALG: &str = "HS256";
 /// Expected issuer.
 pub const ACCESS_TOKEN_ISS: &str = "pi-dash-cloud";
+/// The issuer under the Open Dash name. Verification accepts both (rename
+/// design P6: accept before emit); minting still uses [`ACCESS_TOKEN_ISS`]
+/// until every server that verifies tokens accepts this one.
+pub const ACCESS_TOKEN_ISS_OPEN_DASH: &str = "open-dash-cloud";
 
 /// Django error codes from `AccessTokenError`, kept verbatim so callers and
 /// logs match Python.
@@ -160,7 +164,7 @@ pub fn decode_access_token(raw: &str, ring: &KeyRing) -> Result<AccessClaims, Jw
         .secret_for(&kid)
         .ok_or_else(|| JwtError::UnknownKey(kid.clone()))?;
     let mut validation = Validation::new(Algorithm::HS256);
-    validation.set_issuer(&[ACCESS_TOKEN_ISS]);
+    validation.set_issuer(&[ACCESS_TOKEN_ISS_OPEN_DASH, ACCESS_TOKEN_ISS]);
     validation.set_required_spec_claims(&["exp", "iat", "sub"]);
     // Django passes no leeway: expiry is exact.
     validation.leeway = 0;
@@ -312,6 +316,39 @@ mod tests {
             decode_access_token(&token, &ring).unwrap_err(),
             JwtError::Malformed
         );
+    }
+
+    /// Rename P6: a token under either issuer name verifies; any other
+    /// issuer is still refused.
+    #[test]
+    fn both_issuer_names_verify() {
+        use jsonwebtoken::{encode, EncodingKey, Header};
+        let ring = ring();
+        let mint = |iss: &str| {
+            let mut header = Header::new(Algorithm::HS256);
+            header.kid = Some("default".to_owned());
+            let claims = serde_json::json!({
+                "iss": iss,
+                "sub": "11111111-2222-3333-4444-555555555555",
+                "uid": "u",
+                "wid": "w",
+                "iat": 2000000000,
+                "exp": 2000003600,
+                "rtg": 1,
+            });
+            encode(
+                &header,
+                &claims,
+                &EncodingKey::from_secret(ring.secret_for("default").unwrap()),
+            )
+            .unwrap()
+        };
+        assert!(decode_access_token(&mint(ACCESS_TOKEN_ISS), &ring).is_ok());
+        assert!(decode_access_token(&mint(ACCESS_TOKEN_ISS_OPEN_DASH), &ring).is_ok());
+        assert!(matches!(
+            decode_access_token(&mint("someone-else"), &ring).unwrap_err(),
+            JwtError::Invalid(_)
+        ));
     }
 
     #[test]
