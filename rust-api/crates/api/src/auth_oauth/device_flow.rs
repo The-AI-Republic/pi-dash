@@ -1626,12 +1626,6 @@ async fn resolve_machine_token_for_engine(
             return Err(invalid_client("machine_token_expired"));
         }
     }
-    if !pidash_services::read::is_user_active(pool, token_row.user_id)
-        .await
-        .map_err(|_| Denial::ServerError)?
-    {
-        return Err(invalid_client("machine_token_invalid"));
-    }
     // Workspace membership (`is_workspace_member`): a lapsed token is
     // revoked as a side effect before refusing.
     {
@@ -1653,6 +1647,14 @@ async fn resolve_machine_token_for_engine(
                     .await;
             return Err(invalid_client("membership_revoked"));
         }
+    }
+    // A deactivated owner (OPENDASH-512) reads as a revoked token, like the
+    // runner plane (`runner_enroll::auth`).
+    if !pidash_services::read::is_user_active(pool, token_row.user_id)
+        .await
+        .map_err(|_| Denial::ServerError)?
+    {
+        return Err(invalid_client("machine_token_revoked"));
     }
     // Touch: last_used_at + 60-day idle-expiry renewal.
     let _ = pidash_services::domain::tokens::touch_machine_token_last_used_by_id(

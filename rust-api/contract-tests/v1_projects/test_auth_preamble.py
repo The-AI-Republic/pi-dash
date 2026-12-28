@@ -8,7 +8,7 @@ zones, member callers):
 
 1. A soft-deleted ``api_tokens`` row 403s (the ``SoftDeletionManager``
    scope), it does not authenticate.
-2. ``users.is_active`` IS enforced (DIFF-82 / OPENDASH-512, replacing the
+2. ``users.is_active`` IS enforced (DIFF-83 / OPENDASH-512, replacing the
    old PB-1796 wart): a deactivated user's API token and ``mt_`` machine
    token are refused with 403 ``Given API token is not valid`` across
    every v1 module even when membership rows are intact, without stamping
@@ -150,7 +150,7 @@ def _labels(seed):
 
 
 def test_inactive_user_api_token_refused_across_v1_modules(seed, conn):
-    """DIFF-82 (OPENDASH-512): a deactivated user's API token is refused on every v1 module."""
+    """DIFF-83 (OPENDASH-512): a deactivated user's API token is refused on every v1 module."""
     tag = db.new_tag()
     inactive = db.create_user(conn, tag + "i")
     db.add_workspace_member(conn, seed["ws_a"]["id"], inactive["id"], db.MEMBER)
@@ -189,7 +189,7 @@ def test_inactive_user_api_token_refused_across_v1_modules(seed, conn):
 
 
 def test_inactive_user_machine_token_refused_without_last_used(seed, conn):
-    """DIFF-82 (OPENDASH-512): a deactivated user's mt_ token is refused without stamping last_used_at."""
+    """DIFF-83 (OPENDASH-512): a deactivated user's mt_ token is refused without stamping last_used_at."""
     tag = db.new_tag()
     secret = os.environ["SECRET_KEY"]
     inactive = db.create_user(conn, tag + "mi")

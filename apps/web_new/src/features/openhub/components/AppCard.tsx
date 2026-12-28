@@ -6,17 +6,20 @@
 // actions behind a per-card busy guard, and the self-hosted-graphic
 // to proxy to letter-tile icon chain.
 import type { OpenhubApp } from "@open-dash/api-client";
-import { Badge, Button } from "@open-dash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";
+import { useResolvedScheme } from "../../../core/theme/index.js";
 import {
   appCardActions,
+  appAuthLabel,
   appCardBadge,
   appIconSource,
   appLetter,
   firstIconStage,
   hasText,
+  isDarkIconImage,
   nextIconStage,
   type AppCardAction,
   type AppIconStage,
@@ -62,13 +65,21 @@ export function AppCard({ app, onInstall, onConnect, onUninstall }: AppCardProps
     })();
   };
 
+  const auth = appAuthLabel(app.authType);
+  // A black logo on a transparent background disappears on a dark
+  // theme: those icons sit on a white plate there (checked per image).
+  const { scheme, customDark } = useResolvedScheme();
+  const darkTheme = scheme === "dark" || scheme === "dark-contrast" || (scheme === "custom" && customDark);
+  const [darkIcon, setDarkIcon] = React.useState<{ src: string; dark: boolean } | null>(null);
+  const plated = darkTheme && darkIcon !== null && darkIcon.src === iconSource && darkIcon.dark;
+
   return (
-    <li data-testid="app-card" data-app-id={app.appId} className="flex items-center gap-(--space-4)">
+    <li data-testid="app-card" data-app-id={app.appId} className="flex min-w-0 items-start gap-(--space-8)">
       {iconSource === null ? (
         <span
           aria-hidden="true"
           data-testid="app-card-tile"
-          className="text-meta inline-flex size-8 shrink-0 items-center justify-center rounded-(--radius-full) bg-(--subtle) font-medium text-(--text-muted) select-none"
+          className="text-emphasis mt-(--space-6) inline-flex size-10 shrink-0 items-center justify-center rounded-(--radius-control) bg-(--subtle) font-medium text-(--text-muted) select-none"
         >
           {appLetter(app.name)}
         </span>
@@ -77,27 +88,59 @@ export function AppCard({ app, onInstall, onConnect, onUninstall }: AppCardProps
           src={iconSource}
           alt=""
           data-testid="app-card-icon"
-          className="size-8 shrink-0 rounded-(--radius-full) object-cover"
+          data-plated={plated ? "true" : undefined}
+          className={
+            plated
+              ? "mt-(--space-6) size-10 shrink-0 rounded-(--radius-control) bg-white object-contain p-(--space-2)"
+              : "mt-(--space-6) size-10 shrink-0 rounded-(--radius-control) object-contain"
+          }
+          onLoad={(event) => setDarkIcon({ src: iconSource, dark: isDarkIconImage(event.currentTarget) })}
           onError={() => setIcon({ forApp: app.appId, stage: nextIconStage(app, stage) })}
         />
       )}
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-(--space-1)">
-        <h3 data-testid="app-card-name" className="text-emphasis text-(--text)">
-          {app.name}
-        </h3>
-        {hasText(app.description) ? <p className="text-body text-(--text-muted)">{app.description}</p> : null}
-        {badge === null ? null : (
-          <Badge tone={badge === "installed" ? "success" : "warning"} dot>
-            {badge === "installed" ? APP_INSTALLED_BADGE : APP_NEEDS_CONNECTION_BADGE}
-          </Badge>
-        )}
-      </div>
-      <div className="flex shrink-0 gap-(--space-2)">
-        {actions.map((action) => (
-          <Button key={action} loading={busy} onClick={run(handlers[action])}>
-            {action}
-          </Button>
-        ))}
+      <div className="flex min-w-0 flex-1 items-center gap-(--space-6) border-b border-(--border) py-(--space-6)">
+        <div className="flex min-w-0 flex-1 flex-col gap-(--space-1)">
+          <h3 data-testid="app-card-name" className="text-emphasis truncate text-(--text)">
+            {app.name}
+          </h3>
+          {hasText(app.description) ? (
+            <p className="text-body truncate text-(--text-muted)" title={app.description}>
+              {app.description}
+            </p>
+          ) : null}
+          {badge === null && auth === null ? null : (
+            <p className="text-meta flex flex-wrap items-center gap-x-(--space-2) text-(--text-muted)">
+              {badge === null ? null : (
+                <span className="inline-flex items-center gap-(--space-2)">
+                  <span
+                    aria-hidden="true"
+                    className={
+                      badge === "installed"
+                        ? "size-1.5 rounded-(--radius-full) bg-(--success)"
+                        : "size-1.5 rounded-(--radius-full) bg-(--warning)"
+                    }
+                  />
+                  <span>{badge === "installed" ? APP_INSTALLED_BADGE : APP_NEEDS_CONNECTION_BADGE}</span>
+                </span>
+              )}
+              {badge !== null && auth !== null ? <span aria-hidden="true">·</span> : null}
+              {auth === null ? null : <span>{auth}</span>}
+            </p>
+          )}
+        </div>
+        <div className="flex shrink-0 gap-(--space-2)">
+          {actions.map((action) => (
+            <Button
+              key={action}
+              size="small"
+              variant={action === "Uninstall" ? "ghost" : action === "Connect" ? "primary" : "secondary"}
+              loading={busy}
+              onClick={run(handlers[action])}
+            >
+              {action}
+            </Button>
+          ))}
+        </div>
       </div>
     </li>
   );
