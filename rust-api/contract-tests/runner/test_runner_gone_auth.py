@@ -116,6 +116,59 @@ def test_non_member_machine_token_keeps_its_code(settings, seeder, daemon_world,
     _assert_auth_failed(response, "membership_revoked")
 
 
+def test_deactivated_owner_machine_token_reads_as_revoked(
+    settings, seeder, daemon_world, machine_flow, daemon_run,
+):
+    """DIFF-83 (OPENDASH-512): a deactivated owner whose memberships are
+    intact is refused on the session, run and machine endpoints with
+    ``machine_token_revoked`` — the code the daemon signs out on — and the
+    token row is neither stamped nor revoked."""
+    owner, host = daemon_world["owner"]["id"], machine_flow["host_label"]
+    seeder.db.execute("UPDATE users SET is_active = false WHERE id = %s", (owner,))
+    machine_id = seeder.db.fetchval(
+        "SELECT id FROM dev_machine WHERE owner_id = %s AND host_label = %s", (owner, host)
+    )
+    seeder.db.execute(
+        "UPDATE machine_token SET last_used_at = NULL WHERE user_id = %s AND host_label = %s",
+        (owner, host),
+    )
+    with bearer_client(
+        settings.base_url,
+        machine_flow["machine_token"],
+        headers={"X-Runner-Id": machine_flow["runner_id"]},
+    ) as client:
+        for response in (
+            _open_session(client, machine_flow["runner_id"]),
+            client.post(f"{DAEMON}/runs/{daemon_run['id']}/accept/", json={}),
+            client.post(f"{DAEMON}/dev-machines/{machine_id}/sessions/", json={}),
+        ):
+            _assert_auth_failed(response, "machine_token_revoked")
+    assert seeder.db.fetchval(
+        "SELECT count(*) FROM machine_token WHERE user_id = %s AND host_label = %s"
+        " AND last_used_at IS NULL AND revoked_at IS NULL",
+        (owner, host),
+    ) == 1
+
+
+def test_self_deactivated_owner_keeps_membership_revoked(
+    settings, seeder, daemon_world, machine_flow, daemon_run,
+):
+    """Deactivating your own account drops the memberships too: the daemon
+    keeps reading ``membership_revoked``."""
+    owner = daemon_world["owner"]["id"]
+    seeder.db.execute("UPDATE users SET is_active = false WHERE id = %s", (owner,))
+    seeder.db.execute(
+        "UPDATE workspace_members SET is_active = false WHERE member_id = %s", (owner,)
+    )
+    with bearer_client(
+        settings.base_url,
+        machine_flow["machine_token"],
+        headers={"X-Runner-Id": machine_flow["runner_id"]},
+    ) as client:
+        response = client.post(f"{DAEMON}/runs/{daemon_run['id']}/accept/", json={})
+    _assert_auth_failed(response, "membership_revoked")
+
+
 def test_revoked_runner_keeps_runner_revoked(settings, seeder, machine_flow):
     seeder.db.execute(
         "UPDATE runner SET revoked_at = now(), revoked_reason = 'manual_revoke' WHERE id = %s",

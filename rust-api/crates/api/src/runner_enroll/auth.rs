@@ -818,6 +818,16 @@ async fn authenticate_access_machine_token(
     if !member_or_revoke(pool, &token).await? {
         return Err(bearer_failure_response(CODE_MEMBERSHIP_REVOKED, allow));
     }
+    // A deactivated owner (OPENDASH-512) reads as a revoked token: the daemon
+    // signs out on that code, but retries forever on `machine_token_invalid`.
+    // Membership goes first so a self-deactivated account, whose memberships
+    // are gone too, keeps its `membership_revoked` answer.
+    if !pidash_services::read::is_user_active(pool, token.user_id)
+        .await
+        .map_err(|_| server_error())?
+    {
+        return Err(bearer_failure_response(CODE_MACHINE_TOKEN_REVOKED, allow));
+    }
     let runner_raw = request_runner_id(url_runner_id, headers)?;
     let Some(runner_raw) = runner_raw else {
         return Err(bearer_failure_response(CODE_RUNNER_ID_REQUIRED, allow));
@@ -938,6 +948,16 @@ pub async fn authenticate_machine_token(
     if !member_or_revoke(pool, &token).await? {
         return Err(bearer_failure_response(CODE_MEMBERSHIP_REVOKED, allow));
     }
+    // A deactivated owner (OPENDASH-512) reads as a revoked token: the daemon
+    // signs out on that code, but retries forever on `machine_token_invalid`.
+    // Membership goes first so a self-deactivated account, whose memberships
+    // are gone too, keeps its `membership_revoked` answer.
+    if !pidash_services::read::is_user_active(pool, token.user_id)
+        .await
+        .map_err(|_| server_error())?
+    {
+        return Err(bearer_failure_response(CODE_MACHINE_TOKEN_REVOKED, allow));
+    }
     if let Err(error) = bump_machine_token_last_used(pool, token.id).await {
         tracing::debug!(%error, "runner_enroll.auth: last_used_at bump failed; continuing");
     }
@@ -1028,6 +1048,12 @@ async fn authenticate_api_key_machine(
     {
         return Ok(ApiKeyOutcome::Invalid);
     }
+    if !pidash_services::read::is_user_active(pool, token.user_id)
+        .await
+        .map_err(|_| server_error())?
+    {
+        return Ok(ApiKeyOutcome::Invalid);
+    }
     if !member_or_revoke(pool, &token).await? {
         return Ok(ApiKeyOutcome::Invalid);
     }
@@ -1080,6 +1106,12 @@ async fn authenticate_api_key_token(
         chrono::Utc::now().timestamp(),
     )
     .is_err()
+    {
+        return Ok(ApiKeyOutcome::Invalid);
+    }
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|_| server_error())?
     {
         return Ok(ApiKeyOutcome::Invalid);
     }

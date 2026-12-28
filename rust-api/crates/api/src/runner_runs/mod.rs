@@ -864,6 +864,14 @@ async fn authenticate_machine_token(
         .await;
         return Err(auth_failed("membership_revoked"));
     }
+    // A deactivated owner (OPENDASH-512) reads as a revoked token, like the
+    // session and machine endpoints (`runner_enroll::auth`).
+    if !pidash_services::read::is_user_active(pool, token.user_id)
+        .await
+        .map_err(|_| server_error())?
+    {
+        return Err(auth_failed("machine_token_revoked"));
+    }
     let Some(runner_raw) = request_runner_id(headers) else {
         return Err(auth_failed("runner_id_required"));
     };
