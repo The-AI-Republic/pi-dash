@@ -59,6 +59,14 @@ pub struct StatusArgs {
 /// `pidash __engine …`: internal verbs the engine runs.
 #[derive(Debug, Args)]
 pub struct PidashAgentHelperArgs {
+    /// The daemon's control socket. The daemon writes it into the engine's
+    /// helper command lines because the engine starts some helpers with a
+    /// cleared environment (Codex's MCP `http_headers_helper` keeps only
+    /// `HOME`, `PATH` and a few others), and without `XDG_RUNTIME_DIR` the
+    /// default socket path resolves to `<data_dir>/runtime/`, where a
+    /// systemd-run daemon does not listen.
+    #[arg(long, value_name = "PATH", hide = true)]
+    pub socket: Option<PathBuf>,
     #[command(subcommand)]
     pub command: PidashAgentHelperCommand,
 }
@@ -105,14 +113,15 @@ pub async fn run(args: PidashAgentArgs, paths: &Paths) -> Result<()> {
 /// print the token on stdout, the only thing the engine reads. Nothing is
 /// written to disk.
 pub async fn run_helper(args: PidashAgentHelperArgs, paths: &Paths) -> Result<()> {
+    let socket = args.socket.unwrap_or_else(|| paths.ipc_socket_path());
     match args.command {
         PidashAgentHelperCommand::ModelToken => {
-            let token = fetch_model_token(paths).await?;
+            let token = fetch_model_token_at(&socket).await?;
             println!("{token}");
             Ok(())
         }
         PidashAgentHelperCommand::McpHeaders => {
-            let token = fetch_model_token(paths).await?;
+            let token = fetch_model_token_at(&socket).await?;
             println!("{}", mcp_headers_json(&token));
             Ok(())
         }
@@ -129,8 +138,13 @@ fn mcp_headers_json(token: &str) -> String {
 
 /// The model token, from the daemon.
 pub async fn fetch_model_token(paths: &Paths) -> Result<String> {
+    fetch_model_token_at(&paths.ipc_socket_path()).await
+}
+
+/// The model token, from the daemon listening on `socket`.
+async fn fetch_model_token_at(socket: &std::path::Path) -> Result<String> {
     use crate::ipc::protocol::{Request, Response};
-    let mut client = crate::ipc::client::Client::connect(paths.ipc_socket_path())
+    let mut client = crate::ipc::client::Client::connect(socket.to_path_buf())
         .await
         .context("the Open Dash daemon is not running")?;
     let resp = tokio::time::timeout(
