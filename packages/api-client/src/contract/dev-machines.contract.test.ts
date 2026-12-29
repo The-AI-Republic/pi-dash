@@ -37,6 +37,7 @@ describe.skipIf(!contractEnabled)("dev-machines contract", () => {
     expect(keeper).toBeDefined();
     expect(keeper?.runner_count).toBeGreaterThanOrEqual(1);
     expect(keeper?.control_online).toBe(false);
+    expect(keeper?.status).toBe("registered");
     expect(keeper?.revoked_at).toBeNull();
   });
 
@@ -59,6 +60,7 @@ describe.skipIf(!contractEnabled)("dev-machines contract", () => {
     expect(probe).toBeDefined();
     const revoked = await revokeDevMachine(client, probe?.id ?? "", workspaceId);
     expect(revoked.revoked_at).not.toBeNull();
+    expect(revoked.status).toBe("revoked");
   });
 
   it("deletes a machine and drops the row", async () => {

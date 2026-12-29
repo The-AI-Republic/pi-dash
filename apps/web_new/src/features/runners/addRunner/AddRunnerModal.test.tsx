@@ -119,6 +119,7 @@ const machine = (overrides: Partial<DevMachine> = {}): DevMachine => ({
   runner_count: 0,
   online_runner_count: 0,
   control_online: true,
+  status: "online",
   last_seen_at: null,
   last_heartbeat_at: null,
   revoked_at: null,
@@ -380,7 +381,7 @@ describe("machine path (RUN-007, RUN-009)", () => {
     machineRows.push(machine());
     const { view } = harness();
     await waitFor(() => expect(screen.getByRole("button", { name: "Dev machine" })).toHaveTextContent("Laptop"));
-    machineData = [machine({ control_online: false })];
+    machineData = [machine({ control_online: false, status: "offline" })];
     view.rerender(<AddRunnerModal open onOpenChange={() => undefined} />);
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Dev machine" })).toHaveTextContent(MANUAL_MACHINE_LABEL)
