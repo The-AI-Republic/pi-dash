@@ -405,8 +405,14 @@ pub async fn null_runner_machines(
         .map(drop)
 }
 
-/// Machine-row delete.
+/// Machine-row delete. Also drops records that were merged into this one
+/// so tombstones do not resurface when `merged_into_id` (`ON DELETE SET
+/// NULL`) clears (OPENDASH-516).
 pub async fn delete_machine_row(db: &impl ConnectionTrait, machine_id: Uuid) -> Result<(), DbErr> {
+    dev_machine::Entity::delete_many()
+        .filter(dev_machine::Column::MergedIntoId.eq(Some(machine_id)))
+        .exec(db)
+        .await?;
     dev_machine::Entity::delete_many()
         .filter(dev_machine::Column::Id.eq(machine_id))
         .exec(db)

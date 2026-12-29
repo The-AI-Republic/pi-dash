@@ -236,6 +236,17 @@ export function replacementCandidate<T extends LivenessFields & Pick<DevMachine,
   );
 }
 
+/** True when this machine record was merged into another surviving record. */
+export function isMergedMachine(machine: Pick<DevMachine, "merged_into">): boolean {
+  const target = machine.merged_into ?? null;
+  return target !== null && target !== "";
+}
+
+/** Filter out records that were merged into another surviving record (OPENDASH-516). */
+export function visibleDevMachines<T extends Pick<DevMachine, "merged_into">>(machines: readonly T[]): T[] {
+  return machines.filter((machine) => !isMergedMachine(machine));
+}
+
 /** "Merged into <name>" for a merged machine, or null. */
 export function mergedIntoText(
   machine: Pick<DevMachine, "merged_into">,

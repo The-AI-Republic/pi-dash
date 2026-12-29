@@ -98,11 +98,13 @@ use pidash_db::redis::client_from_settings;
 use pidash_db::runner_sessions::machine_outbox;
 use pidash_db::runner_sessions::models::machine_session;
 use pidash_db::runner_sessions::models::machine_session::machine_session_from_model;
+use pidash_services::runner_enroll::machine_identity::{self, ClaimFingerprintOutcome};
 use pidash_types::runner_sessions::keys::machine as machine_keys;
 use pidash_types::runner_sessions::{
-    dev_machine_mismatch_drf, dev_machine_mismatch_poll, json_parse_error_poll, machine_open_201,
-    poll_200, session_evicted_poll, unauthorized_drf, unauthorized_poll, DecodedMessage,
-    HttpResponse,
+    dev_machine_merged_drf, dev_machine_merged_poll, dev_machine_mismatch_drf,
+    dev_machine_mismatch_poll, invalid_machine_fingerprint_drf, json_parse_error_poll,
+    machine_open_201, poll_200, session_evicted_poll, unauthorized_drf, unauthorized_poll,
+    DecodedMessage, HttpResponse,
 };
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
@@ -201,6 +203,36 @@ fn authed_machine_id(auth: Option<&MachineAuth>, url_id: Uuid) -> Option<Uuid> {
         Some(auth) if auth.token.dev_machine_id == Some(url_id) => Some(url_id),
         _ => None,
     }
+}
+
+/// When the authenticated token is not bound to `url_id`, check whether
+/// `url_id` was merged into the token's machine: if so return 409
+/// `dev_machine_merged` with the surviving id so the daemon switches and
+/// reconnects; otherwise keep the plain 403 `dev_machine_mismatch`.
+async fn mismatch_or_merged_response(
+    pool: &sqlx::PgPool,
+    auth: Option<&MachineAuth>,
+    url_id: Uuid,
+    is_poll: bool,
+) -> Response {
+    if let Some(bound_id) = auth.and_then(|a| a.token.dev_machine_id) {
+        let db = pidash_db::pool::sea_orm_connection(pool);
+        if let Ok(Some(survivor_id)) = machine_identity::merged_survivor_id(&db, url_id).await {
+            if survivor_id == bound_id {
+                let sid = survivor_id.to_string();
+                return render(if is_poll {
+                    dev_machine_merged_poll(&sid)
+                } else {
+                    dev_machine_merged_drf(&sid)
+                });
+            }
+        }
+    }
+    render(if is_poll {
+        dev_machine_mismatch_poll()
+    } else {
+        dev_machine_mismatch_drf()
+    })
 }
 
 /// One ack-list item to its `XACK` id: strings verbatim, numbers via
@@ -389,6 +421,10 @@ pub async fn machine_session_open(
         Err(()) => return crate::edge::proxy(State(state), req).await,
     };
     let headers = req.headers().clone();
+    let body_bytes = match req.into_body().collect().await {
+        Ok(collected) => collected.to_bytes(),
+        Err(_) => return server_error(),
+    };
     let pool = match pool_of(&state) {
         Ok(pool) => pool.clone(),
         Err(response) => return response,
@@ -400,7 +436,69 @@ pub async fn machine_session_open(
             Err(response) => return open_denial(response).await,
         };
     if authed_machine_id(auth.as_ref(), dev_machine_id).is_none() {
-        return render(dev_machine_mismatch_drf());
+        return mismatch_or_merged_response(&pool, auth.as_ref(), dev_machine_id, false).await;
+    }
+
+    // Optional JSON body carrying `machine_fingerprint` (OPENDASH-516):
+    // empty body (older daemons) carries no fingerprint; malformed JSON or
+    // malformed fingerprint answers 400.
+    let fingerprint = if body_bytes.is_empty() {
+        String::new()
+    } else {
+        let map = match poll_body(&body_bytes) {
+            Ok(map) => map,
+            Err(response) => return response,
+        };
+        match machine_identity::parse_machine_fingerprint_json(map.get("machine_fingerprint")) {
+            Ok(fp) => fp,
+            Err(_) => return render(invalid_machine_fingerprint_drf()),
+        }
+    };
+
+    if !fingerprint.is_empty() {
+        let user_id = match auth.as_ref() {
+            Some(a) => a.user_id,
+            None => return render(dev_machine_mismatch_drf()),
+        };
+        let system_actor =
+            match pidash_services::domain::identity::agent_system_user_id(&pool).await {
+                Ok(actor) => actor,
+                Err(_) => return server_error(),
+            };
+        let mut claim_tx = match pool.begin().await {
+            Ok(tx) => tx,
+            Err(_) => return server_error(),
+        };
+        let claim_outcome = machine_identity::claim_fingerprint(
+            &mut claim_tx,
+            dev_machine_id,
+            &fingerprint,
+            system_actor,
+            Utc::now(),
+        )
+        .await;
+        match claim_outcome {
+            Ok(ClaimFingerprintOutcome::Merged { survivor_id }) => {
+                let _ = claim_tx.rollback().await;
+                return render(dev_machine_merged_drf(&survivor_id.to_string()));
+            }
+            Ok(ClaimFingerprintOutcome::Proceed { merge_outcomes, .. }) => {
+                if claim_tx.commit().await.is_err() {
+                    return server_error();
+                }
+                crate::runner_enroll::machine_identity::fire_merge_outcomes(
+                    &pool,
+                    &state,
+                    user_id,
+                    &merge_outcomes,
+                )
+                .await;
+            }
+            Err(_) => {
+                let _ = claim_tx.rollback().await;
+                return server_error();
+            }
+        }
     }
 
     let redis = client_from_settings(state.settings());
@@ -534,7 +632,7 @@ pub async fn machine_session_delete(
             Err(response) => return open_denial(response).await,
         };
     if authed_machine_id(auth.as_ref(), dev_machine_id).is_none() {
-        return render(dev_machine_mismatch_drf());
+        return mismatch_or_merged_response(&pool, auth.as_ref(), dev_machine_id, false).await;
     }
 
     let redis = client_from_settings(state.settings());
@@ -758,7 +856,7 @@ pub async fn machine_session_poll(
             Err(response) => return poll_denial(response).await,
         };
     if authed_machine_id(auth.as_ref(), dev_machine_id).is_none() {
-        return render(dev_machine_mismatch_poll());
+        return mismatch_or_merged_response(&pool, auth.as_ref(), dev_machine_id, true).await;
     }
 
     let mid = dev_machine_id.to_string();

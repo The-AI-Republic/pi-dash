@@ -120,6 +120,11 @@ struct TokenSuccess {
 struct MachineTokenResponse {
     machine_token: String,
     workspace_slug: String,
+    /// The surviving dev-machine id resolved by the server (may differ from
+    /// the freshly minted local id when hardware-ID matching reused an
+    /// existing record).
+    #[serde(default)]
+    dev_machine_id: Option<uuid::Uuid>,
     /// The engine credential, when the server issues it with the machine
     /// token rather than with the device token.
     #[serde(default)]
@@ -320,6 +325,13 @@ async fn login_and_bind_workspace(args: &Args, paths: &Paths) -> Result<LoginOut
         &host_label,
     )
     .await?;
+    // Save the surviving dev-machine id the server returned (may differ from
+    // the local id when hardware-ID resolution reused or merged records).
+    let effective_dev_machine_id = machine_token.dev_machine_id.unwrap_or(dev_machine_id);
+    if effective_dev_machine_id != dev_machine_id {
+        runner_ops::set_dev_machine_id(paths, effective_dev_machine_id)
+            .context("persisting surviving dev-machine identity")?;
+    }
     // This workspace's own item is replaced (or, when it becomes the
     // default, superseded) by this write, so a broken copy of it may go.
     let _forget_own = crate::config::secrets::forget_unreadable(
@@ -406,7 +418,7 @@ async fn login_and_bind_workspace(args: &Args, paths: &Paths) -> Result<LoginOut
             &client,
             &cloud_url,
             &machine_token.machine_token,
-            &dev_machine_id,
+            &effective_dev_machine_id,
         )
         .await;
     }
@@ -922,14 +934,18 @@ async fn exchange_for_machine_token(
     host_label: &str,
 ) -> Result<MachineTokenResponse> {
     let url = format!("{cloud_url}/api/v1/auth/machine-token/");
+    let mut body = serde_json::json!({
+        "workspace_slug": workspace_slug,
+        "dev_machine_id": dev_machine_id,
+        "host_label": host_label,
+    });
+    if let Some(fp) = crate::util::machine_fingerprint::machine_fingerprint() {
+        body["machine_fingerprint"] = serde_json::Value::String(fp);
+    }
     let resp = client
         .post(&url)
         .header("X-Api-Key", api_token)
-        .json(&serde_json::json!({
-            "workspace_slug": workspace_slug,
-            "dev_machine_id": dev_machine_id,
-            "host_label": host_label,
-        }))
+        .json(&body)
         .send()
         .await
         .with_context(|| format!("POST {url}"))?;

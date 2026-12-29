@@ -77,6 +77,7 @@ pub const NATIVE: &[(&str, &str)] = &[
     ("rust", "0002_ensure_schema_tables"),
     ("rust", "0003_agent_display_name_open_dash"),
     ("rust", "0004_bot_names_open_dash"),
+    ("rust", "0005_dev_machine_fingerprint"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -456,6 +457,7 @@ impl MigrationTrait for PortNative {
             }
             1 => rename_agent_display_name(manager.get_connection()).await,
             2 => rename_bot_names(manager.get_connection()).await,
+            3 => add_dev_machine_fingerprint(manager.get_connection()).await,
             _ => Err(DbErr::Custom(format!(
                 "No native migration registered at index {}",
                 self.index
@@ -494,6 +496,22 @@ async fn rename_bot_names(db: &impl ConnectionTrait) -> Result<(), DbErr> {
     pidash_services::domain::identity::rename_bot_names_to_open_dash(db)
         .await
         .map_err(|source| DbErr::Custom(format!("bot names: {source}")))?;
+    Ok(())
+}
+
+/// Native `rust/0005` (OPENDASH-516): store a hardware-ID hash on
+/// `dev_machine` (`fingerprint`, 64-char lowercase hex SHA-256 or empty)
+/// with at most one active record per `(owner_id, fingerprint)`.
+async fn add_dev_machine_fingerprint(db: &impl ConnectionTrait) -> Result<(), DbErr> {
+    // raw-sql: additive DDL with partial unique index has no SeaORM builder form.
+    db.execute_unprepared(
+        "ALTER TABLE dev_machine \
+             ADD COLUMN IF NOT EXISTS fingerprint varchar(64) NOT NULL DEFAULT ''; \
+         CREATE UNIQUE INDEX IF NOT EXISTS dev_machine_one_active_per_owner_fingerprint \
+             ON dev_machine (owner_id, fingerprint) \
+             WHERE fingerprint <> '' AND revoked_at IS NULL AND merged_into_id IS NULL;",
+    )
+    .await?;
     Ok(())
 }
 
@@ -773,7 +791,8 @@ mod tests {
                 version(2),
                 native_version(0),
                 native_version(1),
-                native_version(2)
+                native_version(2),
+                native_version(3)
             ]
         );
         // Only migrations that also have a Django half land as ports.
@@ -790,7 +809,8 @@ mod tests {
             &[
                 ("rust", "0002_ensure_schema_tables"),
                 ("rust", "0003_agent_display_name_open_dash"),
-                ("rust", "0004_bot_names_open_dash")
+                ("rust", "0004_bot_names_open_dash"),
+                ("rust", "0005_dev_machine_fingerprint")
             ]
         );
     }

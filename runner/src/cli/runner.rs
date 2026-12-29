@@ -319,6 +319,9 @@ pub async fn add(args: AddArgs, paths: &Paths) -> Result<RunnerConfig> {
     )
     .await
     .with_context(|| format!("cloud rejected runner creation against {cloud_url}"))?;
+    if let Some(resolved_id) = resp.dev_machine_id.filter(|id| *id != dev_machine_id) {
+        let _ = runner_ops::set_dev_machine_id(paths, resolved_id);
+    }
 
     // Local persistence under the branch's rollback umbrella: if anything
     // between the cloud mint above and the on-disk write fails, we delete

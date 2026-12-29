@@ -264,6 +264,46 @@ pub fn dev_machine_mismatch_poll() -> HttpResponse {
     spaced(STATUS_FORBIDDEN, body)
 }
 
+/// 409 `dev_machine_merged` on the DRF machine open/delete endpoints
+/// (OPENDASH-516): tells a daemon still addressing a merged record which
+/// surviving `dev_machine_id` to switch to and reconnect with.
+pub fn dev_machine_merged_drf(dev_machine_id: &str) -> HttpResponse {
+    let mut body = Map::with_capacity(2);
+    body.insert(
+        "error".to_string(),
+        Value::String("dev_machine_merged".to_string()),
+    );
+    body.insert(
+        "dev_machine_id".to_string(),
+        Value::String(dev_machine_id.to_string()),
+    );
+    compact(STATUS_CONFLICT, body)
+}
+
+/// 409 `dev_machine_merged` on the machine poll (`JsonResponse` bytes).
+pub fn dev_machine_merged_poll(dev_machine_id: &str) -> HttpResponse {
+    let mut body = Map::with_capacity(2);
+    body.insert(
+        "error".to_string(),
+        Value::String("dev_machine_merged".to_string()),
+    );
+    body.insert(
+        "dev_machine_id".to_string(),
+        Value::String(dev_machine_id.to_string()),
+    );
+    spaced(STATUS_CONFLICT, body)
+}
+
+/// 400 `invalid_machine_fingerprint` on machine session open (DRF-compact).
+pub fn invalid_machine_fingerprint_drf() -> HttpResponse {
+    let mut body = Map::with_capacity(1);
+    body.insert(
+        "error".to_string(),
+        Value::String("invalid_machine_fingerprint".to_string()),
+    );
+    compact(STATUS_BAD_REQUEST, body)
+}
+
 /// 409 `project_mismatch` on runner open (DRF-compact bytes).
 pub fn project_mismatch_drf(expected: &str) -> HttpResponse {
     let mut body = Map::with_capacity(2);

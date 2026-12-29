@@ -648,6 +648,9 @@ pub fn machine_list_query(
         )
         .filter(dev_machine::Column::OwnerId.eq(owner_id))
         .filter(dev_machine::Column::Visibility.eq(visibility))
+        // Merged records are tombstones of duplicates; the survivor holds
+        // their runners and tokens (OPENDASH-516).
+        .filter(dev_machine::Column::MergedIntoId.is_null())
         .order_by_desc(dev_machine::Column::LastSeenAt)
         .order_by_desc(dev_machine::Column::CreatedAt)
 }

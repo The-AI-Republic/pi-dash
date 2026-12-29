@@ -188,7 +188,7 @@ describe("DevMachinesTable", () => {
     );
   });
 
-  it("offers Replaced by for an offline twin of a live machine and names a merge", () => {
+  it("offers Replaced by for an offline twin of a live machine and hides merged records", () => {
     const onSetting = vi.fn();
     setup({
       onSetting,
@@ -199,7 +199,8 @@ describe("DevMachinesTable", () => {
         machine("gone", { host_label: "box", revoked_at: "2026-01-01T00:00:00Z", merged_into: "new" }),
       ],
     });
-    expect(screen.getByText("Merged into machine new")).toBeInTheDocument();
+    expect(screen.queryByText("machine gone")).not.toBeInTheDocument();
+    expect(screen.queryByText("Merged into machine new")).not.toBeInTheDocument();
     const [oldToggle, newToggle] = screen.getAllByRole("button", { name: MACHINE_DETAILS_SHOW });
     fireEvent.click(newToggle as HTMLElement);
     expect(screen.queryByRole("button", { name: /Replaced by/ })).not.toBeInTheDocument();

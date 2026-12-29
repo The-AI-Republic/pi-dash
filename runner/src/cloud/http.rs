@@ -66,6 +66,11 @@ pub enum TransportError {
     MachineTokenExpired,
     #[error("auth: dev_machine_revoked")]
     DevMachineRevoked,
+    /// HTTP 409 `{"error": "dev_machine_merged", "dev_machine_id": "..."}`:
+    /// this record was merged into another record of the same computer; the
+    /// daemon must switch to `dev_machine_id`, persist it, and reconnect.
+    #[error("dev_machine_merged: {dev_machine_id}")]
+    DevMachineMerged { dev_machine_id: Uuid },
     #[error("auth: runner_revoked")]
     RunnerRevoked,
     /// The server verified this machine's token and says the runner id no
@@ -697,6 +702,9 @@ impl RunnerCloudClient {
         let status = resp.status();
         if status == StatusCode::CONFLICT {
             let body = resp.text().await.unwrap_or_default();
+            if let Some(dev_machine_id) = parse_dev_machine_merged(&body) {
+                return Err(TransportError::DevMachineMerged { dev_machine_id });
+            }
             return Err(TransportError::SessionEvicted { reason: body });
         }
         if !status.is_success() {
@@ -2291,8 +2299,20 @@ fn map_auth_error(status: StatusCode, body: &str) -> TransportError {
     }
 }
 
+fn parse_dev_machine_merged(body: &str) -> Option<Uuid> {
+    let parsed: Json = serde_json::from_str(body).ok()?;
+    if parsed.get("error").and_then(Json::as_str) != Some("dev_machine_merged") {
+        return None;
+    }
+    let id = parsed.get("dev_machine_id").and_then(Json::as_str)?;
+    Uuid::parse_str(id).ok()
+}
+
 fn map_session_error(status: StatusCode, body: &str) -> TransportError {
     if status == StatusCode::CONFLICT {
+        if let Some(dev_machine_id) = parse_dev_machine_merged(body) {
+            return TransportError::DevMachineMerged { dev_machine_id };
+        }
         return TransportError::SessionEvicted {
             reason: body.chars().take(256).collect(),
         };
@@ -2343,6 +2363,9 @@ pub async fn create_runner(
     if let Some(kind) = req.agent_kind {
         body["agent_kind"] = Json::String(kind.to_string());
     }
+    if let Some(fp) = crate::util::machine_fingerprint::machine_fingerprint() {
+        body["machine_fingerprint"] = Json::String(fp);
+    }
     let resp = transport
         .http()
         .post(&url)
@@ -2374,6 +2397,9 @@ pub async fn enroll_runner(
     });
     if let Some(n) = name {
         body["name"] = Json::String(n.to_string());
+    }
+    if let Some(fp) = crate::util::machine_fingerprint::machine_fingerprint() {
+        body["machine_fingerprint"] = Json::String(fp);
     }
     let resp = transport
         .http()
@@ -2455,12 +2481,16 @@ impl MachineClient {
     /// `POST …/sessions/` — open (or take over) the machine session.
     pub async fn open_session(&self) -> Result<MachineOpenResponse, TransportError> {
         let url = format!("{}/sessions/", self.base());
+        let mut body = serde_json::json!({});
+        if let Some(fp) = crate::util::machine_fingerprint::machine_fingerprint() {
+            body["machine_fingerprint"] = Json::String(fp);
+        }
         let resp = self
             .transport
             .http()
             .post(&url)
             .header(AUTHORIZATION, format!("Bearer {}", self.machine_token))
-            .json(&serde_json::json!({}))
+            .json(&body)
             .send()
             .await
             .map_err(classify_send_error)?;
@@ -2517,6 +2547,9 @@ impl MachineClient {
         let status = resp.status();
         if status == StatusCode::CONFLICT {
             let body = resp.text().await.unwrap_or_default();
+            if let Some(dev_machine_id) = parse_dev_machine_merged(&body) {
+                return Err(TransportError::DevMachineMerged { dev_machine_id });
+            }
             return Err(TransportError::SessionEvicted { reason: body });
         }
         if !status.is_success() {
@@ -2674,6 +2707,10 @@ pub struct EnrollResponse {
     /// field leave it out; they never return an existing runner.
     #[serde(default)]
     pub created: Option<bool>,
+    /// The surviving dev machine id the server resolved for this computer,
+    /// when returned (OPENDASH-516).
+    #[serde(default)]
+    pub dev_machine_id: Option<Uuid>,
 }
 
 #[cfg(test)]
@@ -2688,6 +2725,29 @@ mod tests {
         };
         assert!(!token.is_expired(60));
         assert!(token.is_expired(121));
+    }
+
+    #[test]
+    fn map_session_error_parses_dev_machine_merged() {
+        let survivor = Uuid::new_v4();
+        let body = serde_json::json!({
+            "error": "dev_machine_merged",
+            "dev_machine_id": survivor,
+        })
+        .to_string();
+        match map_session_error(StatusCode::CONFLICT, &body) {
+            TransportError::DevMachineMerged { dev_machine_id } => {
+                assert_eq!(dev_machine_id, survivor);
+            }
+            other => panic!("expected DevMachineMerged, got {other:?}"),
+        }
+        match map_session_error(
+            StatusCode::CONFLICT,
+            r#"{"error":"session_evicted","reason":"evicted_by_new_session"}"#,
+        ) {
+            TransportError::SessionEvicted { .. } => {}
+            other => panic!("expected SessionEvicted, got {other:?}"),
+        }
     }
 
     /// The session-open response's `redeliver` payload (design §6.3) must
