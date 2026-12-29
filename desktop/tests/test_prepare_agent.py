@@ -200,10 +200,6 @@ echo "gh $*" >> "$STUB_LOG"
 echo "{LATEST_TAG}"
 """
 
-COSIGN_STUB = """#!/usr/bin/env bash
-echo "cosign $*" >> "$STUB_LOG"
-"""
-
 # Stands in for `python3 bundle_agents.py --target T --runner-tag R --output O`:
 # stages a "binary" naming the release it came from, under the command the
 # release carries (opendash from opendash-v from 0.1.41 on, else pidash).
@@ -262,7 +258,6 @@ class PrepareAgentReleaseTests(unittest.TestCase):
         stubs = self.tmp / "stubs"
         write(stubs / "rustc", HOST_RUSTC_STUB, executable=True)
         write(stubs / "gh", GH_STUB, executable=True)
-        write(stubs / "cosign", COSIGN_STUB, executable=True)
         write(stubs / "python3", PYTHON_STUB, executable=True)
         write(stubs / "curl", CURL_STUB, executable=True)
         write(stubs / "cargo", FAILING_CARGO_STUB, executable=True)
@@ -357,14 +352,6 @@ class PrepareAgentReleaseTests(unittest.TestCase):
 
         self.assertEqual({p.name for p in self.bin.iterdir()}, {"opendash"})
         self.assertEqual({p.name for p in self.licences.iterdir()}, {"pidash-LICENSE.txt"})
-
-    def test_without_cosign_it_stops_and_stages_nothing(self):
-        result = self.prepare(check=False, COSIGN="cosign-not-installed-for-this-test")
-
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("cosign", result.stderr)
-        self.assertIn("PIDASH_BUNDLE_FROM_SOURCE=1", result.stderr)
-        self.assertFalse((self.bin / "opendash").exists())
 
     def test_a_host_without_a_release_build_is_told_to_build_from_source(self):
         result = self.prepare(check=False, STUB_HOST="aarch64-unknown-linux-gnu")

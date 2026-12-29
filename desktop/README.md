@@ -74,8 +74,8 @@ desktop/
   scripts/            dev-prep.sh (bundle the SPA), prepare-agent.sh (stage the
                       bundled CLI: a runner release, as the official app ships),
                       bundle_agents.py (release staging: `--runner-tag
-                      opendash-vX.Y.Z`, verifies that release's signed manifest
-                      with cosign before staging anything)
+                      opendash-vX.Y.Z`, checks that release against GitHub's
+                      record of it before staging anything)
   tests/              packaging tests
 apps/web_new/         the frontend this app ships (built for the desktop target)
 ```
@@ -111,12 +111,13 @@ fails `cargo` early with the same context.
 ### The bundled CLI
 
 A local build bundles the same CLI the official desktop release does: a
-published runner release, downloaded and checked against its signed manifest
-by `bundle_agents.py`, as `release-desktop.yml` does. So a locally built app is
+published runner release, downloaded and checked against GitHub's record of
+it (uploaded by our release workflow, SHA-256 digests match) by
+`bundle_agents.py`, as `release-desktop.yml` does. So a locally built app is
 tested with the CLI users get. `prepare-agent.sh` takes
 `PIDASH_BUNDLE_VERSION`, or the newest `opendash-v` release, and the release
 workflow's target (one universal macOS binary, x64 Windows, x64 Linux); it
-needs `gh` (to find that release) and `cosign`. A rebuild against the same
+needs `gh` (to find and download that release). A rebuild against the same
 release reuses what is staged.
 
 The app carries one command: `opendash` from an `opendash-v` release from
