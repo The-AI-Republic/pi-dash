@@ -160,6 +160,28 @@ stop_pid() {
   wait "$pid" 2>/dev/null || true
 }
 
+untrack_pid() {
+  local pid="${1:-}" p
+  local -a current=()
+  if [ "${#CHILD_PIDS[@]}" -gt 0 ]; then
+    current=("${CHILD_PIDS[@]}")
+  fi
+  CHILD_PIDS=()
+  if [ "${#current[@]}" -gt 0 ]; then
+    for p in "${current[@]}"; do
+      [ "$p" = "$pid" ] || CHILD_PIDS+=("$p")
+    done
+  fi
+}
+
+stop_tracked() {
+  local pid="${1:-}"
+  stop_pid "$pid"
+  if [ -n "$pid" ]; then
+    untrack_pid "$pid"
+  fi
+}
+
 run_py() {
   env -i "PATH=$PATH" "HOME=$HOME" "LANG=${LANG:-C.UTF-8}" "$PYTHON_BIN" "$@"
 }
@@ -240,13 +262,13 @@ cleanup() {
   trap '' INT TERM HUP
   trap - EXIT
 
-  stop_pid "$PYTEST_PID"
+  stop_tracked "$PYTEST_PID"
   PYTEST_PID=""
-  stop_pid "$WORKER_PID"
+  stop_tracked "$WORKER_PID"
   WORKER_PID=""
-  stop_pid "$RUST_PID"
+  stop_tracked "$RUST_PID"
   RUST_PID=""
-  stop_pid "$DJANGO_PID"
+  stop_tracked "$DJANGO_PID"
   DJANGO_PID=""
 
   if [ -n "$PG_ADMIN_URL" ] && [ "${#CREATED_DBS[@]}" -gt 0 ]; then
@@ -268,7 +290,7 @@ cleanup() {
     PG_STARTED=0
   fi
 
-  stop_pid "$REDIS_PID"
+  stop_tracked "$REDIS_PID"
   REDIS_PID=""
   if [ "$S3_OWNED" = 1 ] && [ -n "$S3_CONTAINER" ]; then
     docker rm -f "$S3_CONTAINER" >/dev/null 2>&1 || true
@@ -465,8 +487,8 @@ start_s3
 # --- Migrated template database and per-run env ------------------------------
 
 TEMPLATE_DB="${DB_PREFIX}_tpl"
-CREATED_DBS+=("$TEMPLATE_DB")
 TEMPLATE_URL="$(db_helper create "$PG_ADMIN_URL" "$TEMPLATE_DB")" || die "could not create the scratch database"
+CREATED_DBS+=("$TEMPLATE_DB")
 
 echo "contract-run: DATABASE_URL target before migrate: $(db_helper redact "$TEMPLATE_URL")"
 if ! env -i "PATH=$PATH" "HOME=$HOME" "LANG=${LANG:-C.UTF-8}" \
@@ -644,8 +666,8 @@ OVERALL_EXIT=0
 for suite in "${SUITES[@]}"; do
   SUITE_INDEX=$((SUITE_INDEX + 1))
   SUITE_DB="${DB_PREFIX}_s${SUITE_INDEX}"
-  CREATED_DBS+=("$SUITE_DB")
   SUITE_URL="$(db_helper clone "$PG_ADMIN_URL" "$SUITE_DB" "$TEMPLATE_DB")" || die "could not create scratch database for $suite"
+  CREATED_DBS+=("$SUITE_DB")
 
   next_port; DJ_PORT="$REPLY"
   next_port; RUST_PORT="$REPLY"
@@ -725,6 +747,7 @@ for suite in "${SUITES[@]}"; do
   wait "$PYTEST_PID"
   SUITE_EXIT=$?
   set -e
+  untrack_pid "$PYTEST_PID"
   PYTEST_PID=""
 
   if [ "$suite" = "assistant" ] && command -v flock >/dev/null 2>&1; then
@@ -739,11 +762,11 @@ for suite in "${SUITES[@]}"; do
     OVERALL_EXIT=1
   fi
 
-  stop_pid "$WORKER_PID"
+  stop_tracked "$WORKER_PID"
   WORKER_PID=""
-  stop_pid "$RUST_PID"
+  stop_tracked "$RUST_PID"
   RUST_PID=""
-  stop_pid "$DJANGO_PID"
+  stop_tracked "$DJANGO_PID"
   DJANGO_PID=""
 
   if ! db_helper drop "$PG_ADMIN_URL" "$SUITE_DB" >/dev/null 2>&1; then

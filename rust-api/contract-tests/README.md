@@ -107,7 +107,11 @@ never runs the full matrix; the full matrix is the scheduled/manual
   `rust-api/contract-tests/AFFECTED_SUITES.json`. Each changed file under
   `rust-api/` is matched against its glob patterns; the most specific
   (longest) matching pattern wins, equally specific matches are unioned,
-  and the result is unioned with the PR body suites. An explicit `[]`
+  and the result is unioned with the PR body suites. An entry whose suite
+  list is `["*"]` selects every suite in `HTTP_SUITES.txt`; shared paths
+  that every suite loads (the harness, shared config, crate sources,
+  fixtures, the runner script) use it, so a change there selects all
+  affected suites, including ones added later. An explicit `[]`
   entry records that a path needs no HTTP contract suite (for example
   docs or this mapping itself). A changed file under `rust-api/` with no
   matching entry fails and asks for an entry in that file — it never
@@ -122,7 +126,11 @@ never runs the full matrix; the full matrix is the scheduled/manual
 
 The selector is `rust-api/scripts/contract_affected.py` (stdlib only). It
 validates names against `HTTP_SUITES.txt`, validates the mapping file, and
-writes `run`, `suites`, and `suites_json` to `GITHUB_OUTPUT`. A PR that
+writes `run`, `suites`, `suites_json`, and `shards_json` to
+`GITHUB_OUTPUT`. The workflow runs the selected suites in six parallel
+shards (each shard invokes `contract-run.sh` with its slice), so a change
+to a shared path that selects all suites still finishes within the job
+timeout; the shards together run exactly the selected suites. A PR that
 changes nothing under `rust-api/` and has no `contract` label selects
 nothing and passes the required gate immediately.
 

@@ -14,7 +14,10 @@
 # ref (or PR merge) using rust-api/scripts/contract-run.sh (UOP-01).
 #
 # The full contract matrix is not run here; this workflow runs only the
-# selected suites, never the full matrix.
+# selected suites, never the full matrix. A change to a shared path selects
+# every suite, so the selected suites are split into parallel shards (6);
+# each shard runs its own contract-run.sh and the shards together are the
+# same set of suites, never more.
 
 name: rust-api contract suites (affected)
 
@@ -79,6 +82,7 @@ jobs:
       run: ${{ steps.select.outputs.run }}
       suites: ${{ steps.select.outputs.suites }}
       suites_json: ${{ steps.select.outputs.suites_json }}
+      shards_json: ${{ steps.select.outputs.shards_json }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -112,12 +116,19 @@ jobs:
             --changed-files "$RUNNER_TEMP/changed" \
             --pr-body-file "$RUNNER_TEMP/pr-body" \
             --dispatch-suites "$DISPATCH_SUITES" \
+            --shards 6 \
             --github-output "$GITHUB_OUTPUT"
 
   run:
     name: affected contract suites
     needs: select
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.select.outputs.run == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The selector always emits at least one shard when run == 'true';
+        # [""] keeps the dynamic matrix non-empty when the job is skipped.
+        shard: ${{ fromJSON(needs.select.outputs.run == 'true' && needs.select.outputs.shards_json || '[""]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -147,7 +158,7 @@ jobs:
           -r rust-api/contract-tests/requirements.txt
       - name: Run affected contract suites
         env:
-          CONTRACT_SUITES: ${{ needs.select.outputs.suites }}
+          CONTRACT_SUITES: ${{ matrix.shard }}
         run: |
           set -euo pipefail
           read -r -a suites <<< "$CONTRACT_SUITES"

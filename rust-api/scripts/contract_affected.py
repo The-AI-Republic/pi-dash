@@ -10,6 +10,14 @@ not, selection fails and asks for an entry instead of silently running nothing.
 The most specific matching pattern (longest pattern string) wins; equally
 specific matches are unioned. PR body suites are added to the mapping result,
 never subtracted from it.
+
+An entry whose suite list is the sentinel ["*"] expands to every suite listed
+in HTTP_SUITES.txt. Shared paths (the harness, crate sources, fixtures, the
+runner script) use it so a change there always selects every affected suite,
+including suites added to HTTP_SUITES.txt later.
+
+The selected suites can also be split into shards for parallel workflow jobs
+(--shards N writes shards_json); sharding never drops or duplicates suites.
 """
 
 from __future__ import annotations
@@ -26,6 +34,9 @@ HEADER_RE = re.compile(
     re.IGNORECASE,
 )
 LIST_ITEM_RE = re.compile(r"^\s*[-*]\s+(.*?)\s*$")
+
+# Mapping value that expands to every suite in HTTP_SUITES.txt.
+ALL_SUITES = "*"
 
 
 class SelectionError(Exception):
@@ -50,7 +61,8 @@ def load_http_suites(path: Path) -> list[str]:
     return suites
 
 
-def load_mapping(path: Path, http_suites: set[str]) -> list[tuple[str, list[str]]]:
+def load_mapping(path: Path, http_suites: list[str]) -> list[tuple[str, list[str]]]:
+    known = set(http_suites)
     if not path.is_file():
         raise SelectionError(f"affected suites mapping not found: {path}")
     try:
@@ -67,8 +79,15 @@ def load_mapping(path: Path, http_suites: set[str]) -> list[tuple[str, list[str]
             suites = [suites]
         if not isinstance(suites, list) or not all(isinstance(s, str) for s in suites):
             raise SelectionError(f"entry {pattern!r} in {path} must map to a list of suite names")
+        if ALL_SUITES in suites:
+            if suites != [ALL_SUITES]:
+                raise SelectionError(
+                    f"entry {pattern!r} in {path}: {ALL_SUITES!r} (all HTTP suites) must be the only suite value"
+                )
+            rules.append((pattern, list(http_suites)))
+            continue
         for suite in suites:
-            if suite not in http_suites:
+            if suite not in known:
                 raise SelectionError(
                     f"entry {pattern!r} in {path} names unknown suite {suite!r} (not in HTTP_SUITES.txt)"
                 )
@@ -168,6 +187,17 @@ def select_mapped(
     return dedupe(suites), uncovered
 
 
+def split_shards(suites: list[str], shards: int) -> list[str]:
+    """Split suites round-robin into at most `shards` space-joined groups."""
+    if not suites:
+        return []
+    count = max(1, min(shards, len(suites)))
+    groups: list[list[str]] = [[] for _ in range(count)]
+    for index, suite in enumerate(suites):
+        groups[index % count].append(suite)
+    return [" ".join(group) for group in groups]
+
+
 def write_github_output(path: str | None, outputs: dict[str, str]) -> None:
     if not path:
         return
@@ -186,14 +216,17 @@ def main() -> int:
     parser.add_argument("--changed-files", type=Path)
     parser.add_argument("--pr-body-file", type=Path)
     parser.add_argument("--dispatch-suites", default="")
+    parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--github-output")
     args = parser.parse_args()
 
     try:
+        if args.shards < 1:
+            raise SelectionError("--shards must be at least 1")
         http_suites = load_http_suites(args.http_suites)
         known = set(http_suites)
         mapping_path = args.mapping
-        rules = load_mapping(mapping_path, known)
+        rules = load_mapping(mapping_path, http_suites)
         contract_label = args.contract_label.lower() == "true"
         from_gate = args.from_gate.lower() == "true"
 
@@ -258,10 +291,12 @@ def main() -> int:
                     reason = "PR labelled 'contract' (PR body suites)"
                 run = True
 
+        shards = split_shards(suites, args.shards) if run else []
         outputs = {
             "run": "true" if run else "false",
             "suites": " ".join(suites),
             "suites_json": json.dumps(suites),
+            "shards_json": json.dumps(shards),
         }
         write_github_output(args.github_output, outputs)
         if run:
