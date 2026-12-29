@@ -5,6 +5,8 @@ name: rust-api-raw-sql-guard
 # of one name. Pure Python, no DB. Advisory like all rust-api CI: a red check
 # must be explained in the PR body before merge.
 on:
+  # Called by rust-api-new-bk-dev.yml for pull requests into new_bk_dev.
+  workflow_call:
   push:
     branches: [main]
     paths:
@@ -21,7 +23,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A literal name: in a called run github.workflow is the caller.
+  group: rust-api-raw-sql-guard-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
