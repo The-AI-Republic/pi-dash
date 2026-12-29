@@ -175,6 +175,15 @@ impl MachineControl {
 
             let mut acks: Vec<String> = Vec::new();
             'poll: loop {
+                if self
+                    .spawn_ctx
+                    .dev_machine_id()
+                    .is_some_and(|id| id != self.dev_machine_id)
+                {
+                    open_backoff.reset();
+                    poll_backoff.reset();
+                    break 'poll;
+                }
                 let polled = tokio::select! {
                     biased;
                     _ = &mut shutdown_fut => {

@@ -1816,4 +1816,135 @@ mod tests {
 
         cleanup_user(&pool, user).await;
     }
+
+    #[tokio::test]
+    async fn live_delete_survivor_cleans_merged_tombstone_fks() {
+        let Some(pool) = crate::read::test_support::pool().await else {
+            return;
+        };
+        let user = seed_user(&pool, "del-merged").await;
+        let (ws1, _, pod1) = seed_workspace_and_pod(&pool, user).await;
+        let now = Utc::now();
+
+        let m1_id = Uuid::new_v4();
+        let m2_id = Uuid::new_v4();
+        {
+            let mut tx = pool.begin().await.unwrap();
+            resolve_dev_machine(
+                &mut tx,
+                &ResolveMachineInput {
+                    user_id: user,
+                    dev_machine_id: Some(m1_id),
+                    host_label: "mac-mini",
+                    fingerprint: FP_A,
+                    provisioning: None,
+                    actor_id: user,
+                    now,
+                },
+            )
+            .await
+            .unwrap();
+            resolve_dev_machine(
+                &mut tx,
+                &ResolveMachineInput {
+                    user_id: user,
+                    dev_machine_id: Some(m2_id),
+                    host_label: "mac-mini",
+                    fingerprint: "",
+                    provisioning: None,
+                    actor_id: user,
+                    now,
+                },
+            )
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+        }
+        // Seed every child table on M1 (revoked runner, duplicate workspace
+        // token that will be revoked on merge, old session, consumed handoff
+        // code, and engine credential) plus a live token on M2.
+        let r_revoked = seed_runner(&pool, user, ws1, pod1, m1_id, "r-rev").await;
+        sqlx::query("UPDATE runner SET revoked_at = now() WHERE id = $1")
+            .bind(r_revoked)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let m1_tok = seed_machine_token(&pool, user, ws1, m1_id, "m1d1").await;
+        let _m2_tok = seed_machine_token(&pool, user, ws1, m2_id, "m2d1").await;
+        let old_session =
+            seed_live_session(&pool, m1_id, now - chrono::Duration::seconds(300)).await;
+        let _ = old_session;
+        sqlx::query(
+            "INSERT INTO desktop_handoff_code \
+                (id, code_hash, fingerprint, challenge, created_at, expires_at, consumed_at, \
+                 dev_machine_id, machine_token_id, user_id) \
+             VALUES ($1, $2, '1234567890abcdef', 'chal', $3, $3, $3, $4, $5, $6)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(format!("code-hash-{}", Uuid::new_v4().simple()))
+        .bind(now)
+        .bind(m1_id)
+        .bind(m1_tok)
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // Merge M1 into M2 via claim_fingerprint.
+        {
+            let mut tx = pool.begin().await.unwrap();
+            claim_fingerprint(&mut tx, m2_id, FP_A, user, now)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        }
+
+        // Now delete the surviving machine M2 inside a transaction (real
+        // deferred FKs checked on commit). Must succeed without 23503!
+        {
+            let mut tx = pool.begin().await.unwrap();
+            let conn = TxConn::new(&mut tx);
+            crate::runner_enroll::delete::delete_machine_sessions(&conn, m2_id)
+                .await
+                .unwrap();
+            crate::runner_enroll::delete::null_runner_machines(&conn, m2_id)
+                .await
+                .unwrap();
+            crate::domain::tokens::revoke_tokens_for_dev_machine(&conn, m2_id, now)
+                .await
+                .unwrap();
+            crate::domain::tokens::clear_token_dev_machines(&conn, m2_id)
+                .await
+                .unwrap();
+            crate::runner_enroll::delete::delete_machine_pidash_agent_credentials(&conn, m2_id)
+                .await
+                .unwrap();
+            crate::runner_enroll::delete::delete_machine_row(&conn, m2_id)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        }
+
+        // Both survivor and merged tombstone are gone; the revoked runner
+        // survived with dev_machine_id = NULL.
+        let db = pidash_db::pool::sea_orm_connection(&pool);
+        assert!(dev_machine::Entity::find_by_id(m1_id)
+            .one(&db)
+            .await
+            .unwrap()
+            .is_none());
+        assert!(dev_machine::Entity::find_by_id(m2_id)
+            .one(&db)
+            .await
+            .unwrap()
+            .is_none());
+        let detached = runner_entity::Entity::find_by_id(r_revoked)
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(detached.dev_machine_id, None);
+
+        cleanup_user(&pool, user).await;
+    }
 }

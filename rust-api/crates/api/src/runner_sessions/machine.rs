@@ -455,7 +455,7 @@ pub async fn machine_session_open(
         }
     };
 
-    if !fingerprint.is_empty() {
+    let claim_actor = if !fingerprint.is_empty() {
         let user_id = match auth.as_ref() {
             Some(a) => a.user_id,
             None => return render(dev_machine_mismatch_drf()),
@@ -465,41 +465,10 @@ pub async fn machine_session_open(
                 Ok(actor) => actor,
                 Err(_) => return server_error(),
             };
-        let mut claim_tx = match pool.begin().await {
-            Ok(tx) => tx,
-            Err(_) => return server_error(),
-        };
-        let claim_outcome = machine_identity::claim_fingerprint(
-            &mut claim_tx,
-            dev_machine_id,
-            &fingerprint,
-            system_actor,
-            Utc::now(),
-        )
-        .await;
-        match claim_outcome {
-            Ok(ClaimFingerprintOutcome::Merged { survivor_id }) => {
-                let _ = claim_tx.rollback().await;
-                return render(dev_machine_merged_drf(&survivor_id.to_string()));
-            }
-            Ok(ClaimFingerprintOutcome::Proceed { merge_outcomes, .. }) => {
-                if claim_tx.commit().await.is_err() {
-                    return server_error();
-                }
-                crate::runner_enroll::machine_identity::fire_merge_outcomes(
-                    &pool,
-                    &state,
-                    user_id,
-                    &merge_outcomes,
-                )
-                .await;
-            }
-            Err(_) => {
-                let _ = claim_tx.rollback().await;
-                return server_error();
-            }
-        }
-    }
+        Some((user_id, system_actor))
+    } else {
+        None
+    };
 
     let redis = client_from_settings(state.settings());
     let mid = dev_machine_id.to_string();
@@ -510,10 +479,42 @@ pub async fn machine_session_open(
         return server_error();
     }
 
+    // Run `claim_fingerprint` and the `machine_session` insert inside ONE
+    // transaction so the row lock on `dev_machine_id` stays held until both
+    // `dev_machine.fingerprint` and the live `machine_session` row commit
+    // atomically (prevents a racing cloned VM from seeing a fingerprinted
+    // machine with no session yet and merging it mid-open).
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
         Err(_) => return server_error(),
     };
+    let mut merge_outcomes = Vec::new();
+    if let Some((_, system_actor)) = claim_actor {
+        let claim_outcome = machine_identity::claim_fingerprint(
+            &mut tx,
+            dev_machine_id,
+            &fingerprint,
+            system_actor,
+            Utc::now(),
+        )
+        .await;
+        match claim_outcome {
+            Ok(ClaimFingerprintOutcome::Merged { survivor_id }) => {
+                let _ = tx.rollback().await;
+                return render(dev_machine_merged_drf(&survivor_id.to_string()));
+            }
+            Ok(ClaimFingerprintOutcome::Proceed {
+                merge_outcomes: outcomes,
+                ..
+            }) => {
+                merge_outcomes = outcomes;
+            }
+            Err(_) => {
+                let _ = tx.rollback().await;
+                return server_error();
+            }
+        }
+    }
     let conn = TxConn::new(&mut tx);
     let prior = match machine_session::open_prior_select(dev_machine_id)
         .one(&conn)
@@ -563,6 +564,17 @@ pub async fn machine_session_open(
     }
     if tx.commit().await.is_err() {
         return server_error();
+    }
+    if let Some((user_id, _)) = claim_actor {
+        if !merge_outcomes.is_empty() {
+            crate::runner_enroll::machine_identity::fire_merge_outcomes(
+                &pool,
+                &state,
+                user_id,
+                &merge_outcomes,
+            )
+            .await;
+        }
     }
 
     if let Some(old) = old_session_id.as_deref() {

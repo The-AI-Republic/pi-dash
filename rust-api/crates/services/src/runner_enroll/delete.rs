@@ -92,8 +92,8 @@
 use chrono::{DateTime, Utc};
 use pidash_db::entity::{
     agent_chat_approval, agent_chat_event, agent_chat_message, agent_chat_session, agent_run,
-    chat_message_dedupe, dev_machine, engine_credential, machine_session, runner,
-    runner_force_refresh, runner_live_state,
+    chat_message_dedupe, desktop_handoff_code, dev_machine, engine_credential, machine_session,
+    runner, runner_force_refresh, runner_live_state,
 };
 use sea_orm::sea_query::Expr;
 use sea_orm::{
@@ -406,13 +406,73 @@ pub async fn null_runner_machines(
 }
 
 /// Machine-row delete. Also drops records that were merged into this one
-/// so tombstones do not resurface when `merged_into_id` (`ON DELETE SET
-/// NULL`) clears (OPENDASH-516).
+/// (cleaning up their deferred FK references first) so tombstones do not
+/// resurface or fail with a deferred FK violation on commit (OPENDASH-516).
 pub async fn delete_machine_row(db: &impl ConnectionTrait, machine_id: Uuid) -> Result<(), DbErr> {
-    dev_machine::Entity::delete_many()
-        .filter(dev_machine::Column::MergedIntoId.eq(Some(machine_id)))
+    let mut tombstones: Vec<Uuid> = Vec::new();
+    let mut frontier: Vec<Uuid> = vec![machine_id];
+    let mut seen: std::collections::HashSet<Uuid> = [machine_id].into_iter().collect();
+    while !frontier.is_empty() {
+        let children: Vec<Uuid> = dev_machine::Entity::find()
+            .select_only()
+            .column(dev_machine::Column::Id)
+            .filter(dev_machine::Column::MergedIntoId.is_in(frontier.iter().copied()))
+            .into_tuple()
+            .all(db)
+            .await?;
+        frontier.clear();
+        for child in children {
+            if seen.insert(child) {
+                tombstones.push(child);
+                frontier.push(child);
+            }
+        }
+    }
+
+    // All FKs referencing `dev_machine(id)` are `DEFERRABLE INITIALLY DEFERRED`
+    // with `NO ACTION`: delete `desktop_handoff_code` rows (NOT NULL FK) for
+    // the machine and its tombstones, and clean up every child table of any
+    // merged tombstones before deleting their `dev_machine` rows.
+    let mut all_ids = tombstones.clone();
+    all_ids.push(machine_id);
+    desktop_handoff_code::Entity::delete_many()
+        .filter(desktop_handoff_code::Column::DevMachineId.is_in(all_ids.iter().copied()))
         .exec(db)
         .await?;
+
+    if !tombstones.is_empty() {
+        machine_session::Entity::delete_many()
+            .filter(machine_session::Column::DevMachineId.is_in(tombstones.iter().copied()))
+            .exec(db)
+            .await?;
+        runner::Entity::update_many()
+            .col_expr(runner::Column::DevMachineId, Expr::value(None::<Uuid>))
+            .filter(runner::Column::DevMachineId.is_in(tombstones.iter().copied()))
+            .exec(db)
+            .await?;
+        crate::domain::tokens::revoke_tokens_for_dev_machines(db, &tombstones, Utc::now())
+            .await
+            .map_err(|err| DbErr::Custom(err.to_string()))?;
+        for tid in &tombstones {
+            crate::domain::tokens::clear_token_dev_machines(db, *tid)
+                .await
+                .map_err(|err| DbErr::Custom(err.to_string()))?;
+        }
+        engine_credential::Entity::delete_many()
+            .filter(engine_credential::Column::DevMachineId.is_in(tombstones.iter().copied()))
+            .exec(db)
+            .await?;
+        dev_machine::Entity::update_many()
+            .col_expr(dev_machine::Column::MergedIntoId, Expr::value(None::<Uuid>))
+            .filter(dev_machine::Column::Id.is_in(tombstones.iter().copied()))
+            .exec(db)
+            .await?;
+        dev_machine::Entity::delete_many()
+            .filter(dev_machine::Column::Id.is_in(tombstones.iter().copied()))
+            .exec(db)
+            .await?;
+    }
+
     dev_machine::Entity::delete_many()
         .filter(dev_machine::Column::Id.eq(machine_id))
         .exec(db)
@@ -1430,6 +1490,7 @@ mod tests {
             "runner_force_refresh",
             "runner_live_state",
             "machine_session",
+            "desktop_handoff_code",
             "dev_machine",
         ] {
             sqlx::query(&format!(
