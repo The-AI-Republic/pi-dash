@@ -5,6 +5,81 @@
 > cases against Django, and do not require it in acceptance criteria. The
 > Django (oracle) setup below is kept for reference.
 
+## Run with contract-run.sh (Rust, local)
+
+`rust-api/scripts/contract-run.sh <suite> [<suite> ...]` runs one or more
+suites listed in `HTTP_SUITES.txt` against a disposable local stack with
+`PIDASH_CONTRACT_BACKEND=rust` and every `PIDASH_RUST_*` routing flag on.
+Run it from any checkout; it resolves the repo from its own path.
+
+```sh
+rust-api/scripts/contract-run.sh web_edge
+rust-api/scripts/contract-run.sh body_limit foundation runner_dedicated
+# keep scratch files in a chosen directory (still removed when the run ends)
+TMPDIR="$PWD/.tmp" rust-api/scripts/contract-run.sh prompting
+# reuse a dev Postgres server that grants you create/drop database rights;
+# the script creates and drops only its own pidash_ct_* databases
+CONTRACT_PG_ADMIN_URL="postgresql://postgres@127.0.0.1:5432/postgres" \
+  rust-api/scripts/contract-run.sh v1_schedulers
+```
+
+Requirements:
+
+- Rust toolchain and `cargo` (the script builds `target/debug/pidash-api`
+  with `cargo build --bin pidash-api` if the binary is missing, or use
+  `CONTRACT_API_BIN`).
+- Python 3.12 with both `apps/api` and
+  `rust-api/contract-tests/requirements.txt` dependencies. The script
+  checks `python3`, `python3.12`, `contract-tests/.venv/bin/python` and
+  `.venv/bin/python` in order, or use `CONTRACT_PYTHON`.
+- `initdb`/`pg_ctl` for a private Postgres cluster (found via
+  `CONTRACT_PG_BINDIR`, `pg_config --bindir`, `PATH`, or the newest
+  `/usr/lib/postgresql/*/bin`), unless `CONTRACT_PG_ADMIN_URL` points at
+  an existing server.
+- `redis-server` on `PATH` for the run's private Redis.
+- Docker for `auth_oauth` (the script starts its own unique MinIO
+  container and removes it; override with `CONTRACT_S3_IMAGE`), unless
+  `CONTRACT_S3_ENDPOINT_URL` names an existing S3 endpoint.
+- `flock` to serialize the `assistant` suite around its hardcoded
+  provider-proxy port 18097.
+
+What a run does:
+
+- Creates a private temp directory, cache/pycache namespaces, Postgres
+  cluster (or own databases on the configured server), Redis server,
+  and free ephemeral ports for every stub, Django upstream, `pidash-api
+serve` and `pidash-api worker`. Database names and the MinIO container
+  name include the run's PID and a random token, and the temp directory
+  uses a `mktemp` random suffix. Nothing is shared with another run,
+  including another checkout running the same suite at the same time.
+- Prints the (password-redacted) `DATABASE_URL` target before the first
+  migrate, migrates a template database once with `pidash-api migrate up`,
+  and clones a fresh scratch database for each suite so suite teardown
+  cannot disturb the next suite. The private Redis is flushed before each
+  suite for the same reason.
+- Boots Django only as the Rust edge's upstream (`runserver`, or `uvicorn
+pi_dash.asgi:application` for `ASGI_SUITES.txt`) because the Rust edge
+  still proxies some routes. Django is never the oracle here. Boots
+  `pidash-api serve` with the CI env contract, and `pidash-api worker
+--concurrency 1` for `WORKER_SUITES.txt`, waiting for its startup
+  marker. Suites in `PRODUCTION_SUITES.txt` use the production settings
+  profile. All child processes get a clean `env -i` environment; the
+  script sets `TZ=UTC`/`PGTZ=UTC` to match CI.
+- `auth_oauth` gets the run's own MinIO container (or
+  `CONTRACT_S3_ENDPOINT_URL`); other suites do not start Docker.
+- The `assistant` suite holds an advisory `flock` on the existing `/tmp`
+  directory inode (no lock file is created) so two runs cannot bind port
+  18097 at once. All other ports are per-run and fully parallel.
+- Prints a `=== suite: <name> ===` header, the pytest summary line, and
+  `RUST_SUMMARY=<line>` / `RUST_EXIT=<code>` per suite. Exits non-zero if
+  any suite fails. Suites are run with their `TASK_ORACLE_IGNORES.txt`
+  ignores, just like CI.
+- On normal exit, failure, SIGINT, SIGTERM or SIGHUP, stops only the
+  processes it started (tracked PIDs), drops only the databases it
+  created, removes only its own MinIO container, stops its private Redis
+  and Postgres, and deletes its own temp directory. It never kills
+  processes, drops databases or removes containers it did not start.
+
 Each `<domain>/` suite pins the live Django backend's behavior —
 same URL paths, same bytes — so the Rust server can be checked against
 the same suite through the proxy. Never import Django or use its test
