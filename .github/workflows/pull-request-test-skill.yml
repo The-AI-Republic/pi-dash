@@ -11,6 +11,7 @@ on:
     branches:
       - "main"
       - "preview"
+      - "new_bk_dev"
     types:
       - "opened"
       - "synchronize"

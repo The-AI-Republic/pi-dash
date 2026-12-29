@@ -89,12 +89,12 @@ jobs:
             fi
           fi
           CHANGED=$(git diff --name-only "$BASE" "${{ github.sha }}" || true)
-          # A catch-up PR merges main into new_bk_dev, and may carry conflict
-          # fixes, so the sync-merge test above does not match it. Drop the files
-          # whose content is exactly main's: main already accepted them.
+          # A catch-up merge brings main's changes into new_bk_dev. Drop the files
+          # main changed since the branch last had it, conflict fixes included:
+          # main already accepted them. Without a catch-up this drops nothing.
           if [ "${{ github.base_ref }}" = "new_bk_dev" ] || [ "${{ github.ref }}" = "refs/heads/new_bk_dev" ]; then
-            MAIN_BASE=$(git merge-base origin/main "$SHA")
-            CHANGED=$(comm -12 <(echo "$CHANGED" | sort -u) <(git diff --name-only "$MAIN_BASE" "$SHA" | sort -u))
+            FROM_MAIN=$(git diff --no-renames --name-only "$(git merge-base origin/main "$BASE")" "$(git merge-base origin/main "$SHA")")
+            CHANGED=$(comm -23 <(echo "$CHANGED" | sort -u) <(echo "$FROM_MAIN" | sort -u))
           fi
           echo "$CHANGED"
           # The CLI/desktop use the root Cargo workspace; rust-api has its

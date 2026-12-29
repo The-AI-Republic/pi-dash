@@ -47,8 +47,9 @@ concurrency:
 
 jobs:
   overlay-check:
-    # Another name on a draft, so its skipped run never counts as the check.
-    name: ${{ github.event.pull_request.draft && 'private-pi-dash compiles against this PR (draft, not run)' || 'private-pi-dash compiles against this PR' }}
+    # Another name when the job is skipped (a draft or a fork PR), so the
+    # skipped run never counts as the check.
+    name: ${{ (github.event.pull_request.draft || github.event.pull_request.head.repo.full_name != github.repository) && 'private-pi-dash compiles against this PR (not run)' || 'private-pi-dash compiles against this PR' }}
     # Never for fork PRs (no secret there, and no private code for them).
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
@@ -76,7 +77,7 @@ jobs:
         working-directory: oss
         run: |
           set -euo pipefail
-          changed=$(git diff --name-only HEAD^1 HEAD)
+          changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
           if grep -Eq '^(rust-api/|\.github/workflows/rust-api-private-overlay\.yml$)' <<< "$changed"; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
