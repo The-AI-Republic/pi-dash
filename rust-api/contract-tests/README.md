@@ -36,7 +36,12 @@ Requirements:
   `CONTRACT_PG_BINDIR`, `pg_config --bindir`, `PATH`, or the newest
   `/usr/lib/postgresql/*/bin`), unless `CONTRACT_PG_ADMIN_URL` points at
   an existing server.
-- `redis-server` on `PATH` for the run's private Redis.
+- `redis-server` 7.2+ on `PATH` for the run's private Redis. When the local
+  server is older (Ubuntu 24.04's apt package is 7.0) or missing, the
+  script starts its own `redis:7` container instead (Docker required;
+  override the image with `CONTRACT_REDIS_IMAGE`). Redis 7.2+ matches the
+  full matrix's `redis:7` service image; older servers do not create an
+  `XAUTOCLAIM` consumer on an empty PEL, which the `runner` suite pins.
 - Docker for `auth_oauth` (the script starts its own unique MinIO
   container and removes it; override with `CONTRACT_S3_IMAGE`), unless
   `CONTRACT_S3_ENDPOINT_URL` names an existing S3 endpoint.
@@ -46,7 +51,9 @@ Requirements:
 What a run does:
 
 - Creates a private temp directory, cache/pycache namespaces, Postgres
-  cluster (or own databases on the configured server), Redis server,
+  cluster (or own databases on the configured server), Redis server (or
+  its own `redis:7` container when the local `redis-server` is older than
+  7.2 or missing),
   and free ephemeral ports for every stub, Django upstream, `pidash-api
 serve` and `pidash-api worker`. Database names and the MinIO container
   name include the run's PID and a random token, and the temp directory
@@ -76,8 +83,9 @@ pi_dash.asgi:application` for `ASGI_SUITES.txt`) because the Rust edge
   ignores, just like CI.
 - On normal exit, failure, SIGINT, SIGTERM or SIGHUP, stops only the
   processes it started (tracked PIDs), drops only the databases it
-  created, removes only its own MinIO container, stops its private Redis
-  and Postgres, and deletes its own temp directory. It never kills
+  created, removes its own MinIO and Redis containers (if started),
+  stops its private Redis process and Postgres, and deletes its own
+  temp directory. It never kills
   processes, drops databases or removes containers it did not start.
 
 ## Affected contract suites on pull requests
@@ -107,7 +115,11 @@ never runs the full matrix; the full matrix is the scheduled/manual
   `rust-api/contract-tests/AFFECTED_SUITES.json`. Each changed file under
   `rust-api/` is matched against its glob patterns; the most specific
   (longest) matching pattern wins, equally specific matches are unioned,
-  and the result is unioned with the PR body suites. An explicit `[]`
+  and the result is unioned with the PR body suites. An entry whose suite
+  list is `["*"]` selects every suite in `HTTP_SUITES.txt`; shared paths
+  that every suite loads (the harness, shared config, crate sources,
+  fixtures, the runner script) use it, so a change there selects all
+  affected suites, including ones added later. An explicit `[]`
   entry records that a path needs no HTTP contract suite (for example
   docs or this mapping itself). A changed file under `rust-api/` with no
   matching entry fails and asks for an entry in that file — it never
@@ -122,7 +134,11 @@ never runs the full matrix; the full matrix is the scheduled/manual
 
 The selector is `rust-api/scripts/contract_affected.py` (stdlib only). It
 validates names against `HTTP_SUITES.txt`, validates the mapping file, and
-writes `run`, `suites`, and `suites_json` to `GITHUB_OUTPUT`. A PR that
+writes `run`, `suites`, `suites_json`, and `shards_json` to
+`GITHUB_OUTPUT`. The workflow runs the selected suites in six parallel
+shards (each shard invokes `contract-run.sh` with its slice), so a change
+to a shared path that selects all suites still finishes within the job
+timeout; the shards together run exactly the selected suites. A PR that
 changes nothing under `rust-api/` and has no `contract` label selects
 nothing and passes the required gate immediately.
 
