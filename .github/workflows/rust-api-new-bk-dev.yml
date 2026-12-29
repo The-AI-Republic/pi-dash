@@ -19,7 +19,7 @@ name: new_bk_dev gate
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
     branches: [new_bk_dev]
   # Two PRs can pass alone and break together: check the merged branch too.
   push:

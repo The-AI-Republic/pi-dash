@@ -56,7 +56,7 @@ on:
         required: false
         type: string
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, edited]
     branches: [new_bk_dev]
 
 permissions:
