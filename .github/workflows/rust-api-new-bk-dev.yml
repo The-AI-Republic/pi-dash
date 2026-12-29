@@ -88,10 +88,19 @@ jobs:
     if: needs.changes.outputs.migrations == 'true'
     uses: ./.github/workflows/rust-api-migrations.yml
 
+  contract-affected:
+    # Runs on every non-draft PR into new_bk_dev, even when it touches nothing
+    # under rust-api/: the reusable workflow selects nothing and passes at once
+    # there, so the required check reports on every PR. Pushes skip it.
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && github.event_name == 'pull_request' }}
+    uses: ./.github/workflows/rust-api-contract-affected.yml
+    with:
+      called_from_gate: true
+
   required:
     # Another name on a draft, so its skipped run never counts as the check.
     name: ${{ github.event.pull_request.draft && 'new_bk_dev required (draft, not run)' || 'new_bk_dev required' }}
-    needs: [changes, rust-api, raw-sql-guard, write-guard, github-sunset-guard, migrations]
+    needs: [changes, rust-api, raw-sql-guard, write-guard, github-sunset-guard, migrations, contract-affected]
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && always() }}
     runs-on: ubuntu-latest
     steps:

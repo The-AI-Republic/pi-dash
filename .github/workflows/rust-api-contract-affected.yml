@@ -1,0 +1,155 @@
+# Affected contract suites for a pull request into new_bk_dev, or on demand.
+#
+# On a PR into new_bk_dev that changes rust-api/ this workflow is the
+# "affected contract suites" part of the new_bk_dev gate: the gate calls it
+# through workflow_call and requires it. The PR body must name its contract
+# suites ("Contract suites: web_edge body_limit"); the selector also picks
+# suites from the changed files using contract-tests/AFFECTED_SUITES.json and
+# runs the union, so the body can add suites but never remove one. A changed
+# file under rust-api/ with no mapping entry fails and asks for an entry.
+#
+# A PR into new_bk_dev labelled `contract` runs the PR body's suites on its
+# own (for example a PR outside rust-api/ that still needs contract suites).
+# workflow_dispatch with a suite list runs those suites against the selected
+# ref (or PR merge) using rust-api/scripts/contract-run.sh (UOP-01).
+#
+# The full contract matrix is not run here; this workflow runs only the
+# selected suites, never the full matrix.
+
+name: rust-api contract suites (affected)
+
+on:
+  workflow_call:
+    inputs:
+      called_from_gate:
+        description: True when invoked by rust-api-new-bk-dev.yml for its required gate
+        required: false
+        type: boolean
+        default: false
+      suites:
+        description: Optional explicit suite list (used by workflow_dispatch)
+        required: false
+        type: string
+        default: ""
+      pr:
+        description: Optional PR number to check out for workflow_dispatch
+        required: false
+        type: string
+        default: ""
+      ref:
+        description: Optional git ref to check out for workflow_dispatch
+        required: false
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      suites:
+        description: Space- or comma-separated HTTP contract suites to run (from HTTP_SUITES.txt)
+        required: true
+        type: string
+      pr:
+        description: Optional PR number to test (checks out refs/pull/<pr>/merge)
+        required: false
+        type: string
+      ref:
+        description: Optional git ref to test (defaults to the ref chosen for dispatch)
+        required: false
+        type: string
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    branches: [new_bk_dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-rust-api-contract-affected-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  select:
+    name: select contract suites
+    if: >-
+      ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) &&
+          (github.event_name == 'workflow_dispatch' ||
+           inputs.called_from_gate ||
+           contains(github.event.pull_request.labels.*.name, 'contract')) }}
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.select.outputs.run }}
+      suites: ${{ steps.select.outputs.suites }}
+      suites_json: ${{ steps.select.outputs.suites_json }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          ref: ${{ inputs.pr && format('refs/pull/{0}/merge', inputs.pr) || inputs.ref || github.ref }}
+      - name: Collect changed files and PR body
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          : > "$RUNNER_TEMP/changed"
+          : > "$RUNNER_TEMP/pr-body"
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            git diff --no-renames --name-only "$GITHUB_SHA^1" "$GITHUB_SHA" > "$RUNNER_TEMP/changed"
+            printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body"
+          fi
+      - name: Select contract suites
+        id: select
+        env:
+          HAS_CONTRACT_LABEL: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'contract') || false }}
+          FROM_GATE: ${{ inputs.called_from_gate == true && 'true' || 'false' }}
+          DISPATCH_SUITES: ${{ inputs.suites }}
+        run: |
+          set -euo pipefail
+          python3 rust-api/scripts/contract_affected.py \
+            --http-suites rust-api/contract-tests/HTTP_SUITES.txt \
+            --mapping rust-api/contract-tests/AFFECTED_SUITES.json \
+            --event "$GITHUB_EVENT_NAME" \
+            --contract-label "$HAS_CONTRACT_LABEL" \
+            --from-gate "$FROM_GATE" \
+            --changed-files "$RUNNER_TEMP/changed" \
+            --pr-body-file "$RUNNER_TEMP/pr-body" \
+            --dispatch-suites "$DISPATCH_SUITES" \
+            --github-output "$GITHUB_OUTPUT"
+
+  run:
+    name: affected contract suites
+    needs: select
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.select.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          ref: ${{ inputs.pr && format('refs/pull/{0}/merge', inputs.pr) || inputs.ref || github.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+          cache: pip
+          cache-dependency-path: |
+            apps/api/requirements/base.txt
+            rust-api/contract-tests/requirements.txt
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust-api
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends libpq-dev postgresql redis-server
+      - name: Install Django server and contract-test deps
+        run: >-
+          python -m pip install
+          -r apps/api/requirements/base.txt
+          -r rust-api/contract-tests/requirements.txt
+      - name: Run affected contract suites
+        env:
+          CONTRACT_SUITES: ${{ needs.select.outputs.suites }}
+        run: |
+          set -euo pipefail
+          read -r -a suites <<< "$CONTRACT_SUITES"
+          [ "${#suites[@]}" -gt 0 ]
+          rust-api/scripts/contract-run.sh "${suites[@]}"
