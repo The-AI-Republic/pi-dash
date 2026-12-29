@@ -80,6 +80,52 @@ pi_dash.asgi:application` for `ASGI_SUITES.txt`) because the Rust edge
   and Postgres, and deletes its own temp directory. It never kills
   processes, drops databases or removes containers it did not start.
 
+## Affected contract suites on pull requests
+
+`.github/workflows/rust-api-contract-affected.yml` runs only the contract
+suites a pull request needs, using `rust-api/scripts/contract-run.sh`. It
+never runs the full matrix; the full matrix is the scheduled/manual
+`rust-api-contract-rust.yml` workflow.
+
+- **Required on `new_bk_dev`.** For a PR into `new_bk_dev` that changes
+  anything under `rust-api/`, the suites selection is part of the
+  `new_bk_dev required` gate (the gate calls the workflow and lists
+  `contract-affected` in the `required` job's `needs`).
+- **Name suites in the PR body.** Every PR that changes `rust-api/` must
+  name at least one suite from `HTTP_SUITES.txt` in its body, on a
+  `Contract suites:` line:
+
+  ```md
+  Contract suites: web_edge body_limit foundation
+  ```
+
+  Comma- or space-separated names, optionally in backticks, are accepted.
+  A `rust-api/` PR that names no suite fails the selector. The body can
+  only add suites; suites selected from changed files are always kept.
+
+- **Changed-file selection.** Path-to-suite mapping lives in one file:
+  `rust-api/contract-tests/AFFECTED_SUITES.json`. Each changed file under
+  `rust-api/` is matched against its glob patterns; the most specific
+  (longest) matching pattern wins, equally specific matches are unioned,
+  and the result is unioned with the PR body suites. An explicit `[]`
+  entry records that a path needs no HTTP contract suite (for example
+  docs or this mapping itself). A changed file under `rust-api/` with no
+  matching entry fails and asks for an entry in that file — it never
+  passes silently. Keep the mapping in that one file.
+- **PR label `contract`.** Adding the `contract` label to a PR into
+  `new_bk_dev` runs the suites named in its body even when the PR changes
+  nothing under `rust-api/` (useful for workflow or tooling changes).
+- **Manual dispatch.** Run the workflow by hand with a space- or
+  comma-separated `suites` input to run those suites against the selected
+  ref. Optional `pr` (PR number, checks out `refs/pull/<pr>/merge`) and
+  `ref` inputs choose the build to test.
+
+The selector is `rust-api/scripts/contract_affected.py` (stdlib only). It
+validates names against `HTTP_SUITES.txt`, validates the mapping file, and
+writes `run`, `suites`, and `suites_json` to `GITHUB_OUTPUT`. A PR that
+changes nothing under `rust-api/` and has no `contract` label selects
+nothing and passes the required gate immediately.
+
 Each `<domain>/` suite pins the live Django backend's behavior —
 same URL paths, same bytes — so the Rust server can be checked against
 the same suite through the proxy. Never import Django or use its test
