@@ -219,6 +219,7 @@ pub mod pages;
 pub mod pod;
 pub mod profiles;
 pub mod project_deploy_boards;
+pub mod project_identifier_history;
 pub mod project_identifiers;
 pub mod project_issue_types;
 pub mod project_member_invites;
