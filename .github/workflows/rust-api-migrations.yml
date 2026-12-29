@@ -8,8 +8,11 @@ name: rust-api-migrations
 # on a Rust-built database, and that failures are fail-fast and named.
 
 on:
+  # Called by rust-api-new-bk-dev.yml for pull requests into new_bk_dev.
+  workflow_call:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    branches-ignore: [new_bk_dev]
     paths:
       - "rust-api/crates/migration/**"
       - "rust-api/bin/docker-entrypoint-*.sh"
@@ -33,7 +36,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A literal name: in a called run github.workflow is the caller.
+  group: rust-api-migrations-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

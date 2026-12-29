@@ -9,11 +9,12 @@ name: rust-api private overlay compile
 # the break surfaced only when a private release moved its pin to OSS main
 # (v2026.11.20.3, fixed by private-pi-dash#426).
 #
-# This job checks out private-pi-dash `main`, points its `pidash-sdk`
-# dependency at this PR's checkout, and runs `cargo check`. When it fails,
-# the PR needs a paired private-pi-dash PR: bump `rust-cloud/OSS_PIN` to
-# this PR's merge commit and update the private caller, merged right
-# after this one.
+# This job checks out private-pi-dash `main` (or its `new_bk_dev` when the
+# PR's target or source is `new_bk_dev`, the unified backend project branch),
+# points its `pidash-sdk` dependency at this PR's checkout, and runs
+# `cargo check`. When it fails, the PR needs a paired private-pi-dash PR:
+# bump `rust-cloud/OSS_PIN` to this PR's merge commit and update the private
+# caller, merged right after this one.
 #
 # This repo is public, so its Actions logs and caches are readable by
 # anyone. The job therefore:
@@ -32,10 +33,10 @@ name: rust-api private overlay compile
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    branches: [main]
-    paths:
-      - "rust-api/**"
-      - ".github/workflows/rust-api-private-overlay.yml"
+    branches: [main, new_bk_dev]
+    # No paths filter: this is a required check on new_bk_dev, and a filtered
+    # workflow never reports on a PR outside its paths. The job passes at once
+    # when the PR changes no Rust API file.
 
 permissions:
   contents: read
@@ -46,7 +47,9 @@ concurrency:
 
 jobs:
   overlay-check:
-    name: private-pi-dash compiles against this PR
+    # Another name when the job is skipped (a draft or a fork PR), so the
+    # skipped run never counts as the check.
+    name: ${{ (github.event.pull_request.draft || github.event.pull_request.head.repo.full_name != github.repository) && 'private-pi-dash compiles against this PR (not run)' || 'private-pi-dash compiles against this PR' }}
     # Never for fork PRs (no secret there, and no private code for them).
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
@@ -65,14 +68,29 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: oss
-          fetch-depth: 1
+          # The PR merge commit plus its first parent, the base it merges onto.
+          fetch-depth: 2
 
-      - name: Check out private-pi-dash main
+      - name: Look for Rust API changes
+        id: rust
         if: env.HAS_TOKEN == 'true'
+        working-directory: oss
+        run: |
+          set -euo pipefail
+          changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
+          if grep -Eq '^(rust-api/|\.github/workflows/rust-api-private-overlay\.yml$)' <<< "$changed"; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing to compile: no Rust API change." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Check out private-pi-dash
+        if: env.HAS_TOKEN == 'true' && steps.rust.outputs.changed == 'true'
         uses: actions/checkout@v4
         with:
           repository: The-AI-Republic/private-pi-dash
-          ref: main
+          ref: ${{ (github.base_ref == 'new_bk_dev' || github.head_ref == 'new_bk_dev') && 'new_bk_dev' || 'main' }}
           path: private
           fetch-depth: 1
           token: ${{ secrets.PRIVATE_PIDASH_READ_TOKEN }}
@@ -80,7 +98,7 @@ jobs:
           persist-credentials: false
 
       - name: Point pidash-sdk at this PR
-        if: env.HAS_TOKEN == 'true'
+        if: env.HAS_TOKEN == 'true' && steps.rust.outputs.changed == 'true'
         working-directory: private/rust-cloud
         run: |
           set -euo pipefail
@@ -88,27 +106,30 @@ jobs:
           test -f "$SDK/Cargo.toml"
           # The one git dependency on this repo; the rest of the OSS crates
           # come in through pidash-sdk's own path dependencies.
-          pattern='^pidash-sdk = \{ git = "https://github.com/The-AI-Republic/pi-dash", rev = "[0-9a-f]{40}", package = "pidash-sdk" \}$'
+          pattern='^pidash-sdk = \{ git = "https://github.com/The-AI-Republic/pi-dash", rev = "[0-9a-f]{40}", package = "[a-z-]+" \}$'
+          # The dependency key stays pidash-sdk; the package was renamed.
+          package=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$SDK/Cargo.toml" | head -n 1)
+          replacement="pidash-sdk = { path = \"$SDK\", package = \"$package\" }"
           if ! grep -Eq "$pattern" Cargo.toml; then
             echo "::error::private-pi-dash rust-cloud/Cargo.toml no longer has the expected pidash-sdk git dependency line; update this workflow."
             exit 1
           fi
-          sed -i -E "s#$pattern#pidash-sdk = { path = \"$SDK\" }#" Cargo.toml
-          grep -q "pidash-sdk = { path = \"$SDK\" }" Cargo.toml
+          sed -i -E "s#$pattern#$replacement#" Cargo.toml
+          grep -qF "$replacement" Cargo.toml
 
       - uses: dtolnay/rust-toolchain@stable
-        if: env.HAS_TOKEN == 'true'
+        if: env.HAS_TOKEN == 'true' && steps.rust.outputs.changed == 'true'
 
       # Public crate downloads only: no target dir, so no private build output.
       - uses: Swatinem/rust-cache@v2
-        if: env.HAS_TOKEN == 'true'
+        if: env.HAS_TOKEN == 'true' && steps.rust.outputs.changed == 'true'
         with:
           workspaces: private/rust-cloud
           cache-targets: false
           shared-key: private-overlay
 
       - name: cargo check private-pi-dash against this PR
-        if: env.HAS_TOKEN == 'true'
+        if: env.HAS_TOKEN == 'true' && steps.rust.outputs.changed == 'true'
         working-directory: private/rust-cloud
         run: |
           set -uo pipefail

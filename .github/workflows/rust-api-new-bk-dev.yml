@@ -1,0 +1,107 @@
+# Merge gate of `new_bk_dev`, the unified backend project branch.
+#
+# Branch protection on new_bk_dev requires one check from this file:
+# "new_bk_dev required". (It also requires "web-new-required" of web-new.yml
+# and the compile check of rust-api-private-overlay.yml. The publication gate
+# forbids passing secrets to a called workflow, so that one stands alone.)
+# The check reports on every pull request into the branch,
+# also on one that changes nothing the jobs below look at. A path-filtered
+# workflow reports nothing on such a PR, so requiring it would block the PR
+# for ever. Each job therefore runs only when its files changed, and the last
+# job passes when every other job passed or had nothing to do.
+#
+# To add a required check: add a job here and list it in the `needs` of
+# `required`. The branch protection does not change.
+#
+# Delete this file, and the `workflow_call` triggers and `new_bk_dev` filters
+# that serve it, when new_bk_dev is merged into main.
+name: new_bk_dev gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [new_bk_dev]
+  # Two PRs can pass alone and break together: check the merged branch too.
+  push:
+    branches: [new_bk_dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: new-bk-dev-gate-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    name: changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      migrations: ${{ steps.filter.outputs.migrations }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      # A pull request's sha is its test merge; the first parent is the base.
+      # A push runs every job: a newer push replaces a waiting run, so the
+      # newest run has to cover the merges before it too.
+      - id: filter
+        run: |
+          set -euo pipefail
+          git diff --no-renames --name-only "$GITHUB_SHA^1" "$GITHUB_SHA" > "$RUNNER_TEMP/changed"
+          cat "$RUNNER_TEMP/changed"
+          flag() {
+            if [ "$GITHUB_EVENT_NAME" = push ] || grep -Eq "$2" "$RUNNER_TEMP/changed"; then v=true; else v=false; fi
+            echo "$1=$v" | tee -a "$GITHUB_OUTPUT"
+          }
+          flag rust '^(rust-api/|Cargo\.toml$|\.github/workflows/rust-api[^/]*\.yml$|\.github/scripts/rust-api-rename-skip\.)'
+          flag migrations '^(rust-api/crates/migration/|rust-api/bin/(docker-entrypoint-[^/]*\.sh$|pidash-api/)|rust-api/contract-tests/(migrations/|ops/test_image\.py$)|apps/api/pi_dash/(.*/)?migrations/|\.github/workflows/rust-api-migrations\.yml$)'
+
+  rust-api:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    uses: ./.github/workflows/rust-api.yml
+
+  raw-sql-guard:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    uses: ./.github/workflows/rust-api-raw-sql-guard.yml
+
+  write-guard:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    uses: ./.github/workflows/rust-api-write-guard.yml
+
+  github-sunset-guard:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    uses: ./.github/workflows/rust-api-github-sunset-guard.yml
+
+  migrations:
+    needs: changes
+    if: needs.changes.outputs.migrations == 'true'
+    uses: ./.github/workflows/rust-api-migrations.yml
+
+  required:
+    # Another name on a draft, so its skipped run never counts as the check.
+    name: ${{ github.event.pull_request.draft && 'new_bk_dev required (draft, not run)' || 'new_bk_dev required' }}
+    needs: [changes, rust-api, raw-sql-guard, write-guard, github-sunset-guard, migrations]
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) exit 1 ;;
+            esac
+          done

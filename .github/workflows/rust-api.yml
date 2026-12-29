@@ -1,6 +1,8 @@
 name: rust-api
 
 on:
+  # Called by rust-api-new-bk-dev.yml for pull requests into new_bk_dev.
+  workflow_call:
   push:
     branches: [main]
     paths:
@@ -18,7 +20,8 @@ on:
       - "Cargo.toml"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A literal name: in a called run github.workflow is the caller.
+  group: rust-api-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -86,6 +89,13 @@ jobs:
             fi
           fi
           CHANGED=$(git diff --name-only "$BASE" "${{ github.sha }}" || true)
+          # A catch-up merge brings main's changes into new_bk_dev. Drop the files
+          # main changed since the branch last had it, conflict fixes included:
+          # main already accepted them. Without a catch-up this drops nothing.
+          if [ "${{ github.base_ref }}" = "new_bk_dev" ] || [ "${{ github.ref }}" = "refs/heads/new_bk_dev" ]; then
+            FROM_MAIN=$(git diff --no-renames --name-only "$(git merge-base origin/main "$BASE")" "$(git merge-base origin/main "$SHA")")
+            CHANGED=$(comm -23 <(echo "$CHANGED" | sort -u) <(echo "$FROM_MAIN" | sort -u))
+          fi
           echo "$CHANGED"
           # The CLI/desktop use the root Cargo workspace; rust-api has its
           # own lockfile. Root-only changes do not enter the Rust port's

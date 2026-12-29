@@ -6,6 +6,8 @@ name: rust-api-github-sunset-guard
 # in the PR body before merge. The gate is the local check in
 # rust-api/README.md.
 on:
+  # Called by rust-api-new-bk-dev.yml for pull requests into new_bk_dev.
+  workflow_call:
   push:
     branches: [main]
     paths:
@@ -22,7 +24,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A literal name: in a called run github.workflow is the caller.
+  group: rust-api-github-sunset-guard-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

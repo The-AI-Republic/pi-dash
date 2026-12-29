@@ -9,7 +9,7 @@ name: web-new
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    branches: [main]
+    branches: [main, new_bk_dev]
   push:
     branches: [main]
     paths:

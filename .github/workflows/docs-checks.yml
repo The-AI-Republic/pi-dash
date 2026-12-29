@@ -11,7 +11,7 @@ name: docs-checks
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    branches: [main]
+    branches: [main, new_bk_dev]
     paths:
       - "README.md"
       - "CONTRIBUTING.md"
