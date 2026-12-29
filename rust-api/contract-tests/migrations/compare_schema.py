@@ -38,10 +38,15 @@ SKIP_TABLES = {"pidash_schema_migrations"}
 # creates them, and a fallback Django runs fine with them present, so the
 # Django-leaf comparison excludes them; their shape is pinned by the
 # migration crate's own tests instead.
-RUST_ONLY_TABLES = {"rust_job_queue", "rust_job_schedule", "rust_runner_model_catalog"}
+RUST_ONLY_TABLES = {
+    "rust_job_queue",
+    "rust_job_schedule",
+    "rust_runner_model_catalog",
+    "project_identifier_history",
+}
 # Rust-only columns and indexes added by native migrations after Django was
 # frozen (NEWPIDASH-379):
-# - `dev_machine.fingerprint` + partial unique index (`rust/0005`, OPENDASH-516).
+# - `dev_machine.fingerprint` + partial unique index (`rust/0006`, OPENDASH-516).
 RUST_ONLY_COLUMNS = {("dev_machine", "fingerprint")}
 RUST_ONLY_INDEXES = {"dev_machine_one_active_per_owner_fingerprint"}
 # Columns whose values depend on the run wall-clock or are generated fresh

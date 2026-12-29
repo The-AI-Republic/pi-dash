@@ -25,6 +25,7 @@
 mod baseline;
 pub mod ensure;
 mod ports;
+pub mod project_identifier_history;
 
 pub use baseline::BASELINE;
 
@@ -72,12 +73,15 @@ pub const FORWARDS: &[(&str, &str)] = &[
 /// the migration set). Second is the Open Dash rename of the agent system
 /// user's display name (NEWPIDASH-456), a data-only step. Third is the same
 /// rename for the remaining bot names (the agent's first name, workspace-seed
-/// bots), also data-only.
+/// bots), also data-only. Fourth is the `project_identifier_history` table
+/// and backfill (OPENDASH-510). Fifth adds `dev_machine.fingerprint` and its
+/// active-record unique index (OPENDASH-516).
 pub const NATIVE: &[(&str, &str)] = &[
     ("rust", "0002_ensure_schema_tables"),
     ("rust", "0003_agent_display_name_open_dash"),
     ("rust", "0004_bot_names_open_dash"),
-    ("rust", "0005_dev_machine_fingerprint"),
+    ("rust", "0005_project_identifier_history"),
+    ("rust", "0006_dev_machine_fingerprint"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -457,7 +461,10 @@ impl MigrationTrait for PortNative {
             }
             1 => rename_agent_display_name(manager.get_connection()).await,
             2 => rename_bot_names(manager.get_connection()).await,
-            3 => add_dev_machine_fingerprint(manager.get_connection()).await,
+            3 => crate::project_identifier_history::apply(manager.get_connection())
+                .await
+                .map_err(|source| DbErr::Custom(format!("project identifier history: {source}"))),
+            4 => add_dev_machine_fingerprint(manager.get_connection()).await,
             _ => Err(DbErr::Custom(format!(
                 "No native migration registered at index {}",
                 self.index
@@ -499,7 +506,7 @@ async fn rename_bot_names(db: &impl ConnectionTrait) -> Result<(), DbErr> {
     Ok(())
 }
 
-/// Native `rust/0005` (OPENDASH-516): store a hardware-ID hash on
+/// Native `rust/0006` (OPENDASH-516): store a hardware-ID hash on
 /// `dev_machine` (`fingerprint`, 64-char lowercase hex SHA-256 or empty)
 /// with at most one active record per `(owner_id, fingerprint)`.
 async fn add_dev_machine_fingerprint(db: &impl ConnectionTrait) -> Result<(), DbErr> {
@@ -792,7 +799,8 @@ mod tests {
                 native_version(0),
                 native_version(1),
                 native_version(2),
-                native_version(3)
+                native_version(3),
+                native_version(4)
             ]
         );
         // Only migrations that also have a Django half land as ports.
@@ -810,7 +818,8 @@ mod tests {
                 ("rust", "0002_ensure_schema_tables"),
                 ("rust", "0003_agent_display_name_open_dash"),
                 ("rust", "0004_bot_names_open_dash"),
-                ("rust", "0005_dev_machine_fingerprint")
+                ("rust", "0005_project_identifier_history"),
+                ("rust", "0006_dev_machine_fingerprint")
             ]
         );
     }
