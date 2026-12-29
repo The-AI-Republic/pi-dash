@@ -272,8 +272,14 @@ async fn redeem(
         true,
     );
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-    let (response, _generation) =
-        crate::desktop_http::send(window, state, request, Some(body_bytes), Some(deadline)).await?;
+    let (response, _generation) = crate::desktop_http::send(
+        &crate::desktop_http::NativeView::new(window),
+        state,
+        request,
+        Some(body_bytes),
+        Some(deadline),
+    )
+    .await?;
     if !response.status().is_success() {
         // Status only: never the code, the verifier, or a server error body
         // that might echo them.
