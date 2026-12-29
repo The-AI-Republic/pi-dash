@@ -273,21 +273,15 @@ fn unframe(bytes: &[u8]) -> Result<(&[u8], &[u8]), String> {
     Ok((head, &bytes[4 + len..]))
 }
 
-fn same_origin(a: &Url, b: &Url) -> bool {
-    a.scheme() == b.scheme()
-        && a.host_str() == b.host_str()
-        && a.port_or_known_default() == b.port_or_known_default()
-}
-
 /// Only the main window showing the app UI may make native API requests.
 fn from_app_ui(label: &str, source: &Url, config: &crate::AppConfig) -> bool {
     let trusted = config.bundle_root.as_ref().unwrap_or(&config.target_url);
-    label == "main" && same_origin(source, trusted)
+    label == "main" && crate::same_origin(source, trusted)
 }
 
 fn allowed_api_url(url: &Url, api: &Url) -> bool {
     matches!(url.scheme(), "http" | "https")
-        && same_origin(url, api)
+        && crate::same_origin(url, api)
         && url.username().is_empty()
         && url.password().is_none()
         && (url.path().starts_with("/api/") || url.path().starts_with("/auth/"))
@@ -966,15 +960,15 @@ mod tests {
     #[test]
     fn bundle_origin_validation_does_not_treat_all_custom_urls_as_same_origin() {
         let bundle = Url::parse("tauri://localhost/").unwrap();
-        assert!(same_origin(
+        assert!(crate::same_origin(
             &bundle,
             &Url::parse("tauri://localhost/acme/").unwrap()
         ));
-        assert!(!same_origin(
+        assert!(!crate::same_origin(
             &bundle,
             &Url::parse("tauri://evil.test/").unwrap()
         ));
-        assert!(!same_origin(&bundle, &api()));
+        assert!(!crate::same_origin(&bundle, &api()));
     }
 
     // `cargo tauri dev` serves the bundled SPA from the CLI's dev server, not
@@ -985,7 +979,6 @@ mod tests {
         let config = crate::AppConfig {
             target_url: Url::parse("http://localhost:8000").unwrap(),
             bundle_root: Some(crate::bundle_root_for(Some(&dev_url))),
-            web_base: Url::parse("http://localhost:8000").unwrap(),
         };
         let page = Url::parse("http://127.0.0.1:1430/acme/projects/").unwrap();
         assert!(from_app_ui("main", &page, &config));
@@ -1005,7 +998,6 @@ mod tests {
         let config = crate::AppConfig {
             target_url: Url::parse("https://pidash.example.com").unwrap(),
             bundle_root: Some(crate::bundle_root_for(None)),
-            web_base: Url::parse("https://pidash.example.com").unwrap(),
         };
         let page = Url::parse(crate::BUNDLE_ORIGIN)
             .unwrap()
