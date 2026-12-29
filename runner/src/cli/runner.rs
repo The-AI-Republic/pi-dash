@@ -389,7 +389,7 @@ pub async fn add(args: AddArgs, paths: &Paths) -> Result<RunnerConfig> {
         .await
         {
             println!(
-                "(Runner was added, but .pidash/context.md was not written: {})",
+                "(Runner was added, but .opendash/context.md was not written: {})",
                 err
             );
         }

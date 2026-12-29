@@ -411,7 +411,7 @@ async fn login_and_bind_workspace(args: &Args, paths: &Paths) -> Result<LoginOut
         .await;
     }
 
-    // Best-effort: write the machine-level ~/.pidash/context.md now that the
+    // Best-effort: write the machine-level ~/.opendash/context.md now that the
     // dev-machine token and workspace binding are persisted. A failure here is
     // a note, not a login failure — the file can be refreshed later with
     // `pidash context refresh`.
