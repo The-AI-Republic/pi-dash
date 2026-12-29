@@ -8,8 +8,8 @@
 # `pidash` from an older release. One command only.
 #
 # By default this is the same CLI the official desktop release bundles: a
-# published runner release, downloaded and checked against its signed
-# manifest by bundle_agents.py, exactly as release-desktop.yml does. A local
+# published runner release, downloaded and checked against GitHub's record of
+# it by bundle_agents.py, exactly as release-desktop.yml does. A local
 # build is then tested with the CLI users get, not with whatever this
 # checkout's runner happens to be.
 #
@@ -121,22 +121,17 @@ if [[ -f "$marker" && "$(cat "$marker")" == "$tag $target" \
   exit 0
 fi
 
-cosign="${COSIGN:-cosign}"
-if ! command -v "$cosign" >/dev/null 2>&1; then
-  echo "[prepare-agent] ERROR: verifying the runner release needs cosign (macOS: brew install cosign)." >&2
-  echo "[prepare-agent] Or set PIDASH_BUNDLE_FROM_SOURCE=1 to bundle this checkout's runner." >&2
-  exit 1
-fi
 python="python3"
 command -v python3 >/dev/null 2>&1 || python="python"
 
 echo "[prepare-agent] Bundled CLI: runner release $tag ($target)"
 rm -f "$marker"
 clear_staged
-# Verifies the release's signed manifest and stages its command from exactly
-# the checked bytes; any failure stages nothing.
+# Checks the release against GitHub's record (published by our release
+# workflow, digests match) and stages its command from exactly the checked
+# bytes; any failure stages nothing.
 "$python" "$desktop_dir/scripts/bundle_agents.py" \
-  --target "$target" --runner-tag "$tag" --output "$bin_dir" --cosign "$cosign"
+  --target "$target" --runner-tag "$tag" --output "$bin_dir"
 # The licence from the same release, as release-desktop.yml fetches it.
 curl -fsSL "https://raw.githubusercontent.com/$repository/$tag/LICENSE.txt" \
   -o "$license_dir/pidash-LICENSE.txt"
