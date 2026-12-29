@@ -37,6 +37,7 @@ Environment overrides:
                             script creates and drops only its own scratch DBs
   CONTRACT_PG_BINDIR        Directory holding initdb/pg_ctl for a private cluster
   CONTRACT_API_BIN          pidash-api binary (default rust-api/target/debug/pidash-api)
+  CONTRACT_REDIS_IMAGE      Redis container image used when local redis-server is older than 7.2 (default redis:7)
   CONTRACT_S3_ENDPOINT_URL  S3 endpoint for auth_oauth instead of a MinIO container
   CONTRACT_S3_IMAGE         MinIO-compatible image for auth_oauth (default minio/minio:latest)
 EOF
@@ -122,6 +123,7 @@ WORKER_PID=""
 RUST_PID=""
 DJANGO_PID=""
 REDIS_PID=""
+REDIS_CONTAINER=""
 PG_STARTED=0
 PG_DATA=""
 PG_BIN=""
@@ -292,6 +294,10 @@ cleanup() {
 
   stop_tracked "$REDIS_PID"
   REDIS_PID=""
+  if [ -n "$REDIS_CONTAINER" ]; then
+    docker rm -f "$REDIS_CONTAINER" >/dev/null 2>&1 || true
+    REDIS_CONTAINER=""
+  fi
   if [ "$S3_OWNED" = 1 ] && [ -n "$S3_CONTAINER" ]; then
     docker rm -f "$S3_CONTAINER" >/dev/null 2>&1 || true
     S3_CONTAINER=""
@@ -429,19 +435,49 @@ start_postgres() {
   PG_ADMIN_URL="postgresql://postgres@127.0.0.1:$PG_PORT/postgres"
 }
 
+redis_server_supported() {
+  local bin="$1" version major minor
+  version="$("$bin" --version 2>/dev/null | sed -n 's/.* v=\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1.\2/p' | head -n 1)"
+  [ -n "$version" ] || return 1
+  major="${version%%.*}"
+  minor="${version#*.}"
+  [ "$major" -gt 7 ] || { [ "$major" -eq 7 ] && [ "$minor" -ge 2 ]; }
+}
+
 start_redis() {
-  command -v redis-server >/dev/null 2>&1 \
-    || die "redis-server not found on PATH; install Redis (each run starts its own private server)"
-  echo "contract-run: starting a private Redis server"
-  env -i "PATH=$PATH" "HOME=$HOME" "LANG=${LANG:-C.UTF-8}" \
-    redis-server --bind 127.0.0.1 --port "$REDIS_PORT" --save "" --appendonly no \
-    --dir "$RUN_DIR/redis" --logfile "$LOG_DIR/redis.log" --daemonize no \
-    >/dev/null 2>&1 &
-  REDIS_PID=$!
-  CHILD_PIDS+=("$REDIS_PID")
-  wait_tcp 127.0.0.1 "$REDIS_PORT" "$REDIS_PID" 120 || {
-    tail -n 30 "$LOG_DIR/redis.log" >&2 || true
-    die "private Redis failed to start"
+  local redis_bin="" version=""
+  if command -v redis-server >/dev/null 2>&1; then
+    redis_bin="$(command -v redis-server)"
+    version="$("$redis_bin" --version 2>/dev/null || true)"
+  fi
+  if [ -n "$redis_bin" ] && redis_server_supported "$redis_bin"; then
+    echo "contract-run: starting a private Redis server"
+    env -i "PATH=$PATH" "HOME=$HOME" "LANG=${LANG:-C.UTF-8}" \
+      "$redis_bin" --bind 127.0.0.1 --port "$REDIS_PORT" --save "" --appendonly no \
+      --dir "$RUN_DIR/redis" --logfile "$LOG_DIR/redis.log" --daemonize no \
+      >/dev/null 2>&1 &
+    REDIS_PID=$!
+    CHILD_PIDS+=("$REDIS_PID")
+    wait_tcp 127.0.0.1 "$REDIS_PORT" "$REDIS_PID" 120 || {
+      tail -n 30 "$LOG_DIR/redis.log" >&2 || true
+      die "private Redis failed to start"
+    }
+    return 0
+  fi
+  command -v docker >/dev/null 2>&1 \
+    || die "redis-server 7.2+ (or Docker for a redis:7 container) is required for the run's private Redis; ${version:-redis-server not found on PATH}"
+  local image="${CONTRACT_REDIS_IMAGE:-redis:7}"
+  local container="pidash-ct-redis-$$-$RUN_TOKEN"
+  echo "contract-run: starting a private Redis container ($image; local redis-server is missing or older than 7.2)"
+  if ! docker run -d --name "$container" -p "127.0.0.1:$REDIS_PORT:6379" "$image" \
+    redis-server --save "" --appendonly no >"$LOG_DIR/redis-container.log" 2>&1; then
+    tail -n 30 "$LOG_DIR/redis-container.log" >&2 || true
+    die "could not start the private Redis container"
+  fi
+  REDIS_CONTAINER="$container"
+  wait_tcp 127.0.0.1 "$REDIS_PORT" "" 120 || {
+    docker logs "$REDIS_CONTAINER" >&2 2>&1 || true
+    die "private Redis container failed to start"
   }
 }
 
